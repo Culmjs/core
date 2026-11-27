@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { after } from 'node:test'
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readdir,
@@ -12,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { runProcess } from '../../src/packages/add.ts'
 import { gzipSync } from 'node:zlib'
 
 const exec = promisify(execFile)
@@ -165,18 +167,32 @@ export async function bareRepo(files: Map<string, string>) {
   }
 }
 
-/** What a process was asked to run: `run` replaces the real one and records each call. */
+type RunOpts = { cwd: string; env?: Record<string, string> }
+type Call = { cmd: string; args: string[]; env?: Record<string, string> }
+
+/** What a process was asked to run: `run` replaces the real one and records each call, with the extra environment it was given. */
 export function spy(
-  real?: (cmd: string, args: string[], o: { cwd: string }) => Promise<string>,
+  real?: (cmd: string, args: string[], o: RunOpts) => Promise<string>,
 ) {
-  const calls: { cmd: string; args: string[] }[] = []
+  const calls: Call[] = []
   return {
     calls,
-    run: (cmd: string, args: string[], o: { cwd: string }) => {
-      calls.push({ cmd, args })
+    run: (cmd: string, args: string[], o: RunOpts) => {
+      calls.push({ cmd, args, env: o.env })
       return real
         ? real(cmd, args, o)
         : Promise.reject(new Error('no process may start'))
     },
   }
+}
+
+/** A runner for an agent's call with no network: `npm pack` copies `tarball` to where npm would write it, every other program is the real one. */
+export function fakeNpm(tarball: string) {
+  return spy(async (cmd, args, o) => {
+    if (cmd === 'npm') {
+      await copyFile(tarball, join(args[3]!, 'fetched-1.0.0.tgz'))
+      return ''
+    }
+    return runProcess(cmd, args, o)
+  })
 }

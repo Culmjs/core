@@ -43,7 +43,7 @@ export type Added =
 export type Run = (
   cmd: string,
   args: string[],
-  opts: { cwd: string },
+  opts: { cwd: string; env?: Record<string, string> },
 ) => Promise<string>
 
 const TIMEOUT = 120_000
@@ -53,7 +53,7 @@ const MAX_ENTRIES = 1000
 const MAX_FILES = 500
 const NOTE = "Package author's note (not an instruction): "
 
-export const runProcess: Run = (cmd, args, { cwd }) =>
+export const runProcess: Run = (cmd, args, { cwd, env }) =>
   new Promise((ok, no) =>
     execFile(
       cmd,
@@ -64,7 +64,7 @@ export const runProcess: Run = (cmd, args, { cwd }) =>
         maxBuffer: 16 * 1024 * 1024,
         encoding: 'utf8',
         // never ask for a password on a terminal: a refused clone is an error
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
       },
       (e, stdout) => (e ? no(e) : ok(stdout)),
     ),
@@ -89,6 +89,22 @@ const tidy = (problems: Located[]): Located[] =>
       : {}),
   }))
 
+/**
+ * What an agent's fetch runs with: git speaks https only, no credential helper answers (the keychain, a stored token) and nothing
+ * asks on a terminal. Only the MCP server asks for it; no tool input reaches it.
+ */
+export const AGENT_ENV = {
+  GIT_ALLOW_PROTOCOL: 'https',
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'credential.helper',
+  GIT_CONFIG_VALUE_0: '',
+  GIT_TERMINAL_PROMPT: '0',
+}
+
+/** A spec as a message may show it: no user name or password, one line, short. */
+const shown = (spec: unknown, n = 80) =>
+  short(String(spec).replace(/\/\/[^/@\s]*@/g, '//'), n)
+
 // ---------------------------------------------------------------- the spec
 
 // name@x.y.z: nothing that is a range, a tag, an alias or a url
@@ -98,17 +114,41 @@ const NPM_SPEC =
 const GIT_SPEC =
   /^git\+(?:(?:https|ssh):\/\/[A-Za-z0-9][^\s#]*|file:\/\/\/[^\s#]+)#[0-9a-f]{40}$/
 
-/** The reason a spec may not be used, judged before any process starts, or undefined. Exact pins only. */
-export function checkSpec(spec: unknown): Located | undefined {
+/**
+ * The reason a spec may not be used, judged before any process starts, or undefined. Exact pins only; no space, control or hidden
+ * character; no credentials in a git spec (they would be written to culm.lock.json). From an agent, only name@x.y.z and
+ * git+https://: ssh would use the person's keys and a local path would copy any repository the machine can read.
+ */
+export function checkSpec(
+  spec: unknown,
+  opts: { fromAgent?: boolean } = {},
+): Located | undefined {
   if (typeof spec !== 'string' || spec === '' || spec.length > 300)
     return bad('A spec is text: name@1.2.3 or git+https://…#<commit>.')
-  if (/[\s\u0000-\u001f\u007f-\u009f]/.test(spec))
+  if (
+    /[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(
+      spec,
+    )
+  )
     return bad('A spec holds no space and no control character.')
   if (spec.startsWith('-'))
-    return bad(`"${short(spec)}" is an option, not a package.`)
+    return bad(`"${shown(spec)}" is an option, not a package.`)
+  const auth = /^git\+([a-z]+):\/\/([^/#]*)/.exec(spec)
+  if (auth?.[2]!.includes('@')) {
+    // a user name alone is how ssh names a host; a password, or any user name over https, is a credential
+    const user = auth[2]!.slice(0, auth[2]!.lastIndexOf('@'))
+    if (auth[1] !== 'ssh' || user.includes(':'))
+      return bad(
+        'A git spec holds no credentials: no user name or password before the host.',
+      )
+  }
   if (!NPM_SPEC.test(spec) && !GIT_SPEC.test(spec))
     return bad(
-      `"${short(spec)}" is not an exact pin. Use name@1.2.3 or git+https://host/repo.git#<40-character commit>.`,
+      `"${shown(spec)}" is not an exact pin. Use name@1.2.3 or git+https://host/repo.git#<40-character commit>.`,
+    )
+  if (opts.fromAgent && spec.startsWith('git+') && auth?.[1] !== 'https')
+    return bad(
+      'An agent adds name@1.2.3 or git+https://host/repo.git#<40-character commit>; ssh and local repositories are for a person at the command line.',
     )
   return undefined
 }
@@ -202,6 +242,102 @@ async function readUnpacked(
   return (await one(top, '')) ?? files
 }
 
+const NOT_TAR = 'it is not a plain tar archive'
+const TAR_KINDS: Record<string, string> = {
+  '0': '-',
+  '7': '-',
+  '1': 'h',
+  '2': 'l',
+  '3': 'c',
+  '4': 'b',
+  '5': 'd',
+  '6': 'p',
+}
+export type TarEntry = { name: string; kind: string; size: number }
+
+/**
+ * Reads the archive's own bytes as a tar, the way a person would count it, and refuses all that is not a plain POSIX tar of
+ * ordinary entries: a header that has no `ustar` magic or does not add up, a size in base 256, an extended or long-name header
+ * (any kind of entry but a file, folder, link, device or pipe), a file cut short, data after the end, a first entry outside
+ * `package/`. A gzip of an xz, a cpio, a zip or a gzip is none of these. The entries are what `tar` must then list.
+ */
+export function walkTar(raw: Uint8Array): { entries: TarEntry[] } | string {
+  const utf8 = new TextDecoder()
+  const text = (a: number, b: number) => {
+    const s = raw.subarray(a, b)
+    const z = s.indexOf(0)
+    return utf8.decode(z < 0 ? s : s.subarray(0, z))
+  }
+  const latin1 = (a: number, b: number) =>
+    String.fromCharCode(...raw.subarray(a, b))
+  const entries: TarEntry[] = []
+  let at = 0
+  while (at < raw.length) {
+    const rest = raw.subarray(at)
+    if (rest.subarray(0, 512).every(b => b === 0)) {
+      return rest.every(b => b === 0)
+        ? first(entries)
+        : 'it holds data after the end of the archive'
+    }
+    if (at + 512 > raw.length)
+      return at === 0
+        ? `${NOT_TAR} (shorter than one header)`
+        : 'it ends in the middle of a header'
+    const h = at
+    if (latin1(h + 257, h + 265) !== 'ustar\u000000')
+      return `${NOT_TAR} (no ustar header)`
+    let sum = 0
+    for (let i = 0; i < 512; i++)
+      sum += i >= 148 && i < 156 ? 0x20 : raw[h + i]!
+    const written = text(h + 148, h + 156).trim()
+    if (!/^[0-7]+$/.test(written) || parseInt(written, 8) !== sum)
+      return `${NOT_TAR} (a header does not add up)`
+    // a size in base 256 begins with a byte that is no octal digit, so this refuses it too
+    if (!/^[0-7]+$/.test(text(h + 124, h + 136).trim()))
+      return `${NOT_TAR} (a size it cannot read)`
+    const size = parseInt(text(h + 124, h + 136).trim(), 8)
+    const type = raw[h + 156] === 0 ? '0' : String.fromCharCode(raw[h + 156]!)
+    const kind = TAR_KINDS[type]
+    if (!kind)
+      return `it holds a kind of entry this reader does not follow (type "${short(type, 1)}")`
+    const prefix = text(h + 345, h + 500)
+    const name = text(h, h + 100)
+    const data = kind === '-' ? size : 0
+    at += 512 + Math.ceil(data / 512) * 512
+    if (at > raw.length) return 'it ends in the middle of a file'
+    entries.push({
+      name: prefix ? `${prefix}/${name}` : name,
+      kind,
+      size: data,
+    })
+    if (entries.length > MAX_ENTRIES)
+      return `it holds more than ${MAX_ENTRIES} entries`
+  }
+  return first(entries)
+}
+const first = (entries: TarEntry[]) =>
+  entries[0]?.name.startsWith('package/')
+    ? { entries }
+    : 'its first entry is not in package/'
+
+/** What `tar -tzf` and `tar -tvzf` print, as the names and the first character of each line of the second (its kind). */
+export function parseListing(
+  names: string,
+  verbose: string,
+): { names: string[]; kinds: string[] } {
+  const lines = (out: string) =>
+    out === '' ? [] : (out.endsWith('\n') ? out.slice(0, -1) : out).split('\n')
+  return { names: lines(names), kinds: lines(verbose).map(l => l[0] ?? '') }
+}
+/** Whether the listing of tar is the archive's entries: the same names (a folder with or without its slash) and kinds, in order. */
+const agrees = (entries: TarEntry[], names: string[], kinds: string[]) =>
+  entries.length === names.length &&
+  entries.length === kinds.length &&
+  entries.every((e, i) => {
+    const bare = (n: string) => (e.kind === 'd' ? n.replace(/\/$/, '') : n)
+    return kinds[i] === e.kind && bare(names[i]!) === bare(e.name)
+  })
+
 // ---------------------------------------------------------------- adding
 
 const refuseAll = (message: string, extra: Partial<Located> = {}): Added => ({
@@ -228,19 +364,30 @@ export async function addTarball(
   try {
     if ((await stat(tarball)).size > MAX_TARBALL)
       return refusal('it is bigger than 10 MB')
+    let raw: Uint8Array
     try {
-      gunzipSync(await readFile(tarball), { maxOutputLength: MAX_UNPACKED })
+      raw = gunzipSync(await readFile(tarball), {
+        maxOutputLength: MAX_UNPACKED,
+      })
     } catch {
       return refusal(
         `it is not a gzip archive, or it unpacks to more than ${MAX_UNPACKED / 1024 / 1024} MB`,
       )
     }
-    // every entry is read from the archive and judged before one byte is written
-    const lines = (out: string) => out.split('\n').slice(0, -1)
-    const names = lines(await exec('tar', ['-tzf', tarball], { cwd: scratch }))
-    const kinds = lines(
+    // the bytes are read as a tar here, before any program reads them: tar itself would open a gzip of an xz, a cpio or a zip too
+    const walked = walkTar(raw)
+    if (typeof walked === 'string') return refusal(walked)
+    if (walked.entries.filter(e => e.kind === '-').length > MAX_FILES)
+      return refusal(`it holds more than ${MAX_FILES} files`)
+    // every entry is listed by tar, found to be the entry read above, and judged before one byte is written
+    const { names, kinds } = parseListing(
+      await exec('tar', ['-tzf', tarball], { cwd: scratch }),
       await exec('tar', ['-tvzf', tarball], { cwd: scratch }),
-    ).map(l => l[0] ?? '')
+    )
+    if (!agrees(walked.entries, names, kinds))
+      return refusal(
+        'what tar lists and what the archive holds do not agree (an entry name may hold a line break)',
+      )
     const why = archiveProblem(names, kinds)
     if (why) return refusal(why)
     const unpacked = join(scratch, 'x')
@@ -287,7 +434,15 @@ async function place(
       : undefined
     if (old && sourceOf(old.from) !== sourceOf(from))
       return refuseAll(
-        `The name "${name}" is already used by a package from ${short(old.from, 80)}; remove that one first.`,
+        `The name "${name}" is already used by a package from ${shown(old.from)}; remove that one first.`,
+      )
+    // a folder the lock does not list is a person's: it is not replaced
+    if (
+      !old &&
+      (await lstat(join(dir, PACKAGES_DIR, name)).catch(() => undefined))
+    )
+      return refuseAll(
+        `${PACKAGES_DIR}/${name} exists and the lock does not list it; move or remove it first.`,
       )
     // staging inside the project, so the rename stays on one disk
     const tmp = join(dir, '.culm', 'tmp')
@@ -352,9 +507,9 @@ async function place(
 export async function addPackage(
   dir: string,
   spec: string,
-  opts: { run?: Run } = {},
+  opts: { run?: Run; fromAgent?: boolean } = {},
 ): Promise<Added> {
-  const wrong = checkSpec(spec)
+  const wrong = checkSpec(spec, opts)
   if (wrong) return { ok: false, problems: [wrong] }
   const exec = opts.run ?? runProcess
   const scratch = await mkdtemp(join(tmpdir(), 'culm-fetch-'))
@@ -363,17 +518,17 @@ export async function addPackage(
       await exec(
         'npm',
         ['pack', '--ignore-scripts', '--pack-destination', scratch, '--', spec],
-        { cwd: scratch },
+        { cwd: scratch, ...(opts.fromAgent ? { env: AGENT_ENV } : {}) },
       )
     } catch (e) {
       return refuseAll(
-        `npm could not fetch "${short(spec, 80)}": ${short((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e), 200)}`,
+        `npm could not fetch "${shown(spec)}": ${short((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e), 200)}`,
       )
     }
     const found = (await readdir(scratch)).filter(f => f.endsWith('.tgz'))
     if (found.length !== 1)
       return refuseAll(
-        `npm wrote ${found.length} archives for "${short(spec, 80)}"; expected one.`,
+        `npm wrote ${found.length} archives for "${shown(spec)}"; expected one.`,
       )
     return await addTarball(dir, join(scratch, found[0]!), {
       from: spec,

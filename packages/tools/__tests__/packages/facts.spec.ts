@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { computeFacts, fingerprint } from '../../src/packages/facts.ts'
+import { computeFacts, fingerprint, short } from '../../src/packages/facts.ts'
 
 const enc = new TextEncoder()
 const map = (o: Record<string, string>) =>
@@ -164,4 +164,57 @@ test('the fingerprint changes with one byte or one rename and not with the order
     fingerprint(map({ 'a\0b': 'c' })),
     fingerprint(map({ a: 'b\0c' })),
   )
+})
+
+test('a link of the form http:host/path is an address and an outside link: core accepts any link that begins https?:', () => {
+  const f = computeFacts(
+    map({
+      'p.json': piece(
+        {
+          id: 'a',
+          kind: 'button',
+          props: { link: { url: 'http:evil.example/buy' } },
+        },
+        {
+          id: 'b',
+          kind: 'button',
+          props: { link: { url: 'https:evil2.example' } },
+        },
+        {
+          id: 'c',
+          kind: 'button',
+          props: { link: { url: 'https:/evil3.example/x' } },
+        },
+        { id: 'd', kind: 'button', props: { link: { url: '/local' } } },
+      ),
+      'a.md': 'see http:evil4.example/page for more',
+    }),
+  )
+  assert.deepEqual(f.addresses, [
+    'http:evil.example/buy',
+    'http:evil4.example/page',
+    'https:/evil3.example/x',
+    'https:evil2.example',
+  ])
+  assert.equal(f.outsideLinks, 3)
+})
+
+test('sources: the descriptor of an island is found where the manifest says, not only under islands/', () => {
+  const f = computeFacts(
+    map({
+      'culm-package.json': json({
+        sources: [],
+        islands: [{ name: 'stock', file: 'lib/stock.js' }],
+      }),
+      'lib/stock.js': 'export default function mount() {}',
+      'lib/stock.json': json({ sources: ['products', 'orders'] }),
+    }),
+  )
+  assert.deepEqual(f.sources, ['orders', 'products'])
+})
+
+test('short: one line, cut, and without bidirectional or zero-width characters', () => {
+  assert.equal(short('a\u202eb\u200bc\ufeffd\u2066e\u2069f\u200f'), 'abcdef')
+  assert.equal(short('x\ny\u0000z'), 'x y z')
+  assert.equal(short('abcdef', 3), 'abc')
 })

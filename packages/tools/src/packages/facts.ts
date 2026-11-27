@@ -28,6 +28,8 @@ export type Facts = {
 /** A piece of author text as it may appear in a message: one line, short. */
 export const short = (v: unknown, n = 40) =>
   String(v)
+    // bidirectional and zero-width characters make a text read as another: they are dropped
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
     .slice(0, n)
 
@@ -38,9 +40,11 @@ const SCRIPT = /<\s*script|javascript:/i
 // an event-handler attribute: on<name>= (three letters or more after "on"), not inside a longer word
 const HANDLER = /(?<![a-z0-9])on[a-z]{3,}\s*=/i
 // scheme://host…, //host… (protocol-relative), wss://…: ends at a quote, a space, a bracket or a backslash
+// and https?:host, which core accepts as a link and a browser opens as an address (`http:evil.example/x`)
 const ADDRESS =
-  /(?<![\w:/.+-])(?:[a-z][a-z0-9+.-]*:)?\/\/[a-z0-9[][^\s"'`<>\\)]*/gi
-const WEB_ADDRESS = /^(?:https?:)?\/\//i
+  /(?<![\w:/.+-])(?:(?:[a-z][a-z0-9+.-]*:)?\/\/[a-z0-9[]|https?:\/?[a-z0-9[])[^\s"'`<>\\)]*/gi
+// a link is outside when core would take it as a web address: anything that begins https?: or //
+const WEB_ADDRESS = /^\s*(?:https?:|\/\/)/i
 const NPM_DEPENDENCIES = [
   'dependencies',
   'optionalDependencies',
@@ -110,6 +114,14 @@ export function computeFacts(files: Files): Facts {
   }
   const addresses = new Set<string>()
   const sources = new Set<string>()
+  // the descriptor of an island is beside its module, wherever the manifest puts it
+  const described = new Set<string>()
+  const manifest = files.get('culm-package.json')
+  const m = manifest && parseFile(text(manifest), 1)
+  if (m && !m.errors.length && isObj(m.value) && Array.isArray(m.value.islands))
+    for (const i of m.value.islands)
+      if (isObj(i) && typeof i.file === 'string')
+        described.add(i.file.replace(/\.js$/, '.json'))
   for (const [path, bytes] of files) {
     const body = text(bytes)
     if (JS_FILE.test(path)) {
@@ -154,7 +166,7 @@ export function computeFacts(files: Files): Facts {
         if (isObj(s) && typeof s.name === 'string') sources.add(s.name)
     // an island's descriptor names the sources it may be granted
     if (
-      /(^|\/)islands\/[^/]+\.json$/.test(path) &&
+      (described.has(path) || /(^|\/)islands\/[^/]+\.json$/.test(path)) &&
       isObj(value) &&
       Array.isArray(value.sources)
     )

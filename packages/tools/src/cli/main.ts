@@ -163,7 +163,7 @@ export async function folderMcpOptions(
     // the folder may have changed since the server started
     build: async () => buildSite(await openProject(cwd)),
     // copies the package and returns its facts; nothing the agent can reach approves it
-    addPackage: (spec: string) => addPackage(cwd, spec),
+    addPackage: (spec: string) => addPackage(cwd, spec, { fromAgent: true }),
   }
 }
 
