@@ -70,7 +70,7 @@ Marking a value secret, or changing where it is sent, is a person's decision: th
 - **A page marked "signed-in only" is still a public file.** A `when` layer that shows content only when `site.token` is `set` hides it with CSS. Every byte of it is in the HTML that anyone can request. Hiding is not access control. Put private data in the backend's replies, and make the backend check the key.
 - **Rows are text.** They are written with `textContent`, never as HTML. A link in a row is used only if it is `http:`, `https:` or `mailto:` after it is resolved against the page (so `javascript:` and its disguised spellings get no `href`), and an image only if `http:` or `https:`.
 - **The policy does not restrict where a link goes** ([policy.md](policy.md)).
-- **A live form never posts natively.** It has no address, `method="dialog"` (a native submit does nothing and does not navigate), no static form id and no `name` on its fields, so with scripts off, or before the live script has run, nothing a visitor typed is sent anywhere. The script reads the fields by their `key`.
+- **A live form never posts natively.** It has no address, `method="dialog"` (a native submit does nothing; Firefox before 98 does not know `dialog` and may navigate to the same page with no field values), no static form id and no `name` on its fields, so with scripts off, or before the live script has run, nothing a visitor typed is sent anywhere. The script reads the fields by their `key`.
 - **The honeypot is not a defence.** A form carries a hidden `website` field; a filled one sends nothing. It stops a form-filling bot and nothing else.
 - **A live request is limited by the browser, not by Culm.** There is no rate limit and no retry. `every` is the only repeat.
 
