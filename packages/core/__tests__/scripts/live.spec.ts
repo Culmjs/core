@@ -617,8 +617,8 @@ test('rows: text, checked links and images, the ceiling, and a bad reply is an e
   }
 })
 
-test('an address that is not a web address is dropped, however it is written', async () => {
-  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 10)
+test('an address that is not a web address is dropped, however it is written, and the good ones in the same reply are kept', async () => {
+  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 20)
   const r = rig({ config: cfg(), html: [ul] })
   const bad = [
     'javascript:alert(1)',
@@ -632,28 +632,58 @@ test('an address that is not a web address is dropped, however it is written', a
     null,
     { a: 1 },
   ]
+  // the good rows: [title, link, image, the link set, the image set]
+  const good: [string, string, string, string | null, string | null][] = [
+    [
+      'https',
+      'https://a.test/x?y=1',
+      'https://img.test/p.png',
+      'https://a.test/x?y=1',
+      'https://img.test/p.png',
+    ],
+    [
+      'http',
+      'http://a.test/',
+      'http://img.test/q.png',
+      'http://a.test/',
+      'http://img.test/q.png',
+    ],
+    [
+      'mail',
+      'mailto:a@b.test',
+      '/pic.png',
+      'mailto:a@b.test',
+      'https://x.test/pic.png',
+    ],
+    // a link may be mailto, an image may not
+    ['mailimg', '/ok', 'mailto:a@b.test', 'https://x.test/ok', null],
+  ]
   r.calls[0]!.ok({
-    rows: bad.map((u, i) => ({
-      title: 't' + i,
-      url: u,
-      img: i % 2 ? 'data:image/svg+xml,<svg/>' : u,
-    })),
+    rows: [
+      ...bad.map((u, i) => ({
+        title: 't' + i,
+        url: u,
+        img: i % 2 ? 'data:image/svg+xml,<svg/>' : u,
+      })),
+      ...good.map(([title, url, img]) => ({ title, url, img })),
+    ],
   })
   await flush()
-  assert.equal(rowsOf(ul).length, bad.length)
-  for (const row of rowsOf(ul)) {
-    assert.equal(row.kids[1]!.getAttribute('href'), null, row.kids[0]!.text)
-    assert.equal(row.kids[2]!.getAttribute('src'), null, row.kids[0]!.text)
-  }
-  // the good ones still pass: a link may be mailto, an image is http or https only
-  const ok = list({ source: 'items', load: 'view', rows: 'rows' })
-  const t = rig({ config: cfg(), html: [ok] })
-  t.calls[0]!.ok({
-    rows: [{ title: 'm', url: 'mailto:a@b.test', img: 'mailto:a@b.test' }],
-  })
-  await flush()
-  assert.equal(rowsOf(ok)[0]!.kids[1]!.getAttribute('href'), 'mailto:a@b.test')
-  assert.equal(rowsOf(ok)[0]!.kids[2]!.getAttribute('src'), null)
+  const rows = rowsOf(ul)
+  assert.equal(rows.length, bad.length + good.length)
+  const seen = rows.map(row => [
+    row.kids[0]!.text,
+    row.kids[1]!.getAttribute('href'),
+    row.kids[2]!.getAttribute('src'),
+  ])
+  assert.deepEqual(
+    seen.slice(0, bad.length),
+    bad.map((_, i) => ['t' + i, null, null]),
+  )
+  assert.deepEqual(
+    seen.slice(bad.length),
+    good.map(([title, , , href, src]) => [title, href, src]),
+  )
 })
 
 test('a live node inside a form never lets the form submit natively', () => {

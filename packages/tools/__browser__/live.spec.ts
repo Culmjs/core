@@ -307,21 +307,24 @@ test('html_reply_is_error: an HTML answer is an error and none of it enters the 
   assert.equal(r.p.errors.filter(e => /alert|onerror/.test(e)).length, 0)
 })
 
-test('bad_link_is_dropped: the row is drawn without an href, however the address is spelled', async t => {
+test('bad_link_is_dropped: a bad row is drawn without an href, however the address is spelled, and a good one keeps its href', async t => {
   const r = await open(t, [feed('items', 'bad')])
   await until(r.p, `${state('bad')}==='ready'`)
-  const rows = await r.p.evaluate<[string, boolean][]>(
-    `[...${live('bad')}.querySelectorAll('li a')].map(a=>[a.textContent,a.hasAttribute('href')])`,
+  const rows = await r.p.evaluate<[string, string | null][]>(
+    `[...${live('bad')}.querySelectorAll('li a')].map(a=>[a.textContent,a.getAttribute('href')])`,
   )
+  // the bad ones have no href; the good ones in the same reply keep theirs
   assert.deepEqual(rows, [
-    ['bad', false],
-    ['cased', false],
-    ['tabbed', false],
+    ['bad', null],
+    ['cased', null],
+    ['tabbed', null],
+    ['web', 'https://example.com/a?b=1'],
+    ['mail', 'mailto:a@b.test'],
   ])
   assert.equal(r.p.errors.filter(e => /alert/.test(e)).length, 0)
 })
 
-test('bad_link_is_dropped: an image from a data: or javascript: address is drawn without a src', async t => {
+test('bad_link_is_dropped: an image from a data: or javascript: address is drawn without a src, a good one keeps its src', async t => {
   const pic: Node = {
     ...feed('items', 'badimg'),
     children: [
@@ -339,10 +342,11 @@ test('bad_link_is_dropped: an image from a data: or javascript: address is drawn
   }
   const r = await open(t, [pic])
   await until(r.p, `${state('badimg')}==='ready'`)
-  const imgs = await r.p.evaluate<boolean[]>(
-    `[...${live('badimg')}.querySelectorAll('img')].map(i=>i.hasAttribute('src'))`,
+  const imgs = await r.p.evaluate<(string | null)[]>(
+    `[...${live('badimg')}.querySelectorAll('img')].map(i=>i.getAttribute('src'))`,
   )
-  assert.deepEqual(imgs, [false, false])
+  // the bad ones have no src; the good one in the same reply keeps its own
+  assert.deepEqual(imgs, [null, null, 'https://example.com/p.png'])
   assert.equal(r.api.calls.filter(c => c.path === '/bad-image').length, 1)
 })
 
