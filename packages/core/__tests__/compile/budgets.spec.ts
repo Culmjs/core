@@ -6,6 +6,7 @@ import {
   checkBudgets,
   type PageStats,
 } from '../../src/compile/budgets.ts'
+import { LIVE_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 
 const ok: PageStats = {
   bytes: 1,
@@ -71,4 +72,13 @@ test('the shared finding counts all three scripts independently of individual fi
       paths.map(k => ['RESOURCE_LIMIT_EXCEEDED', k]),
     )
   }
+})
+
+test('the live script is a shipped file within its own ceiling, and with nav and islands within appScripts', () => {
+  assert.ok(byteLength(LIVE_SCRIPT) > 0)
+  assert.ok(byteLength(LIVE_SCRIPT) <= BUDGETS.liveScript)
+  assert.ok(
+    byteLength(LIVE_SCRIPT) + BUDGETS.navScript + BUDGETS.islandsScript <=
+      BUDGETS.appScripts,
+  )
 })

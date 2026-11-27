@@ -25,14 +25,14 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_PATH,
 } from '../scripts/index.ts'
+import { checkedSite } from '../validate/validate.ts'
+import { BUDGETS, byteLength, checkBudgets, type PageStats } from './budgets.ts'
 import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
-} from '../scripts/livePlaceholder.ts'
-import { checkedSite } from '../validate/validate.ts'
-import { BUDGETS, byteLength, checkBudgets, type PageStats } from './budgets.ts'
-import { PLAYBACK_TIMELINE_SCRIPT } from '../scripts/scriptsMin.ts'
+  PLAYBACK_TIMELINE_SCRIPT,
+} from '../scripts/scriptsMin.ts'
 import { el } from './elementsBase.ts'
 import {
   stateAttrs,

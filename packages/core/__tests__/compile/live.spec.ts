@@ -21,7 +21,7 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
-} from '../../src/scripts/livePlaceholder.ts'
+} from '../../src/scripts/scriptsMin.ts'
 import {
   node,
   projectsList,

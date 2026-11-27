@@ -1,0 +1,432 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import test, { type TestContext } from 'node:test'
+import {
+  compilePage,
+  createRegistry,
+  type Node,
+  type SiteDocument,
+} from '@culmjs/core'
+import { node, siteWith, text } from '../../core/__tests__/kit.ts'
+import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { startBackend, type BackendCall } from './fixtures/backend.ts'
+
+const registry = createRegistry()
+registry.use({
+  name: 'feed',
+  version: 1,
+  api: [1],
+  runs: ['build'],
+  trust: 'declarative',
+  blocks: [],
+  sources: [
+    { name: 'feed', fields: { title: 'text', url: 'text' }, sample: [] },
+  ],
+})
+const links = {
+  page: (slug: string) => slug,
+  file: (id: string) => `/f/${id}`,
+  form: () => '/_forms',
+}
+
+const field = (id: string, key: string, input?: string): Node => ({
+  id,
+  kind: 'field',
+  name: id,
+  slot: {},
+  props: { key, ...(input ? { input } : {}) },
+})
+const button = (id: string, label: string, on: Node['on']): Node => ({
+  id,
+  kind: 'button',
+  name: id,
+  slot: {},
+  props: { label },
+  on,
+})
+/** A live list: one row holds a title, linked when the row has a `url`. */
+const feed = (id: string, source: string, more: Partial<Node> = {}): Node => ({
+  id,
+  kind: 'list',
+  name: id,
+  slot: {},
+  repeat: { source: 'feed' },
+  live: { source, load: 'view', rows: 'rows' },
+  children: [
+    node(`${id}row`, 'column', [
+      text(`${id}t`, '', {
+        props: {
+          level: 'p',
+          runs: [
+            {
+              text: '',
+              bind: { from: 'item', field: 'title' },
+              bindHref: { from: 'item', field: 'url' },
+            },
+          ],
+        },
+      }),
+    ]),
+  ],
+  ...more,
+})
+const signIn = (): Node => ({
+  id: 'signin',
+  kind: 'form',
+  name: 'signin',
+  slot: {},
+  live: {
+    source: 'login',
+    load: 'submit',
+    send: { password: { field: 'pw' } },
+    then: [{ store: 'token', field: 'token' }],
+  },
+  children: [field('pw', 'pw', 'password')],
+})
+
+type Rig = {
+  p: Page
+  origin: string
+  api: Awaited<ReturnType<typeof startBackend>>
+  /** The requests the service saw whose path starts with `prefix`. */
+  calls: (prefix: string) => BackendCall[]
+}
+
+/** Builds a page from `children`, serves it as a built page (no dev script) with the live script, and opens it. */
+async function open(
+  t: TestContext,
+  children: Node[],
+  more: Partial<SiteDocument> = {},
+  delay?: Record<string, number>,
+): Promise<Rig> {
+  const api = await startBackend({ delay })
+  t.after(() => api.close())
+  const doc = siteWith(children, {
+    backends: [{ name: 'api', url: api.url }],
+    liveSources: [
+      { name: 'login', backend: 'api', path: '/login', method: 'POST' },
+      { name: 'items', backend: 'api', path: '/items' },
+      { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+      { name: 'html', backend: 'api', path: '/html' },
+      { name: 'big', backend: 'api', path: '/big' },
+      { name: 'bad', backend: 'api', path: '/bad-link' },
+    ],
+    values: [
+      {
+        name: 'token',
+        type: 'text',
+        initial: '',
+        keep: 'tab',
+        secret: { backend: 'api' },
+      },
+      { name: 'q', type: 'text', initial: '', keep: 'view' },
+      { name: 'page', type: 'number', initial: 0, keep: 'view' },
+    ],
+    ...more,
+  })
+  const page = compilePage(doc, 'home', {
+    registry,
+    links,
+    data: { rows: { feed: [] } },
+  })
+  assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
+  const live = page.assets!.find(a => a.path === '_culm/live.js')!
+  const server = createServer((req, res) => {
+    if (req.url === '/_culm/live.js')
+      res.setHeader('content-type', 'text/javascript').end(live.content)
+    else if (req.url === '/favicon.ico') res.writeHead(204).end()
+    else res.setHeader('content-type', 'text/html').end(page.html)
+  })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => new Promise<void>(r => server.close(() => r())))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const b = await openBrowser()
+  assert.ok(b.ok, JSON.stringify(b))
+  t.after(() => b.browser.close())
+  const p = await b.browser.newPage()
+  t.after(() => p.close())
+  await p.unblock()
+  await p.setViewport(1280, 900)
+  assert.ok((await p.goto(origin, 10000)).ok)
+  return {
+    p,
+    origin,
+    api,
+    calls: prefix => api.calls.filter(c => c.path.startsWith(prefix)),
+  }
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+/** Polls a page expression until it is truthy. */
+async function until(p: Page, expression: string, what = expression) {
+  for (let n = 0; n < 150; n++) {
+    if (await p.evaluate<boolean>(`!!(${expression})`)) return
+    await sleep(20)
+  }
+  assert.fail(`${what}: ${JSON.stringify(p.errors)}`)
+}
+/** The driver has no typing API: set the field and submit its form. */
+const fill = (key: string, value: string) =>
+  `document.querySelector('[data-key=${key}]').value=${JSON.stringify(value)}`
+const submit = (key: string) =>
+  `document.querySelector('[data-key=${key}]').form.requestSubmit()`
+const click = (label: string) =>
+  `[...document.querySelectorAll('button')].find(b=>b.textContent==='${label}').click()`
+/** The live node of a source: `data-l` carries its setting. */
+const live = (source: string) =>
+  `[...document.querySelectorAll('[data-l]')].find(e=>JSON.parse(e.getAttribute('data-l')).source==='${source}')`
+const state = (source: string) => `${live(source)}.getAttribute('data-s-live')`
+const stored = `JSON.stringify([...Object.entries(sessionStorage),...Object.entries(localStorage)])`
+
+test('sign_in_then_list: a wrong password shows the error and stores nothing, the right one stores the token', async t => {
+  const r = await open(t, [
+    signIn(),
+    button('load', 'Load', [{ on: 'click', do: { load: 'items' } }]),
+    feed('items', 'items', {
+      live: { source: 'items', load: 'trigger', rows: 'rows' },
+    }),
+  ])
+  await r.p.evaluate(`${fill('pw', 'nope')};${submit('pw')}`)
+  await until(r.p, `${state('login')}==='error'`)
+  assert.deepEqual(await r.p.evaluate(stored), '[]')
+  assert.equal(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-token')`),
+    'unset',
+  )
+  await r.p.evaluate(`${fill('pw', 'ok')};${submit('pw')}`)
+  await until(
+    r.p,
+    `document.documentElement.getAttribute('data-v-token')==='set'`,
+  )
+  assert.equal(await r.p.evaluate(state('login')), 'ready')
+  assert.ok((await r.p.evaluate<string>(stored)).includes('t-1'))
+  await r.p.evaluate(click('Load'))
+  await until(r.p, `${state('items')}==='ready'`)
+  const list = r.calls('/items')
+  assert.equal(list.length, 1)
+  assert.equal(list[0]!.auth, 'Bearer t-1')
+  assert.equal(
+    await r.p.evaluate(`${live('items')}.querySelectorAll('li').length`),
+    3,
+  )
+})
+
+test('search_and_paging: typing sets the value, one request follows the pause, next sends page=1', async t => {
+  const r = await open(t, [
+    {
+      id: 'search',
+      kind: 'form',
+      name: 'search',
+      slot: {},
+      on: [{ on: 'submit', do: { value: 'q', from: 'q' } }],
+      children: [field('qf', 'q', 'search')],
+    },
+    button('next', 'Next', [{ on: 'click', do: { value: 'page', by: 1 } }]),
+    feed('items', 'items', {
+      live: {
+        source: 'items',
+        load: 'view',
+        rows: 'rows',
+        send: { q: { value: 'q' }, page: { value: 'page' } },
+      },
+    }),
+  ])
+  // the first request (on view) has no token: the list says error
+  await until(r.p, `${state('items')}==='error'`)
+  await r.p.evaluate(`__culm.set('token','t-1')`)
+  assert.equal(r.calls('/items').length, 1)
+  await r.p.evaluate(`${fill('q', 'abc')};${submit('q')}`)
+  await sleep(100)
+  assert.equal(r.calls('/items').length, 1, 'waits out the pause')
+  await until(r.p, `${state('items')}==='ready'`)
+  assert.equal(r.calls('/items').length, 2)
+  assert.equal(r.calls('/items')[1]!.path, '/items?q=abc&page=0')
+  assert.match(
+    await r.p.evaluate<string>(`${live('items')}.textContent`),
+    /item abc\/0\/0/,
+  )
+  await r.p.evaluate(click('Next'))
+  await sleep(100)
+  assert.equal(r.calls('/items').length, 2)
+  await until(r.p, `/\\/1\\//.test(${live('items')}.textContent)`)
+  const calls = r.calls('/items')
+  assert.equal(calls.length, 3)
+  assert.equal(calls[2]!.path, '/items?q=abc&page=1')
+  assert.equal(calls[2]!.auth, 'Bearer t-1')
+})
+
+test('save_shows_result: the form posts JSON and the then state shows', async t => {
+  const r = await open(t, [
+    {
+      id: 'saveform',
+      kind: 'form',
+      name: 'saveform',
+      slot: {},
+      state: [{ name: 'saved', values: 'on-off', initial: 'off' }],
+      live: {
+        source: 'save',
+        load: 'submit',
+        send: { title: { field: 'title' }, n: { text: 3 } },
+        then: [{ show: 'saved', is: 'on' }],
+      },
+      children: [field('tf', 'title')],
+    },
+  ])
+  const form = live('save')
+  assert.equal(
+    await r.p.evaluate(`${form}.getAttribute('data-s-saved')`),
+    'off',
+  )
+  await r.p.evaluate(`${fill('title', 'hello')};${submit('title')}`)
+  await until(r.p, `${form}.getAttribute('data-s-saved')==='on'`)
+  const [save] = r.calls('/save')
+  assert.deepEqual(save!.body, { title: 'hello', n: 3 })
+  assert.equal(
+    await r.p.evaluate(`${form}.getAttribute('data-s-live')`),
+    'ready',
+  )
+})
+
+test('html_reply_is_error: an HTML answer is an error and none of it enters the page', async t => {
+  const r = await open(t, [feed('items', 'html')])
+  await until(r.p, `${state('html')}==='error'`)
+  assert.equal(
+    await r.p.evaluate(
+      `document.getElementById('from-reply')||document.querySelector('img[src=x]')`,
+    ),
+    null,
+  )
+  assert.equal(r.p.errors.filter(e => /alert|onerror/.test(e)).length, 0)
+})
+
+test('bad_link_is_dropped: the row is drawn without an href', async t => {
+  const r = await open(t, [feed('items', 'bad')])
+  await until(r.p, `${state('bad')}==='ready'`)
+  assert.equal(
+    await r.p.evaluate(`${live('bad')}.querySelectorAll('li').length`),
+    1,
+  )
+  assert.equal(
+    await r.p.evaluate(`${live('bad')}.querySelector('li a').textContent`),
+    'bad',
+  )
+  assert.equal(
+    await r.p.evaluate(
+      `${live('bad')}.querySelector('li a').hasAttribute('href')`,
+    ),
+    false,
+  )
+})
+
+test('rows_stop_at_ceiling: 50,000 rows draw exactly data-l-max rows in a built page of at most 2,000 elements', async t => {
+  const r = await open(t, [feed('items', 'big')])
+  await until(r.p, `${state('big')}==='ready'`)
+  const max = Number(
+    await r.p.evaluate(`${live('big')}.getAttribute('data-l-max')`),
+  )
+  assert.ok(max > 100 && max < 2000, `max ${max}`)
+  assert.equal(
+    await r.p.evaluate(`${live('big')}.querySelectorAll(':scope > li').length`),
+    max,
+  )
+  const all = await r.p.evaluate<number>(
+    `document.querySelectorAll('*').length`,
+  )
+  assert.ok(all <= 2000, `${all} elements`)
+})
+
+test('trap_field_blocks_send: a filled website field sends nothing', async t => {
+  const form: Node = {
+    id: 'saveform',
+    kind: 'form',
+    name: 'saveform',
+    slot: {},
+    live: {
+      source: 'save',
+      load: 'submit',
+      send: { title: { field: 'title' } },
+    },
+    children: [field('tf', 'title')],
+  }
+  const r = await open(t, [form])
+  await r.p.evaluate(
+    `${fill('title', 'spam')};document.querySelector('[name=website]').value='http://spam.example';${submit('title')}`,
+  )
+  await sleep(500)
+  assert.equal(r.calls('/save').length, 0)
+  // the same form sends once the trap is empty
+  await r.p.evaluate(
+    `document.querySelector('[name=website]').value='';${submit('title')}`,
+  )
+  for (let n = 0; n < 150 && !r.calls('/save').length; n++) await sleep(20)
+  assert.equal(r.calls('/save').length, 1)
+})
+
+test('sign_out_clears: clearing the token removes it, and the next list request is refused', async t => {
+  const r = await open(t, [
+    signIn(),
+    button('load', 'Load', [{ on: 'click', do: { load: 'items' } }]),
+    button('out', 'Sign out', [{ on: 'click', do: { clear: 'token' } }]),
+    feed('items', 'items', {
+      live: { source: 'items', load: 'trigger', rows: 'rows' },
+    }),
+  ])
+  await r.p.evaluate(`${fill('pw', 'ok')};${submit('pw')}`)
+  await until(
+    r.p,
+    `document.documentElement.getAttribute('data-v-token')==='set'`,
+  )
+  await r.p.evaluate(click('Load'))
+  await until(r.p, `${state('items')}==='ready'`)
+  assert.equal(r.calls('/items')[0]!.auth, 'Bearer t-1')
+  await r.p.evaluate(click('Sign out'))
+  assert.equal(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-token')`),
+    'unset',
+  )
+  assert.equal(await r.p.evaluate(stored), '[]')
+  await r.p.evaluate(click('Load'))
+  await until(r.p, `${state('items')}==='error'`)
+  const list = r.calls('/items')
+  assert.equal(list.length, 2)
+  assert.equal(list[1]!.auth, undefined)
+  assert.equal(
+    await r.p.evaluate(`${live('items')}.querySelectorAll('li').length`),
+    0,
+  )
+})
+
+test('password_never_stored: no storage entry and no data-v attribute holds the password', async t => {
+  const r = await open(t, [signIn()])
+  await r.p.evaluate(`${fill('pw', 'ok')};${submit('pw')}`)
+  await until(
+    r.p,
+    `document.documentElement.getAttribute('data-v-token')==='set'`,
+  )
+  // the password went out in the request only
+  assert.deepEqual(r.calls('/login')[0]!.body, { password: 'ok' })
+  const held = await r.p.evaluate<string[]>(
+    `[...Object.values(sessionStorage),...Object.values(localStorage),...[...document.documentElement.attributes].filter(a=>a.name.startsWith('data-v-')).map(a=>a.value),...document.querySelectorAll('[data-v-text]')].map(x=>x.textContent??x)`,
+  )
+  assert.ok(held.length > 0)
+  assert.ok(!held.some(v => v.includes('ok')), JSON.stringify(held))
+  // and the typed password does not stay in its field
+  assert.equal(
+    await r.p.evaluate(`document.querySelector('[data-key=pw]').value`),
+    '',
+  )
+})
+
+test('undeclared_origin_refused: a request from the page to another origin raises a policy violation', async t => {
+  const r = await open(t, [feed('items', 'items')])
+  await until(r.p, `${state('items')}==='error'`)
+  // the page may reach `localhost:<port>` only; the same service by its numeric address is another origin
+  await r.p.evaluate(
+    `window.__v=[];document.addEventListener('securitypolicyviolation',e=>__v.push(e.violatedDirective+' '+e.blockedURI));fetch('http://127.0.0.1:${r.api.port}/items').catch(()=>{})`,
+  )
+  await until(r.p, `__v.length>0`)
+  const v = await r.p.evaluate<string[]>(`__v`)
+  assert.match(v[0]!, /^connect-src http:\/\/127\.0\.0\.1:\d+/)
+  assert.equal(r.api.calls.filter(c => c.path === '/items').length, 1)
+})

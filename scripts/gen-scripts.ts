@@ -158,6 +158,8 @@ export function render(checked = RELEASE_CHECKED): string {
     `document,window,"/${GPU_HOST_PATH}","${GPU_HOST_INTEGRITY}"`,
     true,
   )
+  // an external script with its own integrity, like the GPU host: not one of the inline hashes
+  const LIVE_SCRIPT = shipHost('liveHost', 'hostLive')
   const scripts = {
     BASE_SCRIPT: minify(BASE_SOURCE),
     OPEN_SCRIPT: minify(OPEN_SOURCE),
@@ -169,6 +171,9 @@ export function render(checked = RELEASE_CHECKED): string {
     GPU_HOST_SCRIPT,
     GPU_HOST_INTEGRITY,
     GPU_LOADER_SCRIPT,
+    LIVE_PATH: '_culm/live.js',
+    LIVE_SCRIPT,
+    LIVE_INTEGRITY: hash(LIVE_SCRIPT),
   }
   // 0..31 preserve full/no-timeline selections. 32..47 are playback-only:
   // bits 0..2 as before, bit 3 for the GPU. Hash the exact joined script.

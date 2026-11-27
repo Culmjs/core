@@ -1,0 +1,710 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { LIVE_SCRIPT } from '../../src/scripts/scriptsMin.ts'
+import { hostLive } from '../../src/scripts/liveHost.ts'
+import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
+
+// A stand-in document: just what the live script reads, with the browser's behaviour for those calls.
+type Fn = (e?: unknown) => void
+class El {
+  attrs = new Map<string, string>()
+  kids: El[] = []
+  parent?: El
+  ls = new Map<string, Fn[]>()
+  value = ''
+  text = ''
+  content?: El
+  constructor(
+    public tag: string,
+    a: Record<string, string> = {},
+    kids: El[] = [],
+  ) {
+    for (const k in a) this.attrs.set(k, a[k]!)
+    kids.forEach(k => this.appendChild(k))
+  }
+  get isConnected(): boolean {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- a DOM stub walks its own parent chain
+    let e: El = this
+    while (e.parent) e = e.parent
+    return e.tag === 'html'
+  }
+  get textContent() {
+    return this.text
+  }
+  set textContent(v: string) {
+    this.text = v
+  }
+  get firstElementChild() {
+    return this.kids[0] ?? null
+  }
+  get parentNode(): El | null {
+    return this.parent ?? null
+  }
+  appendChild(k: El) {
+    k.parent = this
+    this.kids.push(k)
+    return k
+  }
+  insertBefore(k: El, ref: El) {
+    k.parent = this
+    this.kids.splice(this.kids.indexOf(ref), 0, k)
+    return k
+  }
+  remove() {
+    if (this.parent) this.parent.kids.splice(this.parent.kids.indexOf(this), 1)
+    this.parent = undefined
+  }
+  cloneNode(): El {
+    const c = new El(
+      this.tag,
+      Object.fromEntries(this.attrs),
+      this.kids.map(k => k.cloneNode()),
+    )
+    c.text = this.text
+    if (this.content) c.content = this.content.cloneNode()
+    return c
+  }
+  getAttribute(k: string) {
+    return this.attrs.get(k) ?? null
+  }
+  setAttribute(k: string, v: string) {
+    this.attrs.set(k, '' + v)
+    log.push(`${k}=${v}`)
+  }
+  removeAttribute(k: string) {
+    this.attrs.delete(k)
+  }
+  matches(sel: string): boolean {
+    return sel.split(',').some(one => {
+      const m = /^\s*([a-z]*)((?:\[[^\]]+\])*)\s*$/.exec(
+        one.replace(/#([\w-]+)/, '[id=$1]'),
+      )
+      if (!m) throw Error('stand-in selector: ' + one)
+      if (m[1] && m[1] !== this.tag) return false
+      return [...m[2]!.matchAll(/\[([^\]=]+)(?:=("?)([^\]"]*)\2)?\]/g)].every(
+        a =>
+          a[3] === undefined
+            ? this.attrs.has(a[1]!)
+            : this.attrs.get(a[1]!) === a[3],
+      )
+    })
+  }
+  querySelectorAll(sel: string): El[] {
+    return this.kids.flatMap(k => [
+      ...(k.matches(sel) ? [k] : []),
+      ...k.querySelectorAll(sel),
+    ])
+  }
+  querySelector(sel: string) {
+    return this.querySelectorAll(sel)[0] ?? null
+  }
+  closest(sel: string): El | null {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- a DOM stub walks its own parent chain
+    for (let e: El | undefined = this; e; e = e.parent)
+      if (e.matches(sel)) return e
+    return null
+  }
+  addEventListener(t: string, f: Fn) {
+    this.ls.set(t, [...(this.ls.get(t) ?? []), f])
+  }
+  fire(t: string) {
+    const e = { preventDefault: () => (prevented += 1) }
+    ;(this.ls.get(t) ?? []).forEach(f => f(e))
+  }
+}
+let log: string[] = []
+let prevented = 0
+
+type Call = {
+  url: string
+  init: {
+    method?: string
+    headers: Record<string, string>
+    credentials: string
+    body?: string
+    signal: AbortSignal
+  }
+  ok(body: unknown): void
+  bad(status?: boolean): void
+  html(): void
+}
+
+function rig(
+  o: {
+    config?: unknown
+    html?: El[]
+    deny?: 'session' | 'local'
+    stored?: Record<string, string>
+  } = {},
+) {
+  log = []
+  prevented = 0
+  const config = o.config ?? { b: {}, s: {}, v: {}, pages: {} }
+  const body = new El('body', {}, [
+    new El('script', { id: 'culm-live' }),
+    ...(o.html ?? []),
+  ])
+  body.kids[0]!.text = JSON.stringify(config)
+  const html = new El('html', {}, [body])
+  const calls: Call[] = []
+  const timers: { at: number; f: () => void; every?: number; id: number }[] = []
+  let now = 0
+  let id = 0
+  const store = (deny: boolean, seed: Record<string, string> = {}) => {
+    const m = new Map(Object.entries(seed))
+    return {
+      m,
+      s: {
+        getItem: (k: string) => {
+          if (deny) throw Error('denied')
+          return m.get(k) ?? null
+        },
+        setItem: (k: string, v: string) => {
+          if (deny) throw Error('denied')
+          m.set(k, v)
+        },
+        removeItem: (k: string) => {
+          if (deny) throw Error('denied')
+          m.delete(k)
+        },
+      },
+    }
+  }
+  const session = store(o.deny === 'session', o.stored)
+  const local = store(o.deny === 'local')
+  const where = { href: 'https://x.test/here' }
+  const nav: string[] = []
+  const w = {
+    get location() {
+      return new Proxy(where, {
+        set(_t, k, v) {
+          if (k === 'href') {
+            nav.push(v)
+            log.push('goTo=' + v)
+          }
+          return true
+        },
+      })
+    },
+    fetch: (url: string, init: Call['init']) =>
+      new Promise((resolve, reject) => {
+        calls.push({
+          url,
+          init,
+          ok: body =>
+            resolve({ ok: true, status: 200, json: async () => body }),
+          bad: () =>
+            resolve({ ok: false, status: 401, json: async () => ({}) }),
+          html: () =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: () => Promise.reject(new SyntaxError('not json')),
+            }),
+        })
+        init.signal?.addEventListener('abort', () => reject(new Error('abort')))
+      }),
+    setTimeout: (f: () => void, ms: number) => {
+      timers.push({ at: now + ms, f, id: ++id })
+      return id
+    },
+    clearTimeout: (t: number) => {
+      const i = timers.findIndex(x => x.id === t)
+      if (i >= 0) timers.splice(i, 1)
+    },
+    setInterval: (f: () => void, ms: number) => {
+      timers.push({ at: now + ms, f, every: ms, id: ++id })
+      return id
+    },
+    clearInterval: (t: number) => w.clearTimeout(t),
+    get sessionStorage() {
+      if (o.deny === 'session') throw Error('denied')
+      return session.s
+    },
+    get localStorage() {
+      if (o.deny === 'local') throw Error('denied')
+      return local.s
+    },
+    __culm: undefined as undefined | Record<string, (...a: unknown[]) => never>,
+  }
+  const doc = {
+    documentElement: html,
+    getElementById: (i: string) => html.querySelector(`[id=${i}]`),
+    querySelectorAll: (s: string) => html.querySelectorAll(s),
+    querySelector: (s: string) => html.querySelector(s),
+  }
+  // the script reaches AbortSignal listeners through the real one
+  const tick = async (ms: number) => {
+    const end = now + ms
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at)
+      const t = timers[0]
+      if (!t || t.at > end) break
+      now = t.at
+      if (t.every) t.at += t.every
+      else timers.shift()
+      t.f()
+      await flush()
+    }
+    now = end
+    await flush()
+  }
+  hostLive(doc as never, w as never)
+  return {
+    html,
+    body,
+    calls,
+    w,
+    store: { session, local },
+    nav,
+    tick,
+    culm: () =>
+      (w.__culm ?? {}) as unknown as {
+        get(n: string): unknown
+        set(n: string, v: unknown): void
+        load(s: string, send?: Record<string, unknown>): Promise<unknown[]>
+        scan(r: unknown): void
+      },
+  }
+}
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r))
+}
+
+const rowTpl = () => {
+  const tpl = new El('template')
+  tpl.content = new El('#fragment', {}, [
+    new El('li', {}, [
+      new El('span', { 'data-l-text': 'title' }),
+      new El('a', { 'data-l-href': 'url' }),
+    ]),
+  ])
+  return tpl
+}
+const list = (live: unknown, max = 3, extra: Record<string, string> = {}) =>
+  new El(
+    'ul',
+    {
+      id: 'w-list',
+      'data-l': JSON.stringify(live),
+      'data-s-live': 'loading',
+      'data-l-max': '' + max,
+      ...extra,
+    },
+    [rowTpl()],
+  )
+const rowsOf = (ul: El) => ul.kids.filter(k => k.tag === 'li')
+const titles = (ul: El) => rowsOf(ul).map(r => r.kids[0]!.text)
+
+const API = 'https://api.test'
+const ITEMS = ['api', '/items', 'GET', 0]
+const cfg = (more: Record<string, unknown> = {}) => ({
+  b: { api: API, other: 'https://other.test' },
+  s: {
+    items: ITEMS,
+    otherItems: ['other', '/items', 'GET', 0],
+    save: ['api', '/save', 'POST', 0],
+    cookie: ['api', '/c', 'GET', 1],
+  },
+  v: {
+    q: ['text', '', 'view'],
+    n: ['number', 0, 'view'],
+    token: ['text', '', 'view', 'api'],
+    ...more,
+  },
+  pages: { next: '/next/' },
+})
+
+test('superseded_reply_is_dropped', async () => {
+  const ul = list({
+    source: 'items',
+    load: 'view',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+  })
+  const r = rig({ config: cfg(), html: [ul] })
+  assert.equal(r.calls.length, 1)
+  assert.equal(ul.getAttribute('data-s-live'), 'loading')
+  r.culm().set('q', 'b')
+  await r.tick(300)
+  assert.equal(r.calls.length, 2)
+  // the first request was aborted by the second
+  assert.equal(r.calls[0]!.init.signal.aborted, true)
+  assert.equal(r.calls[1]!.init.signal.aborted, false)
+  assert.match(r.calls[1]!.url, /\?q=b$/)
+  r.calls[1]!.ok({ rows: [{ title: 'B' }] })
+  await flush()
+  // the first reply arrives last (a fetch that ignored the abort): it must not replace the newer rows
+  r.calls[0]!.ok({ rows: [{ title: 'A1' }, { title: 'A2' }] })
+  await flush()
+  assert.deepEqual(titles(ul), ['B'])
+  assert.equal(ul.getAttribute('data-s-live'), 'ready')
+})
+
+test('replies_run_in_order_goTo_last', async () => {
+  const form = new El(
+    'form',
+    {
+      'data-l': JSON.stringify({
+        source: 'save',
+        load: 'submit',
+        then: [
+          { goTo: 'next' },
+          { store: 'token', field: 'token' },
+          { show: 'done', is: 'on' },
+          { clear: 'q' },
+        ],
+      }),
+      'data-s-done': 'off',
+      'data-s-live': 'loading',
+    },
+    [new El('input', { 'data-key': 'a' })],
+  )
+  const r = rig({ config: cfg(), html: [form] })
+  r.culm().set('q', 'x')
+  log.length = 0
+  form.fire('submit')
+  assert.equal(prevented, 1)
+  r.calls[0]!.ok({ token: 'abc' })
+  await flush()
+  const at = (s: string) => log.findIndex(l => l === s)
+  assert.ok(at('data-v-token=set') >= 0, log.join())
+  assert.ok(at('data-s-done=on') > at('data-v-token=set'))
+  assert.ok(at('data-v-q=') > at('data-s-done=on'))
+  assert.ok(at('goTo=/next/') > at('data-v-q='))
+  assert.equal(log.at(-1), 'goTo=/next/')
+  // a secret reads only as set or unset, never as its text
+  assert.equal(r.culm().get('token'), 'set')
+  // a goTo with no entry in the page config does nothing
+  const gone = new El('form', {
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'submit',
+      then: [{ goTo: 'gone' }],
+    }),
+  })
+  const r2 = rig({ config: cfg(), html: [gone] })
+  gone.fire('submit')
+  r2.calls[0]!.ok({})
+  await flush()
+  assert.deepEqual(r2.nav, [])
+})
+
+test('view_tab_visits', () => {
+  const config = cfg({
+    a: ['text', 'x', 'view'],
+    b: ['text', 'x', 'tab'],
+    c: ['text', 'x', 'visits'],
+  })
+  const r = rig({ config })
+  for (const k of ['a', 'b', 'c']) r.culm().set(k, 'y-' + k)
+  assert.deepEqual([...r.store.session.m], [['culm-v-b', '"y-b"']])
+  assert.deepEqual([...r.store.local.m], [['culm-v-c', '"y-c"']])
+  assert.equal(r.html.getAttribute('data-v-a'), 'y-a')
+  // a stored value is read back by the next page view, and a stored value of the wrong type is ignored
+  const again = rig({
+    config: cfg({ b: ['text', 'x', 'tab'], n: ['number', 7, 'tab'] }),
+    stored: { 'culm-v-b': '"kept"', 'culm-v-n': '"nope"' },
+  })
+  assert.equal(again.culm().get('b'), 'kept')
+  assert.equal(again.culm().get('n'), 7)
+  // a storage that throws is survived: the value still works in memory
+  for (const deny of ['session', 'local'] as const) {
+    const d = rig({ config, deny })
+    assert.doesNotThrow(() => d.culm().set('b', 'z'))
+    assert.doesNotThrow(() => d.culm().set('c', 'z'))
+    assert.equal(d.culm().get('b'), 'z')
+    assert.equal(d.culm().get('c'), 'z')
+  }
+})
+
+test('secret_only_to_its_backend', async () => {
+  const mine = list({ source: 'items', load: 'trigger', rows: 'rows' })
+  const other = list({ source: 'otherItems', load: 'trigger', rows: 'rows' })
+  other.attrs.set('id', 'w-other')
+  const go = (id: string) =>
+    new El('button', { 'data-l-on': `click:load:${id}` })
+  const a = go('w-list'),
+    b = go('w-other')
+  const r = rig({ config: cfg(), html: [mine, other, a, b] })
+  r.culm().set('token', 't-1')
+  assert.equal(r.html.getAttribute('data-v-token'), 'set')
+  a.fire('click')
+  b.fire('click')
+  assert.equal(r.calls.length, 2)
+  assert.equal(r.calls[0]!.url, API + '/items')
+  assert.equal(r.calls[0]!.init.headers.Authorization, 'Bearer t-1')
+  assert.equal(r.calls[1]!.url, 'https://other.test/items')
+  assert.equal(r.calls[1]!.init.headers.Authorization, undefined)
+  // the secret is never mirrored as text
+  assert.ok(![...r.html.attrs.values()].some(v => v.includes('t-1')))
+  // unset: no header anywhere
+  r.culm().set('token', '')
+  assert.equal(r.html.getAttribute('data-v-token'), 'unset')
+  a.fire('click')
+  assert.equal(r.calls[2]!.init.headers.Authorization, undefined)
+})
+
+test('credentials follow the source, and a POST sends its JSON', async () => {
+  const f = new El(
+    'form',
+    {
+      'data-l': JSON.stringify({
+        source: 'save',
+        load: 'submit',
+        send: { a: { field: 'a' }, k: { text: 3 }, n: { value: 'n' } },
+      }),
+    },
+    [new El('input', { 'data-key': 'a' })],
+  )
+  ;(f.kids[0] as El).value = 'hello'
+  const c = list({ source: 'cookie', load: 'view' })
+  const r = rig({ config: cfg(), html: [f, c] })
+  assert.equal(r.calls[0]!.init.credentials, 'same-origin')
+  f.fire('submit')
+  const post = r.calls[1]!
+  assert.equal(post.init.credentials, 'omit')
+  assert.equal(post.init.method, 'POST')
+  assert.equal(post.init.headers['Content-Type'], 'application/json')
+  assert.deepEqual(JSON.parse(post.init.body!), { a: 'hello', k: 3, n: 0 })
+})
+
+test('by_never_below_zero', () => {
+  const up = new El('button', { 'data-l-on': 'click:value:n:by:1' })
+  const down = new El('button', { 'data-l-on': 'click:value:n:by:-1' })
+  const r = rig({ config: cfg(), html: [up, down] })
+  down.fire('click')
+  assert.equal(r.culm().get('n'), 0)
+  up.fire('click')
+  up.fire('click')
+  assert.equal(r.culm().get('n'), 2)
+  for (let i = 0; i < 5; i++) down.fire('click')
+  assert.equal(r.culm().get('n'), 0)
+  assert.equal(r.html.getAttribute('data-v-n'), '0')
+})
+
+test('value_change_reloads_once_after_300ms', async () => {
+  const ul = list({
+    source: 'items',
+    load: 'view',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+  })
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok({ rows: [] })
+  await flush()
+  assert.equal(ul.getAttribute('data-s-live'), 'empty')
+  r.culm().set('q', 'a')
+  await r.tick(100)
+  r.culm().set('q', 'ab')
+  await r.tick(100)
+  r.culm().set('q', 'abc')
+  await r.tick(299)
+  assert.equal(r.calls.length, 1)
+  await r.tick(1)
+  assert.equal(r.calls.length, 2)
+  assert.match(r.calls[1]!.url, /\?q=abc$/)
+  await r.tick(5000)
+  assert.equal(r.calls.length, 2)
+  // setting the same value again is no change
+  r.culm().set('q', 'abc')
+  await r.tick(1000)
+  assert.equal(r.calls.length, 2)
+  // a form that sends on submit is not sent by a value change
+  const f = new El('form', {
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'submit',
+      send: { q: { value: 'q' } },
+    }),
+  })
+  const s = rig({ config: cfg(), html: [f] })
+  s.culm().set('q', 'x')
+  await s.tick(1000)
+  assert.equal(s.calls.length, 0)
+})
+
+test('load refuses a source the page does not have, and answers rows', async () => {
+  const r = rig({ config: cfg() })
+  await assert.rejects(r.culm().load('missing'))
+  await assert.rejects(r.culm().load('__proto__'))
+  const p = r.culm().load('items', { q: 'z' })
+  assert.equal(r.calls[0]!.url, API + '/items?q=z')
+  r.calls[0]!.ok({ rows: [1, 2] })
+  assert.deepEqual(await p, [1, 2])
+  const bad = r.culm().load('items')
+  r.calls[1]!.ok({ nothing: 1 })
+  await assert.rejects(bad)
+})
+
+test('rows: text, checked links and images, the ceiling, and a bad reply is an error', async () => {
+  const ul = list(
+    {
+      source: 'items',
+      load: 'view',
+      rows: 'rows',
+      else: [{ show: 'oops', is: 'on' }],
+    },
+    2,
+    {
+      'data-s-oops': 'off',
+    },
+  )
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok({
+    rows: [
+      { title: 'one', url: 'javascript:alert(1)' },
+      { title: 'two', url: '/ok' },
+      { title: 'three', url: 'https://a.test/' },
+    ],
+  })
+  await flush()
+  assert.deepEqual(titles(ul), ['one', 'two'])
+  const [a, b] = rowsOf(ul).map(x => x.kids[1]!)
+  assert.equal(a!.getAttribute('href'), null)
+  assert.equal(b!.getAttribute('href'), 'https://x.test/ok')
+  // the template stays last, rows are never reused
+  assert.equal(ul.kids.at(-1)!.tag, 'template')
+  // rows that are not a list, a non-2xx answer and a non-JSON answer are each an error that runs else
+  for (const how of ['rows', 'bad', 'html'] as const) {
+    const t = rig({
+      config: cfg(),
+      html: [
+        list(
+          {
+            source: 'items',
+            load: 'view',
+            rows: 'rows',
+            else: [{ show: 'oops', is: 'on' }],
+          },
+          2,
+          { 'data-s-oops': 'off' },
+        ),
+      ],
+    })
+    const u = t.body.kids[1]!
+    if (how === 'rows') t.calls[0]!.ok({ rows: 'nope' })
+    else if (how === 'bad') t.calls[0]!.bad()
+    else t.calls[0]!.html()
+    await flush()
+    assert.equal(u.getAttribute('data-s-live'), 'error', how)
+    assert.equal(u.getAttribute('data-s-oops'), 'on', how)
+    assert.deepEqual(rowsOf(u), [])
+  }
+})
+
+test('trap field: a filled website field sends nothing', () => {
+  const f = new El(
+    'form',
+    { 'data-l': JSON.stringify({ source: 'save', load: 'submit' }) },
+    [new El('input', { name: 'website' })],
+  )
+  const r = rig({ config: cfg(), html: [f] })
+  ;(f.kids[0] as El).value = 'http://spam.example'
+  f.fire('submit')
+  assert.equal(r.calls.length, 0)
+  assert.equal(prevented, 1)
+  ;(f.kids[0] as El).value = ''
+  f.fire('submit')
+  assert.equal(r.calls.length, 1)
+})
+
+test('every reloads on its interval (never faster than 5 s) and stops when the node leaves the page', async () => {
+  const ul = list({ source: 'items', load: { every: 1 }, rows: 'rows' })
+  const r = rig({ config: cfg(), html: [ul] })
+  assert.equal(r.calls.length, 1)
+  await r.tick(4999)
+  assert.equal(r.calls.length, 1)
+  await r.tick(1)
+  assert.equal(r.calls.length, 2)
+  ul.remove()
+  await r.tick(20000)
+  assert.equal(r.calls.length, 2)
+})
+
+test('a shown value follows the value, and a second scan wires nothing twice', async () => {
+  const show = new El('span', { 'data-v-text': 'q' })
+  const n = new El('input', { type: 'number', 'data-key': 'age' })
+  n.value = '41'
+  ;(n as unknown as { type: string }).type = 'number'
+  const f = new El(
+    'form',
+    {
+      'data-l': JSON.stringify({
+        source: 'save',
+        load: 'submit',
+        send: { age: { field: 'age' } },
+      }),
+    },
+    [n],
+  )
+  const r = rig({ config: cfg(), html: [show, f] })
+  r.culm().set('q', 'hi')
+  assert.equal(show.text, 'hi')
+  r.culm().scan(r.html)
+  r.culm().scan(r.html)
+  f.fire('submit')
+  assert.equal(r.calls.length, 1)
+  // a number field is sent as a number
+  assert.deepEqual(JSON.parse(r.calls[0]!.init.body!), { age: 41 })
+  // a name the page does not declare, or one of the prototype's, is not a value
+  r.culm().set('constructor', 'x')
+  assert.equal(r.culm().get('constructor'), undefined)
+  assert.equal(r.culm().get('nope'), undefined)
+})
+
+test('a scanned root that brings its own config adds to what the script knows; a second run changes nothing', async () => {
+  const r = rig({ config: cfg() })
+  r.culm().set('q', 'kept')
+  const next = new El('div', {}, [
+    new El('script', { id: 'culm-live' }),
+    new El('span', { 'data-v-text': 'fresh' }),
+  ])
+  next.kids[0]!.text = JSON.stringify({
+    b: { more: 'https://more.test' },
+    s: { extra: ['more', '/extra', 'GET', 0] },
+    v: { fresh: ['text', 'new', 'view'], q: ['text', 'reset', 'view'] },
+    pages: { two: '/two/' },
+  })
+  r.body.appendChild(next)
+  r.culm().scan(next)
+  const p = r.culm().load('extra')
+  assert.equal(r.calls[0]!.url, 'https://more.test/extra')
+  r.calls[0]!.ok([1])
+  assert.deepEqual(await p, [1])
+  assert.equal(r.culm().get('fresh'), 'new')
+  assert.equal(next.kids[1]!.text, 'new')
+  // a value the script already holds keeps what it holds
+  assert.equal(r.culm().get('q'), 'kept')
+  // the script was already running: a second run does nothing
+  const first = r.w.__culm
+  hostLive(
+    {
+      documentElement: r.html,
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    } as never,
+    r.w as never,
+  )
+  assert.equal(r.w.__culm, first)
+})
+
+test('a typed password is cleared only by the form that sent it', async () => {
+  const pw = new El('input', { 'data-key': 'pw', type: 'password' })
+  pw.value = 'secret'
+  const inner = list({ source: 'items', load: 'view', rows: 'rows' })
+  const form = new El('form', {}, [pw, inner])
+  const r = rig({ config: cfg(), html: [form] })
+  r.calls[0]!.ok({ rows: [] })
+  await flush()
+  assert.equal(pw.value, 'secret')
+})
+
+test('LIVE_SCRIPT stays within its ceiling and is plain ES2017', () => {
+  assert.ok(byteLength(LIVE_SCRIPT) > 0)
+  assert.ok(byteLength(LIVE_SCRIPT) <= BUDGETS.liveScript)
+  assert.ok(
+    !/innerHTML|insertAdjacentHTML|eval\(|document\.write/.test(LIVE_SCRIPT),
+  )
+})

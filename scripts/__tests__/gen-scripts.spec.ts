@@ -23,6 +23,9 @@ import {
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  LIVE_SCRIPT,
+  LIVE_INTEGRITY,
+  INLINE_HASHES,
 } from '../../packages/core/src/scripts/scriptsMin.ts'
 import {
   pageScriptPolicy,
@@ -149,6 +152,26 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     ])
       assert.ok(!s.includes(word), word)
   }
+})
+
+test('the live script is a file of its own: ES2017, no markup writes, its hash is no inline hash', () => {
+  const out = (target: string) =>
+    transformSync(LIVE_SCRIPT, { target, minify: false }).code
+  assert.equal(out('es2017'), out('esnext'))
+  for (const word of [
+    'innerHTML',
+    'insertAdjacentHTML',
+    'eval(',
+    'new Function',
+    'document.write',
+  ])
+    assert.ok(!LIVE_SCRIPT.includes(word), word)
+  assert.equal(
+    LIVE_INTEGRITY,
+    `sha256-${createHash('sha256').update(LIVE_SCRIPT).digest('base64')}`,
+  )
+  assert.equal(INLINE_HASHES.length, 48)
+  assert.ok(!INLINE_HASHES.includes(LIVE_INTEGRITY))
 })
 
 test('probeMin.ts is current', () => {
