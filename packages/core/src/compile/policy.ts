@@ -1,0 +1,94 @@
+import type { Backend } from '../document/index.ts'
+import { EMBEDS } from '../document/embed.ts'
+import { backendUrlOk, originOk, urlOk } from '../document/rules.ts'
+
+export type PolicyInput = {
+  /** The hashes of every script the site runs; a frame's script hash goes here too, because a `srcdoc` frame inherits this policy. */
+  scriptHashes: Iterable<string>
+  worker?: boolean
+  wasm?: boolean
+  backends?: Backend[]
+  /** With `img`, images may come only from these origins; without it, from any `https:` address. */
+  origins?: { img?: string[] }
+  /** Origins of a host that serves the site's own files from elsewhere: added to images, fonts and media. */
+  assetOrigins?: string[]
+  /** The embed providers the site uses. */
+  embeds?: string[]
+  /** Where a form posts to: an origin, or `'self'`. */
+  formAction?: string
+  /** True when the pages fetch each other (body swap). */
+  navigation?: boolean
+}
+
+const unique = (xs: (string | undefined)[]) => [
+  ...new Set(xs.filter((x): x is string => x !== undefined)),
+]
+/** An origin the policy may carry, or undefined: the text must already be a plain origin. */
+const plain = (o: string | undefined) =>
+  o !== undefined && originOk(o) ? o : undefined
+const list = (sources: string[], none = "'none'") =>
+  sources.length ? sources.join(' ') : none
+
+/**
+ * The one policy of a site, starting from nothing and opening each resource kind to the origins the site declares. It is the text of
+ * the `<meta>` in every page; `policyHeader` adds what only a header can carry.
+ */
+export function sitePolicy(input: PolicyInput): string {
+  const backends = unique(
+    (input.backends ?? []).map(b =>
+      backendUrlOk(b.url) ? new URL(b.url).origin : undefined,
+    ),
+  )
+  const assets = unique((input.assetOrigins ?? []).map(plain))
+  const used = unique(input.embeds ?? []).filter(e => Object.hasOwn(EMBEDS, e))
+  const frames = unique(used.map(e => new URL(EMBEDS[e].src).origin))
+  const posters = unique(
+    used.map(e => {
+      const p = EMBEDS[e].poster
+      return p ? new URL(p).origin : undefined
+    }),
+  )
+  const hashes = unique([...input.scriptHashes])
+    .filter(h => /^sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}$/.test(h))
+    .map(h => `'${h}'`)
+  if (input.wasm) hashes.push("'wasm-unsafe-eval'")
+  const images = input.origins?.img
+  const imageSources =
+    images === undefined
+      ? ['https:']
+      : unique([...images.map(plain), ...posters])
+  const formAction = unique([
+    input.formAction === "'self'" ? input.formAction : plain(input.formAction),
+    ...backends,
+  ])
+  return [
+    "default-src 'none'",
+    `script-src ${list(hashes)}`,
+    "style-src 'unsafe-inline'",
+    `img-src ${["'self'", 'data:', ...imageSources, ...assets].join(' ')}`,
+    `font-src ${["'self'", ...assets].join(' ')}`,
+    `media-src ${["'self'", ...assets].join(' ')}`,
+    `frame-src ${list(frames)}`,
+    `connect-src ${list(unique([input.navigation ? "'self'" : undefined, ...backends]))}`,
+    `form-action ${list(formAction, "'self'")}`,
+    `worker-src ${input.worker ? 'blob:' : "'none'"}`,
+    "base-uri 'none'",
+    "object-src 'none'",
+  ].join('; ')
+}
+
+/** The policy as a response header: it adds `frame-ancestors`, which a `<meta>` ignores, and a `report-uri` when a backend takes reports. */
+export function policyHeader(site: { policy: string; reportUri?: string }) {
+  return `${site.policy}; frame-ancestors 'self'${site.reportUri && /^https?:\/\/[^\s;,]+$/.test(site.reportUri) ? `; report-uri ${site.reportUri}` : ''}`
+}
+
+/** The `form-action` source for the address a form posts to: `'self'` for an address on this site, the origin for another, nothing for one that is not allowed. */
+export function formSource(to: string | undefined): string | undefined {
+  if (to === undefined || !urlOk(to)) return undefined
+  if (to.startsWith('/')) return "'self'"
+  try {
+    return plain(new URL(to).origin)
+  } catch {
+    return undefined
+  }
+}

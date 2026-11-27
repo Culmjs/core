@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaultSiteStyles, type SiteDocument } from '@culmjs/core'
-import type { Op } from '@culmjs/core/ops'
+import {
+  createRegistry,
+  defaultSiteStyles,
+  type SiteDocument,
+} from '@culmjs/core'
+import { apply, memoryStore, restore, type Op } from '@culmjs/core/ops'
 import { LOOK, siteWith, text } from '../../../core/__tests__/kit.ts'
 import { protect } from '../../src/mcp/protect.ts'
 
@@ -108,4 +112,64 @@ test("a field of a form is required by core's rule, and a form marked off is not
   assert.equal(protect(req('a', false), d)?.rule, 'protected')
   ;(form as { required?: boolean }).required = false
   assert.equal(protect(req('a', false), d), undefined)
+})
+
+const BACKENDS: Op = {
+  op: 'setBackends',
+  backends: [{ name: 'api', url: 'https://api.example.com' }],
+}
+const ORIGINS: Op = { op: 'setOrigins', origins: { img: [] } }
+
+test('setBackends and setOrigins are refused with the one message, whatever they hold', () => {
+  for (const op of [
+    BACKENDS,
+    ORIGINS,
+    { op: 'setBackends', backends: [] } as Op,
+    { op: 'setOrigins', origins: null } as Op,
+  ]) {
+    const p = protect(op, doc())
+    assert.equal(p?.code, 'POLICY_VIOLATION')
+    assert.equal(
+      p?.message,
+      "Declaring a backend is a person's change to the project.",
+    )
+  }
+})
+
+test('a restore that changes the backends or the origins is refused, one that does not is allowed', async () => {
+  const reg = createRegistry()
+  const store = memoryStore({ s: doc() })
+  const go = (
+    baseRevision: number,
+    key: string,
+    ops: Op[],
+    allow?: typeof protect,
+  ) => apply(store, reg, { site: 's', baseRevision, key, ops }, allow)
+  // a person declares them (no guard), then an agent edits under the guard
+  assert.ok((await go(0, 'a', [BACKENDS, ORIGINS])).ok)
+  assert.ok(
+    (
+      await go(
+        1,
+        'b',
+        [{ op: 'setText', tree: T, id: 'free', text: 'x' }],
+        protect,
+      )
+    ).ok,
+  )
+  const back = await restore(
+    store,
+    reg,
+    { site: 's', to: 0, baseRevision: 2, key: 'c' },
+    protect,
+  )
+  assert.ok(!back.ok)
+  assert.equal(!back.ok && back.problems[0].code, 'POLICY_VIOLATION')
+  const same = await restore(
+    store,
+    reg,
+    { site: 's', to: 1, baseRevision: 2, key: 'd' },
+    protect,
+  )
+  assert.ok(same.ok)
 })

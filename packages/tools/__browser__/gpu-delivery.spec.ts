@@ -5,7 +5,12 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import test from 'node:test'
-import { compilePage, compileSite, createRegistry } from '@culmjs/core'
+import {
+  compilePage,
+  compileSite,
+  createRegistry,
+  sitePolicy,
+} from '@culmjs/core'
 import { node, siteWith, text, twoPages } from '../../core/__tests__/kit.ts'
 import { parse } from 'jsonc-parser'
 import { DomUtils, parseDocument } from 'htmlparser2'
@@ -28,6 +33,10 @@ async function wait(page: Page, condition: string) {
   )
 }
 const asset = '/_culm/gpu.js'
+
+/** The policies the browser enforces on the page, read from the violation an unhashed inline script raises (one event for each policy it breaks). The site policy refuses the page's own `fetch`, so the headers cannot be read that way. */
+const ENFORCED = `new Promise(r=>{const seen=[];document.addEventListener('securitypolicyviolation',e=>seen.push(e.originalPolicy));const s=document.createElement('script');s.text='0';document.head.append(s);setTimeout(()=>r(seen),100)})`
+
 test('the published, dev and isolated measurement pages deliver the SRI host under their actual policies', async t => {
   const dir = await copyFixture('site-basic')
   await gpuFolder(dir, true)
@@ -106,7 +115,8 @@ test('the published, dev and isolated measurement pages deliver the SRI host und
         assert.ok((await p.goto(origin, 5000)).ok)
         assert.equal(
           await p.evaluate(`document.querySelector('[http-equiv]').content`),
-          policy,
+          // a <meta> cannot carry frame-ancestors, so the header has one more directive
+          policy.replace("; frame-ancestors 'self'", ''),
         )
         assert.ok(
           await p.evaluate(
@@ -294,7 +304,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
     .trim()
   const html = await readFile(join(built.out, 'index.html'), 'utf8')
   assert.match(policy, /worker-src blob:/)
-  assert.doesNotMatch(policy, /unsafe-/)
+  assert.doesNotMatch(policy, /script-src[^;]*unsafe-/)
   const checkOwners = (html: string) => {
     assert.match(html, /src="\/assets\/absent.svg"/)
     assert.match(html, /\/assets\/scene.svg/)
@@ -347,10 +357,13 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
       const seen: {
         meta: string
         html: string
-        headers: string[]
+        enforced: string[]
         imageWidth: number
         backgrounds: string[]
       }[] = []
+      // the runner's own answers, asked for the paths a page and its assets are served at
+      let answers:
+        ((url: string) => Promise<{ policy?: string } | undefined>) | undefined
       try {
         const result = await runMeasure({
           registry: project.registry,
@@ -368,11 +381,15 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
               const page = await b.browser.newPage()
               return {
                 ...page,
+                answer: fn => {
+                  answers = fn
+                  return page.answer(fn)
+                },
                 goto: async (url, timeout) => {
                   const r = await page.goto(url, timeout)
                   seen.push(
                     await page.evaluate(
-                      `(async()=>({meta:document.querySelector('[http-equiv]').content,html:document.body.innerHTML,imageWidth:document.querySelector('img[src="${figure}"]').naturalWidth,backgrounds:['figure','absent'].map(id=>getComputedStyle(document.querySelector('[data-id="'+id+'"]')).backgroundImage),headers:await Promise.all(${JSON.stringify(['/', ...paths])}.map(async path=>(await fetch(path)).headers.get('content-security-policy')))}))()`,
+                      `(async()=>({meta:document.querySelector('[http-equiv]').content,html:document.body.innerHTML,imageWidth:document.querySelector('img[src="${figure}"]').naturalWidth,backgrounds:['figure','absent'].map(id=>getComputedStyle(document.querySelector('[data-id="'+id+'"]')).backgroundImage),enforced:await ${ENFORCED}}))()`,
                     ),
                   )
                   return r
@@ -383,13 +400,28 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
         })
         assert.deepEqual(result.incomplete, [])
         assert.equal(seen.length, 1)
-        assert.equal(seen[0].meta, policy)
+        assert.equal(
+          seen[0].meta,
+          policy.replace("; frame-ancestors 'self'", ''),
+        )
         assert.equal(seen[0].imageWidth, 10)
         assert.match(seen[0].backgrounds[0], /\/assets\/scene.svg"\)/)
         assert.match(seen[0].backgrounds[1], /\/assets\/ordinary"\)/)
-        for (const h of seen[0].headers)
-          assert.equal(h?.split(', ').at(-1), policy)
-        assert.match(seen[0].headers[0], /sandbox allow-scripts/)
+        // the page runs under the site policy and the measurement sandbox, and every route is answered with the site policy
+        assert.ok(
+          seen[0].enforced.includes(policy),
+          seen[0].enforced.join(' | '),
+        )
+        assert.ok(
+          seen[0].enforced.some(e => e.startsWith('sandbox allow-scripts')),
+        )
+        for (const path of ['/', ...paths])
+          assert.equal(
+            (await answers!(new URL(path, 'https://site.culm.invalid').href))
+              ?.policy,
+            policy,
+            path,
+          )
         checkOwners(seen[0].html)
       } finally {
         await b.browser.close()
@@ -457,7 +489,7 @@ test('an explicitly measured draft runs its own joined state script under its pa
   const hash = createHash('sha256')
     .update(standalone.scripts.map(s => s.code).join(';'))
     .digest('base64')
-  const expected = `script-src 'sha256-${hash}'; worker-src 'none'; base-uri 'none'; object-src 'none'`
+  const expected = sitePolicy({ scriptHashes: [`sha256-${hash}`] })
   assert.ok(!deployed.includes(hash))
   const b = await openBrowser()
   assert.ok(b.ok)
@@ -465,9 +497,10 @@ test('an explicitly measured draft runs its own joined state script under its pa
     before: string
     after: string
     meta: string
-    page: string
-    asset: string
+    enforced: string[]
   }[] = []
+  let answers:
+    ((url: string) => Promise<{ policy?: string } | undefined>) | undefined
   try {
     const result = await runMeasure({
       registry,
@@ -487,14 +520,17 @@ test('an explicitly measured draft runs its own joined state script under its pa
           const page = await b.browser.newPage()
           return {
             ...page,
+            answer: fn => {
+              answers = fn
+              return page.answer(fn)
+            },
             goto: async (url, timeout) => {
               const r = await page.goto(url, timeout)
               seen.push(
                 await page.evaluate(`(async()=>{
             const holder=document.querySelector('[data-s-panel]'),before=holder.dataset.sPanel;
             document.querySelector('[data-id="switch"]').click();
-            const policy=async url=>(await fetch(url)).headers.get('content-security-policy');
-            return {before,after:holder.dataset.sPanel,meta:document.querySelector('[http-equiv]').content,page:await policy(location.pathname),asset:await policy('/assets/note.html')}
+            return {before,after:holder.dataset.sPanel,meta:document.querySelector('[http-equiv]').content,enforced:await ${ENFORCED}}
           })()`),
               )
               return r
@@ -508,10 +544,12 @@ test('an explicitly measured draft runs its own joined state script under its pa
     assert.equal(seen.length, 1)
     assert.deepEqual([seen[0].before, seen[0].after], ['off', 'on'])
     assert.equal(seen[0].meta, expected)
-    assert.equal(seen[0].page.split(', ').at(-1), expected)
-    assert.equal(seen[0].asset.split(', ').at(-1), deployed)
-    assert.match(seen[0].page, /sandbox allow-scripts/)
-    assert.match(seen[0].asset, /sandbox allow-scripts/)
+    assert.ok(seen[0].enforced.includes(expected), seen[0].enforced.join(' | '))
+    assert.ok(seen[0].enforced.some(e => e.startsWith('sandbox allow-scripts')))
+    const at = (path: string) =>
+      answers!(new URL(path, 'https://site.culm.invalid').href)
+    assert.equal((await at('/about'))?.policy, expected)
+    assert.equal((await at('/assets/note.html'))?.policy, deployed)
   } finally {
     await b.browser.close()
   }

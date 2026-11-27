@@ -1,6 +1,7 @@
 import type { Problem, SiteDocument } from '../document/index.ts'
 import { byteLength, type PageStats } from './budgets.ts'
-import { scriptPolicy, withPolicy } from './gpuPolicy.ts'
+import { withPolicy } from './gpuPolicy.ts'
+import { formSource, policyHeader, sitePolicy } from './policy.ts'
 import {
   build,
   failed,
@@ -33,6 +34,10 @@ export type Manifest = {
 
 export type CompiledSite = {
   files: { path: string; content: string }[]
+  /** The policy every page carries in its `<meta>`: what a `<meta>` can carry. `policyHeader` is the same with what only a header can. */
+  policy: string
+  /** Where policy violation reports go, when a backend takes them. */
+  reportUri?: string
   manifest: Manifest
   problems: Problem[]
 }
@@ -63,12 +68,19 @@ export function compileSite(
   } catch (e) {
     invalid = failed('site', e)
   }
-  if (invalid.length) return { files, manifest, problems: invalid }
+  if (invalid.length)
+    return {
+      files,
+      policy: sitePolicy({ scriptHashes: [] }),
+      manifest,
+      problems: invalid,
+    }
   const problems: Problem[] = []
   const live = { ...options, mode: 'live' as const }
   const hashes = new Set<string>()
   let worker = false
   let wasm = false
+  const embeds = new Set<string>()
   const wasmModules = new Map<
     string,
     NonNullable<Manifest['wasmModules']>[number]
@@ -100,6 +112,7 @@ export function compileSite(
     if (!r.ok) continue
     worker ||= r.scripts.some(s => s.worker)
     wasm ||= !!r.gpu?.usesWasm
+    r.embeds.forEach(e => embeds.add(e))
     // a slug is a validated site path, so distinct slugs are distinct files
     const path =
       page.slug === '/' ? 'index.html' : `${page.slug.slice(1)}/index.html`
@@ -119,13 +132,25 @@ export function compileSite(
     }
   }
   if (wasmModules.size) manifest.wasmModules = [...wasmModules.values()]
+  const policy = sitePolicy({
+    scriptHashes: hashes,
+    worker,
+    wasm,
+    backends: doc.backends,
+    origins: doc.origins,
+    assetOrigins: options.assetOrigins,
+    embeds: [...embeds],
+    // a form with no `links.form` posts to its own page
+    formAction: formSource(options.links?.form?.()) ?? "'self'",
+  })
+  const reporter = doc.backends?.find(b => b.reports)
+  const reportUri = reporter && `${reporter.url}/csp-report`
   if (files.length) {
-    const policy = scriptPolicy(hashes, worker, wasm)
     for (const page of files) page.content = withPolicy(page.content, policy)
     for (const [path, content] of assets) files.push({ path, content })
     files.push({
       path: '_headers',
-      content: `/*\n  Content-Security-Policy: ${policy}\n`,
+      content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n`,
     })
   }
   if (!doc.pages.some(p => p.on && p.slug === '/'))
@@ -134,5 +159,5 @@ export function compileSite(
       path: 'pages',
       message: 'No page that is on has the slug "/".',
     })
-  return { files, manifest, problems }
+  return { files, policy, ...(reportUri && { reportUri }), manifest, problems }
 }

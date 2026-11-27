@@ -1,4 +1,5 @@
 export { emptySite } from './empty.ts'
+export type { Backend } from './app.ts'
 export { KINDS, MAX_DEPTH, MAX_NODES, kindSpec } from './kinds.ts'
 export type { KindSpec, PropField } from './kinds.ts'
 export {

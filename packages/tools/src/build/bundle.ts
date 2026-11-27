@@ -10,8 +10,8 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { FONTS, buildIdentity, compileSite } from '@culmjs/core'
-import type { Manifest, SiteDocument } from '@culmjs/core'
+import { FONTS, buildIdentity, compileSite, policyHeader } from '@culmjs/core'
+import type { CompiledSite, Manifest, SiteDocument } from '@culmjs/core'
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import type { Loaded } from '../folder/load.ts'
@@ -71,7 +71,15 @@ export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
     const top = p.slug.split('/')[1]
     if (
       p.on &&
-      ['assets', '_fonts', '_culm', '_headers', MANIFEST_FILE].includes(top)
+      [
+        'assets',
+        '_fonts',
+        '_culm',
+        '_headers',
+        'vercel.json',
+        'firebase.json',
+        MANIFEST_FILE,
+      ].includes(top)
     )
       problems.push(
         loaded.map.locateProblem(
@@ -82,6 +90,44 @@ export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
       )
   }
   return problems
+}
+
+/** How the policy reaches the visitor on a host: in a response header, or only in the `<meta>` of each page (which cannot carry `frame-ancestors` or `report-uri`). */
+export type PolicyDelivery = 'header' | 'meta-only'
+export const policyDelivery = (
+  host: Project['config']['host'],
+): PolicyDelivery => (host === 'github-pages' ? 'meta-only' : 'header')
+
+/** The files a host needs to send the policy as a header, besides `_headers` (which Netlify and Cloudflare Pages read). */
+export function hostFiles(
+  host: Project['config']['host'],
+  site: CompiledSite,
+): { path: string; content: string }[] {
+  const header = { key: 'Content-Security-Policy', value: policyHeader(site) }
+  const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n'
+  if (host === 'vercel')
+    return [
+      {
+        path: 'vercel.json',
+        content: json({
+          headers: [{ source: '/(.*)', headers: [header] }],
+        }),
+      },
+    ]
+  if (host === 'firebase')
+    return [
+      {
+        path: 'firebase.json',
+        content: json({
+          hosting: {
+            public: '.',
+            ignore: ['firebase.json', '**/.*', '**/node_modules/**'],
+            headers: [{ source: '**', headers: [header] }],
+          },
+        }),
+      },
+    ]
+  return []
 }
 
 /** The font files the compiled pages ask for (the @font-face rules of the fonts actually used) must be in fonts/. Shared with the dev server. */
@@ -133,7 +179,13 @@ export async function buildSite(
   project: Project,
   out?: string,
 ): Promise<
-  | { ok: true; out: string; manifest: Manifest; files: string[] }
+  | {
+      ok: true
+      out: string
+      manifest: Manifest
+      files: string[]
+      policyDelivery: PolicyDelivery
+    }
   | { ok: false; problems: Located[] }
 > {
   const { dir, loaded, registry, links } = project
@@ -187,6 +239,7 @@ export async function buildSite(
     ...site.manifest,
     build: await buildIdentity(doc, loaded.data, registry, hashes),
   }
+  const written = [...site.files, ...hostFiles(project.config.host, site)]
   let staging: string | undefined
   let backup: string | undefined
   try {
@@ -196,7 +249,7 @@ export async function buildSite(
     )
     const next = join(staging, 'next')
     await mkdir(next)
-    for (const f of site.files) {
+    for (const f of written) {
       await mkdir(dirname(join(next, f.path)), { recursive: true })
       await writeFile(join(next, f.path), f.content)
     }
@@ -252,8 +305,9 @@ export async function buildSite(
     ok: true,
     out: target,
     manifest,
+    policyDelivery: policyDelivery(project.config.host),
     files: [
-      ...site.files.map(f => f.path),
+      ...written.map(f => f.path),
       ...hashes.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),
       MANIFEST_FILE,
     ],

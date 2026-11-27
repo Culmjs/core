@@ -211,10 +211,20 @@ export type Located = Problem & {
   line?: number
   column?: number
 }
+/** Where the built site is served, which decides how its policy is delivered. */
+export const HOSTS = [
+  'netlify',
+  'cloudflare',
+  'vercel',
+  'firebase',
+  'github-pages',
+  'other',
+] as const
 export type ProjectConfig = {
   plugins: string[]
   out: string
   images?: ImageConfig
+  host?: (typeof HOSTS)[number]
 }
 
 export async function loadPlugins(
@@ -263,7 +273,16 @@ export async function loadPlugins(
     } else if (!isObj(value))
       bad('INVALID_DOCUMENT', 'culm.json must be an object.')
     else {
-      const { plugins, out, images, features } = value
+      const { plugins, out, images, features, host } = value
+      if (host !== undefined) {
+        if (!HOSTS.includes(host as never))
+          bad(
+            'INVALID_DOCUMENT',
+            `"host" must be one of ${HOSTS.join(', ')}.`,
+            ['host'],
+          )
+        else config.host = host as (typeof HOSTS)[number]
+      }
       if (features !== undefined) {
         if (!isObj(features))
           bad('INVALID_DOCUMENT', 'features must be an object.', ['features'])

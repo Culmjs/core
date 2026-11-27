@@ -10,6 +10,16 @@ import type { Allow } from '@culmjs/core/ops'
 const veto = (message: string, rule: string, more: Partial<Problem> = {}) =>
   ({ code: 'POLICY_VIOLATION', message, rule, ...more }) as Problem
 
+/** JSON with the keys of every object in order, so two equal values give equal text. */
+const stable = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : x,
+  )
+
 /** The root of a tree of `doc`, or undefined. */
 function rootOf(doc: SiteDocument, tree: unknown): Node | undefined {
   if (tree === 'header' || tree === 'footer') return doc[tree]
@@ -33,10 +43,29 @@ function required(root: Node, id: string): boolean {
 }
 
 /**
- * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, and the site's text size range cannot be
- * removed or widened. Everything else, `restore` included, is allowed; core already refuses removing or hiding a required node.
+ * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, the site's text size range cannot be
+ * removed or widened, and no backend or allowed origin can be declared or changed. Everything else, `restore` included, is allowed; core already refuses removing or hiding a required node.
  */
-export const protect: Allow = (op, doc) => {
+export const protect: Allow = (op, doc, head) => {
+  // The addresses a page may call and the origins it may load from are a person's change to the project.
+  if (op.op === 'setBackends' || op.op === 'setOrigins')
+    return veto(
+      "Declaring a backend is a person's change to the project.",
+      'backends',
+      { path: op.op === 'setBackends' ? 'backends' : 'origins' },
+    )
+  // A restore that brings back other backends or origins than the site has now changes them as surely as the operations do.
+  if (
+    op.op === 'restore' &&
+    head &&
+    stable([doc.backends, doc.origins]) !==
+      stable([head.backends, head.origins])
+  )
+    return veto(
+      "Declaring a backend is a person's change to the project.",
+      'backends',
+      { path: 'to' },
+    )
   if (op.op === 'setRequired' && op.required !== true) {
     const root = rootOf(doc, op.tree)
     if (root && find(root, op.id) && required(root, op.id))

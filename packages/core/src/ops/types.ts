@@ -1,4 +1,5 @@
 import type {
+  Backend,
   Code,
   CustomEffect,
   Decl,
@@ -127,6 +128,8 @@ export type Op =
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }
   | { op: 'setFonts'; fonts: FontRef[] }
   | { op: 'addCustomEffect'; effect: CustomEffect }
+  | { op: 'setBackends'; backends: Backend[] }
+  | { op: 'setOrigins'; origins: { img?: string[] } | null }
 
 export type ChangeRequest = {
   site: string
@@ -161,9 +164,11 @@ export type ApplyResult =
       notes: Note[]
     }
   | { ok: false; problems: Problem[] }
+/** `doc` is the document the operation works on (for a `restore`, the revision it restores). `head` is the document it replaces, given for a `restore`. */
 export type Allow = (
   op: Op | { op: 'restore'; to: number },
   doc: SiteDocument,
+  head?: SiteDocument,
 ) => Problem | undefined
 /** Optional client receipt kept with a committed key: original input digest and bounded reply. */
 type Receipt = { identity: string; text: string }

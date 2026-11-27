@@ -183,6 +183,34 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   return done(next as SiteDocument)
 }
 
+/** The whole list of backends, replaced; an empty list takes the key away. The checks of the document judge each entry. */
+export const setBackends: OpFn<'setBackends'> = (doc, _registry, op) => {
+  const o = op as unknown as Fields
+  if (!Array.isArray(o.backends))
+    return bad('backends must be a list.', { path: 'backends' })
+  const unsafe = checkSafe(o, undefined, ['backends'])
+  if (unsafe) return unsafe
+  const next = { ...doc }
+  if (o.backends.length) next.backends = o.backends as SiteDocument['backends']
+  else delete next.backends
+  return done(next)
+}
+
+/** The allowed origins, replaced; `null` takes the key away, which gives back "any https: image". */
+export const setOrigins: OpFn<'setOrigins'> = (doc, _registry, op) => {
+  const o = op as unknown as Fields
+  if (o.origins !== null && !isObj(o.origins))
+    return bad('origins must be an object, or null to remove it.', {
+      path: 'origins',
+    })
+  const unsafe = checkSafe(o, undefined, ['origins'])
+  if (unsafe) return unsafe
+  const next = { ...doc }
+  if (o.origins === null) delete next.origins
+  else next.origins = o.origins as SiteDocument['origins']
+  return done(next)
+}
+
 export const setLook: OpFn<'setLook'> = (doc, _registry, op) => {
   const o = op as unknown as Fields
   if (!isObj(o.look)) return bad('look must be an object.', { path: 'look' })

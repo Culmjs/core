@@ -272,6 +272,16 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         $schema: str,
         plugins: { type: 'array', items: str },
         out: str,
+        host: {
+          enum: [
+            'netlify',
+            'cloudflare',
+            'vercel',
+            'firebase',
+            'github-pages',
+            'other',
+          ],
+        },
         images: {
           type: 'object',
           properties: {

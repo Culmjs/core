@@ -124,8 +124,16 @@ test('dev serves exact built host bytes as JavaScript, keeps _headers private an
       .trim()
     const hash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest('base64')}'`
     assert.ok(!production.includes(hash))
-    assert.equal(devPolicy.replace(hash + ' ', ''), production)
-    assert.ok((await html.text()).includes(devPolicy.replaceAll("'", '&#39;')))
+    // dev adds its own script and `connect-src 'self'` for its event stream, and nothing else
+    assert.equal(
+      devPolicy
+        .replace(hash + ' ', '')
+        .replace("connect-src 'self'", "connect-src 'none'"),
+      production,
+    )
+    // the <meta> is the header without `frame-ancestors`, which a <meta> cannot carry
+    const meta = devPolicy.replace("; frame-ancestors 'self'", '')
+    assert.ok((await html.text()).includes(meta.replaceAll("'", '&#39;')))
   }, attachedGpuFolder)
 })
 

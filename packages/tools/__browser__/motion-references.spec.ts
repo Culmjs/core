@@ -297,7 +297,8 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   // the two delivery policy artifacts must recover the *entire* previous result.
   const meta = /<meta http-equiv="Content-Security-Policy" content="[^"]+">/
   const control = compiled(plain)
-  const site = compileSite(plain, { registry })
+  // `policy` is a third delivery artifact: it leaves the digest like the two it repeats
+  const site = { ...compileSite(plain, { registry }), policy: undefined }
   assert.equal(
     sha(control.html.replace(meta, '')),
     '4ff9ed130a08642ffa6aa1f1432c1800b46a3cf0399f399d0f5d504a4039280f',
@@ -315,11 +316,11 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   )
   assert.equal(
     sha(control.html),
-    '17844982c81b98e0af04cab352ce03732701e24c4ed2612a6949372dd76ee470',
+    '8aea81b1e9cafc4e441c9bb28854c464f3bf8f3493222f1f720b43291c18c67a',
   )
   assert.equal(
     sha(JSON.stringify(site)),
-    'c692990442db90ac0dee80873088dd5c8b9d74cacc5ef3915f961b821ad1f153',
+    'cf3526d95fabb02f769d83ae3d19d6060478362ce685cb16f337e860c800f917',
   )
   for (const scene of [
     'box',

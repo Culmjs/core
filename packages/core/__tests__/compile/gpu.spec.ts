@@ -81,7 +81,7 @@ test('only registered contours has builtin identity; checked shaders can earn wo
   assert.equal(payload(trusted.html).definitions[0].builtin, 'contours-v1')
   assert.match(trusted.html, / data-gpu-run="1"/)
   assert.match(policy(trusted.html), /worker-src blob:/)
-  assert.doesNotMatch(policy(trusted.html), /unsafe-/)
+  assert.doesNotMatch(policy(trusted.html), /script-src[^;]*unsafe-/)
   assert.ok(
     registry.gpu?.isReviewed(registry.effect('contours') as CustomEffect),
   )
@@ -260,9 +260,15 @@ test('one host manifest entry across using pages; site policy is the union of ac
     ]),
   )
   for (const f of pages) assert.equal(policy(f.content), csp)
-  assert.equal(site.files[4].content, `/*\n  Content-Security-Policy: ${csp}\n`)
+  assert.equal(
+    site.files[4].content,
+    `/*\n  Content-Security-Policy: ${csp}; frame-ancestors 'self'\n`,
+  )
   assert.match(csp, /'wasm-unsafe-eval'/)
-  assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'|'self'/)
+  assert.doesNotMatch(
+    csp,
+    /script-src[^;]*('unsafe-inline'|'unsafe-eval'|'self')/,
+  )
   assert.equal(site.manifest.wasmModules?.length, 1)
   assert.deepEqual(site.manifest.wasmModules?.[0].pages, ['home'])
   assert.notEqual(policy(p.html), csp)

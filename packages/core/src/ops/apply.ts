@@ -187,7 +187,7 @@ export async function restore(
   }
   let veto
   try {
-    veto = allow?.({ op: 'restore', to }, restored)
+    veto = allow?.({ op: 'restore', to }, restored, b.doc)
   } catch (e) {
     veto = {
       code: 'POLICY_VIOLATION' as const,

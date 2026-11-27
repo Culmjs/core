@@ -1,3 +1,4 @@
+import type { Backend } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
 
@@ -795,4 +796,8 @@ export type SiteDocument = {
   languages?: Language[]
   /** True: a block with a max width and no slot align of its own centres in its parent (like `margin-inline:auto`). Absent: it sits at the start, as sites made before it do. */
   centreMaxWidth?: boolean
+  /** The web services the pages may call. Only a person declares one. */
+  backends?: Backend[]
+  /** Where remote files may come from. With no `img`, images may come from any `https:` address. */
+  origins?: { img?: string[] }
 }

@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { plan, sharedHostNotices, validateSite } from '../../src/index.ts'
+import type { Node, SiteDocument } from '../../src/index.ts'
+import { sampleRegistry, siteWith, text } from '../kit.ts'
+
+const reg = sampleRegistry()
+const withBackend = (url: string) =>
+  siteWith([text('t', 'Hi')], { backends: [{ name: 'api', url }] })
+const image = (src: string): Node => ({
+  id: 'pic',
+  kind: 'image',
+  name: 'Pic',
+  slot: {},
+  props: { src, alt: 'A picture' },
+})
+
+test('a backend with an https address and a base path is valid', () => {
+  assert.deepEqual(
+    validateSite(withBackend('https://api.example.com/v1'), reg),
+    [],
+  )
+  assert.deepEqual(
+    validateSite(withBackend('https://api.example.com:8443'), reg),
+    [],
+  )
+})
+
+test('http://localhost, with or without a port, is valid', () => {
+  assert.deepEqual(validateSite(withBackend('http://localhost:8787'), reg), [])
+  assert.deepEqual(validateSite(withBackend('http://localhost'), reg), [])
+})
+
+for (const url of [
+  'https://u:p@x.com',
+  'https://x.com/?a=1',
+  'https://x.com/#f',
+  'https://x.com;script-src *',
+  'https://x.com/a;b',
+  'http://x.com',
+  '//x.com',
+  'https://*.x.com',
+  'https://x.com/',
+  'https://x.com:443',
+  'https://X.com',
+  "https://x.com/'",
+])
+  test(`the backend address ${url} is one POLICY_VIOLATION at backends.0.url`, () => {
+    const found = validateSite(withBackend(url), reg)
+    assert.equal(found.length, 1, JSON.stringify(found))
+    assert.equal(found[0].code, 'POLICY_VIOLATION')
+    assert.equal(found[0].path, 'backends.0.url')
+  })
+
+test('a duplicate backend name is INVALID_DOCUMENT', () => {
+  const d = siteWith([], {
+    backends: [
+      { name: 'api', url: 'https://a.example.com' },
+      { name: 'api', url: 'https://b.example.com' },
+    ],
+  })
+  const found = validateSite(d, reg)
+  assert.deepEqual(
+    found.map(p => [p.code, p.path]),
+    [['INVALID_DOCUMENT', 'backends.1.name']],
+  )
+})
+
+test('more than 8 backends is RESOURCE_LIMIT_EXCEEDED', () => {
+  const backends = Array.from({ length: 9 }, (_, i) => ({
+    name: `b${i}`,
+    url: `https://b${i}.example.com`,
+  }))
+  const ok = validateSite(siteWith([], { backends: backends.slice(0, 8) }), reg)
+  assert.deepEqual(ok, [])
+  const found = validateSite(siteWith([], { backends }), reg)
+  assert.deepEqual(
+    found.map(p => p.code),
+    ['RESOURCE_LIMIT_EXCEEDED'],
+  )
+})
+
+test('a backend with a name that is not a name, an unknown field or reports:false is refused', () => {
+  for (const b of [
+    { name: 'Api!', url: 'https://x.com' },
+    { name: 'api', url: 'https://x.com', extra: 1 },
+    { name: 'api', url: 'https://x.com', reports: false },
+  ])
+    assert.equal(
+      validateSite(siteWith([], { backends: [b] as never }), reg).length,
+      1,
+      JSON.stringify(b),
+    )
+})
+
+test('with origins.img declared, an image outside it is a POLICY_VIOLATION on that node; with no origins key it is valid', () => {
+  const src = 'https://other.example/a.png'
+  assert.deepEqual(validateSite(siteWith([image(src)]), reg), [])
+  const d = siteWith([image(src)], {
+    origins: { img: ['https://cdn.example.com'] },
+  })
+  const found = validateSite(d, reg)
+  assert.equal(found.length, 1, JSON.stringify(found))
+  assert.equal(found[0].code, 'POLICY_VIOLATION')
+  assert.equal(found[0].nodeId, 'pic')
+  const same = siteWith([image('https://cdn.example.com/a.png')], {
+    origins: { img: ['https://cdn.example.com'] },
+  })
+  assert.deepEqual(validateSite(same, reg), [])
+  const local = siteWith([image('/assets/a.png')], { origins: { img: [] } })
+  assert.deepEqual(validateSite(local, reg), [])
+})
+
+test('an image in the footer or a component is checked too', () => {
+  const d = siteWith([], { origins: { img: [] } })
+  d.footer = { ...d.footer, children: [image('https://other.example/a.png')] }
+  assert.equal(validateSite(d, reg).length, 1)
+})
+
+test('an origin that is not a plain origin is a POLICY_VIOLATION at origins.img.<i>', () => {
+  for (const o of [
+    'https://cdn.example.com/path',
+    'https://*.example.com',
+    'http://cdn.example.com',
+    'https://cdn.example.com;img-src *',
+    'https:',
+  ]) {
+    const found = validateSite(siteWith([], { origins: { img: [o] } }), reg)
+    assert.deepEqual(
+      found.map(p => [p.code, p.path]),
+      [['POLICY_VIOLATION', 'origins.img.0']],
+      o,
+    )
+  }
+  const bad = validateSite(
+    siteWith([], { origins: { script: [] } as never }),
+    reg,
+  )
+  assert.deepEqual(
+    bad.map(p => p.code),
+    ['INVALID_DOCUMENT'],
+  )
+})
+
+test('a backend on a shared host is valid, and sharedHostNotices names it once', () => {
+  for (const host of ['x.vercel.app', 'x.workers.dev', 'x.supabase.co']) {
+    const d = withBackend(`https://${host}`)
+    assert.deepEqual(validateSite(d, reg), [])
+    const notes = sharedHostNotices(d)
+    assert.equal(notes.length, 1)
+    assert.ok(notes[0].includes(host) && notes[0].includes('"api"'), notes[0])
+  }
+  assert.deepEqual(
+    sharedHostNotices(withBackend('https://api.example.com')),
+    [],
+  )
+  assert.deepEqual(sharedHostNotices(siteWith([])), [])
+})
+
+test('setBackends and setOrigins plan a change, a bad one is refused, and null removes origins', () => {
+  const d: SiteDocument = siteWith([text('t', 'Hi')])
+  const req = (ops: unknown[]) => ({
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: ops as never,
+  })
+  const a = plan(
+    d,
+    reg,
+    req([
+      {
+        op: 'setBackends',
+        backends: [{ name: 'api', url: 'https://api.example.com' }],
+      },
+    ]),
+  )
+  assert.ok(a.ok, JSON.stringify(a))
+  assert.equal(a.ok && a.doc.backends?.length, 1)
+  const b = plan(
+    a.ok ? a.doc : d,
+    reg,
+    req([{ op: 'setOrigins', origins: { img: ['https://cdn.example.com'] } }]),
+  )
+  assert.ok(b.ok)
+  const c = plan(
+    b.ok ? b.doc : d,
+    reg,
+    req([
+      { op: 'setOrigins', origins: null },
+      { op: 'setBackends', backends: [] },
+    ]),
+  )
+  assert.ok(c.ok)
+  assert.equal(c.ok && 'origins' in c.doc, false)
+  assert.equal(c.ok && 'backends' in c.doc, false)
+  const bad = plan(
+    d,
+    reg,
+    req([
+      { op: 'setBackends', backends: [{ name: 'api', url: 'http://x.com' }] },
+    ]),
+  )
+  assert.ok(!bad.ok)
+  assert.equal(!bad.ok && bad.problems[0].code, 'POLICY_VIOLATION')
+  const notList = plan(d, reg, req([{ op: 'setBackends', backends: 'x' }]))
+  assert.ok(!notList.ok)
+})

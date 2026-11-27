@@ -130,3 +130,10 @@ The slice measured 1,185, 706 and 765 bytes, well below the starting candidates,
 The three per-script ceilings add up to 12,000, so `appScripts` at 12,000 is exactly their sum; the owner may set it lower than the sum to force the three to share. The owner may also tighten any figure to the slice plus an allowance of their choosing; the measurements above are the input for that.
 
 **Owner's decision:** _not given._ Record it here with the date before Task 2 starts.
+
+## Decisions recorded in Task 2 (policy)
+
+- **`style-src 'unsafe-inline'`.** The compiler writes `style` attributes (`compile/elements.ts:191` and `:239`, `compile/elementsText.ts:234`, and across `compile/elementsShape.ts`), so a policy with no inline style would break pages the compiler itself writes. The site policy keeps `'unsafe-inline'` for styles only; scripts stay hash-only. This is a plan decision, not an owner ruling.
+- **One policy, two forms.** `sitePolicy` is the text of the `<meta>` in every page. `policyHeader` is the same text plus `frame-ancestors 'self'` (and `report-uri <backend>/csp-report` when a backend has `reports: true`), which a `<meta>` ignores. `_headers`, `vercel.json` and `firebase.json` carry the header form. `github-pages` cannot send a header, so its build reports `policyDelivery: 'meta-only'`.
+- **Remote images.** With no `origins` key, `img-src` keeps `https:`. Once `origins.img` is declared, only those origins (plus the poster origin of each embed provider the site uses) are listed, and an image outside them is a `POLICY_VIOLATION`.
+- **A frame's script.** A `srcdoc` frame inherits this policy, so a later task adds each frame script's hash through the `scriptHashes` that `sitePolicy` already takes.

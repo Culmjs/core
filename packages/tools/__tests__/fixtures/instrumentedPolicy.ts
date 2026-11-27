@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { policyMeta } from '@culmjs/core'
+import { policyMeta, sitePolicy } from '@culmjs/core'
 
 /** The two offline motion suites add their own audit script and sometimes replace
  * the timeline with a preview build. Name exactly those final inline JS bytes. */
@@ -9,6 +9,7 @@ export function instrumentedPolicy(html: string) {
   )
   return html.replace(
     /<meta http-equiv="Content-Security-Policy" content="[^"]+">/,
-    () => policyMeta(`script-src ${hashes.join(' ')}; worker-src 'none'`),
+    () =>
+      policyMeta(sitePolicy({ scriptHashes: hashes.map(h => h.slice(1, -1)) })),
   )
 }

@@ -234,7 +234,10 @@ test('build publishes the priced host and policy; shader comments are not font r
     Buffer.byteLength(good[1]),
   )
   assert.match(good[0], /data-culm-gpu=/)
-  assert.match(good[2], /Content-Security-Policy: script-src 'sha256-/)
+  assert.match(
+    good[2],
+    /Content-Security-Policy: default-src 'none'; script-src 'sha256-/,
+  )
   await writeFile(shader, invalid)
   assert.equal((await buildSite(await openProject(dir))).ok, false)
   assert.deepEqual(await delivered(), good)

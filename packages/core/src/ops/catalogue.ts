@@ -918,6 +918,19 @@ export const OPERATIONS: readonly Entry[] = [
       },
     },
   ),
+  entry(
+    'setBackends',
+    { backends: ['list', false] },
+    {
+      op: 'setBackends',
+      backends: [{ name: 'api', url: 'https://api.example.com/v1' }],
+    },
+  ),
+  entry(
+    'setOrigins',
+    { origins: ['object', false] },
+    { op: 'setOrigins', origins: { img: ['https://cdn.example.com'] } },
+  ),
 ]
 
 /** The legend of the operations list: a type longer than 24 characters is one of these keys. */

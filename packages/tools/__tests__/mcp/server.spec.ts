@@ -501,6 +501,44 @@ test('with allow: protect, setRequired null is refused through the tool', async 
   assert.equal(open.error, false)
 })
 
+test('with allow: protect, an agent cannot declare a backend or an origin through plan or apply, and restore cannot bring one back', async () => {
+  const doc = siteWith([text('t', 'Hi')])
+  const { call } = await connect(doc, { allow: protect })
+  for (const op of [
+    {
+      op: 'setBackends',
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+    },
+    { op: 'setOrigins', origins: { img: [] } },
+  ])
+    for (const tool of ['plan', 'apply']) {
+      const r = await call(tool, { baseRevision: 0, key: 'k', ops: [op] })
+      assert.equal(r.error, true, `${tool} ${op.op}`)
+      assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+      assert.equal(
+        r.json.problems[0].message,
+        "Declaring a backend is a person's change to the project.",
+      )
+    }
+  // a person declared a backend in revision 0; restoring a revision without it would remove it
+  const declared = siteWith([text('t', 'Hi')], {
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+  })
+  const { call: again } = await connect(declared, { allow: protect })
+  const next = await again('apply', {
+    baseRevision: 0,
+    key: 'a',
+    ops: [{ op: 'setText', tree: T, id: 't', text: 'Two' }],
+  })
+  assert.equal(next.error, false, JSON.stringify(next.json))
+  const back = await again('restore', { to: 0, baseRevision: 1, key: 'b' })
+  assert.equal(
+    back.error,
+    false,
+    'a revision with the same backends is allowed',
+  )
+})
+
 test('a store that throws is a refusal result, not a protocol error', async () => {
   const store = memoryStore({ s: base() })
   const broken: SiteStore = {

@@ -119,8 +119,13 @@ export function measureAnswers(
   // A requested draft has no deployed route. Keep its own executable set on
   // that page only; shared project files still have the deployment policy.
   const policy = route.on ? deployed : standalone
+  // A <meta> ignores (and logs) the directives only a header carries.
+  const meta = deployed.replace(/; (?:frame-ancestors|report-uri) [^;]*/g, '')
   const html = route.on
-    ? page.html.replace(policyMeta(standalone), () => policyMeta(deployed))
+    ? page.html.replace(
+        /<meta http-equiv="Content-Security-Policy" content="[^"]*">/,
+        () => policyMeta(meta),
+      )
     : page.html
   const generated = new Map(page.assets?.map(f => ['/' + f.path, f.content]))
   return async (url: string): Promise<Answer | undefined> => {

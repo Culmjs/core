@@ -7,6 +7,7 @@ import {
   GPU_HOST_INTEGRITY,
 } from '../scripts/scriptsMin.ts'
 import { writeHtml } from './html.ts'
+import { sitePolicy } from './policy.ts'
 
 export type PageScript = {
   name: 'base' | 'states' | 'timeline' | 'gpuLoader'
@@ -40,27 +41,18 @@ export function executableHashes(scripts: PageScript[]): string[] {
   return gpu ? [hash, GPU_HOST_INTEGRITY] : [hash]
 }
 
-export function scriptPolicy(
-  hashes: Iterable<string>,
-  worker = false,
-  wasm = false,
-) {
-  const sources = [...new Set(hashes)].map(h => `'${h}'`)
-  if (wasm) sources.push("'wasm-unsafe-eval'")
-  return `script-src ${sources.join(' ') || "'none'"}; worker-src ${worker ? 'blob:' : "'none'"}; base-uri 'none'; object-src 'none'`
-}
-
 export const policyMeta = (content: string) =>
   writeHtml({
     tag: 'meta',
     attrs: { 'http-equiv': 'Content-Security-Policy', content },
   })
+/** The policy of one page that stands alone: its own scripts and nothing the site declares. */
 export const pageScriptPolicy = (scripts: PageScript[], wasm = false) =>
-  scriptPolicy(
-    executableHashes(scripts),
-    scripts.some(s => s.worker),
+  sitePolicy({
+    scriptHashes: executableHashes(scripts),
+    worker: scripts.some(s => s.worker),
     wasm,
-  )
+  })
 
 /** Insert only in the compiler-owned opening head, before any page-controlled content. */
 export const withPolicy = (html: string, policy: string) =>

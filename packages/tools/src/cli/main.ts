@@ -10,6 +10,7 @@ import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { loadFolder } from '../folder/load.ts'
 import { parseFile } from '../folder/jsonc.ts'
+import { sharedHostNotices } from '@culmjs/core'
 import type { Problem, SiteDocument, TreeRef } from '@culmjs/core'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
@@ -442,7 +443,13 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     if (command === 'build') {
       const r = await buildSite(project)
       if (!r.ok) return (show(r.problems), 1)
+      for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
       out(`Built ${r.files.length} files to ${r.out}\n`)
+      out(
+        r.policyDelivery === 'header'
+          ? `The site policy is written to _headers${project.config.host === 'vercel' ? ' and vercel.json' : project.config.host === 'firebase' ? ' and firebase.json' : ''}, so the host sends it as a header.\n`
+          : 'This host cannot send headers: the site policy reaches visitors only in the <meta> of each page, which leaves out frame-ancestors and report-uri.\n',
+      )
       return 0
     }
 
@@ -490,6 +497,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     }
 
     if (command === 'check') {
+      for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
       const { refused, hashes } = await media(cwd)
       if (refused.size) {
         show([...refused].map(([rel, why]) => refusal(rel, why)))

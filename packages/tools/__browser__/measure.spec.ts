@@ -122,8 +122,11 @@ test('an image by an outside address is listed in blocked and no request leaves 
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   try {
-    const outside = `http://127.0.0.1:${(server.address() as { port: number }).port}/pic.png`
+    // the site policy refuses an image from any other http: address before the driver sees the request, so the site declares this one
+    const origin = `http://localhost:${(server.address() as { port: number }).port}`
+    const outside = `${origin}/pic.png`
     const d = clone()
+    d.origins = { img: [origin] }
     const home = d.pages.find(p => p.id === 'home')!.root
     home.children = [
       ...home.children!,

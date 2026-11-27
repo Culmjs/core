@@ -15,6 +15,7 @@ import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { diagnosticId, fieldsOf, isStr, oneOf } from './common.ts'
+import { checkApp, imageOriginProblems } from './app.ts'
 import { checkShown } from './required.ts'
 import { checkTrees } from './tree.ts'
 import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
@@ -32,6 +33,8 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   look: true,
   languages: true,
   centreMaxWidth: true,
+  backends: true,
+  origins: true,
 })
 export const PAGE_KEYS = fieldsOf<Page>({
   id: true,
@@ -294,6 +297,7 @@ export function checkDocument(
     typeof doc.centreMaxWidth !== 'boolean'
   )
     bad('centreMaxWidth must be true or false.', 'centreMaxWidth')
+  checkApp(doc, out)
   if (doc.languages !== undefined) {
     if (!Array.isArray(doc.languages) || doc.languages.length > 50)
       bad('The languages must be a list of at most 50.', 'languages')
@@ -330,6 +334,7 @@ export function checkDocument(
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry))
+    out.push(...imageOriginProblems(doc as unknown as SiteDocument))
   }
   runRules(doc as unknown as SiteDocument, registry, out)
   if (projected)

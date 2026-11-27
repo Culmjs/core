@@ -41,3 +41,40 @@ export const SLUG_RE = /^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/
 
 /** The name that groups details elements so only one is open. */
 export const DETAILS_NAME = /^[a-z0-9-]{1,32}$/
+
+/** A host name the policy may carry: lower-case letters, digits, dots and dashes, so no wildcard, bracket, `;` or space reaches it. */
+const HOST_RE = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/
+
+/**
+ * A plain origin: `https://host[:port]`, or `http://localhost[:port]`. The text is parsed, and it is accepted only when the parse gives back the
+ * same text, so nothing the author wrote reaches a policy that the parser did not itself produce.
+ */
+export function originOk(url: string): boolean {
+  if (typeof url !== 'string' || url.length > 200) return false
+  try {
+    const u = new URL(url)
+    return (
+      u.origin === url &&
+      HOST_RE.test(u.hostname) &&
+      (u.protocol === 'https:' ||
+        (u.protocol === 'http:' && u.hostname === 'localhost'))
+    )
+  } catch {
+    return false
+  }
+}
+
+/** A backend address: an origin, then an optional base path of plain segments (no trailing slash, query or fragment). */
+export function backendUrlOk(url: string): boolean {
+  if (typeof url !== 'string' || url.length > 200) return false
+  try {
+    const u = new URL(url)
+    return (
+      originOk(u.origin) &&
+      url === u.origin + (u.pathname === '/' ? '' : u.pathname) &&
+      /^(?:\/[A-Za-z0-9._~-]+)*$/.test(u.pathname === '/' ? '' : u.pathname)
+    )
+  } catch {
+    return false
+  }
+}

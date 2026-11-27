@@ -6,7 +6,7 @@ import {
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
 import { nodeCanShow } from '../document/visibility.ts'
-import { isObj, urlOk } from '../document/rules.ts'
+import { isObj, originOk, urlOk } from '../document/rules.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type Registry } from '../registry/index.ts'
 import { BASE_CSS } from '../style/baseCss.ts'
@@ -41,12 +41,8 @@ import { prepareStyles } from './styles.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
-import {
-  executableHashes,
-  scriptPolicy,
-  withPolicy,
-  type PageScript,
-} from './gpuPolicy.ts'
+import { executableHashes, withPolicy, type PageScript } from './gpuPolicy.ts'
+import { formSource, sitePolicy } from './policy.ts'
 
 export type CompileOptions = {
   registry: Registry
@@ -63,6 +59,8 @@ export type CompileOptions = {
   fonts?: SiteFonts
   /** The icons the site's folder holds (`set:name`), read by the tools; core opens no file. */
   icons?: SiteIcons
+  /** Origins of a host that serves the site's own files from elsewhere. They are added to the policy for images, fonts and media. */
+  assetOrigins?: string[]
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -74,6 +72,8 @@ export type CompiledPage =
       scripts: PageScript[]
       assets?: CompiledAsset[]
       gpu?: { usesWasm: boolean }
+      /** The embed providers the page uses. */
+      embeds: string[]
       stats: PageStats
       problems: Problem[]
     }
@@ -140,6 +140,15 @@ export function optionProblems(o: CompileOptions): Problem[] {
     (typeof f === 'string' && urlOk(f) && !/["'()\\;{}<>\s]/.test(f))
       ? []
       : [bad('fontBase must be a plain path or web address.', 'fontBase')]),
+    ...(o.assetOrigins === undefined ||
+    (Array.isArray(o.assetOrigins) && o.assetOrigins.every(originOk))
+      ? []
+      : [
+          bad(
+            'assetOrigins must be a list of origins, like https://cdn.example.com.',
+            'assetOrigins',
+          ),
+        ]),
   ]
 }
 
@@ -374,9 +383,12 @@ export function build(
   const mail = { used: false }
   let hasGpu = false,
     hasSteps = false
+  const embeds = new Set<string>()
   if (mode === 'live')
     for (const tree of p.trees)
       walk(tree, w => {
+        if (w.kind === 'embed' && typeof w.props?.provider === 'string')
+          embeds.add(w.props.provider)
         if (w.motion) {
           if ('gpu' in w.motion) hasGpu = page.on
           else hasSteps = true
@@ -476,7 +488,20 @@ export function build(
     const hashes = executableHashes(scripts)
     if (siteHashes) hashes.forEach(h => siteHashes.add(h))
     else
-      html = withPolicy(html, scriptPolicy(hashes, gpu?.worker, gpu?.usesWasm))
+      html = withPolicy(
+        html,
+        sitePolicy({
+          scriptHashes: hashes,
+          worker: gpu?.worker,
+          wasm: gpu?.usesWasm,
+          backends: doc.backends,
+          origins: doc.origins,
+          assetOrigins: options.assetOrigins,
+          embeds: [...embeds],
+          // a form with no `links.form` posts to its own page
+          formAction: formSource(p.links.form?.()) ?? "'self'",
+        }),
+      )
   }
   if (siteWasm && gpu?.wasmModules.length) {
     for (const m of gpu.wasmModules) {
@@ -512,6 +537,7 @@ export function build(
     html,
     css,
     scripts,
+    embeds: [...embeds],
     ...(gpu && {
       gpu: { usesWasm: gpu.usesWasm },
       assets: [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }],

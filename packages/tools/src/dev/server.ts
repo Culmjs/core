@@ -5,22 +5,27 @@ import { watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
-import { compileSite, policyMeta } from '@culmjs/core'
+import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
 import { fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
 import { authoringSchema } from '../schema/authoring.ts'
-import {
-  MIME,
-  deploymentPolicy,
-  mediaAddresses,
-  NO_SCRIPTS,
-} from '../shared.ts'
+import { MIME, mediaAddresses, NO_SCRIPTS } from '../shared.ts'
 import { CLIENT_SCRIPT } from './client.ts'
 
 const PAUSE_MS = 50
 const clientHash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest('base64')}'`
+
+/** The site's policy with what the dev client needs: its own script, and `fetch` to this server for its event stream. */
+const forDev = (policy: string) =>
+  policy
+    .replace('script-src ', `script-src ${clientHash} `)
+    .replace(
+      /connect-src ([^;]*)/,
+      (_, v: string) =>
+        `connect-src ${v === "'none'" ? "'self'" : v.includes("'self'") ? v : `'self' ${v}`}`,
+    )
 
 /**
  * Serves the project on 127.0.0.1 (no other address, no option). Pages come from the last good compile held in memory; a save that
@@ -98,17 +103,16 @@ export async function startDev(
         ]
         if (!found.length) {
           const content = new Map(site.files.map(f => [f.path, f.content]))
-          const production = deploymentPolicy(site)
-          const devPolicy = production.replace(
-            'script-src ',
-            `script-src ${clientHash} `,
-          )
+          const production = policyHeader(site)
+          const devMeta = forDev(site.policy)
+          // a dev page never sends violation reports to the site's backend
+          const devPolicy = forDev(policyHeader({ policy: site.policy }))
           content.delete('_headers')
           next = new Map(
             site.manifest.pages.map(({ path }) => {
               const html = content
                 .get(path)!
-                .replace(policyMeta(production), policyMeta(devPolicy))
+                .replace(policyMeta(site.policy), policyMeta(devMeta))
               content.delete(path)
               return [
                 path === 'index.html'

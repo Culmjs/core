@@ -3,6 +3,7 @@ export const CLIENT_MARKER = 'culm-dev-client'
 
 /**
  * The browser side of `culm dev`: reloads on `reload`, and on `problems` draws an overlay of file:line:column, the message and the allowed values.
+ * A call the site's policy blocks (`securitypolicyviolation`) is listed at the foot of the page with the blocked address and the nearest `data-id`.
  * Every piece of text goes in with textContent, so a message cannot inject HTML.
  */
 export const CLIENT_SCRIPT = `/* ${CLIENT_MARKER} */
@@ -35,6 +36,34 @@ export const CLIENT_SCRIPT = `/* ${CLIENT_MARKER} */
     })
     document.body.appendChild(box)
   }
+  var vbox = null
+  var seen = {}
+  document.addEventListener('securitypolicyviolation', function (e) {
+    var uri = e.blockedURI || ''
+    var key = e.effectiveDirective + ' ' + uri
+    if (seen[key]) return
+    seen[key] = 1
+    var near = ''
+    try {
+      var els = document.querySelectorAll('[src],[href],[action],[poster]')
+      for (var i = 0; i < els.length && !near; i++) {
+        var a = els[i]
+        var v = a.src || a.href || a.action || a.getAttribute('poster') || ''
+        if (uri && typeof v === 'string' && v.indexOf(uri) === 0) {
+          var h = a.closest('[data-id]')
+          near = h ? h.getAttribute('data-id') : '<' + a.tagName.toLowerCase() + '>'
+        }
+      }
+    } catch (_) {}
+    if (!vbox) {
+      vbox = document.createElement('div')
+      vbox.id = 'culm-dev-blocked'
+      vbox.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483646;max-height:30vh;overflow:auto;padding:8px 12px;background:rgba(120,20,20,.95);color:#fff;font:12px/1.4 ui-monospace,monospace'
+      line(vbox, 'Blocked by the site policy:', 'font-weight:700')
+      document.body.appendChild(vbox)
+    }
+    line(vbox, e.effectiveDirective + ' refused ' + (uri || '(nothing)') + (near ? ' near ' + near : ''))
+  })
   var es = new EventSource('/__culm/events')
   es.addEventListener('reload', function () { location.reload() })
   es.addEventListener('problems', function (e) {
