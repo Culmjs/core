@@ -220,6 +220,20 @@ test('culm build says which way the host gets the policy', async () => {
     await run('netlify'),
     /written to _headers, so the host sends it as a header/,
   )
+  assert.match(
+    await run('cloudflare'),
+    /written to _headers, so the host sends it as a header/,
+  )
+  // a host the build does not know, or none: only a host that reads _headers sends it
+  for (const host of [undefined, 'other']) {
+    const said = await run(host)
+    assert.match(
+      said,
+      /_headers is written; a host that reads it \(Netlify, Cloudflare Pages\) sends the policy as a header; otherwise only the <meta> applies, without frame-ancestors/,
+      String(host),
+    )
+    assert.ok(!said.includes('so the host sends it'), String(host))
+  }
   assert.match(await run('vercel'), /_headers and vercel\.json/)
   assert.match(await run('firebase'), /_headers and firebase\.json/)
   assert.match(

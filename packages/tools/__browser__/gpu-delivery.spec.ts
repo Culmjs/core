@@ -362,8 +362,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
         backgrounds: string[]
       }[] = []
       // the runner's own answers, asked for the paths a page and its assets are served at
-      let answers:
-        ((url: string) => Promise<{ policy?: string } | undefined>) | undefined
+      let answers: Parameters<Page['answer']>[0] | undefined
       try {
         const result = await runMeasure({
           registry: project.registry,
@@ -499,8 +498,7 @@ test('an explicitly measured draft runs its own joined state script under its pa
     meta: string
     enforced: string[]
   }[] = []
-  let answers:
-    ((url: string) => Promise<{ policy?: string } | undefined>) | undefined
+  let answers: Parameters<Page['answer']>[0] | undefined
   try {
     const result = await runMeasure({
       registry,
@@ -550,6 +548,19 @@ test('an explicitly measured draft runs its own joined state script under its pa
       answers!(new URL(path, 'https://site.culm.invalid').href)
     assert.equal((await at('/about'))?.policy, expected)
     assert.equal((await at('/assets/note.html'))?.policy, deployed)
+    // the asset response carries the measurement sandbox as well: open it on its own and read what it enforces
+    const own = await b.browser.newPage()
+    try {
+      await own.answer(answers!)
+      assert.ok(
+        (await own.goto('https://site.culm.invalid/assets/note.html', 5000)).ok,
+      )
+      const asset = await own.evaluate<string[]>(ENFORCED)
+      assert.ok(asset.includes(deployed), asset.join(' | '))
+      assert.ok(asset.some(e => e.startsWith('sandbox allow-scripts')))
+    } finally {
+      await own.close()
+    }
   } finally {
     await b.browser.close()
   }

@@ -81,7 +81,7 @@ Commands:
                                serve the site to an agent over standard input and
                                output; --port also opens a local port with a token
 
-Exit codes: 0 done, 1 problems or findings, 2 wrong usage or no browser.
+Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or approve with no terminal.
 --chrome (or CULM_CHROME) names the Chrome or Chromium that measuring opens.
 `
 
@@ -552,10 +552,14 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       for (const n of r.notices) err(`${formatLocated(n)}\n`)
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
       out(`Built ${r.files.length} files to ${r.out}\n`)
+      // only a host with a header file of its own is certain to send it; for an unset or other host `_headers` is written for any host that reads it
+      const host = project.config.host
       out(
-        r.policyDelivery === 'header'
-          ? `The site policy is written to _headers${project.config.host === 'vercel' ? ' and vercel.json' : project.config.host === 'firebase' ? ' and firebase.json' : ''}, so the host sends it as a header.\n`
-          : 'This host cannot send headers: the site policy reaches visitors only in the <meta> of each page, which leaves out frame-ancestors and report-uri.\n',
+        r.policyDelivery === 'header' && (!host || host === 'other')
+          ? '_headers is written; a host that reads it (Netlify, Cloudflare Pages) sends the policy as a header; otherwise only the <meta> applies, without frame-ancestors.\n'
+          : r.policyDelivery === 'header'
+            ? `The site policy is written to _headers${host === 'vercel' ? ' and vercel.json' : host === 'firebase' ? ' and firebase.json' : ''}, so the host sends it as a header.\n`
+            : 'This host cannot send headers: the site policy reaches visitors only in the <meta> of each page, which leaves out frame-ancestors and report-uri.\n',
       )
       return 0
     }

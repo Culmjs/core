@@ -270,6 +270,7 @@ test('3. in the browser: sign in, the list loads with the key, search and paging
     'the stock island shows its rows',
   )
   assert.ok(mine('/items').some(c => c.auth === 'Bearer t-1'))
+  await p.evaluate(`window.__frame=${frame('stock')}`)
 
   // to the list: a swap, and the list loads with the key
   await link(p, '/items')
@@ -321,6 +322,13 @@ test('3. in the browser: sign in, the list loads with the key, search and paging
   await link(p, '/')
   await until(p, `location.pathname==='/'`)
   assert.equal(await p.evaluate(`window.__same`), 1)
+  // the frame arrived by a swap: a new frame, which fetches its granted rows again through the broker and grows to fit them
+  assert.equal(await p.evaluate(`${frame('stock')}!==window.__frame`), true)
+  await until(
+    p,
+    `+${frame('stock')}.getAttribute('height')===${STOCK_HEIGHT}`,
+    'the stock island shows its rows again after a swap',
+  )
   assert.equal(
     await p.evaluate(`performance.getEntriesByType('navigation').length`),
     1,

@@ -93,6 +93,8 @@ type Rig = {
   calls: (prefix: string) => BackendCall[]
   /** Every request the page's own server got other than the page, the script and the icon. */
   hits: string[]
+  /** Every request to the page's own server that was not a GET: method, address and body. */
+  posts: string[]
 }
 
 /** Builds a page from `children`, serves it as a built page (no dev script) with the live script, and opens it. */
@@ -136,7 +138,13 @@ async function open(
   assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
   const live = page.assets!.find(a => a.path === '_culm/live.js')!
   const hits: string[] = []
+  const posts: string[] = []
   const server = createServer((req, res) => {
+    if (req.method !== 'GET') {
+      let body = ''
+      req.on('data', c => (body += c))
+      req.on('end', () => posts.push(`${req.method} ${req.url} ${body}`))
+    }
     if (!['/', '/_culm/live.js', '/favicon.ico'].includes(req.url!))
       hits.push(req.url!)
     if (req.url === '/_culm/live.js')
@@ -161,6 +169,7 @@ async function open(
     api,
     calls: prefix => api.calls.filter(c => c.path.startsWith(prefix)),
     hits,
+    posts,
   }
 }
 
@@ -185,6 +194,32 @@ const live = (source: string) =>
   `[...document.querySelectorAll('[data-l]')].find(e=>JSON.parse(e.getAttribute('data-l')).source==='${source}')`
 const state = (source: string) => `${live(source)}.getAttribute('data-s-live')`
 const stored = `JSON.stringify([...Object.entries(sessionStorage),...Object.entries(localStorage)])`
+
+test('scripts_off_sign_in_sends_nothing: Enter in the password field of a live form posts nothing and does not navigate', async t => {
+  // a sign-in form has a submit button: that is what lets Enter submit it natively
+  const form = signIn()
+  form.children!.push(button('go', 'Sign in', undefined))
+  const r = await open(t, [form])
+  assert.match(
+    await r.p.evaluate<string>('document.querySelector("button").outerHTML'),
+    /type="submit"/,
+  )
+  await r.p.setScripts(false)
+  assert.ok((await r.p.goto(r.origin, 10000)).ok)
+  assert.equal(await r.p.evaluate('typeof window.__culm'), 'undefined')
+  await r.p.evaluate(
+    `window.__same=1;const f=document.querySelector('[data-key=pw]');f.value='hunter2';f.focus()`,
+  )
+  await r.p.key('Enter', true)
+  await r.p.key('Enter', false)
+  await sleep(500)
+  assert.deepEqual(r.posts, [], 'a request carried the password')
+  assert.deepEqual(r.hits, [])
+  assert.equal(r.calls('/').length, 0)
+  // the same document: nothing navigated
+  assert.equal(await r.p.evaluate('window.__same'), 1)
+  assert.equal(await r.p.evaluate('location.href'), `${r.origin}/`)
+})
 
 test('sign_in_then_list: a wrong password shows the error and stores nothing, the right one stores the token', async t => {
   const r = await open(t, [

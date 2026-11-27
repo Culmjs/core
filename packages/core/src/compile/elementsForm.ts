@@ -161,18 +161,22 @@ function menu(b: Build): HtmlNode | null {
 
 function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
   const to = ctx.links.form?.()
-  // A live form is sent by the live script: it has no address to post to, so a visitor without the script sends nothing.
-  const action =
-    to !== undefined && urlOk(to) && !isObj(w.live) ? to : undefined
-  return el('form', { ...attrs, action, method: 'post' }, [
-    {
-      tag: 'input',
-      attrs: {
-        type: 'hidden',
-        name: 'form',
-        value: str(p.formId, 'Contact'),
-      },
-    },
+  const live = isObj(w.live)
+  // A live form is sent by the live script. Without the script its native submit must do nothing: no address, `method="dialog"` (a no-op outside a dialog), no static form id, and no `name` on its fields (the script reads `data-key`). The honeypot stays: the script reads it.
+  const action = to !== undefined && urlOk(to) && !live ? to : undefined
+  const inner = kids()
+  if (live) unname(inner)
+  return el('form', { ...attrs, action, method: live ? 'dialog' : 'post' }, [
+    live
+      ? ''
+      : {
+          tag: 'input',
+          attrs: {
+            type: 'hidden',
+            name: 'form',
+            value: str(p.formId, 'Contact'),
+          },
+        },
     el('label', { class: 's-trap', 'aria-hidden': 'true' }, [
       UI.trap,
       {
@@ -180,8 +184,17 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
         attrs: { name: 'website', tabindex: -1, autocomplete: 'off' },
       },
     ]),
-    ...kids(),
+    ...inner,
   ])
+}
+
+/** Takes the `name` off every control below, so a native submit would carry nothing. */
+function unname(nodes: (HtmlNode | string)[]): void {
+  for (const n of nodes)
+    if (typeof n !== 'string') {
+      if (n.attrs) delete n.attrs.name
+      if (n.children) unname(n.children)
+    }
 }
 
 function field({ p, attrs, ctx, w }: Build): HtmlNode {

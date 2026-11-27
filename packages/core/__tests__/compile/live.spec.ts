@@ -341,7 +341,12 @@ test('form_has_no_action', () => {
   const r = compile(doc)
   const tag = /<form[^>]*>/.exec(r.html)![0]
   assert.ok(!tag.includes('action'), tag)
-  assert.match(tag, /method="post"/)
+  // a native submit (scripts off, or the script not yet run) is a no-op: it posts nothing and does not navigate
+  assert.match(tag, /method="dialog"/)
+  const body = r.html.slice(r.html.indexOf(tag))
+  const live = body.slice(0, body.indexOf('</form>'))
+  assert.ok(!/name="form"/.test(live), 'the static form id is in a live form')
+  assert.deepEqual(attr(live, 'name'), ['website'], 'only the trap is named')
   assert.match(r.html, /<input[^>]*data-key="email"[^>]*type="email"/)
   assert.match(
     r.html,
@@ -350,6 +355,9 @@ test('form_has_no_action', () => {
   // a plain form keeps its action
   const plain = compile(siteWith([{ ...form, live: undefined }]))
   assert.match(/<form[^>]*>/.exec(plain.html)![0], /action="\/_forms"/)
+  assert.match(/<form[^>]*>/.exec(plain.html)![0], /method="post"/)
+  assert.match(plain.html, /<input[^>]*name="form"[^>]*value="Contact"/)
+  assert.match(plain.html, /<input[^>]*name="name"[^>]*data-key="email"/)
   // the five input types
   const types = (
     ['text', 'email', 'password', 'search', 'number'] as const

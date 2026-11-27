@@ -310,6 +310,10 @@ test('an unknown command and a missing argument: exit 2 and the usage text', asy
   const help = await run(['--help'], dir)
   assert.equal(help.code, 0)
   assert.match(help.out, /Usage: culm/)
+  assert.match(
+    help.out,
+    /2 wrong usage, no browser, or approve with no terminal/,
+  )
 })
 
 test('--sections is only for mcp and excludes --full', async () => {
