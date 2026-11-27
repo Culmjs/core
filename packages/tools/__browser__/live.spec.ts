@@ -91,6 +91,8 @@ type Rig = {
   api: Awaited<ReturnType<typeof startBackend>>
   /** The requests the service saw whose path starts with `prefix`. */
   calls: (prefix: string) => BackendCall[]
+  /** Every request the page's own server got other than the page, the script and the icon. */
+  hits: string[]
 }
 
 /** Builds a page from `children`, serves it as a built page (no dev script) with the live script, and opens it. */
@@ -111,6 +113,7 @@ async function open(
       { name: 'html', backend: 'api', path: '/html' },
       { name: 'big', backend: 'api', path: '/big' },
       { name: 'bad', backend: 'api', path: '/bad-link' },
+      { name: 'badimg', backend: 'api', path: '/bad-image' },
     ],
     values: [
       {
@@ -132,7 +135,10 @@ async function open(
   })
   assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
   const live = page.assets!.find(a => a.path === '_culm/live.js')!
+  const hits: string[] = []
   const server = createServer((req, res) => {
+    if (!['/', '/_culm/live.js', '/favicon.ico'].includes(req.url!))
+      hits.push(req.url!)
     if (req.url === '/_culm/live.js')
       res.setHeader('content-type', 'text/javascript').end(live.content)
     else if (req.url === '/favicon.ico') res.writeHead(204).end()
@@ -154,6 +160,7 @@ async function open(
     origin,
     api,
     calls: prefix => api.calls.filter(c => c.path.startsWith(prefix)),
+    hits,
   }
 }
 
@@ -300,22 +307,126 @@ test('html_reply_is_error: an HTML answer is an error and none of it enters the 
   assert.equal(r.p.errors.filter(e => /alert|onerror/.test(e)).length, 0)
 })
 
-test('bad_link_is_dropped: the row is drawn without an href', async t => {
+test('bad_link_is_dropped: the row is drawn without an href, however the address is spelled', async t => {
   const r = await open(t, [feed('items', 'bad')])
   await until(r.p, `${state('bad')}==='ready'`)
-  assert.equal(
-    await r.p.evaluate(`${live('bad')}.querySelectorAll('li').length`),
-    1,
+  const rows = await r.p.evaluate<[string, boolean][]>(
+    `[...${live('bad')}.querySelectorAll('li a')].map(a=>[a.textContent,a.hasAttribute('href')])`,
   )
-  assert.equal(
-    await r.p.evaluate(`${live('bad')}.querySelector('li a').textContent`),
-    'bad',
+  assert.deepEqual(rows, [
+    ['bad', false],
+    ['cased', false],
+    ['tabbed', false],
+  ])
+  assert.equal(r.p.errors.filter(e => /alert/.test(e)).length, 0)
+})
+
+test('bad_link_is_dropped: an image from a data: or javascript: address is drawn without a src', async t => {
+  const pic: Node = {
+    ...feed('items', 'badimg'),
+    children: [
+      node('picrow', 'column', [
+        {
+          id: 'pic',
+          kind: 'image',
+          name: 'pic',
+          slot: {},
+          props: { alt: '' },
+          bind: { src: { from: 'item', field: 'url' } },
+        },
+      ]),
+    ],
+  }
+  const r = await open(t, [pic])
+  await until(r.p, `${state('badimg')}==='ready'`)
+  const imgs = await r.p.evaluate<boolean[]>(
+    `[...${live('badimg')}.querySelectorAll('img')].map(i=>i.hasAttribute('src'))`,
   )
+  assert.deepEqual(imgs, [false, false])
+  assert.equal(r.api.calls.filter(c => c.path === '/bad-image').length, 1)
+})
+
+test('superseded_reply_is_dropped: the rows of the later request win over a slower earlier one', async t => {
+  const r = await open(
+    t,
+    [
+      feed('items', 'items', {
+        live: {
+          source: 'items',
+          load: 'view',
+          rows: 'rows',
+          send: { q: { value: 'q' }, page: { value: 'page' } },
+        },
+      }),
+    ],
+    {},
+    { '/items?q=slow&page=0': 1500 },
+  )
+  await until(r.p, `${state('items')}==='error'`)
+  await r.p.evaluate(`__culm.set('token','t-1');__culm.set('q','slow')`)
+  // the slow request goes out after the pause and is still waiting when the next one is made
+  for (let n = 0; n < 150 && r.calls('/items?q=slow').length < 1; n++)
+    await sleep(20)
+  assert.equal(r.calls('/items?q=slow').length, 1)
+  await r.p.evaluate(`__culm.set('q','fast')`)
+  await until(r.p, `/item fast/.test(${live('items')}.textContent)`)
+  // wait past the slow answer: it must not replace the newer rows
+  await sleep(1800)
+  assert.match(
+    await r.p.evaluate<string>(`${live('items')}.textContent`),
+    /item fast\/0\/0/,
+  )
+  assert.ok(
+    !(await r.p.evaluate<string>(`${live('items')}.textContent`)).includes(
+      'slow',
+    ),
+  )
+  assert.equal(await r.p.evaluate(state('items')), 'ready')
+})
+
+test('a live node inside a form never lets the form submit natively', async t => {
+  const r = await open(t, [
+    {
+      id: 'saveform',
+      kind: 'form',
+      name: 'saveform',
+      slot: {},
+      live: {
+        source: 'save',
+        load: 'trigger',
+        send: { title: { field: 'title' } },
+      },
+      children: [field('tf', 'title')],
+    },
+    {
+      id: 'listform',
+      kind: 'form',
+      name: 'listform',
+      slot: {},
+      children: [
+        field('lf', 'other'),
+        {
+          ...node('inner', 'column'),
+          live: { source: 'html', load: 'view' },
+        },
+      ],
+    },
+  ])
+  await r.p.evaluate(`window.__marker=1`)
+  await until(r.p, `${state('html')}==='error'`)
+  // the form's own action would be /_forms: neither form may go there
+  await r.p.evaluate(
+    `${fill('title', 'x')};${submit('title')};${fill('other', 'y')};${submit('other')}`,
+  )
+  await sleep(700)
+  assert.deepEqual(r.hits, [])
+  assert.equal(r.calls('/save').length, 0)
+  // the page did not navigate: the marker set before the submits is still there
   assert.equal(
     await r.p.evaluate(
-      `${live('bad')}.querySelector('li a').hasAttribute('href')`,
+      `JSON.stringify([window.__marker,location.pathname,location.search])`,
     ),
-    false,
+    '[1,"/",""]',
   )
 })
 

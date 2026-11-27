@@ -788,6 +788,91 @@ test('a form may not copy a password field into a value', () => {
   )
 })
 
+test('a password field never reaches a URL: sending it to a GET source is refused, a POST source is fine', () => {
+  const get: LiveSource = { ...LOGIN, name: 'lookup', method: undefined }
+  delete get.method
+  const explicit: LiveSource = { ...LOGIN, name: 'explicit', method: 'GET' }
+  const doc = (live: Live, more: Partial<SiteDocument> = {}) =>
+    site([form(live)], { liveSources: [LOGIN, get, explicit], ...more })
+  // POST: the password is in the body
+  assert.deepEqual(found(doc(SIGN_IN)), [])
+  for (const source of ['lookup', 'explicit']) {
+    const p = one(
+      doc({ ...SIGN_IN, source }),
+      'POLICY_VIOLATION',
+      'live.send.password.field',
+      'f',
+    )
+    assert.match(p.message, /password/i)
+  }
+  // another field of a GET is fine
+  assert.deepEqual(
+    found(
+      doc({
+        ...SIGN_IN,
+        source: 'lookup',
+        send: { email: { field: 'email' } },
+      }),
+    ),
+    [],
+  )
+  // through a component: the whole form inside one, and a password field that a component supplies to the form
+  const comp = {
+    id: 'cf',
+    name: 'Form',
+    props: [],
+    variants: [],
+    root: { ...form({ ...SIGN_IN, source: 'lookup' }), id: 'cfroot' },
+  }
+  comp.root.children![0]!.id = 'cfe'
+  comp.root.children![1]!.id = 'cfp'
+  const use = (id: string, component: string): Node => ({
+    id,
+    kind: 'instance',
+    name: id,
+    slot: {},
+    component,
+  })
+  const inComp = site([use('use', 'cf')], {
+    liveSources: [LOGIN, get],
+    components: [comp],
+  })
+  assert.ok(
+    validateSite(inComp, reg).some(p => p.code === 'POLICY_VIOLATION'),
+    JSON.stringify(validateSite(inComp, reg)),
+  )
+  const pwComp = {
+    id: 'cp',
+    name: 'Pw',
+    props: [],
+    variants: [],
+    root: field('cproot', 'password', 'password'),
+  }
+  const fromComp = site(
+    [
+      form({ ...SIGN_IN, source: 'lookup' }, [
+        field('em', 'email', 'email'),
+        use('usepw', 'cp'),
+      ]),
+    ],
+    { liveSources: [LOGIN, get], components: [pwComp] },
+  )
+  assert.ok(
+    validateSite(fromComp, reg).some(p => p.code === 'POLICY_VIOLATION'),
+    JSON.stringify(validateSite(fromComp, reg)),
+  )
+  const okComp = site(
+    [
+      form({ ...SIGN_IN, source: 'login' }, [
+        field('em', 'email', 'email'),
+        use('usepw', 'cp'),
+      ]),
+    ],
+    { components: [pwComp] },
+  )
+  assert.deepEqual(found(okComp), [])
+})
+
 test('rows and a stored field refuse the names that reach a prototype', () => {
   for (const name of ['__proto__', 'constructor', 'prototype']) {
     one(withLive({ ...SIGN_IN, rows: name }), 'INVALID_NODE', 'live.rows', 'f')

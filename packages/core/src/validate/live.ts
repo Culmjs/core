@@ -438,14 +438,33 @@ export function checkComposedLive(
         }
         scan(w)
         const sent: unknown = w.live?.send
+        const source =
+          typeof w.live?.source === 'string'
+            ? c.app.sources.get(w.live.source)
+            : undefined
         if (isObj(sent))
-          for (const [k, v] of Object.entries(sent))
-            if (isObj(v) && nameOk(v.field) && !keys.has(v.field))
+          for (const [k, v] of Object.entries(sent)) {
+            if (!(isObj(v) && nameOk(v.field))) continue
+            const at = `live.send.${k.slice(0, 40)}.field`
+            const f = keys.get(v.field)
+            if (!f)
               say(
                 w,
                 'It sends a field that no field of this form has as its key.',
-                `live.send.${k.slice(0, 40)}.field`,
+                at,
               )
+            else if (
+              f.props?.input === 'password' &&
+              source &&
+              source.method !== 'POST'
+            )
+              say(
+                w,
+                'A password is sent in the body of a POST, never in a web address.',
+                at,
+                'POLICY_VIOLATION',
+              )
+          }
       }
       if (Array.isArray(w.on))
         w.on.forEach((x, i) => {

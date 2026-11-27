@@ -135,6 +135,8 @@ function rig(
     html?: El[]
     deny?: 'session' | 'local'
     stored?: Record<string, string>
+    /** Indexes of requests whose fetch ignores the abort signal, so their reply can still arrive late. */
+    ignoreAbort?: number[]
   } = {},
 ) {
   log = []
@@ -188,6 +190,7 @@ function rig(
     },
     fetch: (url: string, init: Call['init']) =>
       new Promise((resolve, reject) => {
+        const n = calls.length
         calls.push({
           url,
           init,
@@ -202,7 +205,10 @@ function rig(
               json: () => Promise.reject(new SyntaxError('not json')),
             }),
         })
-        init.signal?.addEventListener('abort', () => reject(new Error('abort')))
+        if (!o.ignoreAbort?.includes(n))
+          init.signal?.addEventListener('abort', () =>
+            reject(new Error('abort')),
+          )
       }),
     setTimeout: (f: () => void, ms: number) => {
       timers.push({ at: now + ms, f, id: ++id })
@@ -277,6 +283,7 @@ const rowTpl = () => {
     new El('li', {}, [
       new El('span', { 'data-l-text': 'title' }),
       new El('a', { 'data-l-href': 'url' }),
+      new El('img', { 'data-l-src': 'img' }),
     ]),
   ])
   return tpl
@@ -316,29 +323,46 @@ const cfg = (more: Record<string, unknown> = {}) => ({
 })
 
 test('superseded_reply_is_dropped', async () => {
-  const ul = list({
-    source: 'items',
-    load: 'view',
-    rows: 'rows',
-    send: { q: { value: 'q' } },
-  })
-  const r = rig({ config: cfg(), html: [ul] })
-  assert.equal(r.calls.length, 1)
-  assert.equal(ul.getAttribute('data-s-live'), 'loading')
-  r.culm().set('q', 'b')
-  await r.tick(300)
-  assert.equal(r.calls.length, 2)
-  // the first request was aborted by the second
-  assert.equal(r.calls[0]!.init.signal.aborted, true)
-  assert.equal(r.calls[1]!.init.signal.aborted, false)
-  assert.match(r.calls[1]!.url, /\?q=b$/)
-  r.calls[1]!.ok({ rows: [{ title: 'B' }] })
-  await flush()
-  // the first reply arrives last (a fetch that ignored the abort): it must not replace the newer rows
+  const mk = () =>
+    list({
+      source: 'items',
+      load: 'view',
+      rows: 'rows',
+      send: { q: { value: 'q' } },
+      else: [{ show: 'oops', is: 'on' }],
+    })
+  const go = async (ul: El) => {
+    // the first request's fetch ignores the abort: its reply can arrive after the second's
+    const r = rig({ config: cfg(), html: [ul], ignoreAbort: [0] })
+    assert.equal(r.calls.length, 1)
+    assert.equal(ul.getAttribute('data-s-live'), 'loading')
+    r.culm().set('q', 'b')
+    await r.tick(300)
+    assert.equal(r.calls.length, 2)
+    // the first request was aborted by the second
+    assert.equal(r.calls[0]!.init.signal.aborted, true)
+    assert.equal(r.calls[1]!.init.signal.aborted, false)
+    assert.match(r.calls[1]!.url, /\?q=b$/)
+    r.calls[1]!.ok({ rows: [{ title: 'B' }] })
+    await flush()
+    return r
+  }
+  // a late good reply must not replace the newer rows
+  const a = mk()
+  const r = await go(a)
   r.calls[0]!.ok({ rows: [{ title: 'A1' }, { title: 'A2' }] })
   await flush()
-  assert.deepEqual(titles(ul), ['B'])
-  assert.equal(ul.getAttribute('data-s-live'), 'ready')
+  assert.deepEqual(titles(a), ['B'])
+  assert.equal(a.getAttribute('data-s-live'), 'ready')
+  // a late failure must not turn the newer answer into an error, nor run else
+  const b = mk()
+  b.attrs.set('data-s-oops', 'off')
+  const s = await go(b)
+  s.calls[0]!.bad()
+  await flush()
+  assert.deepEqual(titles(b), ['B'])
+  assert.equal(b.getAttribute('data-s-live'), 'ready')
+  assert.equal(b.getAttribute('data-s-oops'), 'off')
 })
 
 test('replies_run_in_order_goTo_last', async () => {
@@ -591,6 +615,115 @@ test('rows: text, checked links and images, the ceiling, and a bad reply is an e
     assert.equal(u.getAttribute('data-s-oops'), 'on', how)
     assert.deepEqual(rowsOf(u), [])
   }
+})
+
+test('an address that is not a web address is dropped, however it is written', async () => {
+  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 10)
+  const r = rig({ config: cfg(), html: [ul] })
+  const bad = [
+    'javascript:alert(1)',
+    ' JaVaScRiPt:alert(1)',
+    'java\tscript:alert(1)',
+    'java\nscript:alert(1)',
+    'data:text/html,<b>x</b>',
+    'vbscript:x',
+    'file:///etc/passwd',
+    42,
+    null,
+    { a: 1 },
+  ]
+  r.calls[0]!.ok({
+    rows: bad.map((u, i) => ({
+      title: 't' + i,
+      url: u,
+      img: i % 2 ? 'data:image/svg+xml,<svg/>' : u,
+    })),
+  })
+  await flush()
+  assert.equal(rowsOf(ul).length, bad.length)
+  for (const row of rowsOf(ul)) {
+    assert.equal(row.kids[1]!.getAttribute('href'), null, row.kids[0]!.text)
+    assert.equal(row.kids[2]!.getAttribute('src'), null, row.kids[0]!.text)
+  }
+  // the good ones still pass: a link may be mailto, an image is http or https only
+  const ok = list({ source: 'items', load: 'view', rows: 'rows' })
+  const t = rig({ config: cfg(), html: [ok] })
+  t.calls[0]!.ok({
+    rows: [{ title: 'm', url: 'mailto:a@b.test', img: 'mailto:a@b.test' }],
+  })
+  await flush()
+  assert.equal(rowsOf(ok)[0]!.kids[1]!.getAttribute('href'), 'mailto:a@b.test')
+  assert.equal(rowsOf(ok)[0]!.kids[2]!.getAttribute('src'), null)
+})
+
+test('a live node inside a form never lets the form submit natively', () => {
+  for (const load of ['view', 'trigger', 'submit', 'enter-view']) {
+    const inner = list({ source: 'items', load, rows: 'rows' })
+    const form = new El('form', {}, [inner])
+    rig({ config: cfg(), html: [form] })
+    form.fire('submit')
+    assert.equal(prevented, 1, load)
+  }
+  // a form with no live node inside is left alone
+  const plain = new El('form', {}, [new El('input')])
+  rig({ config: cfg(), html: [plain] })
+  plain.fire('submit')
+  assert.equal(prevented, 0)
+})
+
+test('a row root that carries a data-l-on arm is wired', async () => {
+  const tpl = new El('template')
+  tpl.content = new El('#fragment', {}, [
+    new El('li', { 'data-l-on': 'click:value:n:by:1' }, [
+      new El('span', { 'data-l-text': 'title' }),
+    ]),
+  ])
+  const ul = new El(
+    'ul',
+    {
+      'data-l': JSON.stringify({ source: 'items', load: 'view', rows: 'rows' }),
+      'data-l-max': '2',
+    },
+    [tpl],
+  )
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok({ rows: [{ title: 'a' }, { title: 'b' }] })
+  await flush()
+  const [first, second] = rowsOf(ul)
+  first!.fire('click')
+  second!.fire('click')
+  assert.equal(r.culm().get('n'), 2)
+})
+
+test('a node removed from the page acts no more: no rows, no replies, no goTo, no reload', async () => {
+  const live = {
+    source: 'items',
+    load: 'view',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+    then: [{ show: 'oops', is: 'on' }, { goTo: 'next' }],
+    else: [{ show: 'oops', is: 'on' }, { goTo: 'next' }],
+  }
+  for (const how of ['ok', 'bad'] as const) {
+    const ul = list(live, 3, { 'data-s-oops': 'off' })
+    const r = rig({ config: cfg(), html: [ul] })
+    ul.remove()
+    if (how === 'ok') r.calls[0]!.ok({ rows: [{ title: 'x' }] })
+    else r.calls[0]!.bad()
+    await flush()
+    assert.deepEqual(rowsOf(ul), [], how)
+    assert.equal(ul.getAttribute('data-s-live'), 'loading', how)
+    assert.equal(ul.getAttribute('data-s-oops'), 'off', how)
+    assert.deepEqual(r.nav, [], how)
+  }
+  // a reload scheduled before the removal does nothing, and the request still in flight is aborted
+  const ul = list(live)
+  const r = rig({ config: cfg(), html: [ul] })
+  r.culm().set('q', 'z')
+  ul.remove()
+  await r.tick(300)
+  assert.equal(r.calls.length, 1)
+  assert.equal(r.calls[0]!.init.signal.aborted, true)
 })
 
 test('trap field: a filled website field sends nothing', () => {

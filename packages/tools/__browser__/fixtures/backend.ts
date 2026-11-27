@@ -10,7 +10,9 @@ export type BackendCall = { path: string; auth?: string; body?: unknown }
  *
  * - `POST /login`: `{token:'t-1'}` for the password `ok`, else 401.
  * - `GET /items?q&page`: 401 without `Bearer t-1`, else `{rows:[...]}`.
- * - `POST /save`: the JSON body back. `GET /html`: `text/html`. `GET /big`: 50,000 rows. `GET /bad-link`: a row whose `url` is `javascript:alert(1)`.
+ * - `POST /save`: the JSON body back. `GET /html`: `text/html`. `GET /big`: 50,000 rows. `GET /bad-link`: rows whose `url` is `javascript:alert(1)` and two disguised spellings of it.
+ * `GET /bad-image`: rows whose `url` is a `data:` image and a `javascript:` address.
+ * `delay` holds milliseconds by path, or by path and query (`/items?q=a&page=0`, which wins over the path alone).
  */
 export async function startBackend(o: { delay?: Record<string, number> } = {}) {
   const calls: BackendCall[] = []
@@ -67,11 +69,22 @@ export async function startBackend(o: { delay?: Record<string, number> } = {}) {
           })
         if (url.pathname === '/bad-link')
           return json(200, {
-            rows: [{ title: 'bad', url: 'javascript:alert(1)' }],
+            rows: [
+              { title: 'bad', url: 'javascript:alert(1)' },
+              { title: 'cased', url: ' JaVaScRiPt:alert(1)' },
+              { title: 'tabbed', url: 'java\tscript:alert(1)' },
+            ],
+          })
+        if (url.pathname === '/bad-image')
+          return json(200, {
+            rows: [
+              { title: 'data', url: 'data:image/svg+xml,<svg/>' },
+              { title: 'script', url: 'javascript:alert(1)' },
+            ],
           })
         json(404, {})
       }
-      const wait = o.delay?.[url.pathname]
+      const wait = o.delay?.[req.url ?? ''] ?? o.delay?.[url.pathname]
       if (wait) setTimeout(answer, wait)
       else answer()
     })

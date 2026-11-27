@@ -13,6 +13,7 @@ type H = HTMLElement & {
   _x?: 1
   _v?: (() => void)[][]
   _i?: boolean
+  _p?: 1
 }
 
 /**
@@ -196,6 +197,12 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         f && (f.querySelector('[name=website]') as HTMLInputElement | null),
       mx = e.getAttribute('data-l-max'),
       p: J = {}
+    // a node that left the page asks for nothing, and what it still has in flight is let go
+    if (!e.isConnected) {
+      w.clearTimeout(e._t)
+      if (e._a) e._a.abort()
+      return
+    }
     // a filled trap field is a robot: nothing is sent
     if (trap && trap.value) return
     const id = (e._n = (e._n || 0) + 1)
@@ -224,14 +231,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     }
     call(c.source, p, e._a.signal).then(
       j => {
-        if (e._n != id) return
+        if (e._n != id || !e.isConnected) return
         const rs = c.rows ? own(j, c.rows) : j
         if (mx == null) fin('ready', c.then, j)
         else if (Array.isArray(rs))
           fin(rs.length ? 'ready' : 'empty', c.then, j, rs)
         else fin('error', c.else)
       },
-      () => e._n == id && fin('error', c.else),
+      () => e._n == id && e.isConnected && fin('error', c.else),
     )
   }
 
@@ -258,6 +265,13 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
    * brings its own) and declares its values that are new; a value already known keeps what it holds.
    */
   const scan = (r: ParentNode) => {
+    // the elements under `r` that match, and `r` itself when it does
+    const all = (s: string): Element[] => [
+      ...((r as Element).matches && (r as Element).matches(s)
+        ? [r as Element]
+        : []),
+      ...r.querySelectorAll(s),
+    ]
     const cfg = r.querySelector('#culm-live')
     if (cfg)
       try {
@@ -268,12 +282,12 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       } catch {
         /* not a config: nothing new */
       }
-    r.querySelectorAll('[data-v-text]').forEach(e => {
+    all('[data-v-text]').forEach(e => {
       const n = e.getAttribute('data-v-text')!,
         v = vd(n)
       if (v && !v[3]) e.textContent = '' + V.get(n)
     })
-    r.querySelectorAll('[data-l-on]').forEach(el => {
+    all('[data-l-on]').forEach(el => {
       if ((el as H)._x) return
       ;(el as H)._x = 1
       el.getAttribute('data-l-on')!
@@ -308,7 +322,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
           else view(el as H, ev == 'enter-view', f)
         })
     })
-    r.querySelectorAll('[data-l]').forEach(el => {
+    all('[data-l]').forEach(el => {
       const e = el as H
       if (e._w) return
       e._w = 1
@@ -322,12 +336,17 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       if (!l || typeof c.source != 'string') return
       e._s = Object.keys(c.send || {}).map(k => c.send[k].value)
       L.push(e)
+      // a form around a live node never submits natively: the page sends what it is told to and nothing else
+      const fm = e.closest('form') as H | null
+      if (fm && !fm._p) {
+        fm._p = 1
+        fm.addEventListener('submit', ev => ev.preventDefault())
+      }
       if (l == 'view') run(e)
       else if (l == 'enter-view' && w.IntersectionObserver)
         view(e, true, () => e._n || run(e))
       else if (l == 'enter-view') run(e)
-      else if (l == 'submit')
-        e.addEventListener('submit', ev => (ev.preventDefault(), run(e)))
+      else if (l == 'submit') e.addEventListener('submit', () => run(e))
       else if (l.every) {
         run(e)
         const t = w.setInterval(
