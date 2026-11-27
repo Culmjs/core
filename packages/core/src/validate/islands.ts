@@ -2,8 +2,15 @@ import type { Code, Node, PropField, Problem } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
 import { islandProblems, type Setting } from '../registry/index.ts'
-import { isKept } from '../registry/island.ts'
-import { idOf, type Bad, type Ctx, type Entry, type TCtx } from './common.ts'
+import { isKept, runsIn, withMountAsValue } from '../registry/island.ts'
+import {
+  idOf,
+  type Bad,
+  type Ctx,
+  type Entry,
+  type Tree,
+  type TCtx,
+} from './common.ts'
 
 type Say = (message: string, path?: string, code?: Code) => void
 /** The check of one prop value against a field, as the tree checks give it. */
@@ -41,6 +48,7 @@ export function islandBad(
   say: Say,
   check: Check,
   push: (p: Omit<Problem, 'nodeId'>) => void,
+  t?: Tree,
 ): boolean {
   const pr = isObj(w.props) ? w.props : {}
   const name = pr.island
@@ -70,20 +78,35 @@ export function islandBad(
       ...(p.limit === undefined ? {} : { limit: p.limit }),
     })
   if (declared.length) return false
-  if (def.trust !== 'in-page') {
-    say(
-      `Island "${shown}" comes from a plug-in with trust "${def.trust}"; only in-page islands run, and framed islands are not available yet.`,
-      at,
-      'POLICY_VIOLATION',
-    )
+  const where = runsIn(def, pr)
+  if (where === 'refused') {
+    if (def.trust === 'framed')
+      say(
+        `Island "${shown}" is from the package "${def.plugin.slice(0, 60)}", which this project has not approved to run in the page, so it cannot run in-page${t && c.signIn(t.root) ? '; this page has sign-in, and code in the page can read the key' : ''}. Leave "run" out and it runs in a frame.`,
+        'props.run',
+        'POLICY_VIOLATION',
+      )
+    else
+      say(
+        `Island "${shown}" comes from a plug-in with trust "${def.trust}"; only in-page and framed plug-ins draw islands.`,
+        at,
+        'POLICY_VIOLATION',
+      )
     return false
   }
-  if (pr.run === 'framed')
-    say(
-      'Framed islands are not available yet.',
-      'props.run',
-      'UNSUPPORTED_CAPABILITY',
-    )
+  if (where === 'frame') {
+    if (def.persistent)
+      say(
+        'A framed island cannot be persistent: moving a frame reloads it.',
+        at,
+        'UNSUPPORTED_CAPABILITY',
+      )
+    if (withMountAsValue(def.module) === undefined)
+      say(
+        `Island "${shown}" runs in a frame, so its module needs a default export: "export default ..." or "export { name as default }".`,
+        at,
+      )
+  }
   if (isObj(pr.settings)) {
     const declaredKeys = new Map((def.settings ?? []).map(s => [s.key, s]))
     for (const [k, v] of Object.entries(pr.settings)) {
@@ -110,7 +133,9 @@ export function islandBad(
 export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
   const { w } = e
   if (w.kind !== 'island') return
-  if (!islandBad(c, w, say, check, p => c.out.push({ ...p, nodeId: idOf(w) })))
+  if (
+    !islandBad(c, w, say, check, p => c.out.push({ ...p, nodeId: idOf(w) }), t)
+  )
     return
   for (let a = e.parent; a; a = a.parent)
     if (a.w.kind === 'island') {

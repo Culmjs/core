@@ -1,6 +1,7 @@
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
 import {
   MAX_BACKENDS,
+  MAX_GRANTS,
   MAX_LIVE_SOURCES,
   MAX_ORIGINS,
   MAX_VALUES,
@@ -8,6 +9,7 @@ import {
   nameOk,
 } from '../document/app.ts'
 import { backendUrlOk, isObj, isNum, originOk } from '../document/rules.ts'
+import type { Registry } from '../registry/index.ts'
 
 const VALUE_KEYS = new Set(['name', 'type', 'initial', 'keep', 'secret'])
 const SOURCE_KEYS = new Set(['name', 'backend', 'path', 'method', 'cookies'])
@@ -36,11 +38,16 @@ const SHARED_HOSTS = [
 ]
 
 /** The problems of the `backends` and `origins` keys. `out` is the checker's list. */
-export function checkApp(doc: Record<string, unknown>, out: Problem[]) {
+export function checkApp(
+  doc: Record<string, unknown>,
+  out: Problem[],
+  registry?: Registry,
+) {
   const add = (code: Problem['code'], message: string, path: string) =>
     void out.push({ code, message, path })
   const { backends, origins } = doc
   checkValues(doc, out)
+  checkGrants(doc, out, registry)
   if (doc.navigation !== undefined && doc.navigation !== 'swap')
     add('INVALID_DOCUMENT', 'navigation must be "swap".', 'navigation')
   if (backends !== undefined) {
@@ -323,4 +330,72 @@ function checkValues(doc: Record<string, unknown>, out: Problem[]) {
       })
     }
   }
+}
+
+const GRANT_KEYS = new Set(['island', 'source'])
+
+/**
+ * The problems of the `grants` key: a list of `{ island, source }`, each naming an island the registry holds and a live source the site
+ * declares, and the source one that only reads. A framed island reads; it never changes data.
+ */
+function checkGrants(
+  doc: Record<string, unknown>,
+  out: Problem[],
+  registry?: Registry,
+) {
+  const add = (code: Problem['code'], message: string, path: string) =>
+    void out.push({ code, message, path })
+  const { grants, liveSources } = doc
+  if (grants === undefined) return
+  if (!Array.isArray(grants))
+    return add('INVALID_DOCUMENT', 'The grants must be a list.', 'grants')
+  if (grants.length > MAX_GRANTS)
+    return add(
+      'RESOURCE_LIMIT_EXCEEDED',
+      `A site declares at most ${MAX_GRANTS} grants.`,
+      'grants',
+    )
+  const sources = new Map(
+    (Array.isArray(liveSources) ? liveSources : [])
+      .filter(isObj)
+      .map(s => [s.name, s]),
+  )
+  const pairs = new Set<string>()
+  grants.forEach((g: unknown, i) => {
+    const at = `grants.${i}`
+    if (
+      !isObj(g) ||
+      Object.keys(g).some(k => !GRANT_KEYS.has(k)) ||
+      typeof g.island !== 'string' ||
+      typeof g.source !== 'string'
+    )
+      return add(
+        'INVALID_DOCUMENT',
+        'A grant is { island, source }, both names, and nothing else.',
+        at,
+      )
+    const key = `${g.island}\0${g.source}`
+    if (pairs.has(key))
+      return add('INVALID_DOCUMENT', 'Two grants are the same.', at)
+    pairs.add(key)
+    if (registry && !registry.island(g.island))
+      add(
+        'UNKNOWN_SOURCE',
+        `A grant names the island "${g.island.slice(0, 40)}", which no plug-in registers.`,
+        `${at}.island`,
+      )
+    const s = sources.get(g.source)
+    if (!s)
+      add(
+        'UNKNOWN_SOURCE',
+        `A grant names the source "${g.source.slice(0, 40)}", which the site has not declared.`,
+        `${at}.source`,
+      )
+    else if (s.method === 'POST')
+      add(
+        'POLICY_VIOLATION',
+        'A framed island reads; it does not change data. A POST source cannot be granted.',
+        `${at}.source`,
+      )
+  })
 }

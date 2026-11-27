@@ -162,6 +162,12 @@ export function render(checked = RELEASE_CHECKED): string {
   const LIVE_SCRIPT = shipHost('liveHost', 'hostLive')
   const NAV_SCRIPT = shipHost('navHost', 'hostNav')
   const ISLANDS_SCRIPT = shipHost('islandsHost', 'hostIslands')
+  // not a file and not one of the inline hashes: it ends the one inline script of each frame document, whose hash goes in the site policy
+  const FRAME_SCRIPT = shipHost(
+    'frameHost',
+    'hostFrame',
+    'typeof __m=="function"?__m:0,document',
+  )
   const scripts = {
     BASE_SCRIPT: minify(BASE_SOURCE),
     OPEN_SCRIPT: minify(OPEN_SOURCE),
@@ -182,6 +188,7 @@ export function render(checked = RELEASE_CHECKED): string {
     ISLANDS_PATH: '_culm/islands.js',
     ISLANDS_SCRIPT,
     ISLANDS_INTEGRITY: hash(ISLANDS_SCRIPT),
+    FRAME_SCRIPT,
   }
   // 0..31 preserve full/no-timeline selections. 32..47 are playback-only:
   // bits 0..2 as before, bit 3 for the GPU. Hash the exact joined script.

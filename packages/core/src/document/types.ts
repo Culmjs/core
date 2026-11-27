@@ -1,4 +1,4 @@
-import type { Backend, Live, LiveSource, SiteValue } from './app.ts'
+import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
 
@@ -818,6 +818,8 @@ export type SiteDocument = {
   values?: SiteValue[]
   /** The requests the pages may make, each to a declared backend. */
   liveSources?: LiveSource[]
+  /** The live sources each framed island may read. Only a person writes these (the folder's `site.json`). */
+  grants?: Grant[]
   /** `swap`: a link to another page of the site replaces the page body without a reload. */
   navigation?: 'swap'
 }

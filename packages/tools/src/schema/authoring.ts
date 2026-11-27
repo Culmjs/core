@@ -319,6 +319,16 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
             additionalProperties: false,
           },
         },
+        grants: {
+          type: 'array',
+          maxItems: 64,
+          items: {
+            type: 'object',
+            properties: { island: str, source: str },
+            required: ['island', 'source'],
+            additionalProperties: false,
+          },
+        },
         navigation: { const: 'swap' },
         pages: { type: 'array', items: str },
         customEffects: {

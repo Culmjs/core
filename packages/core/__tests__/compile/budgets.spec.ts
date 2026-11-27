@@ -8,6 +8,7 @@ import {
 } from '../../src/compile/budgets.ts'
 import {
   ISLANDS_SCRIPT,
+  FRAME_SCRIPT,
   LIVE_SCRIPT,
   NAV_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
@@ -116,4 +117,32 @@ test('ISLANDS_SCRIPT is within its ceiling, and the shipped three leave the rest
     ['appScripts'],
   )
   assert.equal(BUDGETS.islandModule, 20_000)
+})
+
+test('the frame runtime counts in appScripts with the rest: a page with live, nav, islands and a frame has the room that is left for its module', () => {
+  const fixed = [LIVE_SCRIPT, NAV_SCRIPT, ISLANDS_SCRIPT, FRAME_SCRIPT].map(
+    byteLength,
+  )
+  const room = BUDGETS.appScripts - fixed.reduce((a, b) => a + b, 0)
+  assert.ok(room > 0, `${room}`)
+  const stats = (modules: number): PageStats => ({
+    bytes: 0,
+    styleBytes: 0,
+    scriptBytes: {
+      base: 0,
+      states: 0,
+      live: fixed[0]!,
+      nav: fixed[1]!,
+      islands: fixed[2]!,
+      frame: fixed[3]!,
+      modules,
+    },
+    elements: 1,
+    depth: 1,
+  })
+  assert.deepEqual(checkBudgets(stats(room)), [])
+  assert.deepEqual(
+    checkBudgets(stats(room + 1)).map(p => p.path),
+    ['appScripts'],
+  )
 })

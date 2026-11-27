@@ -35,6 +35,7 @@ import {
   NAV_PATH,
   NAV_SCRIPT,
   ISLANDS_SCRIPT,
+  FRAME_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { el } from './elementsBase.ts'
@@ -62,6 +63,7 @@ import {
   islandScripts,
   islandTags,
   persistentProblems,
+  usedFrames,
   usedIslands,
 } from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
@@ -331,6 +333,7 @@ export function siteElement(
     ...(p.ids ? { ids: true } : {}),
     kinds: p.kinds,
     islands: p.islands,
+    look: doc.look,
     // the editor shows the address as written; its page has no script to join it
     ...(mode === 'live' ? { mail } : {}),
     current: page.id,
@@ -480,7 +483,21 @@ export function build(
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
   const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
-  const islandSources = islands.flatMap(u => u.def.sources ?? [])
+  // a frame is granted the sources a person wrote for it, and no more: the page's grant table and the sources the live script then knows
+  const frames = mode === 'live' && !p.ids ? usedFrames(site, p.islands) : []
+  const grants = new Map(
+    frames.flatMap(f => {
+      const mine = (doc.grants ?? [])
+        .filter(g => g.island === f.def.name)
+        .map(g => g.source)
+      return mine.length ? [[f.def.name, mine] as const] : []
+    }),
+  )
+  const hasIslands = islands.length > 0 || frames.length > 0
+  const islandSources = [
+    ...islands.flatMap(u => u.def.sources ?? []),
+    ...[...grants.values()].flat(),
+  ]
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -494,12 +511,13 @@ export function build(
             Number(inline.length > 0) +
             Number(nav) +
             // the islands script and a module tag for each island
-            (islands.length ? islands.length + 1 : 0) +
+            (hasIslands ? islands.length + 1 : 0) +
             // the config and the script tag
             2,
           {
             used: readValues.size > 0 || islandSources.length > 0,
             sources: islandSources,
+            grants,
             pageHref: slug => href({ page: slug }, doc, p.links),
           },
         )
@@ -516,7 +534,7 @@ export function build(
       src: `/${NAV_PATH}`,
       integrity: NAV_INTEGRITY,
     })
-  if (islands.length) scripts.push(...islandScripts(islands))
+  if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
@@ -552,7 +570,7 @@ export function build(
       attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
       raw: { kind: 'script', content: '' },
     })
-  if (islands.length) body.push(...islandTags(islands))
+  if (hasIslands) body.push(...islandTags(islands))
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {
@@ -633,10 +651,14 @@ export function build(
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
       ...(nav && { nav: byteLength(NAV_SCRIPT) }),
-      ...(islands.length && {
+      ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
-        modules: islands.reduce((n, u) => n + u.file.bytes, 0),
+        // a frame's module counts as the text it runs; the runtime is counted once, as `frame`
+        modules:
+          islands.reduce((n, u) => n + u.file.bytes, 0) +
+          frames.reduce((n, f) => n + f.script.module, 0),
       }),
+      ...(frames.length && { frame: byteLength(FRAME_SCRIPT) }),
     },
     // Site + inert/executable body scripts, plus one reserved live display slot.
     elements: siteCount + body.length - 1 + Number(!!gpu?.worker),
@@ -650,12 +672,12 @@ export function build(
     scripts,
     embeds: [...embeds],
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
-    ...((gpu || live?.used || nav || islands.length) && {
+    ...((gpu || live?.used || nav || hasIslands) && {
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
-        ...(islands.length ? islandAssets(islands) : []),
+        ...(hasIslands ? islandAssets(islands) : []),
       ],
     }),
     stats,

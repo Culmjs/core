@@ -141,7 +141,13 @@ export function createRegistry({
         islands,
         (p.islands ?? []).map(x => [
           x?.name,
-          Object.freeze({ ...structuredClone(x), trust: p.trust }),
+          Object.freeze({
+            ...structuredClone(x),
+            // a plug-in the project holds as a package is framed whatever it says of itself
+            trust: held.has(name) ? ('framed' as const) : p.trust,
+            plugin: name,
+            ...(held.get(name)?.trusted && { trusted: true as const }),
+          }),
         ]),
       )
       const k = stage('kind', kinds, Object.entries(p.kinds ?? {}), KINDS)

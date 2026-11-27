@@ -8,13 +8,15 @@ import type { HtmlNode } from './html.ts'
  * - `b`: backend name to its address, no trailing slash;
  * - `s`: each live source the page loads, `[backend, path, method, cookies]`;
  * - `v`: each site value, `[type, initial, keep, secretBackend?]`; a secret's `initial` is always `''`, the page never holds it;
- * - `pages`: the address of each page a `goTo` reply names, by page id.
+ * - `pages`: the address of each page a `goTo` reply names, by page id;
+ * - `g`: the grant table, the live sources each framed island of the page may read (only when the page has a frame with a grant).
  */
 export type LiveConfig = {
   b: Record<string, string>
   s: Record<string, [string, string, string, 0 | 1]>
   v: Record<string, [string, unknown, string, string?]>
   pages: Record<string, string>
+  g?: Record<string, string[]>
 }
 
 /**
@@ -44,6 +46,8 @@ export type LiveExtra = {
   used?: boolean
   /** Names of live sources that something other than a live node loads. */
   sources?: Iterable<string>
+  /** The sources a framed island of the page may read, by island; each also counts as a source the page loads. */
+  grants?: ReadonlyMap<string, readonly string[]>
   /** The address of a page, by slug; nothing for a page that is off or whose address is not safe. */
   pageHref?: (slug: string) => string | undefined
 }
@@ -140,6 +144,10 @@ export function lowerLive(
       : undefined
     if (to !== undefined) config.pages[p.id] = to
   }
+  if (extra.grants?.size)
+    config.g = Object.fromEntries(
+      [...extra.grants].map(([island, list]) => [island, [...list]]),
+    )
   return { used, config, rowBudget }
 }
 

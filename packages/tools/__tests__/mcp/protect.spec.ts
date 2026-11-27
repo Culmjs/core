@@ -173,3 +173,118 @@ test('a restore that changes the backends or the origins is refused, one that do
   )
   assert.ok(same.ok)
 })
+
+const GRANT = { island: 'counter', source: 'items' }
+const GRANTS: Op = { op: 'setGrants', grants: [GRANT] } as Op
+const framedRegistry = () => {
+  const reg = createRegistry({ packages: [{ name: 'pkg' }] })
+  reg.use({
+    name: 'pkg',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'framed',
+    islands: [
+      {
+        name: 'counter',
+        module: 'export default function mount(){}',
+        budget: 100,
+        size: { h: 80 },
+        load: 'now',
+      },
+    ],
+  })
+  return reg
+}
+const API = { name: 'api', url: 'https://api.example.com' }
+const ITEMS = { name: 'items', backend: 'api', path: '/items' }
+const granted = (): SiteDocument => ({
+  ...doc(),
+  backends: [API],
+  liveSources: [ITEMS],
+  grants: [GRANT],
+})
+
+test('setGrants is refused with its own message, whatever it holds', () => {
+  for (const op of [GRANTS, { op: 'setGrants', grants: [] } as Op]) {
+    const p = protect(op, doc())
+    assert.equal(p?.code, 'POLICY_VIOLATION')
+    assert.equal(p?.rule, 'grants')
+    assert.equal(p?.path, 'grants')
+    assert.equal(
+      p?.message,
+      "Granting a framed island a source is a person's change to the project.",
+    )
+  }
+})
+
+test('a restore that changes the grants is refused, one that does not is allowed', async () => {
+  const reg = framedRegistry()
+  const store = memoryStore({
+    s: { ...doc(), backends: [API], liveSources: [ITEMS] },
+  })
+  const go = (
+    baseRevision: number,
+    key: string,
+    ops: Op[],
+    allow?: typeof protect,
+  ) => apply(store, reg, { site: 's', baseRevision, key, ops }, allow)
+  // a person grants (no guard), then an agent edits under the guard
+  assert.ok((await go(0, 'a', [GRANTS])).ok)
+  assert.ok(
+    (
+      await go(
+        1,
+        'b',
+        [{ op: 'setText', tree: T, id: 'free', text: 'x' }],
+        protect,
+      )
+    ).ok,
+  )
+  const back = await restore(
+    store,
+    reg,
+    { site: 's', to: 0, baseRevision: 2, key: 'c' },
+    protect,
+  )
+  assert.ok(!back.ok)
+  assert.equal(!back.ok && back.problems[0].code, 'POLICY_VIOLATION')
+  assert.equal(!back.ok && back.problems[0].rule, 'grants')
+  const same = await restore(
+    store,
+    reg,
+    { site: 's', to: 1, baseRevision: 2, key: 'd' },
+    protect,
+  )
+  assert.ok(same.ok)
+})
+
+test('setLiveSources cannot change or remove a source a framed island is granted, and the rest of the list stays editable', () => {
+  const src = (sources: unknown[]): Op =>
+    ({ op: 'setLiveSources', sources }) as Op
+  const OTHER = { name: 'other', backend: 'api', path: '/other' }
+  for (const sources of [
+    [],
+    [OTHER],
+    [{ ...ITEMS, path: '/admin' }],
+    [{ ...ITEMS, backend: 'elsewhere' }],
+    [{ ...ITEMS, method: 'POST' }],
+    [{ ...ITEMS, cookies: true }],
+  ]) {
+    const p = protect(src(sources), granted())
+    assert.equal(p?.code, 'POLICY_VIOLATION', JSON.stringify(sources))
+    assert.equal(p?.rule, 'grants')
+  }
+  // the granted source as it is, with others added or removed, is allowed
+  assert.equal(protect(src([ITEMS, OTHER]), granted()), undefined)
+  assert.equal(protect(src([OTHER, ITEMS]), granted()), undefined)
+  // nothing granted: any list
+  assert.equal(protect(src([OTHER]), doc()), undefined)
+  assert.equal(
+    protect(src([{ ...ITEMS, path: '/admin' }]), {
+      ...doc(),
+      liveSources: [ITEMS],
+    } as SiteDocument),
+    undefined,
+  )
+})

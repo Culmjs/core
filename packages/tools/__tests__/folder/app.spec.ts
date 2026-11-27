@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { apply } from '@culmjs/core/ops'
 import { copyFixture } from '../fixtures.ts'
@@ -154,4 +154,122 @@ test('the keys survive load and write: setBackends and setOrigins through the fi
   q = await openProject(dir)
   assert.equal('backends' in q.loaded.doc!, false)
   assert.equal('origins' in q.loaded.doc!, false)
+})
+
+/** The fixture site with a local island `counter`, a backend and a GET and a POST source: what a grant can name. */
+async function granting() {
+  const dir = await copyFixture('site-basic')
+  await mkdir(join(dir, 'islands'))
+  await writeFile(
+    join(dir, 'islands/counter.js'),
+    'export default function mount(el) { el.textContent = "x" }\n',
+  )
+  await writeFile(
+    join(dir, 'islands/counter.json'),
+    JSON.stringify({ budget: 300, size: { h: 100 }, load: 'now' }),
+  )
+  await edit(dir, 'site.json', ['backends'], [API])
+  await edit(
+    dir,
+    'site.json',
+    ['liveSources'],
+    [
+      { name: 'items', backend: 'api', path: '/items' },
+      { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+    ],
+  )
+  return dir
+}
+const GRANT = { island: 'counter', source: 'items' }
+
+test('grants in site.json load, build into the page config and are judged: a bad one is a located problem, never dropped', async () => {
+  const dir = await granting()
+  await edit(dir, 'site.json', ['grants'], [GRANT])
+  const p = await openProject(dir)
+  assert.deepEqual(p.loaded.problems, [])
+  assert.deepEqual(p.loaded.doc!.grants, [GRANT])
+  for (const [grants, code, path] of [
+    [
+      [{ island: 'counter', source: 'save' }],
+      'POLICY_VIOLATION',
+      'grants.0.source',
+    ],
+    [
+      [{ island: 'counter', source: 'nope' }],
+      'UNKNOWN_SOURCE',
+      'grants.0.source',
+    ],
+    [
+      [{ island: 'nope', source: 'items' }],
+      'UNKNOWN_SOURCE',
+      'grants.0.island',
+    ],
+    ['x', 'INVALID_DOCUMENT', 'grants'],
+  ] as const) {
+    const bad = await granting()
+    await edit(bad, 'site.json', ['grants'], grants)
+    const q = await openProject(bad)
+    assert.equal(q.loaded.problems.length, 1, JSON.stringify(grants))
+    assert.equal(q.loaded.problems[0]!.code, code)
+    assert.equal(q.loaded.problems[0]!.path, path)
+    assert.equal(q.loaded.problems[0]!.file, 'site.json')
+    assert.ok(q.loaded.problems[0]!.line! > 1)
+  }
+})
+
+test('setGrants through the file store persists, other edits keep the grants, and the default allow of the server still refuses it', async () => {
+  const dir = await granting()
+  const p = await openProject(dir)
+  const store = await fileStore(dir, p.registry)
+  const go = async (key: string, ops: unknown[]) => {
+    const h = (await store.head('site')) as { revision: number }
+    return apply(store, p.registry, {
+      site: 'site',
+      baseRevision: h.revision,
+      key,
+      ops: ops as never,
+    })
+  }
+  const a = await go('a', [{ op: 'setGrants', grants: [GRANT] }])
+  assert.ok(a.ok, JSON.stringify(a))
+  let q = await openProject(dir)
+  assert.deepEqual(q.loaded.doc!.grants, [GRANT])
+  assert.ok(
+    (await readFile(join(dir, 'site.json'), 'utf8')).includes('"grants"'),
+  )
+  const b = await go('b', [{ op: 'setSite', name: 'Renamed' }])
+  assert.ok(b.ok, JSON.stringify(b))
+  q = await openProject(dir)
+  assert.deepEqual(q.loaded.doc!.grants, [GRANT])
+  const c = await go('c', [{ op: 'setGrants', grants: [] }])
+  assert.ok(c.ok, JSON.stringify(c))
+  assert.ok(
+    !(await readFile(join(dir, 'site.json'), 'utf8')).includes('grants'),
+  )
+  q = await openProject(dir)
+  assert.equal('grants' in q.loaded.doc!, false)
+  // the guard of the MCP server refuses the same operation over the same store
+  const { protect } = await import('../../src/mcp/protect.ts')
+  const refused = await apply(
+    store,
+    p.registry,
+    {
+      site: 'site',
+      baseRevision: ((await store.head('site')) as { revision: number })
+        .revision,
+      key: 'd',
+      ops: [{ op: 'setGrants', grants: [GRANT] }] as never,
+    },
+    protect,
+  )
+  assert.ok(!refused.ok)
+  assert.equal(!refused.ok && refused.problems[0]!.code, 'POLICY_VIOLATION')
+  assert.equal('grants' in (await openProject(dir)).loaded.doc!, false)
+})
+
+test('the authoring schema lists grants as a list of island and source', async () => {
+  const { authoringSchema } = await import('../../src/schema/authoring.ts')
+  const p = await openProject(await copyFixture('site-basic'))
+  const schema = JSON.stringify(authoringSchema(p.registry))
+  assert.match(schema, /"grants":\{"type":"array","maxItems":64/)
 })

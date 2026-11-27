@@ -29,6 +29,7 @@ import {
   NAV_INTEGRITY,
   ISLANDS_SCRIPT,
   ISLANDS_INTEGRITY,
+  FRAME_SCRIPT,
   INLINE_HASHES,
 } from '../../packages/core/src/scripts/scriptsMin.ts'
 import {
@@ -267,6 +268,32 @@ test('the islands script is a file of its own: ES2017, no markup writes, its has
   assert.equal(INLINE_HASHES.length, 48)
   assert.ok(!INLINE_HASHES.includes(ISLANDS_INTEGRITY))
   assert.ok(!ISLANDS_SCRIPT.includes('["pointerdown","focusin"'))
+})
+
+test('the frame runtime ends the script of a frame document: ES2017, no markup writes, no fetch or storage, no inline hash, and it calls the module as __m', () => {
+  const out = (target: string) =>
+    transformSync(FRAME_SCRIPT, { target, minify: false }).code
+  assert.equal(out('es2017'), out('esnext'))
+  for (const word of [
+    'innerHTML',
+    'insertAdjacentHTML',
+    'eval(',
+    'new Function',
+    'document.write',
+    'fetch',
+    'localStorage',
+    'sessionStorage',
+    'import(',
+  ])
+    assert.ok(!FRAME_SCRIPT.includes(word), word)
+  assert.ok(FRAME_SCRIPT.endsWith('(typeof __m=="function"?__m:0,document)'))
+  // nothing in it closes a script or opens a comment
+  assert.ok(!/<\/script|<!--/i.test(FRAME_SCRIPT))
+  assert.ok(
+    !INLINE_HASHES.includes(
+      `sha256-${createHash('sha256').update(FRAME_SCRIPT).digest('base64')}`,
+    ),
+  )
 })
 
 test('the premises of the nav script hold: no other shipped script has the email marker, and base, open and states put nothing on document or window', () => {

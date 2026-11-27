@@ -9,6 +9,9 @@ export const MAX_BACKENDS = 8
 /** The most origins `origins.img` lists. */
 export const MAX_ORIGINS = 16
 
+/** The most grants a site declares. */
+export const MAX_GRANTS = 64
+
 /** The most values, and the most live sources, a site declares. */
 export const MAX_VALUES = 32
 export const MAX_LIVE_SOURCES = 32
@@ -43,6 +46,8 @@ export type LiveSource = {
   method?: 'GET' | 'POST'
   cookies?: true
 }
+/** A framed island may read this live source, through the page, and nothing else. A person's decision: an agent cannot change it. */
+export type Grant = { island: string; source: string }
 /** What happens with an answer: keep a field in a value, clear a value, set a state, or go to a page. */
 export type Reply =
   | { store: string; field: string }

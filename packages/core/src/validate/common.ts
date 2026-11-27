@@ -70,6 +70,8 @@ export type Ctx = {
   /** The components that use themselves, or use one that does. */
   cyclic: Set<string>
   layerMemo: Map<string, string | null>
+  /** Whether the pages a tree is drawn on have sign-in: the page of a page tree, any page for a header, footer or component. */
+  signIn: (root: Node) => boolean
   /** Each component's states through its nested masters, computed once. */
   /** Each component's parts by id, computed once. */
   partMemo: Map<string, Map<string, Node>>

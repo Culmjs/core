@@ -692,6 +692,7 @@ export function fileEdits(
       | 'origins'
       | 'values'
       | 'liveSources'
+      | 'grants'
       | 'navigation',
   ) => {
     if (eq(before[k], after[k])) return
@@ -711,6 +712,7 @@ export function fileEdits(
     'origins',
     'values',
     'liveSources',
+    'grants',
     'navigation',
   ] as const)
     siteKey(k)

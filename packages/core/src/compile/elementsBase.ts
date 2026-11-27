@@ -1,6 +1,7 @@
 import {
   type Kind,
   type KindSpec,
+  type Look,
   type Node,
   type SiteDocument,
 } from '../document/index.ts'
@@ -33,6 +34,8 @@ export type ElementCtx = {
   kinds?: ReadonlyMap<string, KindSpec>
   /** The islands the registry holds, by name. */
   islands?: ReadonlyMap<string, RegisteredIsland>
+  /** The site's look, which a framed island's document is drawn with. Without it a framed island is its fallback. */
+  look?: Look
   mail?: { used: boolean }
   /** The id of the page being shown, so its menu link gets aria-current. */
   current?: string

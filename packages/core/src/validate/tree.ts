@@ -11,7 +11,7 @@ import {
   type SiteDocument,
   type SiteStyles,
 } from '../document/index.ts'
-import { siteStateOk } from '../document/app.ts'
+import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
@@ -283,6 +283,11 @@ export function checkTrees(
     compTrees: new Map(),
     cyclic: new Set(),
     layerMemo: new Map(),
+    signIn: root =>
+      hasSignIn(
+        doc,
+        doc.pages.find(p => isObj(p) && isObj(p.root) && p.root.id === root.id),
+      ),
     stateMemo: new Map(),
     partMemo: new Map(),
   }
@@ -480,6 +485,7 @@ function checkComposedTrees(
             addComposed(c, t, authored, tree, w, message, path, code)
             Object.assign(c.out.at(-1)!, more)
           },
+          t,
         )
       if (
         w.kind === 'button' &&

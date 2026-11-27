@@ -35,6 +35,26 @@ const secrets = (values: unknown): string =>
       .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
   )
 
+const GRANT_MESSAGE =
+  "Granting a framed island a source is a person's change to the project."
+const GRANTED_MESSAGE =
+  "A source a framed island is granted is a person's to change: it cannot be changed or removed here."
+
+/** The grants of a site, each with the live source it names as the site defines it: what a framed island is allowed to read. */
+const grantsOf = (doc: { grants?: unknown; liveSources?: unknown }): string => {
+  const sources = Array.isArray(doc.liveSources) ? doc.liveSources : []
+  return stable(
+    (Array.isArray(doc.grants) ? doc.grants : [])
+      .map(g => [
+        g,
+        sources.find(
+          s => typeof s === 'object' && s !== null && s.name === g?.source,
+        ) ?? null,
+      ])
+      .sort((a, b) => (stable(a) < stable(b) ? -1 : 1)),
+  )
+}
+
 /** The root of a tree of `doc`, or undefined. */
 function rootOf(doc: SiteDocument, tree: unknown): Node | undefined {
   if (tree === 'header' || tree === 'footer') return doc[tree]
@@ -59,7 +79,8 @@ function required(root: Node, id: string): boolean {
 
 /**
  * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, the site's text size range cannot be
- * removed or widened, no backend or allowed origin can be declared or changed, and no value can be marked a secret, unmarked or sent elsewhere. Everything else, `restore` included, is allowed; core already refuses removing or hiding a required node.
+ * removed or widened, no backend or allowed origin can be declared or changed, no value can be marked a secret, unmarked or sent elsewhere,
+ * and no grant (what a framed island may read) can be set, nor a source it is granted redefined. Everything else, `restore` included, is allowed; core already refuses removing or hiding a required node.
  */
 export const protect: Allow = (op, doc, head) => {
   // The addresses a page may call and the origins it may load from are a person's change to the project.
@@ -81,6 +102,16 @@ export const protect: Allow = (op, doc, head) => {
       'backends',
       { path: 'to' },
     )
+  // What a framed island may read is a person's decision, and so is the definition of a source it is granted.
+  if (op.op === 'setGrants')
+    return veto(GRANT_MESSAGE, 'grants', { path: 'grants' })
+  if (
+    op.op === 'setLiveSources' &&
+    grantsOf(doc) !== grantsOf({ ...doc, liveSources: op.sources })
+  )
+    return veto(GRANTED_MESSAGE, 'grants', { path: 'sources' })
+  if (op.op === 'restore' && head && grantsOf(doc) !== grantsOf(head))
+    return veto(GRANT_MESSAGE, 'grants', { path: 'to' })
   // Which backend a secret goes to is a person's decision: no value is marked, unmarked or moved by an agent.
   if (op.op === 'setValues' && secrets(op.values) !== secrets(doc.values))
     return veto(SECRET_MESSAGE, 'secret', { path: 'values' })

@@ -764,6 +764,9 @@ async function build(
     ...(site.liveSources !== undefined
       ? { liveSources: site.liveSources as SiteDocument['liveSources'] }
       : {}),
+    ...(site.grants !== undefined
+      ? { grants: site.grants as SiteDocument['grants'] }
+      : {}),
     ...(site.navigation !== undefined
       ? { navigation: site.navigation as SiteDocument['navigation'] }
       : {}),

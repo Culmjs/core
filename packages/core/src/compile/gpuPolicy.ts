@@ -25,6 +25,15 @@ export type PageScript =
       code?: undefined
       worker?: undefined
     }
+  /** The one inline script of a frame document, in a `srcdoc`: only its hash goes into the policy, and the manifest prices its bytes. */
+  | {
+      name: `frames/${string}`
+      integrity: string
+      bytes: number
+      src?: undefined
+      code?: undefined
+      worker?: undefined
+    }
 export type InlineScript = Extract<PageScript, { code: string }>
 /** The scripts that are written into the page. */
 export const inlineScripts = (scripts: PageScript[]): InlineScript[] =>

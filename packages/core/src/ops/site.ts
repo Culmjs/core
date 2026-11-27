@@ -193,7 +193,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
 
 /** The whole list of `key`, replaced; an empty list takes the key away. The checks of the document judge each entry. */
 const setList =
-  <K extends 'values' | 'liveSources'>(key: K, field: string) =>
+  <K extends 'values' | 'liveSources' | 'grants'>(key: K, field: string) =>
   (doc: SiteDocument, o: Fields): OpResult => {
     if (!Array.isArray(o[field]))
       return bad(`${field} must be a list.`, { path: field })
@@ -206,6 +206,7 @@ const setList =
   }
 const listValues = setList('values', 'values')
 const listSources = setList('liveSources', 'sources')
+const listGrants = setList('grants', 'grants')
 
 /** The site's values, replaced; an empty list takes the key away. */
 export const setValues: OpFn<'setValues'> = (doc, _registry, op) =>
@@ -214,6 +215,10 @@ export const setValues: OpFn<'setValues'> = (doc, _registry, op) =>
 /** The site's live sources, replaced; an empty list takes the key away. A source names a declared backend: the checks of the document say so. */
 export const setLiveSources: OpFn<'setLiveSources'> = (doc, _registry, op) =>
   listSources(doc, op as unknown as Fields)
+
+/** The grants of the site, replaced; an empty list takes the key away. The checks of the document judge each one (the island and the source must exist, and the source only reads). */
+export const setGrants: OpFn<'setGrants'> = (doc, _registry, op) =>
+  listGrants(doc, op as unknown as Fields)
 
 /** The whole list of backends, replaced; an empty list takes the key away. The checks of the document judge each entry. */
 export const setBackends: OpFn<'setBackends'> = (doc, _registry, op) => {

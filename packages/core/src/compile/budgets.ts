@@ -4,7 +4,7 @@ import { ISLAND_MODULE_MAX } from '../registry/island.ts'
 export const BUDGETS = {
   /** Base, states, timeline and the GPU loader and host. */
   sharedScripts: 20_000,
-  /** Live, nav and islands together with every island module the page loads. A page pays for these only when it opts in. */
+  /** Live, nav and islands together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. */
   appScripts: 12_000,
   liveScript: 6_000,
   navScript: 2_500,
@@ -34,6 +34,8 @@ export type PageStats = {
     live?: number
     nav?: number
     islands?: number
+    /** The runtime of the frame documents, once: a page with a framed island pays for it. */
+    frame?: number
     /** The bytes of the island modules the page loads, together. */
     modules?: number
   }
@@ -62,6 +64,7 @@ export function checkBudgets(stats: PageStats): Problem[] {
     live = 0,
     nav = 0,
     islands = 0,
+    frame = 0,
     modules = 0,
   } = stats.scriptBytes
   const measured: [keyof typeof BUDGETS, number][] = [
@@ -74,7 +77,7 @@ export function checkBudgets(stats: PageStats): Problem[] {
     ['navScript', nav],
     ['islandsScript', islands],
     ['sharedScripts', base + states + timeline + gpuLoader + gpuHost],
-    ['appScripts', live + nav + islands + modules],
+    ['appScripts', live + nav + islands + frame + modules],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],
     ['elements', stats.elements],
     ['depth', stats.depth],

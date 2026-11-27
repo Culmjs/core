@@ -2,6 +2,7 @@ export { emptySite } from './empty.ts'
 export { hasSignIn } from './app.ts'
 export type {
   Backend,
+  Grant,
   Live,
   LiveSource,
   Reply,

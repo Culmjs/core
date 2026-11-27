@@ -29,8 +29,15 @@ export type IslandDef = {
   /** At most 500 characters, for a person or an agent. */
   guide?: string
 }
-/** An island as the registry holds it: its plug-in's trust goes with it. */
-export type RegisteredIsland = IslandDef & { trust: Declaration['trust'] }
+/**
+ * An island as the registry holds it: its plug-in's name and trust go with it. A plug-in named like a package of the project is that
+ * package, so its islands are `framed` whatever it declares; `trusted` is the person's approval of that package to run in the page.
+ */
+export type RegisteredIsland = IslandDef & {
+  trust: Declaration['trust']
+  plugin: string
+  trusted?: true
+}
 export type IslandProblem = {
   code: Extract<Code, 'INVALID_NODE' | 'RESOURCE_LIMIT_EXCEEDED'>
   message: string
@@ -172,6 +179,15 @@ export function islandProblems(def: unknown): IslandProblem[] {
   return out
 }
 
+/** The integrity text of some bytes, as a tag's `integrity` and the policy's `script-src` write it. */
+export function integrityOf(data: Uint8Array): string {
+  const raw = sha256BytesHex(data)
+    .match(/../g)!
+    .map(h => String.fromCharCode(parseInt(h, 16)))
+    .join('')
+  return `sha256-${btoa(raw)}`
+}
+
 /** The file a used island is served as, and the integrity text for its tag and the site policy. Hashes the module text once per definition. */
 const files = new WeakMap<
   object,
@@ -181,14 +197,9 @@ export function islandFile(def: IslandDef) {
   let f = files.get(def)
   if (!f) {
     const data = enc.encode(def.module)
-    const hex = sha256BytesHex(data)
-    const raw = hex
-      .match(/../g)!
-      .map(h => String.fromCharCode(parseInt(h, 16)))
-      .join('')
     f = {
-      path: `_culm/islands/${def.name}.${hex.slice(0, 8)}.js`,
-      integrity: `sha256-${btoa(raw)}`,
+      path: `_culm/islands/${def.name}.${sha256BytesHex(data).slice(0, 8)}.js`,
+      integrity: integrityOf(data),
       bytes: data.length,
     }
     files.set(def, f)
@@ -196,9 +207,47 @@ export function islandFile(def: IslandDef) {
   return f
 }
 
-/** Whether a page keeps this island across a change of page in place. One place decides, for the writer of the page and for the checks. */
+/** Where a node runs an island: in the page, in a sandboxed frame, or nowhere. */
+export type Runs = 'page' | 'frame' | 'refused'
+
+/**
+ * The one place that says where a node runs an island. A plug-in that is `in-page` is the person's own: in the page, or in a frame when the
+ * node asks (`run: 'framed'`). A plug-in that is `framed` (every package) runs in a frame, and in the page only when the node asks for it
+ * (`run: 'in-page'`) and the project has approved the package as `trusted`. Anything else runs nowhere. Validation, the page writer, the
+ * check of persistence, the scripts a page loads and the build identity all read it from here.
+ */
+export function runsIn(
+  def: Pick<RegisteredIsland, 'trust' | 'trusted'>,
+  props: { run?: unknown } = {},
+): Runs {
+  if (def.trust === 'in-page') return props.run === 'framed' ? 'frame' : 'page'
+  if (def.trust !== 'framed') return 'refused'
+  if (props.run !== 'in-page') return 'frame'
+  return def.trusted === true ? 'page' : 'refused'
+}
+
+/** Whether a page keeps this island across a change of page in place. A frame is never kept: moving an iframe reloads it. */
 export const isKept = (
   def: RegisteredIsland,
   props: { run?: unknown } = {},
-): boolean =>
-  def.persistent === true && def.trust === 'in-page' && props.run !== 'framed'
+): boolean => def.persistent === true && runsIn(def, props) === 'page'
+
+const DEFAULT_NAMED =
+  /\bexport\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}\s*;?/
+const DEFAULT_EXPR = /\bexport\s+default\b/
+
+/**
+ * A module's text with its default export taken as an assignment to `__m`, or undefined when it has none. A frame runs the module as one
+ * inline script (a policy of hashes allows no other way to run it), where nothing can import it: so the two forms of a default export
+ * are rewritten, `export default <expression>` and `export { name as default }`, and any other text is its own.
+ */
+export function withMountAsValue(module: string): string | undefined {
+  if (DEFAULT_NAMED.test(module))
+    return module.replace(
+      DEFAULT_NAMED,
+      (_, name: string) => `var __m = ${name};`,
+    )
+  if (DEFAULT_EXPR.test(module))
+    return module.replace(DEFAULT_EXPR, 'var __m =')
+  return undefined
+}

@@ -1,6 +1,7 @@
 import type {
   Backend,
   Code,
+  Grant,
   Live,
   LiveSource,
   SiteValue,
@@ -137,6 +138,7 @@ export type Op =
   | { op: 'setOrigins'; origins: { img?: string[] } | null }
   | { op: 'setValues'; values: SiteValue[] }
   | { op: 'setLiveSources'; sources: LiveSource[] }
+  | { op: 'setGrants'; grants: Grant[] }
 
 export type ChangeRequest = {
   site: string

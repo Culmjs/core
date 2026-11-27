@@ -343,3 +343,112 @@ test('a restore that changes a secret binding is refused; one that keeps it is a
   const same = await agent('restore', { to: 1, baseRevision: 2, key: 'r1' })
   assert.equal(same.error, false, JSON.stringify(same.json))
 })
+
+const ITEMS = { name: 'items', backend: 'api', path: '/items' }
+const GRANT = { island: 'counter', source: 'items' }
+const framedRegistry = () => {
+  const reg = kitRegistry()
+  reg.use({
+    name: 'pkg',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'framed',
+    islands: [
+      {
+        name: 'counter',
+        module: 'export default function mount(){}',
+        budget: 100,
+        size: { h: 80 },
+        load: 'now',
+      },
+    ],
+  })
+  return reg
+}
+
+test('with the default allow, an agent cannot set a grant, repoint a source a framed island is granted, or restore other grants; a person can', async () => {
+  const store = memoryStore({
+    s: siteWith([line('t', 'Hi')], {
+      backends: [API],
+      liveSources: [ITEMS, LOGIN] as never,
+    }),
+  })
+  const registry = framedRegistry()
+  const person = await connect(store, { registry })
+  const agent = await connect(store, { registry, allow: protect })
+  const compact = await connect(store, {
+    registry,
+    jsonOps: true,
+    allow: protect,
+  })
+  // an agent: no grant, through plan or apply; the compact surface does not even name the operation
+  for (const tool of ['plan', 'apply'])
+    for (const grants of [[GRANT], []]) {
+      const r = await agent(tool, {
+        baseRevision: 0,
+        key: `g-${tool}-${grants.length}`,
+        ops: [{ op: 'setGrants', grants }],
+      })
+      assert.equal(r.error, true, tool)
+      assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+      assert.equal(r.json.problems[0].rule, 'grants')
+    }
+  const viaCompact = await compact('write', {
+    baseRevision: 0,
+    page: 'home',
+    ops: [{ op: 'setGrants', grants: [GRANT] }],
+  })
+  assert.equal(viaCompact.error, true)
+  assert.equal((await doc(store)).doc.grants, undefined)
+  // a person grants it
+  const granted = await person('apply', {
+    baseRevision: 0,
+    key: 'p1',
+    ops: [{ op: 'setGrants', grants: [GRANT] }],
+  })
+  assert.equal(granted.error, false, JSON.stringify(granted.json))
+  assert.deepEqual((await doc(store)).doc.grants, [GRANT])
+  // an agent cannot repoint or remove the granted source, but can add another and keep the list
+  for (const sources of [[{ ...ITEMS, path: '/admin' }, LOGIN], [LOGIN]]) {
+    for (const tool of ['plan', 'apply']) {
+      const r = await agent(tool, {
+        baseRevision: 1,
+        key: `s-${tool}-${sources.length}`,
+        ops: [{ op: 'setLiveSources', sources }],
+      })
+      assert.equal(r.error, true, `${tool} ${JSON.stringify(sources)}`)
+      assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+      assert.equal(r.json.problems[0].rule, 'grants')
+    }
+  }
+  const compactRepoint = await compact('write', {
+    baseRevision: 1,
+    page: 'home',
+    ops: [{ op: 'setLiveSources', sources: [{ ...ITEMS, path: '/admin' }] }],
+  })
+  assert.equal(compactRepoint.error, true)
+  const fine = await agent('apply', {
+    baseRevision: 1,
+    key: 's-ok',
+    ops: [
+      {
+        op: 'setLiveSources',
+        sources: [
+          ITEMS,
+          LOGIN,
+          { name: 'more', backend: 'api', path: '/more' },
+        ],
+      },
+    ],
+  })
+  assert.equal(fine.error, false, JSON.stringify(fine.json))
+  // a restore that would take the grant away is refused; one that keeps it is allowed
+  const back = await agent('restore', { to: 0, baseRevision: 2, key: 'r0' })
+  assert.equal(back.error, true)
+  assert.equal(back.json.problems[0].code, 'POLICY_VIOLATION')
+  assert.equal(back.json.problems[0].rule, 'grants')
+  const keep = await agent('restore', { to: 1, baseRevision: 2, key: 'r1' })
+  assert.equal(keep.error, false, JSON.stringify(keep.json))
+  assert.deepEqual((await doc(store)).doc.grants, [GRANT])
+})

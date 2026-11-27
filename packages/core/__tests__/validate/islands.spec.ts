@@ -129,18 +129,21 @@ test('an unknown setting key or a wrong type is INVALID_NODE at the setting', ()
   )
 })
 
-test('only an island of an in-page plug-in runs, and framed is not offered yet', () => {
-  for (const trust of ['framed', 'declarative'] as const) {
-    const p = one(siteWith([island('a')]), registryWith(counter(), trust))
-    assert.equal(p.code, 'POLICY_VIOLATION')
-    assert.match(p.message, new RegExp(trust))
-  }
-  const p = one(
-    siteWith([island('a', { run: 'framed' })]),
-    registryWith(counter()),
+test('an island of a declarative plug-in does not run, and one of a framed plug-in runs in a frame, not in the page', () => {
+  const p = one(siteWith([island('a')]), registryWith(counter(), 'declarative'))
+  assert.equal(p.code, 'POLICY_VIOLATION')
+  assert.match(p.message, /declarative/)
+  // framed (a package) is a frame; asked to run in the page it is refused (frames.spec.ts has the cases)
+  assert.deepEqual(
+    validateSite(siteWith([island('a')]), registryWith(counter(), 'framed')),
+    [],
   )
-  assert.equal(p.code, 'UNSUPPORTED_CAPABILITY')
-  assert.equal(p.path, 'props.run')
+  const asked = one(
+    siteWith([island('a', { run: 'in-page' })]),
+    registryWith(counter(), 'framed'),
+  )
+  assert.equal(asked.code, 'POLICY_VIOLATION')
+  assert.equal(asked.path, 'props.run')
 })
 
 test('an island that loads from a source needs the site to have declared it', () => {
@@ -294,14 +297,16 @@ test('an island a component use sets to another island is checked as the use put
     } as never
     return validateSite(doc, reg)
   }
-  const framed = overridden({ island: 'foreign' })
+  // a package's island runs framed, so naming it is fine; asking it to run in the page is not
+  assert.deepEqual(overridden({ island: 'foreign' }), [])
+  const asked = overridden({ island: 'foreign', run: 'in-page' })
   assert.deepEqual(
-    framed.map(p => [p.code, p.path]),
-    [['POLICY_VIOLATION', 'props.island']],
+    asked.map(p => [p.code, p.path]),
+    [['POLICY_VIOLATION', 'props.run']],
   )
-  assert.equal(framed[0]!.nodeId, 'use')
+  assert.equal(asked[0]!.nodeId, 'use')
   assert.equal(overridden({ island: 'nope' })[0]!.code, 'UNKNOWN_BLOCK')
-  assert.equal(overridden({ run: 'framed' })[0]!.code, 'UNSUPPORTED_CAPABILITY')
+  assert.deepEqual(overridden({ run: 'framed' }), [])
   assert.equal(overridden({ settings: { start: 99 } })[0]!.code, 'INVALID_NODE')
   assert.deepEqual(overridden({ settings: { start: 3 } }), [])
 })

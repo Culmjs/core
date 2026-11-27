@@ -268,12 +268,12 @@ test('catalogue lists the island with its settings, size and guide, and never it
   assert.equal(none.ok, false)
 })
 
-test('fails closed: an island of a plug-in that is not in-page, or asked to run framed, is never given to the page script', () => {
+test('fails closed: an island of a plug-in that is not in-page, or a package island asked to run in the page without trust, is never given to the page script', () => {
   const html = (
-    trust: 'in-page' | 'framed',
+    trust: 'in-page' | 'framed' | 'declarative',
     props: Record<string, unknown>,
   ) => {
-    const def = { ...counter(), trust }
+    const def = { ...counter(), trust, plugin: 'pkg' }
     const e = toElements(island('a', props), {
       doc: { pages: [] },
       links,
@@ -285,13 +285,16 @@ test('fails closed: an island of a plug-in that is not in-page, or asked to run 
   }
   assert.match(html('in-page', {}), /data-i="counter"/)
   for (const [trust, props] of [
-    ['framed', {}],
-    ['in-page', { run: 'framed' }],
+    ['declarative', {}],
+    ['framed', { run: 'in-page' }],
   ] as const) {
     const out = html(trust, props)
-    assert.ok(!/data-i|min-height/.test(out), out)
+    assert.ok(!/data-i|data-f|iframe/.test(out), out)
     assert.match(out, /Fallback/)
   }
+  // a frame needs the look to draw its document: without it the element is the fallback
+  const bare = html('framed', {})
+  assert.ok(!/iframe|data-i|data-f/.test(bare), bare)
 })
 
 test('identity_follows_the_module: an island a component use sets to another island moves the identity when that module changes', async () => {

@@ -37,6 +37,7 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   origins: true,
   values: true,
   liveSources: true,
+  grants: true,
   navigation: true,
 })
 export const PAGE_KEYS = fieldsOf<Page>({
@@ -300,7 +301,7 @@ export function checkDocument(
     typeof doc.centreMaxWidth !== 'boolean'
   )
     bad('centreMaxWidth must be true or false.', 'centreMaxWidth')
-  checkApp(doc, out)
+  checkApp(doc, out, registry)
   if (doc.languages !== undefined) {
     if (!Array.isArray(doc.languages) || doc.languages.length > 50)
       bad('The languages must be a list of at most 50.', 'languages')

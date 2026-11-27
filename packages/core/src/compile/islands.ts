@@ -1,5 +1,5 @@
 import type { RegisteredIsland } from '../registry/index.ts'
-import { isKept, islandFile } from '../registry/island.ts'
+import { isKept, islandFile, runsIn } from '../registry/island.ts'
 import { shownOn } from '../layout/placement.ts'
 import type { Node, Problem } from '../document/index.ts'
 import {
@@ -9,6 +9,7 @@ import {
 } from '../scripts/scriptsMin.ts'
 import type { Attrs, Build } from './elementsBase.ts'
 import { el } from './elementsBase.ts'
+import { frameCap, frameDoc, frameLook, frameScript } from './frameIsland.ts'
 import type { PageScript } from './gpuPolicy.ts'
 import type { HtmlNode } from './html.ts'
 
@@ -23,15 +24,22 @@ export type IslandUse = {
  * page writes what the islands script reads: `data-i` (the name), `data-i-load` (when to mount), `data-i-m` (the module's file), the settings
  * as JSON in `data-i-c`, the live sources it may load from in `data-i-src`. A persistent island carries `data-n-keep` and an id of its own
  * name, so a change of page in place moves it instead of replacing it. Both modes reserve the island's height.
+ *
+ * An island that runs in a frame (`runsIn`) is one `<iframe sandbox="allow-scripts">` whose `srcdoc` is its document; the islands script
+ * brokers its messages (`data-f` names the island, `data-f-x` is the most the frame may grow to, `data-f-c` is what `init` tells it). The
+ * editor and a measured page do not run it: they draw the fallback and the reserved height. A node that runs nowhere is the fallback alone.
  */
 export function islandElement(b: Build): HtmlNode {
   const { p, ctx, attrs } = b
   const def =
     typeof p.island === 'string' ? ctx.islands?.get(p.island) : undefined
   const a: Attrs = { ...attrs }
-  // Fails closed: only an island of an in-page plug-in, not asked to run framed, is given to the page's script. Validation says why for the rest.
-  if (def?.trust === 'in-page' && p.run !== 'framed') {
-    a.style = `${attrs.style ? attrs.style + ';' : ''}min-height:${def.size.h}px`
+  const where = def ? runsIn(def, p) : 'refused'
+  const reserve = (h: number) =>
+    `${attrs.style ? attrs.style + ';' : ''}min-height:${h}px`
+  // Fails closed: only an island that runs in the page is given to the page's script, and only one that runs framed gets a frame. Validation says why for the rest.
+  if (def && where === 'page') {
+    a.style = reserve(def.size.h)
     if (ctx.mode === 'live') {
       a['data-i'] = def.name
       a['data-i-load'] = def.load
@@ -44,6 +52,24 @@ export function islandElement(b: Build): HtmlNode {
         a.id = `i-${def.name}`
       }
     }
+  } else if (def && where === 'frame') {
+    if (ctx.mode === 'live' && !ctx.ids && ctx.look)
+      return el('iframe', {
+        ...attrs,
+        sandbox: 'allow-scripts',
+        srcdoc: frameDoc(def, ctx.look),
+        title: def.name,
+        loading: 'lazy',
+        height: def.size.h,
+        style: `${attrs.style ? attrs.style + ';' : ''}border:0;width:100%`,
+        'data-f': def.name,
+        'data-f-x': frameCap(def),
+        'data-f-c': JSON.stringify({
+          s: p.settings ?? {},
+          l: frameLook(ctx.look),
+        }),
+      })
+    a.style = reserve(def.size.h)
   }
   return el('div', a, b.kids())
 }
@@ -66,13 +92,48 @@ export function usedIslands(
   return [...found.values()]
 }
 
-/** The script files of a page with islands: the islands script and one module file for each island. */
-export const islandScripts = (used: IslandUse[]): PageScript[] => [
+/** A framed island a page draws, with the one script of its document. */
+export type FrameUse = {
+  def: RegisteredIsland
+  script: ReturnType<typeof frameScript>
+}
+
+/** The frames the written page draws, once each, in the order met: from the iframes as written, so a node that is not drawn adds none. */
+export function usedFrames(
+  site: HtmlNode,
+  islands: ReadonlyMap<string, RegisteredIsland>,
+): FrameUse[] {
+  const found = new Map<string, FrameUse>()
+  const visit = (e: HtmlNode | string) => {
+    if (typeof e === 'string') return
+    const name = e.tag === 'iframe' ? e.attrs?.['data-f'] : undefined
+    const def = typeof name === 'string' ? islands.get(name) : undefined
+    if (def && !found.has(def.name))
+      found.set(def.name, { def, script: frameScript(def) })
+    for (const c of e.children ?? []) visit(c)
+  }
+  visit(site)
+  return [...found.values()]
+}
+
+/**
+ * The scripts of a page with islands: the islands script (a page with only frames has it too: it holds the broker), one module file for
+ * each island in the page, and the hash of the one script of each frame document, which the site policy lists.
+ */
+export const islandScripts = (
+  used: IslandUse[],
+  frames: FrameUse[] = [],
+): PageScript[] => [
   { name: 'islands', src: `/${ISLANDS_PATH}`, integrity: ISLANDS_INTEGRITY },
   ...used.map((u): PageScript => ({
     name: `islands/${u.def.name}`,
     src: `/${u.file.path}`,
     integrity: u.file.integrity,
+  })),
+  ...frames.map((f): PageScript => ({
+    name: `frames/${f.def.name}`,
+    integrity: f.script.integrity,
+    bytes: f.script.bytes,
   })),
 ]
 

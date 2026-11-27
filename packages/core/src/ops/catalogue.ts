@@ -1043,6 +1043,11 @@ export const OPERATIONS: readonly Entry[] = [
       live: { source: 'login', load: 'view' },
     },
   ),
+  entry(
+    'setGrants',
+    { grants: ['list', false] },
+    { op: 'setGrants', grants: [] },
+  ),
 ]
 
 /** The legend of the operations list: a type longer than 24 characters is one of these keys. */

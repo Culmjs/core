@@ -263,6 +263,7 @@ export function diffAll(
     'origins',
     'values',
     'liveSources',
+    'grants',
     'navigation',
   ])
     if (!same(da[k], db[k])) site.push(k)
@@ -371,6 +372,7 @@ export function diffAll(
     !same(da.backends, db.backends) ||
     !same(da.values, db.values) ||
     !same(da.liveSources, db.liveSources) ||
+    !same(da.grants, db.grants) ||
     !same(da.navigation, db.navigation)
   const pages = [...B.pages.values()]
     .filter(

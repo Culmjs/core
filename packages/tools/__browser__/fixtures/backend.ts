@@ -12,6 +12,7 @@ export type BackendCall = { path: string; auth?: string; body?: unknown }
  * - `GET /items?q&page`: 401 without `Bearer t-1`, else `{rows:[...]}`.
  * - `POST /save`: the JSON body back. `GET /html`: `text/html`. `GET /big`: 50,000 rows. `GET /bad-link`: rows whose `url` is `javascript:alert(1)` and two disguised spellings of it, then a good `https:` and a good `mailto:` row.
  * `GET /bad-image`: rows whose `url` is a `data:` image and a `javascript:` address, then a good `https:` image.
+ * `GET /orders`: one row, with no sign-in (a source a framed island has not been granted). Any other path is a 404, and `calls` has it.
  * `delay` holds milliseconds by path, or by path and query (`/items?q=a&page=0`, which wins over the path alone).
  */
 export async function startBackend(o: { delay?: Record<string, number> } = {}) {
@@ -59,6 +60,8 @@ export async function startBackend(o: { delay?: Record<string, number> } = {}) {
               })
             : json(401, { error: 'sign in' })
         if (url.pathname === '/save') return json(200, body)
+        if (url.pathname === '/orders')
+          return json(200, { rows: [{ title: 'order 1' }] })
         if (url.pathname === '/html')
           return void res
             .writeHead(200, { 'content-type': 'text/html' })
@@ -92,6 +95,13 @@ export async function startBackend(o: { delay?: Record<string, number> } = {}) {
       else answer()
     })
   })
+  // a connection that never sends a request (a `preconnect`), and an upgrade (a WebSocket) are not requests: they are counted here
+  let connections = 0
+  server.on('connection', () => void connections++)
+  server.on('upgrade', (req, socket) => {
+    calls.push({ path: `UPGRADE ${req.url ?? '/'}` })
+    socket.destroy()
+  })
   // no host: both loopback addresses, so `localhost` reaches it however the browser resolves it
   await new Promise<void>(r => server.listen(0, r))
   const port = (server.address() as AddressInfo).port
@@ -99,6 +109,8 @@ export async function startBackend(o: { delay?: Record<string, number> } = {}) {
     url: `http://localhost:${port}`,
     port,
     calls,
+    /** TCP connections the service has accepted, requests or not. */
+    connections: () => connections,
     close: () =>
       new Promise<void>(r => {
         server.closeAllConnections()

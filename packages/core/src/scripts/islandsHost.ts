@@ -28,9 +28,29 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       const r = e.getBoundingClientRect()
       return { w: r.width, h: r.height, x: r.left, y: r.top }
     },
+    post = (f: J, o: object) =>
+      f.contentWindow.postMessage(Object.assign({ culm: 1 }, o), '*'),
+    // a frame is told to start (`init`) once it has said hello and is near the screen
+    wake = (f: J) => {
+      if (!f._h || !f._v || f._i) return
+      f._i = 1
+      const c = call(JSON.parse, f.getAttribute('data-f-c')) || {},
+        b = box(f)
+      call(post, f, {
+        t: 'init',
+        settings: c.s,
+        look: c.l,
+        size: { w: b.w, h: b.h },
+      })
+    },
     io = new w.IntersectionObserver(
       es =>
         es.forEach((e: J) => {
+          const f = e.target
+          if (f.dataset.f) {
+            f._v = e.isIntersecting
+            return wake(f)
+          }
           const s = all.get(e.target)
           if (!s) return
           s.z.visible = e.isIntersecting
@@ -41,8 +61,11 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
     ),
     ro = new w.ResizeObserver(es =>
       es.forEach((e: J) => {
-        const s = all.get(e.target),
-          b = box(e.target)
+        const f = e.target,
+          s = all.get(f),
+          b = box(f)
+        if (f.dataset.f)
+          return f._i && call(post, f, { t: 'size', size: { w: b.w, h: b.h } })
         if (s && (b.w != s.z.w || b.h != s.z.h)) {
           Object.assign(s.z, b)
           s.r.forEach((f: J) => call(f, s.z))
@@ -92,6 +115,10 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
         ro.unobserve(e)
         if (typeof s.c == 'function') call(s.c)
       })
+      d.querySelectorAll('iframe[data-f]').forEach(f => {
+        io.observe(f)
+        ro.observe(f)
+      })
       d.querySelectorAll('[data-i]').forEach(e => {
         if (all.has(e)) return
         const a = (n: string) => e.getAttribute(n),
@@ -116,6 +143,41 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
           )
       })
     }
+  // A frame's message counts only from the window of an iframe the page wrote, and only in one of two exact shapes. The island is the
+  // iframe's own `data-f`, never anything the message says; a source is answered only if the page's grant table (`g` of `culm-live`) lists it.
+  w.addEventListener('message', (e: MessageEvent) => {
+    const m = e.data,
+      f: J = [...d.querySelectorAll('iframe[data-f]')].find(
+        (x: J) => x.contentWindow == e.source,
+      )
+    if (!f || !m || m.culm !== 1) return
+    const k = Object.keys(m).sort().join()
+    if (m.t == 'height' && k == 'culm,h,t' && typeof m.h == 'number') {
+      f._h = 1
+      const h = Math.min(m.h, +f.getAttribute('data-f-x'))
+      if (h > +f.height) f.height = h
+      wake(f)
+    } else if (
+      m.t == 'get' &&
+      k == 'culm,id,source,t' &&
+      typeof m.id == 'number' &&
+      typeof m.source == 'string'
+    ) {
+      const g = call(
+          JSON.parse,
+          (d.getElementById('culm-live') || {}).textContent,
+        ),
+        l = g && g.g && g.g[f.getAttribute('data-f')],
+        c = (w as J).__culm
+      ;(f._i && c && Array.isArray(l) && l.includes(m.source)
+        ? c.load(m.source)
+        : Promise.reject(0)
+      ).then(
+        (rows: unknown) => call(post, f, { t: 'rows', id: m.id, rows }),
+        () => call(post, f, { t: 'err', id: m.id }),
+      )
+    }
+  })
   new w.MutationObserver(sweep).observe(d.body, {
     childList: true,
     subtree: true,

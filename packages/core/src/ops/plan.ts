@@ -98,6 +98,7 @@ const TABLE: { [K in Op['op']]: OpFn<K> } = {
   setOrigins: site.setOrigins,
   setValues: site.setValues,
   setLiveSources: site.setLiveSources,
+  setGrants: site.setGrants,
 }
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [
@@ -106,7 +107,7 @@ export const OP_NAMES: readonly Op['op'][] = [
   'insertBlock', 'setBlockSetting', 'updateBlock',
   'makeComponent', 'setInstance', 'detach', 'removeComponent',
   'addPage', 'removePage', 'setPage', 'movePage', 'setSite', 'setLook', 'setSiteStyles', 'setFonts',
-  'addCustomEffect', 'setBackends', 'setOrigins', 'setValues', 'setLiveSources', 'setLive',
+  'addCustomEffect', 'setBackends', 'setOrigins', 'setValues', 'setLiveSources', 'setLive', 'setGrants',
 ] // prettier-ignore
 
 const fail = (

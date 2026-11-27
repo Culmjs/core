@@ -42,6 +42,27 @@ export const registryWith = (
   })
   return r
 }
+/**
+ * A registry whose project holds the package `pkg` (trusted or not) and whose plug-in of that name brings `def`: a package's islands are
+ * framed. `more` changes the plug-in (a package that declares a trust of its own, say).
+ */
+export const packageRegistry = (
+  def: IslandDef,
+  entry: { trusted?: true } = {},
+  more: Partial<Plugin> = {},
+): Registry => {
+  const r = createRegistry({ packages: [{ name: 'pkg', ...entry }] })
+  r.use({
+    name: 'pkg',
+    version: 1,
+    api: [1],
+    runs: ['build', 'browser'],
+    trust: 'framed',
+    islands: [def],
+    ...more,
+  })
+  return r
+}
 export const island = (
   id: string,
   props: Record<string, unknown> = {},
