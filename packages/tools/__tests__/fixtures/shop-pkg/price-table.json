@@ -1,0 +1,50 @@
+{
+  "name": "Price table",
+  "settings": [
+    {
+      "key": "plan",
+      "label": "Plan",
+      "type": "text",
+      "part": "plan",
+      "field": "text",
+      "default": "Basic"
+    }
+  ],
+  "root": {
+    "id": "table",
+    "kind": "column",
+    "name": "Price table",
+    "live": { "source": "products", "load": "view" },
+    "children": [
+      {
+        "id": "plan",
+        "kind": "text",
+        "name": "Plan",
+        "props": { "level": "h3", "runs": [{ "text": "Basic" }] }
+      },
+      {
+        "id": "stock",
+        "kind": "island",
+        "name": "Stock",
+        "props": { "island": "stock", "settings": {} },
+        "children": [
+          {
+            "id": "stockfb",
+            "kind": "text",
+            "name": "Stock fallback",
+            "props": { "level": "p", "runs": [{ "text": "Checking stock" }] }
+          }
+        ]
+      },
+      {
+        "id": "buy",
+        "kind": "button",
+        "name": "Buy",
+        "props": {
+          "label": "Buy",
+          "link": { "url": "https://shop.example/buy" }
+        }
+      }
+    ]
+  }
+}

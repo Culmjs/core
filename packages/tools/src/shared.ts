@@ -53,12 +53,14 @@ export const SOURCES = [
   'pieces',
   'effects',
   'islands',
+  'packages',
   'blocks',
   'data',
   'node_modules',
   '.culm',
   'site.json',
   'culm.json',
+  'culm.lock.json',
 ]
 
 /** Media types of the files a site serves, by lower-case extension. */

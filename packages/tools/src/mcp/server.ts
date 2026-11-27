@@ -58,6 +58,8 @@ import { examples, JSON_GUIDE, jsonEditSchema } from './json-authoring.ts'
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
 import type { readHeld } from '../folder/held.ts'
+import type { Added } from '../packages/add.ts'
+import { agentFacts } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { renderImage, SIZE_PRESETS } from '../render/render.ts'
 
@@ -104,6 +106,8 @@ export type McpOptions = {
   jsonOps?: boolean
   /** Five tools (describe, write, find, measure, build); each write replies with a short receipt: at most 3 issues and a measurement status. */
   sections?: boolean
+  /** Folder sites: copies a package into the project and waits for a person to approve it. Absent: `add_package` is not offered. */
+  addPackage?(spec: string): Promise<Added>
 }
 
 type Obj = Record<string, unknown>
@@ -296,6 +300,11 @@ const TOOLS = [
     'build',
     'Build the site to its output folder and summarise the manifest.',
     schema(),
+  ],
+  [
+    'add_package',
+    'Add a package at an exact version or commit: spec is name@1.2.3 or git+https://host/repo.git#<40-hex commit>. Its files are copied into packages/ and its facts returned. It cannot be used until a person approves it with the command returned.',
+    schema({ spec: str }, ['spec']),
   ],
   [
     'render',
@@ -498,6 +507,7 @@ export function createMcpServer(o: McpOptions): Server {
     'measure',
     'build',
     'render',
+    'add_package',
   ]
   const sectionsTools = ['describe', 'write', 'find', 'measure', 'build']
   const profile = o.sections
@@ -506,7 +516,7 @@ export function createMcpServer(o: McpOptions): Server {
       ? sectionTools
       : undefined
   const compact = o.jsonOps && !o.sections
-  const exposed = o.sections
+  const listed = o.sections
     ? TOOLS.filter(t => sectionsTools.includes(String(t.name))).map(t =>
         t.name === 'write'
           ? {
@@ -555,6 +565,8 @@ export function createMcpServer(o: McpOptions): Server {
                 : t,
         )
       : TOOLS
+  // `add_package` is offered where there is a project folder to add to, and in no profile where there is none
+  const exposed = listed.filter(t => t.name !== 'add_package' || o.addPackage)
   const server = new Server(
     { name: 'culm', version: FRAMEWORK_VERSION },
     {
@@ -1468,6 +1480,27 @@ export function createMcpServer(o: McpOptions): Server {
           ['pages', 'scripts', 'styles'],
         ),
       )
+    },
+
+    async add_package(a) {
+      if (!o.addPackage)
+        return fail([
+          {
+            code: 'UNSUPPORTED_CAPABILITY',
+            message: 'This server has no project folder to add a package to.',
+          },
+        ])
+      if (typeof a.spec !== 'string')
+        return fail([bad('spec must be text.', 'spec')])
+      const r = await o.addPackage(a.spec)
+      if (!r.ok) return fail(r.problems)
+      // facts and a short, labelled note; there is no approve tool and no trust tool: a person runs the command
+      return reply({
+        status: r.status,
+        facts: agentFacts(r.facts),
+        command: r.command,
+        ...(r.note ? { note: r.note } : {}),
+      })
     },
 
     async render(a) {

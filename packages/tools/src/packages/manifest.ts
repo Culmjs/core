@@ -1,0 +1,432 @@
+import { createRegistry, ISLAND_NAME, SCHEMA_VERSION } from '@culmjs/core'
+import type { IslandDef, Problem } from '@culmjs/core'
+import { isObj } from '../shared.ts'
+import { loadIslands } from '../folder/islands.ts'
+import { loadFiles } from '../folder/load.ts'
+import { parseFile, type JsonPath } from '../folder/jsonc.ts'
+import type { Located } from '../folder/plugins.ts'
+import {
+  computeFacts,
+  NPM_FILE,
+  short,
+  type Facts,
+  type Files,
+} from './facts.ts'
+
+/** A source's name, as core judges one (not exported by core). */
+export const nameOk = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^[a-z][a-zA-Z0-9]{0,31}$/.test(v) &&
+  !['__proto__', 'constructor', 'prototype'].includes(v)
+export const MANIFEST_FILE = 'culm-package.json'
+/** A package's name, and the folder it is copied to. */
+export const PACKAGE_NAME = /^[a-z][a-z0-9-]{0,31}$/
+export const PACKAGES_DIR = 'packages'
+const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,32})?$/
+const MAX_SOURCES = 32
+const MAX_SETTINGS = 32
+const KEYS = [
+  '$schema',
+  'name',
+  'version',
+  'schema',
+  'components',
+  'islands',
+  'sources',
+  'note',
+]
+
+/** `culm-package.json`. It is data: core reads it and runs nothing of the package. */
+export type PackageManifest = {
+  name: string
+  version: string
+  schema: number
+  components: {
+    name: string
+    file: string
+    settings?: { key: string; label: string; type: string }[]
+  }[]
+  islands?: { name: string; file: string }[]
+  sources?: { name: string; guide?: string }[]
+  note?: string
+}
+
+/** A path inside the package: relative, no `.` or `..` part, no backslash or control character. */
+export const safePath = (p: unknown): p is string =>
+  typeof p === 'string' &&
+  p.length > 0 &&
+  p.length <= 200 &&
+  !p.startsWith('/') &&
+  !p.endsWith('/') &&
+  !/[\\\u0000-\u001f\u007f]/.test(p) &&
+  p.split('/').every(s => s !== '' && s !== '.' && s !== '..')
+
+const dec = new TextDecoder()
+const textOf = (files: Files, path: string) =>
+  dec.decode(files.get(path) ?? new Uint8Array())
+
+/** Every JSON file a package holds that Culm reads as a piece, a descriptor or the manifest: not npm's own `package.json`. */
+const jsonFiles = (files: Files) =>
+  [...files.keys()].filter(p => p.endsWith('.json') && p !== NPM_FILE)
+
+/**
+ * The problems of a package, found from its files alone: the manifest, every piece against a registry (core's, with the package's
+ * islands as framed ones), and that no piece carries an address. `add` and `culm check` ask the same question.
+ */
+export async function validatePackage(
+  files: Files,
+): Promise<{ problems: Located[]; manifest?: PackageManifest; facts?: Facts }> {
+  const problems: Located[] = []
+  const parsed = new Map<string, ReturnType<typeof parseFile>>()
+  const parse = (file: string) => {
+    let f = parsed.get(file)
+    if (!f) parsed.set(file, (f = parseFile(textOf(files, file), 1)))
+    return f
+  }
+  const bad = (
+    code: Problem['code'],
+    message: string,
+    file: string,
+    path: JsonPath = [],
+    more: Partial<Problem> = {},
+  ) => {
+    const at = parse(file).at(path)
+    problems.push({
+      code,
+      message,
+      file,
+      line: at?.line ?? 1,
+      column: at?.column ?? 1,
+      ...more,
+    })
+  }
+
+  if (!files.has(MANIFEST_FILE)) {
+    bad('INVALID_DOCUMENT', `${MANIFEST_FILE} is missing.`, MANIFEST_FILE)
+    return { problems }
+  }
+  // JSON syntax: one problem for a file, and nothing is loaded from a broken package
+  for (const file of jsonFiles(files)) {
+    const e = parse(file).errors[0]
+    if (e)
+      problems.push({
+        code: 'INVALID_DOCUMENT',
+        message: `Invalid JSON: ${e.message}.`,
+        file,
+        line: e.line,
+        column: e.column,
+      })
+  }
+  if (problems.length) return { problems }
+
+  const manifest = readManifest(files, parse, bad)
+  // no address of any kind in a piece or a descriptor: the site that uses the package binds each source to its own backend
+  for (const file of jsonFiles(files)) {
+    if (file === MANIFEST_FILE) continue
+    const walk = (v: unknown, path: JsonPath) => {
+      if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i]))
+      else if (isObj(v))
+        for (const [k, x] of Object.entries(v)) {
+          const here = [...path, k]
+          if (['backends', 'liveSources', 'origins'].includes(k))
+            bad(
+              'POLICY_VIOLATION',
+              'A package carries no addresses.',
+              file,
+              here,
+            )
+          else if (
+            k === 'live' &&
+            isObj(x) &&
+            (typeof x.source !== 'string' || x.backend !== undefined)
+          )
+            bad(
+              'POLICY_VIOLATION',
+              'A package carries no addresses.',
+              file,
+              x.backend !== undefined ? [...here, 'backend'] : here,
+            )
+          walk(x, here)
+        }
+    }
+    walk(parse(file).value, [])
+  }
+  const facts = computeFacts(files)
+  if (facts.dependencies.length)
+    bad(
+      'UNSUPPORTED_CAPABILITY',
+      'Packages inside packages are not supported.',
+      NPM_FILE,
+    )
+  for (const s of facts.sources)
+    if (!nameOk(s))
+      bad(
+        'INVALID_DOCUMENT',
+        `"${short(s)}" is not a source name: a lower-case letter, then up to 31 letters or digits.`,
+        MANIFEST_FILE,
+        ['sources'],
+      )
+  if (!manifest) return { problems, facts }
+
+  // every piece against a registry, as a project would hold it
+  problems.push(...(await loadPieces(files, manifest, facts)))
+  return { problems, manifest, facts }
+}
+
+function readManifest(
+  files: Files,
+  parse: (file: string) => ReturnType<typeof parseFile>,
+  bad: (
+    code: Problem['code'],
+    message: string,
+    file: string,
+    path?: JsonPath,
+  ) => void,
+): PackageManifest | undefined {
+  const v = parse(MANIFEST_FILE).value
+  const f = (message: string, ...path: JsonPath) =>
+    bad('INVALID_DOCUMENT', message, MANIFEST_FILE, path)
+  if (!isObj(v)) return void f(`${MANIFEST_FILE} must be an object.`)
+  let ok = true
+  const fail = (message: string, ...path: JsonPath) => {
+    ok = false
+    f(message, ...path)
+  }
+  for (const k of Object.keys(v))
+    if (!KEYS.includes(k))
+      fail(
+        `${MANIFEST_FILE} has no "${short(k)}"; it holds ${KEYS.slice(1).join(', ')}.`,
+        k,
+      )
+  if (typeof v.name !== 'string' || !PACKAGE_NAME.test(v.name))
+    fail(
+      'The "name" is 1 to 32 lower-case letters, digits and dashes, starting with a letter.',
+      'name',
+    )
+  if (typeof v.version !== 'string' || !VERSION.test(v.version))
+    fail('The "version" is x.y.z, for example 1.0.0.', 'version')
+  if (!Number.isInteger(v.schema) || (v.schema as number) < 1)
+    fail('The "schema" is the whole number of the schema version.', 'schema')
+  else if ((v.schema as number) > SCHEMA_VERSION)
+    fail(
+      `This package is written for schema ${v.schema as number}; this Culm reads up to ${SCHEMA_VERSION}.`,
+      'schema',
+    )
+  if (v.note !== undefined && typeof v.note !== 'string')
+    fail('The "note" must be text.', 'note')
+
+  const names = new Set<string>()
+  const list = (key: string, size: number) => {
+    const a = v[key]
+    if (a === undefined && key !== 'components') return []
+    if (!Array.isArray(a) || a.length > size) {
+      fail(`"${key}" must be a list of at most ${size}.`, key)
+      return []
+    }
+    return a as unknown[]
+  }
+  names.clear()
+  for (const [i, c] of list('components', 64).entries()) {
+    const at: JsonPath = ['components', i]
+    if (!isObj(c)) {
+      fail('A component is an object: name, file, settings.', ...at)
+      continue
+    }
+    if (typeof c.name !== 'string' || !PACKAGE_NAME.test(c.name))
+      fail(
+        'A component name is 1 to 32 lower-case letters, digits and dashes.',
+        ...at,
+        'name',
+      )
+    else if (names.has(c.name))
+      fail(`The component "${c.name}" is listed twice.`, ...at, 'name')
+    else names.add(c.name)
+    if (!safePath(c.file) || !c.file.endsWith('.json'))
+      fail(
+        'A component "file" is a path to a .json file inside the package.',
+        ...at,
+        'file',
+      )
+    else if (
+      !files.has(c.file) ||
+      c.file === NPM_FILE ||
+      c.file === MANIFEST_FILE
+    )
+      fail(
+        `The component file "${short(c.file, 80)}" does not exist in the package.`,
+        ...at,
+        'file',
+      )
+    if (c.settings !== undefined) {
+      if (!Array.isArray(c.settings) || c.settings.length > MAX_SETTINGS)
+        fail(
+          `"settings" must be a list of at most ${MAX_SETTINGS}.`,
+          ...at,
+          'settings',
+        )
+      else
+        for (const [j, s] of c.settings.entries())
+          if (
+            !isObj(s) ||
+            typeof s.key !== 'string' ||
+            typeof s.label !== 'string' ||
+            typeof s.type !== 'string'
+          )
+            fail(
+              'A setting has a text "key", "label" and "type".',
+              ...at,
+              'settings',
+              j,
+            )
+    }
+  }
+  names.clear()
+  for (const [i, c] of list('islands', 16).entries()) {
+    const at: JsonPath = ['islands', i]
+    if (!isObj(c)) {
+      fail('An island is an object: name, file.', ...at)
+      continue
+    }
+    if (typeof c.name !== 'string' || !ISLAND_NAME.test(c.name))
+      fail(
+        'An island name is 1 to 32 lower-case letters, digits and dashes.',
+        ...at,
+        'name',
+      )
+    else if (names.has(c.name))
+      fail(`The island "${c.name}" is listed twice.`, ...at, 'name')
+    else names.add(c.name)
+    if (!safePath(c.file) || !c.file.endsWith('.js'))
+      fail(
+        'An island "file" is a path to its .js module inside the package.',
+        ...at,
+        'file',
+      )
+    else if (!files.has(c.file))
+      fail(
+        `The island module "${short(c.file, 80)}" does not exist in the package.`,
+        ...at,
+        'file',
+      )
+    else if (!files.has(c.file.replace(/\.js$/, '.json')))
+      fail(
+        `The island needs its descriptor, ${short(c.file.replace(/\.js$/, '.json'), 80)}, beside the module.`,
+        ...at,
+        'file',
+      )
+  }
+  names.clear()
+  for (const [i, s] of list('sources', MAX_SOURCES).entries()) {
+    const at: JsonPath = ['sources', i]
+    if (!isObj(s) || !nameOk(s.name))
+      fail(
+        'A source is {name, guide?}; the name is a lower-case letter, then up to 31 letters or digits.',
+        ...at,
+      )
+    else if (names.has(s.name as string))
+      fail(`The source "${s.name}" is listed twice.`, ...at, 'name')
+    else names.add(s.name as string)
+    if (
+      isObj(s) &&
+      s.guide !== undefined &&
+      (typeof s.guide !== 'string' || s.guide.length > 300)
+    )
+      fail(
+        'A source "guide" is text of at most 300 characters.',
+        ...at,
+        'guide',
+      )
+  }
+  return ok ? (v as unknown as PackageManifest) : undefined
+}
+
+/**
+ * The pieces and islands of a package, loaded as a project would load them: the pieces under `pieces/`, the islands registered by
+ * a plug-in named like the package, which is framed (a package's island is never an in-page one, not even here), and a placeholder
+ * backend with one live source for each source the package asks for, so a piece that uses a source is judged on what it does.
+ */
+async function loadPieces(
+  files: Files,
+  manifest: PackageManifest,
+  facts: Facts,
+): Promise<Located[]> {
+  const problems: Located[] = []
+  const virtual = new Map<string, string>()
+  const real = new Map<string, string>()
+  const put = (v: string, r: string, t: string) => {
+    virtual.set(v, t)
+    real.set(v, r)
+  }
+  const isle = new Map((manifest.islands ?? []).map(i => [i.file, i.name]))
+  const descriptors = new Set(
+    (manifest.islands ?? []).map(i => i.file.replace(/\.js$/, '.json')),
+  )
+  for (const path of jsonFiles(files))
+    if (path !== MANIFEST_FILE && !descriptors.has(path))
+      put(`pieces/${path}`, path, textOf(files, path))
+  for (const [file, name] of isle) {
+    put(`islands/${name}.js`, file, textOf(files, file))
+    const d = file.replace(/\.js$/, '.json')
+    put(`islands/${name}.json`, d, textOf(files, d))
+  }
+  virtual.set('culm.json', '{}')
+  virtual.set(
+    'site.json',
+    JSON.stringify({
+      name: manifest.name,
+      pages: [],
+      backends: [{ name: 'pkg', url: 'https://package.invalid' }],
+      liveSources: facts.sources.map(name => ({
+        name,
+        backend: 'pkg',
+        path: '/',
+      })),
+    }),
+  )
+  const back = (file: string | undefined) =>
+    file === undefined ? MANIFEST_FILE : (real.get(file) ?? MANIFEST_FILE)
+  const reads = new Map<string, ReturnType<typeof parseFile>>()
+  const read = (file: string) => {
+    let f = reads.get(file)
+    if (!f) reads.set(file, (f = parseFile(virtual.get(file) ?? '')))
+    const g = f
+    return {
+      value: g.value,
+      at: g.at,
+      bad: (
+        code: Problem['code'],
+        message: string,
+        path: JsonPath = [],
+        more: Partial<Problem> = {},
+      ) => {
+        const at = g.at(path)
+        problems.push({
+          code,
+          message,
+          file: back(file),
+          line: at?.line,
+          column: at?.column,
+          ...more,
+        })
+      },
+    }
+  }
+  const defs: IslandDef[] = loadIslands(
+    new Map([...virtual].filter(([k]) => k.startsWith('islands/'))),
+    read,
+    problems,
+  )
+  const registry = createRegistry({ packages: [{ name: manifest.name }] })
+  if (defs.length)
+    registry.use({
+      name: manifest.name,
+      version: 1,
+      api: [1],
+      runs: ['build', 'browser'],
+      trust: 'framed',
+      islands: defs,
+    })
+  const loaded = await loadFiles(virtual, registry, { alreadyReported: true })
+  for (const p of loaded.problems) problems.push({ ...p, file: back(p.file) })
+  return problems
+}

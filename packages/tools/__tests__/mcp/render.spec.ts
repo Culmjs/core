@@ -121,6 +121,10 @@ test('render refuses an out path that is not an image file', async () => {
       'islands/x.js',
       'islands/x.json',
       'islands/x.svg',
+      // a package is copied by culm add and approved by a person: no tool of the agent writes there
+      'packages/x.svg',
+      'packages/shop/x.svg',
+      'culm.lock.json',
     ]) {
       const reply = await call(out)
       assert.notEqual(reply.ok, true, out)

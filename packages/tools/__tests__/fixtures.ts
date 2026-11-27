@@ -11,7 +11,9 @@ after(async () => {
 })
 
 /** A fresh temporary folder holding a copy of the fixture site; removed after the tests of the file. */
-export async function copyFixture(name: 'site-basic'): Promise<string> {
+export async function copyFixture(
+  name: 'site-basic' | 'shop-pkg',
+): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), `culm-${name}-`))
   made.push(dir)
   await cp(

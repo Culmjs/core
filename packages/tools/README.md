@@ -11,6 +11,9 @@ culm dev [--port n]                 serve the site on 127.0.0.1 (default port 43
 culm build                          write the compiled site to the output folder
 culm check [--chrome path] [--classes 1,2,3]
                                     validate, then measure every page in Chrome
+                                    (in a package folder, one with culm-package.json: validate the package)
+culm add <spec>                     copy a package, name@1.2.3 or git+https://host/repo.git#<commit>, into
+                                    packages/ and wait for a person to approve it; nothing of it runs
 culm expand <file> <id>             rewrite the short form <id> in <file> as its nodes
 culm render [spec.json | page] --out <file>
                                     export a standalone node, page or shape as PNG, WebP or SVG
@@ -18,7 +21,8 @@ culm schema                         write culm.schema.json in the project folder
 culm mcp [--port n] [--chrome path] [--full | --sections]
                                     serve 6 JSON tools by default (--full exposes all 12 tools;
                                     --sections serves 5 tools with short write receipts) over stdio;
-                                    --port also opens a local port with a token
+                                    --port also opens a local port with a token; a folder server
+                                    also offers add_package (it cannot approve)
 ```
 
 Exit codes: 0 done, 1 problems or findings, 2 wrong usage or no browser. Run a command from the project folder (the one holding `culm.json`).

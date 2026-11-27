@@ -36,7 +36,7 @@ const LOCAL = {
 } as const satisfies Plugin
 /** Project sources: an output folder may not be one of these or lie inside one. */
 export const RESERVED = new RegExp(
-  `^(${SOURCES.map(n => n.replace('.', '\\.')).join('|')})([\\\\/]|$)`,
+  `^(${SOURCES.map(n => n.replaceAll('.', '\\.')).join('|')})([\\\\/]|$)`,
   'i',
 )
 const NAME_RE = /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/

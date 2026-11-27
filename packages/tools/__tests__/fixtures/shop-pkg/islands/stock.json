@@ -1,0 +1,7 @@
+{
+  "budget": 400,
+  "size": { "h": 40 },
+  "load": "visible",
+  "sources": ["products"],
+  "guide": "A stock badge for the product rows."
+}

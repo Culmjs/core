@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { computeFacts, fingerprint } from '../../src/packages/facts.ts'
+
+const enc = new TextEncoder()
+const map = (o: Record<string, string>) =>
+  new Map(Object.entries(o).map(([k, v]) => [k, enc.encode(v)]))
+const json = (v: unknown) => JSON.stringify(v)
+const piece = (...nodes: unknown[]) =>
+  json({ root: { id: 'r', kind: 'column', children: nodes } })
+
+test('hasJs: a script file, or script in a JSON string, anywhere', () => {
+  assert.equal(computeFacts(map({ 'a.json': '{}' })).hasJs, false)
+  for (const f of ['a.js', 'a.mjs', 'a.wasm', 'a.html', 'deep/er/a.JS'])
+    assert.equal(computeFacts(map({ [f]: 'x' })).hasJs, true, f)
+  for (const s of [
+    '<script>1</script>',
+    '<SCRIPT src=x>',
+    '< script>',
+    'javascript:alert(1)',
+    '<a onclick=go()>',
+    'x onerror = y',
+  ])
+    assert.equal(
+      computeFacts(map({ 'p.json': json({ root: { text: s } }) })).hasJs,
+      true,
+      s,
+    )
+  // an escaped form is the same string once parsed
+  assert.equal(
+    computeFacts(map({ 'p.json': '{"t":"\\u003cscript>"}' })).hasJs,
+    true,
+  )
+  for (const s of ['only = this', 'a condition = b', 'Online'])
+    assert.equal(
+      computeFacts(map({ 'p.json': json({ t: s }) })).hasJs,
+      false,
+      s,
+    )
+})
+
+test('scriptBytes counts the files that are or may hold JavaScript', () => {
+  const f = computeFacts(
+    map({ 'a.js': '12345', 'b.json': '{}', 'c.html': 'abc' }),
+  )
+  assert.equal(f.scriptBytes, 8)
+})
+
+test('addresses: found in any file, deduplicated and sorted', () => {
+  const f = computeFacts(
+    map({
+      'a.json': json({ t: 'go to https://a.example/x now.', u: '//b.example' }),
+      'z.js': 'fetch("wss://c.example"); // https://a.example/x',
+      'readme.md': 'see (https://a.example/x)',
+      'e.json': '{"u":"https:\\/\\/d.example\\/y"}',
+    }),
+  )
+  assert.deepEqual(f.addresses, [
+    '//b.example',
+    'https://a.example/x',
+    'https://d.example/y',
+    'wss://c.example',
+  ])
+})
+
+test('addresses ignore a comment, a path with two slashes and a plain sentence', () => {
+  const f = computeFacts(
+    map({ 'a.js': '// note\nlet a = "x//y"\nconst b = 1 / 2 // half' }),
+  )
+  assert.deepEqual(f.addresses, [])
+})
+
+test('forms, frames, outsideLinks and fixedOverlays are counted from the pieces', () => {
+  const f = computeFacts(
+    map({
+      'p.json': piece(
+        { id: 'a', kind: 'form' },
+        { id: 'b', kind: 'form', children: [{ id: 'c', kind: 'embed' }] },
+        {
+          id: 'd',
+          kind: 'button',
+          props: { link: { url: 'https://x.example' } },
+        },
+        { id: 'e', kind: 'text', props: { link: { url: '/local' } } },
+        { id: 'f', kind: 'box', style: { position: 'fixed' } },
+        { id: 'g', kind: 'box', phone: { position: 'fixed' } },
+        { id: 'h', kind: 'box', style: { position: 'sticky' } },
+        { id: 'i', kind: 'box', placement: { mode: 'fixed' } },
+        {
+          id: 'j',
+          kind: 'box',
+          placement: { mode: 'front', phone: { mode: 'fixed' } },
+        },
+      ),
+    }),
+  )
+  assert.equal(f.forms, 2)
+  assert.equal(f.frames, 1)
+  assert.equal(f.outsideLinks, 1)
+  assert.equal(f.fixedOverlays, 4)
+})
+
+test('a piece the manifest does not list is counted all the same', () => {
+  const f = computeFacts(
+    map({
+      'culm-package.json': json({ components: [] }),
+      'hidden/extra.json': piece({ id: 'a', kind: 'form' }),
+    }),
+  )
+  assert.equal(f.forms, 1)
+})
+
+test('sources: the manifest, every live.source of the pieces and the sources an island declares', () => {
+  const f = computeFacts(
+    map({
+      'culm-package.json': json({ sources: [{ name: 'products' }] }),
+      'p.json': piece({ id: 'a', kind: 'list', live: { source: 'orders' } }),
+      'islands/s.json': json({ sources: ['stock'] }),
+    }),
+  )
+  assert.deepEqual(f.sources, ['orders', 'products', 'stock'])
+  // a source a piece uses that the manifest leaves out is still listed
+  assert.deepEqual(
+    computeFacts(
+      map({
+        'culm-package.json': json({ sources: [] }),
+        'p.json': piece({ id: 'a', kind: 'list', live: { source: 'late' } }),
+      }),
+    ).sources,
+    ['late'],
+  )
+})
+
+test('dependencies come from package.json', () => {
+  assert.deepEqual(computeFacts(map({ 'package.json': '{}' })).dependencies, [])
+  assert.deepEqual(
+    computeFacts(
+      map({
+        'package.json': json({
+          dependencies: { left: '^1' },
+          optionalDependencies: { right: '1' },
+          devDependencies: { build: '1' },
+        }),
+      }),
+    ).dependencies,
+    ['left', 'right'],
+  )
+})
+
+test('the fingerprint changes with one byte or one rename and not with the order of the map', () => {
+  const a = { 'a.json': '{"x":1}', 'b/c.js': 'let c', '1': 'one' }
+  const base = fingerprint(map(a))
+  assert.match(base, /^sha256-[0-9a-f]{64}$/)
+  assert.equal(
+    fingerprint(new Map([...map(a)].reverse())),
+    base,
+    'order of the map',
+  )
+  assert.notEqual(fingerprint(map({ ...a, 'a.json': '{"x":2}' })), base)
+  const { 'a.json': moved, ...rest } = a
+  assert.notEqual(fingerprint(map({ ...rest, 'a2.json': moved })), base)
+  // a different split of the same bytes is another package
+  assert.notEqual(
+    fingerprint(map({ 'a\0b': 'c' })),
+    fingerprint(map({ a: 'b\0c' })),
+  )
+})

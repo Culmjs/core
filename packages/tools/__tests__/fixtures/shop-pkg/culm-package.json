@@ -1,0 +1,17 @@
+{
+  "name": "shop",
+  "version": "1.0.0",
+  "schema": 2,
+  "components": [
+    {
+      "name": "price-table",
+      "file": "price-table.json",
+      "settings": [{ "key": "plan", "label": "Plan", "type": "text" }]
+    }
+  ],
+  "islands": [{ "name": "stock", "file": "islands/stock.js" }],
+  "sources": [
+    { "name": "products", "guide": "The products on sale: name, price, stock." }
+  ],
+  "note": "A price table with a live stock badge."
+}

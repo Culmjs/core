@@ -180,7 +180,7 @@ const protocol = (line: string) => {
   return v as { id?: number; result?: { tools?: { name: string }[] } }
 }
 
-test('mcp defaults to the five authoring tools over stdio, with no extra stdout', async () => {
+test('mcp defaults to the authoring tools and add_package over stdio, with no extra stdout', async () => {
   const dir = await copyFixture('site-basic')
   const c = child(dir, 'mcp')
   const send = (m: unknown) => c.p.stdin.write(`${JSON.stringify(m)}\n`)
@@ -207,7 +207,7 @@ test('mcp defaults to the five authoring tools over stdio, with no extra stdout'
       .find(m => m.id === 2)
       ?.result?.tools?.map(t => t.name)
       .sort(),
-    ['build', 'describe', 'find', 'measure', 'render', 'write'],
+    ['add_package', 'build', 'describe', 'find', 'measure', 'render', 'write'],
   )
 })
 
