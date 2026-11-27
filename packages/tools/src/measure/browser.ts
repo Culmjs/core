@@ -80,6 +80,8 @@ export type OpenOptions = {
   home?: string
   /** The system Chrome paths to try; defaults to the usual ones of the platform and the names on PATH. */
   system?: string[]
+  /** Launch arguments to leave out, spelled as the driver writes them. Only a test that measures what a flag hides uses this. */
+  dropArgs?: string[]
 }
 
 const incomplete = (message: string): Problem => ({
@@ -220,7 +222,7 @@ export async function openBrowser(
     '--force-color-profile=srgb',
     '--font-render-hinting=none',
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-  ]
+  ].filter(a => !o.dropArgs?.includes(a))
   const child = spawn(found.path, args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
   })

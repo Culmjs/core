@@ -653,12 +653,12 @@ export function build(
       ...(nav && { nav: byteLength(NAV_SCRIPT) }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
-        // a frame's module counts as the text it runs; the runtime is counted once, as `frame`
+        // each frame counts the text of its module and its own copy of the runtime (`frame`)
         modules:
           islands.reduce((n, u) => n + u.file.bytes, 0) +
           frames.reduce((n, f) => n + f.script.module, 0),
       }),
-      ...(frames.length && { frame: byteLength(FRAME_SCRIPT) }),
+      ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
     },
     // Site + inert/executable body scripts, plus one reserved live display slot.
     elements: siteCount + body.length - 1 + Number(!!gpu?.worker),

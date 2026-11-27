@@ -144,7 +144,7 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       })
     }
   // A frame's message counts only from the window of an iframe the page wrote, and only in one of two exact shapes. The island is the
-  // iframe's own `data-f`, never anything the message says; a source is answered only if the page's grant table (`g` of `culm-live`) lists it.
+  // iframe's own `data-f`, never anything the message says; a source is answered only if the page's grant table (`g` of `culm-live`) lists it for that island, and then at most once a second.
   w.addEventListener('message', (e: MessageEvent) => {
     const m = e.data,
       f: J = [...d.querySelectorAll('iframe[data-f]')].find(
@@ -168,13 +168,24 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
           (d.getElementById('culm-live') || {}).textContent,
         ),
         l = g && g.g && g.g[f.getAttribute('data-f')],
-        c = (w as J).__culm
-      ;(f._i && c && Array.isArray(l) && l.includes(m.source)
-        ? c.load(m.source)
-        : Promise.reject(0)
-      ).then(
-        (rows: unknown) => call(post, f, { t: 'rows', id: m.id, rows }),
-        () => call(post, f, { t: 'err', id: m.id }),
+        c = (w as J).__culm,
+        // a frame asks for a source again only a second after the last answer, and never while one is in flight (the rest are err)
+        q: J = f._q || (f._q = {}),
+        n = m.source,
+        ok =
+          f._i &&
+          c &&
+          Array.isArray(l) &&
+          l.includes(n) &&
+          !(Date.now() - (q[n] || 0) < 1000),
+        done = () => ok && (q[n] = Date.now())
+      if (ok) q[n] = 1 / 0
+      ;(ok ? c.load(n) : Promise.reject(0)).then(
+        (rows: unknown) => (
+          done(),
+          call(post, f, { t: 'rows', id: m.id, rows })
+        ),
+        () => (done(), call(post, f, { t: 'err', id: m.id })),
       )
     }
   })

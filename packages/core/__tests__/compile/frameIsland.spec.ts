@@ -299,3 +299,22 @@ test('the islands script is the page script of a page with only frames', () => {
     0,
   )
 })
+
+test('every frame instance on a page counts: two frames of one island cost twice the runtime and the module, and the page lists its script once', () => {
+  const registry = reg()
+  const one = compile(withApp([island('a')]), registry)
+  const two = compile(withApp([island('a'), island('b')]), registry)
+  const s = frameScript(registry.island('counter')!)
+  assert.equal(one.stats.scriptBytes.frame, byteLength(FRAME_SCRIPT))
+  assert.equal(two.stats.scriptBytes.frame, 2 * byteLength(FRAME_SCRIPT))
+  assert.equal(one.stats.scriptBytes.modules, s.module)
+  assert.equal(two.stats.scriptBytes.modules, 2 * s.module)
+  // the hash is one: both frames carry the same script
+  assert.equal(two.scripts.filter(x => x.name === 'frames/counter').length, 1)
+  assert.equal(iframes(two.html).length, 2)
+  // past the ceiling by instances alone: a module that fits once does not fit eight times
+  const mid = 'export default function mount(){}//' + 'x'.repeat(1200)
+  const many = Array.from({ length: 8 }, (_, i) => island(`f${i}`))
+  const r = compile(withApp(many), reg(counter({ module: mid, budget: 4000 })))
+  assert.ok(r.problems.some(p => p.path === 'appScripts'))
+})

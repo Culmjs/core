@@ -12,7 +12,11 @@ import {
   type SiteDocument,
 } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
-import { openBrowser, type Page } from '../src/measure/browser.ts'
+import {
+  openBrowser,
+  type OpenOptions,
+  type Page,
+} from '../src/measure/browser.ts'
 import { MIME } from '../src/shared.ts'
 import { startBackend, type BackendCall } from './fixtures/backend.ts'
 
@@ -127,6 +131,8 @@ type Options = {
   /** The islands of the one package of the project, and the node for each one. */
   islands: IslandDef[]
   grants?: { island: string; source: string }[]
+  /** How the browser is launched (only the WebRTC measurement changes it). */
+  launch?: OpenOptions
 }
 
 async function open(t: TestContext, o: Options) {
@@ -192,7 +198,7 @@ async function open(t: TestContext, o: Options) {
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   t.after(() => new Promise<void>(r => server.close(() => r())))
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const b = await openBrowser()
+  const b = await openBrowser(o.launch)
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()
@@ -544,29 +550,36 @@ test('granted_source_works: a granted source returns rows, and the backend call 
   assert.equal(calls[0]!.auth, 'Bearer t-1')
 })
 
-test('height_only_grows_to_cap: 10, 900 and 100000 leave the frame at min(max(size.h, 900), maxH), and a value that is not a growth changes nothing', async t => {
-  const r = await open(t, {
-    islands: [
-      def(
-        'probe',
-        mod(`
+for (const [size, cap] of [
+  [{ h: 120, maxH: 800 }, 800],
+  [{ h: 300, maxH: 2000 }, 900],
+  [{ h: 1200, maxH: 2000 }, 1200],
+] as const)
+  test(`height_only_grows_to_cap: 10, 900 and 100000 leave a frame of ${JSON.stringify(size)} at ${cap}, min(max(size.h, 900), maxH), and a value that is not a growth changes nothing`, async t => {
+    const r = await open(t, {
+      islands: [
+        def(
+          'probe',
+          mod(`
           for (const h of [10, 0, -5, NaN, 900, 100000, Infinity, 600])
             parent.postMessage({ culm: 1, t: 'height', h }, '*')
         `),
-        { h: 120, maxH: 800 },
-      ),
-    ],
+          size,
+        ),
+      ],
+    })
+    await wake(r.p)
+    await sleep(900)
+    // the page sets the height once, to the cap, and not at all when the frame already has it: no smaller report, no larger one, shrinks and non-numbers were refused
+    assert.deepEqual(
+      await heights(r.p, 'probe'),
+      cap > size.h ? [String(cap)] : [],
+    )
+    assert.equal(
+      await r.p.evaluate(`${frame('probe')}.getBoundingClientRect().height`),
+      cap,
+    )
   })
-  await wake(r.p)
-  await until(r.p, `+${frame('probe')}.getAttribute('height') === 800`)
-  await sleep(300)
-  // the page sets the height once, to the cap: no smaller report, no larger one, shrinks and non-numbers were refused
-  assert.deepEqual(await heights(r.p, 'probe'), ['800'])
-  assert.equal(
-    await r.p.evaluate(`${frame('probe')}.getBoundingClientRect().height`),
-    800,
-  )
-})
 
 test('mounts_when_near: the frame mounts with settings, look and size once it is near the screen, and hears when its size changes', async t => {
   const r = await open(t, {
@@ -601,3 +614,108 @@ test('mounts_when_near: the frame mounts with settings, look and size once it is
   )
   assert.deepEqual(await heights(r.p, 'probe'), ['115', '400'])
 })
+
+test('grant_is_per_island: a source granted to one island is not read by another, whoever asks', async t => {
+  const r = await open(t, {
+    grants: [{ island: 'alpha', source: 'items' }],
+    islands: [
+      def(
+        'alpha',
+        mod(`
+          const rows = await ctx.load('items').catch(() => null)
+          R(rows ? rows.length : 0)
+        `),
+      ),
+      def(
+        'beta',
+        mod(`
+          // 1: err (what it must get), 2: rows (the grant of another island read), 3: no answer
+          const got = await settle(ctx.load('items'))
+          R(got === 'err' ? 1 : got === 'rows' ? 2 : 3)
+        `),
+      ),
+    ],
+  })
+  await r.p.evaluate(`__culm.set('token', 't-1')`)
+  await wake(r.p)
+  assert.equal(
+    await report(r.p, 'alpha'),
+    3,
+    'the granted island gets its rows',
+  )
+  assert.equal(await report(r.p, 'beta'), 1, 'the other island gets err')
+  assert.equal(
+    seen(r.api, '/items').length,
+    1,
+    'only the granted island reached the backend',
+  )
+})
+
+test('get_is_limited: 300 requests for a granted source from one frame make one backend call, and a later one still works', async t => {
+  const r = await open(t, {
+    grants: GRANT_ITEMS,
+    islands: [
+      def(
+        'probe',
+        mod(`
+          const all = await Promise.all(Array.from({ length: 300 }, () => settle(ctx.load('items'))))
+          const rows = all.filter(x => x === 'rows').length
+          // asked again at once, after the answer: still inside the second, so none is answered
+          const soon = await Promise.all([1, 2, 3].map(() => settle(ctx.load('items'))))
+          await sleep(1300)
+          const later = await settle(ctx.load('items'))
+          // rows is 1; 4: a request after the pause is answered; 8: one inside the second was
+          R(rows | (later === 'rows' ? 4 : 0) | (soon.includes('rows') ? 8 : 0))
+        `),
+      ),
+    ],
+  })
+  await r.p.evaluate(`__culm.set('token', 't-1')`)
+  await wake(r.p)
+  assert.equal(await report(r.p, 'probe'), 5)
+  assert.equal(seen(r.api, '/items').length, 2)
+})
+
+// OWNER ITEM for the stage 5 exit record. Off unless CULM_WEBRTC_PROBE=1: it launches Chromium without the two flags of the driver that hide WebRTC.
+test(
+  'webrtc_probe: with the driver flags that hide WebRTC removed, a frame under its own policy sends a STUN packet; with them, none',
+  { skip: process.env.CULM_WEBRTC_PROBE !== '1' },
+  async t => {
+    const { createSocket } = await import('node:dgram')
+    const udp = createSocket('udp4')
+    await new Promise<void>(r => udp.bind(0, '127.0.0.1', r))
+    t.after(() => udp.close())
+    let packets = 0
+    udp.on('message', () => void packets++)
+    const port = udp.address().port
+    const probe = (launch?: OpenOptions) =>
+      open(t, {
+        launch,
+        islands: [
+          def(
+            'probe',
+            mod(`
+            const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${port}' }] })
+            pc.createDataChannel('x')
+            await pc.setLocalDescription(await pc.createOffer())
+            await sleep(2500)
+            R(0)
+          `),
+          ),
+        ],
+      })
+    const masked = await probe()
+    await wake(masked.p)
+    await report(masked.p, 'probe')
+    assert.equal(packets, 0, 'the driver as it is launched hides WebRTC')
+    const open_ = await probe({
+      dropArgs: [
+        '--dns-prefetch-disable',
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      ],
+    })
+    await wake(open_.p)
+    await report(open_.p, 'probe')
+    assert.ok(packets > 0, 'without them the frame reaches a UDP listener')
+  },
+)

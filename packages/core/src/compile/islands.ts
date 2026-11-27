@@ -98,22 +98,21 @@ export type FrameUse = {
   script: ReturnType<typeof frameScript>
 }
 
-/** The frames the written page draws, once each, in the order met: from the iframes as written, so a node that is not drawn adds none. */
+/** The frames the written page draws, one for each iframe written in the order met: each carries and runs its own copy of the script. */
 export function usedFrames(
   site: HtmlNode,
   islands: ReadonlyMap<string, RegisteredIsland>,
 ): FrameUse[] {
-  const found = new Map<string, FrameUse>()
+  const found: FrameUse[] = []
   const visit = (e: HtmlNode | string) => {
     if (typeof e === 'string') return
     const name = e.tag === 'iframe' ? e.attrs?.['data-f'] : undefined
     const def = typeof name === 'string' ? islands.get(name) : undefined
-    if (def && !found.has(def.name))
-      found.set(def.name, { def, script: frameScript(def) })
+    if (def) found.push({ def, script: frameScript(def) })
     for (const c of e.children ?? []) visit(c)
   }
   visit(site)
-  return [...found.values()]
+  return found
 }
 
 /**
@@ -130,11 +129,14 @@ export const islandScripts = (
     src: `/${u.file.path}`,
     integrity: u.file.integrity,
   })),
-  ...frames.map((f): PageScript => ({
-    name: `frames/${f.def.name}`,
-    integrity: f.script.integrity,
-    bytes: f.script.bytes,
-  })),
+  // the hash of a script is listed once, however many frames carry it
+  ...[...new Map(frames.map(f => [f.def.name, f])).values()].map(
+    (f): PageScript => ({
+      name: `frames/${f.def.name}`,
+      integrity: f.script.integrity,
+      bytes: f.script.bytes,
+    }),
+  ),
 ]
 
 /** The tags that load them: each module as a module script first (it is what lets the policy allow the script's own `import()`), then the islands script. */

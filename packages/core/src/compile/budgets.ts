@@ -34,7 +34,7 @@ export type PageStats = {
     live?: number
     nav?: number
     islands?: number
-    /** The runtime of the frame documents, once: a page with a framed island pays for it. */
+    /** The runtime of the frame documents, once for each frame the page draws: every iframe carries its own copy. */
     frame?: number
     /** The bytes of the island modules the page loads, together. */
     modules?: number
