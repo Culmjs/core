@@ -45,38 +45,80 @@ export function opaquePackages(
   return any ? { ...doc, components } : doc
 }
 
-/** The names of every node inside the components of approved packages: what an author called the parts, which a measurement quotes. */
-export function packageNames(doc: SiteDocument, map: SourceMap): Set<string> {
-  const names = new Set<string>()
-  for (const c of doc.components)
-    if (map.packageRef(map.pieceFile(c.id) ?? ''))
-      walk(c.root, n => {
-        if (typeof n.name === 'string' && n.name !== '') names.add(n.name)
-      })
-  return names
+/**
+ * The names a finding about `ids` may quote that a package's author chose: for each id that is a node of a package's component (as a
+ * page sees it, `<use>.<node>`), the name of that node and of its ancestors in the component. Ids of the site, and of no node, give none.
+ */
+export function authoredNames(
+  doc: SiteDocument,
+  map: SourceMap,
+): (ids: string[]) => string[] {
+  const comps = new Map(doc.components.map(c => [c.id, c]))
+  const isPackage = (id: string) =>
+    map.packageRef(map.pieceFile(id) ?? '') !== undefined
+  // every use in the document: its id, and the component it follows
+  const uses = new Map<string, string>()
+  const roots = [
+    doc.header,
+    doc.footer,
+    ...doc.pages.map(p => p.root),
+    ...doc.components.map(c => c.root),
+  ].filter(Boolean)
+  for (const root of roots)
+    walk(root, n => {
+      if (n.kind === 'instance' && typeof n.component === 'string')
+        uses.set(n.id, n.component)
+    })
+  const inside = (comp: string, rest: string): string[] => {
+    const c = comps.get(comp)
+    if (!c) return []
+    if (isPackage(comp)) {
+      const path: string[] = []
+      let found: string[] | undefined
+      const go = (n: Node, up: string[]): void => {
+        if (found) return
+        const here = [...up, n.name]
+        if (n.id === rest) found = here
+        else for (const k of n.children ?? []) go(k, here)
+      }
+      go(c.root, path)
+      return found ?? []
+    }
+    // a use inside a component of the project: `<use>.<rest>`
+    const at = rest.indexOf('.')
+    const next = at < 0 ? undefined : uses.get(rest.slice(0, at))
+    return next ? inside(next, rest.slice(at + 1)) : []
+  }
+  return ids => {
+    const out = new Set<string>()
+    for (const id of ids) {
+      const at = id.indexOf('.')
+      const comp = at < 0 ? undefined : uses.get(id.slice(0, at))
+      if (comp)
+        for (const n of inside(comp, id.slice(at + 1))) if (n !== '') out.add(n)
+    }
+    return [...out]
+  }
 }
 
-/**
- * The value with each of `names` that is quoted in a text of it (`"name"`, as a measurement writes a node) replaced by the same
- * name as the author's note, cut short: so a finding about a package node still says which kind of node, and never the author's words.
- */
-export function scrubNames(value: unknown, names: Iterable<string>): unknown {
-  const list = [...names].sort((a, b) => b.length - a.length)
-  if (!list.length) return value
-  const one = (s: string) => {
-    let out = s
-    for (const n of list)
-      if (out.includes(`"${n}"`))
-        out = out.split(`"${n}"`).join(`"${labelled(n, 40)}"`)
-    return out
-  }
-  const go = (v: unknown): unknown =>
-    typeof v === 'string'
-      ? one(v)
-      : Array.isArray(v)
-        ? v.map(go)
-        : typeof v === 'object' && v !== null
-          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, go(x)]))
-          : v
-  return go(value)
+/** The text with each of `names` that is quoted in it (`"name"`, as a measurement writes a node) as the author's note, cut short. */
+export function scrubQuoted(text: string, names: string[]): string {
+  let out = text
+  for (const n of [...names].sort((a, b) => b.length - a.length))
+    if (out.includes(`"${n}"`))
+      out = out.split(`"${n}"`).join(`"${labelled(n, 40)}"`)
+  return out
 }
+
+/** A finding as an agent reads it: the names of the package nodes it is about, in its message and its fix, are the author's note. Nothing else of it, and no other reply, changes. */
+export const scrubFinding =
+  (names: (ids: string[]) => string[]) =>
+  <F extends { nodes: string[]; message: string; fix?: string }>(f: F): F => {
+    const own = names(f.nodes)
+    if (!own.length) return f
+    return {
+      ...f,
+      message: scrubQuoted(f.message, own),
+      ...(f.fix !== undefined ? { fix: scrubQuoted(f.fix, own) } : {}),
+    }
+  }

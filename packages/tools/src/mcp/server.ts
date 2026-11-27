@@ -58,7 +58,7 @@ import { examples, JSON_GUIDE, jsonEditSchema } from './json-authoring.ts'
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
 import type { readHeld } from '../folder/held.ts'
-import type { Added } from '../packages/add.ts'
+import { forAgent, type Added } from '../packages/add.ts'
 import { agentFacts } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { renderImage, SIZE_PRESETS } from '../render/render.ts'
@@ -110,8 +110,10 @@ export type McpOptions = {
   addPackage?(spec: string): Promise<Added>
   /** Folder sites: the document as an agent may read it (what a package's author wrote is not shown). Writes and builds use the document whole. */
   redact?(doc: SiteDocument): SiteDocument
-  /** Folder sites: every reply as an agent may read it, after the tool made it (a finding quotes node names, which a package's author chose). */
-  scrub?(value: unknown): unknown
+  /** Folder sites: a finding as an agent may read it (its message quotes node names, which a package's author chose). */
+  scrubFinding?<F extends { nodes: string[]; message: string; fix?: string }>(
+    f: F,
+  ): F
 }
 
 type Obj = Record<string, unknown>
@@ -598,20 +600,6 @@ export function createMcpServer(o: McpOptions): Server {
   const readHead = async (): Promise<Head | Result> => {
     const h = await headOf()
     return 'content' in h ? h : readable(h)
-  }
-  /** A result with `o.scrub` applied to what it says. */
-  const scrubbed = (r: Result): Result => {
-    if (!o.scrub) return r
-    const text = r.content[0]?.text
-    if (text === undefined) return r
-    let value: unknown
-    try {
-      value = JSON.parse(text)
-    } catch {
-      return r
-    }
-    const next = JSON.stringify(o.scrub(value))
-    return next === text ? r : { ...r, content: [{ type: 'text', text: next }] }
   }
   /** A core reply: a refusal, or the reply itself. */
   const pass = (r: unknown): Result =>
@@ -1437,8 +1425,12 @@ export function createMcpServer(o: McpOptions): Server {
               })
         if (!m.ok) return fail(m.problems)
         // folder sites: each finding names its file and line
-        const at = (f: Finding): Finding =>
-          locate ? locateFinding(f, locate, id => o.pageFile?.(id)) : f
+        const at = (f: Finding): Finding => {
+          const placed = locate
+            ? locateFinding(f, locate, id => o.pageFile?.(id))
+            : f
+          return o.scrubFinding ? o.scrubFinding(placed) : placed
+        }
         const r = { ...m.report, findings: m.report.findings.map(at) }
         const c = m.comparison && {
           was: m.comparison.was.map(w => ({ ...w, finding: at(w.finding) })),
@@ -1522,7 +1514,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (typeof a.spec !== 'string')
         return fail([bad('spec must be text.', 'spec')])
       const r = await o.addPackage(a.spec)
-      if (!r.ok) return fail(r.problems)
+      if (!r.ok) return fail(forAgent(r.problems))
       // facts and a short, labelled note; there is no approve tool and no trust tool: a person runs the command
       return reply({
         status: r.status,
@@ -1597,12 +1589,15 @@ export function createMcpServer(o: McpOptions): Server {
             bytes: res.bytes,
             sha256: res.sha256,
             ...(res.svg && !res.out ? { svg: res.svg } : {}),
-            findings: res.findings.map(f => ({
-              check: f.check,
-              nodes: f.nodes,
-              message: f.message,
-              ...(f.fix ? { fix: f.fix } : {}),
-            })),
+            findings: res.findings.map(f => {
+              const g = o.scrubFinding ? o.scrubFinding(f) : f
+              return {
+                check: g.check,
+                nodes: g.nodes,
+                message: g.message,
+                ...(g.fix ? { fix: g.fix } : {}),
+              }
+            }),
           },
           ['findings'],
         ),
@@ -1618,7 +1613,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (!run || (profile && !profile.includes(name)))
         return fail([bad(`There is no tool "${name}".`)])
       try {
-        return scrubbed(await run(isObj(args) ? args : {}))
+        return await run(isObj(args) ? args : {})
       } catch (e) {
         // a store that throws, a browser that dies: a refusal, never a protocol error
         return fail([bad(`The tool "${name}" failed: ${why(e)}`)])

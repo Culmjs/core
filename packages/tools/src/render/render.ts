@@ -621,7 +621,7 @@ export async function renderImage(
         w: number
         h: number
       } | null>(
-        `(() => { const el = document.querySelector('[data-id=' + ${JSON.stringify(input.id)} + ']'); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { x: Math.max(0, r.left + window.scrollX), y: Math.max(0, r.top + window.scrollY), w: Math.ceil(r.width), h: Math.ceil(r.height) } : null; })()`,
+        `(() => { const el = document.querySelector('[data-id=' + JSON.stringify(${JSON.stringify(input.id)}) + ']'); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { x: Math.max(0, r.left + window.scrollX), y: Math.max(0, r.top + window.scrollY), w: Math.ceil(r.width), h: Math.ceil(r.height) } : null; })()`,
       )
       if (!box)
         return {

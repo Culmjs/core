@@ -6,7 +6,6 @@ import { openProject } from '../../src/folder/project.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { approvePackage, line, visible } from '../../src/packages/approve.ts'
 import { agentFacts, NOTE } from '../../src/packages/facts.ts'
-import { scrubNames } from '../../src/packages/agent.ts'
 import { edit } from '../cuj/kit.ts'
 import { copyFixture } from '../fixtures.ts'
 import { files, serve } from '../mcp/serve.ts'
@@ -166,28 +165,6 @@ test("the facts an agent is given of a package label its addresses as the author
     assert.ok(a.length <= NOTE.length + 100, String(a.length))
   }
   assert.match(f.addresses[20]!, /5 more/)
-})
-
-test('names in a reply that belong to a package node are labelled and cut, wherever they are quoted; other names stay', () => {
-  const name = `ZQNAME ${'n'.repeat(80)} ZQTAIL`
-  const out = scrubNames(
-    {
-      findings: [
-        {
-          message: `Text "${name}" has a word split in "Hero" and "${name}".`,
-          nodes: ['pt1.plan'],
-        },
-      ],
-      n: 3,
-      ok: true,
-    },
-    new Set([name]),
-  ) as { findings: { message: string }[] }
-  const m = out.findings[0]!.message
-  assert.ok(!m.includes('ZQTAIL'))
-  assert.ok(m.includes(`"${NOTE}ZQNAME`))
-  assert.ok(m.includes('"Hero"'))
-  assert.equal(m.split(NOTE).length, 3)
 })
 
 test('the approval screen shows a path, a note and a cut as what they are: line breaks, tags, soft hyphens and variation selectors are escaped, and a cut says so', async () => {

@@ -21,6 +21,7 @@ import {
   computeFacts,
   fileHashes,
   fingerprint,
+  labelled,
   short,
   type Facts,
 } from './facts.ts'
@@ -586,3 +587,32 @@ export async function checkPackageFolder(
     ...(found.facts ? { facts: found.facts } : {}),
   }
 }
+
+// a quoted part longer than 40 characters, closed or cut off by the end of the message
+const LONG_QUOTE = /"([^"]{41,})(?:"|$)/g
+/** A field the author could have written: as it is when it is a plain token, else as the author's note, cut. */
+const plain = (v: string, n: number) =>
+  /^[A-Za-z0-9_.@%+=,~/[\]-]{0,60}$/.test(v) ? v : labelled(v, n)
+
+/**
+ * The problems of a refused package as an agent reads them: each message that quotes the package (the loader quotes names and values)
+ * has each quoted part cut to 40 characters and the whole marked as the author's note, at most 200 characters; the fields that can
+ * hold an author's name are the author's note unless they are plain tokens.
+ */
+export const forAgent = (problems: Located[]): Located[] =>
+  problems.map(p => ({
+    ...p,
+    message: p.message.includes('"')
+      ? labelled(
+          p.message.replace(
+            LONG_QUOTE,
+            (_m, q: string) => `"${q.slice(0, 40)}…"`,
+          ),
+          200,
+        )
+      : p.message,
+    ...(p.path ? { path: plain(p.path, 40) } : {}),
+    ...(p.nodeId ? { nodeId: plain(p.nodeId, 40) } : {}),
+    ...(p.file ? { file: plain(p.file, 80) } : {}),
+    ...(p.allowed ? { allowed: p.allowed.map(a => plain(a, 40)) } : {}),
+  }))

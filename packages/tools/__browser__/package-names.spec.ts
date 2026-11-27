@@ -53,13 +53,20 @@ test('measure and render never quote a package node name beyond its labelled, cu
     await ask('measure', {})
     await ask('measure', { classes: [1, 2, 3] })
     if (!('sections' in profile)) {
-      await ask('render', {
-        page: 'about',
-        format: 'png',
-        width: 390,
-        height: 600,
-      })
-      await ask('render', { page: 'about', id: 'pt1.plan', format: 'svg' })
+      // the renders really run: the page, and a node of the package by the id the page gives it
+      for (const [args, out] of [
+        [{ page: 'about', width: 390, height: 600 }, 'renders/page.png'],
+        [{ page: 'about', id: 'pt1.plan' }, 'renders/node.png'],
+      ] as const) {
+        const r = await ask('render', { ...args, format: 'png', out })
+        assert.equal(r.error, false, JSON.stringify(r.json))
+        assert.equal(r.json.ok, true, JSON.stringify(r.json))
+        assert.ok(r.json.bytes > 0)
+        const text = JSON.stringify(r.json.findings)
+        assert.ok(!text.includes('ZQ2NODENAMETAIL'), text)
+        if (out.includes('page'))
+          assert.ok(text.includes(`"${NOTE}`), `${out} ${text}`)
+      }
     }
     const all = seen.join('\n')
     assert.ok(!all.includes('ZQ2NODENAMETAIL'), JSON.stringify(profile))
@@ -76,5 +83,40 @@ test('measure and render never quote a package node name beyond its labelled, cu
       all.includes('OWNNAME'),
       'a name of the site itself is quoted as before',
     )
+  }
+})
+
+test('a reply that scrubs names stays inside the cap: many package nodes with findings, measured with and without classes', async () => {
+  const f = await fixtureFiles()
+  const piece = JSON.parse(f.get('price-table.json')!)
+  piece.root.children.push(
+    ...Array.from({ length: 60 }, (_, i) => ({
+      id: `t${i}`,
+      kind: 'button',
+      name: `n${i}`,
+      props: { label: 'Buy', link: { url: 'https://shop.example/buy' } },
+    })),
+  )
+  f.set('price-table.json', JSON.stringify(piece))
+  const dir = await withShop(f)
+  await bindShop(dir)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const project = await openProject(dir)
+  assert.deepEqual(project.loaded.problems, [])
+  // connectClient asserts that no reply is longer than the cap
+  const call = await connectClient(
+    createMcpServer(await folderMcpOptions(dir, project)),
+  )
+  for (const args of [{}, { classes: [1, 2, 3] }, { classes: [3] }]) {
+    const r = await call('measure', args)
+    assert.equal(r.error, false, JSON.stringify(r.json).slice(0, 300))
+    if ('classes' in args) {
+      assert.ok(
+        r.json.findings.length > 0,
+        JSON.stringify(r.json).slice(0, 400),
+      )
+      assert.ok(JSON.stringify(r.json.findings).includes(NOTE))
+    }
   }
 })
