@@ -1,6 +1,8 @@
 import {
   kindSpec,
   type Code,
+  type LiveSource,
+  type SiteValue,
   type Component,
   type KindSpec,
   type Motion,
@@ -22,7 +24,13 @@ export const isStr = (v: unknown, max = 200): v is string =>
 export { fieldsOf, isInt, isNum, oneOf } from '../document/rules.ts'
 
 export type Schema = Record<string, FieldType>
-export type Refs = (r: unknown) => 'ok' | 'shape' | 'unknown'
+export type Refs = (r: unknown) => 'ok' | 'shape' | 'unknown' | 'secret'
+/** What a live node and a trigger may name: the site's values, its live sources and its page ids. */
+export type AppScope = {
+  values: ReadonlyMap<string, SiteValue>
+  sources: ReadonlyMap<string, LiveSource>
+  pages: ReadonlySet<string>
+}
 export type Bad = { message: string; code?: Code; path?: string }
 export const bad = (message: string, code?: Code, path?: string): Bad => ({
   message,
@@ -51,6 +59,7 @@ export type Ctx = {
   kinds: ReadonlyMap<string, KindSpec>
   styles: SiteStyles
   fonts: ReadonlySet<string>
+  app: AppScope
   out: Problem[]
   header?: Tree
   footer?: Tree

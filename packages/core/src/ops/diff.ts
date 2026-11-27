@@ -261,6 +261,9 @@ export function diffAll(
     'customEffects',
     'backends',
     'origins',
+    'values',
+    'liveSources',
+    'navigation',
   ])
     if (!same(da[k], db[k])) site.push(k)
   const order = (m: Map<string, unknown>, o: Map<string, unknown>) =>
@@ -365,7 +368,10 @@ export function diffAll(
     !same(da.languages, db.languages) ||
     !same(da.centreMaxWidth, db.centreMaxWidth) ||
     !same(da.origins, db.origins) ||
-    !same(da.backends, db.backends)
+    !same(da.backends, db.backends) ||
+    !same(da.values, db.values) ||
+    !same(da.liveSources, db.liveSources) ||
+    !same(da.navigation, db.navigation)
   const pages = [...B.pages.values()]
     .filter(
       p =>

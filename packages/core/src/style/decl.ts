@@ -11,6 +11,7 @@ import {
   type Style,
   type When,
 } from '../document/index.ts'
+import { siteStateOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import { STATES, declsOf } from '../document/layers.ts'
 
@@ -1525,7 +1526,7 @@ export function checkStyle(
             `${label} is not a state, a value and a style`,
           )
         if (
-          !stateNameOk(w.state) ||
+          !(stateNameOk(w.state) || siteStateOk(w.state)) ||
           typeof w.is !== 'string' ||
           !STATE_NAME.test(w.is)
         )

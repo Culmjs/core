@@ -77,6 +77,7 @@ const TABLE: { [K in Op['op']]: OpFn<K> } = {
   bindData: nodes.bindData,
   setStates: nodes.setStates,
   setMotion: nodes.setMotion,
+  setLive: nodes.setLive,
   insertBlock: blocks.insertBlock,
   setBlockSetting: blocks.setBlockSetting,
   updateBlock: blocks.updateBlock,
@@ -95,6 +96,8 @@ const TABLE: { [K in Op['op']]: OpFn<K> } = {
   addCustomEffect: site.addCustomEffect,
   setBackends: site.setBackends,
   setOrigins: site.setOrigins,
+  setValues: site.setValues,
+  setLiveSources: site.setLiveSources,
 }
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [
@@ -103,7 +106,7 @@ export const OP_NAMES: readonly Op['op'][] = [
   'insertBlock', 'setBlockSetting', 'updateBlock',
   'makeComponent', 'setInstance', 'detach', 'removeComponent',
   'addPage', 'removePage', 'setPage', 'movePage', 'setSite', 'setLook', 'setSiteStyles', 'setFonts',
-  'addCustomEffect', 'setBackends', 'setOrigins',
+  'addCustomEffect', 'setBackends', 'setOrigins', 'setValues', 'setLiveSources', 'setLive',
 ] // prettier-ignore
 
 const fail = (
@@ -351,6 +354,8 @@ export function plan(
       }
       return opIdx >= 0 ? opIdx : baseOp
     }
+    const dropped0 = site.droppedValue(doc, work)
+    if (dropped0) return { ok: false, problems: [dropped0] }
     const problems = validateSite(work, registry)
     if (problems.length)
       return {

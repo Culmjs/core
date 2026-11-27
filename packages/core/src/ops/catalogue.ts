@@ -571,6 +571,44 @@ function effectView(e: RegisteredEffect, site: Head | undefined): Entryview {
   }
 }
 
+/** What a site declares for its pages to call: backend names (never their addresses), live sources and values (never the start of a secret). */
+function appViews(site: Head | undefined): Entryview[] {
+  const doc: unknown = site?.doc
+  if (!isObj(doc)) return []
+  const view = (name: string, row: Row): Entryview => ({
+    name,
+    list: () => row,
+    detail: () => ({ header: row, rows: [] }),
+  })
+  return [
+    ...arr(doc.backends)
+      .filter(isObj)
+      .map(b => view(`backend:${str(b.name)}`, { backend: str(b.name) })),
+    ...arr(doc.liveSources)
+      .filter(isObj)
+      .map(s =>
+        view(`liveSource:${str(s.name)}`, {
+          liveSource: str(s.name),
+          backend: str(s.backend),
+          path: str(s.path),
+          method: s.method === 'POST' ? 'POST' : 'GET',
+        }),
+      ),
+    ...arr(doc.values)
+      .filter(isObj)
+      .map(v =>
+        view(`value:${str(v.name)}`, {
+          value: str(v.name),
+          type: str(v.type, 20),
+          keep: str(v.keep, 20),
+          ...(isObj(v.secret)
+            ? { secret: true }
+            : { initial: trim(v.initial) }),
+        }),
+      ),
+  ]
+}
+
 // ---- operations
 
 /** Whether the key `P` of `E` may be left out. */
@@ -871,6 +909,7 @@ export const OPERATIONS: readonly Entry[] = [
       name: ['string', true],
       languages: ['list', true],
       centreMaxWidth: ['boolean', true],
+      navigation: ['string', true],
     },
     { op: 'setSite', name: 'My site' },
   ),
@@ -931,6 +970,42 @@ export const OPERATIONS: readonly Entry[] = [
     { origins: ['object', false] },
     { op: 'setOrigins', origins: { img: ['https://cdn.example.com'] } },
   ),
+  entry(
+    'setValues',
+    { values: ['list', false] },
+    {
+      op: 'setValues',
+      values: [
+        {
+          name: 'token',
+          type: 'text',
+          initial: '',
+          keep: 'view',
+          secret: { backend: 'api' },
+        },
+      ],
+    },
+  ),
+  entry(
+    'setLiveSources',
+    { sources: ['list', false] },
+    {
+      op: 'setLiveSources',
+      sources: [
+        { name: 'login', backend: 'api', path: '/login', method: 'POST' },
+      ],
+    },
+  ),
+  entry(
+    'setLive',
+    { tree, id, live: ['Live|null', false] },
+    {
+      op: 'setLive',
+      tree: T,
+      id: 't',
+      live: { source: 'login', load: 'view' },
+    },
+  ),
 ]
 
 /** The legend of the operations list: a type longer than 24 characters is one of these keys. */
@@ -987,7 +1062,10 @@ export function catalogue(
     )
       return bad('"site" must be { doc, revision }.', { path: 'site' })
     const site = query.site
-    const revision = query.what === 'effects' ? (site?.revision ?? 0) : 0
+    const revision =
+      query.what === 'effects' || query.what === 'sources'
+        ? (site?.revision ?? 0)
+        : 0
     let views: Entryview[]
     let unknown: 'UNKNOWN_KIND' | 'UNKNOWN_BLOCK' | 'UNKNOWN_SOURCE' | undefined
     if (query.what === 'kinds') {
@@ -1003,7 +1081,7 @@ export function catalogue(
       views = registry.blocks().map(b => blockView(b, site))
     } else if (query.what === 'sources') {
       unknown = 'UNKNOWN_SOURCE'
-      views = registry.sources().map(sourceView)
+      views = [...registry.sources().map(sourceView), ...appViews(site)]
     } else if (query.what === 'effects') {
       views = registry.effects().map(e => effectView(e, site))
       if (site?.doc.customEffects !== undefined) {

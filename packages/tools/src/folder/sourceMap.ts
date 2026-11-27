@@ -37,6 +37,9 @@ const SITE_KEYS = [
   'customEffects',
   'backends',
   'origins',
+  'values',
+  'liveSources',
+  'navigation',
 ]
 
 /** What the loader recorded, as the lookups of {@link SourceMap}. `at` finds a place in a parsed file. */

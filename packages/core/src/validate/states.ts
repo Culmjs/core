@@ -19,6 +19,7 @@ import {
   type Tree,
 } from './common.ts'
 import { linkBad } from './tree.ts'
+import { valueTriggerBad } from './live.ts'
 
 export const EVENTS = ['click', 'hover', 'enter-view', 'leave-view', 'submit']
 export const MAX_STATES = 8
@@ -226,7 +227,8 @@ export function checkStates(
     else
       w.on.forEach((trig, i) => {
         const m = triggerBad(c, t, e, trig)
-        if (m) say(m, `on.${i}`)
+        if (typeof m === 'string') say(m, `on.${i}`)
+        else if (m) say(m.message, `on.${i}`, m.code)
       })
   }
 }
@@ -236,7 +238,7 @@ export function triggerBad(
   t: TCtx,
   e: Entry,
   trig: unknown,
-): string | null {
+): string | { message: string; code: Code } | null {
   const { w } = e
   if (
     !isObj(trig) ||
@@ -252,7 +254,7 @@ export function triggerBad(
   // The action's own key, whatever order stored JSON keeps its keys in.
   const d = trig.do
   const verb = Object.keys(d).find(
-    k => k !== 'to' && k !== 'by' && k !== 'over',
+    k => k !== 'to' && k !== 'by' && k !== 'over' && k !== 'from',
   )
   if ((verb === 'open' || verb === 'close') && trig.on !== 'click')
     return 'Open and close work on a click.'
@@ -335,6 +337,10 @@ export function triggerBad(
         ? null
         : `A trigger ${verb}s a node that is not a video.`
     }
+    case 'value':
+    case 'clear':
+    case 'load':
+      return valueTriggerBad(c, t, e, d)
     default:
       return 'A trigger has an action this site does not know.'
   }

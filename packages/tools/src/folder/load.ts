@@ -748,6 +748,15 @@ async function build(
     ...(site.origins !== undefined
       ? { origins: site.origins as SiteDocument['origins'] }
       : {}),
+    ...(site.values !== undefined
+      ? { values: site.values as SiteDocument['values'] }
+      : {}),
+    ...(site.liveSources !== undefined
+      ? { liveSources: site.liveSources as SiteDocument['liveSources'] }
+      : {}),
+    ...(site.navigation !== undefined
+      ? { navigation: site.navigation as SiteDocument['navigation'] }
+      : {}),
   }
   for (const p of validateSite(doc, registry))
     problems.push(map.locateProblem(p))

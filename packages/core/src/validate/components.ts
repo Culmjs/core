@@ -369,7 +369,7 @@ export function bindAllowed(
 export function componentBad(c: Ctx, t: Tree): Bad[] {
   const comp = t.comp!
   const out: Bad[] = []
-  const refs = refsFor([])
+  const refs = refsFor([], c.app.values)
   const parts = new Map<string, Node>()
   for (const e of t.entries) if (!parts.has(e.w.id)) parts.set(e.w.id, e.w)
   const inRepeat = new Set<string>()

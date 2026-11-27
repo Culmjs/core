@@ -418,6 +418,9 @@ test('OP_NAMES lists the operations in table order, each once', () => {
       'addCustomEffect',
       'setBackends',
       'setOrigins',
+      'setValues',
+      'setLiveSources',
+      'setLive',
     ],
   )
   assert.equal(new Set(OP_NAMES).size, OP_NAMES.length)
@@ -439,7 +442,7 @@ test('a refusal carries problems and no document, whichever step refused', () =>
 })
 
 test('an unknown operation name lists the allowed names', () => {
-  assert.equal(OP_NAMES.length, 30)
+  assert.equal(OP_NAMES.length, 33)
   const ps = refused(run([{ op: 'paint' }]))
   assert.deepEqual(ps[0].allowed, OP_NAMES)
 })

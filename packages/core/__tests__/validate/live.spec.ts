@@ -1,0 +1,695 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { hasSignIn, validateSite } from '../../src/index.ts'
+import type {
+  Live,
+  LiveSource,
+  Node,
+  SiteDocument,
+  SiteValue,
+} from '../../src/index.ts'
+import {
+  projectsList,
+  sampleRegistry,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
+
+const reg = sampleRegistry()
+const API = { name: 'api', url: 'https://api.example.com' }
+const TOKEN: SiteValue = {
+  name: 'token',
+  type: 'text',
+  initial: '',
+  keep: 'view',
+  secret: { backend: 'api' },
+}
+const LOGIN: LiveSource = {
+  name: 'login',
+  backend: 'api',
+  path: '/login',
+  method: 'POST',
+}
+const field = (id: string, key?: string, input?: string): Node => ({
+  id,
+  kind: 'field',
+  name: id,
+  slot: {},
+  props: { ...(key ? { key } : {}), ...(input ? { input } : {}) },
+})
+const SIGN_IN: Live = {
+  source: 'login',
+  load: 'submit',
+  send: { email: { field: 'email' }, password: { field: 'password' } },
+  then: [{ store: 'token', field: 'token' }, { goTo: 'home' }],
+}
+const form = (live?: unknown, kids?: Node[]): Node => ({
+  id: 'f',
+  kind: 'form',
+  name: 'f',
+  slot: {},
+  ...(live === undefined ? {} : { live: live as Live }),
+  children: kids ?? [
+    field('em', 'email', 'email'),
+    field('pw', 'password', 'password'),
+  ],
+})
+const site = (
+  children: Node[] = [form(SIGN_IN)],
+  more: Partial<SiteDocument> = {},
+) =>
+  siteWith(children, {
+    backends: [API],
+    values: [TOKEN],
+    liveSources: [LOGIN],
+    ...more,
+  })
+const found = (doc: SiteDocument) =>
+  validateSite(doc, reg).map(p => [p.code, p.nodeId, p.path])
+const one = (
+  doc: SiteDocument,
+  code: string,
+  path: string,
+  nodeId?: string,
+) => {
+  const ps = validateSite(doc, reg)
+  assert.equal(ps.length, 1, JSON.stringify(ps))
+  assert.equal(ps[0]!.code, code)
+  assert.equal(ps[0]!.path, path)
+  if (nodeId) assert.equal(ps[0]!.nodeId, nodeId)
+  return ps[0]!
+}
+const withLive = (live: unknown) => site([form(live)])
+
+test('a sign-in site passes, and has sign-in', () => {
+  assert.deepEqual(found(site()), [])
+  assert.equal(hasSignIn(site()), true)
+})
+
+test('hasSignIn: a secret value or a password field, nothing else', () => {
+  const plain = siteWith([form(undefined, [field('em', 'email', 'email')])])
+  assert.equal(hasSignIn(plain), false)
+  const pw = siteWith([form(undefined, [field('pw', 'password', 'password')])])
+  assert.equal(hasSignIn(pw), true)
+  assert.equal(hasSignIn(pw, pw.pages[0]), true)
+  const two = twoPages(
+    [text('a', 'x')],
+    [form(undefined, [field('p', 'p', 'password')])],
+  )
+  assert.equal(hasSignIn(two, two.pages[0]), false)
+  assert.equal(hasSignIn(two, two.pages[1]), true)
+  assert.equal(hasSignIn(two), true)
+  const secret = siteWith([], { backends: [API], values: [TOKEN] })
+  assert.equal(hasSignIn(secret), true)
+  const open = siteWith([], { values: [{ ...TOKEN, secret: undefined }] })
+  delete open.values![0]!.secret
+  assert.equal(hasSignIn(open), false)
+})
+
+test('a field key and input are checked', () => {
+  one(
+    site([form(undefined, [field('a', 'Email')])]),
+    'INVALID_NODE',
+    'props.key',
+    'a',
+  )
+  one(
+    site([form(undefined, [field('a', 'a', 'tel')])]),
+    'INVALID_NODE',
+    'props.input',
+    'a',
+  )
+  one(
+    site([form(undefined, [field('a', '__proto__')])]),
+    'INVALID_NODE',
+    'props.key',
+    'a',
+  )
+})
+
+test('two fields with one key in one form are INVALID_NODE; one key in two forms is fine', () => {
+  one(
+    site([form(undefined, [field('a', 'q'), field('b', 'q')])]),
+    'INVALID_NODE',
+    'props.key',
+    'b',
+  )
+  const two: Node = { ...form(undefined, [field('c', 'q')]), id: 'g' }
+  assert.deepEqual(found(site([form(undefined, [field('a', 'q')]), two])), [])
+})
+
+test('an unknown backend in a source is UNKNOWN_SOURCE at liveSources.0.backend', () => {
+  one(
+    site([form()], {
+      liveSources: [{ ...LOGIN, backend: 'nope' }],
+      values: [],
+    }),
+    'UNKNOWN_SOURCE',
+    'liveSources.0.backend',
+  )
+})
+
+for (const path of [
+  '//evil.com',
+  '/a?x=1#y',
+  '/a?x=1',
+  '/a#y',
+  'login',
+  '/a/../b',
+  '/a b',
+  '/a\\b',
+])
+  test(`the source path ${path} is POLICY_VIOLATION at liveSources.0.path`, () => {
+    one(
+      site([form()], { liveSources: [{ ...LOGIN, path }] }),
+      'POLICY_VIOLATION',
+      'liveSources.0.path',
+    )
+  })
+
+test('a source takes a plain path, GET or POST and cookies:true only', () => {
+  const s = (more: object) =>
+    site([form()], { liveSources: [{ ...LOGIN, ...more }] })
+  assert.deepEqual(
+    found(s({ path: '/items/list', method: 'GET', cookies: true })),
+    [],
+  )
+  one(s({ method: 'PUT' }), 'INVALID_DOCUMENT', 'liveSources.0.method')
+  one(s({ cookies: false }), 'INVALID_DOCUMENT', 'liveSources.0.cookies')
+  one(s({ name: 'Login' }), 'INVALID_DOCUMENT', 'liveSources.0.name')
+  one(s({ extra: 1 }), 'INVALID_DOCUMENT', 'liveSources.0.extra')
+  one(
+    site([form()], { liveSources: [LOGIN, { ...LOGIN, path: '/b' }] }),
+    'INVALID_DOCUMENT',
+    'liveSources.1.name',
+  )
+})
+
+test('a secret value is text kept for the view or the tab, for a declared backend', () => {
+  const v = (more: object) =>
+    site([form()], { values: [{ ...TOKEN, ...more }] })
+  one(v({ keep: 'visits' }), 'POLICY_VIOLATION', 'values.0')
+  one(v({ type: 'number', initial: 0 }), 'POLICY_VIOLATION', 'values.0')
+  one(v({ type: 'boolean', initial: false }), 'POLICY_VIOLATION', 'values.0')
+  one(
+    v({ secret: { backend: 'nope' } }),
+    'UNKNOWN_SOURCE',
+    'values.0.secret.backend',
+  )
+  assert.deepEqual(found(v({ keep: 'tab' })), [])
+})
+
+test('a value has a name, a type, a start and a lifetime', () => {
+  const v = (more: object, extra: object[] = []) =>
+    site([form()], {
+      values: [
+        ...extra,
+        { name: 'count', type: 'number', initial: 0, keep: 'tab', ...more },
+      ] as SiteValue[],
+    })
+  assert.deepEqual(found(v({})), [])
+  one(v({ name: 'Count' }), 'INVALID_DOCUMENT', 'values.0.name')
+  for (const name of ['__proto__', 'constructor', 'prototype'])
+    one(v({ name }), 'INVALID_DOCUMENT', 'values.0.name')
+  one(v({ type: 'list' }), 'INVALID_DOCUMENT', 'values.0.type')
+  one(v({ initial: 'x' }), 'INVALID_DOCUMENT', 'values.0.initial')
+  one(v({ initial: Infinity }), 'INVALID_DOCUMENT', 'values.0.initial')
+  one(v({ keep: 'forever' }), 'INVALID_DOCUMENT', 'values.0.keep')
+  one(v({ extra: 1 }), 'INVALID_DOCUMENT', 'values.0.extra')
+  one(v({ name: 'token' }, [TOKEN]), 'INVALID_DOCUMENT', 'values.1.name')
+})
+
+test('more than 32 values or 32 sources is RESOURCE_LIMIT_EXCEEDED', () => {
+  const values = Array.from({ length: 33 }, (_, i) => ({
+    name: `v${i}`,
+    type: 'text' as const,
+    initial: '',
+    keep: 'view' as const,
+  }))
+  const sources = Array.from({ length: 33 }, (_, i) => ({
+    ...LOGIN,
+    name: `s${i}`,
+  }))
+  assert.deepEqual(
+    found(siteWith([], { backends: [API], values: values.slice(0, 32) })),
+    [],
+  )
+  assert.deepEqual(
+    found(siteWith([], { backends: [API], liveSources: sources.slice(0, 32) })),
+    [],
+  )
+  one(siteWith([], { values }), 'RESOURCE_LIMIT_EXCEEDED', 'values')
+  one(
+    siteWith([], { backends: [API], liveSources: sources }),
+    'RESOURCE_LIMIT_EXCEEDED',
+    'liveSources',
+  )
+})
+
+test('navigation is swap or absent', () => {
+  assert.deepEqual(found(siteWith([], { navigation: 'swap' })), [])
+  one(
+    siteWith([], { navigation: 'fade' as never }),
+    'INVALID_DOCUMENT',
+    'navigation',
+  )
+})
+
+test('a live node names a known source and has a shape', () => {
+  one(
+    withLive({ ...SIGN_IN, source: 'nope' }),
+    'UNKNOWN_SOURCE',
+    'live.source',
+    'f',
+  )
+  one(withLive({ ...SIGN_IN, extra: 1 }), 'INVALID_NODE', 'live.extra', 'f')
+  one(withLive('login'), 'INVALID_NODE', 'live', 'f')
+  one(withLive({ ...SIGN_IN, load: 'now' }), 'INVALID_NODE', 'live.load', 'f')
+  one(withLive({ ...SIGN_IN, rows: 'a.b' }), 'INVALID_NODE', 'live.rows', 'f')
+})
+
+test('load submit belongs to a form', () => {
+  const n: Node = {
+    ...text('t', 'x'),
+    live: { source: 'login', load: 'submit' },
+  }
+  one(site([n]), 'INVALID_NODE', 'live.load', 't')
+  assert.deepEqual(
+    found(site([{ ...n, live: { source: 'login', load: 'view' } }])),
+    [],
+  )
+})
+
+test('every is in seconds, at least 5', () => {
+  const p = one(
+    withLive({ ...SIGN_IN, load: { every: 2 } }),
+    'INVALID_NODE',
+    'live.load.every',
+  )
+  assert.equal(p.limit, 5)
+  assert.deepEqual(found(withLive({ ...SIGN_IN, load: { every: 5 } })), [])
+  one(
+    withLive({ ...SIGN_IN, load: { every: NaN } }),
+    'INVALID_NODE',
+    'live.load.every',
+  )
+  one(
+    withLive({ ...SIGN_IN, load: { every: 5, x: 1 } }),
+    'INVALID_NODE',
+    'live.load.x',
+  )
+})
+
+test('a goTo names a page of the site; at most one in a list', () => {
+  one(
+    withLive({
+      ...SIGN_IN,
+      then: [{ store: 'token', field: 'token' }, { goTo: 'https://x.com' }],
+    }),
+    'INVALID_NODE',
+    'live.then.1.goTo',
+    'f',
+  )
+  one(
+    withLive({
+      ...SIGN_IN,
+      then: [{ store: 'token', field: 'token' }, { goTo: 'gone' }],
+    }),
+    'INVALID_NODE',
+    'live.then.1.goTo',
+  )
+  one(
+    withLive({ ...SIGN_IN, else: [{ goTo: 'home' }, { goTo: 'home' }] }),
+    'INVALID_NODE',
+    'live.else.1.goTo',
+  )
+  assert.deepEqual(
+    found(withLive({ ...SIGN_IN, else: [{ goTo: 'home' }] })),
+    [],
+  )
+})
+
+test('a reply stores into, or clears, a declared value; show sets a state it can reach', () => {
+  one(
+    withLive({ ...SIGN_IN, then: [{ store: 'nope', field: 'token' }] }),
+    'INVALID_NODE',
+    'live.then.0.store',
+  )
+  one(
+    withLive({ ...SIGN_IN, then: [{ clear: 'nope' }] }),
+    'INVALID_NODE',
+    'live.then.0.clear',
+  )
+  assert.deepEqual(
+    found(withLive({ ...SIGN_IN, then: [{ clear: 'token' }] })),
+    [],
+  )
+  one(
+    withLive({ ...SIGN_IN, then: [{ store: 'token' }] }),
+    'INVALID_NODE',
+    'live.then.0',
+  )
+  one(
+    withLive({
+      ...SIGN_IN,
+      then: [{ store: 'token', field: 'a', clear: 'b' }],
+    }),
+    'INVALID_NODE',
+    'live.then.0',
+  )
+  one(
+    withLive({ ...SIGN_IN, then: [{ show: 'panel', is: 'on' }] }),
+    'INVALID_NODE',
+    'live.then.0.show',
+  )
+  const withState: Node = {
+    ...form(SIGN_IN),
+    state: [{ name: 'panel', values: 'on-off', initial: 'off' }],
+    live: { ...SIGN_IN, then: [{ show: 'panel', is: 'on' }] },
+  }
+  assert.deepEqual(found(site([withState])), [])
+  one(
+    site([
+      {
+        ...withState,
+        live: { ...SIGN_IN, then: [{ show: 'panel', is: 'half' }] },
+      },
+    ]),
+    'INVALID_NODE',
+    'live.then.0.is',
+  )
+  const long = Array.from({ length: 9 }, () => ({ clear: 'token' }))
+  one(
+    withLive({ ...SIGN_IN, then: long }),
+    'RESOURCE_LIMIT_EXCEEDED',
+    'live.then',
+  )
+})
+
+test('send takes a value, a field or a text; a field only on a form with that key', () => {
+  const n: Node = {
+    ...text('t', 'x'),
+    live: { source: 'login', load: 'view', send: { a: { field: 'email' } } },
+  }
+  one(site([n]), 'INVALID_NODE', 'live.send.a.field', 't')
+  one(
+    withLive({ ...SIGN_IN, send: { a: { field: 'missing' } } }),
+    'INVALID_NODE',
+    'live.send.a.field',
+    'f',
+  )
+  assert.deepEqual(
+    found(
+      withLive({
+        ...SIGN_IN,
+        send: { a: { text: 'x' }, b: { text: 1 }, c: { text: true } },
+      }),
+    ),
+    [],
+  )
+  one(
+    withLive({ ...SIGN_IN, send: { a: { value: 'nope' } } }),
+    'INVALID_NODE',
+    'live.send.a.value',
+  )
+  one(
+    withLive({ ...SIGN_IN, send: { a: { value: 'token' } } }),
+    'POLICY_VIOLATION',
+    'live.send.a.value',
+  )
+  one(withLive({ ...SIGN_IN, send: { a: {} } }), 'INVALID_NODE', 'live.send.a')
+  one(
+    withLive({ ...SIGN_IN, send: { a: { text: 'x', field: 'email' } } }),
+    'INVALID_NODE',
+    'live.send.a',
+  )
+  one(
+    withLive({ ...SIGN_IN, send: { A: { text: 'x' } } }),
+    'INVALID_NODE',
+    'live.send.A',
+  )
+})
+
+test('a site value is bound by from:value, and a secret is never bound', () => {
+  const bound = (v: string): Node =>
+    text('t', '', {
+      props: {
+        level: 'p',
+        runs: [{ text: '', bind: { from: 'value', field: v } }],
+      },
+    })
+  const open: SiteValue = {
+    name: 'who',
+    type: 'text',
+    initial: 'you',
+    keep: 'tab',
+  }
+  assert.deepEqual(found(site([bound('who')], { values: [TOKEN, open] })), [])
+  const p = one(site([bound('token')]), 'POLICY_VIOLATION', 'props.runs')
+  assert.equal(p.nodeId, 't')
+  one(site([bound('nope')]), 'UNKNOWN_SOURCE', 'props.runs', 't')
+  const viaBind: Node = {
+    ...text('t', 'x'),
+    bind: { runs: { from: 'value', field: 'token' } },
+  }
+  assert.equal(
+    validateSite(site([viaBind]), reg).some(
+      p => p.code === 'POLICY_VIOLATION' || p.code === 'INVALID_NODE',
+    ),
+    true,
+  )
+  // a show condition may read a secret: it reveals only whether one is held
+  assert.deepEqual(
+    found(
+      site([{ ...text('t', 'x'), showIf: { from: 'value', field: 'token' } }]),
+    ),
+    [],
+  )
+})
+
+const liveList = (
+  more: object = {},
+  live: unknown = { source: 'login', load: 'view' },
+): Node => ({
+  ...projectsList('pl'),
+  live: live as Live,
+  ...more,
+})
+
+test('a live list keeps repeat.max and refuses what only a build-time list does', () => {
+  assert.deepEqual(
+    found(site([liveList({ repeat: { source: 'projects', max: 5 } })])),
+    [],
+  )
+  for (const key of ['sort', 'filter', 'exclude', 'group', 'skip']) {
+    const repeat: Record<string, unknown> = {
+      source: 'projects',
+      sort: { field: 'title', dir: 'asc' },
+      filter: { field: 'kind', is: 'a' },
+      exclude: { field: 'kind', is: 'b' },
+      group: { field: 'kind' },
+      skip: 1,
+    }
+    for (const k of ['sort', 'filter', 'exclude', 'group', 'skip'])
+      if (k !== key) delete repeat[k]
+    // a grouped row has other fields, so the template's own binding may be refused too: the refusal of the setting is what is asserted
+    const hit = validateSite(site([liveList({ repeat })]), reg).filter(
+      p => p.code === 'UNSUPPORTED_CAPABILITY',
+    )
+    assert.deepEqual(
+      hit.map(p => [p.nodeId, p.path]),
+      [['pl', `repeat.${key}`]],
+      key,
+    )
+  }
+})
+
+test('a live list names a registered source, not a field of an enclosing row, and binds only fields it has', () => {
+  const unknown = validateSite(
+    site([liveList({ repeat: { source: 'nope' } })]),
+    reg,
+  )
+  assert.deepEqual(
+    [unknown[0]!.code, unknown[0]!.path, unknown[0]!.nodeId],
+    ['UNKNOWN_SOURCE', 'repeat.source', 'pl'],
+  )
+  const bad = liveList()
+  bad.children![0]!.children![0]!.props = {
+    level: 'p',
+    runs: [{ text: '', bind: { from: 'item', field: 'nofield' } }],
+  }
+  const ps = validateSite(site([bad]), reg)
+  assert.equal(ps[0]!.code, 'UNKNOWN_SOURCE', JSON.stringify(ps))
+  const nested = liveList({}, { source: 'login', load: 'view' })
+  const outer = liveList({}, undefined)
+  delete (outer as { live?: unknown }).live
+  outer.children![0]!.children = [
+    {
+      ...nested,
+      id: 'inner',
+      repeat: { source: { from: 'item', field: 'tags' } },
+    },
+  ]
+  const q = validateSite(site([outer]), reg)
+  assert.ok(q.length > 0)
+})
+
+test('a live list inside a repeat, or a repeat inside a live list, is UNSUPPORTED_CAPABILITY', () => {
+  const inner = liveList()
+  inner.id = 'inner'
+  inner.children![0]!.id = 'innerrow'
+  inner.children![0]!.children![0]!.id = 'innertitle'
+  const outer = projectsList('out')
+  delete (outer as { live?: unknown }).live
+  outer.children![0]!.children = [inner]
+  const ps = validateSite(site([outer]), reg)
+  assert.ok(
+    ps.some(p => p.code === 'UNSUPPORTED_CAPABILITY' && p.nodeId === 'inner'),
+    JSON.stringify(ps),
+  )
+  // through a component the list is used in
+  const comp = {
+    id: 'cl',
+    name: 'Live',
+    props: [],
+    variants: [],
+    root: { ...liveList(), id: 'clroot' },
+  }
+  comp.root.children![0]!.id = 'clrow'
+  comp.root.children![0]!.children![0]!.id = 'cltitle'
+  const use: Node = {
+    id: 'use',
+    kind: 'instance',
+    name: 'use',
+    slot: {},
+    component: 'cl',
+  }
+  const host = projectsList('host')
+  host.children![0]!.children = [use]
+  const doc = site([host], { components: [comp] })
+  const qs = validateSite(doc, reg)
+  assert.ok(
+    qs.some(p => p.code === 'UNSUPPORTED_CAPABILITY'),
+    JSON.stringify(qs),
+  )
+  assert.deepEqual(found(site([], { components: [comp] })), [])
+})
+
+test('when reads a site value; a secret reads as set or unset only', () => {
+  const styled = (state: string, is: string): Node => ({
+    ...text('t', 'x'),
+    style: { when: [{ state, is, decl: { bg: 'brand' } }] },
+  })
+  const open: SiteValue = {
+    name: 'who',
+    type: 'text',
+    initial: 'you',
+    keep: 'tab',
+  }
+  const flag: SiteValue = {
+    name: 'on',
+    type: 'boolean',
+    initial: false,
+    keep: 'tab',
+  }
+  const vs = { values: [TOKEN, open, flag] }
+  assert.deepEqual(found(site([styled('site.token', 'set')], vs)), [])
+  assert.deepEqual(found(site([styled('site.token', 'unset')], vs)), [])
+  const p = one(
+    site([styled('site.token', 'abc')], vs),
+    'INVALID_NODE',
+    'style.when',
+    't',
+  )
+  assert.deepEqual(p.allowed, ['set', 'unset'])
+  assert.deepEqual(found(site([styled('site.who', 'abc')], vs)), [])
+  assert.deepEqual(found(site([styled('site.on', 'true')], vs)), [])
+  one(site([styled('site.on', 'maybe')], vs), 'INVALID_NODE', 'style.when', 't')
+  one(site([styled('site.nope', 'x')], vs), 'INVALID_NODE', 'style.when', 't')
+})
+
+test('a live node holds the state live: loading, ready, empty, error', () => {
+  const inner = (is: string): Node => ({
+    ...text('t', 'x'),
+    style: { when: [{ state: 'live', is, decl: { bg: 'brand' } }] },
+  })
+  const host = (kid: Node): Node => ({
+    ...form(undefined, [kid]),
+    live: { source: 'login', load: 'view' },
+  })
+  for (const is of ['loading', 'ready', 'empty', 'error'])
+    assert.deepEqual(found(site([host(inner(is))])), [], is)
+  one(site([host(inner('half'))]), 'INVALID_NODE', 'style.when', 't')
+  one(site([inner('ready')]), 'INVALID_NODE', 'style.when', 't')
+  const own: Node = {
+    ...host(inner('ready')),
+    state: [{ name: 'live', values: 'on-off', initial: 'on' }],
+  }
+  assert.ok(validateSite(site([own]), reg).length > 0)
+})
+
+test('a trigger sets, steps, copies or clears a value, or loads a live node', () => {
+  const on = (d: unknown, kind: Node['kind'] = 'button'): Node => ({
+    id: 'b',
+    kind,
+    name: 'b',
+    slot: {},
+    props: kind === 'button' ? { label: 'Go' } : {},
+    on: [{ on: 'click', do: d as never }],
+  })
+  const vs: SiteValue[] = [
+    TOKEN,
+    { name: 'who', type: 'text', initial: '', keep: 'tab' },
+    { name: 'n', type: 'number', initial: 0, keep: 'tab' },
+    { name: 'on', type: 'boolean', initial: false, keep: 'tab' },
+  ]
+  const ok = (d: unknown) =>
+    assert.deepEqual(
+      found(site([on(d)], { values: vs })),
+      [],
+      JSON.stringify(d),
+    )
+  const no = (d: unknown, code = 'INVALID_NODE') => {
+    const ps = validateSite(site([on(d)], { values: vs }), reg)
+    assert.equal(ps.length, 1, JSON.stringify([d, ps]))
+    assert.equal(ps[0]!.code, code, JSON.stringify(d))
+    assert.equal(ps[0]!.path, 'on.0', JSON.stringify(d))
+  }
+  ok({ value: 'who', to: 'x' })
+  ok({ value: 'n', to: 3 })
+  ok({ value: 'on', to: true })
+  ok({ value: 'n', by: 1 })
+  ok({ value: 'n', by: -1 })
+  ok({ clear: 'who' })
+  ok({ clear: 'token' })
+  no({ value: 'who', to: 3 })
+  no({ value: 'n', to: 'x' })
+  no({ value: 'who', by: 1 })
+  no({ value: 'n', by: 2 })
+  no({ value: 'nope', to: 'x' })
+  no({ clear: 'nope' })
+  no({ value: 'token', to: 'x' }, 'POLICY_VIOLATION')
+  no({ value: 'who', to: 'x', extra: 1 })
+  no({ load: 'nowhere' })
+  // from reads a field of the form around
+  const sub: Node = {
+    ...form(undefined, [field('q', 'search', 'search')]),
+    on: [{ on: 'submit', do: { value: 'who', from: 'search' } }],
+  }
+  assert.deepEqual(found(site([sub], { values: vs })), [])
+  const miss: Node = {
+    ...sub,
+    on: [{ on: 'submit', do: { value: 'who', from: 'zzz' } }],
+  }
+  one(site([miss], { values: vs }), 'INVALID_NODE', 'on.0', 'f')
+  // a live node can be loaded by a trigger
+  const target: Node = {
+    ...text('tgt', 'x'),
+    live: { source: 'login', load: 'trigger' },
+  }
+  assert.deepEqual(
+    found(site([target, on({ load: 'tgt' })], { values: vs })),
+    [],
+  )
+})

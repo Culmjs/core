@@ -1,8 +1,23 @@
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
-import { MAX_BACKENDS, MAX_ORIGINS } from '../document/app.ts'
-import { backendUrlOk, isObj, originOk } from '../document/rules.ts'
+import {
+  MAX_BACKENDS,
+  MAX_LIVE_SOURCES,
+  MAX_ORIGINS,
+  MAX_VALUES,
+  NAME_RE,
+  nameOk,
+} from '../document/app.ts'
+import { backendUrlOk, isObj, isNum, originOk } from '../document/rules.ts'
 
-const NAME_RE = /^[a-z][a-zA-Z0-9]{0,31}$/
+const VALUE_KEYS = new Set(['name', 'type', 'initial', 'keep', 'secret'])
+const SOURCE_KEYS = new Set(['name', 'backend', 'path', 'method', 'cookies'])
+/** A path of a live source: plain segments under the backend, no query, fragment, `//`, `.` or `..`. */
+const PATH_RE = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*\/?)?$/
+export const pathOk = (p: unknown): p is string =>
+  typeof p === 'string' &&
+  p.length <= 200 &&
+  PATH_RE.test(p) &&
+  !p.split('/').some(x => x === '.' || x === '..')
 const BACKEND_KEYS = new Set(['name', 'url', 'reports'])
 
 /** Hosts that anyone can put a service on: a backend there is valid, but the person is told what it means. */
@@ -25,6 +40,9 @@ export function checkApp(doc: Record<string, unknown>, out: Problem[]) {
   const add = (code: Problem['code'], message: string, path: string) =>
     void out.push({ code, message, path })
   const { backends, origins } = doc
+  checkValues(doc, out)
+  if (doc.navigation !== undefined && doc.navigation !== 'swap')
+    add('INVALID_DOCUMENT', 'navigation must be "swap".', 'navigation')
   if (backends !== undefined) {
     if (!Array.isArray(backends))
       add('INVALID_DOCUMENT', 'The backends must be a list.', 'backends')
@@ -158,4 +176,151 @@ export function sharedHostNotices(doc: SiteDocument): string[] {
       )
   }
   return out
+}
+
+/** The names of the backends a list holds, whatever else is wrong with it. */
+const backendNames = (backends: unknown): Set<unknown> =>
+  new Set(
+    Array.isArray(backends) ? backends.filter(isObj).map(b => b.name) : [],
+  )
+
+/** The problems of the `values` and `liveSources` keys. Run after the backends are known to be a list. */
+function checkValues(doc: Record<string, unknown>, out: Problem[]) {
+  const add = (code: Problem['code'], message: string, path: string) =>
+    void out.push({ code, message, path })
+  const backends = backendNames(doc.backends)
+  const { values, liveSources } = doc
+  if (values !== undefined) {
+    if (!Array.isArray(values))
+      add('INVALID_DOCUMENT', 'The values must be a list.', 'values')
+    else if (values.length > MAX_VALUES)
+      add(
+        'RESOURCE_LIMIT_EXCEEDED',
+        `A site declares at most ${MAX_VALUES} values.`,
+        'values',
+      )
+    else {
+      const names = new Set<unknown>()
+      values.forEach((v: unknown, i) => {
+        const at = `values.${i}`
+        if (!isObj(v))
+          return add('INVALID_DOCUMENT', 'A value must be an object.', at)
+        for (const k of Object.keys(v))
+          if (!VALUE_KEYS.has(k))
+            add(
+              'INVALID_DOCUMENT',
+              `A value has a field this version does not know: ${k.slice(0, 40)}.`,
+              `${at}.${k.slice(0, 40)}`,
+            )
+        if (!nameOk(v.name))
+          add(
+            'INVALID_DOCUMENT',
+            'A value name is a lower-case letter and then up to 31 letters or digits.',
+            `${at}.name`,
+          )
+        else if (names.has(v.name))
+          add(
+            'INVALID_DOCUMENT',
+            'Two values have the same name.',
+            `${at}.name`,
+          )
+        else names.add(v.name)
+        if (v.type !== 'text' && v.type !== 'number' && v.type !== 'boolean')
+          add(
+            'INVALID_DOCUMENT',
+            'A value is text, a number or a boolean.',
+            `${at}.type`,
+          )
+        else if (
+          !(v.type === 'text'
+            ? typeof v.initial === 'string' && v.initial.length <= 200
+            : v.type === 'number'
+              ? isNum(v.initial, -1e12, 1e12)
+              : typeof v.initial === 'boolean')
+        )
+          add(
+            'INVALID_DOCUMENT',
+            `The start of a ${v.type} value must be a ${v.type === 'text' ? 'text of at most 200 characters' : v.type === 'number' ? 'number' : 'boolean'}.`,
+            `${at}.initial`,
+          )
+        if (v.keep !== 'view' && v.keep !== 'tab' && v.keep !== 'visits')
+          add(
+            'INVALID_DOCUMENT',
+            'A value is kept for the view, the tab or across visits.',
+            `${at}.keep`,
+          )
+        if (v.secret !== undefined) {
+          const s = v.secret
+          if (!isObj(s) || Object.keys(s).some(k => k !== 'backend'))
+            add('INVALID_DOCUMENT', 'A secret is { backend }.', `${at}.secret`)
+          else if (!backends.has(s.backend))
+            add(
+              'UNKNOWN_SOURCE',
+              'A secret names a backend the site has not declared.',
+              `${at}.secret.backend`,
+            )
+          if (v.keep === 'visits' || v.type !== 'text')
+            add(
+              'POLICY_VIOLATION',
+              'A secret is text kept for the view or the tab, never across visits.',
+              at,
+            )
+        }
+      })
+    }
+  }
+  if (liveSources !== undefined) {
+    if (!Array.isArray(liveSources))
+      add('INVALID_DOCUMENT', 'The liveSources must be a list.', 'liveSources')
+    else if (liveSources.length > MAX_LIVE_SOURCES)
+      add(
+        'RESOURCE_LIMIT_EXCEEDED',
+        `A site declares at most ${MAX_LIVE_SOURCES} live sources.`,
+        'liveSources',
+      )
+    else {
+      const names = new Set<unknown>()
+      liveSources.forEach((s: unknown, i) => {
+        const at = `liveSources.${i}`
+        if (!isObj(s))
+          return add('INVALID_DOCUMENT', 'A live source must be an object.', at)
+        for (const k of Object.keys(s))
+          if (!SOURCE_KEYS.has(k))
+            add(
+              'INVALID_DOCUMENT',
+              `A live source has a field this version does not know: ${k.slice(0, 40)}.`,
+              `${at}.${k.slice(0, 40)}`,
+            )
+        if (!nameOk(s.name))
+          add(
+            'INVALID_DOCUMENT',
+            'A live source name is a lower-case letter and then up to 31 letters or digits.',
+            `${at}.name`,
+          )
+        else if (names.has(s.name))
+          add(
+            'INVALID_DOCUMENT',
+            'Two live sources have the same name.',
+            `${at}.name`,
+          )
+        else names.add(s.name)
+        if (!backends.has(s.backend))
+          add(
+            'UNKNOWN_SOURCE',
+            'A live source names a backend the site has not declared.',
+            `${at}.backend`,
+          )
+        if (!pathOk(s.path))
+          add(
+            'POLICY_VIOLATION',
+            'A live source path begins with one slash and holds plain segments: no query, fragment, "//", "." or "..".',
+            `${at}.path`,
+          )
+        if (s.method !== undefined && s.method !== 'GET' && s.method !== 'POST')
+          add('INVALID_DOCUMENT', 'method is GET or POST.', `${at}.method`)
+        if (s.cookies !== undefined && s.cookies !== true)
+          add('INVALID_DOCUMENT', 'cookies must be true.', `${at}.cookies`)
+      })
+    }
+  }
 }

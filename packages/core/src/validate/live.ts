@@ -1,0 +1,420 @@
+import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
+import { MIN_EVERY, nameOk } from '../document/app.ts'
+import { isNum, isObj } from '../document/rules.ts'
+import {
+  add,
+  addComposed,
+  idOf,
+  oneOf,
+  only,
+  type AppScope,
+  type Ctx,
+  type Entry,
+  type TCtx,
+  type Tree,
+} from './common.ts'
+import { stateIn } from './states.ts'
+
+const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
+const LOADS = ['view', 'enter-view', 'trigger', 'submit']
+const MAX_REPLIES = 8
+const MAX_SEND = 16
+const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+/** The values of the reserved state a live node holds. */
+export const LIVE_VALUES = ['loading', 'ready', 'empty', 'error']
+const LIVE_DECL: StateDecl = {
+  name: 'live',
+  values: LIVE_VALUES,
+  initial: 'loading',
+}
+/** The unsupported settings of a live list: the backend does these through `send`. */
+const LIST_ONLY = ['filter', 'exclude', 'sort', 'group', 'skip']
+
+/** The maps a live node, a reply and a trigger are judged against. */
+export const appScope = (doc: SiteDocument): AppScope => ({
+  values: new Map((doc.values ?? []).map(v => [v.name, v])),
+  sources: new Map((doc.liveSources ?? []).map(s => [s.name, s])),
+  pages: new Set(doc.pages.map(p => p.id)),
+})
+
+/** The state `live` of this node or the nearest node around it that has a live setting. */
+export function liveStateIn(
+  e: { w: Node; parent: unknown } | null,
+  name: unknown,
+): { s: StateDecl; values: string[] } | undefined {
+  if (name !== 'live') return undefined
+  for (
+    let a = e as { w: Node; parent: typeof e } | null;
+    a;
+    a = a.parent as typeof a
+  )
+    if (isObj(a.w.live)) return { s: LIVE_DECL, values: LIVE_VALUES }
+}
+
+/** Why a `when` layer on a site value is wrong, with the values it could take: null when it is fine. */
+export function siteWhenBad(
+  c: Ctx,
+  state: string,
+  is: string,
+): { message: string; allowed?: string[] } | null {
+  const v = c.app.values.get(state.slice(5))
+  if (!v)
+    return {
+      message: `Its style reacts to "${state.slice(0, 40)}", a value the site has not declared.`,
+    }
+  if (v.secret)
+    return oneOf(is, ['set', 'unset'])
+      ? null
+      : {
+          message: 'A secret value reads only as set or unset.',
+          allowed: ['set', 'unset'],
+        }
+  return v.type === 'boolean' && !oneOf(is, ['true', 'false'])
+    ? {
+        message: 'A boolean value reads as true or false.',
+        allowed: ['true', 'false'],
+      }
+    : null
+}
+
+type Say = (message: string, path?: string, code?: Code) => void
+
+/** The checks of the field props `key` and `input`, and of a node's `live` setting, on the authored node. */
+export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
+  const { w } = e
+  const pr = isObj(w.props) ? w.props : {}
+  if (w.kind === 'field' && pr.key !== undefined && !nameOk(pr.key))
+    say(
+      'Its key is a lower-case letter and then up to 31 letters or digits.',
+      'props.key',
+    )
+  if (w.live === undefined) return
+  const live = w.live as unknown
+  const at = (p: string) => `live.${p}`
+  if (!isObj(live)) return say('Its live setting must be an object.', 'live')
+  if (w.kind === 'instance')
+    return say('A component use has no live setting of its own.', 'live')
+  for (const k of Object.keys(live))
+    if (!LIVE_KEYS.includes(k))
+      say(
+        `Its live setting has a field this version does not know: ${k.slice(0, 40)}.`,
+        at(k.slice(0, 40)),
+      )
+  if (!(typeof live.source === 'string' && c.app.sources.has(live.source)))
+    say(
+      'Its live setting names a live source the site has not declared.',
+      at('source'),
+      'UNKNOWN_SOURCE',
+    )
+  const load = live.load
+  if (typeof load === 'string') {
+    if (!LOADS.includes(load))
+      say(
+        'It loads on view, enter-view, trigger, submit or every n seconds.',
+        at('load'),
+      )
+    else if (load === 'submit' && w.kind !== 'form')
+      say('Loading on submit belongs to a form.', at('load'))
+  } else if (isObj(load)) {
+    for (const k of Object.keys(load))
+      if (k !== 'every')
+        say(
+          `A load has a field this version does not know: ${k.slice(0, 40)}.`,
+          at(`load.${k.slice(0, 40)}`),
+        )
+    if (!isNum(load.every, MIN_EVERY, 86400))
+      c.out.push({
+        code: 'INVALID_NODE',
+        message: `A node reloads at most every ${MIN_EVERY} seconds, at most daily.`,
+        nodeId: idOf(w),
+        path: at('load.every'),
+        limit: MIN_EVERY,
+      })
+  } else
+    say(
+      'It loads on view, enter-view, trigger, submit or every n seconds.',
+      at('load'),
+    )
+  if (
+    live.rows !== undefined &&
+    !(typeof live.rows === 'string' && FIELD_NAME.test(live.rows))
+  )
+    say('rows names the field of the answer that holds the rows.', at('rows'))
+  checkSend(c, w, live.send, say)
+  for (const key of ['then', 'else'] as const)
+    if (live[key] !== undefined) checkReplies(c, t, e, live[key], key, say)
+  if (
+    Array.isArray(w.state) &&
+    w.state.some(s => isObj(s) && s.name === 'live')
+  )
+    say('A live node holds the state "live" itself.', 'state')
+  if (w.repeat !== undefined && isObj(w.repeat)) {
+    const r = w.repeat as Record<string, unknown>
+    for (const k of LIST_ONLY)
+      if (r[k] !== undefined)
+        say(
+          `A live list takes repeat.max only: ${k} is something the backend does through send.`,
+          `repeat.${k}`,
+          'UNSUPPORTED_CAPABILITY',
+        )
+    if (typeof r.source !== 'string')
+      say(
+        'A live list names a registered source, not a field of an enclosing row.',
+        'repeat.source',
+        'UNKNOWN_SOURCE',
+      )
+  }
+}
+
+function checkSend(c: Ctx, w: Node, send: unknown, say: Say) {
+  if (send === undefined) return
+  if (!isObj(send)) return say('send must be an object.', 'live.send')
+  const entries = Object.entries(send)
+  if (entries.length > MAX_SEND)
+    return say(
+      `A request sends at most ${MAX_SEND} things.`,
+      'live.send',
+      'RESOURCE_LIMIT_EXCEEDED',
+    )
+  for (const [k, v] of entries) {
+    const at = `live.send.${k.slice(0, 40)}`
+    if (!nameOk(k))
+      say(
+        'A sent name is a lower-case letter and then up to 31 letters or digits.',
+        at,
+      )
+    else if (!isObj(v) || Object.keys(v).length !== 1)
+      say('A sent thing is { value }, { field } or { text }.', at)
+    else if ('value' in v) {
+      const x =
+        typeof v.value === 'string' ? c.app.values.get(v.value) : undefined
+      if (!x) say('It sends a value the site has not declared.', `${at}.value`)
+      else if (x.secret)
+        say(
+          'A secret value is sent only as the Authorization header, never in the request.',
+          `${at}.value`,
+          'POLICY_VIOLATION',
+        )
+    } else if ('field' in v) {
+      if (w.kind !== 'form') say('Only a form sends a field.', `${at}.field`)
+      else if (!nameOk(v.field))
+        say('A sent field is the key of a field.', `${at}.field`)
+    } else if ('text' in v) {
+      if (!(
+        (typeof v.text === 'string' && v.text.length <= 200) ||
+        typeof v.text === 'boolean' ||
+        isNum(v.text, -1e12, 1e12)
+      ))
+        say('A sent text is a short text, a number or a boolean.', `${at}.text`)
+    } else say('A sent thing is { value }, { field } or { text }.', at)
+  }
+}
+
+function checkReplies(
+  c: Ctx,
+  t: TCtx,
+  e: Entry,
+  list: unknown,
+  key: 'then' | 'else',
+  say: Say,
+) {
+  const base = `live.${key}`
+  if (!Array.isArray(list)) return say(`${key} must be a list.`, base)
+  if (list.length > MAX_REPLIES)
+    return say(
+      `A live node has at most ${MAX_REPLIES} replies in ${key}.`,
+      base,
+      'RESOURCE_LIMIT_EXCEEDED',
+    )
+  let goTos = 0
+  list.forEach((r: unknown, i) => {
+    const at = `${base}.${i}`
+    if (!isObj(r)) return say('A reply must be an object.', at)
+    if ('store' in r) {
+      if (
+        !only(r, ['store', 'field']) ||
+        typeof r.field !== 'string' ||
+        !FIELD_NAME.test(r.field)
+      )
+        say('A store reply is { store, field }.', at)
+      else if (typeof r.store !== 'string' || !c.app.values.has(r.store))
+        say('It stores into a value the site has not declared.', `${at}.store`)
+    } else if ('clear' in r) {
+      if (!only(r, ['clear'])) say('A clear reply is { clear }.', at)
+      else if (typeof r.clear !== 'string' || !c.app.values.has(r.clear))
+        say('It clears a value the site has not declared.', `${at}.clear`)
+    } else if ('show' in r) {
+      if (!only(r, ['show', 'is']) || typeof r.is !== 'string')
+        return say('A show reply is { show, is }.', at)
+      const st = stateIn(c, t, e, r.show)
+      if (!st)
+        say(
+          'It sets a state that this node and the nodes around it do not hold.',
+          `${at}.show`,
+        )
+      else if (!st.values.includes(r.is))
+        say('It sets a state to a value it does not have.', `${at}.is`)
+    } else if ('goTo' in r) {
+      if (!only(r, ['goTo'])) say('A goTo reply is { goTo }.', at)
+      else if (typeof r.goTo !== 'string' || !c.app.pages.has(r.goTo))
+        say(
+          'It goes to a page the site does not have: give a page id.',
+          `${at}.goTo`,
+        )
+      else if (++goTos > 1)
+        say('A list of replies has one goTo at most.', `${at}.goTo`)
+    } else say('A reply is store, clear, show or goTo.', at)
+  })
+}
+
+/** What a trigger's `value`, `clear` and `load` actions name. A message, with a code other than INVALID_NODE when it has one; null when fine. */
+export function valueTriggerBad(
+  c: Ctx,
+  t: TCtx,
+  e: Entry,
+  d: Record<string, unknown>,
+): string | { message: string; code: Code } | null {
+  if ('clear' in d)
+    return only(d, ['clear']) &&
+      typeof d.clear === 'string' &&
+      c.app.values.has(d.clear)
+      ? null
+      : 'A trigger clears a value the site has not declared.'
+  if ('load' in d) {
+    const target =
+      typeof d.load === 'string' ? t.targets.get(d.load) : undefined
+    return only(d, ['load']) && isObj(target?.live)
+      ? null
+      : 'A trigger loads a node that has no live setting in this tree.'
+  }
+  const v = typeof d.value === 'string' ? c.app.values.get(d.value) : undefined
+  if (!v) return 'A trigger changes a value the site has not declared.'
+  const arms = ['to', 'from', 'by'].filter(k => k in d)
+  if (arms.length !== 1 || Object.keys(d).length !== 2)
+    return 'A trigger changes a value with one of to, from or by.'
+  if ('to' in d) {
+    if (v.secret)
+      return {
+        message: 'A secret value is never written into a page.',
+        code: 'POLICY_VIOLATION',
+      }
+    return (v.type === 'text' &&
+      typeof d.to === 'string' &&
+      d.to.length <= 200) ||
+      (v.type === 'number' && isNum(d.to, -1e12, 1e12)) ||
+      (v.type === 'boolean' && typeof d.to === 'boolean')
+      ? null
+      : `A trigger sets a ${v.type} value to something of another type.`
+  }
+  if ('by' in d)
+    return v.type === 'number' && (d.by === 1 || d.by === -1)
+      ? null
+      : 'A trigger steps a number value by 1 or -1.'
+  if (!nameOk(d.from)) return 'A trigger copies from the key of a field.'
+  for (let a: Entry | null = e; a; a = a.parent)
+    if (a.w.kind === 'form') return null
+  return 'A trigger copies a field only inside a form.'
+}
+
+// ---- after expansion
+
+const needs = (t: Tree) =>
+  t.entries.some(
+    ({ w }) =>
+      w.live !== undefined ||
+      w.kind === 'field' ||
+      w.kind === 'instance' ||
+      w.on !== undefined,
+  )
+
+/**
+ * What depends on the composed tree: a form's fields (their keys, and the keys `send` and `from` read) and a live list's surroundings
+ * (no repeat around it or inside it). A problem on a part from a component is reported on the authored node that contributes it.
+ */
+export function checkComposedLive(
+  c: Ctx,
+  trees: Tree[],
+  composed: (t: Tree) => { tree: Node; over: boolean },
+): void {
+  for (const t of trees) {
+    if (!needs(t)) continue
+    let tree = t.root
+    if (t.entries.some(e => e.w.kind === 'instance')) {
+      const x = composed(t)
+      if (x.over) continue
+      tree = x.tree
+    }
+    const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
+    const say = (w: Node, message: string, path: string, code?: Code) =>
+      tree === t.root
+        ? add(c, w, message, path, code)
+        : addComposed(c, t, authored, tree, w, message, path, code)
+    const go = (
+      w: Node,
+      around: { repeat: boolean; list: boolean; form?: Map<string, Node> },
+    ) => {
+      const list = w.live !== undefined && w.repeat !== undefined
+      if (list && around.repeat)
+        say(
+          w,
+          'A live list cannot sit inside a repeating node.',
+          'repeat',
+          'UNSUPPORTED_CAPABILITY',
+        )
+      if (w.repeat !== undefined && around.list)
+        say(
+          w,
+          'A repeating node cannot sit inside a live list.',
+          'repeat',
+          'UNSUPPORTED_CAPABILITY',
+        )
+      let form = around.form
+      if (w.kind === 'form') {
+        form = new Map()
+        const keys = form
+        const scan = (n: Node) => {
+          if (n.kind === 'field' && nameOk(n.props?.key)) {
+            if (keys.has(n.props!.key as string))
+              say(n, 'Two fields of one form have the same key.', 'props.key')
+            else keys.set(n.props!.key as string, n)
+          }
+          for (const k of n.children ?? []) scan(k)
+        }
+        scan(w)
+        const sent: unknown = w.live?.send
+        if (isObj(sent))
+          for (const [k, v] of Object.entries(sent))
+            if (isObj(v) && nameOk(v.field) && !keys.has(v.field))
+              say(
+                w,
+                'It sends a field that no field of this form has as its key.',
+                `live.send.${k.slice(0, 40)}.field`,
+              )
+      }
+      if (Array.isArray(w.on))
+        w.on.forEach((x, i) => {
+          const d = isObj(x) ? x.do : undefined
+          if (
+            isObj(d) &&
+            'value' in d &&
+            'from' in d &&
+            nameOk(d.from) &&
+            form &&
+            !form.has(d.from)
+          )
+            say(
+              w,
+              'A trigger copies from a field that this form does not have.',
+              `on.${i}`,
+            )
+        })
+      for (const k of w.children ?? [])
+        go(k, {
+          repeat: around.repeat || w.repeat !== undefined,
+          list: around.list || list,
+          form,
+        })
+    }
+    go(tree, { repeat: false, list: false })
+  }
+}

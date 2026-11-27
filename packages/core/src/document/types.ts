@@ -1,4 +1,4 @@
-import type { Backend } from './app.ts'
+import type { Backend, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
 
@@ -371,6 +371,11 @@ export type TriggerDo =
   | { close: string }
   | { play: string }
   | { pause: string }
+  | { value: string; to: string | number | boolean }
+  | { value: string; from: string }
+  | { value: string; by: 1 | -1 }
+  | { clear: string }
+  | { load: string }
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
 /** A layer that applies while a state held by this block or an ancestor has the value `is`. */
@@ -409,7 +414,12 @@ export type Slot =
   FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never>
 
 /** `outer: 0` (or omitted) is the current item; 1 is its enclosing item. `site` reads from the values the caller supplies, by dotted field name. */
-export type Ref = { from: 'item' | 'site'; field: string; outer?: number }
+/** `value` reads a site value by name. */
+export type Ref = {
+  from: 'item' | 'site' | 'value'
+  field: string
+  outer?: number
+}
 export type ItemCollectionRef = { from: 'item'; field: string; outer?: number }
 export type Repeat = {
   source: string | ItemCollectionRef
@@ -723,6 +733,8 @@ export type Node = {
   state?: StateDecl[]
   on?: Trigger[]
   motion?: Motion
+  /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, ready, empty or error. */
+  live?: Live
   /**
    * This node must stay in the site: it is not hidden, and operations refuse to remove it. A `form` and a `field` count as required unless marked `false`.
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.
@@ -800,4 +812,10 @@ export type SiteDocument = {
   backends?: Backend[]
   /** Where remote files may come from. With no `img`, images may come from any `https:` address. */
   origins?: { img?: string[] }
+  /** Values that outlive a page view (a sign-in token, a chosen filter). */
+  values?: SiteValue[]
+  /** The requests the pages may make, each to a declared backend. */
+  liveSources?: LiveSource[]
+  /** `swap`: a link to another page of the site replaces the page body without a reload. */
+  navigation?: 'swap'
 }

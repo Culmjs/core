@@ -689,7 +689,10 @@ export function fileEdits(
       | 'languages'
       | 'centreMaxWidth'
       | 'backends'
-      | 'origins',
+      | 'origins'
+      | 'values'
+      | 'liveSources'
+      | 'navigation',
   ) => {
     if (eq(before[k], after[k])) return
     const rv = rawAt(SITE, [k])
@@ -706,6 +709,9 @@ export function fileEdits(
     'centreMaxWidth',
     'backends',
     'origins',
+    'values',
+    'liveSources',
+    'navigation',
   ] as const)
     siteKey(k)
   if (!eq(before.styles, after.styles)) {

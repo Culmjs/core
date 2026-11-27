@@ -59,6 +59,7 @@ const PUBLIC_NAMES = [
   'find',
   'findingKey',
   'fontSlug',
+  'hasSignIn',
   'hostGpu',
   'hostMotion',
   'hostStates',

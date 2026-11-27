@@ -284,6 +284,7 @@ export function buildRequest(
         'id',
         'props',
         'motion',
+        'live',
         'text',
         'set',
         'slot',
@@ -386,6 +387,8 @@ export function buildRequest(
       ops.push({ op: 'setProps', ...scope, props: w.props })
     if (p.motion !== undefined)
       ops.push({ op: 'setMotion', ...scope, motion: p.motion })
+    if (p.live !== undefined)
+      ops.push({ op: 'setLive', ...scope, live: p.live })
     for (const [layer, decl] of Object.entries(w.layers))
       if (isObj(decl) && Object.keys(decl).length)
         ops.push({ op: 'setStyle', ...scope, layer, decl })
@@ -469,6 +472,14 @@ export function buildRequest(
     switch (edit.op) {
       case 'addCustomEffect':
         fields(edit, ['op', 'effect'], path)
+        project([edit], path)
+        break
+      case 'setValues':
+        fields(edit, ['op', 'values'], path)
+        project([edit], path)
+        break
+      case 'setLiveSources':
+        fields(edit, ['op', 'sources'], path)
         project([edit], path)
         break
       case 'insert': {
@@ -558,7 +569,7 @@ export function buildRequest(
       default:
         error(
           `${path}.op`,
-          'Use insert, update, move, remove, theme, addPage, removePage, setPage or addCustomEffect.',
+          'Use insert, update, move, remove, theme, addPage, removePage, setPage, addCustomEffect, setValues or setLiveSources.',
         )
     }
   }

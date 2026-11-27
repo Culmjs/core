@@ -1,6 +1,9 @@
 import type {
   Backend,
   Code,
+  Live,
+  LiveSource,
+  SiteValue,
   CustomEffect,
   Decl,
   FontRef,
@@ -75,6 +78,7 @@ export type Op =
       on?: Trigger[] | null
     } & At)
   | ({ op: 'setMotion'; motion: Motion | null } & At)
+  | ({ op: 'setLive'; live: Live | null } & At)
   | {
       op: 'insertBlock'
       tree: TreeRef
@@ -123,6 +127,7 @@ export type Op =
       name?: string
       languages?: Language[]
       centreMaxWidth?: boolean
+      navigation?: 'swap' | null
     }
   | { op: 'setLook'; look: Look }
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }
@@ -130,6 +135,8 @@ export type Op =
   | { op: 'addCustomEffect'; effect: CustomEffect }
   | { op: 'setBackends'; backends: Backend[] }
   | { op: 'setOrigins'; origins: { img?: string[] } | null }
+  | { op: 'setValues'; values: SiteValue[] }
+  | { op: 'setLiveSources'; sources: LiveSource[] }
 
 export type ChangeRequest = {
   site: string

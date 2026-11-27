@@ -606,6 +606,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       label: { type: 'text', maxLength: 80 },
       placeholder: { type: 'text', maxLength: 80 },
       required: { type: 'switch' },
+      // `key` names the field for a live node's `send` (a lower-case letter, then up to 31 letters or digits); `input` is the kind of input
+      key: { type: 'text', maxLength: 32 },
+      input: sel(['text', 'email', 'password', 'search', 'number']),
     },
     styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
     states: ['focus', 'checked', 'invalid'],

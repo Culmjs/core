@@ -11,6 +11,7 @@ import {
   type SiteDocument,
   type SiteStyles,
 } from '../document/index.ts'
+import { siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
@@ -55,6 +56,13 @@ import { checkStates, checkTabs, stateIn } from './states.ts'
 import { checkComposedMotions, checkMotion } from './motion.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
+  appScope,
+  checkComposedLive,
+  checkLive,
+  liveStateIn,
+  siteWhenBad,
+} from './live.ts'
+import {
   componentBad,
   cyclicComponents,
   instanceBad,
@@ -83,6 +91,7 @@ export const NODE_KEYS = fieldsOf<Node>({
   state: true,
   on: true,
   motion: true,
+  live: true,
   // only lets the key through; Task 6 checks its value and the rules
   required: true,
 })
@@ -264,6 +273,7 @@ export function checkTrees(
     kinds: reg.kinds(),
     styles,
     fonts: new Set(doc.fonts),
+    app: appScope(doc),
     out,
     pages: [],
     comps: new Map(),
@@ -345,6 +355,7 @@ export function checkTrees(
   }
   checkComposedTrees(c, trees, composed)
   checkComposedMotions(c, trees, doc.fonts, doc.look.dark, composed)
+  checkComposedLive(c, trees, composed)
   return doc
 }
 
@@ -1295,6 +1306,11 @@ export function listBad(
           'has a run bound to data that does not exist.',
           'UNKNOWN_SOURCE',
         )
+      if (k === 'secret')
+        return bad(
+          'has a run bound to a secret value, which a page never shows.',
+          'POLICY_VIOLATION',
+        )
     }
     if (r.style !== undefined) {
       if (!isObj(r.style) || !only(r.style, RUN_STYLE))
@@ -1344,7 +1360,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         'required',
       )
   }
-  const refs = refsFor(e.items)
+  const refs = refsFor(e.items, c.app.values)
   if (w.kind === 'instance') {
     const ib = instanceBad(c, e, refs)
     if (ib) say(ib.message, ib.path, ib.code)
@@ -1510,7 +1526,19 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
-        const st = stateIn(c, t, e, x.state)
+        if (siteStateOk(x.state)) {
+          const m = siteWhenBad(c, x.state, x.is)
+          if (m)
+            c.out.push({
+              code: 'INVALID_NODE',
+              message: m.message,
+              nodeId: idOf(w),
+              path: 'style.when',
+              ...(m.allowed ? { allowed: m.allowed } : {}),
+            })
+          continue
+        }
+        const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
         if (!st)
           say(
             `Its style reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
@@ -1525,6 +1553,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   }
 
   checkStates(c, t, e, say)
+  checkLive(c, t, e, say)
   checkMotion(c, t, e)
 
   checkData(c, e, spec, refs, say)

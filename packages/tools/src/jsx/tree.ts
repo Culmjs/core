@@ -42,6 +42,7 @@ const EXTRAS = [
   'state',
   'on',
   'motion',
+  'live',
 ]
 const RESERVED = new Set([
   'id',
@@ -557,6 +558,7 @@ function update(tree: unknown, o: Node, w: Want, out: Entry[]) {
     ['bindData', ['repeat', 'bind', 'showIf', 'showIfAny']],
     ['setStates', ['state', 'on']],
     ['setMotion', ['motion']],
+    ['setLive', ['live']],
   ] as const) {
     const d: Obj = {}
     for (const k of keys)

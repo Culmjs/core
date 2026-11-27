@@ -219,9 +219,13 @@ export const jsonEditSchema = {
   items: {
     oneOf: [
       operation('addCustomEffect', { effect: shaderSchema(false) }, ['effect']),
-      operation('insert', { node: { ...obj, properties: { motion: obj } } }, [
-        'node',
-      ]),
+      operation('setValues', { values: { type: 'array' } }, ['values']),
+      operation('setLiveSources', { sources: { type: 'array' } }, ['sources']),
+      operation(
+        'insert',
+        { node: { ...obj, properties: { motion: obj, live: obj } } },
+        ['node'],
+      ),
       operation(
         'update',
         {
@@ -235,6 +239,7 @@ export const jsonEditSchema = {
           state: { anyOf: [{ type: 'array' }, { type: 'null' }] },
           on: { anyOf: [{ type: 'array' }, { type: 'null' }] },
           motion: { anyOf: [obj, { type: 'null' }] },
+          live: { anyOf: [obj, { type: 'null' }] },
           style: obj,
           phone: obj,
           tablet: obj,

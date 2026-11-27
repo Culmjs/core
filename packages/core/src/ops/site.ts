@@ -1,9 +1,11 @@
 import { ID_RE } from '../document/kinds.ts'
+import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
 import type { Page, Problem, SiteDocument } from '../document/index.ts'
 import { checkCustomEffects } from '../validate/gpu.ts'
 import { defaultSiteStyles } from '../style/index.ts'
 import { nextIds } from './ids.ts'
+import { trees } from './trees.ts'
 import {
   bad,
   checkSafe,
@@ -165,13 +167,17 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   if (
     o.name === undefined &&
     o.languages === undefined &&
-    o.centreMaxWidth === undefined
+    o.centreMaxWidth === undefined &&
+    o.navigation === undefined
   )
-    return bad('Give a name, languages, centreMaxWidth, or any of them.')
+    return bad(
+      'Give a name, languages, centreMaxWidth, navigation, or any of them.',
+    )
   const wrong = checkTypes(o, {
     name: isStr,
     languages: Array.isArray,
     centreMaxWidth: isBool,
+    navigation: v => v === null || v === 'swap',
   })
   if (wrong) return wrong
   const unsafe = checkSafe(o, undefined, ['languages'])
@@ -180,8 +186,34 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   if (o.name !== undefined) next.name = o.name
   if (o.languages !== undefined) next.languages = o.languages
   if (o.centreMaxWidth !== undefined) next.centreMaxWidth = o.centreMaxWidth
+  if (o.navigation === null) delete next.navigation
+  else if (o.navigation !== undefined) next.navigation = o.navigation
   return done(next as SiteDocument)
 }
+
+/** The whole list of `key`, replaced; an empty list takes the key away. The checks of the document judge each entry. */
+const setList =
+  <K extends 'values' | 'liveSources'>(key: K, field: string) =>
+  (doc: SiteDocument, o: Fields): OpResult => {
+    if (!Array.isArray(o[field]))
+      return bad(`${field} must be a list.`, { path: field })
+    const unsafe = checkSafe(o, undefined, [field])
+    if (unsafe) return unsafe
+    const next = { ...doc }
+    if (o[field].length) next[key] = o[field] as SiteDocument[K]
+    else delete next[key]
+    return done(next)
+  }
+const listValues = setList('values', 'values')
+const listSources = setList('liveSources', 'sources')
+
+/** The site's values, replaced; an empty list takes the key away. */
+export const setValues: OpFn<'setValues'> = (doc, _registry, op) =>
+  listValues(doc, op as unknown as Fields)
+
+/** The site's live sources, replaced; an empty list takes the key away. A source names a declared backend: the checks of the document say so. */
+export const setLiveSources: OpFn<'setLiveSources'> = (doc, _registry, op) =>
+  listSources(doc, op as unknown as Fields)
 
 /** The whole list of backends, replaced; an empty list takes the key away. The checks of the document judge each entry. */
 export const setBackends: OpFn<'setBackends'> = (doc, _registry, op) => {
@@ -255,4 +287,40 @@ export const setSiteStyles: OpFn<'setSiteStyles'> = (doc, _registry, op) => {
       o.styles,
     ) as SiteDocument['styles'],
   })
+}
+
+/** The names of the values the live nodes of a document store into, with the first node that does. */
+function stored(doc: SiteDocument): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const { root } of trees(doc))
+    walk(root, n => {
+      const live: unknown = n.live
+      if (!isObj(live)) return
+      for (const key of ['then', 'else'])
+        for (const r of Array.isArray(live[key]) ? live[key] : [])
+          if (isObj(r) && typeof r.store === 'string' && !out.has(r.store))
+            out.set(r.store, n.id)
+    })
+  return out
+}
+
+/**
+ * A refusal when the batch took away a value that a live node still stores into, naming the node; the whole batch is looked at, so
+ * removing the node in the same batch is fine.
+ */
+export function droppedValue(
+  before: SiteDocument,
+  after: SiteDocument,
+): Problem | undefined {
+  const had = new Set((before.values ?? []).map(v => v.name))
+  const has = new Set((after.values ?? []).map(v => v.name))
+  for (const [name, nodeId] of stored(after))
+    if (had.has(name) && !has.has(name)) {
+      const r = bad(
+        `The value "${name}" is removed, but a live node stores into it. Change the node first.`,
+        { nodeId, path: 'values' },
+      )
+      return r.problems[0]
+    }
+  return undefined
 }

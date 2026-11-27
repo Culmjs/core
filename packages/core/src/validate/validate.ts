@@ -35,6 +35,9 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   centreMaxWidth: true,
   backends: true,
   origins: true,
+  values: true,
+  liveSources: true,
+  navigation: true,
 })
 export const PAGE_KEYS = fieldsOf<Page>({
   id: true,

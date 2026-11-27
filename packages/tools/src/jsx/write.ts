@@ -126,9 +126,9 @@ function siteOps(
   const ops: Obj[] = []
   const a = (k: string) => el.attrs.get(k)
   for (const [k, v] of el.attrs)
-    if (!['fonts', 'colors', 'look'].includes(k))
+    if (!['fonts', 'colors', 'look', 'values', 'liveSources'].includes(k))
       throw new JsxError(
-        `<Site> has fonts, colors and look; "${k}" is not one.`,
+        `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.`,
         v.at,
       )
   const objOf = (k: string) => {
@@ -268,6 +268,17 @@ function siteOps(
       if (existing) Object.assign(existing.styles as Obj, preset)
       else ops.push({ op: 'setSiteStyles', styles: preset })
     }
+  }
+  // the site's values and live sources, as the lists the operations replace
+  for (const [k, op, key] of [
+    ['values', 'setValues', 'values'],
+    ['liveSources', 'setLiveSources', 'sources'],
+  ] as const) {
+    const x = a(k)
+    if (!x) continue
+    if (!Array.isArray(x.value))
+      throw new JsxError(`${k} must be a list: {[ ... ]}.`, x.at)
+    ops.push({ op, [key]: x.value })
   }
   return ops
 }

@@ -1,4 +1,4 @@
-import { type Code, type KindSpec } from '../document/index.ts'
+import { type Code, type KindSpec, type SiteValue } from '../document/index.ts'
 import { KINDS, MAX_ROWS } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { type FieldType } from '../registry/index.ts'
@@ -31,11 +31,16 @@ export const MARKERS = [
 export const scalar = (t: unknown): t is 'text' | 'number' | 'boolean' =>
   t === 'text' || t === 'number' || t === 'boolean'
 
-/** What a reference reaches: the field's type, 'site' for a value the caller supplies, 'shape' for a reference that is not well formed, undefined for a field that is not there. */
+/**
+ * What a reference reaches: the field's type, 'site' for a value the caller supplies (or a site value), 'secret' for a secret site value,
+ * 'shape' for a reference that is not well formed, undefined for a field or value that is not there. Without `values`, a site value
+ * is judged by its shape only.
+ */
 export function lookup(
   ref: unknown,
   items: readonly Schema[],
-): FieldType | 'site' | 'shape' | undefined {
+  values?: ReadonlyMap<string, SiteValue>,
+): FieldType | 'site' | 'secret' | 'shape' | undefined {
   if (
     !isObj(ref) ||
     !only(ref, ['from', 'field', 'outer']) ||
@@ -49,6 +54,11 @@ export function lookup(
     const r = items[outer]
     return r && Object.hasOwn(r, ref.field) ? r[ref.field] : undefined
   }
+  if (ref.from === 'value' && ref.outer === undefined) {
+    if (!values) return 'site'
+    const v = values.get(ref.field)
+    return v ? (v.secret ? 'secret' : 'site') : undefined
+  }
   return ref.from === 'site' &&
     ref.outer === undefined &&
     ref.field.length <= 100
@@ -57,10 +67,16 @@ export function lookup(
 }
 
 export const refsFor =
-  (items: readonly Schema[]): Refs =>
+  (items: readonly Schema[], values?: ReadonlyMap<string, SiteValue>): Refs =>
   r => {
-    const t = lookup(r, items)
-    return t === 'shape' ? 'shape' : t === undefined ? 'unknown' : 'ok'
+    const t = lookup(r, items, values)
+    return t === 'shape'
+      ? 'shape'
+      : t === undefined
+        ? 'unknown'
+        : t === 'secret'
+          ? 'secret'
+          : 'ok'
   }
 
 /** The row a repeat reads: a registered source's fields, or the collection of the enclosing row. With `grouped`, a group's own row. */
@@ -105,7 +121,7 @@ export function checkData(
   say: (message: string, path?: string, code?: Code) => void,
 ) {
   const { w } = e
-  const ref = (r: unknown, what: string, path: string) => {
+  const ref = (r: unknown, what: string, path: string, secretOk = false) => {
     const k = refs(r)
     if (k === 'shape') say(`${what} is not a reference to a field.`, path)
     else if (k === 'unknown')
@@ -114,7 +130,13 @@ export function checkData(
         path,
         'UNKNOWN_SOURCE',
       )
-    return k === 'ok'
+    else if (k === 'secret' && !secretOk)
+      say(
+        `${what} reads a secret value, which a page never shows.`,
+        path,
+        'POLICY_VIOLATION',
+      )
+    return k === 'ok' || (k === 'secret' && secretOk)
   }
   if (w.repeat !== undefined) checkRepeat(c, e, spec, ref, say)
   if (w.bind !== undefined) {
@@ -126,12 +148,13 @@ export function checkData(
         else ref(r, `Its binding for "${k}"`, `bind.${k}`)
       }
   }
-  if (w.showIf !== undefined) ref(w.showIf, 'Its show condition', 'showIf')
+  if (w.showIf !== undefined)
+    ref(w.showIf, 'Its show condition', 'showIf', true)
   if (w.showIfAny !== undefined) {
     const l = w.showIfAny as unknown
     if (!Array.isArray(l) || l.length < 1 || l.length > 8)
       say('Its show-if-any list needs 1 to 8 fields.', 'showIfAny')
-    else l.forEach((r, i) => ref(r, 'A show condition', `showIfAny.${i}`))
+    else l.forEach((r, i) => ref(r, 'A show condition', `showIfAny.${i}`, true))
   }
 }
 
@@ -139,7 +162,7 @@ export function checkRepeat(
   c: Ctx,
   e: Entry,
   spec: KindSpec,
-  ref: (r: unknown, what: string, path: string) => boolean,
+  ref: (r: unknown, what: string, path: string, secretOk?: boolean) => boolean,
   say: (message: string, path?: string, code?: Code) => void,
 ) {
   const { w } = e

@@ -1,3 +1,6 @@
+import type { Node, Page, SiteDocument } from './types.ts'
+import { walk } from './tree.ts'
+
 /** A web service the site's pages may call. `reports` marks the one that also receives policy violation reports. */
 export type Backend = { name: string; url: string; reports?: true }
 
@@ -5,3 +8,83 @@ export type Backend = { name: string; url: string; reports?: true }
 export const MAX_BACKENDS = 8
 /** The most origins `origins.img` lists. */
 export const MAX_ORIGINS = 16
+
+/** The most values, and the most live sources, a site declares. */
+export const MAX_VALUES = 32
+export const MAX_LIVE_SOURCES = 32
+/** The shortest `every`, in seconds. */
+export const MIN_EVERY = 5
+
+/** A name of a value, a live source or a field `key`: a lower-case letter, then up to 31 letters or digits. The three words that reach a prototype are refused. */
+export const NAME_RE = /^[a-z][a-zA-Z0-9]{0,31}$/
+export const nameOk = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  NAME_RE.test(v) &&
+  v !== '__proto__' &&
+  v !== 'constructor' &&
+  v !== 'prototype'
+/** `site.<name>`: the state a `when` layer reads to follow a site value. */
+export const siteStateOk = (v: unknown): v is string =>
+  typeof v === 'string' && v.startsWith('site.') && nameOk(v.slice(5))
+
+/** A value that outlives a page view: it lives as long as the view, the tab, or across visits. `secret` is sent as `Authorization: Bearer <value>` to that one backend and to nothing else. */
+export type SiteValue = {
+  name: string
+  type: 'text' | 'number' | 'boolean'
+  initial: string | number | boolean
+  keep: 'view' | 'tab' | 'visits'
+  secret?: { backend: string }
+}
+/** A request a page may make: a path under a declared backend. */
+export type LiveSource = {
+  name: string
+  backend: string
+  path: string
+  method?: 'GET' | 'POST'
+  cookies?: true
+}
+/** What happens with an answer: keep a field in a value, clear a value, set a state, or go to a page. */
+export type Reply =
+  | { store: string; field: string }
+  | { clear: string }
+  | { show: string; is: string }
+  | { goTo: string }
+/** One thing a request sends: a value, a form field read at send time, or a fixed text. */
+export type Sent =
+  { value: string } | { field: string } | { text: string | number | boolean }
+export type Live = {
+  source: string
+  load: 'view' | 'enter-view' | 'trigger' | 'submit' | { every: number }
+  send?: Record<string, Sent>
+  rows?: string
+  then?: Reply[]
+  else?: Reply[]
+}
+
+/**
+ * Whether the site takes a sign-in: it declares a secret value, or the page (with the header and footer around it) holds a field with
+ * `input: 'password'`. With no page, any page counts. A component a tree uses counts as part of it.
+ */
+export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
+  if (doc.values?.some(v => v.secret !== undefined)) return true
+  const roots = page
+    ? [page.root, doc.header, doc.footer]
+    : [...doc.pages.map(p => p.root), doc.header, doc.footer]
+  const seen = new Set<string>()
+  const holds = (root: Node): boolean => {
+    let hit = false
+    walk(root, n => {
+      if (hit) return
+      if (n.kind === 'field' && n.props?.input === 'password') hit = true
+      else if (n.kind === 'instance' && typeof n.component === 'string') {
+        const c = doc.components.find(k => k.id === n.component)
+        if (c && !seen.has(c.id)) {
+          seen.add(c.id)
+          hit = holds(c.root)
+        }
+      }
+    })
+    return hit
+  }
+  return roots.some(holds)
+}

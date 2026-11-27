@@ -529,7 +529,7 @@ export function createMcpServer(o: McpOptions): Server {
             ? {
                 ...t,
                 description:
-                  'Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect operations atomically. Pass page:"header"|"footer" to edit chrome. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it. Move defaults to the page root. Returns revision and section ids.',
+                  'Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect/setValues/setLiveSources operations atomically. Pass page:"header"|"footer" to edit chrome. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it. update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources. Move defaults to the page root. Returns revision and section ids.',
                 inputSchema: schema(
                   {
                     baseRevision: num,

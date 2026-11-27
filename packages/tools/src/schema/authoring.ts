@@ -65,6 +65,31 @@ const NODE_KEYS: Record<string, Schema> = {
   overrides: { type: 'object' },
   state: { type: 'array' },
   on: { type: 'array' },
+  live: {
+    type: 'object',
+    description:
+      'Fetches from a live source in the browser: { source, load, send?, rows?, then?, else? }.',
+    properties: {
+      source: str,
+      load: {
+        anyOf: [
+          { enum: ['view', 'enter-view', 'trigger', 'submit'] },
+          {
+            type: 'object',
+            properties: { every: { type: 'number', minimum: 5 } },
+            required: ['every'],
+            additionalProperties: false,
+          },
+        ],
+      },
+      send: { type: 'object' },
+      rows: str,
+      then: { type: 'array', items: { type: 'object' } },
+      else: { type: 'array', items: { type: 'object' } },
+    },
+    required: ['source', 'load'],
+    additionalProperties: false,
+  },
   motion: {
     type: 'object',
     description:
@@ -255,6 +280,44 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           properties: { img: { type: 'array', maxItems: 16, items: str } },
           additionalProperties: false,
         },
+        values: {
+          type: 'array',
+          maxItems: 32,
+          items: {
+            type: 'object',
+            properties: {
+              name: str,
+              type: { enum: ['text', 'number', 'boolean'] },
+              initial: { type: ['string', 'number', 'boolean'] },
+              keep: { enum: ['view', 'tab', 'visits'] },
+              secret: {
+                type: 'object',
+                properties: { backend: str },
+                required: ['backend'],
+                additionalProperties: false,
+              },
+            },
+            required: ['name', 'type', 'initial', 'keep'],
+            additionalProperties: false,
+          },
+        },
+        liveSources: {
+          type: 'array',
+          maxItems: 32,
+          items: {
+            type: 'object',
+            properties: {
+              name: str,
+              backend: str,
+              path: str,
+              method: { enum: ['GET', 'POST'] },
+              cookies: { const: true },
+            },
+            required: ['name', 'backend', 'path'],
+            additionalProperties: false,
+          },
+        },
+        navigation: { const: 'swap' },
         pages: { type: 'array', items: str },
         customEffects: {
           type: 'array',
