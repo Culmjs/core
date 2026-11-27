@@ -20,6 +20,21 @@ const stable = (v: unknown): string =>
       : x,
   )
 
+const SECRET_MESSAGE =
+  "Marking a value as a secret, or changing where it is sent, is a person's change to the project."
+
+/** The secret bindings of a list of values, as `name -> backend`, in a fixed order: the part of a value only a person decides. */
+const secrets = (values: unknown): string =>
+  stable(
+    (Array.isArray(values) ? values : [])
+      .filter(
+        (v): v is { name: unknown; secret: unknown } =>
+          typeof v === 'object' && v !== null && 'secret' in v && !!v.secret,
+      )
+      .map(v => [v.name, v.secret])
+      .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+  )
+
 /** The root of a tree of `doc`, or undefined. */
 function rootOf(doc: SiteDocument, tree: unknown): Node | undefined {
   if (tree === 'header' || tree === 'footer') return doc[tree]
@@ -44,7 +59,7 @@ function required(root: Node, id: string): boolean {
 
 /**
  * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, the site's text size range cannot be
- * removed or widened, and no backend or allowed origin can be declared or changed. Everything else, `restore` included, is allowed; core already refuses removing or hiding a required node.
+ * removed or widened, no backend or allowed origin can be declared or changed, and no value can be marked a secret, unmarked or sent elsewhere. Everything else, `restore` included, is allowed; core already refuses removing or hiding a required node.
  */
 export const protect: Allow = (op, doc, head) => {
   // The addresses a page may call and the origins it may load from are a person's change to the project.
@@ -66,6 +81,15 @@ export const protect: Allow = (op, doc, head) => {
       'backends',
       { path: 'to' },
     )
+  // Which backend a secret goes to is a person's decision: no value is marked, unmarked or moved by an agent.
+  if (op.op === 'setValues' && secrets(op.values) !== secrets(doc.values))
+    return veto(SECRET_MESSAGE, 'secret', { path: 'values' })
+  if (
+    op.op === 'restore' &&
+    head &&
+    secrets(doc.values) !== secrets(head.values)
+  )
+    return veto(SECRET_MESSAGE, 'secret', { path: 'to' })
   if (op.op === 'setRequired' && op.required !== true) {
     const root = rootOf(doc, op.tree)
     if (root && find(root, op.id) && required(root, op.id))

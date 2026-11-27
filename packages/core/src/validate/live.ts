@@ -1,6 +1,6 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
-import { MIN_EVERY, nameOk } from '../document/app.ts'
-import { isNum, isObj } from '../document/rules.ts'
+import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
+import { UNSAFE_FIELDS, isNum, isObj } from '../document/rules.ts'
 import {
   add,
   addComposed,
@@ -20,6 +20,9 @@ const LOADS = ['view', 'enter-view', 'trigger', 'submit']
 const MAX_REPLIES = 8
 const MAX_SEND = 16
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+/** A name of a field of an answer: plain, and never one that reaches a prototype. */
+const fieldNameOk = (v: unknown): v is string =>
+  typeof v === 'string' && FIELD_NAME.test(v) && !UNSAFE_FIELDS.includes(v)
 /** The values of the reserved state a live node holds. */
 export const LIVE_VALUES = ['loading', 'ready', 'empty', 'error']
 const LIVE_DECL: StateDecl = {
@@ -79,6 +82,39 @@ export function siteWhenBad(
 
 type Say = (message: string, path?: string, code?: Code) => void
 
+/** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), each as a problem on `w` at `at`. */
+export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
+  if (!isObj(style) || !Array.isArray(style.when)) return
+  for (const x of style.when as unknown[]) {
+    if (!isObj(x) || !siteStateOk(x.state) || typeof x.is !== 'string') continue
+    const m = siteWhenBad(c, x.state, x.is)
+    if (m)
+      c.out.push({
+        code: 'INVALID_NODE',
+        message: m.message,
+        nodeId: idOf(w),
+        path: at,
+        ...(m.allowed ? { allowed: m.allowed } : {}),
+      })
+  }
+}
+
+/** The same check on the layers a component's looks (`variants`) carry in their patches. */
+export function checkVariantWhen(c: Ctx, w: Node, variants: unknown) {
+  if (!Array.isArray(variants)) return
+  variants.forEach((v: unknown, i) => {
+    if (!isObj(v) || !isObj(v.patch)) return
+    for (const [id, o] of Object.entries(v.patch))
+      if (isObj(o))
+        siteWhenProblems(
+          c,
+          w,
+          o.style,
+          `variants.${i}.patch.${id.slice(0, 40)}.style.when`,
+        )
+  })
+}
+
 /** The checks of the field props `key` and `input`, and of a node's `live` setting, on the authored node. */
 export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
   const { w } = e
@@ -88,6 +124,16 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
       'Its key is a lower-case letter and then up to 31 letters or digits.',
       'props.key',
     )
+  // a use's overrides are a second way to author a `when` layer
+  if (w.kind === 'instance' && isObj(w.overrides))
+    for (const [id, o] of Object.entries(w.overrides))
+      if (isObj(o))
+        siteWhenProblems(
+          c,
+          w,
+          o.style,
+          `overrides.${id.slice(0, 40)}.style.when`,
+        )
   if (w.live === undefined) return
   const live = w.live as unknown
   const at = (p: string) => `live.${p}`
@@ -135,10 +181,7 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
       'It loads on view, enter-view, trigger, submit or every n seconds.',
       at('load'),
     )
-  if (
-    live.rows !== undefined &&
-    !(typeof live.rows === 'string' && FIELD_NAME.test(live.rows))
-  )
+  if (live.rows !== undefined && !fieldNameOk(live.rows))
     say('rows names the field of the answer that holds the rows.', at('rows'))
   checkSend(c, w, live.send, say)
   for (const key of ['then', 'else'] as const)
@@ -231,11 +274,7 @@ function checkReplies(
     const at = `${base}.${i}`
     if (!isObj(r)) return say('A reply must be an object.', at)
     if ('store' in r) {
-      if (
-        !only(r, ['store', 'field']) ||
-        typeof r.field !== 'string' ||
-        !FIELD_NAME.test(r.field)
-      )
+      if (!only(r, ['store', 'field']) || !fieldNameOk(r.field))
         say('A store reply is { store, field }.', at)
       else if (typeof r.store !== 'string' || !c.app.values.has(r.store))
         say('It stores into a value the site has not declared.', `${at}.store`)
@@ -399,14 +438,23 @@ export function checkComposedLive(
             'value' in d &&
             'from' in d &&
             nameOk(d.from) &&
-            form &&
-            !form.has(d.from)
-          )
-            say(
-              w,
-              'A trigger copies from a field that this form does not have.',
-              `on.${i}`,
-            )
+            form
+          ) {
+            const f = form.get(d.from)
+            if (!f)
+              say(
+                w,
+                'A trigger copies from a field that this form does not have.',
+                `on.${i}`,
+              )
+            else if (f.props?.input === 'password')
+              say(
+                w,
+                'A password is never copied into a value that is kept.',
+                `on.${i}`,
+                'POLICY_VIOLATION',
+              )
+          }
         })
       for (const k of w.children ?? [])
         go(k, {

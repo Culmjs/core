@@ -75,7 +75,13 @@ const form = (): Node => ({
     { id: 'em', kind: 'field', name: 'em', slot: {}, props: { key: 'email' } },
   ],
 })
-const seed = () => siteWith([line('t', 'Hi'), form()], { backends: [API] })
+const OTHER = { name: 'other', url: 'https://other.example.com' }
+// a person declared the backends and the secret; an agent may not
+const seed = () =>
+  siteWith([line('t', 'Hi'), form()], {
+    backends: [API, OTHER],
+    values: [TOKEN] as never,
+  })
 const doc = async (store: SiteStore) =>
   (await store.head('s')) as { doc: SiteDocument; revision: number }
 
@@ -89,6 +95,16 @@ test('the default allow lets an agent declare a source for a declared backend, a
       { op: 'setValues', values: [TOKEN, FILTER] },
       { op: 'setLiveSources', sources: [LOGIN] },
       { op: 'setLive', tree: T, id: 'f', live: SIGN_IN },
+      {
+        op: 'setLive',
+        tree: T,
+        id: 't',
+        live: {
+          source: 'login',
+          load: 'view',
+          then: [{ store: 'who', field: 'name' }],
+        },
+      },
     ],
   })
   assert.equal(ok.error, false, JSON.stringify(ok.json))
@@ -123,11 +139,11 @@ test('the default allow lets an agent declare a source for a declared backend, a
   const drop = await call('apply', {
     baseRevision: 1,
     key: 'd',
-    ops: [{ op: 'setValues', values: [FILTER] }],
+    ops: [{ op: 'setValues', values: [TOKEN] }],
   })
   assert.equal(drop.error, true)
   assert.equal(drop.json.problems[0].code, 'INVALID_OPERATION')
-  assert.equal(drop.json.problems[0].nodeId, 'f')
+  assert.equal(drop.json.problems[0].nodeId, 't')
   assert.equal((await doc(store)).revision, 1)
 })
 
@@ -233,7 +249,7 @@ test('live, values and liveSources are accepted in the full, compact and section
   const rev = (await doc(store)).revision
   const c = await sections('write', {
     baseRevision: rev,
-    jsx: `<Site liveSources={[{ name: 'login', backend: 'api', path: '/login', method: 'POST' }, { name: 'list', backend: 'api', path: '/items' }]} values={[{ name: 'who', type: 'text', initial: 'you', keep: 'tab' }]} />
+    jsx: `<Site liveSources={[{ name: 'login', backend: 'api', path: '/login', method: 'POST' }, { name: 'list', backend: 'api', path: '/items' }]} values={[{ name: 'token', type: 'text', initial: 'seed-secret', keep: 'view', secret: { backend: 'api' } }, { name: 'who', type: 'text', initial: 'you', keep: 'tab' }]} />
 <Page path="/" title="Home">
   <Form id="f" live={{ source: 'login', load: 'submit', send: { email: { field: 'email' } }, then: [{ clear: 'who' }] }}>
     <Field id="em" key="email" input="email" />
@@ -244,12 +260,86 @@ test('live, values and liveSources are accepted in the full, compact and section
   })
   assert.equal(c.error, false, JSON.stringify(c.json))
   d = (await doc(store)).doc
-  assert.deepEqual(d.values, [FILTER])
+  assert.deepEqual(d.values, [TOKEN, FILTER])
   assert.equal(d.liveSources!.length, 2)
   const root = d.pages[0]!.root.children!
   assert.deepEqual(root.find(n => n.id === 'f')!.live!.then, [{ clear: 'who' }])
   assert.equal(root.find(n => n.id === 'rows')!.live!.source, 'list')
   assert.equal(find(d.pages[0]!.root, 'em')!.props!.input, 'email')
   // the agent could not have declared the backend it names
-  assert.deepEqual(d.backends, [API])
+  assert.deepEqual(d.backends, [API, OTHER])
+})
+
+const secretOps = (values: unknown[]) => [{ op: 'setValues', values }]
+
+test('the default allow keeps the secret binding of a value a person’s, through plan and apply', async () => {
+  const store = memoryStore({ s: seed() })
+  const call = await connect(store, { allow: protect })
+  const refused = [
+    // marks another value a secret
+    [TOKEN, { ...FILTER, secret: { backend: 'api' } }],
+    // adds a secret
+    [
+      TOKEN,
+      {
+        name: 'k',
+        type: 'text',
+        initial: '',
+        keep: 'tab',
+        secret: { backend: 'api' },
+      },
+    ],
+    // changes where it is sent
+    [{ ...TOKEN, secret: { backend: 'other' } }],
+    // takes the secret mark off
+    [{ ...TOKEN, secret: undefined }],
+    // removes the secret value
+    [],
+  ]
+  for (const [i, values] of refused.entries())
+    for (const tool of ['plan', 'apply']) {
+      const r = await call(tool, {
+        baseRevision: 0,
+        key: `s${i}`,
+        ops: secretOps(JSON.parse(JSON.stringify(values))),
+      })
+      assert.equal(r.error, true, `${tool} ${i}`)
+      assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION', `${tool} ${i}`)
+      assert.match(r.json.problems[0].message, /secret/)
+    }
+  assert.equal((await doc(store)).revision, 0)
+  // a plain edit of the values, secret untouched, passes: both tools
+  for (const tool of ['plan', 'apply']) {
+    const r = await call(tool, {
+      baseRevision: 0,
+      key: 'plain',
+      ops: secretOps([TOKEN, FILTER, { ...FILTER, name: 'more' }]),
+    })
+    assert.equal(r.error, false, `${tool}: ${JSON.stringify(r.json)}`)
+  }
+  assert.equal((await doc(store)).revision, 1)
+})
+
+test('a restore that changes a secret binding is refused; one that keeps it is allowed', async () => {
+  const store = memoryStore({ s: seed() })
+  const person = await connect(store)
+  // a person moves the secret to the other backend (revision 1), then an agent edits under the guard (revision 2)
+  const moved = await person('apply', {
+    baseRevision: 0,
+    key: 'p',
+    ops: secretOps([{ ...TOKEN, secret: { backend: 'other' } }]),
+  })
+  assert.equal(moved.error, false, JSON.stringify(moved.json))
+  const agent = await connect(store, { allow: protect })
+  const edit = await agent('apply', {
+    baseRevision: 1,
+    key: 'e',
+    ops: [{ op: 'setText', tree: T, id: 't', text: 'Two' }],
+  })
+  assert.equal(edit.error, false, JSON.stringify(edit.json))
+  const back = await agent('restore', { to: 0, baseRevision: 2, key: 'r0' })
+  assert.equal(back.error, true)
+  assert.equal(back.json.problems[0].code, 'POLICY_VIOLATION')
+  const same = await agent('restore', { to: 1, baseRevision: 2, key: 'r1' })
+  assert.equal(same.error, false, JSON.stringify(same.json))
 })

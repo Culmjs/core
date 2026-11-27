@@ -9,6 +9,7 @@ import type {
   SiteValue,
 } from '../../src/index.ts'
 import {
+  node,
   projectsList,
   sampleRegistry,
   siteWith,
@@ -692,4 +693,110 @@ test('a trigger sets, steps, copies or clears a value, or loads a live node', ()
     found(site([target, on({ load: 'tgt' })], { values: vs })),
     [],
   )
+})
+
+// ---- fix round 1
+
+const cardWith = (variants: unknown[] = []) => ({
+  id: 'card',
+  name: 'Card',
+  props: [],
+  variants: variants as never,
+  root: node('cardroot', 'column', [text('cr', 'x')]),
+})
+const useWith = (overrides?: unknown): Node => ({
+  id: 'use',
+  kind: 'instance',
+  name: 'use',
+  slot: {},
+  component: 'card',
+  ...(overrides === undefined ? {} : { overrides: overrides as never }),
+})
+const whenOf = (state: string, is: string) => ({
+  style: { when: [{ state, is, decl: { bg: 'brand' } }] },
+})
+const THEME: SiteValue = {
+  name: 'theme',
+  type: 'text',
+  initial: 'a',
+  keep: 'tab',
+}
+
+test('a component use cannot read a secret, or an undeclared value, through an override', () => {
+  const doc = (o: unknown, variants?: unknown[]) =>
+    site([useWith(o)], {
+      values: [TOKEN, THEME],
+      components: [cardWith(variants)],
+    })
+  const p = one(
+    doc({ cr: whenOf('site.token', 'abc') }),
+    'INVALID_NODE',
+    'overrides.cr.style.when',
+    'use',
+  )
+  assert.deepEqual(p.allowed, ['set', 'unset'])
+  one(
+    doc({ cr: whenOf('site.nope', 'x') }),
+    'INVALID_NODE',
+    'overrides.cr.style.when',
+    'use',
+  )
+  assert.deepEqual(found(doc({ cr: whenOf('site.theme', 'dark') })), [])
+  assert.deepEqual(found(doc({ cr: whenOf('site.token', 'set') })), [])
+})
+
+test('a component look cannot read a secret, or an undeclared value, in its patch', () => {
+  const doc = (state: string, is: string) =>
+    site([], {
+      values: [TOKEN, THEME],
+      components: [cardWith([{ when: {}, patch: { cr: whenOf(state, is) } }])],
+    })
+  const p = one(
+    doc('site.token', 'abc'),
+    'INVALID_NODE',
+    'variants.0.patch.cr.style.when',
+    'cardroot',
+  )
+  assert.deepEqual(p.allowed, ['set', 'unset'])
+  one(
+    doc('site.nope', 'x'),
+    'INVALID_NODE',
+    'variants.0.patch.cr.style.when',
+    'cardroot',
+  )
+  assert.deepEqual(
+    doc('site.theme', 'dark') && found(doc('site.theme', 'dark')),
+    [],
+  )
+})
+
+test('a form may not copy a password field into a value', () => {
+  const sub = (key: string, input: string): Node => ({
+    ...form(undefined, [field('q', key, input)]),
+    on: [{ on: 'submit', do: { value: 'who', from: key } }],
+  })
+  const who: SiteValue = { name: 'who', type: 'text', initial: '', keep: 'tab' }
+  assert.deepEqual(
+    found(site([sub('search', 'search')], { values: [who] })),
+    [],
+  )
+  one(
+    site([sub('pass', 'password')], { values: [who] }),
+    'POLICY_VIOLATION',
+    'on.0',
+    'f',
+  )
+})
+
+test('rows and a stored field refuse the names that reach a prototype', () => {
+  for (const name of ['__proto__', 'constructor', 'prototype']) {
+    one(withLive({ ...SIGN_IN, rows: name }), 'INVALID_NODE', 'live.rows', 'f')
+    one(
+      withLive({ ...SIGN_IN, then: [{ store: 'token', field: name }] }),
+      'INVALID_NODE',
+      'live.then.0',
+      'f',
+    )
+  }
+  assert.deepEqual(found(withLive({ ...SIGN_IN, rows: 'items' })), [])
 })

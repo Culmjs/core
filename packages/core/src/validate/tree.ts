@@ -59,6 +59,7 @@ import {
   appScope,
   checkComposedLive,
   checkLive,
+  checkVariantWhen,
   liveStateIn,
   siteWhenBad,
 } from './live.ts'
@@ -523,6 +524,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
   for (const e of t.entries) checkId(c, e, seen)
   for (const e of t.entries) checkNode(c, t, e)
   checkTabs(c, t)
+  if (t.comp) checkVariantWhen(c, t.root, t.comp.variants)
   if (t.comp)
     for (const b of componentBad(c, t))
       c.out.push({
