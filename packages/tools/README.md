@@ -15,7 +15,8 @@ culm check [--chrome path] [--classes 1,2,3]
 culm add <spec>                     copy a package, name@1.2.3 or git+https://host/repo.git#<commit>, into
                                     packages/ and wait for a person to approve it; nothing of it runs
 culm approve <name>                 a person at a terminal approves an added package: it prints what the package
-                                    holds and asks for its name, typed; with no terminal it exits 2 (no flag skips it)
+                                    holds and asks for its name, typed; with no terminal it exits 2 (no flag skips it;
+                                    a shell with a pseudo-terminal could still type the name, see docs/app/packages.md)
 culm expand <file> <id>             rewrite the short form <id> in <file> as its nodes
 culm render [spec.json | page] --out <file>
                                     export a standalone node, page or shape as PNG, WebP or SVG
@@ -42,6 +43,6 @@ Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no ter
 
 ## Exports
 
-`@culmjs/tools` exports ten names: `openProject`, `fileStore`, `loadFolder`, `buildSite`, `runMeasure`, `measureSince`, `authoringSchema`, `createMcpServer`, `protect` and `renderImage`.
+`@culmjs/tools` exports eleven names: `openProject`, `fileStore`, `loadFolder`, `buildSite`, `runMeasure`, `measureSince`, `authoringSchema`, `createMcpServer`, `protect`, `renderImage` and `approvePackage` (the function a product's own approval screen calls; it takes a callback that must ask a person).
 
 It needs `@culmjs/core` as a peer dependency. See `docs/folder-sites.md` and `docs/mcp.md` for the folder format and the agent tools.

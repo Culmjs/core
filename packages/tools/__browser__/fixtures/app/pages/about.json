@@ -1,0 +1,20 @@
+// About: plain text, no live part. With navigation on it loads the navigation script and nothing else.
+{
+  "$schema": "../culm.schema.json",
+  "id": "about",
+  "title": "About",
+  "slug": "/about",
+  "on": true,
+  "inMenu": true,
+  "inFooter": false,
+  "icon": "info",
+  "root": {
+    "id": "aboutroot",
+    "kind": "column",
+    "name": "Page",
+    "children": [
+      { "id": "abouttitle", "kind": "text", "name": "Title", "props": { "level": "h1", "runs": [{ "text": "About" }] } },
+      { "id": "abouttext", "kind": "text", "name": "Text", "props": { "level": "p", "runs": [{ "text": "A sample application." }] } }
+    ]
+  }
+}

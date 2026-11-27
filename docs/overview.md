@@ -36,7 +36,7 @@ A page is a tree of nodes. A node has:
 - optional `repeat`, `bind`, `showIf`: data binding and conditional display
 - optional `slot` and `placement`: how it sits in its parent
 
-There are 22 core kinds, all layout or content: `free`, `box`, `row`, `column`, `grid`, `list`, `table`, `table-row`, `table-cell`, `text`, `image`, `icon`, `button`, `divider`, `embed`, `video`, `menu`, `form`, `field`, `details`, `instance` and `shape`. A `shape` is a vector drawing (rect, ellipse, polygon, star, line, blob, path or a group of up to 32 parts) painted with site colours, a gradient or a stroke; a button may hold up to 4 shapes behind its label, and any container may hold shapes placed `behind` or `front`. A shape is decoration unless it has a `label`, and it never counts as text. A plug-in can add more.
+There are 23 core kinds, all layout or content: `free`, `box`, `row`, `column`, `grid`, `list`, `table`, `table-row`, `table-cell`, `text`, `image`, `icon`, `button`, `divider`, `embed`, `video`, `menu`, `form`, `field`, `details`, `instance`, `shape` and `island` (a place a module draws into, see [app/islands.md](app/islands.md)). A `shape` is a vector drawing (rect, ellipse, polygon, star, line, blob, path or a group of up to 32 parts) painted with site colours, a gradient or a stroke; a button may hold up to 4 shapes behind its label, and any container may hold shapes placed `behind` or `front`. A shape is decoration unless it has a `label`, and it never counts as text. A plug-in can add more.
 
 The limits are 2,000 nodes per page and 12 levels of nesting. `KINDS`, the table of core kinds, is frozen along with everything in it, so a consumer cannot change a kind for every registry in the process.
 
@@ -148,14 +148,16 @@ A change is a request: a list of operations, applied to a known revision of a si
 
 ### Operations
 
-There are 27 operations. Each has typed arguments, and `catalogue` lists them with an example of each.
+There are 34 operations. Each has typed arguments, and `catalogue` lists them with an example of each.
 
-| Group      | Operations                                                                                                                              |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Nodes (12) | `add`, `remove`, `move`, `setProps`, `setText`, `setStyle`, `setHidden`, `setSlot`, `setRequired`, `bindData`, `setStates`, `setMotion` |
-| Blocks (3) | `insertBlock`, `setBlockSetting`, `updateBlock`                                                                                         |
-| Pieces (4) | `makeComponent`, `setInstance`, `detach`, `removeComponent`                                                                             |
-| Site (8)   | `addPage`, `removePage`, `setPage`, `movePage`, `setSite`, `setLook`, `setSiteStyles`, `setFonts`                                       |
+| Group       | Operations                                                                                                                              |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Nodes (12)  | `add`, `remove`, `move`, `setProps`, `setText`, `setStyle`, `setHidden`, `setSlot`, `setRequired`, `bindData`, `setStates`, `setMotion` |
+| Blocks (3)  | `insertBlock`, `setBlockSetting`, `updateBlock`                                                                                         |
+| Pieces (4)  | `makeComponent`, `setInstance`, `detach`, `removeComponent`                                                                             |
+| Site (8)    | `addPage`, `removePage`, `setPage`, `movePage`, `setSite`, `setLook`, `setSiteStyles`, `setFonts`                                       |
+| Effects (1) | `addCustomEffect`                                                                                                                       |
+| Live (6)    | `setBackends`, `setOrigins`, `setValues`, `setLiveSources`, `setLive`, `setGrants`                                                      |
 
 A node is addressed by a tree and an id: `{ tree: 'header' | 'footer' | { page: id } | { component: id }, id }`. A component's tree has its own ids, apart from the pages. `add` fills in an id (the lowest unused `n` id), a slot and a name when the node leaves them out. `detach` turns an instance back into its own nodes: the component's own parts get new ids, while the root and the content a person placed in the instance's slots keep theirs. It is refused with `RESOURCE_LIMIT_EXCEEDED` when the instance, filled in, holds more than 2,000 elements, because the copy would be cut. `updateBlock` brings an inserted block to the registered version of its block and lists, as a note, the parts a person had changed. The block's root keeps its slot, placement, hiding, show conditions, lock and name.
 
@@ -248,7 +250,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 
 ### What a page contains
 
-- All content is in the HTML. The page is complete with scripts off.
+- All static content is in the HTML. A page with no live node and no island is complete with scripts off; on a page that has them, a live list has no rows, a live form sends nothing and a framed island is blank until its script runs ([app/live-data.md](app/live-data.md)).
 - One `<style>` element: font faces, base CSS, the look and the page's own rules. Nodes with the same rules share one class.
 - In live mode, one inline script made of the parts the page needs:
 
@@ -260,24 +262,31 @@ Each of these validates first. If the document, the rows or an option has a prob
 | gpuLoader | 893 bytes     | the page renders GPU/WASM regions in main  |
 | gpuHost   | 9,513 bytes   | lazy `_culm/gpu.js` asset (loaded via SRI) |
 
+- A site can opt into three more scripts, each its own file loaded with an integrity hash, only on a page that uses it: live data and sign-in (`_culm/live.js`), in-place page changes (`_culm/nav.js`) and islands (`_culm/islands.js`, with a sandboxed frame for an island that comes from a package). Every page still holds all its static content and works with scripts off. The site policy is written first in every page. See [app/live-data.md](app/live-data.md), [app/islands.md](app/islands.md), [app/packages.md](app/packages.md) and [app/policy.md](app/policy.md).
 - In editing mode there is no script, and every node's element carries `data-id` so an editor can map the page back to the document.
 - A text node still marked as an untouched sample is left out of a live page and kept in editing mode.
 
 ### Budgets
 
-| What                             | Ceiling      |
-| -------------------------------- | ------------ |
-| All shared scripts on a page     | 20,000 bytes |
-| Base script                      | 10,000 bytes |
-| States script                    | 6,193 bytes  |
-| Timeline script                  | 8,192 bytes  |
-| GPU host script (`_culm/gpu.js`) | 9,513 bytes  |
-| Shader source per page           | 16,384 bytes |
-| CSS per page                     | 16,000 bytes |
-| Elements per page                | 2,000        |
-| Nesting depth                    | 12           |
+| What                                                                              | Ceiling                     |
+| --------------------------------------------------------------------------------- | --------------------------- |
+| All shared scripts on a page                                                      | 20,000 bytes                |
+| Base script                                                                       | 10,000 bytes                |
+| States script                                                                     | 6,193 bytes                 |
+| Timeline script                                                                   | 8,192 bytes                 |
+| GPU host script (`_culm/gpu.js`)                                                  | 9,513 bytes                 |
+| Shader source per page                                                            | 16,384 bytes                |
+| CSS per page                                                                      | 16,000 bytes                |
+| Elements per page                                                                 | 2,000                       |
+| Nesting depth                                                                     | 12                          |
+| Live, navigation and islands scripts, island modules and frame runtimes, together | 12,000 bytes (`appScripts`) |
+| Live script                                                                       | 6,000 bytes                 |
+| Navigation script                                                                 | 2,500 bytes                 |
+| Islands script                                                                    | 3,500 bytes                 |
 
 Sizes are raw minified bytes. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem and returns its real figures in `stats`.
+
+The three app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm/islands.js`, each loaded with an integrity hash), loaded only on a page that opts in, and count against `appScripts`, not the shared 20,000. At the time of writing they are 5,026, 2,318 and 2,719 bytes, and a frame's runtime is 714 bytes for each frame on a page. See [app/live-data.md](app/live-data.md).
 
 CSS-only motion ships no timeline script. The shared 20,000-byte cap applies independently of the individual script ceilings. The [stage comparison](motion/exit.md) gives measured byte totals and the desktop and phone frames the owner accepted; the Stage 3c blind recreate rerun and the matched [Culm vs. Astro & GSAP comparison](comparison/README.md) are closed.
 
@@ -301,7 +310,7 @@ The `measure` layer of the core says what is wrong with a rendered page, in a fo
 | What           | Does                                                                                                                                                                                                      |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Folder sites   | `loadFolder` reads a folder of JSON files into the document with a source map; `fileStore` is a `SiteStore` that writes changes back into the same files and keeps history in `.culm/`                    |
-| `culm` command | `init`, `dev`, `build`, `check`, `expand`, `render`, `schema`, `mcp`                                                                                                                                      |
+| `culm` command | `init`, `dev`, `build`, `check`, `add`, `approve`, `expand`, `render`, `schema`, `mcp`                                                                                                                    |
 | Dev server     | Serves the pages on `127.0.0.1`, reloads on save, and shows an overlay with file, line and message when a save has a problem                                                                              |
 | Measure runner | Opens Chrome over the DevTools protocol on a pipe, with no dependency and no port, and runs the probe and the checks on every page                                                                        |
 | MCP server     | `createMcpServer`: 6 authoring tools by default (`culm mcp` / `jsonOps: true`, including `render`), or 12 full tools (`culm mcp --full`), over stdio and optionally a local HTTP port with a bearer token |
@@ -363,11 +372,14 @@ What the tools add, each backed by tests:
 
 What it does not do:
 
-- Culm builds local files; it does not publish them to a host or sign anyone in.
+- Culm builds local files; it does not publish them to a host, and it runs no backend. A built page can sign a visitor in to a web service you declare, in the visitor's browser; the service decides what the key unlocks, and a page marked "signed-in only" is still a public file ([app/live-data.md](app/live-data.md)).
 - A plug-in named in `culm.json` runs as code with your rights, and a caller that can write the files can bypass every operation. Both are stated in "What this does not protect" in [folder-sites.md](folder-sites.md).
 - Measure covers the default state of each part. Hover, focus, open and other states are listed as skipped, not measured.
 - A removed or moved page does not rewrite the links that pointed at it. The result says which links now lead nowhere.
 - A plug-in's block functions and rules are ordinary code that runs with the product's rights. Culm checks what they return. It does not sandbox them.
+- The site policy limits what a page loads and where its scripts and forms send things. It does not restrict navigation, and on a host that cannot send headers it is only a `<meta>` ([app/policy.md](app/policy.md)).
+- An in-page island is trusted code that can read the sign-in key. A framed island can leak the rows it was granted, and WebRTC egress from a frame is open in real browsers ([app/islands.md](app/islands.md)).
+- A package's approval is disclosure, not a review, and the lock file needs code review. A shell with a pseudo-terminal could still approve a package, as it could edit the lock by hand ([app/packages.md](app/packages.md)).
 
 ## Package layout
 

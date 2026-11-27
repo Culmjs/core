@@ -16,6 +16,9 @@ my-site/
   pieces/**/*.json   reusable subtrees with named settings
   blocks/*.json      blocks written as data
   data/<source>.json rows for a data source
+  islands/<name>.js  an island's module, and <name>.json its descriptor (see app/islands.md)
+  packages/<name>/   a package, copied by `culm add` and approved by a person (see app/packages.md)
+  culm.lock.json     what each package is, and whether a person approved it
   assets/            files the pages use (copied to assets/ in the output)
   fonts/             font files (copied to _fonts/ in the output)
   .culm/             Culm's own record; not edited by hand
@@ -36,6 +39,10 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
   "$schema": "./culm.schema.json",
   "plugins": [], // package names, imported from this folder's node_modules
   "out": "dist", // where `culm build` writes
+  // where the site is served, which decides how its policy is sent: "netlify" | "cloudflare" | "vercel" | "firebase" | "github-pages" | "other"
+  // "host": "netlify",
+  // what a person says of each package: the sources it is bound to, and whether it may run in the page (see app/packages.md)
+  // "packages": { "shop": { "sources": { "products": "products" } } },
   // optional Stage 4 GPU shader + WASM field support:
   // "features": { "gpu": true },
   // optional AI image generator for `image.generate` / `bgImage.generate` (cached in assets/gen/):
@@ -46,7 +53,9 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 
 - `plugins` lists plug-in packages by bare name (`my-plugin`, `@scope/my-plugin`). Culm imports each from `<folder>/node_modules/<name>` and registers its default export. A path, an absolute path or a package that exists only in a parent folder is refused with a problem at that line. A project therefore has a `package.json` and installs `@culmjs/tools` and its plug-ins with npm.
 - `features.gpu`: enables `contours`, `ripple_field`, and site-local `effects/<name>.json` + `<name>.frag` shaders (`customEffects` in `site.json`). Built sites emit lazy `_culm/gpu.js` (`<= 9,513` B, loaded with SRI outside reduced motion / `Save-Data`), record `wasmModules` in `culm-manifest.json`, and grant `worker-src blob:` and `'wasm-unsafe-eval'` in `_headers` only when rendered pages require them.
-- `out` is the build folder. It may not be, or lie inside, `blocks`, `pages`, `pieces`, `data`, `assets`, `fonts`, `node_modules`, `.culm`, `site.json` or `culm.json`, and may not leave the project.
+- `host` says where the built site is served. It decides how the site policy is delivered: `_headers` for every host, plus `vercel.json` or `firebase.json` for those hosts, and `meta-only` for `github-pages`, which cannot send a header. See [app/policy.md](app/policy.md).
+- `packages` is a person's word about each package in `culm.lock.json`: `sources` binds each source the package asks for to a source of `site.json`, and `trusted: true` lets an island of the package run in the page when a node asks. It is written by hand; no operation writes it, and each key and value is judged and located. See [app/packages.md](app/packages.md).
+- `out` is the build folder. It may not be, or lie inside, `blocks`, `pages`, `pieces`, `data`, `islands`, `packages`, `assets`, `fonts`, `node_modules`, `.culm`, `site.json`, `culm.lock.json` or `culm.json`, and may not leave the project.
 
 ### `site.json`
 
@@ -65,6 +74,8 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
   "footer": { "block": "page-footer" },
 }
 ```
+
+A site that reads from a web service adds these keys, each described in [app/live-data.md](app/live-data.md): `backends` (the services a page may call), `origins` (`{ "img": [...] }`, the origins images may load from), `values` (state that outlives a view, and the key), `liveSources` (the requests a page may make), `grants` (what a framed island may read, [app/islands.md](app/islands.md)) and `navigation: "swap"` (pages change in place). Each is judged and located like the rest. The sample application in `packages/tools/__browser__/fixtures/app` is a whole site that uses them.
 
 The `pages` list is the order of the pages. A file in `pages/` that the list does not name is a problem, and so is a name in the list with no file.
 
@@ -108,6 +119,8 @@ A page's `root`, and every child, is one of three things.
 - **A node** is the document's node with `id`, `slot` and `name` optional. A missing `slot` is the default for the parent's kind; a missing `name` is the kind's label.
 - **A short form** is `{ "block": id, "look"?: id, "id"?: id, ...settings }`. Every other key is a setting of that block. The loader expands it with the registered block, so a short form can use only what the block declares. An unknown setting is a problem at the key.
 - **A use** is `{ "use": path, "id"?: id, "name"?: text, ...values }`. The path is relative to the file. Beside the piece's own settings, a use may also carry node-level fields (`slot`, `placement`, `hide`, `showIf`, `showIfAny`, `locked`, `overrides`, `bind`, `children`) when not declared as piece settings. `name` is the name of the node; a piece that declares a setting called `name` keeps that key for the setting, and a differing node name on such a use is a problem.
+
+A use whose path is `package/component`, with no dot (`{ "use": "shop/price-table", … }`), names a component of an approved package instead of a file. It is a problem until a person has approved the package ([app/packages.md](app/packages.md)).
 
 `culm expand <file> <id>` rewrites one short form in a file as its nodes, so you can then edit the parts inside it.
 
@@ -207,18 +220,20 @@ A syntax error in a JSON file is one problem for that file, and no document load
 
 ## Commands
 
-| Command                                        | Does                                                                                                                                                                                                                          |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `culm init <folder> [--blank] [--from folder]` | Writes a bakery starter (or minimal single-page site with `--blank`) into a new or empty folder.                                                                                                                              |
-| `culm dev [--port n]`                          | Serves the compiled pages on `127.0.0.1` (default port 4321), watches the folder, recompiles on save and reloads the page through server-sent events. On a problem it keeps serving the last good pages and draws an overlay. |
-| `culm build`                                   | Writes the compiled pages, `assets/`, `_fonts/` and `culm-manifest.json` to `out`. It writes nothing when anything is a problem.                                                                                              |
-| `culm check [--chrome path] [--classes 1,2,3]` | Validates, then measures every page in Chrome, and prints problems and findings with file and line.                                                                                                                           |
-| `culm expand <file> <id>`                      | Rewrites one short form as its nodes.                                                                                                                                                                                         |
-| `culm render [spec \| page] --out <file>`      | Exports a standalone JSON/shape visual, site node, or page as PNG, WebP, or SVG with integrated measure checks.                                                                                                               |
-| `culm schema`                                  | Writes `culm.schema.json`.                                                                                                                                                                                                    |
-| `culm mcp [--port n] [--chrome path] [--full]` | Starts the MCP server (see [mcp.md](mcp.md)).                                                                                                                                                                                 |
+| Command                                        | Does                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `culm init <folder> [--blank] [--from folder]` | Writes a bakery starter (or minimal single-page site with `--blank`) into a new or empty folder.                                                                                                                                                                                                                    |
+| `culm dev [--port n]`                          | Serves the compiled pages on `127.0.0.1` (default port 4321), watches the folder, recompiles on save and reloads the page through server-sent events. On a problem it keeps serving the last good pages and draws an overlay.                                                                                       |
+| `culm build`                                   | Writes the compiled pages, `assets/`, `_fonts/` and `culm-manifest.json` to `out`. It writes nothing when anything is a problem.                                                                                                                                                                                    |
+| `culm check [--chrome path] [--classes 1,2,3]` | Validates, then measures every page in Chrome, and prints problems and findings with file and line.                                                                                                                                                                                                                 |
+| `culm add <spec>`                              | Copies a package, `name@1.2.3` or `git+https://host/repo.git#<commit>`, into `packages/` and writes its entry in `culm.lock.json`. Nothing of it runs, and it is not approved. Fetching uses npm (or git), so this command uses the network and the `.npmrc` of the person. See [app/packages.md](app/packages.md). |
+| `culm approve <name>`                          | A person at a terminal approves an added package: prints what it holds and asks for its name, typed. With no terminal it exits 2 and writes nothing.                                                                                                                                                                |
+| `culm expand <file> <id>`                      | Rewrites one short form as its nodes.                                                                                                                                                                                                                                                                               |
+| `culm render [spec \| page] --out <file>`      | Exports a standalone JSON/shape visual, site node, or page as PNG, WebP, or SVG with integrated measure checks.                                                                                                                                                                                                     |
+| `culm schema`                                  | Writes `culm.schema.json`.                                                                                                                                                                                                                                                                                          |
+| `culm mcp [--port n] [--chrome path] [--full]` | Starts the MCP server (see [mcp.md](mcp.md)).                                                                                                                                                                                                                                                                       |
 
-Exit codes: 0 done; 1 problems or findings; 2 wrong usage, or `check` could not measure. `culm check` exits 1 on any problem, or on a finding of class 1 or 2, and 2 when measure could not run or was incomplete, so a missing browser is told apart from a finding.
+Exit codes: 0 done; 1 problems or findings (also `approve` declined); 2 wrong usage, `check` could not measure, or `approve` run with no terminal. `culm check` exits 1 on any problem, or on a finding of class 1 or 2, and 2 when measure could not run or was incomplete, so a missing browser is told apart from a finding.
 
 ### `culm dev`
 
@@ -234,7 +249,7 @@ The reload and overlay code is added by the server to what it serves. It is in n
 
 ### `culm build`
 
-`culm build` refuses an output folder that is not empty and holds no `culm-manifest.json`, so it cannot clear a folder it did not write. It clears an output folder only if that folder holds a manifest Culm wrote, and only inside it. It refuses an `out` that resolves, by real path, to a source folder, a parent of the project, or a symbolic link out, in any letter case on a case-insensitive disk. A site with no page at `/` is a problem. `build` and `dev` make no network request.
+`culm build` refuses an output folder that is not empty and holds no `culm-manifest.json`, so it cannot clear a folder it did not write. It clears an output folder only if that folder holds a manifest Culm wrote, and only inside it. It refuses an `out` that resolves, by real path, to a source folder, a parent of the project, or a symbolic link out, in any letter case on a case-insensitive disk. A site with no page at `/` is a problem. `build` and `dev` make no network request (`culm add` is the command that fetches).
 
 The manifest's `build` is one hash of what the build used: the document, the data, the registry and the hash of every file in `assets/` and `fonts/`.
 
@@ -287,10 +302,12 @@ The schema and `validateSite` are two statements of what is valid, and they can 
 
 ## What this does not protect
 
-Two limits are stated here and are not tested away.
+Four limits are stated here and are not tested away. The ones for live data, islands and packages are detailed in [app/live-data.md](app/live-data.md), [app/islands.md](app/islands.md), [app/packages.md](app/packages.md) and [app/policy.md](app/policy.md).
 
 1. **A plug-in in `culm.json` runs as code.** Culm imports each named package and runs it with the privileges of the process, which is yours. A plug-in can read and write any file you can, and open the network. Install only plug-ins you would run. A package folder in `node_modules` that is a symbolic link to somewhere else still loads, because workspaces and pnpm link packages that way; only an install can create such a link. Block and data files are data: they cannot name a function.
 2. **A caller with file access can bypass every operation.** The operations, the revision check, the request keys and the `protect` guard (see [mcp.md](mcp.md)) are rules for callers that go through `plan` and `apply`. Anyone or anything that can write the files can write a file the guard would have refused. Culm then sees an outside revision and validates it on the next load, but it does not stop the write. Protect the folder as you protect the source of the site.
+3. **A package is someone else's code, and approval is disclosure.** `culm approve` shows a person what a package holds and records that they did. It is not a review. `culm.lock.json` and `packages/` decide what code the site carries, so review every change to them like code. A shell with a pseudo-terminal could still run `culm approve`, as it could edit the lock by hand. An in-page island and a framed island each have limits of their own (an in-page island is trusted code that can read the sign-in key; a framed island can leak the rows it was granted).
+4. **The policy does not restrict navigation, and not every host sends it.** On `github-pages` it reaches the visitor only as a `<meta>`, without `frame-ancestors` or `report-uri`. A page that shows content only when signed in is still a public file.
 
 ## Not built yet
 

@@ -1,0 +1,43 @@
+// The account: a form that saves, and signing out.
+{
+  "$schema": "../culm.schema.json",
+  "id": "account",
+  "title": "Account",
+  "slug": "/account",
+  "on": true,
+  "inMenu": true,
+  "inFooter": false,
+  "icon": "user",
+  "root": {
+    "id": "accountroot",
+    "kind": "column",
+    "name": "Page",
+    "children": [
+      { "id": "accounttitle", "kind": "text", "name": "Title", "props": { "level": "h1", "runs": [{ "text": "Account" }] } },
+      {
+        "id": "saveform",
+        "kind": "form",
+        "name": "Save",
+        "state": [{ "name": "saved", "values": "on-off", "initial": "off" }],
+        "live": {
+          "source": "save",
+          "load": "submit",
+          "send": { "title": { "field": "title" }, "n": { "text": 3 } },
+          "then": [{ "show": "saved", "is": "on" }]
+        },
+        "children": [
+          { "id": "tf", "kind": "field", "name": "Title", "props": { "key": "title", "label": "Title" } },
+          { "id": "savebtn", "kind": "button", "name": "Save", "props": { "label": "Save" } }
+        ]
+      },
+      { "id": "signout", "kind": "button", "name": "Sign out", "props": { "label": "Sign out" }, "on": [{ "on": "click", "do": { "clear": "token" } }] },
+      {
+        "id": "accountchart",
+        "kind": "island",
+        "name": "Chart",
+        "props": { "island": "chart", "settings": {} },
+        "children": [{ "id": "accountchartfb", "kind": "text", "name": "Chart fallback", "props": { "level": "p", "runs": [{ "text": "Chart" }] } }]
+      }
+    ]
+  }
+}

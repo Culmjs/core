@@ -1,6 +1,6 @@
 # The MCP server
 
-`culm mcp` gives an agent six local tools to build a site and export images: `describe`, `write`, `find`, `measure`, `build`, and `render`. Start with [ordered JSON edits](#ordered-json-edits). Use `culm mcp --full` for low-level operations or importing existing source.
+`culm mcp` gives an agent six local tools to build a site and export images: `describe`, `write`, `find`, `measure`, `build`, and `render`. On a folder it also offers `add_package`, which can ask for a package and cannot approve one (see "What `protect` refuses" below and [packages.md](app/packages.md)). Start with [ordered JSON edits](#ordered-json-edits). Use `culm mcp --full` for low-level operations or importing existing source.
 
 The server has no accounts and no identity. It does not sign anyone in and does not know who is calling. The one secret it uses is a random token on the local port, which keeps other programs on the same machine out (see "The local port").
 
@@ -228,17 +228,18 @@ In `--full` mode, send `{"op":"setMotion","tree":{"page":"home"},"id":"title","m
 
 ## Full editing API (`--full`)
 
-| Tool        | Input                                                                                              | Output                                                                                                                                              |
-| ----------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `describe`  | none                                                                                               | versions, site name and revision, ceilings, the read cap, required node count, text range, folder or host-supplied                                  |
-| `read`      | `what` (`site`, `page`, `node`, `search`) with its arguments, `cursor`                             | rows, revision, `cut`, `cursor`                                                                                                                     |
-| `catalogue` | `what` (`guide`, `kinds`, `operations`, `recipes`, `blocks`, `sources`, `effects`), `id`, `cursor` | rows, `cut`, `cursor`                                                                                                                               |
-| `plan`      | `baseRevision`, `ops`, `key`?                                                                      | `revision`, `counts`, `roots`, `changed`, `pages`, `notes`; or the refusal. Saves nothing                                                           |
-| `apply`     | `baseRevision`, `key`, `ops`                                                                       | the new `revision` and `from`, with the same fields as `plan` and a `hint`; or the refusal                                                          |
-| `measure`   | `pages`, `widths`, `classes`, `since`, `cursor`                                                    | `revision`, `measured`, `findings` (merged rows), `incomplete`, `blocked`, `skipped`, and `fixed` and `unchecked` when `since` is given             |
-| `diff`      | `from`, `to` (default: the head), `cursor`                                                         | the added, removed, moved and changed nodes and the affected pages, `cut`, `cursor`                                                                 |
-| `restore`   | `to`, `baseRevision`, `key`                                                                        | the new revision, with the same fields as `plan`; or the refusal                                                                                    |
-| `build`     | none                                                                                               | counts and lists of the manifest's pages, scripts and styles, and its build hash; `UNSUPPORTED_CAPABILITY` when the host passes no `build` function |
+| Tool          | Input                                                                                              | Output                                                                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `describe`    | none                                                                                               | versions, site name and revision, ceilings, the read cap, required node count, text range, folder or host-supplied                                                       |
+| `read`        | `what` (`site`, `page`, `node`, `search`) with its arguments, `cursor`                             | rows, revision, `cut`, `cursor`                                                                                                                                          |
+| `catalogue`   | `what` (`guide`, `kinds`, `operations`, `recipes`, `blocks`, `sources`, `effects`), `id`, `cursor` | rows, `cut`, `cursor`                                                                                                                                                    |
+| `plan`        | `baseRevision`, `ops`, `key`?                                                                      | `revision`, `counts`, `roots`, `changed`, `pages`, `notes`; or the refusal. Saves nothing                                                                                |
+| `apply`       | `baseRevision`, `key`, `ops`                                                                       | the new `revision` and `from`, with the same fields as `plan` and a `hint`; or the refusal                                                                               |
+| `measure`     | `pages`, `widths`, `classes`, `since`, `cursor`                                                    | `revision`, `measured`, `findings` (merged rows), `incomplete`, `blocked`, `skipped`, and `fixed` and `unchecked` when `since` is given                                  |
+| `diff`        | `from`, `to` (default: the head), `cursor`                                                         | the added, removed, moved and changed nodes and the affected pages, `cut`, `cursor`                                                                                      |
+| `restore`     | `to`, `baseRevision`, `key`                                                                        | the new revision, with the same fields as `plan`; or the refusal                                                                                                         |
+| `build`       | none                                                                                               | counts and lists of the manifest's pages, scripts and styles, and its build hash; `UNSUPPORTED_CAPABILITY` when the host passes no `build` function                      |
+| `add_package` | `spec`: `name@x.y.z` or `git+https://host/repo.git#<40 hex>`                                       | `status: "waiting for approval"`, `facts`, `command`, a labelled `note`; or the refusal. Offered on a folder, in the full and the six-tool profiles, not in `--sections` |
 
 ### `describe`
 
@@ -279,13 +280,20 @@ A batch is a list of up to 200 operations, at most 1,000,000 characters of JSON,
 
 A reply holds `counts`, `roots` (created nodes whose parent was not created in the batch, as `"<tree>:<id>"`, where tree is a page id, `header`, `footer` or `component:<id>`), `changed` the same way (each at most 20, with `more` counting the rest), `pages` and `notes`. `apply` adds `hint: "All ids: read, or diff(from, to)."`; there is no `created` list.
 
+Operations for live data and islands (stage 5). Each takes the whole new list and replaces what the site has; the default guard refuses the ones marked, see "What `protect` refuses":
+
+- `setBackends` (refused), `setOrigins` (refused), `setValues` (refused when it adds, changes or removes a `secret` binding), `setLiveSources` (refused when it changes or removes a source a grant or a package binding names), `setGrants` (refused). The file forms are `backends`, `origins`, `values`, `liveSources` and `grants` in `site.json` ([live-data.md](app/live-data.md)).
+- `setLive { tree, id, live }` sets or, with `null`, removes the live setting of a node. It is open to an agent.
+- `setSite { navigation: "swap" | null }` turns in-place page changes on or off. It is open to an agent.
+- The node kind `island` (`props.island`, `props.settings`, `props.run`) is added like any other with `add`, and its children are the fallback. An agent can draw an island that the registry knows; it cannot write one (`islands/` is not reachable) or install a package (below).
+
 Refusals an agent should expect:
 
 | Code                                                                                                       | Meaning                                                                                                                                                                                                        |
 | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `INVALID_OPERATION`                                                                                        | the request or one operation is malformed or names something that does not exist; `op` is the index. The whole batch is refused                                                                                |
 | `INVALID_DOCUMENT`, `INVALID_NODE`, `UNKNOWN_KIND`, `UNKNOWN_BLOCK`, `UNKNOWN_SOURCE`, `UNKNOWN_COMPONENT` | the result would not validate; `nodeId`, `path` and `allowed` say where and what is allowed                                                                                                                    |
-| `POLICY_VIOLATION`                                                                                         | a rule refused it: `required`, `textRange` or `protected` (see below)                                                                                                                                          |
+| `POLICY_VIOLATION`                                                                                         | a rule refused it: `protected`, `textRange`, `backends`, `secret`, `grants` or `package` (see "What `protect` refuses"); also a package that is not approved, or whose files changed, in a build               |
 | `REVISION_CONFLICT`                                                                                        | the head is not `baseRevision`, including after a hand edit. Read again and plan again                                                                                                                         |
 | `KEY_CONFLICT`                                                                                             | the key was used for another request                                                                                                                                                                           |
 | `SOURCE_CONFLICT`                                                                                          | a file changed between the plan and the write. Nothing was written                                                                                                                                             |
@@ -324,7 +332,9 @@ The server states its working order once, in the `instructions` of its initializ
 
 ## What `protect` refuses
 
-`allow` is the hook a product uses to add its own refusals; it runs on every operation, in `plan`, `apply` and `restore`. `culm mcp` passes `protect`, and a host process can pass it too. It refuses two things, each as `POLICY_VIOLATION`:
+`allow` is the hook a product uses to add its own refusals; it runs on every operation, in `plan`, `apply` and `restore`. `culm mcp` passes `protect` (and, on a folder, the guard for packages below), and a host process can pass it too. Every refusal is `POLICY_VIOLATION`, with the rule that refused it.
+
+**Text and required content.**
 
 - taking the mark `required` off a node that has it (`setRequired` with `false` or `null`), rule `protected`;
 - removing the site's text size range or widening it, rule `textRange`.
@@ -332,6 +342,23 @@ The server states its working order once, in the `instructions` of its initializ
 Core's own rules refuse the rest, with no hook needed: a node marked `required` cannot be removed, hidden on any layout, emptied or shrunk below the range, and the same holds for its parent, its page, and a part of a component that an instance overrides. Together these mean an agent cannot delete required content. It also cannot get around the rule in the same batch: a `setRequired` and a `remove` in one batch is refused when `protect` is on.
 
 So a repair cannot fix a clipped title by removing it, hiding it or shrinking it below the allowed size. It has to make the title fit.
+
+**What a site may call, keep and let a frame read** (stage 5). These are a person's decisions about where data goes. The default guard refuses all of them to an agent:
+
+- `setBackends` and `setOrigins`, whatever they say (rule `backends`);
+- `setValues` that adds, changes or removes a `secret` binding, that is, marks a value as a key, unmarks it or sends it to another backend (rule `secret`). A value that is not a secret stays open;
+- `setGrants`, whatever it says (rule `grants`);
+- `setLiveSources` that changes or removes a source that a grant names (rule `grants`). Other sources stay open to the agent;
+- `restore` that changes any of these: backends or origins, the secret bindings, the grants, or the definition of a granted source. A restore changes them as surely as the operations do.
+
+An agent can still write live nodes, ordinary values, and sources that no grant and no package binding names, and it can set `navigation`. Those are the project's own content.
+
+**Packages** (folder sites, `lockPackages`). A package's pieces are the package's, as a person approved them:
+
+- no operation changes, moves into, removes, detaches or makes a component from a component of an approved package, or from a tree that holds a use of one: `detach` and `makeComponent` on a package instance are refused (rule `package`). A use of a package component on a page is the project's own and stays open;
+- a `setLiveSources` (or a `restore`) that drops, renames or changes the backend, path, method or `cookies` of a source that `culm.json` binds for a package is refused, naming the source and the package (rule `package`).
+
+**Files no tool writes.** An agent has no way to write `islands/`, `packages/`, `culm.lock.json` or `culm.json`: no operation names a file, the revision store holds only `site.json`, `pages/`, `pieces/`, `blocks/`, shader pairs and (as a record only) `culm.json`, and a `restore` never writes `culm.json` back. `render` and `build` refuse an `out` under `islands`, `packages`, `culm.lock.json` or any source folder. Nothing in `tools/list` has the word approve or trust in its name, and a test fails if one is added. That is what the tools hold; a caller with file access is outside it ([folder-sites.md](folder-sites.md), "What this does not protect").
 
 ## The local port
 

@@ -1,0 +1,6 @@
+// The shape of the rows the live list draws. The rows themselves come from the backend in the browser.
+{
+  "$schema": "../culm.schema.json",
+  "fields": { "title": "text", "url": "text" },
+  "rows": []
+}

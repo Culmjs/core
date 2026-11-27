@@ -1,0 +1,7 @@
+// The project file. The shop package is added with `culm add`, approved by a person with `culm approve shop`, and bound here under "packages".
+{
+  "$schema": "./culm.schema.json",
+  "plugins": [],
+  "out": "dist",
+  "host": "netlify"
+}

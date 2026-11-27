@@ -1,0 +1,42 @@
+// Sign in. The shop package's price table carries its stock badge (a framed island); the chart is the site's own.
+{
+  "$schema": "../culm.schema.json",
+  "id": "home",
+  "title": "Sign in",
+  "slug": "/",
+  "on": true,
+  "inMenu": true,
+  "inFooter": false,
+  "icon": "home",
+  "root": {
+    "id": "homeroot",
+    "kind": "column",
+    "name": "Page",
+    "children": [
+      { "id": "hometitle", "kind": "text", "name": "Title", "props": { "level": "h1", "runs": [{ "text": "Sign in" }] } },
+      {
+        "id": "signin",
+        "kind": "form",
+        "name": "Sign in",
+        "live": {
+          "source": "login",
+          "load": "submit",
+          "send": { "password": { "field": "pw" } },
+          "then": [{ "store": "token", "field": "token" }]
+        },
+        "children": [
+          { "id": "pw", "kind": "field", "name": "Password", "props": { "key": "pw", "input": "password", "label": "Password" } },
+          { "id": "signinbtn", "kind": "button", "name": "Sign in", "props": { "label": "Sign in" } }
+        ]
+      },
+      { "use": "shop/price-table", "id": "pt1", "plan": "Pro" },
+      {
+        "id": "homechart",
+        "kind": "island",
+        "name": "Chart",
+        "props": { "island": "chart", "settings": {} },
+        "children": [{ "id": "homechartfb", "kind": "text", "name": "Chart fallback", "props": { "level": "p", "runs": [{ "text": "Chart" }] } }]
+      }
+    ]
+  }
+}

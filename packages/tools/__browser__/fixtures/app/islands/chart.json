@@ -1,0 +1,7 @@
+{
+  "budget": 600,
+  "size": { "h": 40 },
+  "load": "visible",
+  "sources": ["items"],
+  "guide": "A bar for each row of the items source."
+}

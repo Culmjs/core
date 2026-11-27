@@ -116,6 +116,17 @@ To change that title, send `{"op":"update","id":"studiotitle","text":"Studio hou
 
 `culm mcp --full` exposes the general editing API, including source import (HTML/CSS, literal JSX and JSONC), catalogue, plan/apply, diff and restore. Existing integrations that call these tools directly should use `--full`. Programmatic `createMcpServer` hosts retain the full interface by default; pass `jsonOps: true` for the six authoring tools.
 
+## Live data, islands and packages
+
+A site can also read from a web service in the browser, sign a visitor in, change pages in place, draw an island of JavaScript, and use a package another author wrote. Each is opt-in, and each has a stated limit; read them before you rely on one:
+
+- [Live data and sign-in](docs/app/live-data.md): a page marked "signed-in only" is still a public file.
+- [Islands](docs/app/islands.md): an in-page island is trusted code that can read the sign-in key; a framed island can leak the rows it was granted, and WebRTC from a frame is open in real browsers.
+- [Packages](docs/app/packages.md): approval is disclosure, not a review, and the lock file needs code review. No MCP tool, flag, environment variable or pipe approves a package, but an agent with a shell and a pseudo-terminal could still type the package name, as it could edit `culm.lock.json` by hand.
+- [The site policy](docs/app/policy.md): it limits what a page loads and sends, not where a link goes, and on GitHub Pages it is only a `<meta>`.
+
+`packages/tools/__browser__/cuj6.spec.ts` runs a sample application (`packages/tools/__browser__/fixtures/app`) through all of it in a real browser.
+
 ## Packages and documentation
 
 - [`@culmjs/core`](docs/overview.md): document model, validation, operations and deterministic static compilation.

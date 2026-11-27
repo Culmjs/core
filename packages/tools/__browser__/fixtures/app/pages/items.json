@@ -1,0 +1,64 @@
+// The items: a search box, paging, and a live list of what the backend answers.
+{
+  "$schema": "../culm.schema.json",
+  "id": "items",
+  "title": "Items",
+  "slug": "/items",
+  "on": true,
+  "inMenu": true,
+  "inFooter": false,
+  "icon": "list",
+  "root": {
+    "id": "itemsroot",
+    "kind": "column",
+    "name": "Page",
+    "children": [
+      { "id": "itemstitle", "kind": "text", "name": "Title", "props": { "level": "h1", "runs": [{ "text": "Items" }] } },
+      {
+        "id": "search",
+        "kind": "form",
+        "name": "Search",
+        "on": [{ "on": "submit", "do": { "value": "q", "from": "q" } }],
+        "children": [{ "id": "qf", "kind": "field", "name": "Query", "props": { "key": "q", "input": "search", "label": "Search" } }]
+      },
+      { "id": "next", "kind": "button", "name": "Next", "props": { "label": "Next" }, "on": [{ "on": "click", "do": { "value": "page", "by": 1 } }] },
+      {
+        "id": "itemlist",
+        "kind": "list",
+        "name": "Items",
+        "repeat": { "source": "feed" },
+        "live": {
+          "source": "items",
+          "load": "view",
+          "rows": "rows",
+          "send": { "q": { "value": "q" }, "page": { "value": "page" } }
+        },
+        "children": [
+          {
+            "id": "itemrow",
+            "kind": "column",
+            "name": "Row",
+            "children": [
+              {
+                "id": "itemt",
+                "kind": "text",
+                "name": "Title",
+                "props": {
+                  "level": "p",
+                  "runs": [{ "text": "", "bind": { "from": "item", "field": "title" }, "bindHref": { "from": "item", "field": "url" } }]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "itemschart",
+        "kind": "island",
+        "name": "Chart",
+        "props": { "island": "chart", "settings": {} },
+        "children": [{ "id": "itemschartfb", "kind": "text", "name": "Chart fallback", "props": { "level": "p", "runs": [{ "text": "Chart" }] } }]
+      }
+    ]
+  }
+}
