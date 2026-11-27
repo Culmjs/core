@@ -581,13 +581,11 @@ export function createMcpServer(o: McpOptions): Server {
   const compact = o.jsonOps && !o.sections
   /** Whether the site the server started with declares backends, values or live sources: only then are the live operations listed and accepted. Read once. */
   let started: Promise<boolean> | undefined
+  const hasLive = (h: { doc: SiteDocument } | { problems: Problem[] }) =>
+    !('doc' in h) ||
+    [h.doc.backends, h.doc.values, h.doc.liveSources].some(x => x?.length)
   const withLive = () =>
-    (started ??= store.head(site).then(
-      h =>
-        !('doc' in h) ||
-        [h.doc.backends, h.doc.values, h.doc.liveSources].some(x => x?.length),
-      () => true,
-    ))
+    (started ??= store.head(site).then(hasLive, () => true))
   const listed = (live: boolean) =>
     o.sections
       ? TOOLS.filter(t => sectionsTools.includes(String(t.name))).map(t =>
@@ -611,7 +609,7 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. Pass page:"header"|"footer" to edit chrome. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings for the pages written, new and fixed, read:true the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. Pass page:"header"|"footer" to edit chrome. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
@@ -1009,7 +1007,7 @@ export function createMcpServer(o: McpOptions): Server {
       )
         return fail([
           bad(
-            'Use baseRevision and ops in the JSON operations profile; page and key are optional.',
+            'Use baseRevision and ops in the JSON operations profile; page, key, measure and read are optional.',
             'ops',
           ),
         ])
@@ -1646,14 +1644,15 @@ export function createMcpServer(o: McpOptions): Server {
     },
   }
 
+  /** The most pages a write measures by itself; the rest are listed as skipped. */
+  const MEASURED_PAGES = 8
   /** What a write changed between two documents: the pages to measure for it, the nodes it created and the ones it changed (header, footer and page trees). */
   const changesOf = (
     before: SiteDocument,
     after: SiteDocument,
-    wide: boolean,
+    ops: unknown,
   ) => {
     const site: string[] = []
-    const pages: string[] = []
     const dirty = new Set<string>()
     const created: NodeRef[] = []
     const changed: NodeRef[] = []
@@ -1663,7 +1662,6 @@ export function createMcpServer(o: McpOptions): Server {
       const d = diffSites(before, after, cursor ? { cursor } : {})
       if (!d.ok) break
       site.push(...d.site)
-      pages.push(...d.pages)
       for (const t of d.trees) {
         if (typeof t.tree === 'object' && 'component' in t.tree) continue
         dirty.add(treeKey(t.tree))
@@ -1675,14 +1673,28 @@ export function createMcpServer(o: McpOptions): Server {
       cursor = d.cursor
     }
     const own = new Set(site.flatMap(k => /^pages\.([^.]+)/.exec(k)?.[1] ?? []))
-    // a theme change touches every page; a header or footer change shows on any page, so the first stands for them
-    let touched = wide ? pages : pages.filter(p => dirty.has(p) || own.has(p))
-    if (!touched.length && (dirty.has('header') || dirty.has('footer')))
-      touched = pages.slice(0, 1)
-    return { pages: touched, created, changed }
+    const has = (...names: string[]) =>
+      Array.isArray(ops) &&
+      ops.some(op => isObj(op) && names.includes(String(op.op)))
+    // The pages whose own content changed; every page when the batch reaches them all (the menu, the look, values, sources, effects); and when no page tree changed, which is what a header or footer edit does, every page too, because header-edge and heading-order read the page.
+    const written = after.pages
+      .map(p => p.id)
+      .filter(id => dirty.has(id) || own.has(id))
+    const every = has(
+      'theme',
+      'setValues',
+      'setLiveSources',
+      'addCustomEffect',
+      'addPage',
+      'setPage',
+      'removePage',
+    )
+    const on = after.pages.filter(p => p.on).map(p => p.id)
+    const pages = every ? [...new Set([...written, ...on])] : written
+    return { pages: pages.length ? pages : on, created, changed }
   }
 
-  /** The reply of a committed compact write with what it asked for: `measure` (the measure tool's reply since the revision before, for the pages written) and `read` (find's match for each created and changed node). */
+  /** The reply of a committed compact write with what it asked for: `measure` (the measure tool's reply since the revision before, for the pages written) and `read` (find's match for each created and changed node). It always fits the read cap: `read` shrinks first, then the measurement's lists, then the section ids, and `cut` says so. */
   const withExtras = async (
     res: Result,
     a: Obj,
@@ -1698,20 +1710,17 @@ export function createMcpServer(o: McpOptions): Server {
     const after =
       (await store.get(site, revision as number).catch(() => undefined)) ??
       ((await store.head(site)) as { doc?: SiteDocument }).doc
-    const found =
-      before && after
-        ? changesOf(
-            before,
-            after,
-            Array.isArray(a.ops) &&
-              a.ops.some(op => isObj(op) && op.op === 'theme'),
-          )
-        : undefined
+    const found = before && after ? changesOf(before, after, a.ops) : undefined
     const gone = found ? undefined : `The store does not hold revision ${base}.`
     const ask = isObj(m) ? m : {}
     let measure: Obj | undefined
     if (m) {
-      const pages = (ask.pages as string[] | undefined) ?? found?.pages ?? []
+      const named = (ask.pages as string[] | undefined)?.length
+        ? (ask.pages as string[])
+        : undefined
+      const every = named ?? found?.pages ?? []
+      const pages = named ? every : every.slice(0, MEASURED_PAGES)
+      const left = named ? [] : every.slice(MEASURED_PAGES)
       const fails = (
         message: string,
         problem: Problem = {
@@ -1733,15 +1742,34 @@ export function createMcpServer(o: McpOptions): Server {
           })
           const j = JSON.parse(mr.content[0]!.text) as Obj
           delete j.cursor
-          const inc = j.incomplete as { problem: Problem }[] | undefined
-          measure = mr.isError
-            ? fails(
-                (j.problems as Problem[])[0]!.message,
-                (j.problems as Problem[])[0]!,
+          if (mr.isError) {
+            const p = (j.problems as Problem[])[0]!
+            measure = fails(p.message, p)
+          } else {
+            // a page this write added has nothing to be fixed in: measure {since} reports the page missing before
+            if (Array.isArray(j.fixed))
+              j.fixed = j.fixed.filter((f: { page: string }) =>
+                before!.pages.some(p => p.id === f.page),
               )
-            : j.measured === 0 && inc?.length
-              ? { error: inc[0]!.problem.message.slice(0, 220), ...j }
-              : j
+            if (left.length) {
+              j.skipped = [
+                ...((j.skipped as string[]) ?? []),
+                ...left.map(p => `page:${p}`),
+              ]
+              j.partial = true
+            }
+            const inc = j.incomplete as { problem: Problem }[] | undefined
+            // a measurement of nothing is never a clean report
+            measure =
+              j.measured === 0
+                ? {
+                    error: (
+                      inc?.[0]?.problem.message ?? 'No page was measured.'
+                    ).slice(0, 220),
+                    ...j,
+                  }
+                : j
+          }
         } catch (e) {
           measure = fails(why(e))
         }
@@ -1778,47 +1806,70 @@ export function createMcpServer(o: McpOptions): Server {
         )
       }
     }
-    // the lists that may be cut to fit (the measure's are lifted to the top for it); the section ids go last
+    // The reply as it will be sent is what is sized: the lists that can be cut are `read`, the measurement's lists and the section ids.
     const lists = ['findings', 'fixed', 'incomplete', 'blocked', 'skipped']
-    const mine = ['read', ...lists.map(k => `m_${k}`)]
-    const flat: Obj = { ...body, ...(nodes ? { read: nodes } : {}) }
+    const full: Record<string, unknown[]> = {}
+    if (nodes) full.read = nodes
+    if (Array.isArray(body.sections)) full.sections = body.sections
     for (const k of lists)
-      if (Array.isArray(measure?.[k])) flat[`m_${k}`] = measure![k]
-    let out = fit(flat, mine)
-    if (JSON.stringify(out).length > READ_CAP)
-      out = { ...fit(out, [...mine, 'sections']), cut: true }
-    const top: Obj = {}
-    const lifted: Obj = {}
-    for (const [k, v] of Object.entries(out))
-      if (k.startsWith('m_')) lifted[k.slice(2)] = v
-      else top[k] = v
-    const trimmed = lists.some(
-      k =>
-        Array.isArray(measure?.[k]) &&
-        (lifted[k] as unknown[]).length < (measure![k] as unknown[]).length,
-    )
-    const { read, ...head } = top
-    return reply({
-      ...head,
-      cut: !!(
-        top.cut ||
-        more ||
-        trimmed ||
-        measure?.cut ||
-        nodes?.some(n => n.cut)
-      ),
-      ...(measure
-        ? {
-            measure: {
-              ...measure,
-              ...lifted,
-              ...(trimmed ? { cut: true } : {}),
-            },
-          }
-        : {}),
-      ...(read ? { read } : {}),
-      ...(r && gone ? { read: { error: gone } } : {}),
-    })
+      if (Array.isArray(measure?.[k])) full[`m_${k}`] = measure![k] as unknown[]
+    const kept = { ...full }
+    const trimmed = (k: string) => kept[k]!.length < full[k]!.length
+    const shape = (): Obj => {
+      const lifted: Obj = {}
+      for (const k of lists) if (`m_${k}` in kept) lifted[k] = kept[`m_${k}`]
+      const measureCut = lists.some(k => `m_${k}` in kept && trimmed(`m_${k}`))
+      return {
+        ...body,
+        ...(kept.sections ? { sections: kept.sections } : {}),
+        cut: !!(
+          more ||
+          measure?.cut ||
+          measure?.partial ||
+          nodes?.some(n => n.cut) ||
+          Object.keys(kept).some(trimmed)
+        ),
+        ...(measure
+          ? {
+              measure: {
+                ...measure,
+                ...lifted,
+                ...(measureCut ? { cut: true } : {}),
+              },
+            }
+          : {}),
+        ...(kept.read ? { read: kept.read } : {}),
+        ...(r && gone ? { read: { error: gone } } : {}),
+      }
+    }
+    for (;;) {
+      if (JSON.stringify(shape()).length <= READ_CAP) break
+      const left = Object.keys(kept).filter(k => kept[k]!.length)
+      const k = left.includes('read')
+        ? 'read'
+        : (left
+            .filter(x => x !== 'sections')
+            .sort((x, y) => kept[y]!.length - kept[x]!.length)[0] ?? left[0])
+      if (!k) break
+      kept[k] = kept[k]!.slice(0, Math.floor(kept[k]!.length * 0.8))
+    }
+    const text = JSON.stringify(shape())
+    // never an error for a write that is committed
+    return text.length <= READ_CAP
+      ? { content: [{ type: 'text', text }] }
+      : reply({
+          revision,
+          cut: true,
+          ...(measure
+            ? {
+                measure: {
+                  error:
+                    'The reply could not hold the measurement; call measure.',
+                  incomplete: [],
+                },
+              }
+            : {}),
+        })
   }
 
   // The compact write also takes `measure` and `read`; they are not part of what a write is (its key and replay), so they are taken off first.
@@ -1837,13 +1888,18 @@ export function createMcpServer(o: McpOptions): Server {
         ? bad('read must be true or false.', 'read')
         : undefined)
     if (refused) return fail([refused])
-    if (usesLive(rest.ops) && !(await withLive()))
-      return fail([
-        bad(
-          'This site declares no backends, values or live sources, so values, live sources and live are not offered. A person declares a backend in site.json and restarts the session.',
-          'ops',
-        ),
-      ])
+    if (usesLive(rest.ops) && !(await withLive())) {
+      // a person may have declared a backend since the session started
+      const now = await store.head(site).catch(() => undefined)
+      if (now && 'doc' in now && hasLive(now)) started = Promise.resolve(true)
+      else
+        return fail([
+          bad(
+            'This site declares no backends, values or live sources, so values, live sources and live are not offered. A person declares a backend in site.json; then write again.',
+            'ops',
+          ),
+        ])
+    }
     const res = await writeOps(rest)
     return res.isError || !(m || r) ? res : withExtras(res, rest, m, r)
   }

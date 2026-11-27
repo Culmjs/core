@@ -313,8 +313,11 @@ test('with findings for 90 nodes and a read of 30 sections the reply stays under
   assert.equal(r.json.cut, true)
   assert.equal(r.json.measure.cut, true)
   assert.ok(r.json.measure.findings.length > 0)
-  assert.ok(r.json.read.length > 0)
-  assert.equal(r.json.read[0].id, 'c01', 'what is kept is the first rows')
+  assert.ok(
+    Array.isArray(r.json.read),
+    'the read shrinks first, to nothing if need be',
+  )
+  assert.ok(r.json.read.length < 20)
   assert.equal(r.json.sections.length, 30, 'the section ids are cut last')
   // what the read and the measurement alone would hold does not fit together
   const alone = await call('measure', { since: 0, pages: ['home'] })
@@ -454,7 +457,7 @@ test('measure and read accept only their types; a refusal writes nothing', async
   ])
 })
 
-test('a header edit measures the first page only; a theme change measures every page', async () => {
+test('a header edit, a theme change and a menu change measure every page; a font on one node does not', async () => {
   const { call, wide } = await connect()
   wide(['hd'])
   const two = await call('write', {
@@ -469,22 +472,42 @@ test('a header edit measures the first page only; a theme change measures every 
     measure: true,
   })
   assert.equal(r.error, false, r.text)
-  assert.equal(r.json.measure.measured, 6, 'one page, three widths, two themes')
+  assert.equal(
+    r.json.measure.measured,
+    12,
+    'both pages: header-edge and heading-order depend on the page',
+  )
   assert.deepEqual(
-    [...new Set(r.json.measure.findings.map((f: { page: string }) => f.page))],
-    ['home'],
+    [
+      ...new Set(r.json.measure.findings.map((f: { page: string }) => f.page)),
+    ].sort(),
+    ['about', 'home'],
   )
   const all = await call('write', {
     baseRevision: r.json.revision,
     page: 'about',
-    ops: [{ op: 'theme', value: { brand: '#a04030' } }],
+    ops: [{ op: 'theme', value: { brand: '#a04030' } }, ...insert(text('th'))],
     measure: true,
   })
-  assert.equal(all.error, false, all.text)
   assert.equal(all.json.measure.measured, 12)
-  // a new font on one node is not a change to every page
-  const font = await call('write', {
+  const menu = await call('write', {
     baseRevision: all.json.revision,
+    ops: [{ op: 'setPage', page: 'about', inMenu: false }],
+    measure: true,
+  })
+  assert.equal(menu.error, false, menu.text)
+  assert.equal(menu.json.measure.measured, 12, 'the menu is on every page')
+  // a write that changes nothing names no page: every page is measured
+  const same = await call('write', {
+    baseRevision: menu.json.revision,
+    page: 'about',
+    ops: [{ op: 'update', id: 'ab', text: 'ab' }],
+    measure: true,
+  })
+  assert.equal(same.error, false, same.text)
+  assert.equal(same.json.measure.measured, 12)
+  const font = await call('write', {
+    baseRevision: same.json.revision,
     page: 'about',
     ops: insert({
       kind: 'text',
@@ -495,6 +518,151 @@ test('a header edit measures the first page only; a theme change measures every 
     measure: true,
   })
   assert.equal(font.json.measure.measured, 6)
+})
+
+test('with more than 8 pages to measure, 8 are measured and the rest are listed as skipped, with partial', async () => {
+  const { call } = await connect()
+  const pages = Array.from({ length: 9 }, (_, i) => ({
+    op: 'addPage',
+    page: `p${i + 1}`,
+    title: `P${i + 1}`,
+    slug: `/p${i + 1}`,
+  }))
+  const made = await call('write', { baseRevision: 0, ops: pages })
+  assert.equal(made.error, false, made.text)
+  const r = await call('write', {
+    baseRevision: made.json.revision,
+    page: 'header',
+    ops: insert(text('hd')),
+    measure: true,
+  })
+  assert.equal(r.error, false, r.text)
+  assert.equal(r.json.measure.measured, 48, '8 pages of 6 cells')
+  assert.equal(r.json.measure.partial, true)
+  assert.equal(
+    r.json.measure.skipped.filter((x: string) => x.startsWith('page:')).length,
+    2,
+  )
+  assert.equal(r.json.cut, true)
+})
+
+test('a write whose pages are not named by the diff still measures: site-level and page removal, and measured 0 always says why', async () => {
+  const live = {
+    ...emptySite('Ada', LOOK),
+    styles: STYLES,
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+  } as never
+  const { call } = await connect({}, live)
+  const two = await call('write', {
+    baseRevision: 0,
+    page: 'about',
+    ops: insert(text('ab')),
+  })
+  const v = await call('write', {
+    baseRevision: two.json.revision,
+    page: 'about',
+    ops: [
+      ...insert(text('sv')),
+      {
+        op: 'setValues',
+        values: [{ name: 'who', type: 'text', initial: 'you', keep: 'tab' }],
+      },
+    ],
+    measure: true,
+  })
+  assert.equal(v.error, false, v.text)
+  assert.equal(v.json.measure.measured, 12, 'every page')
+  const rm = await call('write', {
+    baseRevision: v.json.revision,
+    ops: [{ op: 'removePage', page: 'about' }],
+    measure: true,
+  })
+  assert.equal(rm.error, false, rm.text)
+  assert.equal(rm.json.measure.measured, 6, 'the page that is left')
+  // nothing measured: widths [] measures nothing, and the reply says so
+  const none = await call('write', {
+    baseRevision: rm.json.revision,
+    page: 'home',
+    ops: insert(text('z1')),
+    measure: { widths: [] },
+  })
+  assert.equal(none.json.measure.measured, 0)
+  assert.equal(typeof none.json.measure.error, 'string')
+  const odd = await call('write', {
+    baseRevision: none.json.revision,
+    page: 'home',
+    ops: insert(text('z2')),
+    measure: { widths: [1000] },
+  })
+  assert.equal(odd.json.measure.measured, 0)
+  assert.equal(typeof odd.json.measure.error, 'string')
+  assert.ok(odd.json.measure.incomplete.length > 0)
+})
+
+test('the reply of a committed write fits the read cap at every size around the window, with its revision', async () => {
+  for (let L = 560; L <= 800; L += 8) {
+    const { call } = await connect()
+    const secs = Array.from({ length: 20 }, (_, i) => ({
+      kind: 'column',
+      id: `s${i}`,
+      children: [text(`t${i}`, 'q'.repeat(L))],
+    }))
+    const r = await call('write', {
+      baseRevision: 0,
+      page: 'home',
+      ops: insert(...secs),
+      measure: true,
+      read: true,
+    })
+    assert.equal(r.error, false, `${L}: ${r.text.slice(0, 200)}`)
+    assert.equal(r.json.revision, 1, String(L))
+    assert.ok(Array.isArray(r.json.sections), `${L}: the section ids stay`)
+    assert.equal(r.json.measure.measured, 6, `${L}: the measurement stays`)
+    assert.ok(r.text.length <= READ_CAP, `${L}: ${r.text.length}`)
+  }
+})
+
+test('a page the write added leaves no fixed finding about it', async () => {
+  const { call } = await connect()
+  const r = await call('write', {
+    baseRevision: 0,
+    page: 'news',
+    ops: insert(text('nw')),
+    measure: true,
+  })
+  assert.equal(r.error, false, r.text)
+  assert.deepEqual(r.json.measure.fixed, [])
+})
+
+test('the unknown-key refusal names measure and read; a backend a person adds mid-session lifts the live refusal', async () => {
+  const bare = await connect()
+  const r = await bare.call('write', {
+    baseRevision: 0,
+    page: 'home',
+    ops: insert(text('a')),
+    extra: 1,
+  })
+  assert.match(r.json.problems[0].message, /measure and read/)
+  const op = [
+    {
+      op: 'setValues',
+      values: [{ name: 'who', type: 'text', initial: 'a', keep: 'tab' }],
+    },
+  ]
+  const no = await bare.call('write', { baseRevision: 0, ops: op })
+  assert.equal(no.error, true)
+  // a person declares a backend in the store
+  const head = (await bare.store.head('s')) as { doc: object }
+  await bare.store.commit('s', {
+    expected: 0,
+    doc: {
+      ...head.doc,
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+    },
+    key: 'person',
+  } as never)
+  const yes = await bare.call('write', { baseRevision: 1, ops: op })
+  assert.equal(yes.error, false, yes.text)
 })
 
 test('live operations are offered only where the site starts with backends, values or live sources', async () => {
