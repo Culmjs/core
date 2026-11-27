@@ -40,6 +40,7 @@ import {
   treeKey,
   type Allow,
   type ApplyResult,
+  type NodeRef,
   type SiteStore,
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
@@ -53,8 +54,19 @@ import { emit } from '../jsx/tree.ts'
 import { diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { buildRequest } from '../jsx/batch.ts'
 import { writeDrafts } from './drafts.ts'
-import { findNodes, indexOf, pathIndex, treesOf } from '../jsx/find.ts'
-import { examples, JSON_GUIDE, jsonEditSchema } from './json-authoring.ts'
+import {
+  findNodes,
+  indexOf,
+  pathIndex,
+  treesOf,
+  type Hit,
+} from '../jsx/find.ts'
+import {
+  editSchema,
+  examples,
+  JSON_GUIDE,
+  jsonEditSchema,
+} from './json-authoring.ts'
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
 import type { readHeld } from '../folder/held.ts'
@@ -143,10 +155,57 @@ const badCursor = (a: Obj): Result | undefined =>
     : undefined
 const why = (e: unknown) =>
   (e instanceof Error ? e.message : String(e)).slice(0, 300)
+/** A `find` match as the compact profile shows it; `full` adds the node and its subtree as JSON. */
+const compactHit = (doc: SiteDocument, h: Hit, full: boolean) => {
+  const { tree, id, kind, path, text, children } = h
+  const root = full
+    ? treesOf(doc).find(([key]) => key === tree)?.[1]
+    : undefined
+  return {
+    tree,
+    id,
+    kind,
+    path,
+    ...(text ? { text } : {}),
+    children,
+    ...(root ? { node: findNode(root, id) } : {}),
+  }
+}
+/** `pages`, `widths` and `classes` of a measure (or of a write's `measure`) are lists of the right kind. */
+const badLists = (a: Obj, path?: string): Problem | undefined => {
+  const lists = (k: string, ok: (v: unknown) => boolean) =>
+    a[k] === undefined || (Array.isArray(a[k]) && (a[k] as unknown[]).every(ok))
+  return lists('pages', v => typeof v === 'string') &&
+    lists('widths', v => typeof v === 'number') &&
+    lists('classes', v => v === 1 || v === 2 || v === 3)
+    ? undefined
+    : bad(
+        'pages must be a list of page ids, widths and classes lists of numbers (classes 1, 2 or 3).',
+        path,
+      )
+}
+/** Whether a list of compact operations uses what only a site with live data needs: values, live sources, `live` on a node. */
+const usesLive = (ops: unknown): boolean => {
+  const live = (n: unknown): boolean =>
+    isObj(n) &&
+    ('live' in n || (Array.isArray(n.children) && n.children.some(live)))
+  return (
+    Array.isArray(ops) &&
+    ops.some(
+      op =>
+        isObj(op) &&
+        (op.op === 'setValues' ||
+          op.op === 'setLiveSources' ||
+          (op.op === 'update' && 'live' in op) ||
+          (op.op === 'insert' && live(op.node))),
+    )
+  )
+}
 
 // ---- the tools: a name, a line for the agent, and the arguments it takes (core decides the rest)
 const num = { type: 'number' }
 const str = { type: 'string' }
+const bool = { type: 'boolean' }
 const schema = (properties: Obj = {}, required: string[] = []) => ({
   type: 'object' as const,
   properties,
@@ -520,57 +579,69 @@ export function createMcpServer(o: McpOptions): Server {
       ? sectionTools
       : undefined
   const compact = o.jsonOps && !o.sections
-  const listed = o.sections
-    ? TOOLS.filter(t => sectionsTools.includes(String(t.name))).map(t =>
-        t.name === 'write'
-          ? {
-              ...t,
-              description: `${t.description} Replies with a short receipt: revision, roots, at most 3 issues (moreIssues when there are more), and measurement: complete, partial or incomplete. Use find and measure for the rest.`,
-              inputSchema: {
-                ...(t.inputSchema as { properties: Obj }),
-                properties: Object.fromEntries(
-                  Object.entries(
-                    (t.inputSchema as { properties: Obj }).properties,
-                  ).filter(([k]) => k !== 'ops'),
-                ),
-              },
-            }
-          : t,
-      )
-    : compact
-      ? TOOLS.filter(t => sectionTools.includes(String(t.name))).map(t =>
+  /** Whether the site the server started with declares backends, values or live sources: only then are the live operations listed and accepted. Read once. */
+  let started: Promise<boolean> | undefined
+  const withLive = () =>
+    (started ??= store.head(site).then(
+      h =>
+        !('doc' in h) ||
+        [h.doc.backends, h.doc.values, h.doc.liveSources].some(x => x?.length),
+      () => true,
+    ))
+  const listed = (live: boolean) =>
+    o.sections
+      ? TOOLS.filter(t => sectionsTools.includes(String(t.name))).map(t =>
           t.name === 'write'
             ? {
                 ...t,
-                description:
-                  'Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect/setValues/setLiveSources operations atomically. Pass page:"header"|"footer" to edit chrome. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it. update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources. Move defaults to the page root. Returns revision and section ids.',
-                inputSchema: schema(
-                  {
-                    baseRevision: num,
-                    page: str,
-                    key: str,
-                    ops: jsonEditSchema,
-                  },
-                  ['baseRevision', 'ops'],
-                ),
+                description: `${t.description} Replies with a short receipt: revision, roots, at most 3 issues (moreIssues when there are more), and measurement: complete, partial or incomplete. Use find and measure for the rest.`,
+                inputSchema: {
+                  ...(t.inputSchema as { properties: Obj }),
+                  properties: Object.fromEntries(
+                    Object.entries(
+                      (t.inputSchema as { properties: Obj }).properties,
+                    ).filter(([k]) => k !== 'ops'),
+                  ),
+                },
               }
-            : t.name === 'describe'
+            : t,
+        )
+      : compact
+        ? TOOLS.filter(t => sectionTools.includes(String(t.name))).map(t =>
+            t.name === 'write'
               ? {
                   ...t,
-                  description:
-                    'Revision, pages, display range. Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. Pass page:"header"|"footer" to edit chrome. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings for the pages written, new and fixed, read:true the nodes written.`,
+                  inputSchema: schema(
+                    {
+                      baseRevision: num,
+                      page: str,
+                      key: str,
+                      ops: editSchema(live),
+                      measure: { anyOf: [bool, { type: 'object' }] },
+                      read: bool,
+                    },
+                    ['baseRevision', 'ops'],
+                  ),
                 }
-              : t.name === 'find'
+              : t.name === 'describe'
                 ? {
                     ...t,
                     description:
-                      'Without filters, outline the actual section ids. Use tree, text, kind, id, selector, limit or full:true to inspect individual nodes.',
+                      'Revision, pages, display range. Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
                   }
-                : t,
-        )
-      : TOOLS
+                : t.name === 'find'
+                  ? {
+                      ...t,
+                      description:
+                        'Without filters, outline the actual section ids. Use tree, text, kind, id, selector, limit or full:true to inspect individual nodes.',
+                    }
+                  : t,
+          )
+        : TOOLS
   // `add_package` is offered where there is a project folder to add to, and in no profile where there is none
-  const exposed = listed.filter(t => t.name !== 'add_package' || o.addPackage)
+  const exposed = (live: boolean) =>
+    listed(live).filter(t => t.name !== 'add_package' || o.addPackage)
   const server = new Server(
     { name: 'culm', version: FRAMEWORK_VERSION },
     {
@@ -583,7 +654,7 @@ export function createMcpServer(o: McpOptions): Server {
     },
   )
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: exposed,
+    tools: exposed(!compact || (await withLive())),
   }))
 
   const fail = (problems: Problem[]) => refuse(problems, locate)
@@ -1269,24 +1340,7 @@ export function createMcpServer(o: McpOptions): Server {
             revision: h.revision,
             total: r.total,
             matches: compact
-              ? r.hits.map(({ tree, id, kind, path, text, children }) => {
-                  const hit = {
-                    tree,
-                    id,
-                    kind,
-                    path,
-                    ...(text ? { text } : {}),
-                    children,
-                  }
-                  const root =
-                    a.full && !bare
-                      ? treesOf(h.doc).find(([key]) => key === hit.tree)?.[1]
-                      : undefined
-                  return {
-                    ...hit,
-                    ...(root ? { node: findNode(root, hit.id) } : {}),
-                  }
-                })
+              ? r.hits.map(x => compactHit(h.doc, x, !!a.full && !bare))
               : r.hits,
             hint: r.total
               ? compact
@@ -1365,19 +1419,8 @@ export function createMcpServer(o: McpOptions): Server {
     async measure(a) {
       const c = badCursor(a)
       if (c) return c
-      const lists = (k: string, ok: (v: unknown) => boolean) =>
-        a[k] === undefined ||
-        (Array.isArray(a[k]) && (a[k] as unknown[]).every(ok))
-      if (
-        !lists('pages', v => typeof v === 'string') ||
-        !lists('widths', v => typeof v === 'number') ||
-        !lists('classes', v => v === 1 || v === 2 || v === 3)
-      )
-        return fail([
-          bad(
-            'pages must be a list of page ids, widths and classes lists of numbers (classes 1, 2 or 3).',
-          ),
-        ])
+      const lists = badLists(a)
+      if (lists) return fail([lists])
       if (a.since !== undefined && !Number.isInteger(a.since))
         return fail([bad('since must be a revision number.', 'since')])
       const h = await headOf()
@@ -1601,6 +1644,208 @@ export function createMcpServer(o: McpOptions): Server {
         ),
       )
     },
+  }
+
+  /** What a write changed between two documents: the pages to measure for it, the nodes it created and the ones it changed (header, footer and page trees). */
+  const changesOf = (
+    before: SiteDocument,
+    after: SiteDocument,
+    wide: boolean,
+  ) => {
+    const site: string[] = []
+    const pages: string[] = []
+    const dirty = new Set<string>()
+    const created: NodeRef[] = []
+    const changed: NodeRef[] = []
+    let cursor: string | undefined
+    // a long batch spans several pages of the diff
+    for (let i = 0; i < 20; i++) {
+      const d = diffSites(before, after, cursor ? { cursor } : {})
+      if (!d.ok) break
+      site.push(...d.site)
+      pages.push(...d.pages)
+      for (const t of d.trees) {
+        if (typeof t.tree === 'object' && 'component' in t.tree) continue
+        dirty.add(treeKey(t.tree))
+        for (const id of t.added) created.push({ tree: t.tree, id })
+        for (const id of [...t.moved, ...t.changed.map(c => c.id)])
+          if (!t.added.includes(id)) changed.push({ tree: t.tree, id })
+      }
+      if (!d.cursor) break
+      cursor = d.cursor
+    }
+    const own = new Set(site.flatMap(k => /^pages\.([^.]+)/.exec(k)?.[1] ?? []))
+    // a theme change touches every page; a header or footer change shows on any page, so the first stands for them
+    let touched = wide ? pages : pages.filter(p => dirty.has(p) || own.has(p))
+    if (!touched.length && (dirty.has('header') || dirty.has('footer')))
+      touched = pages.slice(0, 1)
+    return { pages: touched, created, changed }
+  }
+
+  /** The reply of a committed compact write with what it asked for: `measure` (the measure tool's reply since the revision before, for the pages written) and `read` (find's match for each created and changed node). */
+  const withExtras = async (
+    res: Result,
+    a: Obj,
+    m: unknown,
+    r: unknown,
+  ): Promise<Result> => {
+    const body = JSON.parse(res.content[0]!.text) as Obj
+    const revision = body.revision
+    if (!Number.isInteger(revision)) return res
+    const base = a.baseRevision as number
+    // the write is committed: a store that cannot say what it changed costs the extras, not the receipt
+    const before = await store.get(site, base).catch(() => undefined)
+    const after =
+      (await store.get(site, revision as number).catch(() => undefined)) ??
+      ((await store.head(site)) as { doc?: SiteDocument }).doc
+    const found =
+      before && after
+        ? changesOf(
+            before,
+            after,
+            Array.isArray(a.ops) &&
+              a.ops.some(op => isObj(op) && op.op === 'theme'),
+          )
+        : undefined
+    const gone = found ? undefined : `The store does not hold revision ${base}.`
+    const ask = isObj(m) ? m : {}
+    let measure: Obj | undefined
+    if (m) {
+      const pages = (ask.pages as string[] | undefined) ?? found?.pages ?? []
+      const fails = (
+        message: string,
+        problem: Problem = {
+          code: 'MEASUREMENT_INCOMPLETE',
+          message,
+        },
+      ) => ({
+        error: message.slice(0, 220),
+        incomplete: pages.map(page => ({ page, problem })),
+      })
+      if (gone) measure = fails(gone)
+      else
+        try {
+          const mr = await tools.measure!({
+            pages,
+            ...(ask.widths ? { widths: ask.widths } : {}),
+            ...(ask.classes ? { classes: ask.classes } : {}),
+            since: base,
+          })
+          const j = JSON.parse(mr.content[0]!.text) as Obj
+          delete j.cursor
+          const inc = j.incomplete as { problem: Problem }[] | undefined
+          measure = mr.isError
+            ? fails(
+                (j.problems as Problem[])[0]!.message,
+                (j.problems as Problem[])[0]!,
+              )
+            : j.measured === 0 && inc?.length
+              ? { error: inc[0]!.problem.message.slice(0, 220), ...j }
+              : j
+        } catch (e) {
+          measure = fails(why(e))
+        }
+    }
+    let nodes: Obj[] | undefined
+    let more = false
+    if (r && !gone) {
+      const view = after && o.redact ? o.redact(after) : after
+      const roots = view && found ? createdRoots(view, found.created) : []
+      const want = [
+        ...roots.map(k => ({
+          tree: k.slice(0, k.indexOf(':')),
+          id: k.slice(k.indexOf(':') + 1),
+          full: true,
+        })),
+        ...(found?.changed ?? []).map(c => ({
+          tree: treeKey(c.tree),
+          id: c.id,
+          full: false,
+        })),
+      ]
+      more = want.length > LISTED
+      nodes = []
+      for (const w of want.slice(0, LISTED)) {
+        const hit = view && findNodes(view, { id: w.id, tree: w.tree })
+        const h = hit && 'hits' in hit ? hit.hits[0] : undefined
+        if (!h) continue
+        const one = compactHit(view!, h, w.full)
+        // a subtree too large to share the reply is left to find
+        nodes.push(
+          JSON.stringify(one).length > 2500
+            ? { ...compactHit(view!, h, false), cut: true }
+            : one,
+        )
+      }
+    }
+    // the lists that may be cut to fit (the measure's are lifted to the top for it); the section ids go last
+    const lists = ['findings', 'fixed', 'incomplete', 'blocked', 'skipped']
+    const mine = ['read', ...lists.map(k => `m_${k}`)]
+    const flat: Obj = { ...body, ...(nodes ? { read: nodes } : {}) }
+    for (const k of lists)
+      if (Array.isArray(measure?.[k])) flat[`m_${k}`] = measure![k]
+    let out = fit(flat, mine)
+    if (JSON.stringify(out).length > READ_CAP)
+      out = { ...fit(out, [...mine, 'sections']), cut: true }
+    const top: Obj = {}
+    const lifted: Obj = {}
+    for (const [k, v] of Object.entries(out))
+      if (k.startsWith('m_')) lifted[k.slice(2)] = v
+      else top[k] = v
+    const trimmed = lists.some(
+      k =>
+        Array.isArray(measure?.[k]) &&
+        (lifted[k] as unknown[]).length < (measure![k] as unknown[]).length,
+    )
+    const { read, ...head } = top
+    return reply({
+      ...head,
+      cut: !!(
+        top.cut ||
+        more ||
+        trimmed ||
+        measure?.cut ||
+        nodes?.some(n => n.cut)
+      ),
+      ...(measure
+        ? {
+            measure: {
+              ...measure,
+              ...lifted,
+              ...(trimmed ? { cut: true } : {}),
+            },
+          }
+        : {}),
+      ...(read ? { read } : {}),
+      ...(r && gone ? { read: { error: gone } } : {}),
+    })
+  }
+
+  // The compact write also takes `measure` and `read`; they are not part of what a write is (its key and replay), so they are taken off first.
+  const writeOps = tools.write!
+  tools.write = async a => {
+    if (!compact) return writeOps(a)
+    const { measure: m, read: r, ...rest } = a
+    const refused =
+      (m !== undefined &&
+        typeof m !== 'boolean' &&
+        (!isObj(m) ||
+        Object.keys(m).some(k => !['pages', 'widths', 'classes'].includes(k))
+          ? bad('measure must be true or {pages, widths, classes}.', 'measure')
+          : badLists(m, 'measure'))) ||
+      (r !== undefined && typeof r !== 'boolean'
+        ? bad('read must be true or false.', 'read')
+        : undefined)
+    if (refused) return fail([refused])
+    if (usesLive(rest.ops) && !(await withLive()))
+      return fail([
+        bad(
+          'This site declares no backends, values or live sources, so values, live sources and live are not offered. A person declares a backend in site.json and restarts the session.',
+          'ops',
+        ),
+      ])
+    const res = await writeOps(rest)
+    return res.isError || !(m || r) ? res : withExtras(res, rest, m, r)
   }
 
   server.setRequestHandler(

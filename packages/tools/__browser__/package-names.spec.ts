@@ -198,3 +198,84 @@ test('a component used inside a package component is the package too: its node n
   assert.ok(!text.includes('ZQINNERTAIL'), text)
   assert.ok(text.includes(`"${NOTE}ZQINNER`), text.slice(0, 600))
 })
+
+const touch = (id: string) => [
+  { op: 'insert', node: { kind: 'text', id, text: 'Touched' } },
+]
+
+test('a write that asks for its measurement and a read shows package node names as measure does, and redacted', async () => {
+  const dir = await marked()
+  const project = await openProject(dir)
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, project)),
+      jsonOps: true,
+    }),
+  )
+  const base = (await call('describe')).json.revision as number
+  const w = await call('write', {
+    baseRevision: base,
+    page: 'about',
+    ops: [
+      ...touch('zztouch'),
+      { op: 'update', id: 'pt1', slot: { align: 'center' } },
+    ],
+    measure: { classes: [1, 2, 3] },
+    read: true,
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json).slice(0, 400))
+  const all = JSON.stringify(w.json)
+  assert.ok(!all.includes('ZQ2NODENAMETAIL'), all.slice(0, 600))
+  assert.ok(!all.includes(`ZQ2NODENAME ${'x'.repeat(70)}`))
+  // the findings are real, and they are what measure says since the revision before
+  assert.ok(all.includes(`"${NOTE}ZQ2NODENAME`), all.slice(0, 600))
+  const sep = await call('measure', {
+    since: base,
+    pages: ['about'],
+    classes: [1, 2, 3],
+  })
+  assert.deepEqual(w.json.measure.findings, sep.json.findings)
+  assert.equal(w.json.read[0].id, 'zztouch')
+  // the use of the package the write changed is shown as find shows it, without what its author wrote
+  const used = w.json.read.find((n: { id: string }) => n.id === 'pt1')
+  assert.ok(used, JSON.stringify(w.json.read).slice(0, 400))
+  assert.deepEqual(used, (await call('find', { id: 'pt1' })).json.matches[0])
+  assert.ok(!JSON.stringify(w.json.read).includes('ZQ2NODENAME'))
+})
+
+test('a write reply with many package nodes with findings and a read stays inside the cap', async () => {
+  const f = await fixtureFiles()
+  const piece = JSON.parse(f.get('price-table.json')!)
+  piece.root.children.push(
+    ...Array.from({ length: 60 }, (_, i) => ({
+      id: `t${i}`,
+      kind: 'button',
+      name: `n${i}`,
+      props: { label: 'Buy', link: { url: 'https://shop.example/buy' } },
+    })),
+  )
+  f.set('price-table.json', JSON.stringify(piece))
+  const dir = await withShop(f)
+  await bindShop(dir)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const project = await openProject(dir)
+  // connectClient asserts that no reply is longer than the cap
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, project)),
+      jsonOps: true,
+    }),
+  )
+  const w = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'about',
+    ops: touch('zztouch'),
+    // every page, so the states each page skips are in the reply too
+    measure: { classes: [1, 2, 3], pages: ['home', 'menu', 'about'] },
+    read: true,
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json).slice(0, 400))
+  assert.ok(w.json.measure.findings.length > 0)
+  assert.ok(JSON.stringify(w.json.measure.findings).includes(NOTE))
+})
