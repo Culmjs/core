@@ -6,7 +6,7 @@ Nothing here is a stage 2 figure presented as new. The stage 2d figures (the sec
 
 ## What is compared
 
-The owner has dropped the EvoScholar arm: the comparison is Culm against the coding agent only (the Astro comparison). The arms are `culm,coding`. The 12 tasks, the three runs per task per arm and the 15 minute limit are those of stage 2d: 12 tasks x 2 arms x 3 runs = 72 counted runs.
+The owner has dropped the EvoScholar arm: the comparison is Culm against the coding agent only. The `coding` arm is Codex editing a React 19, Vite, Tailwind and react-router project (`packages-private/agent-compare/template`); it is **not Astro**, and this is **not the benchmark on the comparison page** (`docs/comparison/README.md`: Astro 7.4.13, four blank-page briefs, four minutes, compact Culm tools). Its token figures cannot be compared with that page's. The arms are `culm,coding`. The 12 tasks, the three runs per task per arm and the 15 minute limit are those of stage 2d: 12 tasks x 2 arms x 3 runs = 72 counted runs.
 
 | What             | Value                                                                                                                    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
