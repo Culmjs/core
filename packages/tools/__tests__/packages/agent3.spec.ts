@@ -5,9 +5,9 @@ import test from 'node:test'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { addPackage } from '../../src/packages/add.ts'
+import { addPackage, addTarball, forAgent } from '../../src/packages/add.ts'
 import {
-  authoredNames,
+  packageNames,
   scrubFinding,
   scrubQuoted,
 } from '../../src/packages/agent.ts'
@@ -62,40 +62,75 @@ test('scrubQuoted labels and cuts exactly the quoted names it is given, whatever
   assert.ok(out.includes('"Other" and ZQ'))
 })
 
-test('the names a finding may quote are those of the package nodes it lists, and their ancestors in the package, nothing else', async () => {
-  const dir = await named({ plan: 'h1', table: 'home' })
+test('every node name of a package counts, the nested components and the parts that take slot children included; a finding scrubs those in message and fix only', async () => {
+  const f = await fixtureFiles()
+  const piece = JSON.parse(f.get('price-table.json')!)
+  piece.root.children.push(
+    { id: 'row', kind: 'row', name: 'Slotted part', children: [] },
+    { use: 'inner.json', id: 'inner' },
+  )
+  piece.settings.push({ key: 'body', label: 'Body', type: 'slot', part: 'row' })
+  f.set('price-table.json', JSON.stringify(piece))
+  f.set(
+    'inner.json',
+    JSON.stringify({
+      name: 'Inner',
+      root: {
+        id: 'itext',
+        kind: 'text',
+        name: 'Nested text',
+        props: { level: 'p', runs: [{ text: 'ZQNESTEDTEXT' }] },
+      },
+    }),
+  )
+  const dir = await withShop(f)
+  await bindShop(dir)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
   const p = await openProject(dir)
-  const names = authoredNames(p.loaded.doc!, p.loaded.map)
-  assert.deepEqual(names(['pt1.plan']).sort(), ['h1', 'home'])
-  assert.deepEqual(names(['pt1.table']), ['home'])
-  // a node of the site, the instance itself, an unknown id: none
-  assert.deepEqual(names(['abouttitle']), [])
-  assert.deepEqual(names(['pt1']), [])
-  assert.deepEqual(names(['nope.x']), [])
-  const scrub = scrubFinding(names)
-  const mine = {
-    nodes: ['abouttitle'],
-    message: 'Text "h1" has a word split in "home".',
-    fix: 'Shorten "h1".',
-  }
-  assert.deepEqual(scrub(mine), mine)
-  const theirs = scrub({
-    nodes: ['pt1.plan'],
-    message: 'Text "h1" has a word split.',
-    fix: 'Shorten "h1".',
+  assert.deepEqual(p.loaded.problems, [])
+  const names = packageNames(p.loaded.doc!, p.loaded.map)
+  for (const n of ['Slotted part', 'Nested text', 'Price table', 'Plan', 'Buy'])
+    assert.ok(names.includes(n), n)
+  // none of the site's own
+  assert.ok(!names.includes('About title'))
+  const scrub = scrubFinding(() => names)
+  const out = scrub({
+    nodes: ['k1'],
+    check: '"Plan"',
+    message:
+      'The 3 "Same" items in Row "Slotted part" are 2 px wide; "About title" too.',
+    fix: 'Shorten "Nested text".',
   })
-  assert.equal(theirs.message, `Text "${NOTE}h1" has a word split.`)
-  assert.equal(theirs.fix, `Shorten "${NOTE}h1".`)
-  // only message and fix are touched
-  const more = scrub({
-    nodes: ['pt1.plan'],
-    message: 'x',
-    check: '"h1"',
-  } as never) as { check: string }
-  assert.equal(more.check, '"h1"')
+  assert.equal(
+    out.message,
+    `The 3 "Same" items in Row "${NOTE}Slotted part" are 2 px wide; "About title" too.`,
+  )
+  assert.equal(out.fix, `Shorten "${NOTE}Nested text".`)
+  // nothing but message and fix
+  assert.equal(out.check, '"Plan"')
+  assert.deepEqual(out.nodes, ['k1'])
+  // what an agent reads of the nested component is as opaque as the component that uses it
+  const { call } = await serve(dir)
+  const nested = p.loaded.doc!.components.find(
+    c => p.loaded.map.pieceFile(c.id) === 'packages/shop/inner.json',
+  )!
+  const all = JSON.stringify([
+    (await call('read', { what: 'site' })).json,
+    (
+      await call('read', {
+        what: 'node',
+        tree: { component: nested.id },
+        id: 'itext',
+      })
+    ).json,
+    (await call('find', { text: 'ZQNESTEDTEXT' })).json,
+  ])
+  assert.ok(!all.includes('ZQNESTEDTEXT'))
+  assert.ok(!all.includes('Nested text'))
 })
 
-test('a package node named like the site (h1, home) changes nothing in what the site says: find, the catalogue and a refusal carry no label', async () => {
+test('a package node named like the site (h1, home) changes nothing in what the site says: every reply but a finding is as it is without the scrub', async () => {
   const dir = await named({ plan: 'h1', table: 'home', buy: 'about' })
   const about = join(dir, 'pages/about.json')
   await writeFile(
@@ -105,28 +140,41 @@ test('a package node named like the site (h1, home) changes nothing in what the 
       '"name": "h1"',
     ),
   )
-  const { call } = await serve(dir)
-  const seen = [
-    await call('find', { full: true }),
-    await call('find', { text: 'About us' }),
-    await call('catalogue', { what: 'guide' }),
-    await call('catalogue', { what: 'recipes' }),
-    await call('read', { what: 'page', page: 'about' }),
-    await call('apply', {
-      baseRevision: (await call('describe')).json.revision,
-      key: 'bad',
-      ops: [{ op: 'setText', tree: { page: 'home' }, id: 'h1', text: 'x' }],
-    }),
-  ]
-  for (const r of seen)
-    assert.ok(
-      !JSON.stringify(r.json).includes("Package author's note"),
-      JSON.stringify(r.json).slice(0, 300),
-    )
-  assert.ok(
-    JSON.stringify(seen[0]!.json).includes('"h1"') ||
-      JSON.stringify(seen[0]!.json).includes('h1'),
+  const project = await openProject(dir)
+  const base = await folderMcpOptions(dir, project)
+  const withScrub = await connectClient(createMcpServer(base))
+  const without = await connectClient(
+    createMcpServer({ ...base, scrubFinding: undefined }),
   )
+  const asks: [string, Record<string, unknown>][] = [
+    ['find', { full: true }],
+    ['find', { text: 'About us' }],
+    ['catalogue', { what: 'guide' }],
+    ['catalogue', { what: 'recipes' }],
+    ['read', { what: 'page', page: 'about' }],
+    ['read', { what: 'site' }],
+    [
+      'apply',
+      {
+        baseRevision: 0,
+        key: 'bad',
+        ops: [{ op: 'setText', tree: { page: 'home' }, id: 'h1', text: 'x' }],
+      },
+    ],
+  ]
+  for (const [name, args] of asks) {
+    const a = await withScrub(name, args)
+    const b = await without(name, args)
+    assert.deepEqual(a.json, b.json, name)
+  }
+  const found = JSON.stringify(
+    (await withScrub('find', { id: 'abouttitle', full: true })).json,
+  )
+  assert.ok(
+    found.includes('nodeName=\\"h1\\"'),
+    'the site node keeps its name, exactly',
+  )
+  assert.ok(found.includes('level=\\"h1\\"'))
 })
 
 test('add_package failures: whatever of the author a message quotes is cut and labelled, and no field carries more than a short labelled cut', async () => {
@@ -163,4 +211,88 @@ test('add_package failures: whatever of the author a message quotes is cut and l
     }
     if (p.path?.includes('ZQSENT')) assert.ok(p.path.startsWith(NOTE), p.path)
   }
+})
+
+/** A piece as parsed JSON: nothing of its shape is assumed here. */
+type Piece = { root: { children: Record<string, unknown>[]; live?: object } }
+
+test("every add failure an agent reads is the author's note, cut: quoted or not, whatever shape the loader words it in", async () => {
+  const sentence = `ZQA ${'word '.repeat(55)}ZQATAIL`
+  const probes: [string, (f: Map<string, string>, piece: Piece) => void][] = [
+    [
+      'style key',
+      (_f, piece) => (piece.root.children[0].style = { [sentence]: { x: 1 } }),
+    ],
+    [
+      'style.base key',
+      (_f, piece) =>
+        (piece.root.children[0].style = { base: { [sentence]: 1 } }),
+    ],
+    [
+      'unknown field of a node',
+      (_f, piece) => (piece.root.children[0][sentence] = 1),
+    ],
+    [
+      'live key',
+      (_f, piece) => (piece.root.live = { ...piece.root.live, [sentence]: 1 }),
+    ],
+    [
+      'descriptor missing',
+      f => {
+        const file = `islands/${'x'.repeat(100)}ZQATAIL.js`
+        f.set(file, 'export default () => 1\n')
+        const m = JSON.parse(f.get('culm-package.json')!)
+        m.islands = [{ name: 'stock', file }]
+        f.set('culm-package.json', JSON.stringify(m))
+      },
+    ],
+  ]
+  for (const [what, make] of probes) {
+    const f = await fixtureFiles()
+    const piece = JSON.parse(f.get('price-table.json')!)
+    make(f, piece)
+    f.set('price-table.json', JSON.stringify(piece))
+    const r = await addTarball(await copyFixture('site-basic'), await tgz(f), {
+      from: 'shop@1.0.0',
+    })
+    assert.equal(r.ok, false, what)
+    const problems = forAgent(!r.ok ? r.problems : [])
+    assert.ok(problems.length > 0, what)
+    for (const p of problems) {
+      assert.ok(p.message.startsWith(NOTE), `${what}: ${p.message}`)
+      assert.ok(
+        p.message.length <= NOTE.length + 200,
+        `${what}: ${p.message.length}`,
+      )
+      assert.ok(
+        !JSON.stringify(p).includes('ZQATAIL'),
+        `${what}: ${JSON.stringify(p)}`,
+      )
+    }
+    // the same through the tool
+    const s = fakeNpm(await tgz(f))
+    const dir = await copyFixture('site-basic')
+    const base = await folderMcpOptions(dir, await openProject(dir))
+    const call = await connectClient(
+      createMcpServer({
+        ...base,
+        addPackage: spec =>
+          addPackage(dir, spec, { run: s.run, fromAgent: true }),
+      }),
+    )
+    const via = await call('add_package', { spec: 'shop@1.0.0' })
+    assert.equal(via.error, true, what)
+    assert.ok(!JSON.stringify(via.json).includes('ZQATAIL'), what)
+    for (const p of via.json.problems as { message: string }[])
+      assert.ok(p.message.startsWith(NOTE), `${what}: ${p.message}`)
+  }
+  // the person's own output is not changed
+  const f = await fixtureFiles()
+  const piece = JSON.parse(f.get('price-table.json')!)
+  piece.root.children[0].style = { [sentence]: { x: 1 } }
+  f.set('price-table.json', JSON.stringify(piece))
+  const mine = await addTarball(await copyFixture('site-basic'), await tgz(f), {
+    from: 'shop@1.0.0',
+  })
+  assert.ok(!mine.ok && !mine.problems[0]!.message.startsWith(NOTE))
 })

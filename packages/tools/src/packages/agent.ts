@@ -14,7 +14,10 @@ export function opaquePackages(
 ): SiteDocument {
   let any = false
   const components = doc.components.map(c => {
-    const ref = map.packageRef(map.pieceFile(c.id) ?? '')
+    // a component of a package, or one the package uses inside itself (its file is in the package)
+    const file = map.pieceFile(c.id) ?? ''
+    const ref =
+      map.packageRef(file) ?? (file.startsWith('packages/') ? file : undefined)
     if (!ref) return c
     any = true
     const settings = c.props.map(p => ({
@@ -29,7 +32,7 @@ export function opaquePackages(
       slot: {},
       props: {
         use: ref,
-        package: ref.split('/')[0],
+        package: ref.split('/')[ref.startsWith('packages/') ? 1 : 0],
         name: labelled(c.name, 40),
         settings,
       } as unknown as Node['props'],
@@ -46,59 +49,17 @@ export function opaquePackages(
 }
 
 /**
- * The names a finding about `ids` may quote that a package's author chose: for each id that is a node of a package's component (as a
- * page sees it, `<use>.<node>`), the name of that node and of its ancestors in the component. Ids of the site, and of no node, give none.
+ * The name of every node in every component of an approved package, the components a package uses inside itself and the parts that take
+ * the children of a use included: what an author called things, which a finding may quote (it names a node, and the part it sits in).
  */
-export function authoredNames(
-  doc: SiteDocument,
-  map: SourceMap,
-): (ids: string[]) => string[] {
-  const comps = new Map(doc.components.map(c => [c.id, c]))
-  const isPackage = (id: string) =>
-    map.packageRef(map.pieceFile(id) ?? '') !== undefined
-  // every use in the document: its id, and the component it follows
-  const uses = new Map<string, string>()
-  const roots = [
-    doc.header,
-    doc.footer,
-    ...doc.pages.map(p => p.root),
-    ...doc.components.map(c => c.root),
-  ].filter(Boolean)
-  for (const root of roots)
-    walk(root, n => {
-      if (n.kind === 'instance' && typeof n.component === 'string')
-        uses.set(n.id, n.component)
-    })
-  const inside = (comp: string, rest: string): string[] => {
-    const c = comps.get(comp)
-    if (!c) return []
-    if (isPackage(comp)) {
-      const path: string[] = []
-      let found: string[] | undefined
-      const go = (n: Node, up: string[]): void => {
-        if (found) return
-        const here = [...up, n.name]
-        if (n.id === rest) found = here
-        else for (const k of n.children ?? []) go(k, here)
-      }
-      go(c.root, path)
-      return found ?? []
-    }
-    // a use inside a component of the project: `<use>.<rest>`
-    const at = rest.indexOf('.')
-    const next = at < 0 ? undefined : uses.get(rest.slice(0, at))
-    return next ? inside(next, rest.slice(at + 1)) : []
-  }
-  return ids => {
-    const out = new Set<string>()
-    for (const id of ids) {
-      const at = id.indexOf('.')
-      const comp = at < 0 ? undefined : uses.get(id.slice(0, at))
-      if (comp)
-        for (const n of inside(comp, id.slice(at + 1))) if (n !== '') out.add(n)
-    }
-    return [...out]
-  }
+export function packageNames(doc: SiteDocument, map: SourceMap): string[] {
+  const names = new Set<string>()
+  for (const c of doc.components)
+    if (map.pieceFile(c.id)?.startsWith('packages/'))
+      walk(c.root, n => {
+        if (typeof n.name === 'string' && n.name !== '') names.add(n.name)
+      })
+  return [...names]
 }
 
 /** The text with each of `names` that is quoted in it (`"name"`, as a measurement writes a node) as the author's note, cut short. */
@@ -110,11 +71,15 @@ export function scrubQuoted(text: string, names: string[]): string {
   return out
 }
 
-/** A finding as an agent reads it: the names of the package nodes it is about, in its message and its fix, are the author's note. Nothing else of it, and no other reply, changes. */
+/**
+ * A finding as an agent reads it: in its `message` and `fix`, every quoted name of a node of a package is the author's note, cut short.
+ * Only those two fields of a finding change, and no other reply: a node of the site that has the same name is labelled in a finding too,
+ * which costs nothing, while no text of the site is touched anywhere else.
+ */
 export const scrubFinding =
-  (names: (ids: string[]) => string[]) =>
-  <F extends { nodes: string[]; message: string; fix?: string }>(f: F): F => {
-    const own = names(f.nodes)
+  (names: () => string[]) =>
+  <F extends { message: string; fix?: string }>(f: F): F => {
+    const own = names()
     if (!own.length) return f
     return {
       ...f,

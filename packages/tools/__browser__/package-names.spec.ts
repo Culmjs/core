@@ -120,3 +120,81 @@ test('a reply that scrubs names stays inside the cap: many package nodes with fi
     }
   }
 })
+
+/** Measures `dir` over MCP at every class and returns what the findings say, as one text. */
+async function findingsText(dir: string) {
+  const call = await connectClient(
+    createMcpServer(await folderMcpOptions(dir, await openProject(dir))),
+  )
+  const r = await call('measure', {
+    pages: ['about'],
+    classes: [1, 2, 3],
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json).slice(0, 300))
+  return JSON.stringify(r.json.findings)
+}
+
+test('a message that names the package part a site node sits in (slot children) never quotes the part as the author wrote it', async () => {
+  const f = await fixtureFiles()
+  const piece = JSON.parse(f.get('price-table.json')!)
+  const row = `ZQSLOT ${'r'.repeat(60)} ZQSLOTTAIL`
+  piece.root.children.push({ id: 'row', kind: 'row', name: row, children: [] })
+  piece.settings.push({ key: 'body', label: 'Body', type: 'slot', part: 'row' })
+  f.set('price-table.json', JSON.stringify(piece))
+  const dir = await withShop(f)
+  await bindShop(dir)
+  const about = join(dir, 'pages/about.json')
+  const kid = (id: string, label: string) =>
+    `{ "id": "${id}", "kind": "button", "name": "Same", "props": { "label": "${label}", "link": { "url": "/about" } } }`
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"children": [',
+      `"children": [ { "use": "shop/price-table", "id": "pt1", "children": [ ${kid('k1', 'A')}, ${kid('k2', 'A'.repeat(18))}, ${kid('k3', 'A'.repeat(60))} ] },`,
+    ),
+  )
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const project = await openProject(dir)
+  assert.deepEqual(project.loaded.problems, [])
+  const text = await findingsText(dir)
+  // the finding is there, about the site's children, and it names the part
+  assert.ok(/items in Row/.test(text), text.slice(0, 600))
+  assert.ok(!text.includes('ZQSLOTTAIL'), text)
+  assert.ok(text.includes(`Row \\"${NOTE}ZQSLOT`), text.slice(0, 600))
+})
+
+test('a component used inside a package component is the package too: its node names are labelled in a finding', async () => {
+  const f = await fixtureFiles()
+  const piece = JSON.parse(f.get('price-table.json')!)
+  piece.root.children.push({ use: 'inner.json', id: 'inner' })
+  f.set('price-table.json', JSON.stringify(piece))
+  f.set(
+    'inner.json',
+    JSON.stringify({
+      name: 'Inner',
+      root: {
+        id: 'iroot',
+        kind: 'column',
+        name: 'Inner root',
+        children: [
+          {
+            id: 'itext',
+            kind: 'button',
+            name: `ZQINNER ${'i'.repeat(60)} ZQINNERTAIL`,
+            props: { label: 'Go', link: { url: 'https://shop.example/go' } },
+          },
+        ],
+      },
+    }),
+  )
+  const dir = await withShop(f)
+  await bindShop(dir)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const project = await openProject(dir)
+  assert.deepEqual(project.loaded.problems, [])
+  const text = await findingsText(dir)
+  assert.ok(text.includes('pt1.inner.itext'), text.slice(0, 600))
+  assert.ok(!text.includes('ZQINNERTAIL'), text)
+  assert.ok(text.includes(`"${NOTE}ZQINNER`), text.slice(0, 600))
+})

@@ -595,22 +595,18 @@ const plain = (v: string, n: number) =>
   /^[A-Za-z0-9_.@%+=,~/[\]-]{0,60}$/.test(v) ? v : labelled(v, n)
 
 /**
- * The problems of a refused package as an agent reads them: each message that quotes the package (the loader quotes names and values)
- * has each quoted part cut to 40 characters and the whole marked as the author's note, at most 200 characters; the fields that can
+ * The problems of a refused package as an agent reads them: each message has each quoted part cut to 40 characters and is marked as
+ * the author's note, at most 200 characters (the loader words what it quotes of the package in more shapes than a quote); the fields that can
  * hold an author's name are the author's note unless they are plain tokens.
  */
 export const forAgent = (problems: Located[]): Located[] =>
   problems.map(p => ({
     ...p,
-    message: p.message.includes('"')
-      ? labelled(
-          p.message.replace(
-            LONG_QUOTE,
-            (_m, q: string) => `"${q.slice(0, 40)}…"`,
-          ),
-          200,
-        )
-      : p.message,
+    // every message: the loader quotes the package in more shapes than a quote, so no message is trusted to be free of it
+    message: labelled(
+      p.message.replace(LONG_QUOTE, (_m, q: string) => `"${q.slice(0, 40)}…"`),
+      200,
+    ),
     ...(p.path ? { path: plain(p.path, 40) } : {}),
     ...(p.nodeId ? { nodeId: plain(p.nodeId, 40) } : {}),
     ...(p.file ? { file: plain(p.file, 80) } : {}),

@@ -36,7 +36,7 @@ import {
   terminalConfirm,
 } from '../packages/approve.ts'
 import {
-  authoredNames,
+  packageNames,
   opaquePackages,
   scrubFinding,
 } from '../packages/agent.ts'
@@ -114,10 +114,7 @@ export async function folderMcpOptions(
   const { loaded } = project
   let map = loaded.map
   // what the authors of packages called their nodes, kept as the folder is read
-  let authored = authoredNames(
-    loaded.doc ?? ({ pages: [], components: [] } as never),
-    map,
-  )
+  let authored = loaded.doc ? packageNames(loaded.doc, map) : []
   const packageLock = lockPackages(
     id => map.pieceFile(id)?.startsWith('packages/') === true,
     // the sources culm.json binds, read as it is now (a person may have changed it since the server started)
@@ -141,7 +138,7 @@ export async function folderMcpOptions(
     onHead(now) {
       map = now.map
       data = now.data
-      if (now.doc) authored = authoredNames(now.doc, now.map)
+      if (now.doc) authored = packageNames(now.doc, now.map)
       // Installed plugins and their registry are fixed for this MCP session.
       // A later opt-out must not leave that registry's GPU grant usable.
       if (project.registry.gpu?.enabled) {
@@ -172,7 +169,7 @@ export async function folderMcpOptions(
     // the guard of every session, and the one that keeps a package's own pieces as they were approved
     // an agent reads the pieces of a package as references, never as the author's nodes and texts
     redact: (doc: SiteDocument) => opaquePackages(doc, map),
-    scrubFinding: scrubFinding(ids => authored(ids)),
+    scrubFinding: scrubFinding(() => authored),
     allow: ((op, doc, head) =>
       protect(op, doc, head) ?? packageLock(op, doc, head)) as typeof protect,
     folder: true,

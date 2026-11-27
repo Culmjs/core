@@ -111,9 +111,7 @@ export type McpOptions = {
   /** Folder sites: the document as an agent may read it (what a package's author wrote is not shown). Writes and builds use the document whole. */
   redact?(doc: SiteDocument): SiteDocument
   /** Folder sites: a finding as an agent may read it (its message quotes node names, which a package's author chose). */
-  scrubFinding?<F extends { nodes: string[]; message: string; fix?: string }>(
-    f: F,
-  ): F
+  scrubFinding?<F extends { message: string; fix?: string }>(f: F): F
 }
 
 type Obj = Record<string, unknown>
