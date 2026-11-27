@@ -64,7 +64,7 @@ Even this floor is 2,618 bytes over. With 38 bytes of room, no honest version of
 | …plus `frame-src 'self'` | none           | blocked | left         | left                         |
 | …plus `frame-src 'self'` | yes            | blocked | blocked      | blocked                      |
 
-With `sandbox="allow-scripts"` only (no `allow-forms`) the form post is refused by the sandbox in every row, whatever the policies say. A `<meta>` placed after content in the frame's `<body>` is ignored; put it first. `form-action` does not fall back to `default-src`, so the frame's `<meta>` must name it.
+With `sandbox="allow-scripts"` only (no `allow-forms`) the form post is refused by the sandbox in every row, whatever the policies say. The `frame meta after body content` variant measures this: with no host policy, a `<meta>` placed after a paragraph in the frame's `<body>` blocked nothing (with `allow-forms`, the `fetch`, the nested frame and the form post all reached the server; Chromium logs that the policy was delivered outside the `<head>`), while the same `<meta>` first blocked all three. Put it first. Under a host policy the frame is limited by the inherited policy in both positions. `form-action` does not fall back to `default-src`, so the frame's `<meta>` must name it.
 
 **(c) What the shared scripts put on `document` and `window`.** Task 6 re-runs these after a body swap. Observed by wrapping `EventTarget.prototype.addEventListener` and the observer constructors, running each script, running it again, then swapping the body and running it again.
 

@@ -368,12 +368,15 @@ async function frameProbe(
       'strict+frame-src none',
       'strict+frame-src self',
     ])
-      for (const meta of [false, true]) {
+      for (const meta of ['no', 'first', 'after body content']) {
         // The frame's script names the server origin, so start the server first and fill the page in afterwards.
         const routes: Record<string, Route> = {}
         const srv = await serve(routes)
         const script = probe(srv.origin)
-        const doc = `${meta ? FRAME_META : ''}<body><script>${script}</script></body>`
+        const doc =
+          meta === 'after body content'
+            ? `<body><p>content</p>${FRAME_META}<script>${script}</script></body>`
+            : `${meta === 'first' ? FRAME_META : ''}<body><script>${script}</script></body>`
         const host = `<!doctype html><iframe sandbox="${sandbox}" srcdoc="${esc(doc)}"></iframe><script>${hostScript}</script>`
         const host256 = sriFn('sha256', hostScript)
         const scriptSrc = `script-src '${host256}' '${sriFn('sha256', script)}'`
@@ -394,7 +397,7 @@ async function frameProbe(
         )
         const left = (k: string) => srv.hits.some(h => h.includes('/hit/' + k))
         results[
-          `sandbox="${sandbox}" | host ${hostPolicy} | frame meta ${meta ? 'yes' : 'no'}`
+          `sandbox="${sandbox}" | host ${hostPolicy} | frame meta ${meta}`
         ] = {
           frameLoaded: !!(await page.evaluate<number>('window.loaded')),
           frameScriptRan: ran,
