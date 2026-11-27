@@ -132,9 +132,9 @@ The three per-script ceilings add up to 12,000, so `appScripts` at 12,000 is exa
 **Owner's decision, 2026-11-26: approved as proposed.**
 
 - `sharedScripts` stays 20,000 and counts base, states, timeline and the GPU loader and host.
-- `appScripts` is 12,000 and counts live, nav and islands together (each island module counts here too, when islands arrive).
+- `appScripts` is 12,000 and counts live, nav and islands together (each island module the page loads counts here too).
 - Per script: `liveScript` 6,000, `navScript` 2,500, `islandsScript` 3,500. Each island module (`islandModule`) is 20,000 unless it declares less.
-- `checkBudgets` checks the shared scripts against 20,000, live + nav + islands against `appScripts`, and each script against its own ceiling.
+- `checkBudgets` checks the shared scripts against 20,000, live + nav + islands + the bytes of the island modules the page loads against `appScripts`, and each script against its own ceiling.
 - No other ceiling changes: base 10,000, states 6,193, timeline 8,192, GPU host 9,513, CSS 16,000, elements 2,000, depth 12. The GPU figures (9,513 for the host and 19,962 for the worst page) stay as measured, and `gpuHost.ts` and `gpuWorker.ts` are not touched.
 
 ## Decisions recorded in Task 2 (policy)

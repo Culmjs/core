@@ -2,6 +2,7 @@ import type { Code, Node, PropField, Problem } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
 import { islandProblems, type Setting } from '../registry/index.ts'
+import { isKept } from '../registry/island.ts'
 import { idOf, type Bad, type Ctx, type Entry, type TCtx } from './common.ts'
 
 type Say = (message: string, path?: string, code?: Code) => void
@@ -117,7 +118,7 @@ export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
       break
     }
   const def = c.reg.island(w.props?.island as string)
-  if (def?.persistent) persistent(c, t, e, def.name, say)
+  if (def && isKept(def, w.props)) persistent(c, t, e, def.name, say)
 }
 
 /** What a page needs to keep an island across a change of page: one such island of the name, nothing repeated, and no trigger inside it. */

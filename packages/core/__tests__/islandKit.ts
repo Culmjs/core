@@ -1,6 +1,6 @@
 import { createRegistry } from '../src/index.ts'
 import type { IslandDef, Node, Plugin, Registry } from '../src/index.ts'
-import { text } from './kit.ts'
+import { siteWith, text } from './kit.ts'
 
 export const counter = (more: Partial<IslandDef> = {}): IslandDef => ({
   name: 'counter',
@@ -55,3 +55,25 @@ export const island = (
   children: [text(`${id}fb`, 'Fallback')],
   ...more,
 })
+
+/** A site whose home page holds `n` uses of one component (`box1`) whose root is an island named `part`. */
+export const withUses = (n: number, more: Partial<Node> = {}) => {
+  const doc = siteWith(
+    Array.from(
+      { length: n },
+      (_, i) =>
+        ({
+          id: `u${i + 1}`,
+          kind: 'instance',
+          name: `u${i + 1}`,
+          slot: {},
+          component: 'box1',
+          ...more,
+        }) as Node,
+    ),
+  )
+  doc.components = [
+    { id: 'box1', name: 'Box', root: island('part'), props: [], variants: [] },
+  ] as never
+  return doc
+}

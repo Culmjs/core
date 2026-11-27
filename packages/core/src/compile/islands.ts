@@ -1,5 +1,7 @@
 import type { RegisteredIsland } from '../registry/index.ts'
-import { islandFile } from '../registry/island.ts'
+import { isKept, islandFile } from '../registry/island.ts'
+import { shownOn } from '../layout/placement.ts'
+import type { Node, Problem } from '../document/index.ts'
 import {
   ISLANDS_INTEGRITY,
   ISLANDS_PATH,
@@ -37,7 +39,7 @@ export function islandElement(b: Build): HtmlNode {
       if (p.settings && Object.keys(p.settings).length)
         a['data-i-c'] = JSON.stringify(p.settings)
       if (def.sources?.length) a['data-i-src'] = def.sources.join(' ')
-      if (def.persistent) {
+      if (isKept(def, p)) {
         a['data-n-keep'] = ''
         a.id = `i-${def.name}`
       }
@@ -98,3 +100,41 @@ export const islandAssets = (used: IslandUse[]) => [
   { path: ISLANDS_PATH, content: ISLANDS_SCRIPT },
   ...used.map(u => ({ path: u.file.path, content: u.def.module })),
 ]
+
+const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
+
+/**
+ * A persistent island is one element with one id for the whole page, so nav can move it: a second one of the name, or one in a repeating
+ * node (a copy for each row), is refused. Read from the trees as the page draws them, so a use of a component counts as the parts it puts in.
+ */
+export function persistentProblems(
+  trees: Node[],
+  islands: ReadonlyMap<string, RegisteredIsland>,
+): Problem[] {
+  const out: Problem[] = []
+  const seen = new Set<string>()
+  const visit = (w: Node, repeated: boolean) => {
+    if (LAYOUTS.every(l => !shownOn(w, l))) return
+    const name = w.kind === 'island' ? w.props?.island : undefined
+    const def = typeof name === 'string' ? islands.get(name) : undefined
+    if (def && isKept(def, w.props ?? {})) {
+      const why = repeated
+        ? 'sits in a repeating node, which draws a copy for each row'
+        : seen.has(def.name)
+          ? 'is used twice on one page (a use of a component counts)'
+          : undefined
+      seen.add(def.name)
+      if (why)
+        out.push({
+          code: 'INVALID_NODE',
+          message: `The persistent island "${def.name}" ${why}; a page keeps one.`,
+          nodeId: w.id,
+          path: 'props.island',
+        })
+    }
+    for (const c of w.children ?? [])
+      visit(c, repeated || w.repeat !== undefined)
+  }
+  for (const t of trees) visit(t, false)
+  return out
+}

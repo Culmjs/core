@@ -228,6 +228,9 @@ test('throwing_island_keeps_fallback: a module that throws, fails to parse or th
     place('toplevel'),
     place('syntax'),
     place('nodefault'),
+    place('asyncboom'),
+    place('asyncload'),
+    place('asyncok'),
     place('fine'),
   ])
   const { p } = await open(t, doc, [
@@ -241,11 +244,37 @@ test('throwing_island_keeps_fallback: a module that throws, fails to parse or th
     ),
     def('syntax', `export default function mount(el) {{{`),
     def('nodefault', `export const x = 1`),
+    def(
+      'asyncboom',
+      `export default async function mount(el){ el.textContent='half'; await 0; throw new Error('boom-async') }`,
+    ),
+    def(
+      'asyncload',
+      `export default async function mount(el, s, ctx){ el.textContent='half'; await ctx.load('items') }`,
+    ),
+    def(
+      'asyncok',
+      `export default async function mount(el){ await 0; el.textContent='mounted-asyncok'; return () => {} }`,
+    ),
     def('fine', probe('fine')),
   ])
   await until(p, `window.__m && __m.includes('fine')`)
+  await until(
+    p,
+    `document.querySelector('[data-i=asyncok]').textContent === 'mounted-asyncok'`,
+  )
   await sleep(250)
   assert.equal(await text_(p, 'fine'), 'mounted-fine')
+  // a rejecting async mount, and one whose ctx.load is refused, put the fallback back too
+  for (const n of ['asyncboom', 'asyncload'])
+    assert.equal(await text_(p, n), `Fallback ${n}`, n)
+  // and none of it is left as an unhandled rejection
+  assert.ok(
+    !p.errors.some(e =>
+      /boom-async|Error: items|in promise|unhandled/i.test(e),
+    ),
+    JSON.stringify(p.errors),
+  )
   // the fallback is back whole (what the page drew), not what the module wrote before it threw
   for (const n of ['boom', 'toplevel', 'syntax', 'nodefault'])
     assert.equal(await text_(p, n), `Fallback ${n}`, n)
@@ -452,4 +481,44 @@ test('ctx.load goes through the live script: a declared source returns its rows,
     p.errors.filter(e => !/401|Failed to load/.test(e)),
     [],
   )
+})
+
+test('cleanup_runs for an async mount: the function its promise resolved to runs when a swap takes the island out', async t => {
+  const doc = siteWith([text('home', 'Home page'), place('aclock')], {
+    title: 'Home',
+    navigation: 'swap',
+  })
+  doc.header.children = [
+    go('lhome', 'Home', '/'),
+    go('labout', 'About', '/about'),
+  ]
+  doc.pages.push({
+    id: 'about',
+    title: 'About',
+    slug: '/about',
+    icon: 'info',
+    on: true,
+    inMenu: false,
+    inFooter: false,
+    root: node('aboutroot', 'column', [text('about', 'About page')]),
+  })
+  const { p } = await open(t, doc, [
+    def(
+      'aclock',
+      `export default async function mount(el) {
+        await 0
+        el.textContent = 'tick'
+        return () => (window.__cleaned = window.__cleaned || []).push('aclock')
+      }`,
+    ),
+  ])
+  await until(
+    p,
+    `document.querySelector('[data-i=aclock]').textContent === 'tick'`,
+  )
+  await p.evaluate(`window.__same = 1`)
+  await visit(p, '/about/', 'About page')
+  assert.equal(await p.evaluate(`window.__same`), 1)
+  await until(p, `(window.__cleaned || []).includes('aclock')`)
+  assert.deepEqual(p.errors, [])
 })

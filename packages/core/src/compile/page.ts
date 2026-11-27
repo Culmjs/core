@@ -61,6 +61,7 @@ import {
   islandAssets,
   islandScripts,
   islandTags,
+  persistentProblems,
   usedIslands,
 } from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
@@ -660,6 +661,7 @@ export function build(
     stats,
     problems: [
       ...cutProblems(p.over),
+      ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
       ...checkBudgets(stats).filter(b => !(p.over && b.path === 'elements')),
     ],

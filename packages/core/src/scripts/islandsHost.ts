@@ -6,8 +6,8 @@ type J = any
  * (`_culm/islands.js`, with an integrity hash), on every page that draws an island. An island is an element with `data-i` (its name) and
  * `data-i-load`; its module is `data-i-m`, which the page also loads as a `<script type="module">` (the policy lists only hashes, and an
  * `import()` of a file the page has not loaded that way is refused). The module's default export is `mount(el, settings, ctx)`: the
- * children of `el` are the fallback, taken out before the call and put back if it throws or the module cannot load. What `mount` returns,
- * if a function, runs once the element has left the document.
+ * children of `el` are the fallback, taken out before the call and put back if it throws, rejects or the module cannot load. What `mount` returns,
+ * or the promise of an async `mount` resolves to, if a function, runs once the element has left the document.
  *
  * One `IntersectionObserver` (for `visible`, and `ctx.visible`), one `ResizeObserver` (for `ctx.on('size')`) and one `MutationObserver`
  * serve every island. The `MutationObserver` is how it learns of a change of page in place: an island that is no longer in the document is
@@ -67,12 +67,19 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
               on: (t: string, f: J) => (t == 'size' ? s.r : s.v).push(f),
               size: Object.assign(s.z, box(e)),
             }
-          e.textContent = ''
-          try {
-            s.c = m.default(e, s.k, ctx)
-          } catch {
+          const back = () => {
             e.textContent = ''
             e.append(...kids)
+          }
+          e.textContent = ''
+          try {
+            const r = m.default(e, s.k, ctx)
+            s.c = r
+            // an async mount: a rejection puts the fallback back, and the function it resolves to is the cleanup
+            if (r && r.then)
+              r.then((f: J) => (all.has(e) ? (s.c = f) : call(f)), back)
+          } catch {
+            back()
           }
         })
         .catch(() => 0)

@@ -21,7 +21,6 @@ import type { ApplyResult, SiteStore } from '@culmjs/core/ops'
 import { loadFiles, loadFolder, readFolder } from './load.ts'
 import type { Loaded } from './load.ts'
 import type { Located } from './plugins.ts'
-import { islandWrites } from './islands.ts'
 import { fileEdits } from './write.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
@@ -624,17 +623,6 @@ export async function fileStore(
         // 4. the edits, and the files as they are now
         const restored = await restoreEdits(c, head, mine)
         const edits = restored ?? fileEdits(loaded.doc, c.doc, loaded, registry)
-        // island code is a person's file: no revision writes, changes or removes one
-        const stray = islandWrites([
-          ...Object.keys(edits.write),
-          ...edits.remove,
-        ])
-        if (stray.length)
-          return end<Refusal>({
-            ok: false,
-            code: 'SOURCE_CONFLICT',
-            problems: stray,
-          })
         if (edits.problems.length)
           return end<Refusal>({
             ok: false,

@@ -195,3 +195,10 @@ export function islandFile(def: IslandDef) {
   }
   return f
 }
+
+/** Whether a page keeps this island across a change of page in place. One place decides, for the writer of the page and for the checks. */
+export const isKept = (
+  def: RegisteredIsland,
+  props: { run?: unknown } = {},
+): boolean =>
+  def.persistent === true && def.trust === 'in-page' && props.run !== 'framed'

@@ -110,19 +110,6 @@ export function loadIslands(
   return out
 }
 
-/** The problems of a revision that would write a file of an island: the code of an island is a person's file, and nothing a revision does reaches it. */
-export function islandWrites(paths: Iterable<string>): Located[] {
-  return [...paths]
-    .filter(p => p === 'islands' || p.startsWith('islands/'))
-    .map(file => ({
-      code: 'POLICY_VIOLATION' as const,
-      message: `${file} is island code, a person's file: a revision cannot create, change or remove it.`,
-      file,
-      line: 1,
-      column: 1,
-    }))
-}
-
 /** The SHA-256 of every `islands/*.js` of the project (project-relative paths), in path order: passed to the build identity beside the fonts and assets. */
 export async function islandHashes(dir: string) {
   const { files } = await walkFiles(dir, ['islands'], islandModule, true)

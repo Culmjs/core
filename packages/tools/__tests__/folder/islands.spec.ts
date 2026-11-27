@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildIdentity } from '@culmjs/core'
@@ -9,7 +9,7 @@ import { RESERVED } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
 import { SOURCES } from '../../src/shared.ts'
-import { islandWrites } from '../../src/folder/islands.ts'
+import { fileEdits } from '../../src/folder/write.ts'
 import { files, serve } from '../mcp/serve.ts'
 
 const JS = 'export default function mount(el, s) { el.textContent = s.label }\n'
@@ -190,44 +190,93 @@ test('identity_follows_the_module through buildSite: a byte of the module is ano
   assert.notEqual(changed.manifest.build, first.manifest.build)
 })
 
-test('an MCP write leaves the files of islands/ as they were', async () => {
+const islandFiles = async (dir: string) =>
+  Object.fromEntries(
+    Object.entries(await files(dir)).filter(([f]) => f.startsWith('islands/')),
+  )
+/** Every file of `.culm/` (revision records, journals): none may name a file of islands/. */
+const culmNames = async (dir: string) => {
+  const out: string[] = []
+  for (const f of await readdir(join(dir, '.culm'), { recursive: true }))
+    try {
+      const t = await readFile(join(dir, '.culm', f), 'utf8')
+      if (t.includes('islands/')) out.push(f)
+    } catch {
+      // a folder
+    }
+  return out
+}
+
+test('no operation reaches islands/: a batch of every kind of change, then a restore to the start, leave the files of islands/ byte for byte as the person has them', async () => {
   const dir = await withIsland()
   await useOnAbout(dir)
   const { call } = await serve(dir)
-  const before = await files(dir)
-  const head = (await call('describe')).json
-  const r = await call('apply', {
-    baseRevision: head.revision,
-    key: 'rename',
-    ops: [{ op: 'setSite', name: 'Renamed' }],
+  const first = await islandFiles(dir)
+  assert.deepEqual(Object.keys(first), [
+    'islands/counter.js',
+    'islands/counter.json',
+  ])
+  const start = (await call('describe')).json.revision
+  const apply = async (key: string, ops: unknown[]) => {
+    const r = await call('apply', {
+      baseRevision: (await call('describe')).json.revision,
+      key,
+      ops,
+    })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+    return r.json
+  }
+  await apply('rename', [{ op: 'setSite', name: 'Renamed' }])
+  // the person edits the module by hand between two revisions
+  const mine = JS.replace('label', 'name') + '// by hand\n'
+  await writeFile(join(dir, 'islands/counter.js'), mine)
+  await apply('page', [
+    {
+      op: 'addPage',
+      title: 'Third',
+      slug: '/third',
+      page: 'third',
+      inMenu: false,
+    },
+  ])
+  // the island node itself, its page and the page that holds it are changed and removed
+  await apply('island', [{ op: 'remove', tree: { page: 'about' }, id: 'isl' }])
+  await apply('gone', [{ op: 'removePage', page: 'third' }])
+  const now = await islandFiles(dir)
+  assert.deepEqual(now, { ...first, 'islands/counter.js': mine })
+  assert.deepEqual(await culmNames(dir), [])
+  const back = await call('restore', {
+    to: start,
+    baseRevision: (await call('describe')).json.revision,
+    key: 'back',
   })
-  assert.equal(r.error, false, JSON.stringify(r.json))
-  const after = await files(dir)
-  for (const f of ['islands/counter.js', 'islands/counter.json'])
-    assert.equal(after[f], before[f], f)
-  assert.deepEqual(
-    Object.keys(after).filter(f => f.startsWith('islands/')),
-    ['islands/counter.js', 'islands/counter.json'],
-  )
+  assert.equal(back.error, false, JSON.stringify(back.json))
+  assert.deepEqual(await islandFiles(dir), now)
+  assert.deepEqual(await culmNames(dir), [])
+  // a restore brought the island node back, and the build finds the module the person has
+  const project = await openProject(dir)
+  assert.deepEqual(project.loaded.problems, [])
+  assert.equal(project.registry.island('counter')?.module, mine)
 })
 
-test('a revision that would write, change or remove a file of islands/ is POLICY_VIOLATION, located at the file', () => {
-  const hit = islandWrites([
-    'pages/home.json',
-    'islands/counter.js',
-    'islands/new.json',
-    'islands',
-  ])
+test('fileEdits of any change to the document names only pages, pieces and site.json, never a file of islands/', async () => {
+  const dir = await withIsland()
+  await useOnAbout(dir)
+  const project = await openProject(dir)
+  const doc = project.loaded.doc!
+  const changed = structuredClone(doc)
+  changed.name = 'Other'
+  changed.pages = changed.pages.slice(1)
+  changed.pages[0]!.root.children = []
+  const edits = fileEdits(doc, changed, project.loaded, project.registry)
+  const named = [...Object.keys(edits.write), ...edits.remove]
+  assert.ok(named.length > 0)
   assert.deepEqual(
-    hit.map(h => [h.code, h.file, h.line]),
-    [
-      ['POLICY_VIOLATION', 'islands/counter.js', 1],
-      ['POLICY_VIOLATION', 'islands/new.json', 1],
-      ['POLICY_VIOLATION', 'islands', 1],
-    ],
-  )
-  assert.deepEqual(
-    islandWrites(['pages/a.json', 'site.json', 'effects/m.frag']),
+    named.filter(f => f.startsWith('islands')),
     [],
+  )
+  assert.ok(
+    named.every(f => /^(site\.json|pages\/|pieces\/)/.test(f)),
+    named.join(),
   )
 })

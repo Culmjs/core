@@ -55,13 +55,19 @@ function gpuIdentity(doc: SiteDocument, registry: Registry) {
   return [registered, custom]
 }
 
-/** Every island a used one in the document is, whole (its module text included), by name: a changed module is another build. Undefined when the site draws none. */
+/**
+ * Every island the document draws, whole (its module text included), by name: a changed module is another build. Undefined when the site draws none.
+ * A component use can set a part to another island (`overrides`, `set`), which the nodes alone do not name, so when the document holds an island and
+ * a component use, every registered island counts: an unused one moving the identity of such a site is the price of never missing a used one.
+ */
 function islandIdentity(doc: SiteDocument, registry: Registry) {
   const names = new Set<string>()
   const seen = new Set<unknown>()
+  let uses = false
   function walk(node: Node | undefined) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
+    if (node.kind === 'instance') uses = true
     const name = node.kind === 'island' ? node.props?.island : undefined
     if (typeof name === 'string') names.add(name)
     if (Array.isArray(node.children)) for (const c of node.children) walk(c)
@@ -72,7 +78,7 @@ function islandIdentity(doc: SiteDocument, registry: Registry) {
   for (const c of Object.values(doc.components ?? {})) walk(c?.root)
   const used = registry
     .islands()
-    .filter(i => names.has(i.name))
+    .filter(i => names.size > 0 && (uses || names.has(i.name)))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   return used.length ? used : undefined
 }

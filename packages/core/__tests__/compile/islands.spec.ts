@@ -4,7 +4,7 @@ import test from 'node:test'
 import { buildIdentity } from '../../src/compile/index.ts'
 import { compilePage, compileSite } from '../../src/compile/index.ts'
 import { catalogue } from '../../src/ops/index.ts'
-import type { IslandDef, SiteDocument } from '../../src/index.ts'
+import type { IslandDef, Node, SiteDocument } from '../../src/index.ts'
 import {
   ISLANDS_INTEGRITY,
   ISLANDS_PATH,
@@ -13,8 +13,8 @@ import {
 import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
 import { toElements } from '../../src/compile/elements.ts'
 import { writeHtml } from '../../src/compile/index.ts'
-import { siteWith, text, twoPages } from '../kit.ts'
-import { counter, island, registryWith } from '../islandKit.ts'
+import { DEMO_PLUGIN, projectsList, siteWith, text, twoPages } from '../kit.ts'
+import { counter, island, registryWith, withUses } from '../islandKit.ts'
 
 const links = { page: (s: string) => s, file: (id: string) => `/f/${id}` }
 const API = { name: 'api', url: 'https://api.example.com' }
@@ -292,4 +292,83 @@ test('fails closed: an island of a plug-in that is not in-page, or asked to run 
     assert.ok(!/data-i|min-height/.test(out), out)
     assert.match(out, /Fallback/)
   }
+})
+
+test('identity_follows_the_module: an island a component use sets to another island moves the identity when that module changes', async () => {
+  const other = (module: string) => counter({ name: 'other', module })
+  const reg = (module: string) => {
+    const r = registryWith(counter())
+    r.use({
+      name: 'more',
+      version: 1,
+      api: [1],
+      runs: ['build'],
+      trust: 'in-page',
+      islands: [other(module)],
+    })
+    return r
+  }
+  const doc = withUses(1, {
+    overrides: { part: { props: { island: 'other' } } },
+  })
+  const base = 'export default function mount(el){el.textContent="1"}'
+  const r = reg(base)
+  const html = compilePage(doc, 'home', { registry: r, links })
+  assert.ok(html.ok && /data-i="other"/.test(html.html))
+  const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
+  assert.notEqual(await id(base), await id(base.replace('1', '2')))
+})
+
+test('a persistent island is refused where the page would write its id twice: two uses of a component, or a use in a repeat', () => {
+  const reg = registryWith(counter({ persistent: true }))
+  const problems = (doc: SiteDocument, r = reg, rows: unknown[] = []) => {
+    const x = compilePage(doc, 'home', {
+      registry: r,
+      links,
+      data: { rows: { projects: rows as never } },
+    })
+    assert.ok(x.ok, JSON.stringify(!x.ok && x.problems))
+    return x.problems
+  }
+  assert.deepEqual(problems(withUses(1)), [])
+  const twice = problems(withUses(2))
+  assert.equal(twice.length, 1)
+  assert.equal(twice[0]!.code, 'INVALID_NODE')
+  assert.equal(twice[0]!.nodeId, 'u2')
+  assert.match(twice[0]!.message, /persistent island "counter"/)
+  // the same island once on the page and once more through a component
+  const mixed = withUses(1)
+  mixed.pages[0]!.root.children!.push(island('plain'))
+  assert.equal(problems(mixed).length, 1)
+  // a use inside a repeating list: one copy a row
+  const r2 = registryWith(counter({ persistent: true }))
+  r2.use(DEMO_PLUGIN)
+  const listed = withUses(0)
+  listed.pages[0]!.root.children = [
+    {
+      ...projectsList(),
+      children: [
+        {
+          id: 'row',
+          kind: 'column',
+          name: 'row',
+          slot: {},
+          children: [
+            {
+              id: 'ui',
+              kind: 'instance',
+              name: 'ui',
+              slot: {},
+              component: 'box1',
+            } as Node,
+          ],
+        },
+      ],
+    },
+  ]
+  const inList = problems(listed, r2, [{ title: 'a' }, { title: 'b' }])
+  assert.ok(inList.length >= 1)
+  assert.ok(inList.every(p => p.code === 'INVALID_NODE'))
+  // an island that is not persistent is any number of times
+  assert.deepEqual(problems(withUses(2), registryWith(counter())), [])
 })
