@@ -28,7 +28,7 @@ Checked on 2026-11-27 from `core/` on the branch `stage-5` at `8a699b8`.
 - **DIFFERENCE 1: the task documents are not on this branch.** `docs/agent-comparison/` exists on `stage-2`, `stage-3` and the tag `culm-stage-2`, and not on `stage-5` or `main`. The harness reads the tasks from `docs/agent-comparison/tasks` (`checks.ts`, `TASKS`). Before the run they must be put back, for example `git checkout culm-stage-2 -- docs/agent-comparison/checks.md docs/agent-comparison/parameters.md docs/agent-comparison/tasks`, and then they are the frozen bytes listed above.
 - **DIFFERENCE 2: the driver version.** The Codex CLI installed is 0.171.0; stage 2d used 0.170.0. The report must state it.
 - **DIFFERENCE 3: the rest of the harness is not provably frozen.** The harness folder is git-ignored. Its `run.ts`, `codex.ts`, `report.ts`, `records.ts`, `metrics.ts`, `judge.ts`, `baseline.ts` and `references.ts` carry a modification date of 2026-11-22, after the stage 2d record (2026-11-21), because of the stage 3 comparisons. Only `checks.ts` (the acceptance checks) is pinned by a hash. `arms/*.ts`, `deps.ts` and `evo-client.ts` date from 2026-11-21.
-- **DIFFERENCE 4: the Culm arm does not follow the commit by itself.** The arm runs the `culm` that is installed in `/private/var/tmp/culm-ac/_deps`, packed on 2026-11-22. That copy has no `packages/` folder of `@culmjs/tools`, so it is not stage 5. The harness says: "Delete `/private/var/tmp/culm-ac/_deps` to rebuild it after a change to the packages." The folder is read-only; it must be removed (`chmod -R u+w` first) so that `ensureDeps()` packs this commit. This is the only change to the harness the plan allows ("point the culm arm at this commit"); it was not made in this record, because no run was started.
+- **DIFFERENCE 4: the Culm arm does not follow the commit by itself.** The arm runs the `culm` that is installed in the harness's cached dependency folder (`_deps` in its work area), packed on 2026-11-22. That copy has no `packages/` folder of `@culmjs/tools`, so it is not stage 5. The harness says to delete that folder to rebuild it after a change to the packages. The folder is read-only; it must be removed (`chmod -R u+w` first) so that `ensureDeps()` packs this commit. This is the only change to the harness the plan allows ("point the culm arm at this commit"); it was not made in this record, because no run was started.
 
 ## What the run needs
 
@@ -38,7 +38,7 @@ Checked on 2026-11-27 from `core/` on the branch `stage-5` at `8a699b8`.
 | The owner's authorisation of the paid run           | **Not given at the time of this record.** The run is not started until it is.                                                                                                                             |
 | The EvoScholar MCP instance at `localhost:3200/mcp` | Not needed: the owner dropped the EvoScholar arm. (For the record, nothing listens on port 3200 here.)                                                                                                    |
 | Frozen task documents on disk                       | Put back from `culm-stage-2` (DIFFERENCE 1).                                                                                                                                                              |
-| A rebuilt `_deps`                                   | Delete `/private/var/tmp/culm-ac/_deps` (DIFFERENCE 4).                                                                                                                                                   |
+| A rebuilt `_deps`                                   | Delete the harness's cached `_deps` folder (DIFFERENCE 4).                                                                                                                                                |
 | A Chrome for the measure step                       | `CULM_CHROME` or a system Chrome, as in stage 2d.                                                                                                                                                         |
 
 ## The profile
@@ -58,7 +58,7 @@ Run from `core/`. The plan writes `T packages-private/agent-compare/run.ts ...`;
 ```sh
 # 1. frozen documents back on disk (DIFFERENCE 1) and a fresh Culm install for the arm (DIFFERENCE 4)
 git checkout culm-stage-2 -- docs/agent-comparison/checks.md docs/agent-comparison/parameters.md docs/agent-comparison/tasks
-chmod -R u+w /private/var/tmp/culm-ac/_deps && rm -rf /private/var/tmp/culm-ac/_deps
+chmod -R u+w "$DEPS" && rm -rf "$DEPS"   # DEPS: the harness's cached dependency folder (see DIFFERENCE 4)
 
 # 2. the run: 12 tasks, culm and coding, runs 1 to 3, 15 minutes each
 TSX_DISABLE_CACHE=1 node --conditions=@culmjs/source --import tsx packages-private/agent-compare/run.ts \

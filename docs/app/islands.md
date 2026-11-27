@@ -88,5 +88,5 @@ The frame runtime is 714 bytes and counts **once for each frame the page draws**
 ## What is not measured
 
 - Safari and Firefox: the sandbox, policy inheritance, `srcdoc` handling, and module tags with `integrity` under a hash-only policy have been run in Chromium only. An owner item.
-- A frame that arrives by an in-place swap or is reloaded after it started; a page with embeds (they add `frame-src` origins a frame could send itself to).
+- A frame reloaded after it started; a page with embeds (they add `frame-src` origins a frame could send itself to).
 - Anything beyond the tests in `packages/tools/__browser__/frame-attacks.spec.ts` and `cuj6.spec.ts`. A safety property counts as established only when its test exists and passes; these two files are the tests.

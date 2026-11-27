@@ -39,7 +39,7 @@ const server = createMcpServer({
 })
 ```
 
-`createMcpServer` returns an unconnected SDK `Server`. Connect it to a transport yourself. `build` is `UNSUPPORTED_CAPABILITY` unless you pass a `build` function.
+`createMcpServer` returns an unconnected SDK `Server`. Connect it to a transport yourself. `build` is `UNSUPPORTED_CAPABILITY` unless you pass a `build` function. A host that builds its own server this way does not get the package guards: `lockPackages`, the agent-read redaction `opaquePackages` and `scrubFinding` are not exported (only `protect` is), so such a host must use the CLI's server or accept the gap.
 
 ## Every reply
 
