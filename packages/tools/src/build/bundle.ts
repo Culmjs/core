@@ -10,14 +10,24 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { FONTS, buildIdentity, compileSite, policyHeader } from '@culmjs/core'
-import type { CompiledSite, Manifest, SiteDocument } from '@culmjs/core'
+import {
+  FONTS,
+  buildIdentity,
+  compileSite,
+  policyHeader,
+  walk,
+} from '@culmjs/core'
+import type { CompiledSite, Manifest, Node, SiteDocument } from '@culmjs/core'
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
 import type { Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
+import { LOCK_FILE } from '../packages/lock.ts'
+import { fileHashes as packageHashes } from '../packages/facts.ts'
+import { readPackages } from '../packages/read.ts'
+import { packagesOf } from '../packages/view.ts'
 
 export const MANIFEST_FILE = 'culm-manifest.json'
 
@@ -67,6 +77,37 @@ const bad = (message: string, extra: Partial<Located> = {}): Located => ({
   message,
   ...extra,
 })
+
+/** The packages the document uses: one of its components is used (by a page, the header or the footer, or by a component that is), or one of its islands is drawn. */
+function usedPackages(
+  doc: SiteDocument,
+  loaded: Loaded,
+  registry: Project['registry'],
+  held: ReadonlyMap<string, unknown>,
+): Set<string> {
+  const comps = new Map(doc.components.map(c => [c.id, c]))
+  const seen = new Set<string>()
+  const used = new Set<string>()
+  const visit = (root: Node): void =>
+    walk(root, n => {
+      if (n.kind === 'island') {
+        const owner = registry.island(String(n.props?.island))?.plugin
+        if (owner !== undefined && held.has(owner)) used.add(owner)
+      }
+      if (n.kind !== 'instance' || !n.component || seen.has(n.component)) return
+      seen.add(n.component)
+      const at = /^packages\/([^/]+)\//.exec(
+        loaded.map.pieceFile(n.component) ?? '',
+      )
+      if (at) used.add(at[1]!)
+      const c = comps.get(n.component)
+      if (c) visit(c.root)
+    })
+  for (const p of doc.pages) visit(p.root)
+  visit(doc.header)
+  visit(doc.footer)
+  return used
+}
 
 /** A page that is on may not take a path build writes. Shared with the dev server. */
 export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
@@ -189,6 +230,8 @@ export async function buildSite(
       manifest: Manifest
       files: string[]
       policyDelivery: PolicyDelivery
+      /** What the build says without failing: a package that is waiting for approval and is not used. */
+      notices: Located[]
     }
   | { ok: false; problems: Located[] }
 > {
@@ -225,6 +268,29 @@ export async function buildSite(
 
   problems.push(...slugProblems(doc, loaded))
 
+  // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
+  // differs on disk from the approval fails the build whether or not the site uses it.
+  const held = packagesOf(registry)
+  const now = await readPackages(dir)
+  problems.push(...now.problems)
+  for (const p of now.states.values())
+    if (p.status === 'changed' || p.status === 'invalid')
+      problems.push(...p.problems)
+  for (const [name, was] of held) {
+    const p = now.states.get(name)
+    if (
+      was.status === 'approved' &&
+      (p?.status !== 'approved' || p.current !== was.current)
+    )
+      problems.push({
+        code: 'POLICY_VIOLATION',
+        message: `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
+        file: LOCK_FILE,
+        line: 1,
+        column: 1,
+      })
+  }
+
   const { files: media_, refused, hashes } = await media(dir)
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
   const site = compileSite(doc, {
@@ -245,6 +311,12 @@ export async function buildSite(
     build: await buildIdentity(doc, loaded.data, registry, [
       ...hashes,
       ...(await islandHashes(dir)),
+      // every file of a package the site uses is an input too, so another approved version is another build
+      ...[...usedPackages(doc, loaded, registry, held)].flatMap(name =>
+        Object.entries(packageHashes(held.get(name)?.files ?? new Map())).map(
+          ([path, sha256]) => ({ path: `packages/${name}/${path}`, sha256 }),
+        ),
+      ),
     ]),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]
@@ -314,6 +386,7 @@ export async function buildSite(
     out: target,
     manifest,
     policyDelivery: policyDelivery(project.config.host),
+    notices: loaded.notices.filter(n => n.file === LOCK_FILE),
     files: [
       ...written.map(f => f.path),
       ...hashes.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

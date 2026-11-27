@@ -426,7 +426,10 @@ async function loadPieces(
       trust: 'framed',
       islands: defs,
     })
-  const loaded = await loadFiles(virtual, registry, { alreadyReported: true })
+  const loaded = await loadFiles(virtual, registry, {
+    alreadyReported: true,
+    pieceSchema: manifest.schema,
+  })
   for (const p of loaded.problems) problems.push({ ...p, file: back(p.file) })
   return problems
 }

@@ -1,5 +1,6 @@
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
 import { parse as parseJsonc } from 'jsonc-parser'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -20,7 +21,7 @@ import type { Located } from '../folder/plugins.ts'
 import { runMeasure } from '../measure/run.ts'
 import { createMcpServer } from '../mcp/server.ts'
 import { listenLocal } from '../mcp/http.ts'
-import { protect } from '../mcp/protect.ts'
+import { lockPackages, protect } from '../mcp/protect.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { renderImage, type RenderInput } from '../render/render.ts'
@@ -28,7 +29,12 @@ import { isObj } from '../shared.ts'
 import { formatLocated } from './print.ts'
 import { init } from './init.ts'
 import { addPackage, checkPackageFolder } from '../packages/add.ts'
-import { short, type Facts } from '../packages/facts.ts'
+import {
+  approvePackage,
+  factLines,
+  terminalConfirm,
+} from '../packages/approve.ts'
+import { readLock } from '../packages/lock.ts'
 import { MANIFEST_FILE } from '../packages/manifest.ts'
 
 export interface Io {
@@ -38,6 +44,11 @@ export interface Io {
   err?: (text: string) => void
   /** Replaces the measuring run (tests). */
   measure?: typeof runMeasure
+  /** The streams `culm approve` asks a person through; default: this process's standard input and output. A pipe is no terminal. */
+  terminal?: {
+    input: Readable & { isTTY?: boolean }
+    output: Writable & { isTTY?: boolean }
+  }
 }
 
 const USAGE = `Usage: culm <command> [options]
@@ -52,6 +63,8 @@ Commands:
                                (in a package folder: validate the package)
   add <spec>                   copy a package, name@1.2.3 or git+https://…#<commit>,
                                into packages/ and wait for approval
+  approve <name>               a person at a terminal approves a package that was added:
+                               it shows what the package is and asks for its name, typed
   expand <file> <id>           rewrite the short form <id> in <file> as its nodes
   render [spec.json | page] --out <file>
                                export a standalone node/page/shape as PNG, WebP, or SVG
@@ -94,6 +107,9 @@ export async function folderMcpOptions(
 ) {
   const { loaded } = project
   let map = loaded.map
+  const packageLock = lockPackages(
+    id => map.pieceFile(id)?.startsWith('packages/') === true,
+  )
   let data = loaded.data
   const store = await fileStore(cwd, project.registry, {
     onHead(now) {
@@ -126,7 +142,9 @@ export async function folderMcpOptions(
     get data() {
       return data
     },
-    allow: protect,
+    // the guard of every session, and the one that keeps a package's own pieces as they were approved
+    allow: ((op, doc, head) =>
+      protect(op, doc, head) ?? packageLock(op, doc, head)) as typeof protect,
     folder: true,
     cwd,
     images: project.config.images,
@@ -165,19 +183,6 @@ export async function folderMcpOptions(
     // copies the package and returns its facts; nothing the agent can reach approves it
     addPackage: (spec: string) => addPackage(cwd, spec, { fromAgent: true }),
   }
-}
-
-/** The facts of a package as lines for a person. What the author wrote is shown on one line each. */
-function factLines(f: Facts): string {
-  const list = (l: string[]) =>
-    l.length ? l.map(x => short(x, 200)).join(', ') : 'none'
-  return [
-    `JavaScript: ${f.hasJs ? `yes (${f.scriptBytes} bytes)` : 'no'}`,
-    `Sources it asks for: ${list(f.sources)}`,
-    `Addresses in its files: ${list(f.addresses)}`,
-    `Forms ${f.forms}, frames ${f.frames}, outside links ${f.outsideLinks}, fixed overlays ${f.fixedOverlays}`,
-    '',
-  ].join('\n')
 }
 
 export async function main(argv: string[], io: Io = {}): Promise<number> {
@@ -239,6 +244,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     build: { args: 0 },
     check: { args: 0, chrome: true, classes: true },
     add: { args: 1 },
+    approve: { args: 1 },
     expand: { args: 2 },
     render: { args: [0, 1], chrome: true, render: true },
     schema: { args: 0 },
@@ -302,6 +308,21 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       return usage(
         `--port needs a number from 0 to 65535, not "${values.port}".`,
       )
+  }
+
+  // Approval needs a person: the question is made only when both streams are terminals, and nothing else can answer it (no option,
+  // no variable, no piped input). This is decided before the folder is read or anything is shown.
+  const terminal = io.terminal ?? {
+    input: process.stdin,
+    output: process.stdout,
+  }
+  const confirm =
+    command === 'approve'
+      ? terminalConfirm(args[0]!, terminal.input, terminal.output)
+      : undefined
+  if (command === 'approve' && !confirm) {
+    err('Approval needs a person at a terminal.\n')
+    return 2
   }
 
   if (command === 'init') {
@@ -463,6 +484,17 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       return 0
     }
 
+    if (command === 'approve') {
+      const name = args[0]!
+      const r = await approvePackage(cwd, name, confirm!)
+      if (!r.ok) return (show(r.problems), 1)
+      const at = (await readLock(cwd)).packages[name]?.fingerprint
+      out(
+        `Approved ${name} (${at}). A site may use it as { "use": "${name}/<component>" }.\n`,
+      )
+      return 0
+    }
+
     const project: Project = await openProject(cwd)
     const { loaded } = project
     // a plug-in, a block file or a data field that fails leaves no registry to serve; any other problem is the agent's to see, located
@@ -490,6 +522,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     if (command === 'build') {
       const r = await buildSite(project)
       if (!r.ok) return (show(r.problems), 1)
+      for (const n of r.notices) err(`${formatLocated(n)}\n`)
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
       out(`Built ${r.files.length} files to ${r.out}\n`)
       out(

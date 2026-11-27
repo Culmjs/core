@@ -8,6 +8,8 @@ export type Origin = {
   form: 'node' | 'short' | 'in-short' | 'use' | 'in-piece'
   /** the id is in the file */
   written: boolean
+  /** The node is in a file of an approved package: which one, and the version approved. */
+  package?: { name: string; version: string }
 }
 type Spot = { file: string; line: number; column: number }
 export type SourceMap = {
@@ -16,6 +18,8 @@ export type SourceMap = {
   locateProblem<P extends Problem>(p: P): P & Partial<Omit<Spot, never>>
   pageFile(pageId: string): string | undefined
   pieceFile(componentId: string): string | undefined
+  /** `shop/price-table` for the piece file of that component of a package, undefined for any other file. */
+  packageRef(file: string): string | undefined
 }
 
 export const treeKey = (t: TreeRef): string =>
@@ -51,6 +55,8 @@ export type Recorded = {
   /** page id -> file, in the order of the pages list */
   pages: Map<string, string>
   pieces: Map<string, string>
+  /** piece file of a package component -> how a `use` names it */
+  refs?: Map<string, string>
   shaders?: ShaderFiles[]
   at(file: string, path: JsonPath): Place | undefined
 }
@@ -122,6 +128,7 @@ export function makeSourceMap(r: Recorded): SourceMap {
     locate,
     pageFile: id => r.pages.get(id),
     pieceFile: id => r.pieces.get(id),
+    packageRef: file => r.refs?.get(file),
     locateProblem(p) {
       if (p.nodeId !== undefined) {
         const candidates = treesOf(p.nodeId)

@@ -481,10 +481,13 @@ export async function fileStore(
     const write: Record<string, string> = {}
     const remove: string[] = []
     for (const [p, h] of Object.entries(rec.files)) {
+      // culm.json is the person's: a revision remembers it, a restore never puts it back (it may say who is trusted)
+      if (p === 'culm.json') continue
       const t = await blobText(h)
       if (mine.get(p) !== t) write[p] = t
     }
-    for (const p of mine.keys()) if (!(p in rec.files)) remove.push(p)
+    for (const p of mine.keys())
+      if (!(p in rec.files) && p !== 'culm.json') remove.push(p)
     return { write, remove, notes: [], problems: [] }
   }
 

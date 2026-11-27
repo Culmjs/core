@@ -16,7 +16,8 @@ export type LockEntry = {
   fingerprint: string
   files: Record<string, string>
   facts: Facts
-  approved?: { fingerprint: string; at: string }
+  /** `files` holds the hash of every file as it was approved, so a later approval can name what changed since. */
+  approved?: { fingerprint: string; at: string; files?: Record<string, string> }
 }
 export type Lock = { packages: Record<string, LockEntry> }
 
@@ -30,17 +31,27 @@ const entryOk = (e: unknown) =>
   (e.approved === undefined ||
     (isObj(e.approved) &&
       typeof e.approved.fingerprint === 'string' &&
-      typeof e.approved.at === 'string'))
+      typeof e.approved.at === 'string' &&
+      (e.approved.files === undefined || isObj(e.approved.files))))
+
+/** The text of the lock file, or undefined when the project has none. */
+export async function readLockText(dir: string): Promise<string | undefined> {
+  try {
+    return await readFile(join(dir, LOCK_FILE), 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw e
+  }
+}
 
 /** The lock of a project folder: empty when there is none. A lock that does not parse, or is not a lock, is an error and is never replaced. */
 export async function readLock(dir: string): Promise<Lock> {
-  let text: string
-  try {
-    text = await readFile(join(dir, LOCK_FILE), 'utf8')
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { packages: {} }
-    throw e
-  }
+  const text = await readLockText(dir)
+  return text === undefined ? { packages: {} } : parseLock(text)
+}
+
+/** A lock from its text; throws when the text is not a lock. */
+export function parseLock(text: string): Lock {
   let v: unknown
   try {
     v = JSON.parse(text)

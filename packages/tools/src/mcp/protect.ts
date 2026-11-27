@@ -156,3 +156,30 @@ export const protect: Allow = (op, doc, head) => {
   }
   return undefined
 }
+
+/**
+ * The guard for a folder with packages: the pieces of an approved package are the package's, as a person approved them. No operation
+ * changes, moves into, or removes one (`isPackage` says which component ids those are); a use of one is the project's own and stays open.
+ */
+export const lockPackages =
+  (isPackage: (componentId: string) => boolean): Allow =>
+  op => {
+    const o = op as { op: string; tree?: unknown; component?: unknown }
+    const t = o.tree
+    const inside =
+      typeof t === 'object' && t !== null && 'component' in t
+        ? (t as { component: unknown }).component
+        : undefined
+    const target =
+      typeof inside === 'string'
+        ? inside
+        : o.op === 'removeComponent' && typeof o.component === 'string'
+          ? o.component
+          : undefined
+    if (target !== undefined && isPackage(target))
+      return veto(
+        `The component ${target} belongs to an approved package; its content is not changed here. A package changes when a person adds a new version and approves it.`,
+        'package',
+        { path: typeof inside === 'string' ? 'tree' : 'component' },
+      )
+  }

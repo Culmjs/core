@@ -14,6 +14,8 @@ culm check [--chrome path] [--classes 1,2,3]
                                     (in a package folder, one with culm-package.json: validate the package)
 culm add <spec>                     copy a package, name@1.2.3 or git+https://host/repo.git#<commit>, into
                                     packages/ and wait for a person to approve it; nothing of it runs
+culm approve <name>                 a person at a terminal approves an added package: it prints what the package
+                                    holds and asks for its name, typed; with no terminal it exits 2 (no flag skips it)
 culm expand <file> <id>             rewrite the short form <id> in <file> as its nodes
 culm render [spec.json | page] --out <file>
                                     export a standalone node, page or shape as PNG, WebP or SVG
@@ -25,7 +27,12 @@ culm mcp [--port n] [--chrome path] [--full | --sections]
                                     also offers add_package (it cannot approve)
 ```
 
-Exit codes: 0 done, 1 problems or findings, 2 wrong usage or no browser. Run a command from the project folder (the one holding `culm.json`).
+A package is used as `{ "use": "<package>/<component>" }` once approved. `culm.json` holds a person's words about each package, by hand:
+`"packages": { "shop": { "sources": { "products": "shopProducts" }, "trusted": true } }` binds each live source the package asks for to a
+source of `site.json` and lets its islands run in the page (without `trusted` they run in a frame). A build fails for any package whose
+files differ by one byte from the approved ones, and for a use of a package that is not approved.
+
+Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no terminal for `culm approve`. Run a command from the project folder (the one holding `culm.json`).
 
 ## Browser
 

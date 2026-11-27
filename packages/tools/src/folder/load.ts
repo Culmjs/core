@@ -10,6 +10,7 @@ import {
   defaultSiteStyles,
   insertBlock,
   kindSpec,
+  migrate,
   validateSite,
   walk,
 } from '@culmjs/core'
@@ -29,6 +30,12 @@ import type {
   Slot,
   TreeRef,
 } from '@culmjs/core'
+import {
+  notUsable,
+  packageFile,
+  packagesOf,
+  type PackageState,
+} from '../packages/view.ts'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 import { islandModule } from './islands.ts'
@@ -50,6 +57,8 @@ export type LoadOptions = {
    * is not reported again; the load still returns no document. Alone, `loadFiles` reports every broken file once.
    */
   alreadyReported?: boolean
+  /** The schema version the pieces of this load were written for; older than core's, they are brought up in memory first. Packages carry theirs in the manifest. */
+  pieceSchema?: number
 }
 
 export type Loaded = {
@@ -163,6 +172,25 @@ export function folderFingerprint(
 }
 
 const TARGET_KEYS = ['scrollTo', 'open', 'close', 'play', 'pause']
+/** `<package>/<component>`: how a piece of an approved package is used. A piece file's path always ends in `.json`, so the two never meet. */
+const PACKAGE_REF = /^([a-z][a-z0-9-]{0,31})\/([a-z][a-z0-9-]{0,31})$/
+
+/** The value with each live source a package names by its own name replaced by the site's source it is bound to. */
+function rebound(v: unknown, bind: Record<string, string>): unknown {
+  if (Array.isArray(v)) return v.map(x => rebound(x, bind))
+  if (!isObj(v)) return v
+  return Object.fromEntries(
+    Object.entries(v).map(([k, x]) => [
+      k,
+      k === 'live' &&
+      isObj(x) &&
+      typeof x.source === 'string' &&
+      Object.hasOwn(bind, x.source)
+        ? { ...(rebound(x, bind) as object), source: bind[x.source] }
+        : rebound(x, bind),
+    ]),
+  )
+}
 
 async function build(
   files: ReadonlyMap<string, string>,
@@ -173,10 +201,26 @@ async function build(
   const problems: Located[] = []
   const notices: Located[] = []
   const parsed = new Map<string, ReturnType<typeof parseFile>>()
+  // The approved packages of the project, as the loader that built `registry` read them: their files are not project files
+  // (nothing here lists, writes or hashes them), they are read through the registry and only from `packages/<name>/`.
+  const pkgs = packagesOf(registry)
+  const dec = new TextDecoder()
+  const pkgText = (file: string): string | undefined => {
+    const at = packageFile(file)
+    const p = at && pkgs.get(at.name)
+    const bytes =
+      at && p?.status === 'approved' ? p.files?.get(at.file) : undefined
+    return bytes === undefined ? undefined : dec.decode(bytes)
+  }
+  const pkgOf = (file: string): PackageState | undefined => {
+    const at = packageFile(file)
+    const p = at && pkgs.get(at.name)
+    return p?.status === 'approved' ? p : undefined
+  }
   const parse = (file: string) => {
     let f = parsed.get(file)
     if (!f) {
-      const text = files.get(file) ?? ''
+      const text = files.get(file) ?? pkgText(file) ?? ''
       parsed.set(
         file,
         (f = file.startsWith('effects/')
@@ -190,17 +234,25 @@ async function build(
   const trees = new Map<string, TreeRef[]>()
   const pageFiles = new Map<string, string>()
   const pieceFiles = new Map<string, string>()
+  const refs = new Map<string, string>()
   const shaders: ShaderFiles[] = []
   const map = makeSourceMap({
     origins,
     trees,
     pages: pageFiles,
     pieces: pieceFiles,
+    refs,
     shaders,
     at: (file, path) => parse(file).at(path),
   })
   const record = (tree: TreeRef, id: string, o: Origin) => {
-    origins.set(`${treeKey(tree)}|${id}`, o)
+    const owner = pkgOf(o.file)
+    origins.set(
+      `${treeKey(tree)}|${id}`,
+      owner
+        ? { ...o, package: { name: owner.name, version: owner.version } }
+        : o,
+    )
     const list = trees.get(id) ?? []
     const key = treeKey(tree)
     if (!list.some(t => treeKey(t) === key)) {
@@ -346,12 +398,31 @@ async function build(
   const attemptedPieces = new Set<string>()
   const stack: string[] = []
 
+  /** The package names whose pieces were not loaded: their problems are already reported, once. */
+  const blocked = new Set<string>()
+
   function loadPiece(rel: string): Component | undefined {
     const existing = pieces.get(rel)
     if (existing) return existing
     if (attemptedPieces.has(rel)) return undefined
     attemptedPieces.add(rel)
-    const v = parse(rel).value
+    const owner = pkgOf(rel)
+    const parsedPiece = parse(rel)
+    if (owner && parsedPiece.errors[0]) {
+      const e = parsedPiece.errors[0]
+      problems.push({
+        code: 'INVALID_DOCUMENT',
+        message: `Invalid JSON: ${e.message}.`,
+        file: rel,
+        line: e.line,
+        column: e.column,
+      })
+      return undefined
+    }
+    // a package asks for live sources by its own names; the project's culm.json says which of its own each one is
+    const v = owner
+      ? rebound(parsedPiece.value, owner.sources)
+      : parsedPiece.value
     let id = derivedId(rel, [])
     if (!isObj(v) || !isObj(v.root)) {
       bad('A piece file needs a "root".', rel, [])
@@ -372,7 +443,7 @@ async function build(
       bad(`The piece id "${id}" is also used by ${rel}.`, twin[0], ['id'])
       return undefined
     }
-    const comp: Component = {
+    let comp: Component = {
       id,
       name: typeof v.name === 'string' && v.name ? v.name : rel,
       root: undefined as unknown as Node,
@@ -387,8 +458,64 @@ async function build(
     stack.pop()
     if (!root) return undefined
     comp.root = root
+    if (owner) {
+      const at = packageFile(rel)!
+      const name = owner.manifest?.components.find(
+        c => c.file === at.file,
+      )?.name
+      if (name) refs.set(rel, `${owner.name}/${name}`)
+    }
+    // a piece written for an older schema is brought up in memory, as a document would be; its file is never touched
+    const schema = owner?.manifest?.schema ?? opts.pieceSchema ?? SCHEMA_VERSION
+    if (schema < SCHEMA_VERSION) {
+      const m = migrate({
+        schemaVersion: schema,
+        name: '',
+        pages: [],
+        components: [comp],
+      })
+      if (!m.ok) {
+        bad(m.problem.message, rel, [])
+        return undefined
+      }
+      comp = m.doc.components[0] as Component
+    }
     pieces.set(rel, comp)
     return comp
+  }
+
+  /** The piece file of `<package>/<component>`, or undefined with the reason reported. */
+  function packageRel(
+    name: string,
+    component: string,
+    file: string,
+    key: JsonPath,
+  ): string | undefined {
+    const p = pkgs.get(name)
+    if (!p) {
+      bad(
+        `There is no package "${name}" in culm.lock.json; culm add puts one there.`,
+        file,
+        key,
+      )
+      return undefined
+    }
+    if (p.status !== 'approved') {
+      bad(notUsable(p), file, key, 'POLICY_VIOLATION')
+      return undefined
+    }
+    const c = p.manifest?.components.find(x => x.name === component)
+    if (!c) {
+      bad(
+        `The package "${name}" has no component "${component.slice(0, 40)}".`,
+        file,
+        key,
+        'INVALID_NODE',
+        { allowed: (p.manifest?.components ?? []).map(x => x.name) },
+      )
+      return undefined
+    }
+    return blocked.has(name) ? undefined : `packages/${name}/${c.file}`
   }
 
   function useOf(
@@ -404,15 +531,54 @@ async function build(
       bad('"use" must be the path of a piece file.', file, key)
       return undefined
     }
-    const rel = posix.normalize(posix.join(posix.dirname(file), target))
-    if (posix.isAbsolute(target) || rel === '..' || rel.startsWith('../')) {
-      bad(`"${target}" is outside the project.`, file, key, 'POLICY_VIOLATION')
-      return undefined
-    }
-    if (refer(rel, file, key)) return undefined
-    if (!files.has(rel) || rel.endsWith('.frag')) {
-      bad(`The piece file ${rel} is missing.`, file, key)
-      return undefined
+    // inside a package, a use stays in that package's own files
+    const home = packageFile(file)?.name
+    let rel: string
+    const ref = PACKAGE_REF.exec(target)
+    if (ref) {
+      if (home) {
+        bad(
+          'A piece of a package uses only the files of its own package.',
+          file,
+          key,
+          'POLICY_VIOLATION',
+        )
+        return undefined
+      }
+      const found = packageRel(ref[1]!, ref[2]!, file, key)
+      if (!found) return undefined
+      rel = found
+    } else {
+      rel = posix.normalize(posix.join(posix.dirname(file), target))
+      if (posix.isAbsolute(target) || rel === '..' || rel.startsWith('../')) {
+        bad(
+          `"${target}" is outside the project.`,
+          file,
+          key,
+          'POLICY_VIOLATION',
+        )
+        return undefined
+      }
+      const into = packageFile(rel)?.name
+      if (into !== home && (home || into)) {
+        bad(
+          home
+            ? 'A piece of a package uses only the files of its own package.'
+            : `"${target}" is inside packages/: a component of a package is used as "<package>/<component>".`,
+          file,
+          key,
+          'POLICY_VIOLATION',
+        )
+        return undefined
+      }
+      if (refer(rel, file, key)) return undefined
+      if (
+        !(files.has(rel) || (home && pkgText(rel) !== undefined)) ||
+        rel.endsWith('.frag')
+      ) {
+        bad(`The piece file ${rel} is missing.`, file, key)
+        return undefined
+      }
     }
     if (stack.includes(rel)) {
       bad(
@@ -591,6 +757,49 @@ async function build(
   if (!isObj(site)) {
     bad('site.json must be an object.', 'site.json', [])
     return finish(undefined, data)
+  }
+
+  // Every component of every approved package is part of the document, whether a page uses it or not, so the set of components never
+  // depends on which pages use one (a change that removes the last use leaves the document, and what the files load to, the same).
+  // The sources a package asks for must each be bound, in culm.json, to a source site.json declares.
+  const declared = new Set(
+    (Array.isArray(site.liveSources) ? site.liveSources : []).map(x =>
+      isObj(x) ? x.name : undefined,
+    ),
+  )
+  const near = (path: JsonPath): JsonPath => {
+    for (let n = path.length; n > 0; n--)
+      if (parse('culm.json').at(path.slice(0, n))) return path.slice(0, n)
+    return []
+  }
+  for (const p of pkgs.values()) {
+    if (p.status !== 'approved' || !p.manifest) continue
+    let unbound = false
+    for (const asked of p.asks) {
+      const to = Object.hasOwn(p.sources, asked) ? p.sources[asked] : undefined
+      const at: JsonPath = ['packages', p.name, 'sources', asked]
+      if (to === undefined) {
+        unbound = true
+        bad(
+          `The package "${p.name}" asks for the live source "${asked}"; bind it to one of the site's sources in culm.json, under packages.${p.name}.sources.`,
+          'culm.json',
+          near(at),
+          'UNKNOWN_SOURCE',
+        )
+      } else if (!declared.has(to)) {
+        unbound = true
+        bad(
+          `culm.json binds the source "${asked}" of the package "${p.name}" to "${to}", which site.json does not declare.`,
+          'culm.json',
+          near(at),
+          'UNKNOWN_SOURCE',
+        )
+      }
+    }
+    if (unbound) blocked.add(p.name)
+    else
+      for (const c of p.manifest.components)
+        loadPiece(`packages/${p.name}/${c.file}`)
   }
 
   const names = Array.isArray(site.pages) ? site.pages : []

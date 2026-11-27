@@ -385,12 +385,31 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           properties: { gpu: { type: 'boolean' } },
           additionalProperties: false,
         },
+        // what a person says of each package in culm.lock.json: written by hand, never by an operation
+        packages: {
+          type: 'object',
+          additionalProperties: {
+            type: 'object',
+            properties: {
+              trusted: { const: true },
+              sources: {
+                type: 'object',
+                additionalProperties: {
+                  type: 'string',
+                  pattern: '^[a-z][a-zA-Z0-9]{0,31}$',
+                },
+              },
+            },
+            additionalProperties: false,
+          },
+        },
       },
       // what tells culm.json from the others, so a broken page is not read as one
       anyOf: [
         { required: ['plugins'] },
         { required: ['out'] },
         { required: ['features'] },
+        { required: ['packages'] },
       ],
     },
     page: {

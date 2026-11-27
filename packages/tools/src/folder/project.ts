@@ -6,6 +6,7 @@ import {
   readFolder,
   type Loaded,
 } from './load.ts'
+import { readPackages } from '../packages/read.ts'
 import { readHeld } from './held.ts'
 import {
   loadPlugins,
@@ -30,6 +31,7 @@ type CachedProject = {
   registry: Registry
   config: ProjectConfig
   pluginProblems: Located[]
+  pluginNotices: Located[]
   loaded: Loaded
 }
 
@@ -47,12 +49,14 @@ const filterBy = (
 export async function openProject(dir: string): Promise<Project> {
   const abs = resolve(dir)
   const { files, refused, unreadable } = await readFolder(dir)
+  // the packages are read from disk every time: the lock and every byte of each package are part of what the project is
+  const packages = await readPackages(dir)
   if (!unreadable) {
-    const fp = folderFingerprint(files, refused)
-    const pluginFp = folderFingerprint(
+    const fp = `${folderFingerprint(files, refused)}:${packages.key}`
+    const pluginFp = `${folderFingerprint(
       filterBy(files, readByPlugins),
       filterBy(refused, readByPlugins),
-    )
+    )}:${packages.key}`
     const cached = projectCache.get(abs)
     const hasCustomPlugin = (cached?.config.plugins.length ?? 0) > 0
     if (cached && !hasCustomPlugin && cached.fp === fp) {
@@ -82,8 +86,9 @@ export async function openProject(dir: string): Promise<Project> {
           registry: cached.registry,
           config: cached.config,
           problems: cached.pluginProblems,
+          notices: cached.pluginNotices,
         }
-      : await loadPlugins(dir, files)
+      : await loadPlugins(dir, files, packages)
     const loaded = await loadFiles(
       files,
       plugins.registry,
@@ -91,6 +96,7 @@ export async function openProject(dir: string): Promise<Project> {
       refused,
     )
     loaded.problems.unshift(...plugins.problems)
+    loaded.notices.unshift(...plugins.notices)
     if (!plugins.config.plugins.length) {
       projectCache.set(abs, {
         fp,
@@ -98,6 +104,7 @@ export async function openProject(dir: string): Promise<Project> {
         registry: plugins.registry,
         config: plugins.config,
         pluginProblems: [...plugins.problems],
+        pluginNotices: [...plugins.notices],
         loaded: {
           ...loaded,
           doc:
@@ -119,7 +126,11 @@ export async function openProject(dir: string): Promise<Project> {
       links: { page: slug => slug, file: id => `/assets/${id}` },
     }
   }
-  const { registry, config, problems } = await loadPlugins(dir, files)
+  const { registry, config, problems, notices } = await loadPlugins(
+    dir,
+    files,
+    packages,
+  )
   const loaded = await loadFiles(
     files,
     registry,
@@ -127,6 +138,7 @@ export async function openProject(dir: string): Promise<Project> {
     refused,
   )
   loaded.problems.unshift(unreadable, ...problems)
+  loaded.notices.unshift(...notices)
   return {
     dir,
     registry,

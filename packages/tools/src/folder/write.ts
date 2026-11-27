@@ -394,7 +394,8 @@ export function fileEdits(
       (n.name === useLabel() || !declares(n.component, 'name'))
     ) {
       const out: Raw = {
-        use: posix.relative(posix.dirname(file), pf),
+        // a component of a package is used by its name; any other piece by its path
+        use: map.packageRef(pf) ?? posix.relative(posix.dirname(file), pf),
         id,
       }
       if (name !== useLabel()) out.name = name
@@ -741,10 +742,21 @@ export function fileEdits(
   // ---- pieces
   const bComps = new Map(before.components.map(c => [c.id, c]))
   const aComps = new Map(after.components.map(c => [c.id, c]))
+  // The pieces of a package are the package's: approved as they are, they are not edited, moved or removed here, whatever asks.
+  const locked = (id: string) => map.pieceFile(id)?.startsWith('packages/')
+  const lock = (id: string, what: string) =>
+    problems.push({
+      code: 'POLICY_VIOLATION',
+      message: `${what} is part of an approved package and cannot be changed here: ${id} is a component of ${map.pieceFile(id)?.split('/')[1] ?? 'a package'}. A package changes when a person adds a new version and approves it.`,
+      file: map.pieceFile(id),
+      line: 1,
+      column: 1,
+    })
   for (const id of bComps.keys())
     if (!aComps.has(id)) {
       const f = map.pieceFile(id)
-      if (f) removed.add(f)
+      if (locked(id)) lock(id, 'Removing it')
+      else if (f) removed.add(f)
     }
   const likeSite = orig.get(SITE) ?? ''
   const schemaFor = (file: string) => {
@@ -756,6 +768,10 @@ export function fileEdits(
   for (const [id, c] of aComps) {
     const was = bComps.get(id)
     const file = pieceFiles.get(id)!
+    if (locked(id)) {
+      if (!eq(was, c)) lock(id, 'A change to it')
+      continue
+    }
     if (!was) {
       texts.set(
         file,

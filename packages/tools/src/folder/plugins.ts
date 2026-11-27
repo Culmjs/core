@@ -11,6 +11,7 @@ import type {
   BlockDef,
   DataSource,
   Node,
+  PackageEntry,
   Plugin,
   Problem,
   Registry,
@@ -19,11 +20,19 @@ import type {
 import { ID_RE, PLAIN, SOURCES, isObj } from '../shared.ts'
 import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
 import { loadIslands } from './islands.ts'
+import { LOCK_FILE } from '../packages/lock.ts'
+import { nameOk } from '../packages/manifest.ts'
+import {
+  packageIslands,
+  readPackages,
+  type Packages,
+} from '../packages/read.ts'
+import { setPackages, type PackageState } from '../packages/view.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 
 /** The files loadPlugins reads, and so owns the problems of: culm.json, the top-level blocks/ and data/ files and the files of islands/. */
 export const readByPlugins = (file: string): boolean =>
-  /^(culm\.json|(blocks|data)\/[^/]+\.json|islands\/[^/]+\.(js|json))$/.test(
+  /^(culm\.json|culm\.lock\.json|(blocks|data)\/[^/]+\.json|islands\/[^/]+\.(js|json)|packages\/[^/]+\/culm-package\.json)$/.test(
     file,
   )
 
@@ -223,20 +232,41 @@ export const HOSTS = [
   'github-pages',
   'other',
 ] as const
+/** What culm.json says of a package: a person's words, read from the file and written by no operation. */
+export type PackageConfig = {
+  /** The package may run its islands in the page. Only a person writes it, and only an approved package is ever given it. */
+  trusted?: true
+  /** The package's own name for a live source -> the name of the site's source it is bound to. */
+  sources?: Record<string, string>
+}
 export type ProjectConfig = {
   plugins: string[]
   out: string
   images?: ImageConfig
   host?: (typeof HOSTS)[number]
+  packages?: Record<string, PackageConfig>
 }
 
 export async function loadPlugins(
   dir: string,
   files: ReadonlyMap<string, string>,
-): Promise<{ registry: Registry; config: ProjectConfig; problems: Located[] }> {
-  let registry = createRegistry()
+  packages?: Packages,
+): Promise<{
+  registry: Registry
+  config: ProjectConfig
+  problems: Located[]
+  notices: Located[]
+}> {
+  // the packages are read before anything is registered: the registry has to know every package's name, so a plug-in that is
+  // named like one is held to framed whatever it declares
+  const pk = packages ?? (await readPackages(dir))
+  let registry = createRegistry({
+    packages: [...pk.states.keys()].map(name => ({ name })),
+  })
   const config: ProjectConfig = { plugins: [], out: 'dist' }
-  const problems: Located[] = []
+  const problems: Located[] = [...pk.problems]
+  const notices: Located[] = []
+  let gpu = false
 
   // Reads one JSON file; every problem it reports carries the file and, where the path is known, the line.
   const read = (file: string) => {
@@ -301,8 +331,7 @@ export async function loadPlugins(
           for (const key of Object.keys(features))
             if (key !== 'gpu')
               bad('INVALID_DOCUMENT', 'Unknown feature.', ['features', key])
-          if (features.gpu === true)
-            registry = createRegistry({ gpu: { enabled: true } })
+          if (features.gpu === true) gpu = true
           else if (features.gpu !== undefined && features.gpu !== false)
             bad('INVALID_DOCUMENT', 'features.gpu must be a boolean.', [
               'features',
@@ -350,6 +379,95 @@ export async function loadPlugins(
           config.images = img
         }
       }
+      // what a person says of the packages of the project: every key and value is judged, none is dropped
+      const entries: PackageEntry[] = [...pk.states.keys()].map(name => ({
+        name,
+      }))
+      if (value.packages !== undefined) {
+        if (!isObj(value.packages))
+          bad(
+            'INVALID_DOCUMENT',
+            '"packages" must be an object with a key for each package.',
+            ['packages'],
+          )
+        else
+          for (const [name, c] of Object.entries(value.packages)) {
+            const at: JsonPath = ['packages', name]
+            const held = pk.states.get(name)
+            if (!held) {
+              bad(
+                'INVALID_DOCUMENT',
+                `culm.json has settings for the package "${name.slice(0, 40)}", which culm.lock.json does not list.`,
+                at,
+              )
+              continue
+            }
+            if (!isObj(c)) {
+              bad(
+                'INVALID_DOCUMENT',
+                'The settings of a package are an object: trusted, sources.',
+                at,
+              )
+              continue
+            }
+            const own: PackageConfig = {}
+            for (const k of Object.keys(c))
+              if (k !== 'trusted' && k !== 'sources')
+                bad(
+                  'INVALID_DOCUMENT',
+                  `A package has no "${k.slice(0, 40)}" setting; it holds trusted and sources.`,
+                  [...at, k],
+                )
+            if (c.trusted === true) own.trusted = true
+            else if (c.trusted !== undefined)
+              bad('INVALID_DOCUMENT', '"trusted" is true or left out.', [
+                ...at,
+                'trusted',
+              ])
+            if (c.sources !== undefined) {
+              if (!isObj(c.sources))
+                bad(
+                  'INVALID_DOCUMENT',
+                  '"sources" is an object: the name the package gives a source, and the name of the site\'s source it is bound to.',
+                  [...at, 'sources'],
+                )
+              else {
+                own.sources = {}
+                for (const [from, to] of Object.entries(c.sources)) {
+                  const here: JsonPath = [...at, 'sources', from]
+                  if (!nameOk(from) || typeof to !== 'string' || !nameOk(to))
+                    bad(
+                      'INVALID_DOCUMENT',
+                      'A source is bound by names: a lower-case letter, then up to 31 letters or digits, on each side.',
+                      here,
+                    )
+                  else if (!held.entry.facts.sources.includes(from))
+                    bad(
+                      'INVALID_DOCUMENT',
+                      `The package "${name}" does not ask for a source called "${from}".`,
+                      here,
+                    )
+                  else own.sources[from] = to
+                }
+              }
+            }
+            ;(config.packages ??= {})[name] = own
+          }
+      }
+      // only an approved package is ever trusted, and only by what this file says
+      const entry = (e: PackageEntry): PackageEntry => {
+        const own = config.packages?.[e.name]
+        const ok = pk.states.get(e.name)?.status === 'approved'
+        return {
+          name: e.name,
+          ...(ok && own?.trusted === true ? { trusted: true as const } : {}),
+          ...(own?.sources ? { sources: own.sources } : {}),
+        }
+      }
+      registry = createRegistry({
+        ...(gpu ? { gpu: { enabled: true } } : {}),
+        packages: entries.map(entry),
+      })
       if (plugins !== undefined && !Array.isArray(plugins))
         bad('INVALID_DOCUMENT', '"plugins" must be a list of package names.', [
           'plugins',
@@ -565,7 +683,54 @@ export async function loadPlugins(
         message: `Local islands were refused: ${e instanceof Error ? e.message : String(e)}`,
       })
     }
-  return { registry, config, problems }
+  // The packages, last: the person's own plug-ins and islands come first, so a package can never take a name from them. Each approved
+  // package is registered here, by the loader, as a plug-in named like its folder (the lock's key) and `framed`: nothing the package
+  // says of itself decides its name or its trust, its manifest is data and none of its code runs here.
+  const view = new Map<string, PackageState>()
+  for (const [name, h] of pk.states) {
+    const { entry, problems: own, ...state } = h
+    void entry
+    const sources = config.packages?.[name]?.sources ?? {}
+    let now: PackageState = { ...state, sources }
+    problems.push(...own)
+    if (h.status === 'unapproved')
+      notices.push({
+        code: 'POLICY_VIOLATION',
+        message: `The package "${name}" is waiting for approval; it is not used until a person runs: culm approve ${name}`,
+        file: LOCK_FILE,
+        line: 1,
+        column: 1,
+      })
+    if (h.status === 'approved')
+      try {
+        registry.use({
+          name,
+          version: 1,
+          api: [1],
+          runs: ['build', 'browser'],
+          trust: 'framed',
+          islands: packageIslands(
+            name,
+            h.files!,
+            h.manifest!,
+            sources,
+            problems,
+          ),
+        })
+      } catch (e) {
+        now = { ...now, status: 'invalid' }
+        problems.push({
+          code: 'INVALID_DOCUMENT',
+          message: `The package "${name}" was refused: ${e instanceof Error ? e.message : String(e)}`,
+          file: LOCK_FILE,
+          line: 1,
+          column: 1,
+        })
+      }
+    view.set(name, now)
+  }
+  setPackages(registry, view)
+  return { registry, config, problems, notices }
 }
 
 const endpointOk = (raw: string): boolean => {
