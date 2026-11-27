@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
   BUDGETS,
@@ -129,6 +130,10 @@ test('no_feature_page_is_unchanged: a page with no live node has the same script
 
 test('live_page_adds_one_script', () => {
   const r = compile(withApp([liveList()]))
+  // the integrity the page carries is the hash of the file it ships, however the script is produced
+  const computed = `sha256-${createHash('sha256').update(LIVE_SCRIPT).digest('base64')}`
+  assert.equal(LIVE_INTEGRITY, computed)
+  assert.ok(r.html.includes(`integrity="${computed}"`))
   assert.deepEqual(
     r.scripts.map(s => s.name),
     ['base', 'states', 'live'],

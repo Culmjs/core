@@ -122,6 +122,14 @@ export function checkData(
 ) {
   const { w } = e
   const ref = (r: unknown, what: string, path: string, secretOk = false) => {
+    // A show condition is decided when the page is written: a site value changes afterwards, so it cannot gate a node.
+    if (secretOk && isObj(r) && r.from === 'value') {
+      say(
+        `${what} reads a site value, which changes after the page is written. Use a when layer on site.<name> with hidden instead.`,
+        path,
+      )
+      return false
+    }
     const k = refs(r)
     if (k === 'shape') say(`${what} is not a reference to a field.`, path)
     else if (k === 'unknown')

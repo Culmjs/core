@@ -460,12 +460,12 @@ test('a site value is bound by from:value, and a secret is never bound', () => {
     ),
     true,
   )
-  // a show condition may read a secret: it reveals only whether one is held
+  // a show condition is decided when the page is written, so it cannot read a value (a when layer does)
   assert.deepEqual(
     found(
       site([{ ...text('t', 'x'), showIf: { from: 'value', field: 'token' } }]),
     ),
-    [],
+    [['INVALID_NODE', 't', 'showIf']],
   )
 })
 
@@ -799,4 +799,41 @@ test('rows and a stored field refuse the names that reach a prototype', () => {
     )
   }
   assert.deepEqual(found(withLive({ ...SIGN_IN, rows: 'items' })), [])
+})
+
+// ---- showIf on a site value
+
+test('showIf and showIfAny refuse a value reference, secret or not; the other references and a when layer pass', () => {
+  const gated = (extra: Partial<Node>): Node => ({
+    ...text('g', 'Members'),
+    ...extra,
+  })
+  const doc = (n: Node) => site([n], { values: [TOKEN, THEME] })
+  for (const [key, ref] of [
+    ['showIf', { from: 'value', field: 'token' }],
+    ['showIf', { from: 'value', field: 'theme' }],
+  ] as const) {
+    const p = one(doc(gated({ [key]: ref })), 'INVALID_NODE', key, 'g')
+    assert.match(p.message, /when/)
+    assert.match(p.message, /site\./)
+  }
+  one(
+    doc(gated({ showIfAny: [{ from: 'value', field: 'token' }] })),
+    'INVALID_NODE',
+    'showIfAny.0',
+    'g',
+  )
+  // a site reference (the caller's values) still passes
+  assert.deepEqual(
+    found(doc(gated({ showIf: { from: 'site', field: 'flag' } }))),
+    [],
+  )
+  // the alternative: a layer on the value, with hidden
+  const layered = gated({
+    style: {
+      base: { hidden: true },
+      when: [{ state: 'site.token', is: 'set', decl: { hidden: false } }],
+    },
+  })
+  assert.deepEqual(found(doc(layered)), [])
 })
