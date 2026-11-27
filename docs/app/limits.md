@@ -1,0 +1,132 @@
+# Stage 5 spike: measured limits for the owner
+
+**Status: PENDING OWNER APPROVAL.** Nothing here changes a production ceiling. `BUDGETS` in `packages/core/src/compile/budgets.ts` is untouched. If the owner does not approve, stage 5 stops here with these measurements, and no bytes move outside a ceiling.
+
+## Reproduce
+
+Measured against the compiler at `f9090f22a05cc3f0813229a93f1d3fe5f8127a1d` (branch `stage-5`); `git log -1 --format=%H -- scripts/app-spike.ts` identifies the spike revision. Apple M4 Max, arm64, macOS 27.2.1 (26B131), Node 26.13.1, esbuild 0.28.2. Chromium is `HeadlessChrome/156.0.8078.4`, driven by the repository's own CDP driver (`packages/tools/src/measure/browser.ts`), with no playwright.
+
+```sh
+node --conditions=@culmjs/source --import tsx --test scripts/__tests__/app-spike.spec.ts
+node --conditions=@culmjs/source --import tsx scripts/app-spike.ts              # byte table, slice run, (a), (b), (e), (f)
+node --conditions=@culmjs/source --import tsx scripts/app-spike.ts --listeners  # (c)
+node --conditions=@culmjs/source --import tsx scripts/app-spike.ts --fixtures   # (d), about 2.5 minutes
+```
+
+Set `CULM_CHROME` to choose a Chrome. Production code does not import the spike.
+
+## What the slice leaves out
+
+The slice is a floor, not a design. It is plain ES2017 built with the production settings of `scripts/gen-scripts.ts` (`bundle: true`, `format: 'iife'`, `target: 'es2017'`, `minify: true`; the island module is the same build as `esm`). It has:
+
+- values with the three lifetimes (page memory, `sessionStorage`, `localStorage`);
+- one `fetch` that sends `Authorization: Bearer …`;
+- one `<template>` list of 20 rows written with `textContent`;
+- one form sent as JSON;
+- a body swap with `pushState` and `popstate` that keeps values and typed input;
+- one in-page island loaded by `import()`;
+- one `sandbox="allow-scripts"` `srcdoc` frame with a `postMessage` broker (`get`, and `set` for names the island declares).
+
+It has no sign-in, no token expiry or refresh, no error or empty state, no loading state, no retries, no polling or streaming, no `data-*` validation, no focus or scroll handling after a swap, no prefetch, no `<head>` merge on a swap, no form validation, no `file` or `multipart` form, no `AbortController`, and no `popstate` scroll restore. Each of those costs bytes later. Treat every figure below as a lower bound. The slice ran end to end in Chromium under `script-src 'self'`: 20 rows rendered, the `POST` body was `{"a":"1"}` with `Authorization: Bearer T0K` and `Content-Type: application/json`, the three lifetimes read back, a swap to `/two` kept the count (`2`), the typed input (`typed`), the page value and the token, and the island button incremented a session value.
+
+## Byte table
+
+Raw UTF-8 bytes, as the ceilings count them. The shared scripts are the worst-case page of stage 4: base, open and email scripts, states, interactive timeline, the GPU loader and the 9,513-byte GPU host.
+
+| Part                                             |  Bytes |
+| ------------------------------------------------ | -----: |
+| Shared inline scripts (joined with `;`)          | 10,449 |
+| GPU host (separate file)                         |  9,513 |
+| **Shared scripts on the worst page**             | 19,962 |
+| Room left under `sharedScripts` (20,000)         |     38 |
+| `live` (values, fetch, list, form)               |  1,185 |
+| `nav` (body swap)                                |    706 |
+| `islands` (import, frame, broker)                |    765 |
+| **`appJs` (the three new scripts)**              |  2,656 |
+| Island module, minified `esm` (not in `appJs`)   |    167 |
+| Worst page if the three count in `sharedScripts` | 22,618 |
+| Over the 20,000 ceiling                          |  2,618 |
+
+Even this floor is 2,618 bytes over. With 38 bytes of room, no honest version of the three scripts fits under `sharedScripts` as it stands.
+
+## Browser answers (Chromium 156)
+
+**(a) `<script defer src integrity>` under a `script-src` that lists only its hash: runs.** With `script-src 'sha384-…' 'sha384-…' 'sha384-…'` (one per script) and `integrity` on each tag, `live`, `nav` and `islands` all ran. The same page without `integrity` is refused for all three; with the `live` hash left out of the policy, `live.js` is refused. The `'self'` fallback for `_culm/` files is not needed in Chromium. Stage 4's SRI host already depends on this.
+
+**(b) A `srcdoc` frame inherits the page policy.** With `default-src 'none'; script-src <page hash>` and no hash for the frame's inline script, the frame's script is refused. With its hash listed in the **page** policy, it runs. So the compiler must put the hash of each frame document's script in the site policy, and a `<meta>` inside the frame cannot widen what the page allows. The frame's own `<meta>` (`default-src 'none'; script-src 'unsafe-inline'; form-action 'none'`, placed first in the document, so it lands in the implicit `<head>`) blocks all three actions either way. Requests that reached the server, with the frame's script trying `fetch`, a nested frame and a form post:
+
+| Host page policy         | Frame `<meta>` | `fetch` | nested frame | form post (`allow-forms` on) |
+| ------------------------ | -------------- | ------- | ------------ | ---------------------------- |
+| none                     | none           | left    | left         | left                         |
+| none                     | yes            | blocked | blocked      | blocked                      |
+| `default-src 'none'; …`  | none           | blocked | blocked      | blocked                      |
+| `default-src 'none'; …`  | yes            | blocked | blocked      | blocked                      |
+| …plus `frame-src 'self'` | none           | blocked | left         | left                         |
+| …plus `frame-src 'self'` | yes            | blocked | blocked      | blocked                      |
+
+With `sandbox="allow-scripts"` only (no `allow-forms`) the form post is refused by the sandbox in every row, whatever the policies say. A `<meta>` placed after content in the frame's `<body>` is ignored; put it first. `form-action` does not fall back to `default-src`, so the frame's `<meta>` must name it.
+
+**(c) What the shared scripts put on `document` and `window`.** Task 6 re-runs these after a body swap. Observed by wrapping `EventTarget.prototype.addEventListener` and the observer constructors, running each script, running it again, then swapping the body and running it again.
+
+| Script          | On `document` or `window`                                                                                         | On elements (replaced by a swap)                                                                       | Second run on the same document                       | After a body swap                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `BASE_SCRIPT`   | nothing                                                                                                           | `pointermove` on each `.s-site` that holds a `[data-s-pattern]`                                        | adds a second listener on the same host               | safe to re-run: new hosts get listeners                                                                        |
+| `OPEN_SCRIPT`   | nothing                                                                                                           | none; calls `showPopover()` on each `[popover][data-s-open]`                                           | calls it again, no listener                           | safe to re-run                                                                                                 |
+| `EMAIL_SCRIPT`  | four capture-phase listeners on `document`: `pointerdown`, `focusin`, `keydown`, `click`, each an anonymous arrow | none                                                                                                   | **adds four more**; they cannot be removed or deduped | **do not re-run**: the listeners on `document` survive the swap and already see the new elements               |
+| `STATES_SCRIPT` | sets `document._r = 1` (no listener on `document` or `window`)                                                    | listeners on each `[data-s-on]` element and its holder; one `IntersectionObserver` for `*-view` events | does nothing, because `_r` is set                     | does nothing until `delete document._r`; then it adds listeners to the new elements and creates a new observer |
+
+So after a swap Task 6 should re-run `BASE_SCRIPT`, `OPEN_SCRIPT` and `STATES_SCRIPT` (after `delete document._r`), and must not re-run `EMAIL_SCRIPT`. The observer from the first run is not reachable from outside the script.
+
+**(d) The `__browser__` suite under `default-src 'none'` and Task 2's directives: no compiled-site fixture breaks; 8 tests in 3 files differ, and all 8 test the driver or instrument the page.** The policy added next to the measurement sandbox on every answered page was:
+
+`default-src 'none'; script-src <the page's inline hashes and its SRI hash>; style-src 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; media-src 'self'; frame-src 'none'; connect-src 'none'; form-action 'self'; worker-src 'none'; base-uri 'none'; object-src 'none'`
+
+The spike adds it with a throwaway module hook on `measure/browser.ts`; nothing in the repository changes. Baseline without it: 252 tests, 248 pass, 4 skipped, 0 fail. With it, 26 spec files ran; the 4 skips are unchanged and these tests fail:
+
+- `browser.spec.ts` (5): a page answered from memory, an outside frame, a dedicated worker, a shared worker, a service worker. Each asserts that the driver lists a request the page made to an outside address. The policy refuses `connect-src`, `frame-src` and `worker-src` first, so the driver sees nothing and `blocked` stays empty. The policy does the job these tests check.
+- `measure.spec.ts` (1): an image at an outside `http://` address. `img-src` allows only `'self' data: https:`, so the browser refuses it before the driver lists it.
+- `gpu-delivery.spec.ts` (2 named, 3 failures counted): two tests read response headers with an in-page `fetch(path)`. `connect-src 'none'` refuses the test's own instrumentation. (A GPU page also needs the host's SRI value in `script-src`; the driver's policy does not list it, so the spike adds `GPU_HOST_INTEGRITY`, which is what `executableHashes` already returns.)
+
+Everything else passes: the motion, shape, recipe, state, GPU composition, GPU host, centre, template and expressive specs. Task 2's own browser test must not use `fetch` from the page to read headers, and the measurement runner must not need `connect-src` for anything it injects.
+
+`style-src 'unsafe-inline'` is a plan decision and the evidence is in the compiler: it writes `style` attributes today, in `compile/elements.ts:191` (`background-image` on a hero), `compile/elements.ts:239` (a centred icon grid), `compile/elementsText.ts:234` (the icon margin), and across `compile/elementsShape.ts` (gradient `stop-color`, shape fill, stroke and mask styles). The predecessor's "no inline style" does not hold, so `style-src 'unsafe-inline'` is needed; this document records it.
+
+**(e) `import()` of a same-origin module under a `script-src` that lists only hashes: refused.** `import('/_culm/i.js')` from `islands.js` (itself allowed by hash) is refused. Adding `'strict-dynamic'` does not help in Chromium (still refused). These pass:
+
+- adding `'self'` (the island loads and its button renders);
+- loading the module as `<script type="module" src="/_culm/i.js" integrity="sha384-…">` with the module's hash in `script-src`.
+
+So `import()` alone cannot load island modules under a hash-only policy. In the second case the island rendered through the unchanged `import()` call in `islands.js`, with no violation: the module tag put the module in the document's module map first, and `import()` of the same URL reused it. Two designs follow, and the owner or Task 2 picks one: the compiler writes a `<script type="module" src integrity>` tag for each island on the page and lists its hash in the site policy (the policy stays hash-only, one more hash per island module), or `_culm/` falls back to `'self'`. The spike did not control which of the two starts first, and did not run Safari or Firefox.
+
+**(f) `frame-src 'none'` does not block a `srcdoc` frame.** The frame loaded and its script ran under `default-src 'none'; …; frame-src 'none'` (and under `default-src 'none'` alone, where `frame-src` falls back to `'none'`). A page with a framed island needs no `frame-src` allowance for the `srcdoc` frame itself. `frame-src 'self'` is needed only for a nested frame the island makes to an own-origin address, and the frame's `<meta>` blocks that anyway (table in (b)).
+
+### Safari and Firefox: OWNER ITEMS, still open
+
+The harness drives Chromium only and this spike did not run Safari or Firefox. **(a), (b), (e) and (f) are not answered for either engine.** The owner needs to run, by hand, the pages `scripts/app-spike.ts` serves (the `a_e` and `b_f` experiments), and record the browser versions here. Until then, treat (a) and (e) in particular as Chromium results: an engine that refuses `integrity` hashes in `script-src` needs `'self'` for `_culm/` files, and Safari's treatment of `srcdoc` policy inheritance is unchecked.
+
+## The decision
+
+**PENDING OWNER APPROVAL.** Two points need the owner's decision before Task 2.
+
+### How the new scripts count
+
+The predecessor says opt-in scripts "do not count against the 20,000"; `culm.md` says a ceiling covers everything a page can load; stage 4 counted the GPU host. With 38 bytes left, the three scripts cannot fit under 20,000 (the floor is 2,618 bytes over).
+
+**Proposal:** keep `sharedScripts` at 20,000 for base, states, timeline and GPU, and add one `appScripts` ceiling for live + nav + islands. The worst page then carries up to 32,000 bytes of script (20,000 plus 12,000), but only a page that opts into the app features pays for the second part.
+
+### The ceilings
+
+The slice measured 1,185, 706 and 765 bytes, well below the starting candidates, because it leaves out most of what a real script does (list above). The measured figures are a floor, so the proposal keeps the candidates as ceilings instead of replacing them with the slice's sizes: replacing them would force the later tasks to fit inside a prototype's size.
+
+| Ceiling                     | Measured slice (floor) |               Proposed ceiling |
+| --------------------------- | ---------------------: | -----------------------------: |
+| `liveScript`                |                  1,185 |                          6,000 |
+| `navScript`                 |                    706 |                          2,500 |
+| `islandsScript`             |                    765 |                          3,500 |
+| `appScripts` (all three)    |                  2,656 |                         12,000 |
+| each island module          |                    167 | 20,000 unless it declares less |
+| `sharedScripts` (unchanged) |                 19,962 |                         20,000 |
+
+The three per-script ceilings add up to 12,000, so `appScripts` at 12,000 is exactly their sum; the owner may set it lower than the sum to force the three to share. The owner may also tighten any figure to the slice plus an allowance of their choosing; the measurements above are the input for that.
+
+**Owner's decision:** _not given._ Record it here with the date before Task 2 starts.
