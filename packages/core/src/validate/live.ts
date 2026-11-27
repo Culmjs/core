@@ -357,14 +357,12 @@ export function valueTriggerBad(
 
 // ---- after expansion
 
-const needs = (t: Tree) =>
-  t.entries.some(
-    ({ w }) =>
-      w.live !== undefined ||
-      w.kind === 'field' ||
-      w.kind === 'instance' ||
-      w.on !== undefined,
-  )
+/** Whether a node itself has something the composed pass judges: a live setting, a field with a key, or a trigger that copies a field. */
+const judged = (w: Node) =>
+  w.live !== undefined ||
+  (w.kind === 'field' && w.props?.key !== undefined) ||
+  (Array.isArray(w.on) &&
+    w.on.some(x => isObj(x) && isObj(x.do) && 'from' in x.do))
 
 /**
  * What depends on the composed tree: a form's fields (their keys, and the keys `send` and `from` read) and a live list's surroundings
@@ -375,6 +373,25 @@ export function checkComposedLive(
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
 ): void {
+  // A tree is composed only when it, or a component it uses, holds something to judge: composing every tree would cost a site of many components its time for nothing.
+  const memo = new Map<Tree, boolean>()
+  const needs = (t: Tree): boolean => {
+    if (!memo.has(t)) {
+      memo.set(t, false) // a component that uses itself adds nothing new
+      memo.set(
+        t,
+        t.entries.some(({ w }) => {
+          if (judged(w)) return true
+          const used =
+            w.kind === 'instance' && typeof w.component === 'string'
+              ? c.compTrees.get(w.component)
+              : undefined
+          return used !== undefined && needs(used)
+        }),
+      )
+    }
+    return memo.get(t)!
+  }
   for (const t of trees) {
     if (!needs(t)) continue
     let tree = t.root
