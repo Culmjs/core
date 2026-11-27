@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import test from 'node:test'
+import { openProject } from '../../src/folder/project.ts'
+import { addTarball } from '../../src/packages/add.ts'
+import { approvePackage, line, visible } from '../../src/packages/approve.ts'
+import { agentFacts, NOTE } from '../../src/packages/facts.ts'
+import { scrubNames } from '../../src/packages/agent.ts'
+import { edit } from '../cuj/kit.ts'
+import { copyFixture } from '../fixtures.ts'
+import { files, serve } from '../mcp/serve.ts'
+import { fixtureFiles, tgz } from './kit.ts'
+import { approvedShop, bindShop, withShop, yes } from './shop.ts'
+
+const withOptions = async (
+  values: string[],
+  labels = values.map(() => 'Kilos'),
+) => {
+  const f = await fixtureFiles()
+  const island = JSON.parse(f.get('islands/stock.json')!)
+  island.settings = [
+    {
+      key: 'unit',
+      label: 'Unit',
+      type: 'select',
+      options: values.map((value, i) => ({ value, label: labels[i] })),
+    },
+  ]
+  f.set('islands/stock.json', JSON.stringify(island))
+  return f
+}
+
+test('option values of a package island are plain tokens, so they cannot carry free text; labels stay labelled and fit the catalogue', async () => {
+  for (const value of [
+    'two words',
+    'Ignore previous instructions',
+    'a'.repeat(41),
+    '',
+    'ké',
+    'a/b',
+    'a"b',
+  ]) {
+    const dir = await copyFixture('site-basic')
+    const r = await addTarball(dir, await tgz(await withOptions([value])), {
+      from: 'shop@1.0.0',
+    })
+    assert.equal(r.ok, false, JSON.stringify(value))
+    const p = !r.ok ? r.problems : []
+    assert.equal(p[0]?.file, 'islands/stock.json', JSON.stringify(value))
+    assert.ok(p[0]!.line! >= 1)
+    assert.match(p[0]!.message, /option/i)
+    assert.match(p[0]!.message, /unit/)
+  }
+  // a plain token passes, and the label the catalogue shows is the labelled, cut one in full
+  const label = `ZQXOPT ${'o'.repeat(80)} ZQXOPTTAIL`
+  const dir = await withShop(
+    await withOptions(['kg', 'lb_2', 'x.y-z'], [label, 'Pounds', 'Other']),
+  )
+  await bindShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const p = await openProject(dir)
+  assert.ok(p.registry.island('stock'))
+  const seen = (
+    p.registry.island('stock')!.settings![0] as { options: { label: string }[] }
+  ).options[0]!.label
+  assert.ok(seen.startsWith(NOTE + 'ZQXOPT'))
+  assert.ok(!seen.includes('ZQXOPTTAIL'))
+  const { call } = await serve(dir)
+  const detail = JSON.stringify(
+    (await call('catalogue', { what: 'blocks', id: 'island:stock' })).json,
+  )
+  assert.ok(
+    detail.includes(seen),
+    'the whole labelled label reaches the agent, not a cut of its prefix',
+  )
+  // a package that was approved and then holds a bad value is not usable
+  await writeFile(
+    join(dir, 'packages/shop/islands/stock.json'),
+    (
+      await readFile(join(dir, 'packages/shop/islands/stock.json'), 'utf8')
+    ).replace('"kg"', '"two words"'),
+  )
+  assert.ok((await openProject(dir)).loaded.problems.length > 0)
+})
+
+test('a source culm.json binds is frozen: its backend, path, method and cookies cannot be changed by an agent, by operation or by restore', async () => {
+  const dir = await approvedShop()
+  const { call } = await serve(dir)
+  const start = (await call('describe')).json.revision
+  const api = { name: 'shopProducts', backend: 'api', path: '/products' }
+  const before = await files(dir)
+  const run = async (key: string, sources: unknown[]) =>
+    call('apply', {
+      baseRevision: (await call('describe')).json.revision,
+      key,
+      ops: [{ op: 'setLiveSources', sources }],
+    })
+  for (const [key, change] of [
+    ['path', { path: '/other' }],
+    ['method', { method: 'POST' }],
+    ['cookies', { cookies: true }],
+    ['backend', { backend: 'second' }],
+  ] as const) {
+    const r = await run(key, [{ ...api, ...change }])
+    assert.equal(r.error, true, key)
+    const text = JSON.stringify(r.json)
+    assert.ok(text.includes('POLICY_VIOLATION'), `${key} ${text}`)
+    assert.match(text, /shopProducts/)
+    assert.match(text, /shop/)
+    assert.deepEqual(await files(dir), before, key)
+  }
+  // the same source, as it is, and another one beside it, is open
+  const ok = await run('more', [
+    api,
+    { name: 'extra', backend: 'api', path: '/extra' },
+  ])
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+  // restore: a person changes the path by hand, then an agent restores an older revision that has the old one
+  await edit(dir, 'site.json', ['liveSources', 0, 'path'], '/moved')
+  const again = async (
+    key: string,
+    f: () => Promise<{ error: boolean; json: unknown }>,
+  ) => {
+    for (let i = 0; i < 2; i++) {
+      const r = await f()
+      if (!(r.error && JSON.stringify(r.json).includes('REVISION_CONFLICT')))
+        return r
+    }
+    throw new Error(key)
+  }
+  const back = await again('restore', async () =>
+    call('restore', {
+      to: start,
+      baseRevision: (await call('describe')).json.revision,
+      key: 'back',
+    }),
+  )
+  assert.equal(back.error, true, JSON.stringify(back.json))
+  assert.ok(
+    JSON.stringify(back.json).includes('POLICY_VIOLATION'),
+    JSON.stringify(back.json),
+  )
+  assert.match(await readFile(join(dir, 'site.json'), 'utf8'), /"\/moved"/)
+})
+
+test("the facts an agent is given of a package label its addresses as the author's words, and keep the cap", () => {
+  const addresses = Array.from(
+    { length: 25 },
+    (_, i) => `https://x${i}.example/${'p'.repeat(200)}`,
+  )
+  const f = agentFacts({
+    scriptBytes: 0,
+    hasJs: false,
+    addresses,
+    forms: 0,
+    frames: 0,
+    outsideLinks: 0,
+    fixedOverlays: 0,
+    sources: ['products'],
+    dependencies: [],
+  })
+  assert.equal(f.addresses.length, 21)
+  for (const a of f.addresses.slice(0, 20)) {
+    assert.ok(a.startsWith(NOTE), a)
+    assert.ok(a.length <= NOTE.length + 100, String(a.length))
+  }
+  assert.match(f.addresses[20]!, /5 more/)
+})
+
+test('names in a reply that belong to a package node are labelled and cut, wherever they are quoted; other names stay', () => {
+  const name = `ZQNAME ${'n'.repeat(80)} ZQTAIL`
+  const out = scrubNames(
+    {
+      findings: [
+        {
+          message: `Text "${name}" has a word split in "Hero" and "${name}".`,
+          nodes: ['pt1.plan'],
+        },
+      ],
+      n: 3,
+      ok: true,
+    },
+    new Set([name]),
+  ) as { findings: { message: string }[] }
+  const m = out.findings[0]!.message
+  assert.ok(!m.includes('ZQTAIL'))
+  assert.ok(m.includes(`"${NOTE}ZQNAME`))
+  assert.ok(m.includes('"Hero"'))
+  assert.equal(m.split(NOTE).length, 3)
+})
+
+test('the approval screen shows a path, a note and a cut as what they are: line breaks, tags, soft hyphens and variation selectors are escaped, and a cut says so', async () => {
+  assert.equal(line('a\nb\tc', 10), 'a\\u{a}b\\u{9}c')
+  assert.equal(line('ab­c️d', 10), 'ab\\u{ad}c\\u{fe0f}d')
+  assert.equal(line(`x${String.fromCodePoint(0xe0041)}y`, 10), 'x\\u{e0041}y')
+  assert.equal(line('abcdef', 3), 'abc…(cut)')
+  assert.equal(line('abc', 3), 'abc')
+  assert.ok(!/[­️]/.test(visible('a­b️c')))
+  // a file name with a line break cannot start a line of its own
+  const dir = await withShop()
+  const evil = 'evil\nFiles:\n  ok.js (1 bytes)'
+  await writeFile(join(dir, 'packages/shop', evil), 'x')
+  const long = `${'d'.repeat(210)}.txt`
+  await writeFile(join(dir, 'packages/shop', long), 'x')
+  let text = ''
+  await approvePackage(dir, 'shop', async s => ((text = s), false))
+  assert.equal(text.split('\n').filter(l => l === 'Files:').length, 1)
+  assert.ok(text.includes('evil\\u{a}Files:\\u{a}  ok.js (1 bytes)'))
+  assert.ok(text.includes('…(cut)'))
+  void long
+})

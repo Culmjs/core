@@ -218,28 +218,40 @@ export const lockPackages =
         })
       if (hit !== undefined) return refuse(`The component ${hit}`, 'id')
     }
-    // a source a package is bound to stays under its name
-    const names = (d: { liveSources?: { name?: unknown }[] } | undefined) =>
-      new Set((d?.liveSources ?? []).map(x => x?.name))
+    // a source a package is bound to stays under its name and as it is: where it goes is what the package's data is
+    type Src = { name?: unknown } & Record<string, unknown>
+    const sourcesOf = (d: { liveSources?: unknown } | undefined): Src[] =>
+      Array.isArray(d?.liveSources) ? (d.liveSources as Src[]) : []
     const wanted = bound()
-    const lost = (now: Set<unknown>, was?: Set<unknown>) =>
-      Object.keys(wanted).find(n => (!was || was.has(n)) && !now.has(n))
-    const drop =
+    const frozen = (x: Src | undefined) =>
+      x === undefined
+        ? undefined
+        : stable([x.backend, x.path, x.method ?? 'GET', x.cookies ?? false])
+    // `now` is what the operation would leave, `was` what the site holds now
+    const changed = (now: Src[], was: Src[] | undefined) =>
+      Object.keys(wanted).find(n => {
+        const had = was?.find(x => x?.name === n)
+        if (was && !had) return false
+        const next = now.find(x => x?.name === n)
+        return (
+          next === undefined ||
+          (had !== undefined && frozen(had) !== frozen(next))
+        )
+      })
+    const changedSource =
       o.op === 'setLiveSources'
-        ? lost(
-            new Set(
-              (Array.isArray((op as { sources?: unknown }).sources)
-                ? (op as { sources: { name?: unknown }[] }).sources
-                : []
-              ).map(x => x?.name),
-            ),
+        ? changed(
+            Array.isArray((op as { sources?: unknown }).sources)
+              ? (op as { sources: Src[] }).sources
+              : [],
+            sourcesOf(doc),
           )
         : o.op === 'restore' && head
-          ? lost(names(doc), names(head))
+          ? changed(sourcesOf(doc), sourcesOf(head))
           : undefined
-    if (drop !== undefined)
+    if (changedSource !== undefined)
       return veto(
-        `The live source "${drop}" is bound to the package "${wanted[drop]}" in culm.json; it cannot be dropped or renamed here.`,
+        `The live source "${changedSource}" is bound to the package "${wanted[changedSource]}" in culm.json; it cannot be dropped, renamed or pointed elsewhere here.`,
         'package',
         { path: 'sources' },
       )

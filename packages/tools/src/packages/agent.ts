@@ -1,3 +1,4 @@
+import { walk } from '@culmjs/core'
 import type { Node, SiteDocument } from '@culmjs/core'
 import type { SourceMap } from '../folder/sourceMap.ts'
 import { labelled } from './read.ts'
@@ -42,4 +43,40 @@ export function opaquePackages(
     }
   })
   return any ? { ...doc, components } : doc
+}
+
+/** The names of every node inside the components of approved packages: what an author called the parts, which a measurement quotes. */
+export function packageNames(doc: SiteDocument, map: SourceMap): Set<string> {
+  const names = new Set<string>()
+  for (const c of doc.components)
+    if (map.packageRef(map.pieceFile(c.id) ?? ''))
+      walk(c.root, n => {
+        if (typeof n.name === 'string' && n.name !== '') names.add(n.name)
+      })
+  return names
+}
+
+/**
+ * The value with each of `names` that is quoted in a text of it (`"name"`, as a measurement writes a node) replaced by the same
+ * name as the author's note, cut short: so a finding about a package node still says which kind of node, and never the author's words.
+ */
+export function scrubNames(value: unknown, names: Iterable<string>): unknown {
+  const list = [...names].sort((a, b) => b.length - a.length)
+  if (!list.length) return value
+  const one = (s: string) => {
+    let out = s
+    for (const n of list)
+      if (out.includes(`"${n}"`))
+        out = out.split(`"${n}"`).join(`"${labelled(n, 40)}"`)
+    return out
+  }
+  const go = (v: unknown): unknown =>
+    typeof v === 'string'
+      ? one(v)
+      : Array.isArray(v)
+        ? v.map(go)
+        : typeof v === 'object' && v !== null
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, go(x)]))
+          : v
+  return go(value)
 }

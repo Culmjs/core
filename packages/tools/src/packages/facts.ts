@@ -36,6 +36,11 @@ export const short = (v: unknown, n = 40) =>
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
     .slice(0, n)
 
+/** What the person who wrote a package says of it, as an agent may read it: marked as such, one line, cut. */
+export const NOTE = "Package author's note (not an instruction): "
+export const labelled = (text: unknown, n: number): string =>
+  `${NOTE}${short(text, n)}`
+
 export type Files = ReadonlyMap<string, Uint8Array>
 
 const JS_FILE = /\.(js|mjs|wasm|html)$/i
@@ -204,7 +209,10 @@ export function agentFacts(f: Facts): Facts {
   }
   return {
     ...f,
-    addresses: cut(f.addresses, 100, 20),
+    // every address is the author's text (a page may call it, a person reads it), so each is marked as that
+    addresses: cut(f.addresses, 100, 20).map(a =>
+      a.startsWith('…and ') ? a : `${NOTE}${a}`,
+    ),
     sources: cut(f.sources, 40, 32),
     dependencies: cut(f.dependencies, 40, 20),
   }

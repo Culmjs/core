@@ -110,6 +110,8 @@ export type McpOptions = {
   addPackage?(spec: string): Promise<Added>
   /** Folder sites: the document as an agent may read it (what a package's author wrote is not shown). Writes and builds use the document whole. */
   redact?(doc: SiteDocument): SiteDocument
+  /** Folder sites: every reply as an agent may read it, after the tool made it (a finding quotes node names, which a package's author chose). */
+  scrub?(value: unknown): unknown
 }
 
 type Obj = Record<string, unknown>
@@ -596,6 +598,20 @@ export function createMcpServer(o: McpOptions): Server {
   const readHead = async (): Promise<Head | Result> => {
     const h = await headOf()
     return 'content' in h ? h : readable(h)
+  }
+  /** A result with `o.scrub` applied to what it says. */
+  const scrubbed = (r: Result): Result => {
+    if (!o.scrub) return r
+    const text = r.content[0]?.text
+    if (text === undefined) return r
+    let value: unknown
+    try {
+      value = JSON.parse(text)
+    } catch {
+      return r
+    }
+    const next = JSON.stringify(o.scrub(value))
+    return next === text ? r : { ...r, content: [{ type: 'text', text: next }] }
   }
   /** A core reply: a refusal, or the reply itself. */
   const pass = (r: unknown): Result =>
@@ -1602,7 +1618,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (!run || (profile && !profile.includes(name)))
         return fail([bad(`There is no tool "${name}".`)])
       try {
-        return await run(isObj(args) ? args : {})
+        return scrubbed(await run(isObj(args) ? args : {}))
       } catch (e) {
         // a store that throws, a browser that dies: a refusal, never a protocol error
         return fail([bad(`The tool "${name}" failed: ${why(e)}`)])

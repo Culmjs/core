@@ -38,6 +38,9 @@ const HIDDEN = new RegExp(
     [0x2060, 0x2064],
     [0x2066, 0x2069],
     [0xfeff, 0xfeff],
+    [0xad, 0xad],
+    [0xfe0f, 0xfe0f],
+    [0xe0000, 0xe007f],
   ]
     .map(([a, b]) => `\\u{${a!.toString(16)}}-\\u{${b!.toString(16)}}`)
     .join('')}]`,
@@ -55,13 +58,16 @@ export const visible = (text: string): string =>
 
 /**
  * One line of what an author or a lock wrote, for the screen: cut to `n` characters, and every character that cannot be shown (a control,
- * a direction mark, a zero-width character) or would end the line (a line break, a tab) as `\u{hex}`. Nothing is dropped or turned into a space,
+ * a direction mark, a zero-width character, a tag character, a soft hyphen, a variation selector) or would end the line (a line break, a tab) as `\u{hex}`. Nothing is dropped or turned into a space,
  * so the person sees that something is there and what it is.
  */
-export const line = (v: unknown, n: number): string =>
-  visible([...String(v)].slice(0, n).join(''))
+export const line = (v: unknown, n: number): string => {
+  const chars = [...String(v)]
+  // cut first, then escape: an escape is never split, and a cut always says so
+  return `${visible(chars.slice(0, n).join(''))
     .replace(/\n/g, '\\u{a}')
-    .replace(/\t/g, '\\u{9}')
+    .replace(/\t/g, '\\u{9}')}${chars.length > n ? '…(cut)' : ''}`
+}
 
 /** The facts of a package as lines for a person. What the author wrote is shown on one line each. */
 export function factLines(f: Facts): string {
@@ -107,13 +113,13 @@ function describe(
     const lines = [
       ...Object.keys(now)
         .filter(p => p in then && then[p] !== now[p])
-        .map(p => `  changed  ${visible(p)}`),
+        .map(p => `  changed  ${line(p, 200)}`),
       ...Object.keys(now)
         .filter(p => !(p in then))
-        .map(p => `  added    ${visible(p)}`),
+        .map(p => `  added    ${line(p, 200)}`),
       ...Object.keys(then)
         .filter(p => !(p in now))
-        .map(p => `  removed  ${visible(p)}`),
+        .map(p => `  removed  ${line(p, 200)}`),
     ]
     return lines.length
       ? lines
@@ -136,20 +142,20 @@ function describe(
     )
   out.push('Files:')
   for (const [path, bytes] of files)
-    out.push(`  ${visible(path)} (${bytes.byteLength} bytes)`)
+    out.push(`  ${line(path, 200)} (${bytes.byteLength} bytes)`)
   out.push('')
   for (const [path, bytes] of files) {
     const text = dec.decode(bytes)
     if (CODE.test(path) || (/\.svg$/i.test(path) && SCRIPTED_SVG.test(text)))
       out.push(
-        `--- ${visible(path)} ---`,
+        `--- ${line(path, 200)} ---`,
         visible(text),
-        `--- end of ${visible(path)} ---`,
+        `--- end of ${line(path, 200)} ---`,
         '',
       )
     else if (/\.wasm$/i.test(path))
       out.push(
-        `--- ${visible(path)}: WebAssembly, ${bytes.byteLength} bytes, not shown ---`,
+        `--- ${line(path, 200)}: WebAssembly, ${bytes.byteLength} bytes, not shown ---`,
         '',
       )
   }

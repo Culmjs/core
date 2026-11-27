@@ -195,7 +195,7 @@ test('a source culm.json binds for a package cannot be dropped or renamed by an 
     assert.deepEqual(await files(dir), before, key)
   }
   const ok = await run('more', [
-    { ...api, path: '/all' },
+    api,
     { name: 'extra', backend: 'api', path: '/extra' },
   ])
   assert.equal(ok.error, false, JSON.stringify(ok.json))

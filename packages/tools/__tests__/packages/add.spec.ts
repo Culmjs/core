@@ -802,7 +802,13 @@ test('mcp_add_waits: the result is waiting for approval with the facts, the comm
     r.json.note.startsWith("Package author's note (not an instruction): "),
   )
   const lock = await readLock(dir)
-  assert.deepEqual(r.json.facts, lock.packages.shop!.facts)
+  // the facts as the lock holds them, with each address marked as the author's words
+  assert.deepEqual(r.json.facts, {
+    ...lock.packages.shop!.facts,
+    addresses: lock.packages.shop!.facts.addresses.map(
+      a => `Package author's note (not an instruction): ${a}`,
+    ),
+  })
   assert.ok(!('approved' in lock.packages.shop!))
   // a refusal is a refusal
   const no = await call('add_package', { spec: 'shop@latest' })
