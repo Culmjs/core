@@ -385,7 +385,7 @@ const dropChild = (index: number) => (text: string) =>
     }),
   )
 
-test('4. the framed attack module fails on every attempt inside the real site: storage, the page, the key, an ungranted source, and every way out to the network', async t => {
+test('4. the framed attack module fails on every attempt inside the real site: storage, the page, the key, an ungranted source, and every listed way out', async t => {
   const api = await startBackend()
   t.after(() => api.close())
   // the site as it is, navigation on, less the chart on this page: the attack module and the chart together do not fit the page (12,496 against 12,000)
@@ -470,10 +470,11 @@ test('6. a call from the page to an undeclared origin is a violation of the site
   const site = await serve(t, built)
   // the header form of the policy: it holds what a <meta> cannot carry
   assert.match(site.header, /frame-ancestors 'self'/)
-  assert.ok(
-    site.header.includes(`connect-src ${api.url}`) ||
-      site.header.includes(api.url),
-  )
+  // connect-src holds the declared backend's origin exactly (and 'self', for navigation), nothing else
+  const connect = site.header
+    .split('; ')
+    .find(d => d.startsWith('connect-src '))!
+  assert.deepEqual(connect.split(' ').slice(1).sort(), ["'self'", api.url])
   const p = await openPage(t, site.origin)
   const seen = (run: string) =>
     p.evaluate<string[]>(`(async()=>{

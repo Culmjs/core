@@ -11,8 +11,8 @@ One text, written by the compiler for the whole site. It starts from nothing all
 - `default-src 'none'`.
 - `script-src`: only the hashes of the scripts the site runs, and `'wasm-unsafe-eval'` when a page of the site runs a WebAssembly effect. No `'self'`, no `'unsafe-inline'`, no `'strict-dynamic'`. Every inline script, every `_culm/` file (live, navigation, islands, the GPU host), every island module and every frame document's script is listed by hash, and each `_culm/` tag carries an `integrity` that matches.
 - `style-src 'unsafe-inline'`. See "Styles" below.
-- `img-src`: `'self'`, `data:` and either `https:` (see "Images") or the origins in `origins.img`.
-- `font-src` and `media-src`: `'self'`.
+- `img-src`: `'self'`, `data:`, either `https:` (see "Images") or the origins in `origins.img`, and the asset origin when a host serves the site's files from elsewhere.
+- `font-src` and `media-src`: `'self'`, and that asset origin.
 - `frame-src`: the embed providers the site uses, otherwise `'none'`.
 - `connect-src`: the declared backends, plus `'self'` when the site has `navigation: "swap"` (the pages fetch each other); otherwise `'none'`.
 - `form-action`: `'self'` or the origin a form posts to, plus the declared backends.
@@ -61,7 +61,7 @@ Every claim above that depends on browser behaviour was measured in Chromium onl
 ### What the policy does not cover
 
 - It does not stop a script that is allowed to run from doing what scripts do within the page: reading the page, its storage and its form fields, and sending what it reads to a declared origin. That is why an island from a package runs in a sandboxed frame by default (see [islands.md](islands.md)).
-- It does not stop WebRTC, which has no directive. It is open from a framed island in real browsers; the test driver launches Chromium with two flags that hide it (see [islands.md](islands.md) and [limits.md](limits.md)).
+- It does not stop WebRTC, which has no directive. It is open from a framed island: measured in Chromium with the test driver's two flags dropped, and not run in Safari or Firefox. The test driver launches Chromium with two flags that hide it (see [islands.md](islands.md) and [limits.md](limits.md)).
 - It is not a replacement for a backend that checks the key. The page is public; see [live-data.md](live-data.md).
 
 ## What a person does

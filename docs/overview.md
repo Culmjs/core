@@ -262,7 +262,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | gpuLoader | 893 bytes     | the page renders GPU/WASM regions in main  |
 | gpuHost   | 9,513 bytes   | lazy `_culm/gpu.js` asset (loaded via SRI) |
 
-- A site can opt into three more scripts, each its own file loaded with an integrity hash, only on a page that uses it: live data and sign-in (`_culm/live.js`), in-place page changes (`_culm/nav.js`) and islands (`_culm/islands.js`, with a sandboxed frame for an island that comes from a package). Every page still holds all its static content and works with scripts off. The site policy is written first in every page. See [app/live-data.md](app/live-data.md), [app/islands.md](app/islands.md), [app/packages.md](app/packages.md) and [app/policy.md](app/policy.md).
+- A site can opt into three more scripts, each its own file loaded with an integrity hash, only on a page that uses it: live data and sign-in (`_culm/live.js`), in-place page changes (`_culm/nav.js`) and islands (`_culm/islands.js`, with a sandboxed frame for an island that comes from a package). Every page still holds all its static content; a live list has no rows, a live form sends nothing and a framed island is blank until its script runs. The site policy is written first in every page. See [app/live-data.md](app/live-data.md), [app/islands.md](app/islands.md), [app/packages.md](app/packages.md) and [app/policy.md](app/policy.md).
 - In editing mode there is no script, and every node's element carries `data-id` so an editor can map the page back to the document.
 - A text node still marked as an untouched sample is left out of a live page and kept in editing mode.
 
@@ -378,7 +378,7 @@ What it does not do:
 - A removed or moved page does not rewrite the links that pointed at it. The result says which links now lead nowhere.
 - A plug-in's block functions and rules are ordinary code that runs with the product's rights. Culm checks what they return. It does not sandbox them.
 - The site policy limits what a page loads and where its scripts and forms send things. It does not restrict navigation, and on a host that cannot send headers it is only a `<meta>` ([app/policy.md](app/policy.md)).
-- An in-page island is trusted code that can read the sign-in key. A framed island can leak the rows it was granted, and WebRTC egress from a frame is open in real browsers ([app/islands.md](app/islands.md)).
+- An in-page island is trusted code that can read the sign-in key. A framed island can leak the rows it was granted, and WebRTC egress from a frame is open (measured in Chromium with the test driver's flags dropped; Safari and Firefox not run) ([app/islands.md](app/islands.md)).
 - A package's approval is disclosure, not a review, and the lock file needs code review. A shell with a pseudo-terminal could still approve a package, as it could edit the lock by hand ([app/packages.md](app/packages.md)).
 
 ## Package layout

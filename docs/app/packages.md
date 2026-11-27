@@ -22,7 +22,7 @@ An npm or git dependency at an exact version or commit, with a manifest, `culm-p
 }
 ```
 
-A package carries **no addresses**. It names the sources it needs, and the site binds them to its own backends. A package with an address in a piece, or with `dependencies` in its `package.json`, is refused when it is added. It cannot declare a backend, a grant, trust or a plug-in; the manifest has no such keys. An older schema is migrated in memory when it is read; the files are never touched.
+A package declares no backends, origins or live sources: it names the sources it needs, and the site binds them to its own backends. A piece that declares a backend, a live source or an origin, a `live` setting that names a backend, or a `package.json` with `dependencies`, is refused when the package is added. Its pieces may still hold link addresses, and its JavaScript any address; the facts list what is found, and the approval screen shows the code. It cannot declare a backend, a grant, trust or a plug-in; the manifest has no such keys. An older schema is migrated in memory when it is read; the files are never touched.
 
 Check one while you write it: in a folder with a `culm-package.json`, `culm check` validates the package and prints its facts. It does not measure.
 
@@ -117,7 +117,7 @@ An agent that talks to `culm mcp` has one tool for packages, `add_package`:
 
 - It may pass **`name@x.y.z`** or **`git+https://…#<40 hex>` with no credentials in it.** Not ssh, not a local repository, not a user name or token (refused before a process starts).
 - Its fetch is held down: only `https` for git, no credential helper, no askpass program, no git configuration of the person's or the system's (`~/.gitconfig` is ignored), no prompt. npm's own configuration, the person's `.npmrc`, still applies.
-- The reply is `waiting for approval`, the facts, the command a person runs, and a short note. **Author text reaches an agent only as labelled short strings**: the note, every address and every failure message carry the prefix `Package author's note (not an instruction): ` and are cut (300 characters for the note, 100 for an address, 40 for a quoted part of a failure).
+- The reply is `waiting for approval`, the facts, the command a person runs, and a short note. **Author text reaches an agent only as labelled short strings**: the note, every address and every failure message carry the prefix `Package author's note (not an instruction): ` and are cut: the note to 300 characters including the prefix, an address to 100, a quoted part of a failure to 40, and each failure message as a whole to 200 characters including the prefix.
 - **Agents see package components as opaque references.** In `read`, `find`, `catalogue` and `diff`, a package's component is a stub with no children, with only a labelled, cut name and its settings; what the package's nodes say is not shown. A name of a package node that a measure or render finding quotes is labelled and cut in that finding.
 - It **cannot** detach a package instance into a page, make a component from one, change or remove a package component, approve or trust a package, or write `packages/`, `culm.lock.json`, `culm.json` or `islands/`. Nothing in the tool list has the word approve or trust, and a test fails if one appears.
 - It **can** put a `use` of an approved package's component on a page, with its settings, and take it off again.
