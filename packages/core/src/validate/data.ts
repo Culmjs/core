@@ -14,7 +14,7 @@ import {
   type Refs,
   type Schema,
 } from './common.ts'
-import { bindAllowed } from './components.ts'
+import { bindAllowed, bindsShow } from './components.ts'
 
 export const MARKERS = [
   'none',
@@ -121,15 +121,17 @@ export function checkData(
   say: (message: string, path?: string, code?: Code) => void,
 ) {
   const { w } = e
+  // A show condition is decided when the page is written: a site value changes afterwards, so it cannot gate a node.
+  const noValue = (r: unknown, what: string, path: string) => {
+    if (!(isObj(r) && r.from === 'value')) return true
+    say(
+      `${what} reads a site value, which changes after the page is written. Use a when layer on site.<name> with hidden instead.`,
+      path,
+    )
+    return false
+  }
   const ref = (r: unknown, what: string, path: string, secretOk = false) => {
-    // A show condition is decided when the page is written: a site value changes afterwards, so it cannot gate a node.
-    if (secretOk && isObj(r) && r.from === 'value') {
-      say(
-        `${what} reads a site value, which changes after the page is written. Use a when layer on site.<name> with hidden instead.`,
-        path,
-      )
-      return false
-    }
+    if (secretOk && !noValue(r, what, path)) return false
     const k = refs(r)
     if (k === 'shape') say(`${what} is not a reference to a field.`, path)
     else if (k === 'unknown')
@@ -153,7 +155,12 @@ export function checkData(
       for (const [k, r] of Object.entries(w.bind)) {
         if (!bindAllowed(c, w, spec, k))
           say(`Its binding for "${k}" is not allowed.`, `bind.${k}`)
-        else ref(r, `Its binding for "${k}"`, `bind.${k}`)
+        else if (
+          ref(r, `Its binding for "${k}"`, `bind.${k}`) &&
+          // a use's show-or-hide property becomes the part's show condition; a secret is already refused above
+          bindsShow(c, w, k)
+        )
+          noValue(r, `Its binding for "${k}"`, `bind.${k}`)
       }
   }
   if (w.showIf !== undefined)

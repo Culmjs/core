@@ -335,6 +335,14 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
 }
 
 /** Whether `bind` may carry this key: a kind's own bindable fields, or for an instance a property of its component that writes to a bindable field. */
+/** Whether a component use's binding for `k` is its show-or-hide property, which the compiler turns into a show condition. */
+export function bindsShow(c: Ctx, w: Node, k: string): boolean {
+  if (w.kind !== 'instance') return false
+  const comp = c.comps.get(w.component as string)
+  const p = comp && propsOf(comp).find(x => x.key === k)
+  return !!p && p.field === 'hidden' && p.type === 'toggle'
+}
+
 export function bindAllowed(
   c: Ctx,
   w: Node,

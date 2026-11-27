@@ -837,3 +837,62 @@ test('showIf and showIfAny refuse a value reference, secret or not; the other re
   })
   assert.deepEqual(found(doc(layered)), [])
 })
+
+// ---- fix round 2: a use's toggle bind is a show condition
+
+test('a use binds its show-or-hide property to a value only through a when layer; other props may bind a value', () => {
+  const label = text('lbl', 'x')
+  const comp = {
+    id: 'badge',
+    name: 'Badge',
+    props: [
+      {
+        key: 'shown',
+        label: 'Shown',
+        type: 'toggle',
+        part: 'lbl',
+        field: 'hidden',
+      },
+      {
+        key: 'words',
+        label: 'Words',
+        type: 'text',
+        part: 'lbl',
+        field: 'text',
+      },
+    ],
+    variants: [],
+    root: node('badgeroot', 'column', [label]),
+  } as unknown as SiteDocument['components'][number]
+  const use = (bind: unknown): Node =>
+    ({
+      id: 'u',
+      kind: 'instance',
+      name: 'u',
+      slot: {},
+      component: 'badge',
+      bind,
+    }) as Node
+  const doc = (bind: unknown) =>
+    site([use(bind)], { values: [TOKEN, THEME], components: [comp] })
+  const ref = (field: string) => ({ from: 'value', field })
+  // a non-secret value on the toggle is refused, with the same hint as showIf
+  const p = one(doc({ shown: ref('theme') }), 'INVALID_NODE', 'bind.shown', 'u')
+  assert.match(p.message, /when layer on site\./)
+  // a secret stays refused (and keeps its code)
+  one(doc({ shown: ref('token') }), 'POLICY_VIOLATION', 'bind.shown', 'u')
+  // a site or item reference on the toggle passes, and a text prop may bind a value
+  assert.deepEqual(found(doc({ shown: { from: 'site', field: 'flag' } })), [])
+  assert.deepEqual(found(doc({ words: ref('theme') })), [])
+})
+
+test('showIfAny refuses a non-secret value too', () => {
+  const n: Node = {
+    ...text('g', 'x'),
+    showIfAny: [
+      { from: 'site', field: 'a' },
+      { from: 'value', field: 'theme' },
+    ],
+  }
+  one(site([n], { values: [TOKEN, THEME] }), 'INVALID_NODE', 'showIfAny.1', 'g')
+})
