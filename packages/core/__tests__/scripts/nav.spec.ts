@@ -176,6 +176,8 @@ type Spec = {
   code?: string
   /** `<script src>` files under `_culm/`. */
   files?: string[]
+  /** The policy `<meta>` content. */
+  policy?: string
   /** `#culm-live`'s config text. */
   live?: string
   /** Ids of kept elements, in the site. */
@@ -194,7 +196,17 @@ const SITE = (s: Spec, tag = 'main') =>
     ]),
   ])
 function page(s: Spec): Doc {
-  const head = new El('head', {}, [new El('style', {}, [], s.style ?? '')])
+  const head = new El('head', {}, [
+    new El('style', {}, [], s.style ?? ''),
+    ...(s.policy === undefined
+      ? []
+      : [
+          new El('meta', {
+            'http-equiv': 'Content-Security-Policy',
+            content: s.policy,
+          }),
+        ]),
+  ])
   const body = new El('body', {}, [
     SITE(s),
     ...(s.code === undefined ? [] : [new El('script', {}, [], s.code)]),
@@ -251,6 +263,7 @@ function rig(
   const ran: string[] = []
   const wl = new Map<string, Fn[]>()
   const pending = new Map<string, (() => void)[]>()
+  const bodies = new Map<string, (() => void)[]>()
   let at = new URL('https://x.test/')
   const loc = {
     get pathname() {
@@ -305,6 +318,9 @@ function rig(
             headers: { get: () => r.type ?? 'text/html; charset=utf-8' },
             text: async () => {
               parsed.set(p, page(r.at ?? {}))
+              // the body can arrive long after the headers
+              if (bodies.has(p))
+                await new Promise<void>(res => bodies.get(p)!.push(res))
               return p
             },
           })
@@ -341,6 +357,13 @@ function rig(
     ran,
     /** Holds the answers for `path` until `release`. */
     hold: (p: string) => pending.set(p, []),
+    /** Holds the body of `path` (its headers come at once) until `releaseBody`. */
+    holdBody: (p: string) => bodies.set(p, []),
+    releaseBody: (p: string) => {
+      const q = bodies.get(p) ?? []
+      bodies.delete(p)
+      q.forEach(f => f())
+    },
     release: (p: string) => {
       const q = pending.get(p) ?? []
       pending.delete(p)
@@ -712,6 +735,78 @@ test('only the latest click wins, and a late answer is dropped', async () => {
   assert.equal(r.d.title, 'C')
   assert.equal(r.pushed.length, 1)
   assert.deepEqual(r.assigned, [])
+})
+
+test('headers of an earlier click arriving after a later click have no say in the address', async () => {
+  const r = rig(A, {
+    '/b/': { at: B },
+    '/c/': { at: { ...B, main: 'c', title: 'C' } },
+  })
+  // B's headers wait; C's headers come, its body waits; then B's headers come; then C's body
+  r.hold('/b/')
+  r.holdBody('/c/')
+  r.click(r.link('/b/'))
+  r.click(r.link('/c/'))
+  await flush()
+  r.release('/b/')
+  await flush()
+  r.releaseBody('/c/')
+  await flush()
+  assert.equal(r.d.title, 'C')
+  assert.deepEqual(r.pushed, ['https://x.test/c/'])
+  assert.deepEqual(r.assigned, [])
+})
+
+test('a step back while a click is in flight cancels it', async () => {
+  const r = rig(A, { '/b/': { at: B }, '/c/': { at: { ...B, title: 'C' } } })
+  r.hold('/b/')
+  r.click(r.link('/b/'))
+  // back to the page already shown: nothing to swap, and B must not land afterwards
+  r.pop('/', null)
+  await flush()
+  r.release('/b/')
+  await flush()
+  assert.equal(r.d.title, 'Home')
+  assert.deepEqual(r.pushed, [])
+  // a step to another page while a click is in flight: the step wins
+  const q = rig(A, { '/b/': { at: B }, '/c/': { at: { ...B, title: 'C' } } })
+  q.hold('/b/')
+  q.click(q.link('/b/'))
+  q.pop('/c/', null)
+  await flush()
+  q.release('/b/')
+  await flush()
+  assert.equal(q.d.title, 'C')
+  assert.deepEqual(q.pushed, [])
+})
+
+test('a page with another policy than this document is loaded in full', async () => {
+  const P = "default-src 'none'; script-src 'sha256-old'"
+  const r = rig(
+    { ...A, policy: P },
+    {
+      '/same/': { at: { ...B, policy: P } },
+      '/redeployed/': {
+        at: { ...B, policy: "default-src 'none'; script-src 'sha256-new'" },
+      },
+      '/bare/': { at: B },
+    },
+  )
+  r.click(r.link('/same/'))
+  await flush()
+  assert.equal(text(r.d), 'about text')
+  assert.deepEqual(r.assigned, [])
+  r.click(r.link('/redeployed/'))
+  await flush()
+  assert.deepEqual(r.assigned, ['https://x.test/redeployed/'])
+  assert.equal(r.pushed.length, 1)
+  // a page with no policy where this one has one is not the same site build either
+  r.click(r.link('/bare/'))
+  await flush()
+  assert.deepEqual(r.assigned, [
+    'https://x.test/redeployed/',
+    'https://x.test/bare/',
+  ])
 })
 
 test('a link with a fragment lands on its element', async () => {

@@ -198,6 +198,82 @@ test('the nav script is a file of its own: ES2017, no markup writes, its hash is
   assert.ok(NAV_SCRIPT.includes('["pointerdown","focusin"'))
 })
 
+/** Runs a shipped script against a page whose elements take every listener they are given, and lists the listeners that went on `document` or `window`. */
+function listenersOnPage(script: string): {
+  onPage: string[]
+  onElements: number
+} {
+  const onPage: string[] = []
+  let onElements = 0
+  const el: Record<string, unknown> = {
+    getAttribute: (k: string) =>
+      k === 'data-s-on'
+        ? 'click:toggle:menu click:set:menu:on hover:scrollTo:x enter-view:play:x leave-view:pause:x submit:goTo:%2F'
+        : 'on',
+    setAttribute() {},
+    addEventListener: () => void onElements++,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    style: { setProperty() {} },
+    querySelectorAll: () => [],
+    showPopover() {},
+    focus() {},
+    scrollIntoView() {},
+    play() {},
+    pause() {},
+  }
+  el.closest = () => el
+  const list = [el]
+  const document = {
+    querySelectorAll: () => list,
+    getElementById: () => el,
+    addEventListener: (t: string) => void onPage.push('document ' + t),
+  }
+  const window = {
+    location: { href: 'https://x.test/' },
+    matchMedia: () => ({ matches: false }),
+    IntersectionObserver: class {
+      observe() {}
+      unobserve() {}
+    },
+    addEventListener: (t: string) => void onPage.push('window ' + t),
+  }
+  runInNewContext(script, { document, window })
+  return { onPage, onElements }
+}
+
+test('the premises of the nav script hold: no other shipped script has the email marker, and base, open and states put nothing on document or window', () => {
+  const mark = '["pointerdown","focusin"'
+  assert.ok(EMAIL_SCRIPT.includes(mark))
+  for (const [name, text] of Object.entries({
+    BASE_SCRIPT,
+    OPEN_SCRIPT,
+    STATES_SCRIPT,
+    TIMELINE_SCRIPT,
+    PLAYBACK_TIMELINE_SCRIPT,
+    GPU_LOADER_SCRIPT,
+    LIVE_SCRIPT,
+  }))
+    assert.ok(!text.includes(mark), name)
+  // the harness sees a listener on the page, and one on an element
+  assert.deepEqual(
+    listenersOnPage(BASE_SCRIPT + ';document.addEventListener("x",()=>{})')
+      .onPage,
+    ['document x'],
+  )
+  assert.deepEqual(listenersOnPage(EMAIL_SCRIPT).onPage.length, 4)
+  // and finds none in the three scripts a swap runs again, while they do wire elements
+  for (const [name, text] of Object.entries({
+    BASE_SCRIPT,
+    OPEN_SCRIPT,
+    STATES_SCRIPT,
+    all: BASE_SCRIPT + OPEN_SCRIPT + ';' + STATES_SCRIPT,
+  })) {
+    const r = listenersOnPage(text)
+    assert.deepEqual(r.onPage, [], name)
+    if (name !== 'OPEN_SCRIPT') assert.ok(r.onElements > 0, name)
+  }
+})
+
 test('probeMin.ts is current', () => {
   assert.equal(
     readFileSync(

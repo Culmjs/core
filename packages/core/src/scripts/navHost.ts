@@ -20,13 +20,15 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     mark = '["pointerdown","focusin"',
     code = (x: Document) =>
       [...x.scripts].find(s => !s.src && !s.type) as HTMLScriptElement,
+    pol = (x: Document) => {
+      const m = x.querySelector('meta[http-equiv=Content-Security-Policy]')
+      return m && m.getAttribute('content')
+    },
     files = (x: Document) =>
       [...x.scripts]
         .map(s => s.getAttribute('src') || '')
         .filter(s => /^\/_culm\//.test(s))
   let k = 0,
-    // where the answer came from, which a redirect (`/about` to `/about/`) may have moved
-    at = '',
     mail = !!code(d) && code(d).text.includes(mark),
     cur = L.pathname + L.search
   const go = (u: string, push: number, y?: number) => {
@@ -36,16 +38,19 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
         r.status == 200 &&
         r.url.startsWith(L.origin + '/') &&
         /html/.test(r.headers.get('content-type') || '')
-          ? ((at = r.url + new URL(u).hash), r.text())
+          ? // where the answer came from, which a redirect (`/about` to `/about/`) may have moved, travels with its own body
+            r.text().then(t => [t, r.url + new URL(u).hash])
           : Promise.reject(),
       )
-      .then(t => {
+      .then(([t, at]) => {
         if (id != k) return
         const x = new w.DOMParser().parseFromString(t, 'text/html'),
           here = files(d)
         if (
           x.documentElement.getAttribute('data-n') != '1' ||
-          !files(x).every(f => here.includes(f))
+          !files(x).every(f => here.includes(f)) ||
+          // a page of another build (a redeploy) has hashes this document's policy does not list
+          pol(x) != pol(d)
         )
           return L.assign(u)
         const apply = () => {
@@ -129,6 +134,8 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
   })
   // back and forward between two pages of this document; a step to another place of the same page is the browser's
   w.addEventListener('popstate', (e: J) => {
+    // whatever was still on its way is not what the visitor stepped to
+    k++
     if (L.pathname + L.search != cur) go(L.href, 0, e.state && e.state.y)
   })
 }
