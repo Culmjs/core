@@ -20,7 +20,7 @@ import type {
 } from '../registry/index.ts'
 import { paged, tagOf } from './cap.ts'
 import { checkCustomEffects } from '../validate/gpu.ts'
-import { GUIDE as GUIDE_ROWS } from './guide.ts'
+import { GUIDE as GUIDE_ROWS, LIVE_GUIDE } from './guide.ts'
 import { RECIPES } from './recipes.ts'
 import { OP_NAMES } from './plan.ts'
 import { capped, cut, len, marker } from './read.ts'
@@ -1067,6 +1067,29 @@ const line = (o: Entry) =>
     )
     .join(', ')})`
 
+/** Whether the site declares backends, live sources or values: only then do the guide and the operations list name the live operations. */
+const usesLive = (site: Head | undefined) =>
+  isObj(site?.doc) &&
+  [site.doc.backends, site.doc.liveSources, site.doc.values].some(
+    l => arr(l).length > 0,
+  )
+
+/** The operations only a site with live data needs listed (setBackends and setOrigins are a person's: the default guard refuses them); they stay valid and found by `id` for every site. The `island` kind is listed only when the registry has an island. */
+const LIVE_OPS = new Set([
+  'setValues',
+  'setLiveSources',
+  'setLive',
+  'setGrants',
+  'setBackends',
+  'setOrigins',
+])
+
+/** The guide, with the live rows before the last one for a site that uses live data. */
+const guideRows = (site: Head | undefined) =>
+  usesLive(site)
+    ? [...GUIDE_ROWS.slice(0, -1), ...LIVE_GUIDE, ...GUIDE_ROWS.slice(-1)]
+    : GUIDE_ROWS
+
 // ---- the query
 
 const bad = (message: string, more: Partial<Problem> = {}): Refusal =>
@@ -1148,7 +1171,7 @@ export function catalogue(
     } else if (query.what === 'guide') {
       if (query.id !== undefined)
         return bad('The guide has no entries by id.', { path: 'id' })
-      views = GUIDE_ROWS.map(g => ({
+      views = guideRows(site).map(g => ({
         name: g,
         list: () => g as never,
         detail: () => ({ header: {}, rows: [] }),
@@ -1230,10 +1253,26 @@ export function catalogue(
     }
     return capped(
       paged(
-        views.map(v => v.list()),
+        views
+          .filter(
+            v =>
+              (query.what !== 'operations' ||
+                usesLive(site) ||
+                !LIVE_OPS.has(v.name)) &&
+              (query.what !== 'kinds' ||
+                v.name !== 'island' ||
+                registry.islands().length > 0),
+          )
+          .map(v => v.list()),
         revision,
         query.cursor,
-        tagOf('catalogue', query.what, null),
+        tagOf(
+          'catalogue',
+          query.what,
+          null,
+          (query.what === 'guide' || query.what === 'operations') &&
+            usesLive(site),
+        ),
         wrap(
           query.what === 'operations'
             ? { legend: LEGEND }

@@ -8,6 +8,7 @@ import { catalogue, OPERATIONS } from '../../src/ops/catalogue.ts'
 import { OP_NAMES, plan } from '../../src/ops/plan.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import type { BlockDef, Plugin } from '../../src/registry/index.ts'
+import { counter } from '../islandKit.ts'
 import { LOOK, kitRegistry, sampleRegistry, siteWith, text } from '../kit.ts'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,11 +22,35 @@ const refused = (r: any) => {
   assert.equal(r.ok, false, JSON.stringify(r).slice(0, 300))
   return r.problems[0] as { code: string; allowed?: string[]; path?: string }
 }
-const all = (registry = kitRegistry(), what = 'blocks' as const) => {
+/** A site that declares a backend, so the live operations are listed; a registry with an island, so the island kind is. */
+const liveSite = () => ({
+  doc: {
+    ...siteWith([text('t', 'Hello')]),
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+  },
+  revision: 0,
+})
+const islandRegistry = () => {
+  const r = kitRegistry()
+  r.use({
+    name: 'isl',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'in-page',
+    islands: [counter()],
+  })
+  return r
+}
+const all = (
+  registry = kitRegistry(),
+  what = 'blocks' as const,
+  site?: ReturnType<typeof liveSite>,
+) => {
   const rows: Record<string, unknown>[] = []
   let cursor: string | undefined
   do {
-    const r = ok(catalogue(registry, { what, cursor }))
+    const r = ok(catalogue(registry, { what, cursor, site }))
     rows.push(...r.rows)
     cursor = r.cursor
   } while (cursor)
@@ -163,7 +188,7 @@ const request = (ops: unknown[], key = 'k') => ({
 })
 
 test('every core kind and every plug-in kind appears', () => {
-  const rows = all(kitRegistry(), 'kinds' as never) as unknown as string[]
+  const rows = all(islandRegistry(), 'kinds' as never) as unknown as string[]
   assert.deepEqual(
     rows.map(r => r.slice(0, r.indexOf('('))),
     [...Object.keys(KINDS), 'badge'],
@@ -353,7 +378,11 @@ test('OPERATIONS has one entry per name in OP_NAMES, in that order', () => {
     OPERATIONS.map(o => o.op),
     [...OP_NAMES],
   )
-  const rows = all(kitRegistry(), 'operations' as never) as unknown as string[]
+  const rows = all(
+    kitRegistry(),
+    'operations' as never,
+    liveSite(),
+  ) as unknown as string[]
   assert.deepEqual(
     rows.map(r => r.slice(0, r.indexOf('('))),
     [...OP_NAMES],
@@ -783,7 +812,7 @@ test('catalogue never throws, whatever it is given', () => {
 
 // ---- token cuts: terse lists, detail by id
 const whole = (what: 'operations' | 'blocks', registry = kitRegistry()) =>
-  ok(catalogue(registry, { what }))
+  ok(catalogue(registry, { what, site: liveSite() }))
 
 test('operations list: 34 strings and a legend, at most 2,500 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
   const r = whole('operations')
