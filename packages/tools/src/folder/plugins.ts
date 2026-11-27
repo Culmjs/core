@@ -22,11 +22,7 @@ import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
 import { loadIslands } from './islands.ts'
 import { LOCK_FILE } from '../packages/lock.ts'
 import { nameOk } from '../packages/manifest.ts'
-import {
-  packageIslands,
-  readPackages,
-  type Packages,
-} from '../packages/read.ts'
+import { packagePlugin, readPackages, type Packages } from '../packages/read.ts'
 import { setPackages, type PackageState } from '../packages/view.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 
@@ -703,20 +699,9 @@ export async function loadPlugins(
       })
     if (h.status === 'approved')
       try {
-        registry.use({
-          name,
-          version: 1,
-          api: [1],
-          runs: ['build', 'browser'],
-          trust: 'framed',
-          islands: packageIslands(
-            name,
-            h.files!,
-            h.manifest!,
-            sources,
-            problems,
-          ),
-        })
+        registry.use(
+          packagePlugin(name, h.files!, h.manifest!, sources, problems),
+        )
       } catch (e) {
         now = { ...now, status: 'invalid' }
         problems.push({

@@ -28,9 +28,11 @@ culm mcp [--port n] [--chrome path] [--full | --sections]
 ```
 
 A package is used as `{ "use": "<package>/<component>" }` once approved. `culm.json` holds a person's words about each package, by hand:
-`"packages": { "shop": { "sources": { "products": "shopProducts" }, "trusted": true } }` binds each live source the package asks for to a
-source of `site.json` and lets its islands run in the page (without `trusted` they run in a frame). A build fails for any package whose
-files differ by one byte from the approved ones, and for a use of a package that is not approved.
+`"packages": { "shop": { "sources": { "products": "products" }, "trusted": true } }` binds each live source the package asks for to a
+source of `site.json`; `trusted` only permits an island of the package to run in the page when a node asks for it with `run: "in-page"`
+(the default stays a frame). A package's source name must equal the site's source name until the page's broker maps names, so bind
+`products` to `products`. A build fails for any package whose files differ by one byte from the approved ones, and for a use of a
+package that is not approved.
 
 Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no terminal for `culm approve`. Run a command from the project folder (the one holding `culm.json`).
 

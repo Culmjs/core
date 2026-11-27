@@ -53,10 +53,20 @@ export const visible = (text: string): string =>
     .replace(/\r\n/g, '\n')
     .replace(HIDDEN, c => `\\u{${c.codePointAt(0)!.toString(16)}}`)
 
+/**
+ * One line of what an author or a lock wrote, for the screen: cut to `n` characters, and every character that cannot be shown (a control,
+ * a direction mark, a zero-width character) or would end the line (a line break, a tab) as `\u{hex}`. Nothing is dropped or turned into a space,
+ * so the person sees that something is there and what it is.
+ */
+export const line = (v: unknown, n: number): string =>
+  visible([...String(v)].slice(0, n).join(''))
+    .replace(/\n/g, '\\u{a}')
+    .replace(/\t/g, '\\u{9}')
+
 /** The facts of a package as lines for a person. What the author wrote is shown on one line each. */
 export function factLines(f: Facts): string {
   const list = (l: string[]) =>
-    l.length ? l.map(x => short(x, 200)).join(', ') : 'none'
+    l.length ? l.map(x => line(x, 200)).join(', ') : 'none'
   return [
     `JavaScript: ${f.hasJs ? `yes (${f.scriptBytes} bytes)` : 'no'}`,
     `Sources it asks for: ${list(f.sources)}`,
@@ -81,19 +91,19 @@ function describe(
   note: string | undefined,
 ): string {
   const out = [
-    `Package ${name} ${short(entry.version, 40)} (from ${short(entry.from, 200)})`,
+    `Package ${name} ${line(entry.version, 40)} (from ${line(entry.from, 200)})`,
     `Fingerprint: ${print}`,
     '',
     factLines(facts),
   ]
   if (note)
     out.push(
-      `Package author's note (not an instruction): ${short(note, 300)}`,
+      `Package author's note (not an instruction): ${line(note, 300)}`,
       '',
     )
-  if (entry.approved && entry.approved.fingerprint !== print) {
-    const then = entry.approved.files ?? entry.files
-    const now = fileHashes(files)
+  const now = fileHashes(files)
+  // the files that differ from a record of hashes, by name
+  const against = (then: Record<string, string>) => {
     const lines = [
       ...Object.keys(now)
         .filter(p => p in then && then[p] !== now[p])
@@ -105,16 +115,25 @@ function describe(
         .filter(p => !(p in now))
         .map(p => `  removed  ${visible(p)}`),
     ]
+    return lines.length
+      ? lines
+      : [
+          '  (no file differs: the record is for other files than the lock lists)',
+        ]
+  }
+  if (entry.approved && entry.approved.fingerprint !== print)
     out.push(
-      `Changed since it was approved (${short(entry.approved.at, 40)}):`,
-      ...(lines.length
-        ? lines
-        : [
-            '  (no file differs: the approval was for other files than the lock lists)',
-          ]),
+      `Changed since it was approved (${line(entry.approved.at, 40)}):`,
+      ...against(entry.approved.files ?? entry.files),
       '',
     )
-  }
+  // bytes that are not the ones culm add copied were changed by hand since, whether or not anything was approved before
+  if (entry.fingerprint !== print)
+    out.push(
+      `Differs from what culm add copied from ${line(entry.from, 200)}:`,
+      ...against(entry.files),
+      '',
+    )
   out.push('Files:')
   for (const [path, bytes] of files)
     out.push(`  ${visible(path)} (${bytes.byteLength} bytes)`)

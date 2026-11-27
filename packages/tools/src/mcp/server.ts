@@ -108,6 +108,8 @@ export type McpOptions = {
   sections?: boolean
   /** Folder sites: copies a package into the project and waits for a person to approve it. Absent: `add_package` is not offered. */
   addPackage?(spec: string): Promise<Added>
+  /** Folder sites: the document as an agent may read it (what a package's author wrote is not shown). Writes and builds use the document whole. */
+  redact?(doc: SiteDocument): SiteDocument
 }
 
 type Obj = Record<string, unknown>
@@ -588,6 +590,13 @@ export function createMcpServer(o: McpOptions): Server {
     const h = await store.head(site)
     return 'problems' in h ? fail(h.problems) : h
   }
+  /** The head as an agent reads it. */
+  const readable = <H extends { doc: SiteDocument }>(h: H): H =>
+    o.redact ? { ...h, doc: o.redact(h.doc) } : h
+  const readHead = async (): Promise<Head | Result> => {
+    const h = await headOf()
+    return 'content' in h ? h : readable(h)
+  }
   /** A core reply: a refusal, or the reply itself. */
   const pass = (r: unknown): Result =>
     isObj(r) && r.ok === false ? fail(r.problems as Problem[]) : reply(r as Obj)
@@ -715,7 +724,7 @@ export function createMcpServer(o: McpOptions): Server {
     async read(a) {
       const c = badCursor(a)
       if (c) return c
-      const h = await headOf()
+      const h = await readHead()
       if ('content' in h) return h
       if (a.format !== undefined && a.format !== 'json' && a.format !== 'jsx')
         return fail([bad('format must be json or jsx.', 'format')])
@@ -778,7 +787,7 @@ export function createMcpServer(o: McpOptions): Server {
     async catalogue(a) {
       const c = badCursor(a)
       if (c) return c
-      const h = await headOf()
+      const h = await readHead()
       if ('content' in h) return h
       return pass(
         catalogue(registry, {
@@ -1229,7 +1238,7 @@ export function createMcpServer(o: McpOptions): Server {
           return fail([bad(`${k} must be a text.`, k)])
       if (a.limit !== undefined && !Number.isInteger(a.limit))
         return fail([bad('limit must be a whole number.', 'limit')])
-      const h = await headOf()
+      const h = await readHead()
       if ('content' in h) return h
       const bare = ['text', 'kind', 'id', 'selector'].every(
         k => a[k] === undefined,
@@ -1327,8 +1336,12 @@ export function createMcpServer(o: McpOptions): Server {
       const h = await headOf()
       if ('content' in h) return h
       const to = a.to === undefined ? h.revision : a.to
-      const doc = (n: unknown) =>
-        Number.isInteger(n) ? store.get(site, n as number) : undefined
+      const doc = async (n: unknown) => {
+        const d = Number.isInteger(n)
+          ? await store.get(site, n as number)
+          : undefined
+        return d && o.redact ? o.redact(d) : d
+      }
       const [from, now] = [await doc(a.from), await doc(to)]
       if (!from || !now)
         return fail([

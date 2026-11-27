@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -34,6 +35,7 @@ import {
   factLines,
   terminalConfirm,
 } from '../packages/approve.ts'
+import { opaquePackages } from '../packages/agent.ts'
 import { readLock } from '../packages/lock.ts'
 import { MANIFEST_FILE } from '../packages/manifest.ts'
 
@@ -109,6 +111,21 @@ export async function folderMcpOptions(
   let map = loaded.map
   const packageLock = lockPackages(
     id => map.pieceFile(id)?.startsWith('packages/') === true,
+    // the sources culm.json binds, read as it is now (a person may have changed it since the server started)
+    () => {
+      const bound: Record<string, string> = {}
+      try {
+        const v = parseFile(readFileSync(join(cwd, 'culm.json'), 'utf8')).value
+        const all = isObj(v) && isObj(v.packages) ? v.packages : {}
+        for (const [pkg, c] of Object.entries(all))
+          if (isObj(c) && isObj(c.sources))
+            for (const to of Object.values(c.sources))
+              if (typeof to === 'string') bound[to] = pkg
+      } catch {
+        // no culm.json to read: nothing is bound
+      }
+      return bound
+    },
   )
   let data = loaded.data
   const store = await fileStore(cwd, project.registry, {
@@ -143,6 +160,8 @@ export async function folderMcpOptions(
       return data
     },
     // the guard of every session, and the one that keeps a package's own pieces as they were approved
+    // an agent reads the pieces of a package as references, never as the author's nodes and texts
+    redact: (doc: SiteDocument) => opaquePackages(doc, map),
     allow: ((op, doc, head) =>
       protect(op, doc, head) ?? packageLock(op, doc, head)) as typeof protect,
     folder: true,

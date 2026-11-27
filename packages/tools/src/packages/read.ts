@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import type { IslandDef, Problem } from '@culmjs/core'
+import { lstat, readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { IslandDef, Plugin, Problem } from '@culmjs/core'
 import { loadIslands } from '../folder/islands.ts'
-import { walkFiles } from '../folder/files.ts'
 import { parseFile, type JsonPath } from '../folder/jsonc.ts'
 import type { Located } from '../folder/plugins.ts'
 import { fingerprint, short, type Facts, type Files } from './facts.ts'
@@ -28,25 +28,49 @@ export const RESERVED_NAMES = ['local', 'local-islands']
 const MAX_FILES = 500
 const MAX_BYTES = 64 * 1024 * 1024
 
-/** Every file of `packages/<name>/` as bytes, each read once: nothing is left out (a folder of its own, a dot file), and a link is a failure. */
+/**
+ * Every file of `packages/<name>/` as bytes, each read once: nothing is left out (a dot file, a folder of its own). A package holds plain
+ * files and folders only: a link of any kind (symbolic, to a file or a folder, or a hard link) is refused, `link` says so, and nothing is read.
+ */
 export async function readPackageFiles(
   dir: string,
   name: string,
-): Promise<{ files: Map<string, Uint8Array> } | { why: string }> {
+): Promise<{ files: Map<string, Uint8Array> } | { why: string; link?: true }> {
   const root = `${PACKAGES_DIR}/${name}`
+  const found: string[] = []
+  const scan = async (rel: string): Promise<string | undefined> => {
+    for (const entry of (await readdir(join(dir, rel))).sort()) {
+      const path = `${rel}/${entry}`
+      const st = await lstat(join(dir, path))
+      if (st.isSymbolicLink()) return `${short(path, 80)} is a link`
+      if (st.isDirectory()) {
+        const why = await scan(path)
+        if (why) return why
+      } else if (st.isFile()) {
+        if (st.nlink > 1) return `${short(path, 80)} is a hard link`
+        found.push(path)
+        if (found.length > MAX_FILES)
+          return `it holds more than ${MAX_FILES} files`
+      } else return `${short(path, 80)} is not a plain file`
+    }
+  }
   try {
-    const { files, refused } = await walkFiles(dir, [root])
-    for (const [rel, why] of refused)
-      return { why: `${short(rel, 80)} is refused: ${why}` }
-    if (files.size > MAX_FILES)
-      return { why: `it holds more than ${MAX_FILES} files` }
+    for (const top of [PACKAGES_DIR, root]) {
+      const st = await lstat(join(dir, top)).catch(() => undefined)
+      if (!st) return { files: new Map() }
+      if (st.isSymbolicLink()) return { why: `${top} is a link`, link: true }
+      if (!st.isDirectory()) return { why: `${top} is not a folder` }
+    }
+    const why = await scan(root)
+    if (why)
+      return { why, ...(why.includes('link') ? { link: true as const } : {}) }
     const out = new Map<string, Uint8Array>()
     let total = 0
-    for (const [rel, abs] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      const bytes = new Uint8Array(await readFile(abs))
+    for (const path of found) {
+      const bytes = new Uint8Array(await readFile(join(dir, path)))
       total += bytes.length
       if (total > MAX_BYTES) return { why: 'it is too big' }
-      out.set(rel.slice(root.length + 1), bytes)
+      out.set(path.slice(root.length + 1), bytes)
     }
     return { files: out }
   } catch (e) {
@@ -122,7 +146,7 @@ export async function readPackages(dir: string): Promise<Packages> {
     const read = await readPackageFiles(dir, name)
     const files = 'files' in read ? read.files : undefined
     const current = files ? fingerprint(files) : ''
-    digest.update(`\0${name}\0${current}`)
+    digest.update(`\0${name}\0${current}${'why' in read ? read.why : ''}`)
     const base = {
       name,
       version: entry.version,
@@ -134,6 +158,23 @@ export async function readPackages(dir: string): Promise<Packages> {
       problems: [] as Located[],
     }
     const where = at(text, ['packages', name])
+    // a link is never a package: it can lead out of the folder, and a build would follow it
+    if ('why' in read && read.link) {
+      states.set(name, {
+        ...base,
+        status: 'invalid',
+        why: read.why,
+        problems: [
+          {
+            code: 'POLICY_VIOLATION',
+            message: `The package "${name}" holds a link (${read.why}); a package holds plain files only, so it cannot be used or approved.`,
+            file: LOCK_FILE,
+            ...where,
+          },
+        ],
+      })
+      continue
+    }
     if (!entry.approved) {
       states.set(name, { ...base, status: 'unapproved' })
       continue
@@ -240,7 +281,52 @@ export function packageIslands(
   }
   const defs = loadIslands(virtual, read, own)
   problems.push(...own.map(p => ({ ...p, file: back(p.file) })))
-  return defs.map(d =>
-    d.sources ? { ...d, sources: d.sources.map(s => bind[s] ?? s) } : d,
-  )
+  return defs.map(d => ({
+    ...d,
+    ...(d.sources ? { sources: d.sources.map(s => bind[s] ?? s) } : {}),
+    // what an author wrote of the island reaches an agent through the catalogue: short, and as a note, never as an instruction
+    ...(d.guide !== undefined ? { guide: labelled(d.guide, 200) } : {}),
+    ...(d.settings
+      ? {
+          settings: d.settings.map(x => ({
+            ...x,
+            label: labelled(x.label, 200),
+            ...('options' in x && Array.isArray(x.options)
+              ? {
+                  options: x.options.map(o => ({
+                    ...o,
+                    label: labelled(o.label, 200),
+                  })),
+                }
+              : {}),
+          })),
+        }
+      : {}),
+  }))
+}
+
+/** What the person who wrote a package says of it, as an agent may read it: marked as such, one line, cut. */
+export const labelled = (text: unknown, n: number): string =>
+  `${NOTE}${short(text, n)}`
+export const NOTE = "Package author's note (not an instruction): "
+
+/**
+ * The plug-in that stands for an approved package, made here and nowhere else: its name is the folder's (the lock's key), its trust is
+ * `framed`, and its islands are the manifest's read as data from bytes already held. Nothing the package says of itself changes any of it.
+ */
+export function packagePlugin(
+  name: string,
+  files: Files,
+  manifest: PackageManifest,
+  bind: Record<string, string>,
+  problems: Located[],
+): Plugin {
+  return {
+    name,
+    version: 1,
+    api: [1],
+    runs: ['build', 'browser'],
+    trust: 'framed',
+    islands: packageIslands(name, files, manifest, bind, problems),
+  }
 }

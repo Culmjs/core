@@ -1,6 +1,7 @@
 import {
   find,
   isRequired,
+  walk,
   type Node,
   type Problem,
   type SiteDocument,
@@ -158,13 +159,23 @@ export const protect: Allow = (op, doc, head) => {
 }
 
 /**
- * The guard for a folder with packages: the pieces of an approved package are the package's, as a person approved them. No operation
- * changes, moves into, or removes one (`isPackage` says which component ids those are); a use of one is the project's own and stays open.
+ * The guard for a folder with packages. The pieces of an approved package are the package's, as a person approved them: no operation
+ * changes, moves into, removes, detaches or makes a component from one (`isPackage` says which component ids those are); a use of one is
+ * the project's own and stays open. And a live source that culm.json binds for a package (`bound` gives its name and the package) is not
+ * dropped or renamed: the project would stop loading, and the cause would be in site.json while the person is pointed at culm.json.
  */
 export const lockPackages =
-  (isPackage: (componentId: string) => boolean): Allow =>
-  op => {
-    const o = op as { op: string; tree?: unknown; component?: unknown }
+  (
+    isPackage: (componentId: string) => boolean,
+    bound: () => Record<string, string> = () => ({}),
+  ): Allow =>
+  (op, doc, head) => {
+    const o = op as {
+      op: string
+      tree?: unknown
+      id?: unknown
+      component?: unknown
+    }
     const t = o.tree
     const inside =
       typeof t === 'object' && t !== null && 'component' in t
@@ -176,10 +187,60 @@ export const lockPackages =
         : o.op === 'removeComponent' && typeof o.component === 'string'
           ? o.component
           : undefined
-    if (target !== undefined && isPackage(target))
-      return veto(
-        `The component ${target} belongs to an approved package; its content is not changed here. A package changes when a person adds a new version and approves it.`,
+    const refuse = (what: string, path: string) =>
+      veto(
+        `${what} belongs to an approved package; its content is not changed, copied out or turned into another component here. A package changes when a person adds a new version and approves it.`,
         'package',
-        { path: typeof inside === 'string' ? 'tree' : 'component' },
+        { path },
+      )
+    if (target !== undefined && isPackage(target))
+      return refuse(
+        `The component ${target}`,
+        typeof inside === 'string' ? 'tree' : 'component',
+      )
+    // a detach copies the package's nodes into a page, and a new component made from a tree that holds a use of one carries them along
+    if (
+      (o.op === 'detach' || o.op === 'makeComponent') &&
+      typeof o.id === 'string'
+    ) {
+      const root = rootOf(doc, o.tree)
+      const node = root && find(root, o.id)
+      let hit: string | undefined
+      if (node)
+        walk(node, n => {
+          if (
+            hit === undefined &&
+            n.kind === 'instance' &&
+            typeof n.component === 'string' &&
+            isPackage(n.component)
+          )
+            hit = n.component
+        })
+      if (hit !== undefined) return refuse(`The component ${hit}`, 'id')
+    }
+    // a source a package is bound to stays under its name
+    const names = (d: { liveSources?: { name?: unknown }[] } | undefined) =>
+      new Set((d?.liveSources ?? []).map(x => x?.name))
+    const wanted = bound()
+    const lost = (now: Set<unknown>, was?: Set<unknown>) =>
+      Object.keys(wanted).find(n => (!was || was.has(n)) && !now.has(n))
+    const drop =
+      o.op === 'setLiveSources'
+        ? lost(
+            new Set(
+              (Array.isArray((op as { sources?: unknown }).sources)
+                ? (op as { sources: { name?: unknown }[] }).sources
+                : []
+              ).map(x => x?.name),
+            ),
+          )
+        : o.op === 'restore' && head
+          ? lost(names(doc), names(head))
+          : undefined
+    if (drop !== undefined)
+      return veto(
+        `The live source "${drop}" is bound to the package "${wanted[drop]}" in culm.json; it cannot be dropped or renamed here.`,
+        'package',
+        { path: 'sources' },
       )
   }
