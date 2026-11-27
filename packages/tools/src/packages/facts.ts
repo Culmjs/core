@@ -29,7 +29,10 @@ export type Facts = {
 export const short = (v: unknown, n = 40) =>
   String(v)
     // bidirectional and zero-width characters make a text read as another: they are dropped
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(
+      /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,
+      '',
+    )
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
     .slice(0, n)
 

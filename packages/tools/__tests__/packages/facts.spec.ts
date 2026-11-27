@@ -215,6 +215,7 @@ test('sources: the descriptor of an island is found where the manifest says, not
 
 test('short: one line, cut, and without bidirectional or zero-width characters', () => {
   assert.equal(short('a\u202eb\u200bc\ufeffd\u2066e\u2069f\u200f'), 'abcdef')
+  assert.equal(short('a\u061cb\u2060c\u2061d\u2062e\u2063f\u2064g'), 'abcdefg')
   assert.equal(short('x\ny\u0000z'), 'x y z')
   assert.equal(short('abcdef', 3), 'abc')
 })

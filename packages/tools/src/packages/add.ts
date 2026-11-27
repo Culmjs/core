@@ -99,6 +99,12 @@ export const AGENT_ENV = {
   GIT_CONFIG_KEY_0: 'credential.helper',
   GIT_CONFIG_VALUE_0: '',
   GIT_TERMINAL_PROMPT: '0',
+  // git runs an askpass program even with prompts off; an empty value silences GIT_ASKPASS, core.askPass and SSH_ASKPASS alike
+  GIT_ASKPASS: '',
+  // no git config of the person or of the system: an empty `http.extraHeader` does not reset a header that is set for a url, a
+  // `url.<base>.insteadOf` can carry a token, and a helper can be set in either (checked against git 2.54)
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
 }
 
 /** A spec as a message may show it: no user name or password, one line, short. */
@@ -126,7 +132,7 @@ export function checkSpec(
   if (typeof spec !== 'string' || spec === '' || spec.length > 300)
     return bad('A spec is text: name@1.2.3 or git+https://…#<commit>.')
   if (
-    /[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(
+    /[\s\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/.test(
       spec,
     )
   )

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
 import {
+  chmod,
   link,
   mkdir,
   readdir,
   readFile,
+  rm,
   symlink,
   truncate,
   writeFile,
 } from 'node:fs/promises'
+import https from 'node:https'
 import { join } from 'node:path'
 import test from 'node:test'
 import { gzipSync, gunzipSync } from 'node:zlib'
@@ -339,7 +342,20 @@ test('no_credentials_in_a_spec: userinfo in a git spec is refused everywhere, an
 })
 
 test('no_hidden_characters_in_a_spec: bidirectional and zero-width characters are refused', () => {
-  for (const c of ['‮', '‪', '⁦', '⁩', '​', '‍', '‏', '﻿'])
+  for (const c of [
+    '\u202e',
+    '\u202a',
+    '\u2066',
+    '\u2069',
+    '\u200b',
+    '\u200d',
+    '\u200f',
+    '\ufeff',
+    '\u061c',
+    '\u2060',
+    '\u2062',
+    '\u2064',
+  ])
     for (const spec of [
       `shop@1.0.0${c}`,
       `sh${c}op@1.0.0`,
@@ -388,6 +404,11 @@ test('agent_fetch_runs_hardened: npm gets only https for git, no credential help
     GIT_CONFIG_KEY_0: 'credential.helper',
     GIT_CONFIG_VALUE_0: '',
     GIT_TERMINAL_PROMPT: '0',
+    // an empty GIT_ASKPASS silences GIT_ASKPASS, core.askPass and SSH_ASKPASS alike
+    GIT_ASKPASS: '',
+    // no user or system git config: no credential helper, header, url rewrite or proxy of the person's answers
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
   }
   for (const spec of [
     'shop@1.0.0',
@@ -421,6 +442,107 @@ test('agent_fetch_runs_hardened: npm gets only https for git, no credential help
   )
   const seen = JSON.parse(env)
   for (const [k, v] of Object.entries(hard)) assert.equal(seen[k], v, k)
+})
+
+test('agent_fetch_has_no_askpass: a GIT_ASKPASS program and the git config headers of the person never reach the agent fetch (real npm and git against a local https server)', async t => {
+  const dir0 = await scratch('tls')
+  try {
+    await runProcess(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        join(dir0, 'key.pem'),
+        '-out',
+        join(dir0, 'cert.pem'),
+        '-days',
+        '2',
+        '-subj',
+        '/CN=127.0.0.1',
+        '-addext',
+        'subjectAltName=IP:127.0.0.1',
+      ],
+      { cwd: dir0 },
+    )
+  } catch {
+    t.skip('openssl is not installed')
+    return
+  }
+  // a server that asks everyone to sign in, and remembers what each request carried
+  const seen: { xs?: string; xu?: string; auth?: string }[] = []
+  const server = https.createServer(
+    {
+      key: await readFile(join(dir0, 'key.pem')),
+      cert: await readFile(join(dir0, 'cert.pem')),
+    },
+    (req, res) => {
+      seen.push({
+        xs: req.headers['x-secret'] as string | undefined,
+        xu: req.headers['x-urlsecret'] as string | undefined,
+        auth: req.headers.authorization,
+      })
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="x"' })
+      res.end()
+    },
+  )
+  await new Promise<void>(ok => server.listen(0, '127.0.0.1', ok))
+  const port = (server.address() as { port: number }).port
+  // the person's machine: a GIT_ASKPASS program that signs in, and a git config that adds a header (for every host, and for this one)
+  const home = await scratch('home')
+  const marker = join(home, 'askpass-ran')
+  const ask = join(home, 'ask.sh')
+  await writeFile(ask, `#!/bin/sh\necho ran >> '${marker}'\necho secret\n`)
+  await chmod(ask, 0o755)
+  await writeFile(
+    join(home, '.gitconfig'),
+    `[http]\n\textraHeader = X-Secret: s3\n[http "https://127.0.0.1:${port}/"]\n\textraHeader = X-UrlSecret: u5\n`,
+  )
+  const saved = { ...process.env }
+  Object.assign(process.env, {
+    HOME: home,
+    GIT_ASKPASS: ask,
+    GIT_SSL_NO_VERIFY: '1',
+  })
+  try {
+    const spec = `git+https://127.0.0.1:${port}/r.git#${SHA}`
+    // the person at the command line: the program is asked and the headers go (this is what the test is sensitive to)
+    seen.length = 0
+    refused(await addPackage(await project(), spec))
+    assert.ok(
+      await readFile(marker, 'utf8').catch(() => ''),
+      'a person: askpass ran',
+    )
+    assert.ok(
+      seen.some(r => r.xs === 's3' && r.xu === 'u5'),
+      JSON.stringify(seen),
+    )
+    await rm(marker, { force: true })
+    // the agent: neither
+    seen.length = 0
+    const r = refused(
+      await addPackage(await project(), spec, { fromAgent: true }),
+    )
+    assert.match(r[0]!.message, /could not fetch/)
+    assert.ok(seen.length > 0, 'the server was reached')
+    assert.equal(
+      await readFile(marker, 'utf8').catch(() => ''),
+      '',
+      'an agent: askpass did not run',
+    )
+    assert.deepEqual(
+      seen.filter(q => q.xs || q.xu || q.auth),
+      [],
+    )
+  } finally {
+    for (const k of Object.keys(process.env))
+      if (!(k in saved)) delete process.env[k]
+    Object.assign(process.env, saved)
+    await new Promise(ok => server.close(ok))
+  }
 })
 
 test('agent_fetch_never_starts_a_process_for_ssh_file_or_userinfo', async () => {
