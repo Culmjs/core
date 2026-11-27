@@ -240,6 +240,21 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
             required: ['code'],
           },
         },
+        backends: {
+          type: 'array',
+          maxItems: 8,
+          items: {
+            type: 'object',
+            properties: { name: str, url: str, reports: { const: true } },
+            required: ['name', 'url'],
+            additionalProperties: false,
+          },
+        },
+        origins: {
+          type: 'object',
+          properties: { img: { type: 'array', maxItems: 16, items: str } },
+          additionalProperties: false,
+        },
         pages: { type: 'array', items: str },
         customEffects: {
           type: 'array',

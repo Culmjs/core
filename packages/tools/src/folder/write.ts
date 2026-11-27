@@ -682,7 +682,14 @@ export function fileEdits(
     sync(SITE, ['customEffects'], refs, next)
   }
   const siteKey = (
-    k: 'name' | 'look' | 'fonts' | 'languages' | 'centreMaxWidth',
+    k:
+      | 'name'
+      | 'look'
+      | 'fonts'
+      | 'languages'
+      | 'centreMaxWidth'
+      | 'backends'
+      | 'origins',
   ) => {
     if (eq(before[k], after[k])) return
     const rv = rawAt(SITE, [k])
@@ -697,6 +704,8 @@ export function fileEdits(
     'fonts',
     'languages',
     'centreMaxWidth',
+    'backends',
+    'origins',
   ] as const)
     siteKey(k)
   if (!eq(before.styles, after.styles)) {

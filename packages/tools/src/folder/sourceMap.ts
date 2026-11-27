@@ -35,6 +35,8 @@ const SITE_KEYS = [
   'languages',
   'centreMaxWidth',
   'customEffects',
+  'backends',
+  'origins',
 ]
 
 /** What the loader recorded, as the lookups of {@link SourceMap}. `at` finds a place in a parsed file. */

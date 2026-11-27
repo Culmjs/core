@@ -741,6 +741,13 @@ async function build(
     ...(Array.isArray(site.languages)
       ? { languages: site.languages as SiteDocument['languages'] }
       : {}),
+    // carried as written: validateSite below judges them, so a bad value is a located problem and never dropped
+    ...(site.backends !== undefined
+      ? { backends: site.backends as SiteDocument['backends'] }
+      : {}),
+    ...(site.origins !== undefined
+      ? { origins: site.origins as SiteDocument['origins'] }
+      : {}),
   }
   for (const p of validateSite(doc, registry))
     problems.push(map.locateProblem(p))

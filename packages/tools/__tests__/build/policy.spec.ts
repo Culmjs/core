@@ -163,7 +163,7 @@ test('a page may not take vercel.json or firebase.json, and a declared backend r
       1,
       slug,
     )
-  // a project folder reads no backends from site.json yet; the document the build gets is what carries them
+  // the document the build gets carries them (a folder reads them from site.json: see folder/app.spec.ts)
   const withBackend = {
     ...p,
     loaded: {
