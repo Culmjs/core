@@ -9,11 +9,26 @@ import {
 import { writeHtml } from './html.ts'
 import { sitePolicy } from './policy.ts'
 
-export type PageScript = {
-  name: 'base' | 'states' | 'timeline' | 'gpuLoader'
-  code: string
-  worker?: true
-}
+/** A script written into the page (`code`, joined with its neighbours into one inline script) or a file the page loads with an integrity hash (`src`). */
+export type PageScript =
+  | {
+      name: 'base' | 'states' | 'timeline' | 'gpuLoader'
+      code: string
+      worker?: true
+      src?: undefined
+      integrity?: undefined
+    }
+  | {
+      name: 'live' | 'nav' | 'islands'
+      src: string
+      integrity: string
+      code?: undefined
+      worker?: undefined
+    }
+export type InlineScript = Extract<PageScript, { code: string }>
+/** The scripts that are written into the page. */
+export const inlineScripts = (scripts: PageScript[]): InlineScript[] =>
+  scripts.filter((s): s is InlineScript => s.code !== undefined)
 const bases = [
   BASE_SCRIPT,
   BASE_SCRIPT + OPEN_SCRIPT,
@@ -23,8 +38,10 @@ const bases = [
 
 /** Hash addresses from the same finite script selection used by gen:scripts. */
 export function executableHashes(scripts: PageScript[]): string[] {
-  if (!scripts.length) return []
-  const base = bases.indexOf(scripts[0].code)
+  const files = scripts.flatMap(s => (s.integrity ? [s.integrity] : []))
+  const inline = inlineScripts(scripts)
+  if (!inline.length) return files
+  const base = bases.indexOf(inline[0].code)
   if (base < 0) throw new Error('Unknown base script.')
   const has = (name: PageScript['name']) => scripts.some(s => s.name === name)
   const gpu = has('gpuLoader')
@@ -38,7 +55,7 @@ export function executableHashes(scripts: PageScript[]): string[] {
         (playback ? 32 : has('timeline') ? 8 : 0) +
         (gpu ? (playback ? 8 : 16) : 0)
     ]
-  return gpu ? [hash, GPU_HOST_INTEGRITY] : [hash]
+  return gpu ? [hash, GPU_HOST_INTEGRITY, ...files] : [hash, ...files]
 }
 
 export const policyMeta = (content: string) =>

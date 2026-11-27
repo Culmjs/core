@@ -62,7 +62,7 @@ async function fixture(
   assert.ok(r.ok, JSON.stringify(r.problems))
   const source = preview
     ? r.html.replace(
-        r.scripts.find(s => s.name === 'timeline')!.code,
+        r.scripts.find(s => s.name === 'timeline')!.code!,
         () =>
           buildSync({
             stdin: {

@@ -12,6 +12,8 @@ export type Data = {
 export type Scope = {
   items: readonly Row[]
   values: Record<string, unknown>
+  /** The initial of each site value that is not a secret, by name: what a `value` reference reads in the page as written. */
+  app?: Record<string, unknown>
 }
 
 /** Own-property reads only: a reference never evaluates a path or reaches the prototype. A reference that is not well formed reads nothing. */
@@ -25,6 +27,10 @@ export function readRef(r: Ref | undefined, scope: Scope): unknown {
   if (r.from === 'site')
     return Object.hasOwn(scope.values, r.field)
       ? scope.values[r.field]
+      : undefined
+  if (r.from === 'value')
+    return scope.app && Object.hasOwn(scope.app, r.field)
+      ? scope.app[r.field]
       : undefined
   if (r.from !== 'item') return undefined
   const outer = r.outer === undefined ? 0 : r.outer

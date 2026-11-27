@@ -130,12 +130,12 @@ test('two rendered copies share one checked definition and fixed lazy asset; JSO
   assert.equal(p.assets?.length, 1)
   const [host] = p.assets!
   assert.equal(host.path, '_culm/gpu.js')
-  assert.ok(p.scripts[1].code.includes(hash(host.content)))
+  assert.ok(p.scripts[1].code!.includes(hash(host.content)))
   assert.deepEqual(p.gpu, { usesWasm: false })
   assert.equal(p.stats.scriptBytes.gpuHost, Buffer.byteLength(host.content))
   assert.equal(
     p.stats.scriptBytes.gpuLoader,
-    Buffer.byteLength(p.scripts[1].code) + 1,
+    Buffer.byteLength(p.scripts[1].code!) + 1,
   )
   assert.equal(
     Object.values(p.stats.scriptBytes).reduce((a, b) => a + b, 0),

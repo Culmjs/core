@@ -55,7 +55,7 @@ test('the manifest charges just the page that delivers the universal timeline', 
   )
   assert.equal(
     out.manifest.scripts[1].bytes,
-    Buffer.byteLength(p.scripts[1].code),
+    Buffer.byteLength(p.scripts[1].code!),
   )
 })
 

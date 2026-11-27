@@ -1,4 +1,5 @@
 import type { Problem, SiteDocument } from '../document/index.ts'
+import { GPU_HOST_PATH } from '../scripts/index.ts'
 import { byteLength, type PageStats } from './budgets.ts'
 import { withPolicy } from './gpuPolicy.ts'
 import { formSource, policyHeader, sitePolicy } from './policy.ts'
@@ -125,10 +126,19 @@ export function compileSite(
       bytes: r.stats.styleBytes,
       pages: [page.id],
     })
-    for (const s of r.scripts) price(s.name, byteLength(s.code), page.id)
+    // a script written into the page is priced here; one the page loads is priced as the file it is, below
+    for (const s of r.scripts)
+      if (s.code !== undefined) price(s.name, byteLength(s.code), page.id)
     for (const asset of r.assets ?? []) {
       assets.set(asset.path, asset.content)
-      price('gpuHost', byteLength(asset.content), page.id)
+      price(
+        asset.path === GPU_HOST_PATH
+          ? 'gpuHost'
+          : (r.scripts.find(s => s.src === `/${asset.path}`)?.name ??
+              asset.path),
+        byteLength(asset.content),
+        page.id,
+      )
     }
   }
   if (wasmModules.size) manifest.wasmModules = [...wasmModules.values()]

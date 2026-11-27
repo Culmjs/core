@@ -561,7 +561,7 @@ test('stats match the output', () => {
   )
   const base = page(siteWith([text('t', 'Hello')]))
   assert.equal(base.scripts.length, 1)
-  assert.equal(base.stats.scriptBytes.base, byteLength(base.scripts[0].code))
+  assert.equal(base.stats.scriptBytes.base, byteLength(base.scripts[0].code!))
   assert.ok(r.css.length > 0 && r.html.includes(r.css))
   assert.equal(page(siteWith([text('t', 'Hello')])).stats.scriptBytes.states, 0)
 })

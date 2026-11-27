@@ -55,6 +55,15 @@ export class StateConditions {
     )
   }
 
+  /** A condition the page cannot know at build time (a site value, the state of a live node): a fresh yes-or-no per holder and key. */
+  unknown(holder: HtmlNode, key: string): number {
+    return this.equals(
+      holder,
+      { name: key, values: 'on-off', initial: 'off' },
+      'on',
+    )
+  }
+
   and(a: number, b: number): number {
     if (a === NO || b === NO || a === -b) return NO
     if (a === YES || a === b) return b

@@ -14,6 +14,7 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
+import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
 import {
@@ -599,9 +600,12 @@ export function prepareStyles(
     const whenRules = (
       keys: readonly (keyof Decl)[],
       shows: boolean,
-    ): { at: string; css: string; late?: true }[] =>
+    ): { at: string; css: string; late?: true; site?: true }[] =>
       (Array.isArray(st.when) ? st.when : []).flatMap(x => {
-        if (!x || !stateNameOk(x.state) || !STATE_NAME.test(x.is)) return []
+        // a site value reads from the page root, where the live script mirrors it as `data-v-<name>`
+        const site = siteStateOk(x?.state)
+        if (!x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is))
+          return []
         const d = pick(x.decl, keys)
         delete d.z
         const vis = shows ? d.hidden : undefined
@@ -610,10 +614,12 @@ export function prepareStyles(
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
         const css = declCss(d, ctx.style, true),
-          at = `[data-s-${x.state}="${x.is}"]`
+          at = site
+            ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
+            : `[data-s-${x.state}="${x.is}"]`
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         return [
-          ...(css ? [{ at, css }] : []),
+          ...(css ? [{ at, css, ...(site && { site: true as const }) }] : []),
           ...(vis === undefined
             ? []
             : [
@@ -621,6 +627,7 @@ export function prepareStyles(
                   at,
                   css: vis ? 'display:none' : `display:${displayOf(spec, w)}`,
                   late: true as const,
+                  ...(site && { site: true as const }),
                 },
               ]),
         ]
@@ -641,10 +648,16 @@ export function prepareStyles(
       return own.length
         ? (cls: string, motionInline = false) =>
             own
-              .map(
-                x =>
-                  `:where(${x.at}) .${cls},.${cls}:where(${x.at}){${motionInline && x.css === 'display:inline' ? INLINE_DISPLAY : x.css}}`,
-              )
+              .map(x => {
+                const css =
+                  motionInline && x.css === 'display:inline'
+                    ? INLINE_DISPLAY
+                    : x.css
+                // a site value is the root's, so only the descendant form exists
+                return x.site
+                  ? `${x.at} .${cls}{${css}}`
+                  : `:where(${x.at}) .${cls},.${cls}:where(${x.at}){${css}}`
+              })
               .join('')
         : undefined
     }

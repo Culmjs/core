@@ -8,6 +8,7 @@ import {
   type Ref,
   type Run,
   type SiteStyles,
+  type SiteValue,
 } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
@@ -52,6 +53,12 @@ function suffix(w: Node, n: number) {
 type Pass = {
   data: Data
   values: Record<string, unknown>
+  /** The initial of each site value that is not a secret, by name. */
+  app: Record<string, unknown>
+  /** Published pages: a live list keeps one row template, with its item references as marks. */
+  lower: boolean
+  /** Inside a live list's row template: an item reference has no row to read. */
+  row: boolean
   /** The enclosing rows, innermost first. */
   items: readonly Row[]
   seen: Budget
@@ -59,12 +66,12 @@ type Pass = {
 
 function node(w: Node, c: Pass, depth: number): Node | null {
   if (depth > DEPTH_GUARD) return ((c.seen.over = true), null)
-  const scope = { items: c.items, values: c.values }
+  const scope = { items: c.items, values: c.values, app: c.app }
   // `showIf` and `showIfAny` together read as "or": the node goes when every one of those fields is empty.
-  const conds = [
-    w.showIf,
-    ...(Array.isArray(w.showIfAny) ? w.showIfAny : []),
-  ].filter((r): r is Ref => isObj(r) || Array.isArray(r))
+  const conds = [w.showIf, ...(Array.isArray(w.showIfAny) ? w.showIfAny : [])]
+    .filter((r): r is Ref => isObj(r) || Array.isArray(r))
+    // a template has no row: a condition on one is the script's to judge for each
+    .filter(r => !(c.row && r.from === 'item'))
   if (
     c.seen.over ||
     (conds.length && conds.every(r => hidden(r, readRef(r, scope))))
@@ -84,6 +91,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   if (isObj(w.bind) || Array.isArray(w.bind))
     for (const [k, ref] of Object.entries(w.bind)) {
       if (UNSAFE_FIELDS.includes(k) || k === 'runs') continue
+      // a row template keeps the reference: the page's script fills the row
+      if (c.row && ref?.from === 'item') {
+        ;(out.bind ??= {})[k] = ref
+        continue
+      }
       const v = readRef(ref, scope)
       if (k === 'link') {
         const url = textOf(v)
@@ -103,11 +115,16 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   if (out.props && Array.isArray(out.props.runs))
     out.props.runs = (out.props.runs as Run[]).map(run => {
       if (!(isObj(run) || Array.isArray(run))) return run
-      const { bind: b, bindHref: bh, ...r } = run
+      const { bind: b, bindHref: bh, ...rest } = run
+      const r: Run = rest
       if (b) {
-        r.text = textOf(readRef(b, scope))
+        r.text = c.row && b.from === 'item' ? '' : textOf(readRef(b, scope))
         r.fromData = true
+        // published pages keep the reference as a mark: a row's field, or a site value, which the page's script writes
+        if (c.lower && (b.from === 'value' || (c.row && b.from === 'item')))
+          r.bind = b
       }
+      if (c.row && bh?.from === 'item') r.bindHref = bh
       const url = bh ? readRef(bh, scope) : undefined
       if (typeof url === 'string' && url) r.link = { url }
       return r
@@ -126,6 +143,13 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   const at = templateIndex(w)
   const tpl = kids[at]
   out.children = build(kids.slice(0, at))
+  if (tpl && c.lower && w.live) {
+    // A live list: the script fetches the rows, so the page keeps one template (the last child) and no row.
+    out.repeat = repeat
+    const copy = node(tpl, { ...c, row: true }, depth + 1)
+    if (copy) out.children.push(copy)
+    return out
+  }
   if (tpl) {
     const source =
       typeof repeat.source === 'string'
@@ -164,6 +188,10 @@ export function expand(
     components: Component[]
     fonts: FontRef[]
     styles: SiteStyles
+    /** The site's values: a `value` reference reads the initial of one that is not a secret. */
+    values?: readonly SiteValue[]
+    /** Published pages: a live list keeps a row template in place of rows. */
+    lower?: boolean
   },
 ): { tree: Node; count: number; depth: number; over: boolean } {
   const seen: Budget = { n: 0, over: false }
@@ -182,6 +210,13 @@ export function expand(
     {
       data: ctx.data,
       values: ctx.data.values ?? {},
+      app: Object.fromEntries(
+        (ctx.values ?? []).flatMap(v =>
+          v.secret ? [] : [[v.name, v.initial]],
+        ),
+      ),
+      lower: ctx.lower === true,
+      row: false,
       items: [],
       seen,
     },

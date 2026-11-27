@@ -1,6 +1,6 @@
 # Stage 5 spike: measured limits for the owner
 
-**Status: PENDING OWNER APPROVAL.** Nothing here changes a production ceiling. `BUDGETS` in `packages/core/src/compile/budgets.ts` is untouched. If the owner does not approve, stage 5 stops here with these measurements, and no bytes move outside a ceiling.
+**Status: APPROVED by the owner on 2026-11-26** (see "The decision"). The measurements below are the spike's; the ceilings the owner approved are in `BUDGETS` in `packages/core/src/compile/budgets.ts`.
 
 ## Reproduce
 
@@ -106,7 +106,7 @@ The harness drives Chromium only and this spike did not run Safari or Firefox. *
 
 ## The decision
 
-**PENDING OWNER APPROVAL.** Two points need the owner's decision before Task 2.
+**Approved 2026-11-26.** Two points needed the owner's decision before Task 2; the owner's answer is at the end of this section.
 
 ### How the new scripts count
 
@@ -129,7 +129,13 @@ The slice measured 1,185, 706 and 765 bytes, well below the starting candidates,
 
 The three per-script ceilings add up to 12,000, so `appScripts` at 12,000 is exactly their sum; the owner may set it lower than the sum to force the three to share. The owner may also tighten any figure to the slice plus an allowance of their choosing; the measurements above are the input for that.
 
-**Owner's decision:** _not given._ Record it here with the date before Task 2 starts.
+**Owner's decision, 2026-11-26: approved as proposed.**
+
+- `sharedScripts` stays 20,000 and counts base, states, timeline and the GPU loader and host.
+- `appScripts` is 12,000 and counts live, nav and islands together (each island module counts here too, when islands arrive).
+- Per script: `liveScript` 6,000, `navScript` 2,500, `islandsScript` 3,500. Each island module (`islandModule`) is 20,000 unless it declares less.
+- `checkBudgets` checks the shared scripts against 20,000, live + nav + islands against `appScripts`, and each script against its own ceiling.
+- No other ceiling changes: base 10,000, states 6,193, timeline 8,192, GPU host 9,513, CSS 16,000, elements 2,000, depth 12. The GPU figures (9,513 for the host and 19,962 for the worst page) stay as measured, and `gpuHost.ts` and `gpuWorker.ts` are not touched.
 
 ## Decisions recorded in Task 2 (policy)
 

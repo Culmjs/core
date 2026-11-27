@@ -1,5 +1,6 @@
 import { type Link } from '../document/index.ts'
-import { DETAILS_NAME, urlOk } from '../document/rules.ts'
+import { nameOk } from '../document/app.ts'
+import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
 import { UI, el, glyph, str, type Attrs, type Build } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
@@ -52,6 +53,14 @@ function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
       ],
     ),
   ])
+}
+
+/** The `type` of a field's input; `password` also tells a password manager what it is. */
+const INPUT: Record<string, { type: string; autocomplete?: string }> = {
+  email: { type: 'email' },
+  password: { type: 'password', autocomplete: 'current-password' },
+  search: { type: 'search' },
+  number: { type: 'number' },
 }
 
 const TOGGLES = ['icon', 'box', 'outline']
@@ -150,9 +159,11 @@ function menu(b: Build): HtmlNode | null {
   )
 }
 
-function form({ p, attrs, ctx, kids }: Build): HtmlNode {
+function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
   const to = ctx.links.form?.()
-  const action = to !== undefined && urlOk(to) ? to : undefined
+  // A live form is sent by the live script: it has no address to post to, so a visitor without the script sends nothing.
+  const action =
+    to !== undefined && urlOk(to) && !isObj(w.live) ? to : undefined
   return el('form', { ...attrs, action, method: 'post' }, [
     {
       tag: 'input',
@@ -187,7 +198,13 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     'aria-label': bare ? str(p.placeholder) : undefined,
     required: p.required ? '' : undefined,
     disabled: ctx.mode === 'edit' ? '' : undefined,
+    // the name a live form sends this field under
+    'data-key': nameOk(p.key) ? p.key : undefined,
   }
+  const kind =
+    typeof p.input === 'string' && Object.hasOwn(INPUT, p.input)
+      ? INPUT[p.input]
+      : undefined
   return el('label', attrs, [
     bare ? '' : str(p.label, UI[name]),
     name === 'message'
@@ -196,7 +213,8 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           tag: 'input',
           attrs: {
             ...input,
-            type: name === 'email' ? 'email' : undefined,
+            type: kind?.type ?? (name === 'email' ? 'email' : undefined),
+            autocomplete: kind?.autocomplete,
             maxlength: name === 'subject' ? 200 : undefined,
           },
         },

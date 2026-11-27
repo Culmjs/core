@@ -469,14 +469,14 @@ test('timeline data is escaped on each rendered owner; one charged host for shar
         p.html.match(/ data-culm-motion="[^"]*&quot;[^"]*"/g)?.length,
         2,
       )
-      assert.equal(Buffer.byteLength(p.scripts.at(-1)!.code), bytes.timeline)
+      assert.equal(Buffer.byteLength(p.scripts.at(-1)!.code!), bytes.timeline)
       assert.equal(
         Buffer.byteLength(p.html.match(/<script>(.*?)<\/script>/s)![1]),
         bytes.base + bytes.states + bytes.timeline!,
       )
       assert.equal(
         bytes.base,
-        Buffer.byteLength(p.scripts[0].code) + p.scripts.length - 1,
+        Buffer.byteLength(p.scripts[0].code!) + p.scripts.length - 1,
       )
     }
   }

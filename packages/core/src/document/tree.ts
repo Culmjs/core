@@ -218,6 +218,9 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
       if (d && typeof d[k] === 'string' && ids.has(d[k] as string))
         d[k] = ids.get(d[k] as string)
     if (d) swapHash(d.goTo)
+    // a live node a trigger reloads
+    if (d && typeof d.load === 'string' && ids.has(d.load))
+      d.load = ids.get(d.load)
   }
   const m = w.motion
   if (

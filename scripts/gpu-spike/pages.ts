@@ -83,7 +83,7 @@ export async function makePage(name: Variant) {
   const c = compilePage(doc, 'home', { registry })
   assert.ok(c.ok, JSON.stringify(c.problems))
   assert.deepEqual(c.problems, [])
-  const inline = c.scripts.map(s => s.code)
+  const inline = c.scripts.flatMap(s => s.code ?? [])
   const compiled = inline.join(';')
   assert.ok(c.html.includes(`<script>${compiled}</script>`))
   const module = names.includes('ripple_field') ? wasm : Buffer.alloc(0)

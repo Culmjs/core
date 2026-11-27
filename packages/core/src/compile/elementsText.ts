@@ -102,6 +102,18 @@ function runs(b: Build): (HtmlNode | string)[] {
       )
       return c ? el('span', { class: c }, [words]) : words
     }
+    // A row's field, a row's address and a site value are written by the live script: the element says which.
+    const live = ctx.mode === 'live'
+    const from = (ref: typeof r.bind, kind: 'item' | 'value') =>
+      live && isObj(ref) && ref.from === kind && typeof ref.field === 'string'
+        ? ref.field
+        : undefined
+    const mark: Attrs = {
+      'data-l-text': from(r.bind, 'item'),
+      'data-l-href': from(r.bindHref, 'item'),
+      'data-v-text': from(r.bind, 'value'),
+    }
+    const marked = Object.values(mark).some(v => v !== undefined)
     // In the editor a run that came from a field is drawn as a chip; the live page has no mark.
     const cls =
       [
@@ -119,11 +131,15 @@ function runs(b: Build): (HtmlNode | string)[] {
           class: cls,
           ...a.props,
           ...(r.external ? { rel: 'noopener nofollow ugc' } : {}),
+          ...mark,
         },
         [a.text],
       )
     }
-    return cls ? el('span', { class: cls }, [words]) : words
+    // an address the script fills makes an `a` with no `href` yet
+    if (mark['data-l-href'] !== undefined)
+      return el('a', { class: cls, ...mark }, [words])
+    return cls || marked ? el('span', { class: cls, ...mark }, [words]) : words
   })
   return out.filter((e): e is HtmlNode | string => e !== null)
 }
@@ -150,6 +166,9 @@ export function textElement(b: Build): HtmlNode | null {
       const f = fileOf(b, p.assetId)
       const src =
         typeof p.src === 'string' ? (urlOk(p.src) ? p.src : undefined) : f
+      // a row's picture: the script sets `src` from the answer
+      if (!src && ctx.mode === 'live' && attrs['data-l-src'] !== undefined)
+        return { tag: 'img', attrs: { ...attrs, alt: str(p.alt) } }
       if (!src) {
         if (typeof p.fallback === 'string' && p.fallback)
           return el(

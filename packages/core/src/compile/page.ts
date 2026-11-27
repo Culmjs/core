@@ -25,6 +25,11 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_PATH,
 } from '../scripts/index.ts'
+import {
+  LIVE_INTEGRITY,
+  LIVE_PATH,
+  LIVE_SCRIPT,
+} from '../scripts/livePlaceholder.ts'
 import { checkedSite } from '../validate/validate.ts'
 import { BUDGETS, byteLength, checkBudgets, type PageStats } from './budgets.ts'
 import { PLAYBACK_TIMELINE_SCRIPT } from '../scripts/scriptsMin.ts'
@@ -36,12 +41,19 @@ import {
   type ElementCtx,
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
-import { type Links } from './links.ts'
+import { href, type Links } from './links.ts'
 import { prepareStyles } from './styles.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
-import { executableHashes, withPolicy, type PageScript } from './gpuPolicy.ts'
+import {
+  executableHashes,
+  inlineScripts,
+  withPolicy,
+  type PageScript,
+} from './gpuPolicy.ts'
+import { countElements, lowerLive } from './live.ts'
+import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
 
 export type CompileOptions = {
@@ -199,6 +211,9 @@ export function prepare(
       components: doc.components,
       fonts: doc.fonts,
       styles,
+      values: doc.values,
+      // a published page keeps one template for a live list; the editor draws sample rows
+      lower: r.mode === 'live',
     }),
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
@@ -275,16 +290,6 @@ const anyElement = (
 ): boolean =>
   typeof e !== 'string' &&
   (f(e) || (e.children ?? []).some(c => anyElement(c, f)))
-// The GPU reservation counts inside SVG glyphs too. Their checked raw bodies
-// contain only SVG tags and local drawing attributes; never scan script/data.
-const countElements = (e: HtmlNode | string): number =>
-  typeof e === 'string'
-    ? 0
-    : 1 +
-      (e.raw?.kind === 'icon'
-        ? (e.raw.content.match(/<[a-z]/g)?.length ?? 0)
-        : 0) +
-      (e.children ?? []).reduce((n, c) => n + countElements(c), 0)
 
 /** A published header or footer with nothing in it, or hidden, draws no strip. The editor always keeps both, so there is somewhere to drop blocks. */
 const shows = (w: Node, mode: 'edit' | 'live') =>
@@ -384,9 +389,13 @@ export function build(
   let hasGpu = false,
     hasSteps = false
   const embeds = new Set<string>()
+  // the site values a style layer reads: the page root carries each as `data-v-<name>`
+  const readValues = new Set<string>()
   if (mode === 'live')
     for (const tree of p.trees)
       walk(tree, w => {
+        for (const x of w.style?.when ?? [])
+          if (siteStateOk(x.state)) readValues.add(x.state.slice(5))
         if (w.kind === 'embed' && typeof w.props?.provider === 'string')
           embeds.add(w.props.provider)
         if (w.motion) {
@@ -451,6 +460,35 @@ export function build(
       })
   }
 
+  const inline = inlineScripts(scripts)
+  // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
+  const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
+  const live =
+    mode === 'live' && !p.ids
+      ? lowerLive(
+          site,
+          doc,
+          // the document as sent: html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
+          8 +
+            siteCount +
+            (gpu ? countElements(gpu.element) : 0) +
+            Number(!!gpu?.worker) +
+            Number(inline.length > 0) +
+            // the config and the script tag
+            2,
+          {
+            used: readValues.size > 0,
+            pageHref: slug => href({ page: slug }, doc, p.links),
+          },
+        )
+      : undefined
+  if (live?.used)
+    scripts.push({
+      name: 'live',
+      src: `/${LIVE_PATH}`,
+      integrity: LIVE_INTEGRITY,
+    })
+
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     BASE_CSS +
@@ -459,12 +497,41 @@ export function build(
     (gpu?.css ?? '')
   const body: HtmlNode[] = [site]
   if (gpu) body.push(gpu.element)
-  const written = scripts.map(s => s.code).join(';')
-  if (scripts.length)
+  const written = inline.map(s => s.code).join(';')
+  if (inline.length)
     body.push({ tag: 'script', raw: { kind: 'script', content: written } })
+  if (live?.used)
+    body.push(
+      {
+        tag: 'script',
+        attrs: { type: 'application/json', id: 'culm-live' },
+        raw: { kind: 'json', content: JSON.stringify(live.config) },
+      },
+      {
+        tag: 'script',
+        attrs: {
+          defer: true,
+          src: `/${LIVE_PATH}`,
+          integrity: LIVE_INTEGRITY,
+        },
+        raw: { kind: 'script', content: '' },
+      },
+    )
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
-    attrs: { lang: p.lang, dir: p.rtl ? 'rtl' : undefined },
+    attrs: {
+      lang: p.lang,
+      dir: p.rtl ? 'rtl' : undefined,
+      // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
+      ...Object.fromEntries(
+        [...readValues].flatMap(name => {
+          const v = siteValues.get(name)
+          return v
+            ? [[`data-v-${name}`, v.secret ? 'unset' : String(v.initial)]]
+            : []
+        }),
+      ),
+    },
     children: [
       {
         tag: 'head',
@@ -517,8 +584,8 @@ export function build(
     styleBytes: byteLength(css),
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
-      base: scripts.length
-        ? byteLength(scripts[0].code) + scripts.length - 1 - Number(!!gpu)
+      base: inline.length
+        ? byteLength(inline[0].code) + inline.length - 1 - Number(!!gpu)
         : 0,
       states: byteLength(scripts.find(s => s.name === 'states')?.code ?? ''),
       ...(motion?.timeline && { timeline: byteLength(timeline) }),
@@ -526,6 +593,7 @@ export function build(
         gpuLoader: byteLength(GPU_LOADER_SCRIPT) + 1,
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
+      ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
     },
     // Site + inert/executable body scripts, plus one reserved live display slot.
     elements: siteCount + body.length - 1 + Number(!!gpu?.worker),
@@ -538,9 +606,12 @@ export function build(
     css,
     scripts,
     embeds: [...embeds],
-    ...(gpu && {
-      gpu: { usesWasm: gpu.usesWasm },
-      assets: [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }],
+    ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
+    ...((gpu || live?.used) && {
+      assets: [
+        ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
+        ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
+      ],
     }),
     stats,
     problems: [

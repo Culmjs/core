@@ -706,7 +706,7 @@ test('two production starter heroes share one worker context behind the unchange
       await p.setReducedMotion(mode === 'reduce')
       assert.ok((await p.goto(origin + '/far', 10000)).ok)
       await p.evaluate(probe(mode))
-      const loader = built.scripts.find(s => s.name === 'gpuLoader')!.code
+      const loader = built.scripts.find(s => s.name === 'gpuLoader')!.code!
       await p.evaluate(loader) // duplicate entry while both heroes are still far away
       await p.evaluate(paint)
       assert.equal(requests, 0)

@@ -9,6 +9,7 @@ import {
 } from '../document/index.ts'
 import { LAYERS } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
+import { nameOk } from '../document/app.ts'
 import { isObj, urlOk } from '../document/rules.ts'
 import { isSample } from '../document/samples.ts'
 import { tabInfo } from '../document/tabs.ts'
@@ -52,6 +53,9 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
         const id = targetOf(x?.do)
         if (id) ids.add(id)
         if (isObj(x?.do) && 'goTo' in x.do) anchor(x.do.goTo)
+        // a live node a trigger reloads
+        const load = (x?.do as Record<string, unknown> | undefined)?.load
+        if (typeof load === 'string') ids.add(load)
       }
       if (typeof w.props?.labelledBy === 'string') ids.add(w.props.labelledBy)
       anchor(w.props?.link)
@@ -65,11 +69,41 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
   return found
 }
 
+/**
+ * A trigger arm that changes a site value, clears one or reloads a live node, in the syntax of `data-s-on` (the part after the event):
+ * `value:<name>:to:<text>`, `value:<name>:by:<1|-1>`, `value:<name>:from:<key>`, `clear:<name>`, `load:<dom id>`. A text is URI-encoded.
+ */
+function valueArm(d: Record<string, unknown>): string | undefined {
+  if ('clear' in d) return nameOk(d.clear) ? `clear:${d.clear}` : undefined
+  if ('load' in d)
+    return typeof d.load === 'string' && SAFE_ID.test(d.load)
+      ? `load:${domId(d.load)}`
+      : undefined
+  if (!nameOk(d.value)) return undefined
+  const to = d.to
+  if (
+    typeof to === 'string' ||
+    typeof to === 'boolean' ||
+    (typeof to === 'number' && Number.isFinite(to))
+  )
+    return `value:${d.value}:to:${encodeURIComponent(String(to))}`
+  if (d.by === 1 || d.by === -1) return `value:${d.value}:by:${d.by}`
+  if (nameOk(d.from)) return `value:${d.value}:from:${d.from}`
+}
+
+/** The prop a row's field fills, and the attribute that says so. */
+const ROW_ATTR: Record<string, string> = {
+  src: 'data-l-src',
+  link: 'data-l-href',
+  label: 'data-l-text',
+}
+
 /** `data-s-on` is `<event>:<verb>:<arg>[:<value>]`, entries separated by spaces. Live pages only. */
 function dataAttrs(w: Node, ctx: Inner): Attrs {
   const out: Attrs = ctx.holds ? {} : stateAttrs(w)
   if (ctx.mode !== 'live') return out
   const entries: string[] = []
+  const own: string[] = []
   const id = (v: unknown) =>
     typeof v === 'string' && SAFE_ID.test(v) ? domId(v) : undefined
   for (const t of Array.isArray(w.on) ? w.on : []) {
@@ -85,6 +119,12 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       nativeCommand(w, ctx)
     )
       continue
+    // the arms the states script does not know go to `data-l-on`, which only the live script reads
+    if ('value' in d || 'clear' in d || 'load' in d) {
+      const arm = valueArm(d)
+      if (arm) own.push(`${t.on}:${arm}`)
+      continue
+    }
     let rest: string | undefined
     if ('set' in d)
       rest =
@@ -115,6 +155,24 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     if (rest) entries.push(`${t.on}:${rest}`)
   }
   if (entries.length) out['data-s-on'] = entries.join(' ')
+  if (own.length) out['data-l-on'] = own.join(' ')
+  // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
+  if (isObj(w.live)) {
+    out['data-l'] = JSON.stringify(w.live)
+    out['data-s-live'] = 'loading'
+    const max = w.repeat?.max
+    if (typeof max === 'number' && Number.isInteger(max) && max >= 0)
+      out['data-l-max'] = String(max)
+  }
+  // inside a live list's row: the fields the script writes into the copy
+  for (const [k, r] of Object.entries(isObj(w.bind) ? w.bind : {}))
+    if (
+      Object.hasOwn(ROW_ATTR, k) &&
+      isObj(r) &&
+      r.from === 'item' &&
+      typeof r.field === 'string'
+    )
+      out[ROW_ATTR[k]!] = r.field
   return out
 }
 
@@ -276,10 +334,15 @@ function draw(
     holds: undefined,
     inForm: w.kind === 'form' || ctx.inForm,
   }
+  // A live list keeps its row as a template (the last child); the live script copies it for each row of the answer.
+  const rowTemplate =
+    mode === 'live' && w.live !== undefined && w.repeat !== undefined
+      ? w.children?.at(-1)
+      : undefined
   const kids = () =>
     children
-      .flatMap(c => [
-        build(
+      .flatMap(c => {
+        const e = build(
           c,
           inner,
           w.kind,
@@ -287,9 +350,12 @@ function draw(
           w.kind === 'table'
             ? !!p.header && c === children[0]
             : w.kind === 'table-row' && head,
-        ),
-        mode === 'edit' ? ghost(c, w.kind) : null,
-      ])
+        )
+        return [
+          e && c === rowTemplate ? el('template', {}, [e]) : e,
+          mode === 'edit' ? ghost(c, w.kind) : null,
+        ]
+      })
       .filter((e): e is HtmlNode => e !== null)
   const b: Build = {
     w,

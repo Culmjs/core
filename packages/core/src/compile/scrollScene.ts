@@ -1,4 +1,5 @@
 import type { Decl, Layout, Look, Node } from '../document/index.ts'
+import { siteStateOk } from '../document/app.ts'
 import { declsOf } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { interactiveLayers, layoutDisplays } from '../layout/display.ts'
@@ -40,17 +41,32 @@ export function renderedFacts(
 
   function guard(w: Node, name: string, value: string) {
     let result = NO
+    let declared = false
     const match = (n: Node, el: HtmlNode | undefined) => {
       if (!el || el.attrs?.[`data-s-${name}`] === undefined) return
       const decl = n.state?.find(s => s.name === name)
-      if (decl)
+      if (decl) {
+        declared = true
         result = conditions.or(result, conditions.equals(el, decl, value))
+      }
     }
     // styles.ts writes holder-self OR matching ancestor selectors. Two holders
     // sharing a name are different variables, including the header on the site wrapper.
     match(header, site)
     for (let n: Node | null | undefined = w; n; n = parents.get(n))
       match(n, rendered.get(n))
+    if (declared) return result
+    // A site value, or the state of the nearest live node, changes after the page is written: it can hold or not.
+    if (name === 'live' || siteStateOk(name)) {
+      let holder: HtmlNode = site
+      if (name === 'live')
+        for (let n: Node | null | undefined = w; n; n = parents.get(n))
+          if (n.live) {
+            holder = rendered.get(n) ?? site
+            break
+          }
+      return conditions.unknown(holder, `${name}=${value}`)
+    }
     return result
   }
   function facts(w: Node): Facts[] {
