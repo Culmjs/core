@@ -8,14 +8,23 @@ import type { Rule } from './rule.ts'
 import { checkedEffect, rise, type RegisteredEffect } from './effect.ts'
 import { gpuAuthority, type GpuCapability, type GpuOptions } from './gpu.ts'
 import { contours, rippleField } from './gpuBuiltins.ts'
+import type { IslandDef, RegisteredIsland } from './island.ts'
 
 export type Plugin = Declaration & {
   blocks?: BlockDef[]
   sources?: DataSource[]
   rules?: Rule[]
   effects?: RegisteredEffect[]
+  islands?: IslandDef[]
   kinds?: Record<string, KindSpec>
   settingFns?: Record<string, SettingFn>
+}
+
+/** An npm package a person approved in the project: only a `trusted` one may run its islands in the page. */
+export type PackageEntry = {
+  name: string
+  trusted?: true
+  sources?: Record<string, string>
 }
 
 export type Registry = {
@@ -23,6 +32,10 @@ export type Registry = {
   use(plugin: Plugin): void
   block(id: string): BlockDef | undefined
   blocks(): BlockDef[]
+  island(name: string): RegisteredIsland | undefined
+  islands(): RegisteredIsland[]
+  /** The package entry the project holds under this name. */
+  package(name: string): PackageEntry | undefined
   source(name: string): DataSource | undefined
   sources(): DataSource[]
   rules(): Rule[]
@@ -36,8 +49,22 @@ export type Registry = {
 
 const GUIDE_MAX = 500
 
-export function createRegistry({ gpu }: { gpu?: GpuOptions } = {}): Registry {
+export function createRegistry({
+  gpu,
+  packages,
+}: { gpu?: GpuOptions; packages?: PackageEntry[] } = {}): Registry {
   const authority = gpuAuthority(gpu)
+  const held = new Map(
+    (packages ?? []).map(p => [
+      p.name,
+      Object.freeze({
+        name: p.name,
+        ...(p.trusted === true && { trusted: true as const }),
+        ...(p.sources && { sources: Object.freeze({ ...p.sources }) }),
+      }),
+    ]),
+  )
+  const islands = new Map<string, RegisteredIsland>()
   const plugins = new Map<string, number>()
   const blocks = new Map<string, BlockDef>()
   const sources = new Map<string, DataSource>()
@@ -109,6 +136,14 @@ export function createRegistry({ gpu }: { gpu?: GpuOptions } = {}): Registry {
         rules,
         (p.rules ?? []).map(x => [x.name, x]),
       )
+      const i = stage(
+        'island',
+        islands,
+        (p.islands ?? []).map(x => [
+          x?.name,
+          Object.freeze({ ...structuredClone(x), trust: p.trust }),
+        ]),
+      )
       const k = stage('kind', kinds, Object.entries(p.kinds ?? {}), KINDS)
       const e = stage(
         'effect',
@@ -134,12 +169,16 @@ export function createRegistry({ gpu }: { gpu?: GpuOptions } = {}): Registry {
         [rules, r],
         [effects, e],
         [kinds, k],
+        [islands, i],
         [fns, f],
       ] as const)
         for (const [name, v] of add) (m as Map<string, unknown>).set(name, v)
     },
     block: id => blocks.get(id),
     blocks: () => [...blocks.values()],
+    island: name => islands.get(name),
+    islands: () => [...islands.values()],
+    package: name => held.get(name),
     source: name => sources.get(name),
     sources: () => [...sources.values()],
     rules: () => [...rules.values()],

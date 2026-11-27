@@ -19,8 +19,8 @@ const probs = (props: object, more: object = {}, s = base().styles) =>
 const paths = (props: object, more: object = {}) =>
   probs(props, more).map(p => p.path)
 
-test('KINDS has 22 kinds and shape is a leaf that holds only shapes, with no tip', () => {
-  assert.equal(Object.keys(KINDS).length, 22)
+test('KINDS has 23 kinds and shape is a leaf that holds only shapes, with no tip', () => {
+  assert.equal(Object.keys(KINDS).length, 23)
   assert.equal(KINDS.shape.role, 'leaf')
   assert.deepEqual(KINDS.shape.children, {
     min: 0,

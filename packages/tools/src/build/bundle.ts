@@ -14,6 +14,7 @@ import { FONTS, buildIdentity, compileSite, policyHeader } from '@culmjs/core'
 import type { CompiledSite, Manifest, SiteDocument } from '@culmjs/core'
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
+import { islandHashes } from '../folder/islands.ts'
 import type { Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
@@ -26,8 +27,11 @@ const exists = (p: string) =>
     () => false,
   )
 
-/** The SHA-256 of every file under fonts/ and assets/ (project-relative, `/` separators), in path order. Links that leave the project are not read. */
-export const fileHashes = async (dir: string) => (await media(dir)).hashes
+/** The SHA-256 of every file under fonts/ and assets/ and every islands/*.js (project-relative, `/` separators), in path order within each. Links that leave the project are not read. */
+export const fileHashes = async (dir: string) => [
+  ...(await media(dir)).hashes,
+  ...(await islandHashes(dir)),
+]
 
 // Reserve the same source directory names on all platforms, including when
 // the output does not exist yet or the project moves between file systems.
@@ -237,7 +241,11 @@ export async function buildSite(
 
   const manifest: Manifest = {
     ...site.manifest,
-    build: await buildIdentity(doc, loaded.data, registry, hashes),
+    // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
+    build: await buildIdentity(doc, loaded.data, registry, [
+      ...hashes,
+      ...(await islandHashes(dir)),
+    ]),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]
   let staging: string | undefined

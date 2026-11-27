@@ -1,15 +1,16 @@
 import type { Problem } from '../document/index.ts'
+import { ISLAND_MODULE_MAX } from '../registry/island.ts'
 
 export const BUDGETS = {
   /** Base, states, timeline and the GPU loader and host. */
   sharedScripts: 20_000,
-  /** Live, nav and islands together (and, later, each island module). A page pays for these only when it opts in. */
+  /** Live, nav and islands together with every island module the page loads. A page pays for these only when it opts in. */
   appScripts: 12_000,
   liveScript: 6_000,
   navScript: 2_500,
   islandsScript: 3_500,
   /** One island module, unless it declares less. */
-  islandModule: 20_000,
+  islandModule: ISLAND_MODULE_MAX,
   baseScript: 10_000,
   statesScript: 6_193,
   timelineScript: 8_192,
@@ -33,6 +34,8 @@ export type PageStats = {
     live?: number
     nav?: number
     islands?: number
+    /** The bytes of the island modules the page loads, together. */
+    modules?: number
   }
   /** Inert data, once per used definition. The two module counts describe the same bytes. */
   gpuData?: {
@@ -59,6 +62,7 @@ export function checkBudgets(stats: PageStats): Problem[] {
     live = 0,
     nav = 0,
     islands = 0,
+    modules = 0,
   } = stats.scriptBytes
   const measured: [keyof typeof BUDGETS, number][] = [
     ['css', stats.styleBytes],
@@ -70,7 +74,7 @@ export function checkBudgets(stats: PageStats): Problem[] {
     ['navScript', nav],
     ['islandsScript', islands],
     ['sharedScripts', base + states + timeline + gpuLoader + gpuHost],
-    ['appScripts', live + nav + islands],
+    ['appScripts', live + nav + islands + modules],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],
     ['elements', stats.elements],
     ['depth', stats.depth],

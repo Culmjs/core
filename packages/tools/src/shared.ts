@@ -52,6 +52,7 @@ export const SOURCES = [
   'pages',
   'pieces',
   'effects',
+  'islands',
   'blocks',
   'data',
   'node_modules',

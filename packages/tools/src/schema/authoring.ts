@@ -148,9 +148,11 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
       ? { type: 'boolean' }
       : f.type === 'select' && f.options
         ? { enum: [...f.options] }
-        : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(f.type)
-          ? str
-          : {}
+        : f.type === 'record'
+          ? { type: 'object' }
+          : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(f.type)
+            ? str
+            : {}
 
 function kindDef(kind: string, spec: KindSpec): Schema {
   const decl = (): Schema => ({

@@ -55,6 +55,28 @@ function gpuIdentity(doc: SiteDocument, registry: Registry) {
   return [registered, custom]
 }
 
+/** Every island a used one in the document is, whole (its module text included), by name: a changed module is another build. Undefined when the site draws none. */
+function islandIdentity(doc: SiteDocument, registry: Registry) {
+  const names = new Set<string>()
+  const seen = new Set<unknown>()
+  function walk(node: Node | undefined) {
+    if (!node || typeof node !== 'object' || seen.has(node)) return
+    seen.add(node)
+    const name = node.kind === 'island' ? node.props?.island : undefined
+    if (typeof name === 'string') names.add(name)
+    if (Array.isArray(node.children)) for (const c of node.children) walk(c)
+  }
+  for (const p of doc.pages ?? []) walk(p?.root)
+  walk(doc.header)
+  walk(doc.footer)
+  for (const c of Object.values(doc.components ?? {})) walk(c?.root)
+  const used = registry
+    .islands()
+    .filter(i => names.has(i.name))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  return used.length ? used : undefined
+}
+
 /** The framework version; a test holds it equal to the version in package.json. */
 export const FRAMEWORK_VERSION = '0.0.0'
 
@@ -82,6 +104,7 @@ export async function buildIdentity(
       a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0,
     )
   const gpu = gpuIdentity(doc, registry)
+  const islands = islandIdentity(doc, registry)
   let text: string
   try {
     text = canonicalJson([
@@ -93,6 +116,7 @@ export async function buildIdentity(
       plugins,
       sorted ?? null,
       ...(gpu ? [gpu] : []),
+      ...(islands ? [['islands', islands]] : []),
     ])
   } catch {
     throw new Error(

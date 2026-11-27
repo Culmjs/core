@@ -6,7 +6,11 @@ import {
   checkBudgets,
   type PageStats,
 } from '../../src/compile/budgets.ts'
-import { LIVE_SCRIPT } from '../../src/scripts/scriptsMin.ts'
+import {
+  ISLANDS_SCRIPT,
+  LIVE_SCRIPT,
+  NAV_SCRIPT,
+} from '../../src/scripts/scriptsMin.ts'
 
 const ok: PageStats = {
   bytes: 1,
@@ -81,4 +85,35 @@ test('the live script is a shipped file within its own ceiling, and with nav and
     byteLength(LIVE_SCRIPT) + BUDGETS.navScript + BUDGETS.islandsScript <=
       BUDGETS.appScripts,
   )
+})
+
+test('ISLANDS_SCRIPT is within its ceiling, and the shipped three leave the rest of appScripts for the modules', () => {
+  assert.ok(byteLength(ISLANDS_SCRIPT) > 0)
+  assert.ok(byteLength(ISLANDS_SCRIPT) <= BUDGETS.islandsScript)
+  const room =
+    BUDGETS.appScripts -
+    byteLength(LIVE_SCRIPT) -
+    byteLength(NAV_SCRIPT) -
+    byteLength(ISLANDS_SCRIPT)
+  // modules count against what is left: at exactly the room it passes, one byte more does not
+  const stats = (modules: number): PageStats => ({
+    bytes: 0,
+    styleBytes: 0,
+    scriptBytes: {
+      base: 0,
+      states: 0,
+      live: byteLength(LIVE_SCRIPT),
+      nav: byteLength(NAV_SCRIPT),
+      islands: byteLength(ISLANDS_SCRIPT),
+      modules,
+    },
+    elements: 1,
+    depth: 1,
+  })
+  assert.deepEqual(checkBudgets(stats(room)), [])
+  assert.deepEqual(
+    checkBudgets(stats(room + 1)).map(p => p.path),
+    ['appScripts'],
+  )
+  assert.equal(BUDGETS.islandModule, 20_000)
 })

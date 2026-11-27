@@ -21,6 +21,7 @@ import {
   isObj,
   DETAILS_NAME,
   SLUG_RE,
+  UNSAFE_FIELDS,
   hasControl,
   urlOk,
 } from '../document/rules.ts'
@@ -52,6 +53,7 @@ import {
   type Tree,
   type Which,
 } from './common.ts'
+import { checkIsland, islandBad } from './islands.ts'
 import { checkStates, checkTabs, stateIn } from './states.ts'
 import { checkComposedMotions, checkMotion } from './motion.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
@@ -467,6 +469,18 @@ function checkComposedTrees(
         !embedIdOk(pr.provider, pr.id)
       )
         say('Its id is not a valid id for that provider.', 'props.id')
+      // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
+      if (w.kind === 'island' && authored.get(w.id)?.kind !== 'island')
+        islandBad(
+          c,
+          w,
+          say,
+          (f, v, k) => propBad(c, f, v, k, () => 'ok'),
+          ({ code, message, path, ...more }) => {
+            addComposed(c, t, authored, tree, w, message, path, code)
+            Object.assign(c.out.at(-1)!, more)
+          },
+        )
       if (
         w.kind === 'button' &&
         typeof pr.opens === 'string' &&
@@ -1237,6 +1251,12 @@ export function propBad(
           )
     case 'marks':
       return marksBad(c, v)
+    case 'record':
+      return isObj(v) &&
+        Object.keys(v).length <= 32 &&
+        Object.keys(v).every(k => !UNSAFE_FIELDS.includes(k))
+        ? null
+        : bad('is not an object of at most 32 settings.')
     case 'list':
       return listBad(c, f, v, key, refs, code)
     default:
@@ -1556,6 +1576,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
 
   checkStates(c, t, e, say)
   checkLive(c, t, e, say)
+  checkIsland(c, t, e, say, (f, v, k) => propBad(c, f, v, k, refs))
   checkMotion(c, t, e)
 
   checkData(c, e, spec, refs, say)

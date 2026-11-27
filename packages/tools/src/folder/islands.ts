@@ -1,0 +1,134 @@
+import { ISLAND_NAME, islandProblems } from '@culmjs/core'
+import type { IslandDef, Problem } from '@culmjs/core'
+import { isObj } from '../shared.ts'
+import { fileDigest, walkFiles } from './files.ts'
+import type { JsonPath } from './jsonc.ts'
+import type { Located } from './plugins.ts'
+
+/** `islands/<name>.js`: an island's module text, which the loader reads as text and never runs. */
+export const islandModule = (file: string): boolean =>
+  /^islands\/[^/]+\.js$/.test(file)
+/** The files an island is made of. */
+export const islandFile = (file: string): boolean =>
+  /^islands\/[^/]+\.(js|json)$/.test(file)
+
+/** What one JSON file reports through: a problem at a path of the file, and where a path is in it. */
+type Read = (file: string) => {
+  value: unknown
+  bad: (
+    code: Problem['code'],
+    message: string,
+    path?: JsonPath,
+    more?: Partial<Problem>,
+  ) => void
+  at: (path: JsonPath) => { line: number; column: number } | undefined
+}
+
+const KEYS = [
+  'budget',
+  'size',
+  'load',
+  'settings',
+  'sources',
+  'persistent',
+  'guide',
+]
+const here = (path: string): JsonPath =>
+  path
+    .split('.')
+    .filter(Boolean)
+    .map(x => (/^\d+$/.test(x) ? +x : x))
+
+/**
+ * The islands of a folder: `islands/<name>.js` is the module and `islands/<name>.json` what the page needs to know of it
+ * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `guide` when it has them). A file of a pair that is missing, a
+ * descriptor that is wrong and a module over its budget are each a problem located at the file. The module's own text is never judged:
+ * a syntax error shows when the page mounts it, and the page keeps its fallback.
+ */
+export function loadIslands(
+  files: ReadonlyMap<string, string>,
+  read: Read,
+  problems: Located[],
+): IslandDef[] {
+  const names = new Set<string>()
+  for (const f of files.keys())
+    if (islandFile(f)) names.add(f.slice('islands/'.length, f.lastIndexOf('.')))
+  const out: IslandDef[] = []
+  const report = (file: string, message: string) =>
+    problems.push({
+      code: 'INVALID_DOCUMENT',
+      message,
+      file,
+      line: 1,
+      column: 1,
+    })
+  for (const name of [...names].sort()) {
+    const js = `islands/${name}.js`
+    const json = `islands/${name}.json`
+    if (!ISLAND_NAME.test(name)) {
+      report(
+        files.has(json) ? json : js,
+        `"${name.slice(0, 40)}" is not an island name: 1 to 32 lower-case letters, digits and dashes, starting with a letter.`,
+      )
+      continue
+    }
+    if (!files.has(js)) {
+      report(json, `${json} needs its module, ${js}, beside it.`)
+      continue
+    }
+    if (!files.has(json)) {
+      report(js, `${js} needs its descriptor, ${json}, beside it.`)
+      continue
+    }
+    const before = problems.length
+    const { value, bad, at } = read(json)
+    if (problems.length > before) continue
+    if (!isObj(value)) {
+      bad('INVALID_DOCUMENT', 'An island file must be an object.')
+      continue
+    }
+    for (const k of Object.keys(value))
+      if (!KEYS.includes(k))
+        bad(
+          'INVALID_DOCUMENT',
+          `An island file has no "${k.slice(0, 40)}"; its name is the file's, and its module is ${js}.`,
+          [k],
+        )
+    if (problems.length > before) continue
+    const def = { ...value, name, module: files.get(js)! } as IslandDef
+    for (const p of islandProblems(def)) {
+      // the module is a file of its own; what it is held to is the budget the descriptor declares
+      let path = here(p.path === 'module' ? 'budget' : p.path)
+      while (path.length && !at(path)) path = path.slice(0, -1)
+      bad(p.code, p.message, path, {
+        ...(p.measured === undefined ? {} : { measured: p.measured }),
+        ...(p.limit === undefined ? {} : { limit: p.limit }),
+      })
+    }
+    if (problems.length === before) out.push(def)
+  }
+  return out
+}
+
+/** The problems of a revision that would write a file of an island: the code of an island is a person's file, and nothing a revision does reaches it. */
+export function islandWrites(paths: Iterable<string>): Located[] {
+  return [...paths]
+    .filter(p => p === 'islands' || p.startsWith('islands/'))
+    .map(file => ({
+      code: 'POLICY_VIOLATION' as const,
+      message: `${file} is island code, a person's file: a revision cannot create, change or remove it.`,
+      file,
+      line: 1,
+      column: 1,
+    }))
+}
+
+/** The SHA-256 of every `islands/*.js` of the project (project-relative paths), in path order: passed to the build identity beside the fonts and assets. */
+export async function islandHashes(dir: string) {
+  const { files } = await walkFiles(dir, ['islands'], islandModule, true)
+  return Promise.all(
+    [...files]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(async ([path, real]) => ({ path, sha256: await fileDigest(real) })),
+  )
+}

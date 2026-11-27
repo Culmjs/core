@@ -15,6 +15,7 @@ import type {
   DataSource,
   EffectDef,
   RegisteredEffect,
+  RegisteredIsland,
   Registry,
 } from '../registry/index.ts'
 import { paged, tagOf } from './cap.ts'
@@ -324,6 +325,28 @@ function needed(settings: unknown): Record<string, string | number> {
   return out
 }
 
+/** The rows of a list of declared settings: key, label, type, range and options. */
+function settingRows(defs: Record<string, unknown>[]): Row[] {
+  return defs.map(s =>
+    settingRow(
+      {
+        key: str(s.key),
+        label: str(s.label),
+        type: str(s.type),
+        ...withNum('min', s.min),
+        ...withNum('max', s.max),
+      },
+      Array.isArray(s.options)
+        ? listed(s.options, OPTIONS, o =>
+            isObj(o)
+              ? { label: str(o.label, SHORT), value: str(o.value, SHORT) }
+              : undefined,
+          )
+        : undefined,
+    ),
+  )
+}
+
 function blockView(b: BlockDef, site: Head | undefined): Entryview {
   const first = arr(b.looks)[0]
   const settingsNeeded = needed(b.settings)
@@ -384,26 +407,40 @@ function blockView(b: BlockDef, site: Head | undefined): Entryview {
           HEADER,
           ['looks'],
         ),
-        rows: defs.map(s =>
-          settingRow(
-            {
-              key: str(s.key),
-              label: str(s.label),
-              type: str(s.type),
-              ...withNum('min', s.min),
-              ...withNum('max', s.max),
-            },
-            Array.isArray(s.options)
-              ? listed(s.options, OPTIONS, o =>
-                  isObj(o)
-                    ? { label: str(o.label, SHORT), value: str(o.value, SHORT) }
-                    : undefined,
-                )
-              : undefined,
-          ),
-        ),
+        rows: settingRows(defs),
       }
     },
+  }
+}
+
+/** An island, listed with the blocks as `island:<name>`: what it takes and the room it keeps, never its module. */
+function islandView(i: RegisteredIsland): Entryview {
+  const size = {
+    ...withNum('w', i.size?.w),
+    ...withNum('h', i.size?.h),
+    ...withNum('maxH', i.size?.maxH),
+  }
+  const head = (guide: number) => ({
+    island: str(i.name),
+    size,
+    load: str(i.load, 20),
+    ...(i.persistent === true ? { persistent: true } : {}),
+    ...(typeof i.guide === 'string' ? { guide: str(i.guide, guide) } : {}),
+  })
+  return {
+    name: `island:${i.name}`,
+    list: () => head(GUIDE_LIST),
+    detail: () => ({
+      header: {
+        ...head(GUIDE),
+        budget: num(i.budget) ?? 0,
+        trust: str(i.trust, 20),
+        ...(arr(i.sources).length
+          ? { sources: listed(i.sources, LISTED, x => str(x)).items }
+          : {}),
+      },
+      rows: settingRows(arr(i.settings).filter(isObj)),
+    }),
   }
 }
 
@@ -1078,7 +1115,10 @@ export function catalogue(
       )
     } else if (query.what === 'blocks') {
       unknown = 'UNKNOWN_BLOCK'
-      views = registry.blocks().map(b => blockView(b, site))
+      views = [
+        ...registry.blocks().map(b => blockView(b, site)),
+        ...registry.islands().map(islandView),
+      ]
     } else if (query.what === 'sources') {
       unknown = 'UNKNOWN_SOURCE'
       views = [...registry.sources().map(sourceView), ...appViews(site)]

@@ -13,6 +13,7 @@ import { ICONS } from './icons.ts'
 import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
 import { type Links } from './links.ts'
 import { type SiteFonts } from '../style/fonts.ts'
+import type { RegisteredIsland } from '../registry/index.ts'
 
 export type ElementCtx = {
   classOf: ReadonlyMap<string, string>
@@ -30,6 +31,8 @@ export type ElementCtx = {
   rendered?: Map<Node, HtmlNode>
   /** The kinds plug-ins add. */
   kinds?: ReadonlyMap<string, KindSpec>
+  /** The islands the registry holds, by name. */
+  islands?: ReadonlyMap<string, RegisteredIsland>
   mail?: { used: boolean }
   /** The id of the page being shown, so its menu link gets aria-current. */
   current?: string

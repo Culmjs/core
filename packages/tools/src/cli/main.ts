@@ -8,6 +8,7 @@ import { media, readAsset, refusal } from '../folder/files.ts'
 import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
+import { islandHashes } from '../folder/islands.ts'
 import { loadFolder } from '../folder/load.ts'
 import { parseFile } from '../folder/jsonc.ts'
 import { sharedHostNotices } from '@culmjs/core'
@@ -510,7 +511,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         revision: 0,
         executable: values.chrome,
         ...(classes ? { classes } : {}),
-        files: hashes,
+        files: [...hashes, ...(await islandHashes(cwd))],
         fonts: project.held.fonts,
         icons: project.held.icons,
         assets: p => readAsset(cwd, p),

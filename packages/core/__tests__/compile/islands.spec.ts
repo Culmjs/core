@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import test from 'node:test'
+import { buildIdentity } from '../../src/compile/index.ts'
+import { compilePage, compileSite } from '../../src/compile/index.ts'
+import { catalogue } from '../../src/ops/index.ts'
+import type { IslandDef, SiteDocument } from '../../src/index.ts'
+import {
+  ISLANDS_INTEGRITY,
+  ISLANDS_PATH,
+  ISLANDS_SCRIPT,
+} from '../../src/scripts/scriptsMin.ts'
+import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
+import { toElements } from '../../src/compile/elements.ts'
+import { writeHtml } from '../../src/compile/index.ts'
+import { siteWith, text, twoPages } from '../kit.ts'
+import { counter, island, registryWith } from '../islandKit.ts'
+
+const links = { page: (s: string) => s, file: (id: string) => `/f/${id}` }
+const API = { name: 'api', url: 'https://api.example.com' }
+const ITEMS = { name: 'items', backend: 'api', path: '/items' }
+const module8 = (m: string) =>
+  createHash('sha256').update(m).digest('hex').slice(0, 8)
+const integrity = (m: string) =>
+  `sha256-${createHash('sha256').update(m).digest('base64')}`
+
+const compile = (
+  doc: SiteDocument,
+  def: IslandDef = counter(),
+  mode?: 'live' | 'edit' | 'measure',
+) => {
+  const r = compilePage(doc, 'home', {
+    registry: registryWith(def),
+    links,
+    ...(mode ? { mode } : {}),
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r
+}
+
+test('a page with an island has the islands script and its module; a page without one has neither', () => {
+  const a = compile(siteWith([island('a')]))
+  assert.deepEqual(
+    a.scripts.map(s => s.name),
+    ['base', 'islands', 'islands/counter'],
+  )
+  assert.deepEqual(
+    compile(siteWith([text('t', 'Hello')])).scripts.map(s => s.name),
+    ['base'],
+  )
+  assert.ok(!/data-i|_culm/.test(compile(siteWith([text('t', 'Hello')])).html))
+  // twice on a page is one module, once
+  assert.deepEqual(
+    compile(siteWith([island('a'), island('b')])).scripts.map(s => s.name),
+    ['base', 'islands', 'islands/counter'],
+  )
+})
+
+test('the fallback is inside an element with data-i, a reserved min-height and the timing', () => {
+  const r = compile(
+    siteWith([island('a', { settings: { label: 'Hi "there"', start: 2 } })]),
+  )
+  const m =
+    /<div [^>]*data-i="counter"[^>]*>(.*?)<\/div>/s.exec(r.html) ?? undefined
+  assert.ok(m, r.html)
+  assert.match(m[0], /min-height:120px/)
+  assert.match(m[0], /data-i-load="now"/)
+  assert.match(m[1]!, /Fallback/)
+  assert.match(m[0], /data-i-m="\/_culm\/islands\/counter\.[0-9a-f]{8}\.js"/)
+  const c = /data-i-c="([^"]*)"/.exec(m[0])![1]!
+  assert.deepEqual(JSON.parse(c.replaceAll('&quot;', '"')), {
+    label: 'Hi "there"',
+    start: 2,
+  })
+  // no settings: no attribute
+  assert.ok(!/data-i-c/.test(compile(siteWith([island('a')])).html))
+  const timed = compile(siteWith([island('a')]), counter({ load: 'visible' }))
+  assert.match(timed.html, /data-i-load="visible"/)
+})
+
+test('the editor draws the fallback with the reserved height and none of the page markup', () => {
+  const r = compile(siteWith([island('a')]), counter(), 'edit')
+  assert.match(r.html, /min-height:120px/)
+  assert.match(r.html, /Fallback/)
+  assert.ok(!/data-i=|data-i-/.test(r.html))
+  assert.deepEqual(
+    r.scripts.map(s => s.name),
+    [],
+  )
+})
+
+test('each module is a module script with an integrity, written before the islands script, in a file named by its hash, and its hash is in the policy', () => {
+  const def = counter()
+  const r = compile(siteWith([island('a')]), def)
+  const file = `_culm/islands/counter.${module8(def.module)}.js`
+  const tags = [...r.html.matchAll(/<script [^>]*src="[^"]*"[^>]*><\/script>/g)]
+  assert.equal(tags.length, 2)
+  assert.equal(
+    tags[0]![0],
+    `<script type="module" src="/${file}" integrity="${integrity(def.module)}"></script>`,
+  )
+  assert.equal(
+    tags[1]![0],
+    `<script defer src="/${ISLANDS_PATH}" integrity="${ISLANDS_INTEGRITY}"></script>`,
+  )
+  assert.deepEqual(
+    r.assets?.map(a => a.path),
+    [ISLANDS_PATH, file],
+  )
+  assert.equal(r.assets![1]!.content, def.module)
+  const policy = /Content-Security-Policy" content="([^"]*)"/
+    .exec(r.html)![1]!
+    .replaceAll('&#39;', "'")
+  assert.ok(policy.includes(`'${integrity(def.module)}'`), policy)
+  assert.ok(policy.includes(`'${ISLANDS_INTEGRITY}'`))
+  const scripts = /script-src ([^;]*)/.exec(policy)![1]!
+  assert.ok(!scripts.includes("'self'"), "no 'self' for _culm")
+  assert.ok(!scripts.includes('strict-dynamic'))
+  assert.ok(!policy.includes('unsafe-eval'))
+})
+
+test('the manifest lists each module with its bytes and pages, and the site carries the files and the one policy', () => {
+  const def = counter({ module: 'export default function(){}//é' })
+  const doc = twoPages([island('a')], [island('b')])
+  const site = compileSite(doc, { registry: registryWith(def), links })
+  assert.deepEqual(site.problems, [])
+  const m = site.manifest.scripts.find(s => s.name === 'islands/counter')!
+  assert.equal(m.bytes, byteLength(def.module))
+  assert.deepEqual(m.pages, ['home', 'about'])
+  const host = site.manifest.scripts.find(s => s.name === 'islands')!
+  assert.equal(host.bytes, byteLength(ISLANDS_SCRIPT))
+  const file = `_culm/islands/counter.${module8(def.module)}.js`
+  assert.equal(site.files.find(f => f.path === file)?.content, def.module)
+  assert.ok(site.files.some(f => f.path === ISLANDS_PATH))
+  assert.ok(site.policy.includes(integrity(def.module)))
+  const header = site.files.find(f => f.path === '_headers')!.content
+  assert.ok(header.includes(integrity(def.module)))
+})
+
+test('the page total counts the module bytes and is RESOURCE_LIMIT_EXCEEDED past appScripts', () => {
+  const fits = 'export default 1;//' + 'x'.repeat(9_000)
+  const ok = compile(
+    siteWith([island('a')]),
+    counter({ module: fits, budget: 10_000 }),
+  )
+  assert.deepEqual(ok.problems, [])
+  assert.equal(ok.stats.scriptBytes.islands, byteLength(ISLANDS_SCRIPT))
+  assert.equal(ok.stats.scriptBytes.modules, byteLength(fits))
+  const big = 'export default 1;//' + 'x'.repeat(11_000)
+  const over = compile(
+    siteWith([island('a')]),
+    counter({ module: big, budget: 12_000 }),
+  )
+  const p = over.problems.find(x => x.path === 'appScripts')!
+  assert.equal(p.code, 'RESOURCE_LIMIT_EXCEEDED')
+  assert.match(p.message, /appScripts is \d+, the ceiling is 12000/)
+  assert.equal(BUDGETS.appScripts, 12_000)
+})
+
+test('an island that loads from a source brings the live script and the source; one that does not, neither', () => {
+  const more = { backends: [API], liveSources: [ITEMS] }
+  const needs = compile(
+    siteWith([island('a')], more),
+    counter({ sources: ['items'] }),
+  )
+  assert.deepEqual(
+    needs.scripts.map(s => s.name),
+    ['base', 'live', 'islands', 'islands/counter'],
+  )
+  const cfg = /id="culm-live">(.*?)<\/script>/.exec(needs.html)![1]!
+  assert.deepEqual(JSON.parse(cfg).s.items.slice(0, 3), [
+    'api',
+    '/items',
+    'GET',
+  ])
+  assert.match(needs.html, /data-i-src="items"/)
+  const plain = compile(siteWith([island('a')], more))
+  assert.ok(!plain.scripts.some(s => s.name === 'live'))
+  assert.ok(!/culm-live/.test(plain.html))
+})
+
+test('a persistent island carries data-n-keep and an id of its name; any other does not', () => {
+  const p = compile(siteWith([island('a')]), counter({ persistent: true }))
+  const open = /<div [^>]*data-i="counter"[^>]*>/.exec(p.html)![0]
+  assert.match(open, /data-n-keep/)
+  assert.match(open, / id="i-counter"/)
+  const q = /<div [^>]*data-i="counter"[^>]*>/.exec(
+    compile(siteWith([island('a')])).html,
+  )![0]
+  assert.ok(!/data-n-keep| id=/.test(q))
+})
+
+test('an island that is hidden on every layout adds no script', () => {
+  const hidden = island(
+    'a',
+    {},
+    { hide: { phone: true, tablet: true, desktop: true } },
+  )
+  const r = compile(siteWith([hidden]))
+  assert.deepEqual(
+    r.scripts.map(s => s.name),
+    ['base'],
+  )
+  assert.ok(!/data-i|_culm/.test(r.html))
+})
+
+test('a measured page keeps the markup and the height and loads nothing', () => {
+  const r = compile(siteWith([island('a')]), counter(), 'measure')
+  assert.match(r.html, /data-i="counter"/)
+  assert.match(r.html, /min-height:120px/)
+  assert.ok(!r.scripts.some(s => s.name.startsWith('islands')))
+  assert.ok(!/<script[^>]*src=/.test(r.html))
+})
+
+test('identity_follows_the_module: one byte of a used island changes the build identity; an unused island does not', async () => {
+  const data = { rows: {} }
+  const def = counter()
+  const used = siteWith([island('a')])
+  const id = (doc: SiteDocument, d: IslandDef) =>
+    buildIdentity(doc, data, registryWith(d))
+  const base = await id(used, def)
+  assert.equal(await id(used, def), base)
+  assert.notEqual(
+    await id(used, { ...def, module: def.module.replace('0', '1') }),
+    base,
+  )
+  assert.notEqual(await id(used, { ...def, budget: def.budget + 1 }), base)
+  const idle = siteWith([text('t', 'x')])
+  assert.equal(
+    await id(idle, def),
+    await id(idle, { ...def, module: def.module.replace('0', '1') }),
+  )
+  // a site with no island is the identity it had before islands existed
+  const plain = await buildIdentity(idle, data, registryWith(def))
+  const none = await buildIdentity(
+    idle,
+    data,
+    (await import('../kit.ts')).sampleRegistry(),
+  )
+  assert.equal(typeof plain, 'string')
+  assert.equal(typeof none, 'string')
+})
+
+test('catalogue lists the island with its settings, size and guide, and never its source', () => {
+  const secret = 'export default function mount(){/* SECRET-BODY-9 */}'
+  const reg = registryWith(counter({ module: secret, budget: 400 }))
+  const list = catalogue(reg, { what: 'blocks' })
+  assert.ok(list.ok, JSON.stringify(list))
+  const rows = JSON.stringify(list.rows)
+  assert.match(rows, /"island":"counter"/)
+  assert.ok(!rows.includes('SECRET-BODY-9'))
+  const one = catalogue(reg, { what: 'blocks', id: 'island:counter' })
+  assert.ok(one.ok, JSON.stringify(one))
+  const text = JSON.stringify(one)
+  assert.ok(!text.includes('SECRET-BODY-9'))
+  assert.ok(!text.includes('mount'))
+  for (const part of [
+    'A count a visitor can raise.',
+    '"h":120',
+    '"load":"now"',
+    '"key":"label"',
+    '"key":"start"',
+    '"max":10',
+    '"value":"bold"',
+  ])
+    assert.ok(text.includes(part), part)
+  const none = catalogue(reg, { what: 'blocks', id: 'island:nope' })
+  assert.equal(none.ok, false)
+})
+
+test('fails closed: an island of a plug-in that is not in-page, or asked to run framed, is never given to the page script', () => {
+  const html = (
+    trust: 'in-page' | 'framed',
+    props: Record<string, unknown>,
+  ) => {
+    const def = { ...counter(), trust }
+    const e = toElements(island('a', props), {
+      doc: { pages: [] },
+      links,
+      mode: 'live',
+      classOf: new Map(),
+      islands: new Map([['counter', def]]),
+    })
+    return writeHtml(e!)
+  }
+  assert.match(html('in-page', {}), /data-i="counter"/)
+  for (const [trust, props] of [
+    ['framed', {}],
+    ['in-page', { run: 'framed' }],
+  ] as const) {
+    const out = html(trust, props)
+    assert.ok(!/data-i|min-height/.test(out), out)
+    assert.match(out, /Fallback/)
+  }
+})

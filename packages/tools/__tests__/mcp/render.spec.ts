@@ -117,6 +117,10 @@ test('render refuses an out path that is not an image file', async () => {
       '.culm/head',
       '.culm/x.svg',
       'node_modules/x.svg',
+      // island code is a person's file: no tool of the agent writes in islands/
+      'islands/x.js',
+      'islands/x.json',
+      'islands/x.svg',
     ]) {
       const reply = await call(out)
       assert.notEqual(reply.ok, true, out)

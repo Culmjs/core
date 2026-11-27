@@ -18,11 +18,14 @@ import type {
 } from '@culmjs/core'
 import { ID_RE, PLAIN, SOURCES, isObj } from '../shared.ts'
 import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
+import { loadIslands } from './islands.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 
-/** The files loadPlugins reads, and so owns the problems of: culm.json and the top-level blocks/ and data/ files. */
+/** The files loadPlugins reads, and so owns the problems of: culm.json, the top-level blocks/ and data/ files and the files of islands/. */
 export const readByPlugins = (file: string): boolean =>
-  /^(culm\.json|(blocks|data)\/[^/]+\.json)$/.test(file)
+  /^(culm\.json|(blocks|data)\/[^/]+\.json|islands\/[^/]+\.(js|json))$/.test(
+    file,
+  )
 
 const LOCAL = {
   name: 'local',
@@ -242,9 +245,17 @@ export async function loadPlugins(
       code: Problem['code'],
       message: string,
       path: JsonPath = [],
+      more: Partial<Problem> = {},
     ) => {
       const at = f.at(path)
-      problems.push({ code, message, file, line: at?.line, column: at?.column })
+      problems.push({
+        code,
+        message,
+        file,
+        line: at?.line,
+        column: at?.column,
+        ...more,
+      })
     }
     // one problem for a file: the first error
     const e = f.errors[0]
@@ -536,6 +547,24 @@ export async function loadPlugins(
       message: `Local blocks and data were refused: ${e instanceof Error ? e.message : String(e)}`,
     })
   }
+  // The islands of the folder are the person's own files: they run in the page, so they are a plug-in of their own, in-page.
+  const islands = loadIslands(files, read, problems)
+  if (islands.length)
+    try {
+      registry.use({
+        name: 'local-islands',
+        version: 1,
+        api: [1],
+        runs: ['build', 'browser'],
+        trust: 'in-page',
+        islands,
+      })
+    } catch (e) {
+      problems.push({
+        code: 'INVALID_DOCUMENT',
+        message: `Local islands were refused: ${e instanceof Error ? e.message : String(e)}`,
+      })
+    }
   return { registry, config, problems }
 }
 

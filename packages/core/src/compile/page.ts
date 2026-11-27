@@ -34,6 +34,7 @@ import {
   NAV_INTEGRITY,
   NAV_PATH,
   NAV_SCRIPT,
+  ISLANDS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { el } from './elementsBase.ts'
@@ -56,6 +57,12 @@ import {
   type PageScript,
 } from './gpuPolicy.ts'
 import { countElements, lowerLive } from './live.ts'
+import {
+  islandAssets,
+  islandScripts,
+  islandTags,
+  usedIslands,
+} from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
 
@@ -193,6 +200,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
     icons: o.icons,
     data: o.data ?? { rows: {} },
     kinds: o.registry.kinds(),
+    islands: new Map(o.registry.islands().map(i => [i.name, i])),
   }
 }
 
@@ -321,6 +329,7 @@ export function siteElement(
     mode,
     ...(p.ids ? { ids: true } : {}),
     kinds: p.kinds,
+    islands: p.islands,
     // the editor shows the address as written; its page has no script to join it
     ...(mode === 'live' ? { mail } : {}),
     current: page.id,
@@ -468,6 +477,9 @@ export function build(
   const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
+  // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
+  const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
+  const islandSources = islands.flatMap(u => u.def.sources ?? [])
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -480,10 +492,13 @@ export function build(
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
             Number(nav) +
+            // the islands script and a module tag for each island
+            (islands.length ? islands.length + 1 : 0) +
             // the config and the script tag
             2,
           {
-            used: readValues.size > 0,
+            used: readValues.size > 0 || islandSources.length > 0,
+            sources: islandSources,
             pageHref: slug => href({ page: slug }, doc, p.links),
           },
         )
@@ -500,6 +515,7 @@ export function build(
       src: `/${NAV_PATH}`,
       integrity: NAV_INTEGRITY,
     })
+  if (islands.length) scripts.push(...islandScripts(islands))
 
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
@@ -535,6 +551,7 @@ export function build(
       attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
       raw: { kind: 'script', content: '' },
     })
+  if (islands.length) body.push(...islandTags(islands))
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {
@@ -615,6 +632,10 @@ export function build(
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
       ...(nav && { nav: byteLength(NAV_SCRIPT) }),
+      ...(islands.length && {
+        islands: byteLength(ISLANDS_SCRIPT),
+        modules: islands.reduce((n, u) => n + u.file.bytes, 0),
+      }),
     },
     // Site + inert/executable body scripts, plus one reserved live display slot.
     elements: siteCount + body.length - 1 + Number(!!gpu?.worker),
@@ -628,11 +649,12 @@ export function build(
     scripts,
     embeds: [...embeds],
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
-    ...((gpu || live?.used || nav) && {
+    ...((gpu || live?.used || nav || islands.length) && {
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
+        ...(islands.length ? islandAssets(islands) : []),
       ],
     }),
     stats,

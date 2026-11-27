@@ -31,6 +31,7 @@ import type {
 } from '@culmjs/core'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
+import { islandModule } from './islands.ts'
 import { readByPlugins, type Located } from './plugins.ts'
 import { makeSourceMap, treeKey } from './sourceMap.ts'
 import {
@@ -77,8 +78,17 @@ export async function readFolder(dir: string): Promise<Scan> {
   try {
     walked = await walkFiles(
       dir,
-      ['culm.json', 'site.json', 'pages', 'pieces', 'blocks', 'data'],
-      rel => rel.endsWith('.json'),
+      [
+        'culm.json',
+        'site.json',
+        'pages',
+        'pieces',
+        'blocks',
+        'data',
+        'islands',
+      ],
+      // islands/<name>.js is the module text: read as text for its hash, never run
+      rel => rel.endsWith('.json') || /^islands\/[^/]+\.js$/.test(rel),
     )
   } catch (e) {
     return {
@@ -255,7 +265,7 @@ async function build(
   // the files readByPlugins names; this reports every other file (and the rows of data/).
   let broken = false
   for (const [file] of files) {
-    if (file.endsWith('.frag')) continue
+    if (file.endsWith('.frag') || islandModule(file)) continue
     const e = parse(file).errors[0]
     if (!e) continue
     broken = true

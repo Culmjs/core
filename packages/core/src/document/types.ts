@@ -90,6 +90,7 @@ export type CoreKind =
   | 'field'
   | 'details'
   | 'embed'
+  | 'island'
   | 'instance'
   | 'shape'
 /** A core kind, or the name of a kind a plug-in adds. */
@@ -683,6 +684,7 @@ export type PropValue =
   | Pattern
   | FxValue
   | Color
+  | { [key: string]: PropValue }
 export type Props = Record<string, PropValue>
 
 export type PlacementMode =

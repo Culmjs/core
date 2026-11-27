@@ -1,0 +1,156 @@
+import type { Code, Node, PropField, Problem } from '../document/index.ts'
+import { walk } from '../document/tree.ts'
+import { isObj } from '../document/rules.ts'
+import { islandProblems, type Setting } from '../registry/index.ts'
+import { idOf, type Bad, type Ctx, type Entry, type TCtx } from './common.ts'
+
+type Say = (message: string, path?: string, code?: Code) => void
+/** The check of one prop value against a field, as the tree checks give it. */
+type Check = (f: PropField, v: unknown, key: string) => Bad | null
+
+/** The field a setting of an island is checked as. */
+function fieldOf(s: Setting): PropField {
+  switch (s.type) {
+    case 'number':
+      return { type: 'number', min: s.min, max: s.max }
+    case 'switch':
+      return { type: 'switch' }
+    case 'select':
+      return { type: 'select', options: (s.options ?? []).map(o => o.value) }
+    case 'color':
+      return { type: 'text', maxLength: 40 }
+    case 'link':
+    case 'asset':
+    case 'textarea':
+      return { type: s.type }
+    default:
+      return { type: 'text', maxLength: 500 }
+  }
+}
+
+/**
+ * What an island node names and takes: that the island is registered and declared whole, that its module fits its budget, that it may
+ * run in the page, that its settings are the ones it declares and that the sources it loads from are the site's. Shared by the authored
+ * node and by the node a component use puts together (an override can change which island a part names, or its settings). Core only
+ * measures the module; it is never read as code here.
+ */
+export function islandBad(
+  c: Ctx,
+  w: Node,
+  say: Say,
+  check: Check,
+  push: (p: Omit<Problem, 'nodeId'>) => void,
+): boolean {
+  const pr = isObj(w.props) ? w.props : {}
+  const name = pr.island
+  if (typeof name !== 'string') return false
+  const shown = name.slice(0, 40)
+  const at = 'props.island'
+  const def = c.reg.island(name)
+  if (!def) {
+    push({
+      code: 'UNKNOWN_BLOCK',
+      message: `No island "${shown}" is registered.`,
+      path: at,
+      allowed: c.reg
+        .islands()
+        .slice(0, 50)
+        .map(i => i.name),
+    })
+    return false
+  }
+  const declared = islandProblems(def)
+  for (const p of declared)
+    push({
+      code: p.code,
+      message: `Island "${shown}": ${p.message}`,
+      path: at,
+      ...(p.measured === undefined ? {} : { measured: p.measured }),
+      ...(p.limit === undefined ? {} : { limit: p.limit }),
+    })
+  if (declared.length) return false
+  if (def.trust !== 'in-page') {
+    say(
+      `Island "${shown}" comes from a plug-in with trust "${def.trust}"; only in-page islands run, and framed islands are not available yet.`,
+      at,
+      'POLICY_VIOLATION',
+    )
+    return false
+  }
+  if (pr.run === 'framed')
+    say(
+      'Framed islands are not available yet.',
+      'props.run',
+      'UNSUPPORTED_CAPABILITY',
+    )
+  if (isObj(pr.settings)) {
+    const declaredKeys = new Map((def.settings ?? []).map(s => [s.key, s]))
+    for (const [k, v] of Object.entries(pr.settings)) {
+      const s = declaredKeys.get(k)
+      const path = `props.settings.${k.slice(0, 40)}`
+      if (!s) say(`Island "${shown}" has no setting "${k.slice(0, 40)}".`, path)
+      else {
+        const b = check(fieldOf(s), v, k)
+        if (b) say(`Its setting "${k}" ${b.message}`, path, b.code)
+      }
+    }
+  }
+  for (const s of def.sources ?? [])
+    if (!c.app.sources.has(s))
+      say(
+        `Island "${shown}" loads the live source "${s}", which the site has not declared.`,
+        at,
+        'UNKNOWN_SOURCE',
+      )
+  return true
+}
+
+/** The checks of an authored island node: `islandBad`, then where it sits and, for a persistent island, what has to hold for the page to keep it as it is. */
+export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
+  const { w } = e
+  if (w.kind !== 'island') return
+  if (!islandBad(c, w, say, check, p => c.out.push({ ...p, nodeId: idOf(w) })))
+    return
+  for (let a = e.parent; a; a = a.parent)
+    if (a.w.kind === 'island') {
+      say("An island cannot sit inside another island's fallback.")
+      break
+    }
+  const def = c.reg.island(w.props?.island as string)
+  if (def?.persistent) persistent(c, t, e, def.name, say)
+}
+
+/** What a page needs to keep an island across a change of page: one such island of the name, nothing repeated, and no trigger inside it. */
+function persistent(c: Ctx, t: TCtx, e: Entry, name: string, say: Say) {
+  const { w } = e
+  for (let a: Entry | null = e; a; a = a.parent)
+    if (a.w.repeat !== undefined) {
+      say(`The persistent island "${name}" cannot sit inside a repeating node.`)
+      break
+    }
+  // The kept element is moved, not rebuilt, and the states script runs again over the whole document: a second set of listeners would go on it.
+  walk(w, n => {
+    if (
+      (Array.isArray(n.on) && n.on.length) ||
+      n.live !== undefined ||
+      n.kind === 'instance'
+    )
+      say(
+        `The persistent island "${name}" holds a trigger, a live setting or a component use${n === w ? '' : ` (in "${idOf(n)}")`}; a kept island has none.`,
+        n === w ? 'on' : undefined,
+      )
+  })
+  const same = (x: Entry) =>
+    x.w !== w &&
+    x.w.kind === 'island' &&
+    isObj(x.w.props) &&
+    x.w.props.island === w.props?.island
+  const chrome = t.which === 'page' ? [c.header, c.footer] : []
+  if (
+    chrome.some(h => h?.entries.some(same)) ||
+    t.entries.slice(0, t.entries.indexOf(e)).some(same)
+  )
+    say(
+      `The persistent island "${name}" is used twice on one page (with the header or footer, or twice in the page); a page keeps one.`,
+    )
+}

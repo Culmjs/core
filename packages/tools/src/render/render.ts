@@ -211,13 +211,13 @@ const realish = async (p: string): Promise<string> => {
 
 const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
   /\.(svg|png|jpe?g|webp)$/i.test(rel) &&
-  !/^(\.culm|node_modules)(\/|$)/.test(rel)
+  !/^(\.culm|node_modules|islands)(\/|$)/.test(rel)
     ? undefined
     : {
         ok: false,
         problem: bad(
           'POLICY_VIOLATION',
-          'out must be an image file (.svg, .png, .jpg, .webp) outside .culm and node_modules.',
+          'out must be an image file (.svg, .png, .jpg, .webp) outside .culm, node_modules and islands.',
           'out',
         ),
       }

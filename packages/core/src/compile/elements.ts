@@ -30,6 +30,7 @@ import {
   type Props,
 } from './elementsBase.ts'
 import { formElement } from './elementsForm.ts'
+import { islandElement } from './islands.ts'
 import { shapeElement } from './elementsShape.ts'
 import { textElement } from './elementsText.ts'
 import { type HtmlNode } from './html.ts'
@@ -386,6 +387,8 @@ function draw(
       return formElement(b)
     case 'shape':
       return shapeElement(b)
+    case 'island':
+      return islandElement(b)
     case 'divider':
       return { tag: 'hr', attrs }
     case 'table':

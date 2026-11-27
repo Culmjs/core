@@ -121,6 +121,7 @@ export type PropField = {
     | 'paint'
     | 'stroke'
     | 'marks'
+    | 'record'
   min?: number
   max?: number
   int?: boolean
@@ -524,6 +525,24 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     label: 'Embed',
     icon: 'video',
   }),
+  // A page part a person's module draws once the page has loaded; its children are the static fallback the page shows until then, and when the module fails.
+  island: container({
+    tag: () => 'div',
+    display: () => 'block',
+    repeatable: false,
+    props: {
+      island: { type: 'text', maxLength: 32, required: true },
+      settings: {
+        type: 'record',
+        hint: "Values by the island's setting keys.",
+      },
+      run: sel(['in-page', 'framed']),
+    },
+    styles: [...BOX, ...PAINT, ...FX],
+    bindable: [],
+    label: 'Island',
+    icon: 'puzzle',
+  }),
   video: leaf({
     tag: () => 'video',
     display: () => 'block',
@@ -686,7 +705,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
 /** Any block that draws a box can carry a tooltip. Not those drawn as a void element (image, video, divider), which cannot hold the tip, nor a table row or the stand-in for a component. */
 for (const k of Object.keys(KINDS) as CoreKind[])
   if (
-    !['image', 'video', 'divider', 'table-row', 'instance', 'shape'].includes(k)
+    ![
+      'image',
+      'video',
+      'divider',
+      'table-row',
+      'instance',
+      'shape',
+      'island',
+    ].includes(k)
   )
     KINDS[k].props = {
       ...KINDS[k].props,

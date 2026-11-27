@@ -27,6 +27,8 @@ import {
   LIVE_INTEGRITY,
   NAV_SCRIPT,
   NAV_INTEGRITY,
+  ISLANDS_SCRIPT,
+  ISLANDS_INTEGRITY,
   INLINE_HASHES,
 } from '../../packages/core/src/scripts/scriptsMin.ts'
 import {
@@ -240,6 +242,32 @@ function listenersOnPage(script: string): {
   runInNewContext(script, { document, window })
   return { onPage, onElements }
 }
+
+test('the islands script is a file of its own: ES2017, no markup writes, its hash is no inline hash, and it stays out of the email listeners', () => {
+  const out = (target: string) =>
+    transformSync(ISLANDS_SCRIPT, { target, minify: false }).code
+  assert.equal(out('es2017'), out('esnext'))
+  for (const word of [
+    'innerHTML',
+    'insertAdjacentHTML',
+    'eval(',
+    'new Function',
+    'document.write',
+    'fetch',
+    'localStorage',
+    'sessionStorage',
+  ])
+    assert.ok(!ISLANDS_SCRIPT.includes(word), word)
+  // a module is loaded with import(); nothing else loads code
+  assert.ok(ISLANDS_SCRIPT.includes('import('))
+  assert.equal(
+    ISLANDS_INTEGRITY,
+    `sha256-${createHash('sha256').update(ISLANDS_SCRIPT).digest('base64')}`,
+  )
+  assert.equal(INLINE_HASHES.length, 48)
+  assert.ok(!INLINE_HASHES.includes(ISLANDS_INTEGRITY))
+  assert.ok(!ISLANDS_SCRIPT.includes('["pointerdown","focusin"'))
+})
 
 test('the premises of the nav script hold: no other shipped script has the email marker, and base, open and states put nothing on document or window', () => {
   const mark = '["pointerdown","focusin"'

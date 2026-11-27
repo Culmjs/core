@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createRegistry, validateSite } from '../../src/index.ts'
+import type { Node, Registry, SiteDocument } from '../../src/index.ts'
+import { siteWith, twoPages } from '../kit.ts'
+import { counter, island, registryWith } from '../islandKit.ts'
+
+const check = (doc: SiteDocument, reg: Registry) =>
+  validateSite(doc, reg).map(p => [p.code, p.nodeId, p.path])
+const one = (doc: SiteDocument, reg: Registry) => {
+  const ps = validateSite(doc, reg)
+  assert.equal(ps.length, 1, JSON.stringify(ps))
+  return ps[0]!
+}
+
+test('a registered island node validates, and the registry keeps the trust of its plug-in', () => {
+  const reg = registryWith(counter())
+  assert.deepEqual(
+    validateSite(
+      siteWith([
+        island('a', { settings: { label: 'Hi', start: 3, loud: true } }),
+      ]),
+      reg,
+    ),
+    [],
+  )
+  assert.equal(reg.island('counter')?.trust, 'in-page')
+  assert.deepEqual(
+    reg.islands().map(i => i.name),
+    ['counter'],
+  )
+  // a copy: the plug-in's own object changing afterwards changes nothing
+  const def = counter()
+  const r2 = registryWith(def)
+  def.size.h = 9
+  assert.equal(r2.island('counter')?.size.h, 120)
+  assert.throws(
+    () =>
+      r2.use({
+        name: 'other',
+        version: 1,
+        api: [1],
+        runs: ['build'],
+        trust: 'in-page',
+        islands: [counter()],
+      }),
+    /Duplicate island "counter"/,
+  )
+})
+
+test('an island node that names an unregistered island is UNKNOWN_BLOCK and lists what there is', () => {
+  const ps = validateSite(
+    siteWith([island('a', { island: 'nope' })]),
+    registryWith(counter()),
+  )
+  assert.equal(ps.length, 1)
+  assert.equal(ps[0]!.code, 'UNKNOWN_BLOCK')
+  assert.equal(ps[0]!.nodeId, 'a')
+  assert.deepEqual(ps[0]!.allowed, ['counter'])
+})
+
+test('a module larger than its budget, or a budget above the ceiling, is RESOURCE_LIMIT_EXCEEDED with measured and limit', () => {
+  const big = 'export default 1;//' + 'x'.repeat(500)
+  const over = one(
+    siteWith([island('a')]),
+    registryWith(counter({ module: big, budget: 400 })),
+  )
+  assert.equal(over.code, 'RESOURCE_LIMIT_EXCEEDED')
+  assert.equal(over.measured, big.length)
+  assert.equal(over.limit, 400)
+  const ceil = one(
+    siteWith([island('a')]),
+    registryWith(counter({ budget: 25_000 })),
+  )
+  assert.equal(ceil.code, 'RESOURCE_LIMIT_EXCEEDED')
+  assert.equal(ceil.measured, 25_000)
+  assert.equal(ceil.limit, 20_000)
+  // exactly at its budget passes
+  const exact = counter().module
+  assert.deepEqual(
+    validateSite(
+      siteWith([island('a')]),
+      registryWith(counter({ budget: exact.length })),
+    ),
+    [],
+  )
+})
+
+test('the module is counted in bytes, not characters', () => {
+  const m = 'export default 1;//é'
+  assert.equal(m.length + 1, new TextEncoder().encode(m).length)
+  const p = one(
+    siteWith([island('a')]),
+    registryWith(counter({ module: m, budget: m.length })),
+  )
+  assert.equal(p.measured, m.length + 1)
+})
+
+test('a missing size.h is INVALID_NODE', () => {
+  const def = counter({ size: {} as never })
+  const p = one(siteWith([island('a')]), registryWith(def))
+  assert.equal(p.code, 'INVALID_NODE')
+  assert.equal(p.nodeId, 'a')
+  assert.match(p.message, /size/)
+})
+
+test('an unknown setting key or a wrong type is INVALID_NODE at the setting', () => {
+  const reg = registryWith(counter())
+  for (const [settings, key] of [
+    [{ nope: 1 }, 'nope'],
+    [{ start: 'three' }, 'start'],
+    [{ start: 11 }, 'start'],
+    [{ loud: 'yes' }, 'loud'],
+    [{ tone: 'loudest' }, 'tone'],
+    [{ label: 5 }, 'label'],
+  ] as const) {
+    const p = one(siteWith([island('a', { settings })]), reg)
+    assert.equal(p.code, 'INVALID_NODE', key)
+    assert.equal(p.path, `props.settings.${key}`)
+  }
+  // `__proto__` is no setting
+  assert.ok(
+    check(
+      siteWith([
+        island('a', { settings: JSON.parse('{"__proto__": {"x": 1}}') }),
+      ]),
+      reg,
+    ).every(x => x[0] === 'INVALID_NODE'),
+  )
+})
+
+test('only an island of an in-page plug-in runs, and framed is not offered yet', () => {
+  for (const trust of ['framed', 'declarative'] as const) {
+    const p = one(siteWith([island('a')]), registryWith(counter(), trust))
+    assert.equal(p.code, 'POLICY_VIOLATION')
+    assert.match(p.message, new RegExp(trust))
+  }
+  const p = one(
+    siteWith([island('a', { run: 'framed' })]),
+    registryWith(counter()),
+  )
+  assert.equal(p.code, 'UNSUPPORTED_CAPABILITY')
+  assert.equal(p.path, 'props.run')
+})
+
+test('an island that loads from a source needs the site to have declared it', () => {
+  const reg = registryWith(counter({ sources: ['items'] }))
+  const p = one(siteWith([island('a')]), reg)
+  assert.equal(p.code, 'UNKNOWN_SOURCE')
+  assert.deepEqual(
+    validateSite(
+      siteWith([island('a')], {
+        backends: [{ name: 'api', url: 'https://api.example.com' }],
+        liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+      }),
+      reg,
+    ),
+    [],
+  )
+})
+
+test('an island holds the fallback, not another island', () => {
+  const p = one(
+    siteWith([island('a', {}, { children: [island('b')] })]),
+    registryWith(counter()),
+  )
+  assert.equal(p.nodeId, 'b')
+  assert.match(p.message, /inside another island/)
+})
+
+test('a persistent island: no trigger inside, one to a page, not in a repeat', () => {
+  const reg = registryWith(counter({ persistent: true }))
+  assert.deepEqual(validateSite(siteWith([island('a')]), reg), [])
+  const on = [{ on: 'click', do: { set: 'x', to: 'y' } }] as never
+  const persistentOnly = (doc: SiteDocument) =>
+    validateSite(doc, reg).filter(p => /persistent/.test(p.message))
+  const button: Node = {
+    id: 't',
+    kind: 'button',
+    name: 't',
+    slot: {},
+    props: { label: 'x' },
+    on,
+  }
+  const t = persistentOnly(siteWith([island('a', {}, { children: [button] })]))
+  assert.equal(t.length, 1)
+  assert.equal(t[0]!.code, 'INVALID_NODE')
+  assert.equal(persistentOnly(siteWith([island('a', {}, { on })])).length, 1)
+  // twice on one page, and once in the page with once in the footer
+  assert.match(
+    one(siteWith([island('a'), island('b')]), reg).message,
+    /used twice/,
+  )
+  const withFooter = siteWith([island('a')])
+  withFooter.footer = { ...withFooter.footer, children: [island('f')] }
+  assert.match(one(withFooter, reg).message, /used twice/)
+  // the same island on two different pages is the point of it
+  assert.deepEqual(
+    validateSite(twoPages([island('a')], [island('b')]), reg),
+    [],
+  )
+  // a repeat holds copies
+  const list = (child: Node): Node => ({
+    id: 'r',
+    kind: 'list',
+    name: 'r',
+    slot: {},
+    repeat: { source: 'projects' },
+    children: [child],
+  })
+  const inRepeat = persistentOnly(
+    siteWith([
+      list({
+        id: 'c',
+        kind: 'column',
+        name: 'c',
+        slot: {},
+        children: [island('a')],
+      }),
+    ]),
+  )
+  assert.equal(inRepeat.length, 1)
+  assert.match(inRepeat[0]!.message, /repeating/)
+})
+
+test('a non-persistent island may be used any number of times', () => {
+  assert.deepEqual(
+    validateSite(siteWith([island('a'), island('b')]), registryWith(counter())),
+    [],
+  )
+})
+
+test('createRegistry keeps the packages a person approved, as copies', () => {
+  const src = { items: 'x' }
+  const pk = { name: '@a/b', trusted: true as const, sources: src }
+  const r = createRegistry({ packages: [pk] })
+  src.items = 'changed'
+  assert.deepEqual(r.package('@a/b'), {
+    name: '@a/b',
+    trusted: true,
+    sources: { items: 'x' },
+  })
+  assert.equal(r.package('nope'), undefined)
+  assert.equal(createRegistry().package('@a/b'), undefined)
+})
+
+// a component's island part, and a use that sets it to another island: the part is checked as the use puts it together
+const withUse = (set: Record<string, unknown>) => {
+  const doc = siteWith([
+    {
+      id: 'use',
+      kind: 'instance',
+      name: 'use',
+      slot: {},
+      component: 'box1',
+      set,
+    } as Node,
+  ])
+  doc.components = [
+    {
+      id: 'box1',
+      name: 'Box',
+      root: island('part'),
+      props: [],
+      variants: [],
+    },
+  ] as never
+  return doc
+}
+
+test('an island a component use sets to another island is checked as the use puts it together', () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'isl',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'in-page',
+    islands: [counter()],
+  })
+  reg.use({
+    name: 'pkg',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'framed',
+    islands: [counter({ name: 'foreign' })],
+  })
+  assert.deepEqual(validateSite(withUse({}), reg), [])
+  const overridden = (props: Record<string, unknown>) => {
+    const doc = withUse({})
+    ;(doc.pages[0]!.root.children![0] as Node).overrides = {
+      part: { props },
+    } as never
+    return validateSite(doc, reg)
+  }
+  const framed = overridden({ island: 'foreign' })
+  assert.deepEqual(
+    framed.map(p => [p.code, p.path]),
+    [['POLICY_VIOLATION', 'props.island']],
+  )
+  assert.equal(framed[0]!.nodeId, 'use')
+  assert.equal(overridden({ island: 'nope' })[0]!.code, 'UNKNOWN_BLOCK')
+  assert.equal(overridden({ run: 'framed' })[0]!.code, 'UNSUPPORTED_CAPABILITY')
+  assert.equal(overridden({ settings: { start: 99 } })[0]!.code, 'INVALID_NODE')
+  assert.deepEqual(overridden({ settings: { start: 3 } }), [])
+})
