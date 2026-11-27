@@ -31,6 +31,9 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  NAV_INTEGRITY,
+  NAV_PATH,
+  NAV_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { el } from './elementsBase.ts'
@@ -461,6 +464,8 @@ export function build(
   }
 
   const inline = inlineScripts(scripts)
+  // A site that swaps its pages in place: every page loads the nav script; a page with a timeline or a GPU effect is loaded in full, and says so.
+  const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   const live =
@@ -474,6 +479,7 @@ export function build(
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
+            Number(nav) +
             // the config and the script tag
             2,
           {
@@ -487,6 +493,12 @@ export function build(
       name: 'live',
       src: `/${LIVE_PATH}`,
       integrity: LIVE_INTEGRITY,
+    })
+  if (nav)
+    scripts.push({
+      name: 'nav',
+      src: `/${NAV_PATH}`,
+      integrity: NAV_INTEGRITY,
     })
 
   const css =
@@ -517,11 +529,18 @@ export function build(
         raw: { kind: 'script', content: '' },
       },
     )
+  if (nav)
+    body.push({
+      tag: 'script',
+      attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
+      raw: { kind: 'script', content: '' },
+    })
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
+      'data-n': nav ? (motion?.timeline || gpu ? '0' : '1') : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(
         [...readValues].flatMap(name => {
@@ -559,6 +578,7 @@ export function build(
         html,
         sitePolicy({
           scriptHashes: hashes,
+          navigation: nav,
           worker: gpu?.worker,
           wasm: gpu?.usesWasm,
           backends: doc.backends,
@@ -594,6 +614,7 @@ export function build(
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
+      ...(nav && { nav: byteLength(NAV_SCRIPT) }),
     },
     // Site + inert/executable body scripts, plus one reserved live display slot.
     elements: siteCount + body.length - 1 + Number(!!gpu?.worker),
@@ -607,10 +628,11 @@ export function build(
     scripts,
     embeds: [...embeds],
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
-    ...((gpu || live?.used) && {
+    ...((gpu || live?.used || nav) && {
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
+        ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
       ],
     }),
     stats,

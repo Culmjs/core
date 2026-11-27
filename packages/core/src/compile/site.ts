@@ -144,6 +144,7 @@ export function compileSite(
   if (wasmModules.size) manifest.wasmModules = [...wasmModules.values()]
   const policy = sitePolicy({
     scriptHashes: hashes,
+    navigation: doc.navigation === 'swap',
     worker,
     wasm,
     backends: doc.backends,

@@ -25,6 +25,8 @@ import {
   PLAYBACK_TIMELINE_SCRIPT,
   LIVE_SCRIPT,
   LIVE_INTEGRITY,
+  NAV_SCRIPT,
+  NAV_INTEGRITY,
   INLINE_HASHES,
 } from '../../packages/core/src/scripts/scriptsMin.ts'
 import {
@@ -172,6 +174,28 @@ test('the live script is a file of its own: ES2017, no markup writes, its hash i
   )
   assert.equal(INLINE_HASHES.length, 48)
   assert.ok(!INLINE_HASHES.includes(LIVE_INTEGRITY))
+})
+
+test('the nav script is a file of its own: ES2017, no markup writes, its hash is no inline hash', () => {
+  const out = (target: string) =>
+    transformSync(NAV_SCRIPT, { target, minify: false }).code
+  assert.equal(out('es2017'), out('esnext'))
+  for (const word of [
+    'innerHTML',
+    'insertAdjacentHTML',
+    'eval(',
+    'new Function',
+  ])
+    assert.ok(!NAV_SCRIPT.includes(word), word)
+  assert.equal(
+    NAV_INTEGRITY,
+    `sha256-${createHash('sha256').update(NAV_SCRIPT).digest('base64')}`,
+  )
+  assert.equal(INLINE_HASHES.length, 48)
+  assert.ok(!INLINE_HASHES.includes(NAV_INTEGRITY))
+  // the start of the email script is what the nav script looks for in a page's text
+  assert.ok(EMAIL_SCRIPT.includes('["pointerdown","focusin"'))
+  assert.ok(NAV_SCRIPT.includes('["pointerdown","focusin"'))
 })
 
 test('probeMin.ts is current', () => {

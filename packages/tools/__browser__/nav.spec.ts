@@ -1,0 +1,495 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { readFile, writeFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import {
+  compileSite,
+  createRegistry,
+  policyHeader,
+  type Node,
+  type SiteDocument,
+} from '@culmjs/core'
+import { node, siteWith, text } from '../../core/__tests__/kit.ts'
+import { starterFolder } from '../__tests__/cuj/kit.ts'
+import { buildSite } from '../src/build/bundle.ts'
+import { startDev } from '../src/dev/server.ts'
+import { openProject } from '../src/folder/project.ts'
+import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { MIME } from '../src/shared.ts'
+
+const registry = createRegistry({ gpu: { enabled: true } })
+const links = {
+  page: (slug: string) => (slug === '/' ? '/' : `${slug}/`),
+  file: (id: string) => `/f/${id}`,
+  form: () => '/_forms',
+}
+
+const go = (id: string, label: string, slug: string): Node => ({
+  id,
+  kind: 'button',
+  name: id,
+  slot: {},
+  props: { label, link: { page: slug } },
+})
+const mailTo = (id: string): Node => ({
+  id,
+  kind: 'button',
+  name: id,
+  slot: {},
+  props: { label: 'Write', link: { email: 'hi@example.com' } },
+})
+const spacer = (id: string): Node => ({
+  ...node(id, 'box'),
+  style: { base: { height: { n: 1500, unit: 'px' } } },
+})
+/** A tab state and the one button that flips it. */
+const tabs = (): Node => ({
+  ...node('tabs', 'column', [
+    {
+      id: 'flip',
+      kind: 'button',
+      name: 'flip',
+      slot: {},
+      props: { label: 'Flip' },
+      on: [{ on: 'click', do: { toggle: 'menu' } }],
+    },
+  ]),
+  state: [{ name: 'menu', values: 'on-off', initial: 'off' }],
+})
+const shows = (value: string): Node =>
+  text('shown', '', {
+    props: {
+      level: 'p',
+      runs: [{ text: '', bind: { from: 'value', field: value } }],
+    },
+  })
+
+const page = (
+  id: string,
+  slug: string,
+  title: string,
+  children: Node[],
+  inMenu = false,
+) => ({
+  id,
+  title,
+  slug,
+  icon: 'info',
+  on: true,
+  inMenu,
+  inFooter: false,
+  root: { ...node(`${id}root`, 'column', children) },
+})
+
+/** A site of pages that swap: every page of it has the header (the links and a shown value), so they all load the same script files. */
+function site(more: Partial<SiteDocument> = {}): SiteDocument {
+  const doc = siteWith([text('home', 'Home page'), spacer('s1')], {
+    title: 'Home',
+    values: [{ name: 'q', type: 'text', initial: '', keep: 'view' }],
+    navigation: 'swap',
+    ...more,
+  })
+  doc.header.children = [
+    shows('q'),
+    go('lhome', 'Home', '/'),
+    go('labout', 'About', '/about'),
+    go('lstates', 'States', '/states'),
+    go('lmail', 'Mail', '/mail'),
+    go('lcontact', 'Contact', '/contact'),
+    go('lgpu', 'GPU', '/gpu'),
+  ]
+  const gpu = node('hero', 'column', [text('herotext', 'Hero')])
+  gpu.motion = { trigger: 'enter-view', gpu: 'contours' }
+  gpu.style = { base: { height: { n: 400, unit: 'px' }, bg: '#383838' } }
+  doc.pages.push(
+    page('about', '/about', 'About', [
+      text('abouttext', 'About page'),
+      spacer('s2'),
+    ]),
+    page('states', '/states', 'States', [tabs()]),
+    page('mail', '/mail', 'Mail', [
+      text('mailtext', 'Mail page'),
+      mailTo('m1'),
+    ]),
+    page('contact', '/contact', 'Contact', [
+      text('contacttext', 'Contact page'),
+      mailTo('m2'),
+    ]),
+    page('gpu', '/gpu', 'GPU', [text('gputext', 'GPU page'), gpu]),
+  )
+  return doc
+}
+
+type Rig = { p: Page; origin: string; hits: string[] }
+async function open(
+  t: TestContext,
+  doc: SiteDocument,
+  start = '/',
+): Promise<Rig & { built: ReturnType<typeof compileSite> }> {
+  const built = compileSite(doc, { registry, links })
+  assert.deepEqual(built.problems, [])
+  const files = new Map(built.files.map(f => [f.path, f.content]))
+  const header = policyHeader(built)
+  const hits: string[] = []
+  const server = createServer((req, res) => {
+    let path = new URL(req.url!, 'http://x').pathname
+    if (path.endsWith('/')) path += 'index.html'
+    hits.push(path)
+    const body = files.get(path.slice(1))
+    if (path === '/favicon.ico') return void res.writeHead(204).end()
+    if (body === undefined) return void res.writeHead(404).end()
+    res
+      .setHeader('content-type', MIME[extname(path)] ?? 'text/html')
+      .setHeader('content-security-policy', header)
+      .end(body)
+  })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => new Promise<void>(r => server.close(() => r())))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const b = await openBrowser()
+  assert.ok(b.ok, JSON.stringify(b))
+  t.after(() => b.browser.close())
+  const p = await b.browser.newPage()
+  t.after(() => p.close())
+  await p.unblock()
+  await p.setViewport(1280, 900)
+  await p.setReducedMotion(false)
+  assert.ok((await p.goto(origin + start, 10000)).ok)
+  return { p, origin, hits, built }
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+async function until(p: Page, expression: string, what = expression) {
+  for (let n = 0; n < 250; n++) {
+    if (await p.evaluate<boolean>(`!!(${expression})`)) return
+    await sleep(20)
+  }
+  assert.fail(`${what}: ${JSON.stringify(p.errors)}`)
+}
+/** Clicks the header link to `slug`, and waits until the page says `copy`. */
+async function visit(p: Page, href: string, copy: string) {
+  await p.evaluate(`document.querySelector('a[href="${href}"]').click()`)
+  await until(
+    p,
+    `document.querySelector('main').textContent.includes(${JSON.stringify(copy)})`,
+  )
+}
+/** A mark on the window that only a swap (no new document) keeps. */
+const mark = (p: Page) => p.evaluate(`window.__same=1`)
+const same = (p: Page) => p.evaluate<boolean>(`window.__same===1`)
+
+test('values_survive: a view value set on one page is still set after a swap, and gone after a reload', async t => {
+  const { p } = await open(t, site())
+  await mark(p)
+  await p.evaluate(`__culm.set('q','kept')`)
+  assert.equal(
+    await p.evaluate(`document.querySelector('[data-v-text=q]').textContent`),
+    'kept',
+  )
+  await visit(p, '/about/', 'About page')
+  assert.ok(await same(p), 'a swap, not a load')
+  assert.equal(await p.evaluate(`__culm.get('q')`), 'kept')
+  // the new page shows it too, and so does the page mirror
+  assert.equal(
+    await p.evaluate(`document.querySelector('[data-v-text=q]').textContent`),
+    'kept',
+  )
+  assert.equal(
+    await p.evaluate(`document.documentElement.getAttribute('data-v-q')`),
+    'kept',
+  )
+  assert.equal(await p.evaluate(`document.title`), 'About · Ada')
+  await p.evaluate(`location.reload()`)
+  await until(p, `window.__same===undefined && window.__culm`)
+  assert.equal(await p.evaluate(`__culm.get('q')`), '')
+  assert.deepEqual(p.errors, [])
+})
+
+test('states_work_after_swap: a click trigger toggles once per click, however often its page was swapped in', async t => {
+  const { p } = await open(t, site())
+  await mark(p)
+  const tab = `document.querySelector('[data-s-menu]').getAttribute('data-s-menu')`
+  const flip = `[...document.querySelectorAll('button')].find(b=>b.textContent==='Flip').click()`
+  await visit(p, '/states/', 'Flip')
+  assert.ok(await same(p))
+  assert.equal(await p.evaluate(tab), 'off')
+  await p.evaluate(flip)
+  assert.equal(await p.evaluate(tab), 'on')
+  await p.evaluate(flip)
+  assert.equal(await p.evaluate(tab), 'off')
+  // away, and back again: the new page has its own listeners, and no earlier ones survive
+  await visit(p, '/about/', 'About page')
+  await visit(p, '/states/', 'Flip')
+  await p.evaluate(flip)
+  assert.equal(await p.evaluate(tab), 'on')
+  await visit(p, '/about/', 'About page')
+  await visit(p, '/states/', 'Flip')
+  await p.evaluate(flip)
+  assert.equal(await p.evaluate(tab), 'on')
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
+/** One click on the page body, and how many times `closest` ran: one per listener that reads the target (the navigation script's and each email one). */
+const listeners = (p: Page) =>
+  p.evaluate<number>(`(()=>{
+    const c=Element.prototype.closest;let n=0;
+    Element.prototype.closest=function(...a){n++;return c.apply(this,a)};
+    document.querySelector('main').click();
+    Element.prototype.closest=c;return n})()`)
+
+test('email_listener_once: after three swaps one click reaches one email handler, from a page with mail or without', async t => {
+  for (const start of ['/', '/mail/']) {
+    const { p } = await open(t, site(), start)
+    await mark(p)
+    const hasMail = start === '/mail/'
+    for (const [href, copy] of [
+      ['/contact/', 'Contact page'],
+      ['/about/', 'About page'],
+      ['/mail/', 'Mail page'],
+    ] as const)
+      await visit(p, href, copy)
+    assert.ok(await same(p), start)
+    // the navigation script's own listener and the one email listener of each event
+    assert.equal(
+      await listeners(p),
+      2,
+      start + (hasMail ? ' (loaded with mail)' : ''),
+    )
+    // and the address works: a mail link is made real by its handler
+    await p.evaluate(`document.querySelector('a[data-u]').click()`)
+    assert.equal(
+      await p.evaluate(
+        `document.querySelector('a[data-u]').getAttribute('href')`,
+      ),
+      'mailto:hi@example.com',
+    )
+    assert.deepEqual(p.errors, [], start)
+  }
+})
+
+test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the canvas draws, and going back is clean', async t => {
+  const { p, built } = await open(t, site())
+  const gpuHtml = built.files.find(f => f.path === 'gpu/index.html')!.content
+  assert.match(gpuHtml, /<html[^>]* data-n="0"/)
+  await mark(p)
+  await visit(p, '/about/', 'About page')
+  assert.ok(await same(p))
+  await p.evaluate(`document.querySelector('a[href="/gpu/"]').click()`)
+  await until(
+    p,
+    `location.pathname==='/gpu/' && window.__same===undefined`,
+    'a new document',
+  )
+  await until(p, `document.querySelectorAll('[data-gpu-painted]').length===1`)
+  assert.equal(
+    await p.evaluate(`document.querySelectorAll('canvas').length`),
+    1,
+  )
+  // back lands on the page that was swapped in; its links swap again
+  await p.evaluate(`history.back()`)
+  await until(
+    p,
+    `location.pathname==='/about/' && document.querySelector('main').textContent.includes('About page')`,
+  )
+  await mark(p)
+  await visit(p, '/states/', 'Flip')
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
+test('focus_and_scroll: a swap puts focus on the new main and the scroll at the top, and back restores it', async t => {
+  const { p } = await open(t, site())
+  await p.evaluate(`window.scrollTo(0,600)`)
+  await until(p, `scrollY===600`)
+  await mark(p)
+  await visit(p, '/about/', 'About page')
+  assert.ok(await same(p))
+  assert.equal(
+    await p.evaluate(`document.activeElement===document.querySelector('main')`),
+    true,
+  )
+  assert.equal(await p.evaluate(`scrollY`), 0)
+  await p.evaluate(`history.back()`)
+  await until(
+    p,
+    `location.pathname==='/' && document.querySelector('main').textContent.includes('Home page')`,
+  )
+  await until(p, `scrollY===600`)
+  assert.ok(await same(p))
+  assert.equal(await p.evaluate(`document.title`), 'Home · Ada')
+  // forward again
+  await p.evaluate(`history.forward()`)
+  await until(
+    p,
+    `document.querySelector('main').textContent.includes('About page')`,
+  )
+  assert.equal(await p.evaluate(`scrollY`), 0)
+  assert.deepEqual(p.errors, [])
+})
+
+test('scripts_off: with JavaScript off every link still reaches its page', async t => {
+  const { p, origin } = await open(t, site())
+  await p.setScripts(false)
+  const hrefs = await p.evaluate<string[]>(
+    `[...document.querySelectorAll('header a')].map(a=>a.getAttribute('href'))`,
+  )
+  assert.deepEqual(hrefs, [
+    '/',
+    '/about/',
+    '/states/',
+    '/mail/',
+    '/contact/',
+    '/gpu/',
+  ])
+  const want: Record<string, string> = {
+    '/': 'Home page',
+    '/about/': 'About page',
+    '/states/': 'Flip',
+    '/mail/': 'Mail page',
+    '/contact/': 'Contact page',
+    '/gpu/': 'GPU page',
+  }
+  for (const href of hrefs) {
+    assert.ok((await p.goto(origin + href, 10000)).ok, href)
+    assert.ok(
+      await p.evaluate(
+        `document.querySelector('main').textContent.includes(${JSON.stringify(want[href])})`,
+      ),
+      href,
+    )
+  }
+  await p.setScripts(true)
+})
+
+test('no_nav_no_bytes: a site without navigation has no nav file, and a site with it prices the file', () => {
+  const plain = compileSite(site({ navigation: undefined }), {
+    registry,
+    links,
+  })
+  assert.deepEqual(plain.problems, [])
+  assert.equal(
+    plain.files.some(f => /nav\.js|data-n=/.test(f.path + f.content)),
+    false,
+  )
+  assert.equal(
+    plain.manifest.scripts.some(s => s.name === 'nav'),
+    false,
+  )
+  assert.doesNotMatch(plain.policy, /connect-src 'self'/)
+  const swap = compileSite(site(), { registry, links })
+  assert.deepEqual(swap.problems, [])
+  assert.ok(swap.files.some(f => f.path === '_culm/nav.js'))
+  assert.deepEqual(
+    swap.manifest.scripts.find(s => s.name === 'nav')?.pages.length,
+    6,
+  )
+  assert.match(swap.policy, /connect-src 'self'/)
+})
+
+test('one_policy: the policy of every page of the site is the same string, and a swap leaves it', async t => {
+  const { p, built } = await open(t, site())
+  const metas = built.files
+    .filter(f => f.path.endsWith('index.html'))
+    .map(
+      f =>
+        /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(
+          f.content,
+        )![1],
+    )
+  assert.equal(metas.length, 6)
+  assert.equal(new Set(metas).size, 1)
+  const before = await p.evaluate<string>(
+    `document.querySelector('meta[http-equiv]').content`,
+  )
+  await visit(p, '/states/', 'Flip')
+  assert.equal(
+    await p.evaluate(`document.querySelector('meta[http-equiv]').content`),
+    before,
+  )
+  // every page's inline script text was allowed by it: no violation in the run
+  assert.deepEqual(p.errors, [])
+})
+
+test('a built starter site with navigation swaps by its real addresses, behind a host that adds the slash', async t => {
+  const dir = await starterFolder()
+  const file = join(dir, 'site.json')
+  const text0 = await readFile(file, 'utf8')
+  await writeFile(
+    file,
+    text0.replace(
+      '"centreMaxWidth": true,',
+      '"centreMaxWidth": true,\n  "navigation": "swap",',
+    ),
+  )
+  const built = await buildSite(await openProject(dir))
+  assert.ok(built.ok, JSON.stringify(!built.ok && built.problems))
+  assert.ok(built.files.includes('_culm/nav.js'))
+  const files = new Map<string, Buffer>()
+  for (const f of built.files)
+    if (f !== '_headers') files.set(f, await readFile(join(built.out, f)))
+  const header = /Content-Security-Policy: (.+)\n/.exec(
+    await readFile(join(built.out, '_headers'), 'utf8'),
+  )![1]
+  const redirected: string[] = []
+  const server = createServer((req, res) => {
+    let path = new URL(req.url!, 'http://x').pathname
+    // like GitHub Pages: `/menu` is moved to `/menu/`
+    if (
+      !path.endsWith('/') &&
+      !extname(path) &&
+      files.has(path.slice(1) + '/index.html')
+    ) {
+      redirected.push(path)
+      return void res.writeHead(301, { location: path + '/' }).end()
+    }
+    if (path.endsWith('/')) path += 'index.html'
+    const body = files.get(path.slice(1))
+    if (body === undefined) return void res.writeHead(404).end()
+    res
+      .setHeader('content-type', MIME[extname(path)] ?? 'text/html')
+      .setHeader('content-security-policy', header)
+      .end(body)
+  })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => new Promise<void>(r => server.close(() => r())))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const b = await openBrowser()
+  assert.ok(b.ok)
+  t.after(() => b.browser.close())
+  const p = await b.browser.newPage()
+  t.after(() => p.close())
+  await p.unblock()
+  await p.setViewport(1280, 900)
+  assert.ok((await p.goto(origin + '/', 10000)).ok)
+  assert.equal(await p.evaluate(`document.documentElement.dataset.n`), '1')
+  await mark(p)
+  const home = await p.evaluate<string>(`document.title`)
+  await p.evaluate(`document.querySelector('a[href="/menu"]').click()`)
+  await until(
+    p,
+    `location.pathname==='/menu/' && document.title!==${JSON.stringify(home)}`,
+  )
+  assert.ok(await same(p), 'swapped, not loaded')
+  assert.ok(redirected.includes('/menu'))
+  // every link of the page it landed on swaps too
+  await p.evaluate(`document.querySelector('a[href="/about"]').click()`)
+  await until(p, `location.pathname==='/about/'`)
+  assert.ok(await same(p))
+  await p.evaluate(`history.back()`)
+  await until(p, `location.pathname==='/menu/'`)
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+
+  // culm dev serves the same script and the same pages
+  const dev = await startDev(dir, { port: 0 })
+  t.after(() => dev.close())
+  assert.ok((await p.goto(dev.url, 10000)).ok)
+  await mark(p)
+  await p.evaluate(`document.querySelector('a[href="/visit"]').click()`)
+  await until(p, `location.pathname==='/visit'`)
+  assert.ok(await same(p), 'swapped in dev')
+  assert.deepEqual(p.errors, [])
+})
