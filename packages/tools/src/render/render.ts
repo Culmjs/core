@@ -314,6 +314,41 @@ function frameAnswers(html: string, slug: string, assets: RenderEnv['assets']) {
   }
 }
 
+/** The refusals of an SVG export of a node: say what an id is, which ids are near, and that a section or page goes out as png. */
+function nearIds(
+  p: Problem,
+  doc: SiteDocument,
+  pageId: string,
+  id: string,
+): Problem {
+  if (/SVG export requires a shape root node/.test(p.message))
+    return {
+      ...p,
+      message: p.message.replace(
+        /use png or webp for layout frames\.$/,
+        'use format:"png" with out for a section or a page.',
+      ),
+    }
+  if (!/must be 1 to 20 lowercase letters and digits/.test(p.message)) return p
+  const root = id.split('.')[0]!
+  const tree =
+    pageId === 'header'
+      ? doc.header
+      : pageId === 'footer'
+        ? doc.footer
+        : doc.pages.find(x => x.id === pageId)?.root
+  const near: string[] = []
+  const walk = (n: Node) => {
+    if (n.id.startsWith(root) && near.length < 6) near.push(n.id)
+    n.children?.forEach(walk)
+  }
+  if (tree) walk(tree)
+  return {
+    ...p,
+    message: `${p.message} An id with a dot is inside a block and cannot be exported on its own: ids are 1 to 20 lowercase letters and digits, and SVG needs a shape root node. Ids near it on "${pageId}": ${near.join(', ') || 'none'}; export a section or a page as format:"png" with out.`,
+  }
+}
+
 function pickNode(
   doc: SiteDocument,
   pageId: string,
@@ -369,7 +404,11 @@ export async function renderImage(
     return {
       ok: false,
       problems: [
-        bad('INVALID_OPERATION', 'out is required for png and webp.', 'out'),
+        bad(
+          'INVALID_OPERATION',
+          'out is required for png and webp: pass out:"<name>.png" (a path in the project), or format:"svg" for a shape node.',
+          'out',
+        ),
       ],
     }
   }
@@ -508,7 +547,7 @@ export async function renderImage(
           problems: [
             bad(
               'INVALID_OPERATION',
-              'SVG export requires a shape node or id.',
+              'SVG export requires a shape node or id; use format:"png" with out for a section or a page.',
               'format',
             ),
           ],
@@ -545,7 +584,11 @@ export async function renderImage(
           ...(icons ? { icons } : {}),
         },
       )
-      if (!frame.ok) return { ok: false, problems: frame.problems }
+      if (!frame.ok)
+        return {
+          ok: false,
+          problems: frame.problems.map(p => nearIds(p, doc, pageId, input.id!)),
+        }
       const svg = frame.svg!
       const bytes = Buffer.from(svg, 'utf8')
       if (outInfo) await writeAtomicFile(outInfo.abs, bytes)

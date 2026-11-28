@@ -244,7 +244,13 @@ function attribute(
   } else if (name === 'props') {
     need(a, name, isObj(v), 'an object')
     Object.assign(w.props, v)
-  } else if (EXTRAS.includes(name)) w.extras[name] = v
+  } else if (name === 'origin' && isObj(v) && typeof v.block === 'string')
+    // the block tag a read shows on a section: the server writes it when a block is inserted, so a copy of it is dropped
+    say(
+      'origin is the block tag the server writes; it was dropped (a transform origin is style.origin)',
+      a.at,
+    )
+  else if (EXTRAS.includes(name)) w.extras[name] = v
   else if (name === 'href' && Object.hasOwn(spec.props, 'link'))
     w.props.link = v
   else if (w.kind === 'image' && (name === 'generate' || name === 'aspect'))

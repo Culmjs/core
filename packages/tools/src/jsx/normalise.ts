@@ -190,6 +190,8 @@ const ALIAS: Record<string, string> = {
   'flex-direction': 'direction',
   'flex-wrap': 'wrap',
   'border-color': 'borderColor',
+  transformOrigin: 'origin',
+  'transform-origin': 'origin',
 }
 const POS: Record<string, string> = {
   'flex-start': 'start',
@@ -484,6 +486,36 @@ function fontValue(x: Ctx, v: unknown): Out {
   return ref
 }
 
+const HOR: Record<string, number> = { left: 0, center: 50, right: 100 }
+const VER: Record<string, number> = { top: 0, center: 50, bottom: 100 }
+const POINT_NAMES = [
+  ['top-left', 'top', 'top-right'],
+  ['left', 'center', 'right'],
+  ['bottom-left', 'bottom', 'bottom-right'],
+]
+/** The `origin` key a CSS transform-origin names, or undefined when it is not one of the nine points. */
+function pointOf(v: string): string | undefined {
+  const t = v.trim().toLowerCase().split(/\s+/)
+  const num = (s: string) =>
+    /^\d+(\.\d+)?%$/.test(s) ? parseFloat(s) : undefined
+  let x: number | undefined
+  let y: number | undefined
+  if (t.length === 1) {
+    const [a] = t as [string]
+    x = HOR[a] ?? (a in VER ? 50 : undefined)
+    y = VER[a] ?? (a in HOR ? 50 : undefined)
+  } else if (t.length === 2) {
+    const [a, b] = t as [string, string]
+    // keywords may come in either order: "top left" and "left top" are the same corner
+    const swapped = a in VER && a !== 'center' && b in HOR
+    x = swapped ? HOR[b] : (HOR[a] ?? num(a))
+    y = swapped ? VER[a] : (VER[b] ?? num(b))
+  }
+  const col = x === undefined ? -1 : [0, 50, 100].indexOf(x)
+  const row = y === undefined ? -1 : [0, 50, 100].indexOf(y)
+  return col < 0 || row < 0 ? undefined : POINT_NAMES[row]![col]
+}
+
 /** The value of one style key in Culm's form: a new value, DROP, or undefined for "leave it". */
 function fix(x: Ctx, k: string, v: unknown): Out {
   if (SIZE_KEYS.has(k)) return sizeValue(x, k, v)
@@ -613,6 +645,14 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           `text size ${p} is outside the site's range of ${lo} to ${hi}; set to ${n}`,
         )
       return n === v ? undefined : n
+    }
+    case 'origin': {
+      // a CSS transform-origin ("top left", "50% 50%", "left") -> the nine points; any other value stays for core to refuse, with the points listed
+      if (typeof v !== 'string') return undefined
+      const at = pointOf(v)
+      if (at === undefined || at === v) return undefined
+      x.note(`origin ${JSON.stringify(v)} was set as "${at}"`)
+      return at
     }
     case 'lineHeight': {
       let n: number | undefined

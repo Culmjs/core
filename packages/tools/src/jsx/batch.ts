@@ -22,6 +22,7 @@ type Input = Parameters<typeof buildWrite>[2] & {
   ops?: unknown
 }
 type Good = Extract<Built, { ok: true }>
+const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 const bad = (path: string, message: string): Problem => ({
   code: 'INVALID_OPERATION',
   path,
@@ -136,6 +137,24 @@ export function buildRequest(
       }
     throw e
   }
+  /** The refusals a first-time author hits most, with the way out: a chrome id on a page write, an id another page already holds. */
+  const refine = (p: Problem): Problem => {
+    const chrome = /^No node "((?:header|footer)\.[^"]*)"/.exec(p.message)
+    if (chrome && page !== chrome[1]!.split('.')[0])
+      return { ...p, message: `${p.message} ${CHROME_HINT}` }
+    const used = /^The id "([^"]+)" is already used\.$/.exec(p.message)
+    if (!used) return p
+    const free = (page + used[1]!).slice(0, 20)
+    const ok =
+      /^[a-z0-9]{1,20}$/.test(free) &&
+      ![doc.header, doc.footer, ...doc.pages.map(x => x.root)].some(r =>
+        find(r, free),
+      )
+    return {
+      ...p,
+      message: `The id "${used[1]}" is already used; ids are site-wide, so ${ok ? `use a page prefix such as "${free}"` : 'give it an id no node has'}.`,
+    }
+  }
   const project = (ops: Obj[], path: string, b?: Good) => {
     if (!ops.length) return
     const r = projectOps(doc, registry, {
@@ -147,7 +166,7 @@ export function buildRequest(
     if (!r.ok) {
       out.errors.push(
         ...r.problems.map(p => ({
-          ...(b ? locate(b, p) : p),
+          ...refine(b ? locate(b, p) : p),
           path: path + (p.path ? '.' + p.path : ''),
         })),
       )
@@ -208,7 +227,17 @@ export function buildRequest(
         'page',
       )
     // A new page is projected before the batch, on behalf of its first insert.
-    if (firstInsert !== -1) fromEdit(firstInsert, addPage)
+    const slug = a.path ?? (page === 'home' ? '/' : `/${page}`)
+    if (doc.pages.some(x => x.slug === slug)) {
+      // the page the write names is not there, and its slug is held by another: say which pages exist
+      const list = doc.pages.map(x => `${x.id} ${x.slug}`)
+      out.errors.push({
+        code: 'INVALID_DOCUMENT',
+        path: 'page',
+        message: `No page "${page}"; pages: ${list.slice(0, 8).join(', ')}${list.length > 8 ? ' …' : ''}. Write to one of these ids, or addPage with a page id first.`,
+        ...(firstInsert !== -1 ? { op: firstInsert } : {}),
+      })
+    } else if (firstInsert !== -1) fromEdit(firstInsert, addPage)
     else addPage()
   }
   const fields = (item: Obj, allowed: string[], path: string) => {
@@ -308,7 +337,10 @@ export function buildRequest(
     if (!n) {
       error(
         path + '.id',
-        `No node "${p.id}" on "${page}". Use find for its id.`,
+        `No node "${p.id}" on "${page}". Use find for its id.` +
+          (/^(header|footer)\./.test(p.id) && page !== p.id.split('.')[0]
+            ? ` ${CHROME_HINT}`
+            : ''),
       )
       return
     }
@@ -512,6 +544,16 @@ export function buildRequest(
       case 'move':
       case 'remove': {
         const move = edit.op === 'move'
+        if (
+          typeof edit.id === 'string' &&
+          /^(header|footer)\./.test(edit.id) &&
+          page !== edit.id.split('.')[0] &&
+          !(root() && find(root()!, edit.id))
+        )
+          return void error(
+            `${path}.id`,
+            `No node "${edit.id}" on "${page}". Use find for its id. ${CHROME_HINT}`,
+          )
         fields(
           edit,
           move ? ['op', 'id', 'parent', 'index'] : ['op', 'id'],

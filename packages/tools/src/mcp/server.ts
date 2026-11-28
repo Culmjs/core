@@ -626,7 +626,7 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. Pass page:"header"|"footer" to edit chrome. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: pass page:"header"|"footer" to edit chrome (ids header.*, footer.*). Give addPage a page id and write to it. theme.value keys: brand, ink, bg, headingFont, bodyFont, corners, dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
@@ -643,7 +643,7 @@ export function createMcpServer(o: McpOptions): Server {
                 ? {
                     ...t,
                     description:
-                      'Revision, pages, display range. Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
+                      'Authoring guide, revision, pages, display range. Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
                   }
                 : t.name === 'find'
                   ? {
@@ -1120,6 +1120,12 @@ export function createMcpServer(o: McpOptions): Server {
           ...(!compact ? drafts.remember(a) : {}),
         })
       if (!b.ok) return rejected(b.problems)
+      const added = (committed?: SiteDocument) =>
+        b.ops.some(op => op.op === 'addPage')
+          ? (committed?.pages ?? [])
+              .filter(p => !doc.pages.some(q => q.id === p.id))
+              .map(p => ({ id: p.id, slug: p.slug }))
+          : []
       const ordered: OrderedWrite | undefined = identity
         ? {
             identity,
@@ -1132,6 +1138,10 @@ export function createMcpServer(o: McpOptions): Server {
                       committed?.pages
                         .find(p => p.id === (a.page ?? 'home'))
                         ?.root.children?.map(n => n.id) ?? [],
+                    // the ids and slugs of the pages this write created, so the next write can name them
+                    ...(added(committed).length
+                      ? { pages: added(committed) }
+                      : {}),
                     ...(b.warnings.length
                       ? {
                           warningCount: b.warnings.length,

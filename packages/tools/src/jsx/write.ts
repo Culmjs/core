@@ -385,7 +385,34 @@ export function buildWrite(
         )
       if (els[0]?.name !== 'Site')
         els.unshift({ name: 'Site', at: start, attrs: new Map(), children: [] })
-      els[0]!.attrs.set('look', { at: start, value: a.theme })
+      // An agent writes the Site props inside `theme`: colors and fonts go where they belong, and the reply says so.
+      const { colors, fonts, ...look } = a.theme
+      const site = els[0]!.attrs
+      const say = (message: string) =>
+        warns.push({
+          message,
+          jsx: { path: 'theme', line: start.line, column: start.col },
+        })
+      if (isObj(colors) && !site.has('colors')) {
+        const rest: Obj = {}
+        for (const [k, v] of Object.entries(colors)) {
+          if (['brand', 'ink', 'bg', 'accent'].includes(k) && !(k in look))
+            look[k] = v
+          else rest[k] = v
+        }
+        if (Object.keys(rest).length)
+          site.set('colors', { at: start, value: rest })
+        say(
+          'theme.colors was applied: brand, ink, bg and accent went to the look, any other key became a site colour; next time use theme {brand, ink, bg} or the colors of <Site>.',
+        )
+      } else if (colors !== undefined) look.colors = colors
+      if (isObj(fonts) && !site.has('fonts')) {
+        site.set('fonts', { at: start, value: fonts })
+        say(
+          'theme.fonts was applied as the site fonts; next time use theme {headingFont, bodyFont}.',
+        )
+      } else if (fonts !== undefined) look.fonts = fonts
+      site.set('look', { at: start, value: look })
     }
   } catch (e) {
     if (e instanceof JsxError) return { ok: false, problems: [jsxProblem(e)] }
