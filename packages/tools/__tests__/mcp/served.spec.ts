@@ -56,8 +56,8 @@ const fakeBrowser = () => {
   }
 }
 
-// the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it)
-const DESCRIBE_REPLY = 2852
+// the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
+const DESCRIBE_REPLY = 2969
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -257,11 +257,11 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 5 fix round 1 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
-      describe: { description: 135, schema: 156 },
+      describe: { description: 185, schema: 156 },
       write: { description: 1037, schema: 3174 },
       find: { description: 132, schema: 239 },
       measure: { description: 139, schema: 269 },
@@ -269,7 +269,7 @@ test('served_budget: the characters served to an agent match the pinned numbers;
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 7158,
+    codexListing: 7208,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -279,6 +279,7 @@ test('first_write_facts: the write description says what a first write needs, an
   const tools = (await (await connect()).listTools()).tools
   const text = (name: string) => tools.find(t => t.name === name)!.description!
   assert.match(text('describe'), /^Authoring guide, /)
+  assert.match(text('describe'), /section outline \(as find with no filters\)/)
   const write = text('write')
   assert.match(write, /One write edits one page/)
   assert.match(write, /page:"header"\|"footer" for chrome/)

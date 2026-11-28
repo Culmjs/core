@@ -446,14 +446,16 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
   }
 }
 
-/** Cuts the longest of `lists` until the reply fits; `cut` says whether any was. */
-function fit(body: Obj, lists: string[]): Obj {
+/** Cuts the longest of `lists` until the reply fits (with `inOrder`, the first of them that is not empty); `cut` says whether any was. */
+function fit(body: Obj, lists: string[], inOrder = false): Obj {
   const o = { ...body }
   let cut = false
   const n = (k: string) =>
     Array.isArray(o[k]) ? (o[k] as unknown[]).length : 0
   while (JSON.stringify({ cut, ...o }).length > READ_CAP) {
-    const k = lists.reduce((a, b) => (n(b) > n(a) ? b : a))
+    const k = inOrder
+      ? (lists.find(n) ?? lists[0]!)
+      : lists.reduce((a, b) => (n(b) > n(a) ? b : a))
     if (!n(k)) break
     o[k] = (o[k] as unknown[]).slice(0, Math.floor(n(k) * 0.8))
     cut = true
@@ -651,7 +653,7 @@ export function createMcpServer(o: McpOptions): Server {
                 ? {
                     ...t,
                     description:
-                      'Authoring guide, revision, pages, display range. Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
+                      'Authoring guide, revision, pages, display range and the section outline (as find with no filters). Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
                   }
                 : t.name === 'find'
                   ? {
@@ -777,23 +779,27 @@ export function createMcpServer(o: McpOptions): Server {
           node: examples[a.example as keyof typeof examples],
         })
       }
-      // the guide is served here once: `fit` counts it but trims only `pages`
-      if (compact)
+      // the guide is served here once: `fit` counts it but trims only the outline, then the pages
+      if (compact) {
+        const { doc } = readable(h)
         return reply(
           fit(
             {
               revision: h.revision,
-              name: h.doc.name,
+              name: doc.name,
               ...(registry.gpu?.enabled ? { features: { gpu: true } } : {}),
-              ...(h.doc.styles?.textRange
-                ? { textRange: h.doc.styles.textRange }
+              ...(doc.styles?.textRange
+                ? { textRange: doc.styles.textRange }
                 : {}),
-              pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
+              pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
+              outline: indexOf(doc),
               guide: JSON_GUIDE,
             },
-            ['pages'],
+            ['outline', 'pages'],
+            true,
           ),
         )
+      }
       const s = siteOutline(h)
       if (!s.ok) return fail(s.problems)
       return reply({

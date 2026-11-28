@@ -1,0 +1,164 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { createRegistry, emptySite, type Data } from '@culmjs/core'
+import { READ_CAP, memoryStore } from '@culmjs/core/ops'
+import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { createMcpServer } from '../../src/mcp/server.ts'
+import { JSON_GUIDE } from '../../src/mcp/json-authoring.ts'
+import { approvedShop } from '../packages/shop.ts'
+import { folderMcpOptions } from '../../src/cli/main.ts'
+import { openProject } from '../../src/folder/project.ts'
+import { connectClient } from './serve.ts'
+
+const data: Data = { rows: {} }
+const closers: (() => Promise<void>)[] = []
+after(async () => {
+  for (const c of closers) await c()
+})
+
+async function connect(
+  site = { ...emptySite('Ada', LOOK), styles: STYLES },
+  more: Partial<Parameters<typeof createMcpServer>[0]> = {},
+) {
+  const registry = createRegistry()
+  registry.use(starter)
+  const server = createMcpServer({
+    store: memoryStore({ s: site }),
+    registry,
+    site: 's',
+    data,
+    jsonOps: true,
+    ...more,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  return async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args })
+    const text = (r.content as { text: string }[])[0]!.text
+    assert.ok(text.length <= READ_CAP, `${name} reply is ${text.length} chars`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { error: r.isError === true, json: JSON.parse(text) as any, text }
+  }
+}
+
+type Page = ReturnType<typeof emptySite>['pages'][number]
+/** A site with `pages` pages of `sections` text sections each. */
+function bigSite(pages: number, sections: number) {
+  const site = { ...emptySite('Ada', LOOK), styles: STYLES }
+  const home = site.pages[0]!
+  site.pages = Array.from({ length: pages }, (_, p) => ({
+    ...home,
+    id: `page${p}`,
+    slug: p ? `/page-number-${p}` : '/',
+    root: {
+      ...home.root,
+      id: `page${p}root`,
+      children: Array.from({ length: sections }, (_, s) => ({
+        ...home.root,
+        kind: 'text',
+        id: `p${p}s${s}`,
+        name: `Section ${s}`,
+        children: undefined,
+        props: { runs: [{ text: `Section ${s} of page ${p}, some words` }] },
+      })),
+    },
+  })) as Page[]
+  return site
+}
+
+test('describe_outline_equals_find: the compact describe carries the outline a bare find returns', async () => {
+  const call = await connect(bigSite(3, 4))
+  const d = await call('describe')
+  const f = await call('find')
+  assert.equal(d.error, false, d.text)
+  assert.ok(d.json.outline.length > 0)
+  assert.deepEqual(d.json.outline, f.json.outline)
+  assert.equal(d.json.outline.at(-1).sections[3].id, 'p2s3')
+  assert.equal(d.json.revision, f.json.revision)
+  assert.equal(d.json.guide, JSON_GUIDE)
+  const keys = Object.keys(d.json)
+  assert.ok(keys.indexOf('outline') > keys.indexOf('pages'), 'after pages')
+  assert.ok(keys.indexOf('guide') > keys.indexOf('outline'), 'guide last')
+})
+
+test('describe_example_unchanged: describe {example} carries no outline', async () => {
+  const call = await connect(bigSite(2, 2))
+  const d = await call('describe', { example: 'figure' })
+  assert.equal(d.error, false, d.text)
+  assert.equal(d.json.outline, undefined)
+  assert.equal(d.json.guide, undefined)
+})
+
+test('describe_fits: 40 pages of 10 sections are cut to the cap, the outline first, the pages whole, the guide intact', async () => {
+  const call = await connect(bigSite(40, 10))
+  const f = await call('find')
+  const d = await call('describe')
+  assert.ok(d.text.length <= READ_CAP, `${d.text.length}`)
+  assert.equal(d.json.cut, true)
+  assert.equal(d.json.guide, JSON_GUIDE)
+  assert.equal(
+    d.json.pages.length,
+    40,
+    'pages are kept while the outline can lose',
+  )
+  assert.ok(d.json.outline.length < 42, `${d.json.outline.length}`)
+  // what is kept is the start of the find outline
+  assert.deepEqual(
+    d.json.outline,
+    f.json.outline.slice(0, d.json.outline.length),
+  )
+})
+
+test('describe_cut_order: past the outline, the pages are cut; the guide never', async () => {
+  const call = await connect(bigSite(4000, 1))
+  const d = await call('describe')
+  assert.equal(d.json.cut, true)
+  assert.equal(d.json.outline.length, 0, 'the outline went first')
+  assert.ok(d.json.pages.length < 4000)
+  assert.equal(d.json.guide, JSON_GUIDE)
+})
+
+test('describe_small_site_not_cut: a small site is whole', async () => {
+  const call = await connect(bigSite(3, 4))
+  const d = await call('describe')
+  assert.equal(d.json.cut, false)
+  assert.equal(d.json.pages.length, 3)
+})
+
+test('describe_redacted: the outline is the agent-facing document, as find reads it', async () => {
+  const redact = (doc: object) =>
+    JSON.parse(JSON.stringify(doc).replaceAll('PKGSECRET', '[package]'))
+  const site = bigSite(2, 2)
+  const hero = site.pages[0]!.root.children![0]!
+  ;(hero.props as { runs: { text: string }[] }).runs[0]!.text =
+    'PKGSECRET offer'
+  const call = await connect(site, { redact })
+  const d = await call('describe')
+  assert.ok(!d.text.includes('PKGSECRET'), d.text)
+  assert.equal(
+    d.json.outline.find((t: { tree: string }) => t.tree === 'page0').sections[0]
+      .text,
+    '[package] offer',
+  )
+  assert.deepEqual(d.json.outline, (await call('find')).json.outline)
+})
+
+test('describe_package_opaque: on a site with an approved package piece, describe and find read the same outline, with none of the package author text', async () => {
+  const dir = await approvedShop()
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const d = await call('describe')
+  const f = await call('find')
+  assert.equal(d.error, false)
+  assert.ok(d.json.outline.length > 0)
+  assert.deepEqual(d.json.outline, f.json.outline)
+  assert.ok(!JSON.stringify(d.json.outline).includes('ZQX'))
+})
