@@ -1,4 +1,5 @@
 import test, { after } from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -6,6 +7,7 @@ import { createRegistry, emptySite, type Data } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import starter, { LOOK, STYLES } from '@culmjs/starter'
 import { createMcpServer, servedText } from '../../src/mcp/server.ts'
+import { JSON_GUIDE, MCP_POINTER } from '../../src/mcp/json-authoring.ts'
 
 const data: Data = { rows: {} }
 const closers: (() => Promise<void>)[] = []
@@ -54,19 +56,28 @@ const fakeBrowser = () => {
   }
 }
 
+// the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it)
+const DESCRIBE_REPLY = 2852
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
 /** A compact server over a folder-like stub, so all 7 tools are offered. */
-async function connect(name = NAME) {
+async function connect(
+  name = NAME,
+  more: Partial<Parameters<typeof createMcpServer>[0]> = {},
+  doc: object = {},
+) {
   const registry = createRegistry()
   registry.use(starter)
   const server = createMcpServer({
-    store: memoryStore({ [ID]: { ...emptySite(name, LOOK), styles: STYLES } }),
+    store: memoryStore({
+      [ID]: { ...emptySite(name, LOOK), styles: STYLES, ...doc },
+    }),
     registry,
     site: ID,
     data,
     jsonOps: true,
+    ...more,
     browser: fakeBrowser() as never,
     addPackage: async () => {
       throw new Error('not called')
@@ -131,15 +142,124 @@ test('no_structured_content: no tool has an outputSchema and no reply carries st
   }
 })
 
+const describeReply = async (client: Client) =>
+  (
+    (await call(client, 'describe')).content as { type: string; text: string }[]
+  )[0]!.text
+
+test('pointer_only: the compact instructions are the pointer, at most 200 characters, naming describe and write', async () => {
+  const client = await connect()
+  assert.equal(client.getInstructions(), MCP_POINTER)
+  assert.ok(MCP_POINTER.length <= 200, `${MCP_POINTER.length}`)
+  assert.match(MCP_POINTER, /\bdescribe\b/)
+  assert.match(MCP_POINTER, /\bwrite\b/)
+  assert.doesNotMatch(MCP_POINTER, /first/i, 'it must not order the agent')
+})
+
+test('guide_once: the shorthand sentence is served once, in the describe reply', async () => {
+  const client = await connect()
+  const all = [
+    client.getInstructions() ?? '',
+    ...(await client.listTools()).tools.map(t => t.description ?? ''),
+    await describeReply(client),
+  ].join('\n')
+  const sentence = 'Visuals: shape accepts compact shorthands'
+  assert.equal(all.split(sentence).length - 1, 1)
+})
+
+test('guide_whole: describe returns every sentence of the guide, and the reply carries the reading note', async () => {
+  const client = await connect()
+  const r = JSON.parse(await describeReply(client))
+  assert.equal(r.guide, JSON_GUIDE)
+  for (const sentence of JSON_GUIDE.split('. '))
+    assert.ok(r.guide.includes(sentence), sentence)
+  assert.ok(
+    JSON_GUIDE.includes(
+      'Every reply is one JSON text in content[0].text; read that, not the whole result.',
+    ),
+  )
+  assert.deepEqual(Object.keys(r).slice(0, 2), ['cut', 'revision'])
+  assert.ok(
+    Object.keys(r).indexOf('guide') > Object.keys(r).indexOf('pages'),
+    'guide follows pages',
+  )
+})
+
+test('guide_never_cut: a site with many pages loses pages from the describe reply, not the guide', async () => {
+  const site = { ...emptySite(NAME, LOOK), styles: STYLES }
+  const home = site.pages[0]!
+  site.pages = Array.from({ length: 4000 }, (_, i) => ({
+    ...home,
+    id: `page${i}`,
+    slug: `/page-number-${i}`,
+  }))
+  const registry = createRegistry()
+  registry.use(starter)
+  const server = createMcpServer({
+    store: memoryStore({ [ID]: site }),
+    registry,
+    site: ID,
+    data,
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  const r = JSON.parse(await describeReply(client))
+  assert.equal(r.guide, JSON_GUIDE)
+  assert.ok(r.pages.length < 4000, `${r.pages.length}`)
+})
+
+test('each_text_under_2000: instructions and every tool description are at most 2,000 characters', async () => {
+  for (const live of [false, true]) {
+    const client = await connect(NAME, {}, live ? { values: [{}] } : {})
+    assert.ok((client.getInstructions() ?? '').length <= 2000)
+    for (const t of (await client.listTools()).tools)
+      assert.ok((t.description ?? '').length <= 2000, t.name)
+  }
+})
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+// Taken at 6293901 from a clean checkout: JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+const OTHER_PROFILES = {
+  full: 'c8b4d3df8050b534432d2b57b9cf3318914dd8a3e5ef439685362881da5284a4',
+  sections: '7efcd42ee14d556dc0d59b1dcf00f10399b168d382437d27aec1b3ded1c35cfc',
+}
+test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
+  for (const [name, more] of [
+    ['full', { jsonOps: false }],
+    ['sections', { jsonOps: true, sections: true }],
+  ] as const) {
+    const registry = createRegistry()
+    registry.use(starter)
+    const server = createMcpServer({
+      store: memoryStore({ s: { ...emptySite('Ada', LOOK), styles: STYLES } }),
+      registry,
+      site: 's',
+      data,
+      addPackage: async () => {
+        throw new Error('not called')
+      },
+      ...more,
+    })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '0' })
+    await Promise.all([server.connect(b), client.connect(a)])
+    closers.push(() => client.close())
+    assert.equal(sha(await served(client)), OTHER_PROFILES[name], name)
+  }
+})
+
 test('served_budget: the characters served to an agent match the pinned numbers; each later task lowers the pin it changes', async () => {
   const client = await connect()
   const s = servedText({
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at 6293901, a site with no live data and `add_package` offered.
+  // Measured at Task 4, a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
-    instructions: 2528,
+    instructions: 116,
     perTool: {
       describe: { description: 118, schema: 156 },
       write: { description: 803, schema: 3174 },
@@ -149,6 +269,8 @@ test('served_budget: the characters served to an agent match the pinned numbers;
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 23791,
+    codexListing: 6907,
   })
+  // the one place the guide is read: the `describe {}` reply, a tool result
+  assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
 })

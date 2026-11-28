@@ -83,7 +83,7 @@ A refused write can return a session-local `draft`. At the same revision, use JS
 
 ### Ordered JSON edits
 
-Start `culm mcp` (the default profile; `--full` is the general server), or pass `jsonOps: true` to `createMcpServer`. `describe`, `find`, `write`, `measure`, `build` and `render` are the entire tool list. In this profile `write` takes 1–32 ordered `ops`; it validates and commits them together. A single op works the same way. Earlier inserts can be updated or moved later in the same request. Retry the identical write with its original revision to replay it without adding duplicates. This form of `write` is also available on the general server.
+Start `culm mcp` (the default profile; `--full` is the general server), or pass `jsonOps: true` to `createMcpServer`. `describe`, `find`, `write`, `measure`, `build` and `render` are the entire tool list. The authoring guide for this profile is not in the server `instructions`: `describe` returns it once, as `guide`, after the pages (see Server instructions). In this profile `write` takes 1–32 ordered `ops`; it validates and commits them together. A single op works the same way. Earlier inserts can be updated or moved later in the same request. Retry the identical write with its original revision to replay it without adding duplicates. This form of `write` is also available on the general server.
 
 ```json
 {
@@ -342,6 +342,8 @@ Builds the site to its output folder and summarises the manifest. It is the same
 ## Server instructions
 
 The server states its working order once, in the `instructions` of its initialize result (the constant `INSTRUCTIONS`): read `catalogue guide` once (it carries the setup batch and the shortest shape batch); set the design in one batch with `setLook`, `setFonts` and `addPage` (a Google family goes in `setFonts` as `{ google: "Lato", weights: [400, 700] }` and is then named `up:lato`; an icon may be any Iconify `set:name`); compose each section from kinds with `add`, `setStyle` and `setProps`, giving every section a decorative shape or a recipe (`hero`, `split`, `cta-band`, `card`, `divider`, `buttons`); send many operations in one `apply` and skip `plan` for routine batches; save a repeated section with `makeComponent`; end with `measure` and repair what it reports. The one-pass rule: fix each finding once on each node; if the same finding comes back on that node, try the other way its fix names once, then move on.
+
+The default (compact) profile's `instructions` are the one-sentence constant `MCP_POINTER` (under 200 characters; it names `describe` and `write`). The authoring guide (`JSON_GUIDE`: ops, ids, style keys, shorthands for shapes, charts and motion, and the `measure`/`read` line) comes back once in the `describe {}` reply, as `guide` after `pages`; `describe {example}` is unchanged. A long page list is cut before the guide is. The reason is cost: Codex appends a server's `instructions` to the description of every tool it lists, so a 2,500-character guide there was sent seven times in the tool listing. The `--full` and `--sections` profiles keep their `instructions` byte for byte.
 
 ## What `protect` refuses
 

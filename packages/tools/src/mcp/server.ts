@@ -65,6 +65,7 @@ import {
   editSchema,
   examples,
   JSON_GUIDE,
+  MCP_POINTER,
   jsonEditSchema,
 } from './json-authoring.ts'
 import { isObj } from '../shared.ts'
@@ -663,7 +664,7 @@ export function createMcpServer(o: McpOptions): Server {
       instructions: o.sections
         ? SECTIONS_INSTRUCTIONS
         : compact
-          ? JSON_GUIDE
+          ? MCP_POINTER
           : INSTRUCTIONS,
     },
   )
@@ -768,6 +769,7 @@ export function createMcpServer(o: McpOptions): Server {
           node: examples[a.example as keyof typeof examples],
         })
       }
+      // the guide is served here once: `fit` counts it but trims only `pages`
       if (compact)
         return reply(
           fit(
@@ -779,6 +781,7 @@ export function createMcpServer(o: McpOptions): Server {
                 ? { textRange: h.doc.styles.textRange }
                 : {}),
               pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
+              guide: JSON_GUIDE,
             },
             ['pages'],
           ),
