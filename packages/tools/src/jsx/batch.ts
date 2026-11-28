@@ -32,6 +32,8 @@ export function buildRequest(
   doc: SiteDocument,
   registry: Registry,
   a: Input,
+  /** `convert`: the compact write, which turns values the full profile refuses into the ones it accepts, with a warning. */
+  opts: { convert?: boolean } = {},
 ): Built {
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined
@@ -54,7 +56,7 @@ export function buildRequest(
     }
   const batched = ordered || a.insert !== undefined || a.patch !== undefined
   if (!batched && (hasSource || a.theme === undefined))
-    return buildWrite(doc, registry, a)
+    return buildWrite(doc, registry, a, opts)
   if (!batched) {
     if (a.target !== undefined || a.append || a.css !== undefined)
       return {
@@ -63,7 +65,7 @@ export function buildRequest(
           bad('theme', 'A theme alone cannot append or replace a node.'),
         ],
       }
-    return buildWrite(doc, registry, { jsx: '', theme: a.theme })
+    return buildWrite(doc, registry, { jsx: '', theme: a.theme }, opts)
   }
   if (
     hasSource ||
@@ -184,7 +186,7 @@ export function buildRequest(
     b?.plan.kinds.forEach((v, k) => out.plan.kinds.set(k, v))
   }
   const add = (input: Parameters<typeof buildWrite>[2], path: string) => {
-    const b = buildWrite(doc, registry, input)
+    const b = buildWrite(doc, registry, input, opts)
     if (!b.ok) {
       out.errors.push(...b.problems.map(p => ({ ...p, path })))
       return
@@ -237,6 +239,8 @@ export function buildRequest(
         message: `No page "${page}"; pages: ${list.slice(0, 8).join(', ')}${list.length > 8 ? ' …' : ''}. Write to one of these ids, or addPage with a page id first.`,
         ...(firstInsert !== -1 ? { op: firstInsert } : {}),
       })
+      // the inserts would only be refused again, for a slug clash that is not the cause
+      return { ok: false, problems: out.errors }
     } else if (firstInsert !== -1) fromEdit(firstInsert, addPage)
     else addPage()
   }
@@ -374,6 +378,7 @@ export function buildRequest(
       siteRefs: new Set(),
       needs,
       warns: out.warnings,
+      convert: opts.convert,
     })
     if (inheritedLevel) delete w.props.level
     const ops: Obj[] = []

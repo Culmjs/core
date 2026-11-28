@@ -35,6 +35,8 @@ export type Cx = {
   warns: Warning[]
   /** Fonts to add: `cat:slug` of the built-in catalogue, or a Google family. */
   needs: Map<string, FontNeed | 'cat'>
+  /** The compact write: values the full profile refuses are converted, with a warning. */
+  convert?: boolean
 }
 const kindDef = (kind: string, registry?: Registry): KindSpec | undefined =>
   kindSpec(kind, registry?.kinds()) ?? KINDS[kind as keyof typeof KINDS]
@@ -648,7 +650,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
     }
     case 'origin': {
       // a CSS transform-origin ("top left", "50% 50%", "left") -> the nine points; any other value stays for core to refuse, with the points listed
-      if (typeof v !== 'string') return undefined
+      if (!x.c.convert || typeof v !== 'string') return undefined
       const at = pointOf(v)
       if (at === undefined || at === v) return undefined
       x.note(`origin ${JSON.stringify(v)} was set as "${at}"`)

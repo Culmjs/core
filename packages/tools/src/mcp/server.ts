@@ -626,7 +626,7 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: pass page:"header"|"footer" to edit chrome (ids header.*, footer.*). Give addPage a page id and write to it. theme.value keys: brand, ink, bg, headingFont, bodyFont, corners, dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome (ids header.*, footer.*). Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
@@ -1112,7 +1112,7 @@ export function createMcpServer(o: McpOptions): Server {
           },
         ])
       const doc = original ?? h.doc
-      const b = buildRequest(doc, registry, a as never)
+      const b = buildRequest(doc, registry, a as never, { convert: compact })
       const at = { revision: h.revision, baseRevision: h.revision }
       const rejected = (problems: Problem[]) =>
         refuseMany(problems, {

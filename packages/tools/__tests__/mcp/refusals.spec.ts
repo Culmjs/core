@@ -137,6 +137,7 @@ test('a write to "home" over a site whose "/" is another page lists the pages in
   const [p] = r.json.problems
   assert.match(p.message, /^No page "home"; pages: p1 \/, p2 \/repairs\./)
   assert.doesNotMatch(p.message, /same slug/)
+  assert.equal(r.json.problems.length, 1, r.text)
   assert.equal(p.code, 'INVALID_DOCUMENT', 'the stable code')
   // the receipt named the ids, and a write to one of them lands
   const to = made.json.pages[0].id
@@ -397,4 +398,219 @@ test('the real build-05 theme payload commits', async () => {
   ])
   assert.equal(r.error, false, r.text)
   assert.ok(r.json.warningCount >= 1)
+})
+
+const real = (corners: string, extra = {}) => ({
+  op: 'theme',
+  value: {
+    brand: '#415b38',
+    ink: '#25362a',
+    bg: '#f5f3e9',
+    headingFont: 'Georgia',
+    bodyFont: 'Arial',
+    corners,
+    ...extra,
+  },
+})
+
+// The refused theme payloads of out-t6-t5 build-03.culm.1 ("soft"), build-04.culm.1 ("rounded"), build-01.culm.2 (fonts "sans")
+test('corners words are converted with a labelled warning, and the forms the look takes stay silent', async () => {
+  for (const [word, px] of [
+    ['soft', 8],
+    ['rounded', 12],
+    ['pill', 200],
+    ['sharp', 0],
+  ] as const) {
+    const { write, doc } = await connect()
+    const r = await write([real(word)])
+    assert.equal(r.error, false, `${word} ${r.text}`)
+    assert.equal(
+      r.json.warning,
+      `theme.corners "${word}" was set as ${px}px; next time use a number or "8px".`,
+    )
+    assert.equal((await doc()).look.corners, px, word)
+  }
+  for (const [v, px] of [
+    ['8px', 8],
+    ['square', 0],
+    [4, 4],
+    ['12px', 12],
+  ] as const) {
+    const { write, doc } = await connect()
+    const r = await write([real(v as string)])
+    assert.equal(r.error, false, `${v} ${r.text}`)
+    assert.equal(r.json.warning, undefined, String(v))
+    assert.equal((await doc()).look.corners, px)
+  }
+})
+
+test('a corners value that is no radius is refused and the message lists the forms', async () => {
+  const { write } = await connect()
+  const r = await write([real('bubbly')])
+  assert.equal(r.error, true)
+  assert.match(
+    messages(r)[0]!,
+    /look\.corners needs a nonnegative radius: "square", a number, "8px", or soft, rounded, pill\./,
+  )
+  assert.equal(r.json.problems[0].code, 'INVALID_OPERATION')
+})
+
+test('a contrast refusal of the look says how to fix it', async () => {
+  const { write } = await connect()
+  // out-t6-t5 build-01.culm.1: brand #cf4e2f on bg #f5f2e9
+  const r = await write([
+    {
+      op: 'theme',
+      value: { brand: '#cf4e2f', ink: '#1c302c', bg: '#f5f2e9' },
+    },
+  ])
+  assert.equal(r.error, true)
+  assert.match(
+    messages(r)[0]!,
+    /^In light, the brand colour is too faint on the background\. It needs a contrast of at least 4\.5 to 1: pick a darker colour or a lighter background/,
+  )
+})
+
+test('converted theme keys reach the site colours and text presets, not only the look', async () => {
+  const { write, doc } = await connect()
+  const r = await write([
+    {
+      op: 'theme',
+      value: {
+        colors: { brand: '#415b38', ink: '#25362a', bg: '#f5f3e9' },
+        fonts: { heading: 'sys:serif', body: 'sys:sans' },
+      },
+    },
+  ])
+  assert.equal(r.error, false, r.text)
+  const d = await doc()
+  assert.equal(d.look.brand, '#415b38')
+  const colour = (id: string) => d.styles!.colors.find(c => c.id === id)?.value
+  assert.equal(colour('brand'), '#415b38')
+  assert.equal(colour('ink'), '#25362a')
+  assert.equal(colour('canvas'), '#f5f3e9')
+  const font = (id: string) =>
+    (d.styles!.text.find(t => t.id === id)!.decl as { font?: string }).font
+  assert.equal(font('h1'), 'sys:serif')
+})
+
+test('each conversion says what it did', async () => {
+  const { write } = await connect()
+  await write([{ op: 'addPage', page: 'kit', slug: '/kit', title: 'Kit' }])
+  const say = async (op: unknown, page?: string) =>
+    (await write([op], page)).json.warning as string | undefined
+  assert.match(
+    (await say({
+      op: 'theme',
+      value: { colors: { brand: '#415b38' } },
+    }))!,
+    /^theme\.colors was applied \(brand, ink, bg, accent to the look/,
+  )
+  assert.match(
+    (await say({
+      op: 'theme',
+      value: { fonts: { heading: 'sys:serif' } },
+    }))!,
+    /^theme\.fonts was applied as the site fonts/,
+  )
+  assert.match(
+    (await say(
+      {
+        op: 'insert',
+        node: { kind: 'column', id: 'o1', style: { origin: 'top left' } },
+      },
+      'kit',
+    ))!,
+    /origin "top left" was set as "top-left"/,
+  )
+  assert.match(
+    (await say(
+      {
+        op: 'insert',
+        node: {
+          kind: 'column',
+          id: 'o2',
+          origin: { block: 'hero', version: 2, look: 'plain' },
+        },
+      },
+      'kit',
+    ))!,
+    /origin is the block tag the server writes; it was dropped/,
+  )
+})
+
+test('theme {brand} next to colors {brand} keeps both and says so', async () => {
+  const { write, doc } = await connect()
+  const r = await write([
+    {
+      op: 'theme',
+      value: { brand: '#415b38', colors: { brand: '#25362a' } },
+    },
+  ])
+  assert.equal(r.error, false, r.text)
+  assert.match(
+    r.json.warning,
+    /theme\.colors\.brand stayed a site colour because theme\.brand already sets the look/,
+  )
+  const d = await doc()
+  assert.equal(d.look.brand, '#415b38')
+  assert.equal(d.styles!.colors.find(c => c.id === 'brand')?.value, '#25362a')
+})
+
+test('a colour with no name is refused cleanly', async () => {
+  const { write } = await connect()
+  const r = await write([{ op: 'theme', value: { colors: { '': '#ffffff' } } }])
+  assert.equal(r.error, true)
+  assert.equal(r.json.problems[0].code, 'INVALID_OPERATION')
+  assert.match(messages(r)[0]!, /A colour needs a name/)
+  assert.doesNotMatch(r.text, /toUpperCase|failed:/)
+})
+
+// The conversions belong to the compact write: --full refuses these inputs as it did
+test('the full profile still refuses every converted value', async () => {
+  const { call, doc } = await connect(blank(), false)
+  const site = await doc()
+  const page = site.pages.length
+  assert.equal(page, 0)
+  const attempt = async (ops: unknown[], baseRevision = 0) =>
+    call('write', { baseRevision, ops })
+  const colors = await attempt([
+    { op: 'theme', value: { colors: { brand: '#415b38' } } },
+  ])
+  assert.equal(colors.error, true)
+  assert.match(
+    colors.text,
+    /look has a field this version does not know: colors/,
+  )
+  const corners = await attempt([real('soft')])
+  assert.equal(corners.error, true)
+  assert.match(corners.text, /look\.corners needs a nonnegative radius, e\.g\./)
+  await attempt([{ op: 'addPage', page: 'kit', slug: '/kit', title: 'Kit' }])
+  const origin = await call('write', {
+    baseRevision: 1,
+    page: 'kit',
+    ops: [
+      {
+        op: 'insert',
+        node: { kind: 'column', id: 'o1', style: { origin: 'top left' } },
+      },
+    ],
+  })
+  assert.equal(origin.error, true)
+  assert.match(origin.text, /origin has a value that is not allowed/)
+  const tag = await call('write', {
+    baseRevision: 1,
+    page: 'kit',
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'column',
+          id: 'o2',
+          origin: { block: 'hero', version: 2, look: 'plain' },
+        },
+      },
+    ],
+  })
+  assert.equal(tag.error, true)
 })

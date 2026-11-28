@@ -133,16 +133,17 @@ Start `culm mcp` (the default profile; `--full` is the general server), or pass 
 
 One write edits one page: a `header.*` or `footer.*` id needs its own write with `page: "header"` or `"footer"`, and the refusal says so. A write to a page id that does not exist (an implicit `home`) while another page holds its slug is refused with `No page "home"; pages: p1 /, p2 /about`, the stable `INVALID_DOCUMENT` code; give `addPage` a `page` id, or use the ids in the receipt's `pages`. An id another page holds is refused with `ids are site-wide` and a free page-prefixed id (for example `abouthero`). `render` refusals say to pass `out:"<name>.png"` or `format:"svg"`, that SVG needs a shape node and a section or page goes out as `format:"png"` with `out`, and a dotted id lists the ids near it.
 
-A compact write converts these values and says so in `warningCount` and `warning`; the full profile does not:
+Only the compact write (`culm mcp`, the default profile) converts these values; it says so in `warningCount` and `warning`. The `--full` and `--sections` profiles refuse them as before:
 
-| Input                                                                                        | Becomes                                                                                                     |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `theme.value.colors`                                                                         | `brand`, `ink`, `bg` and `accent` go to the look; any other key is a site colour (`setSiteStyles`)          |
-| `theme.value.fonts` `{heading, body}`                                                        | the site fonts, as `<Site fonts>`                                                                           |
-| a CSS `transform-origin` in `style` (`"top left"`, `"50% 50%"`, `"left"`, `transformOrigin`) | the `origin` key of the nine points; a value that is not one of them is still refused, with the nine listed |
-| a node's `origin: {block, version, look}` copied from `find`                                 | dropped: the server writes the block tag                                                                    |
+| Input                                                                                        | Becomes                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme.value.colors`                                                                         | `brand`, `ink`, `bg` and `accent` go to the look and to the site palette; any other key is a site colour. If `theme.brand` is also given, `colors.brand` stays a site colour |
+| `theme.value.fonts` `{heading, body}`                                                        | `headingFont` and `bodyFont` (the site fonts and text presets follow)                                                                                                        |
+| `theme.value.corners` as `"soft"`, `"rounded"`, `"pill"`, `"sharp"` or `"none"`              | 8, 12, 200, 0 and 0 px. A number, `"square"` and `"8px"` need no conversion; any other word is refused with these forms listed                                               |
+| a CSS `transform-origin` in `style` (`"top left"`, `"50% 50%"`, `"left"`, `transformOrigin`) | the `origin` key of the nine points; a value that is not one of them is still refused, with the nine listed                                                                  |
+| a node's `origin: {block, version, look}` copied from `find`                                 | dropped (the node is written without a block tag; only inserting a block writes one)                                                                                         |
 
-`setLook` with `colors` on the `--full` profile is still refused.
+An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). The `pages` field of the receipt is added by every ordered write that runs an `addPage`, on the `--full` profile too.
 
 #### Measure and read on a write
 

@@ -112,6 +112,16 @@ const jsxProblem = (e: JsxError) =>
     },
   }) as Problem
 
+/** The words for corners the compact write accepts, as a radius in px (the look takes 0 to 200). */
+const CORNER_WORDS: Record<string, number> = {
+  sharp: 0,
+  none: 0,
+  soft: 8,
+  rounded: 12,
+  pill: 200,
+  round: 200,
+}
+
 /** `<Site fonts colors look />`: the setFonts, setLook and setSiteStyles that follow from it. */
 function siteOps(
   el: El,
@@ -120,6 +130,7 @@ function siteOps(
     refs: Record<string, 'heading' | 'body'>,
   ) => Record<'heading' | 'body', number[]>,
   theme?: unknown,
+  conv: { convert?: boolean; say?: (message: string) => void } = {},
 ): Obj[] {
   if (el.children.length || el.text !== undefined || el.parts)
     throw new JsxError('<Site /> holds nothing between the tags.', el.at)
@@ -158,12 +169,28 @@ function siteOps(
     }
   }
   if (look.corners !== undefined) {
-    const n = look.corners === 'square' ? 0 : pxOf(look.corners)
+    // the compact write also takes the words an author uses for rounded corners
+    const word =
+      conv.convert && typeof look.corners === 'string'
+        ? CORNER_WORDS[look.corners.trim().toLowerCase()]
+        : undefined
+    const n =
+      look.corners === 'square'
+        ? 0
+        : word !== undefined
+          ? word
+          : pxOf(look.corners)
     if (n === undefined || n < 0)
       throw new JsxError(
-        'look.corners needs a nonnegative radius, e.g. "square", 0 or "8px".',
+        conv.convert
+          ? 'look.corners needs a nonnegative radius: "square", a number, "8px", or soft, rounded, pill.'
+          : 'look.corners needs a nonnegative radius, e.g. "square", 0 or "8px".',
         el.at,
         'look.corners',
+      )
+    if (word !== undefined && look.corners !== 'square')
+      conv.say?.(
+        `theme.corners ${JSON.stringify(look.corners)} was set as ${word}px; next time use a number or "8px".`,
       )
     look.corners = n
   }
@@ -222,6 +249,11 @@ function siteOps(
     const have = (doc.styles ?? defaultSiteStyles(doc.look)).colors
     const next = have.map(c => ({ ...c }))
     for (const [id, value] of Object.entries(colors)) {
+      if (!id)
+        throw new JsxError(
+          'A colour needs a name: colors.<name> is "#rrggbb".',
+          a('colors')!.at,
+        )
       if (typeof value !== 'string')
         throw new JsxError(
           `colors.${id} must be a #rrggbb text.`,
@@ -367,8 +399,11 @@ export function buildWrite(
     target?: string
     append?: boolean
   },
+  opts: { convert?: boolean } = {},
 ): Built {
   let els: El[]
+  /** What the site's palette and text presets are synced to: the theme as written, or as converted. */
+  let theme: unknown = a.theme
   const errs: JsxError[] = []
   const warns: Warning[] = []
   try {
@@ -385,34 +420,53 @@ export function buildWrite(
         )
       if (els[0]?.name !== 'Site')
         els.unshift({ name: 'Site', at: start, attrs: new Map(), children: [] })
-      // An agent writes the Site props inside `theme`: colors and fonts go where they belong, and the reply says so.
-      const { colors, fonts, ...look } = a.theme
       const site = els[0]!.attrs
-      const say = (message: string) =>
-        warns.push({
-          message,
-          jsx: { path: 'theme', line: start.line, column: start.col },
-        })
-      if (isObj(colors) && !site.has('colors')) {
-        const rest: Obj = {}
-        for (const [k, v] of Object.entries(colors)) {
-          if (['brand', 'ink', 'bg', 'accent'].includes(k) && !(k in look))
-            look[k] = v
-          else rest[k] = v
-        }
-        if (Object.keys(rest).length)
-          site.set('colors', { at: start, value: rest })
-        say(
-          'theme.colors was applied: brand, ink, bg and accent went to the look, any other key became a site colour; next time use theme {brand, ink, bg} or the colors of <Site>.',
-        )
-      } else if (colors !== undefined) look.colors = colors
-      if (isObj(fonts) && !site.has('fonts')) {
-        site.set('fonts', { at: start, value: fonts })
-        say(
-          'theme.fonts was applied as the site fonts; next time use theme {headingFont, bodyFont}.',
-        )
-      } else if (fonts !== undefined) look.fonts = fonts
-      site.set('look', { at: start, value: look })
+      if (!opts.convert) site.set('look', { at: start, value: a.theme })
+      else {
+        // An agent writes the Site props inside `theme`: colors and fonts go where they belong, and the reply says so.
+        const { colors, fonts, ...look } = a.theme
+        const say = (message: string) =>
+          warns.push({
+            message,
+            jsx: { path: 'theme', line: start.line, column: start.col },
+          })
+        if (isObj(colors) && !site.has('colors')) {
+          const rest: Obj = {}
+          const kept: string[] = []
+          for (const [k, v] of Object.entries(colors)) {
+            if (!['brand', 'ink', 'bg', 'accent'].includes(k)) rest[k] = v
+            else if (!(k in look)) look[k] = v
+            else {
+              rest[k] = v
+              kept.push(k)
+            }
+          }
+          if (Object.keys(rest).length)
+            site.set('colors', { at: start, value: rest })
+          say(
+            'theme.colors was applied (brand, ink, bg, accent to the look; other keys as site colours); next time use theme {brand, ink, bg}.' +
+              (kept.length
+                ? ` theme.colors.${kept.join(', ')} stayed a site colour because theme.${kept.join(', ')} already sets the look.`
+                : ''),
+          )
+        } else if (colors !== undefined) look.colors = colors
+        if (
+          isObj(fonts) &&
+          Object.keys(fonts).every(k => k === 'heading' || k === 'body')
+        ) {
+          for (const [role, field] of [
+            ['heading', 'headingFont'],
+            ['body', 'bodyFont'],
+          ] as const)
+            if (fonts[role] !== undefined && !(field in look))
+              look[field] = fonts[role]
+          say(
+            'theme.fonts was applied as the site fonts; next time use theme {headingFont, bodyFont}.',
+          )
+        } else if (fonts !== undefined) look.fonts = fonts
+        site.set('look', { at: start, value: look })
+        theme = look
+      }
     }
   } catch (e) {
     if (e instanceof JsxError) return { ok: false, problems: [jsxProblem(e)] }
@@ -434,7 +488,7 @@ export function buildWrite(
   })
   const wantsOf = (list: El[], prefix: string) =>
     list.flatMap((e, i) => {
-      const w = want(e, i, prefix, errs, warns, registry)
+      const w = want(e, i, prefix, errs, warns, registry, opts.convert)
       return w ? [w] : []
     })
 
@@ -590,7 +644,14 @@ export function buildWrite(
       if (typeof v === 'string')
         siteRefs.add(v.startsWith('google:') ? `up:${fontSlug(v.slice(7))}` : v)
   const needs = new Map<string, FontNeed | 'cat'>()
-  normalise(all, { doc, registry, siteRefs, warns, needs })
+  normalise(all, {
+    doc,
+    registry,
+    siteRefs,
+    warns,
+    needs,
+    convert: opts.convert,
+  })
 
   let site: Obj[] = []
   let siteAt: JsxError['at'] | undefined
@@ -602,7 +663,14 @@ export function buildWrite(
   if (first) {
     siteAt = first.at
     try {
-      site = siteOps(first, base, weightsByRole(all, doc), a.theme)
+      site = siteOps(first, base, weightsByRole(all, doc), theme, {
+        convert: opts.convert,
+        say: message =>
+          warns.push({
+            message,
+            jsx: { path: 'theme', line: first.at.line, column: first.at.col },
+          }),
+      })
     } catch (e) {
       if (!(e instanceof JsxError)) throw e
       errs.push(new JsxError(e.message, e.at, e.path ?? 'Site[0]'))
@@ -803,6 +871,10 @@ export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
   if (p.path?.endsWith('.font') && !x.fix)
     x.fix =
       'Set a Google family once in <Site fonts={{ heading: "google:Name", body: "google:Name" }} /> and write it in a style as font: "up:name-in-lower-case-dashes"; sys:sans, sys:serif and sys:mono need nothing.'
+  if (
+    /^In (light|dark), the .* is too faint on the background\.$/.test(p.message)
+  )
+    x.message = `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).`
   if (p.path === 'look' && b.siteAt)
     x.jsx = { path: 'Site[0]', line: b.siteAt.line, column: b.siteAt.col }
   else if (w) x.jsx = { path: w.path, line: w.at.line, column: w.at.col }

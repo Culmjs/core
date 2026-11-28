@@ -130,6 +130,7 @@ export function want(
   errs: JsxError[],
   warns: Warning[] = [],
   registry?: Registry,
+  convert = false,
 ): Want | undefined {
   const alias = ELEMENT_ALIASES[el.name]
   const kind = kindOf(el.name, registry) ?? alias?.[0]
@@ -150,7 +151,9 @@ export function want(
         path,
       ),
     )
-    el.children.forEach((c, i) => want(c, i, path, errs, warns, registry))
+    el.children.forEach((c, i) =>
+      want(c, i, path, errs, warns, registry, convert),
+    )
     return undefined
   }
   const spec = specOf(kind, registry)!
@@ -165,7 +168,7 @@ export function want(
   }
   for (const [name, a] of el.attrs) {
     try {
-      attribute(w, el, spec, name, a, say)
+      attribute(w, el, spec, name, a, say, convert)
     } catch (e) {
       if (!(e instanceof JsxError)) throw e
       errs.push(new JsxError(e.message, e.at, path))
@@ -178,7 +181,7 @@ export function want(
     errs.push(new JsxError(e.message, e.at, path))
   }
   w.children = el.children.flatMap((c, i) => {
-    const x = want(c, i, path, errs, warns, registry)
+    const x = want(c, i, path, errs, warns, registry, convert)
     return x ? [x] : []
   })
   return w
@@ -208,6 +211,7 @@ function attribute(
   name: string,
   a: { value: unknown; at: Loc },
   say: (message: string, at?: Loc) => void,
+  convert = false,
 ) {
   const v = a.value
   if (name === 'id') {
@@ -244,7 +248,12 @@ function attribute(
   } else if (name === 'props') {
     need(a, name, isObj(v), 'an object')
     Object.assign(w.props, v)
-  } else if (name === 'origin' && isObj(v) && typeof v.block === 'string')
+  } else if (
+    convert &&
+    name === 'origin' &&
+    isObj(v) &&
+    typeof v.block === 'string'
+  )
     // the block tag a read shows on a section: the server writes it when a block is inserted, so a copy of it is dropped
     say(
       'origin is the block tag the server writes; it was dropped (a transform origin is style.origin)',
