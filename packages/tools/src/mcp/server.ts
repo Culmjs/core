@@ -51,7 +51,7 @@ import { measureReply } from './measureReply.ts'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
-import { diagnose, locate as locateJsx } from '../jsx/write.ts'
+import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { buildRequest } from '../jsx/batch.ts'
 import { writeDrafts } from './drafts.ts'
 import {
@@ -396,6 +396,14 @@ const TOOLS = [
 }))
 
 /** Whole replies only: one text item of JSON, `cut` set, never over READ_CAP. A refusal is `{ problems }` with `isError`. */
+/** The first two warnings of a write, within 220 characters; `warningCount` carries the rest. */
+const warningText = (ws: { message: string }[]) =>
+  ws
+    .slice(0, 2)
+    .map(w => w.message)
+    .join(' ')
+    .slice(0, 220)
+
 function reply(body: Obj): Result {
   const text = JSON.stringify({ cut: false, ...body })
   if (text.length <= READ_CAP) return { content: [{ type: 'text', text }] }
@@ -1115,7 +1123,7 @@ export function createMcpServer(o: McpOptions): Server {
       const b = buildRequest(doc, registry, a as never, { convert: compact })
       const at = { revision: h.revision, baseRevision: h.revision }
       const rejected = (problems: Problem[]) =>
-        refuseMany(problems, {
+        refuseMany(compact ? problems.map(contrastHint) : problems, {
           ...at,
           ...(!compact ? drafts.remember(a) : {}),
         })
@@ -1145,7 +1153,7 @@ export function createMcpServer(o: McpOptions): Server {
                     ...(b.warnings.length
                       ? {
                           warningCount: b.warnings.length,
-                          warning: b.warnings[0]!.message.slice(0, 220),
+                          warning: warningText(b.warnings),
                         }
                       : {}),
                   },
@@ -1173,7 +1181,10 @@ export function createMcpServer(o: McpOptions): Server {
         const j = JSON.parse(res.content[0]!.text) as Obj
         if (res.isError)
           return refuseMany(
-            ((j.problems as Problem[]) ?? []).map(p => locateJsx(b, p)),
+            ((j.problems as Problem[]) ?? []).map(p => {
+              const located = locateJsx(b, p)
+              return compact ? contrastHint(located) : located
+            }),
             at,
           )
         if (ordered) return res
@@ -1240,7 +1251,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(b.warnings.length
             ? {
                 warningCount: b.warnings.length,
-                warning: b.warnings[0]!.message.slice(0, 220),
+                warning: warningText(b.warnings),
               }
             : {}),
         })
@@ -1269,7 +1280,7 @@ export function createMcpServer(o: McpOptions): Server {
               ...(b.warnings.length
                 ? {
                     warningCount: b.warnings.length,
-                    warning: b.warnings[0]!.message.slice(0, 220),
+                    warning: warningText(b.warnings),
                   }
                 : {}),
             },

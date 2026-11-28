@@ -418,15 +418,13 @@ test('corners words are converted with a labelled warning, and the forms the loo
   for (const [word, px] of [
     ['soft', 8],
     ['rounded', 12],
-    ['pill', 200],
-    ['sharp', 0],
   ] as const) {
     const { write, doc } = await connect()
     const r = await write([real(word)])
     assert.equal(r.error, false, `${word} ${r.text}`)
     assert.equal(
       r.json.warning,
-      `theme.corners "${word}" was set as ${px}px; next time use a number or "8px".`,
+      `theme.value.corners "${word}" was set as ${px}px; next time use a number or "8px".`,
     )
     assert.equal((await doc()).look.corners, px, word)
   }
@@ -444,15 +442,27 @@ test('corners words are converted with a labelled warning, and the forms the loo
   }
 })
 
-test('a corners value that is no radius is refused and the message lists the forms', async () => {
-  const { write } = await connect()
-  const r = await write([real('bubbly')])
-  assert.equal(r.error, true)
-  assert.match(
-    messages(r)[0]!,
-    /look\.corners needs a nonnegative radius: "square", a number, "8px", or soft, rounded, pill\./,
-  )
-  assert.equal(r.json.problems[0].code, 'INVALID_OPERATION')
+test('any other corners word, and a name from Object.prototype, is refused with the forms listed', async () => {
+  for (const word of [
+    'bubbly',
+    'pill',
+    'round',
+    'sharp',
+    'none',
+    'constructor',
+    '__proto__',
+    'toString',
+  ]) {
+    const { write } = await connect()
+    const r = await write([real(word)])
+    assert.equal(r.error, true, word)
+    assert.match(
+      messages(r)[0]!,
+      /^look\.corners needs a nonnegative radius: "square", a number, "8px", or soft, rounded\.$/,
+      word,
+    )
+    assert.equal(r.json.problems[0].code, 'INVALID_OPERATION')
+  }
 })
 
 test('a contrast refusal of the look says how to fix it', async () => {
@@ -468,6 +478,22 @@ test('a contrast refusal of the look says how to fix it', async () => {
   assert.match(
     messages(r)[0]!,
     /^In light, the brand colour is too faint on the background\. It needs a contrast of at least 4\.5 to 1: pick a darker colour or a lighter background/,
+  )
+  // the other profiles keep the core text, byte for byte
+  const full = await connect(blank(), false)
+  const f = await full.call('write', {
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'theme',
+        value: { brand: '#cf4e2f', ink: '#1c302c', bg: '#f5f2e9' },
+      },
+    ],
+  })
+  assert.equal(f.error, true)
+  assert.equal(
+    messages(f)[0],
+    'In light, the brand colour is too faint on the background.',
   )
 })
 
@@ -613,4 +639,37 @@ test('the full profile still refuses every converted value', async () => {
     ],
   })
   assert.equal(tag.error, true)
+})
+
+test('a conversion that changed nothing says nothing, and two warnings show together', async () => {
+  const none = await connect()
+  const a = await none.write([
+    { op: 'theme', value: { fonts: {}, colors: {}, corners: 6 } },
+  ])
+  assert.equal(a.error, false, a.text)
+  assert.equal(a.json.warningCount, undefined, a.text)
+  const same = await connect()
+  const b = await same.write([
+    {
+      op: 'theme',
+      value: { headingFont: 'sys:serif', fonts: { heading: 'sys:serif' } },
+    },
+  ])
+  assert.equal(b.json.warningCount, undefined, b.text)
+  const two = await connect()
+  const c = await two.write([
+    {
+      op: 'theme',
+      value: {
+        colors: { brand: '#415b38' },
+        fonts: { heading: 'sys:serif' },
+      },
+    },
+  ])
+  assert.equal(c.json.warningCount, 2)
+  assert.match(
+    c.json.warning,
+    /theme\.colors was applied.* theme\.fonts was applied/,
+  )
+  assert.ok(c.json.warning.length <= 220)
 })

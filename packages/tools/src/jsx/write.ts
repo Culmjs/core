@@ -112,15 +112,8 @@ const jsxProblem = (e: JsxError) =>
     },
   }) as Problem
 
-/** The words for corners the compact write accepts, as a radius in px (the look takes 0 to 200). */
-const CORNER_WORDS: Record<string, number> = {
-  sharp: 0,
-  none: 0,
-  soft: 8,
-  rounded: 12,
-  pill: 200,
-  round: 200,
-}
+/** The words for corners the compact write accepts, as a radius in px: the two agents write. */
+const CORNER_WORDS: Record<string, number> = { soft: 8, rounded: 12 }
 
 /** `<Site fonts colors look />`: the setFonts, setLook and setSiteStyles that follow from it. */
 function siteOps(
@@ -170,9 +163,11 @@ function siteOps(
   }
   if (look.corners !== undefined) {
     // the compact write also takes the words an author uses for rounded corners
+    const key =
+      typeof look.corners === 'string' ? look.corners.trim().toLowerCase() : ''
     const word =
-      conv.convert && typeof look.corners === 'string'
-        ? CORNER_WORDS[look.corners.trim().toLowerCase()]
+      conv.convert && Object.hasOwn(CORNER_WORDS, key)
+        ? CORNER_WORDS[key]
         : undefined
     const n =
       look.corners === 'square'
@@ -183,14 +178,14 @@ function siteOps(
     if (n === undefined || n < 0)
       throw new JsxError(
         conv.convert
-          ? 'look.corners needs a nonnegative radius: "square", a number, "8px", or soft, rounded, pill.'
+          ? 'look.corners needs a nonnegative radius: "square", a number, "8px", or soft, rounded.'
           : 'look.corners needs a nonnegative radius, e.g. "square", 0 or "8px".',
         el.at,
         'look.corners',
       )
     if (word !== undefined && look.corners !== 'square')
       conv.say?.(
-        `theme.corners ${JSON.stringify(look.corners)} was set as ${word}px; next time use a number or "8px".`,
+        `theme.value.corners ${JSON.stringify(look.corners)} was set as ${word}px; next time use a number or "8px".`,
       )
     look.corners = n
   }
@@ -443,26 +438,31 @@ export function buildWrite(
           }
           if (Object.keys(rest).length)
             site.set('colors', { at: start, value: rest })
-          say(
-            'theme.colors was applied (brand, ink, bg, accent to the look; other keys as site colours); next time use theme {brand, ink, bg}.' +
-              (kept.length
-                ? ` theme.colors.${kept.join(', ')} stayed a site colour because theme.${kept.join(', ')} already sets the look.`
-                : ''),
-          )
+          if (Object.keys(colors).length)
+            say(
+              'theme.colors was applied (brand, ink, bg, accent to the look; other keys as site colours); next time use theme {brand, ink, bg}.' +
+                (kept.length
+                  ? ` theme.colors.${kept.join(', ')} stayed a site colour because theme.${kept.join(', ')} already sets the look.`
+                  : ''),
+            )
         } else if (colors !== undefined) look.colors = colors
         if (
           isObj(fonts) &&
           Object.keys(fonts).every(k => k === 'heading' || k === 'body')
         ) {
+          let changed = false
           for (const [role, field] of [
             ['heading', 'headingFont'],
             ['body', 'bodyFont'],
           ] as const)
-            if (fonts[role] !== undefined && !(field in look))
+            if (fonts[role] !== undefined && !(field in look)) {
               look[field] = fonts[role]
-          say(
-            'theme.fonts was applied as the site fonts; next time use theme {headingFont, bodyFont}.',
-          )
+              changed = true
+            }
+          if (changed)
+            say(
+              'theme.fonts was applied as the site fonts; next time use theme {headingFont, bodyFont}.',
+            )
         } else if (fonts !== undefined) look.fonts = fonts
         site.set('look', { at: start, value: look })
         theme = look
@@ -845,6 +845,15 @@ const nameOfKind = (k: string) =>
     .map(s => s[0]!.toUpperCase() + s.slice(1))
     .join('')
 
+/** The compact write's refusal of a look that fails the contrast rule, with the rule and the way out. */
+export const contrastHint = (p: Problem): Problem =>
+  /^In (light|dark), the .* is too faint on the background\.$/.test(p.message)
+    ? {
+        ...p,
+        message: `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).`,
+      }
+    : p
+
 /** A problem of core with the element and the place in the JSX it belongs to, and a way to put it right where one is known. */
 export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
   const x = p as Problem & { fix?: string; jsx?: unknown }
@@ -871,10 +880,6 @@ export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
   if (p.path?.endsWith('.font') && !x.fix)
     x.fix =
       'Set a Google family once in <Site fonts={{ heading: "google:Name", body: "google:Name" }} /> and write it in a style as font: "up:name-in-lower-case-dashes"; sys:sans, sys:serif and sys:mono need nothing.'
-  if (
-    /^In (light|dark), the .* is too faint on the background\.$/.test(p.message)
-  )
-    x.message = `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).`
   if (p.path === 'look' && b.siteAt)
     x.jsx = { path: 'Site[0]', line: b.siteAt.line, column: b.siteAt.col }
   else if (w) x.jsx = { path: w.path, line: w.at.line, column: w.at.col }

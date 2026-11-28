@@ -139,11 +139,11 @@ Only the compact write (`culm mcp`, the default profile) converts these values; 
 | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `theme.value.colors`                                                                         | `brand`, `ink`, `bg` and `accent` go to the look and to the site palette; any other key is a site colour. If `theme.brand` is also given, `colors.brand` stays a site colour |
 | `theme.value.fonts` `{heading, body}`                                                        | `headingFont` and `bodyFont` (the site fonts and text presets follow)                                                                                                        |
-| `theme.value.corners` as `"soft"`, `"rounded"`, `"pill"`, `"sharp"` or `"none"`              | 8, 12, 200, 0 and 0 px. A number, `"square"` and `"8px"` need no conversion; any other word is refused with these forms listed                                               |
+| `theme.value.corners` as `"soft"` or `"rounded"`                                             | 8 and 12 px. A number, `"square"` and `"8px"` need no conversion; any other word is refused with these forms listed                                                          |
 | a CSS `transform-origin` in `style` (`"top left"`, `"50% 50%"`, `"left"`, `transformOrigin`) | the `origin` key of the nine points; a value that is not one of them is still refused, with the nine listed                                                                  |
 | a node's `origin: {block, version, look}` copied from `find`                                 | dropped (the node is written without a block tag; only inserting a block writes one)                                                                                         |
 
-An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). The `pages` field of the receipt is added by every ordered write that runs an `addPage`, on the `--full` profile too.
+An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). A look refused for contrast (`In light, the brand colour is too faint on the background.`) gets one more sentence in the compact write, with the 4.5 to 1 rule; the other profiles keep the core text. A write reply shows `warningCount` and the first two warnings, cut at 220 characters. The `pages` field of the receipt is added by every ordered write that runs an `addPage`, on the `--full` profile too.
 
 #### Measure and read on a write
 
