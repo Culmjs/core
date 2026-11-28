@@ -409,7 +409,7 @@ export async function renderImage(
     )
     if (!o.ok) return { ok: false, problems: [o.problem] }
     if ('scratch' in o)
-      note = `Nothing written: ${input.out} is outside the project; ${OUT_HINT}`
+      note = `Nothing written: ${input.out.slice(0, 120)} is outside the project; ${OUT_HINT}`
     else outInfo = { abs: o.abs, rel: o.rel }
   } else if (format !== 'svg') {
     if (!env.lenient)
@@ -464,7 +464,13 @@ export async function renderImage(
         ...ops,
       ]
 
-    if (env.cwd) {
+    // a render that says "Nothing written" fetches no font and pays for no image: it uses what the project already holds
+    if (env.cwd && note !== undefined) {
+      const held = await readHeld(env.cwd)
+      fonts = { ...fonts, ...held.fonts }
+      icons = { ...icons, ...held.icons }
+      ops = previewOps(ops)
+    } else if (env.cwd) {
       const f = await fetchFor(env.cwd, seedDoc, ops, {
         images: env.images,
         imageProvider: env.imageProvider,

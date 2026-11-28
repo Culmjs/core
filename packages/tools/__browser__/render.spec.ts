@@ -296,3 +296,54 @@ test('the compact render checks a page when out is a scratch path, missing, or s
     await client.close()
   }
 })
+
+test('a scratch render of a node fetches no font, generates no image and leaves the project folder as it was', async () => {
+  const dir = await makeDir()
+  let generated = 0
+  const server = createMcpServer({
+    store: memoryStore({ s: emptySite('RenderSite', LOOK) }),
+    registry: createRegistry(),
+    site: 's',
+    data: { rows: {} },
+    browser,
+    cwd: dir,
+    jsonOps: true,
+    imageProvider: async () => {
+      generated++
+      throw new Error('a render that writes nothing must not pay for an image')
+    },
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  const node = {
+    kind: 'column',
+    id: 'card',
+    style: { padding: 24, bg: '#ffffff' },
+    children: [
+      {
+        kind: 'text',
+        id: 'title',
+        text: 'Pacifico title',
+        style: { font: 'Pacifico', size: 32 },
+      },
+      { kind: 'image', id: 'pic', generate: 'a lobster', alt: 'x' },
+    ],
+  }
+  try {
+    for (const args of [
+      { out: `/tmp/culm-g1-node-${Date.now()}.png`, node, size: '600x400' },
+      { node, size: '600x400' },
+    ]) {
+      const res = await client.callTool({ name: 'render', arguments: args })
+      const r = JSON.parse((res.content as { text: string }[])[0]!.text)
+      assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300))
+      assert.match(r.note, /^Nothing written: /)
+      assert.equal(r.out, undefined)
+    }
+    assert.equal(generated, 0)
+    assert.deepEqual(await readdir(dir), [])
+  } finally {
+    await client.close()
+  }
+})

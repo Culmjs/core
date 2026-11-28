@@ -265,3 +265,35 @@ test('an out outside the project is refused with a relative example; a scratch p
     await full.close()
   }
 })
+
+test('the note echoes at most 120 characters of a long scratch path', async () => {
+  const dir = await makeDir()
+  const server = createMcpServer({
+    store: memoryStore({ s: emptySite('R', LOOK) }),
+    registry: createRegistry(),
+    site: 's',
+    data: { rows: {} },
+    cwd: dir,
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  try {
+    const out = `/tmp/${'a'.repeat(15900)}.svg`
+    const res = await client.callTool({
+      name: 'render',
+      arguments: {
+        out,
+        format: 'svg',
+        node: { kind: 'shape', stamp: { text: 'SEAL' } },
+      },
+    })
+    const r = JSON.parse((res.content as { text: string }[])[0]!.text)
+    assert.equal(r.ok, true, JSON.stringify(r).slice(0, 200))
+    assert.ok(r.note.length < 260, String(r.note.length))
+    assert.ok(r.note.startsWith(`Nothing written: /tmp/${'a'.repeat(115)} is`))
+  } finally {
+    await client.close()
+  }
+})

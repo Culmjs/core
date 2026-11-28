@@ -934,12 +934,131 @@ test('font "heading" and "body" are roles: left out with a warning, not fetched 
   assert.equal(r.error, false, r.text)
   assert.match(
     r.json.warning,
-    /font "heading" is a role, not a family; left out \(headingFont and bodyFont in theme set them\)/,
+    /font "heading" is a role, not a family; left out\. A node cannot name a font role: name a family, or set theme headingFont and bodyFont\./,
   )
   const b = await write(
     [{ op: 'update', id: 'footer.note', style: { font: 'Body', size: 15 } }],
     'footer',
   )
   assert.equal(b.error, false, b.text)
-  assert.match(b.json.warning, /font "Body" is a role/)
+  assert.match(b.json.warning, /font "body" is a role/)
+})
+
+// G1 fix round
+test('op "site" sets the name and nothing else: every other key is refused, not dropped', async () => {
+  const extras: Record<string, unknown>[] = [
+    { op: 'site', name: 'Lakeside', backends: [{ id: 'b' }] },
+    { op: 'site', name: 'Lakeside', origins: { img: ['https://x.test'] } },
+    { op: 'site', name: 'Lakeside', values: [{ id: 'v' }] },
+    { op: 'site', name: 'Lakeside', navigation: 'swap' },
+    { op: 'site', value: { name: 'Lakeside', navigation: 'swap' } },
+    { op: 'site', value: { name: 'Lakeside', languages: [{ code: 'fr' }] } },
+    { op: 'site', value: { name: 'Lakeside' }, centreMaxWidth: false },
+  ]
+  for (const op of extras) {
+    const { write, doc } = await connect()
+    const before = await doc()
+    const r = await write([op])
+    assert.equal(r.error, true, JSON.stringify(op))
+    assert.match(messages(r)[0]!, /^Unknown field "\w+"\. Expected op, name\.$/)
+    assert.deepEqual(await doc(), before, JSON.stringify(op))
+  }
+  // the name alone still lands, and only the name
+  const { write, doc } = await connect()
+  const before = await doc()
+  const ok = await write([{ op: 'site', value: { name: 'Lakeside' } }])
+  assert.equal(ok.error, false, ok.text)
+  const after = await doc()
+  assert.equal(after.name, 'Lakeside')
+  assert.deepEqual({ ...after, name: before.name }, before)
+})
+
+test('ops that a conversion multiplies count against the 32-op cap', async () => {
+  const { write, doc } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  const sections = (n: number) =>
+    Array.from({ length: n }, (_, i) => node(`homes${i}`, 'column'))
+  // a 40-node list in one op
+  const list = await write([{ op: 'insert', node: sections(40) }], 'home')
+  assert.equal(list.error, true)
+  assert.match(
+    messages(list)[0]!,
+    /^A write takes at most 32 ops, and ops\[0\] reads as 40 \(a list of nodes is one insert each; an insert with a parent or index is an insert and a move\)\. Send fewer per write\.$/,
+  )
+  assert.equal(list.json.problems.length, 1)
+  // 17 inserts with a parent are 34 ops; 16 are exactly 32
+  const withParent = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      op: 'insert',
+      parent: 'homeroot',
+      node: node(`homep${i}`, 'column'),
+    }))
+  const root = (await doc()).pages[0]!.root.id
+  const many = await write(
+    withParent(17).map(o => ({ ...o, parent: root })),
+    'home',
+  )
+  assert.equal(many.error, true)
+  assert.match(messages(many)[0]!, /^A write takes at most 32 ops/)
+  const fit = await write(
+    withParent(16).map(o => ({ ...o, parent: root })),
+    'home',
+  )
+  assert.equal(fit.error, false, fit.text)
+  // 32 plain ops are still fine and the plain 33 keeps the core message
+  const exact = await write(insert(...sections(32)), 'home')
+  assert.equal(exact.error, false, exact.text)
+  const over = await write(insert(...sections(33)), 'home')
+  assert.match(messages(over)[0]!, /^Supply 1–32 ordered JSON edits/)
+})
+
+test('an insert with the page root as parent and no index lands at the end, and an id beside a list is refused', async () => {
+  const { write, doc } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  await write(insert(node('homea', 'column'), node('homeb', 'column')), 'home')
+  const root = (await doc()).pages[0]!.root.id
+  const r = await write(
+    [{ op: 'insert', parent: root, node: node('homec', 'column') }],
+    'home',
+  )
+  assert.equal(r.error, false, r.text)
+  assert.deepEqual(
+    (await doc()).pages[0]!.root.children!.map(c => c.id),
+    ['homea', 'homeb', 'homec'],
+  )
+  const list = await write(
+    [
+      {
+        op: 'insert',
+        id: 'homex',
+        node: [node('homed', 'column'), node('homee', 'column')],
+      },
+    ],
+    'home',
+  )
+  assert.equal(list.error, true)
+  assert.equal(list.json.problems.length, 1, list.text)
+  assert.match(
+    messages(list)[0]!,
+    /^An id beside a list of nodes would give every node the same id; put the id inside each node\.$/,
+  )
+})
+
+test('conversion notes are listed once: op words in any case, and a font role named by several nodes', async () => {
+  const { write } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  await write(insert(text('homea'), text('homeb')), 'home')
+  const r = await write(
+    [
+      { op: 'Set', id: 'homea', text: 'A' },
+      { op: 'SET', id: 'homeb', text: 'B' },
+      { op: 'set', id: 'homea', style: { font: 'heading' } },
+      { op: 'update', id: 'homeb', style: { font: 'Heading' } },
+      { op: 'update', id: 'homeb', style: { font: 'body' } },
+    ],
+    'home',
+  )
+  assert.equal(r.error, false, r.text)
+  assert.equal(r.json.warningCount, 3, r.text)
+  assert.match(r.json.warning, /^op "set" read as update\./)
 })

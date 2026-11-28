@@ -418,10 +418,10 @@ function fontValue(x: Ctx, v: unknown): Out {
   if (typeof v !== 'string') return undefined
   const t = v.trim()
   if (/^sys:(sans|serif|mono)$/.test(t)) return undefined
-  // "heading" and "body" are the look's font roles, not families: the text already takes them
+  // "heading" and "body" are the look's font roles, not families: a node cannot name a role
   if (x.c.convert && /^(heading|body)$/i.test(t)) {
     x.note(
-      `font "${t}" is a role, not a family; left out (headingFont and bodyFont in theme set them)`,
+      `font "${t.toLowerCase()}" is a role, not a family; left out. A node cannot name a font role: name a family, or set theme headingFont and bodyFont.`,
     )
     return DROP
   }

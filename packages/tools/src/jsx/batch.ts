@@ -22,6 +22,7 @@ type Input = Parameters<typeof buildWrite>[2] & {
   ops?: unknown
 }
 type Good = Extract<Built, { ok: true }>
+const MAX_OPS = 32
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 const OPS_MESSAGE =
   'Use insert, update, move, remove, theme, addPage, removePage, setPage, addCustomEffect, setValues or setLiveSources.'
@@ -82,7 +83,7 @@ export function buildRequest(
     ordered &&
     (!Array.isArray(a.ops) ||
       a.ops.length < 1 ||
-      a.ops.length > 32 ||
+      a.ops.length > MAX_OPS ||
       [a.insert, a.patch, a.theme].some(x => x !== undefined))
   )
     return {
@@ -577,7 +578,7 @@ export function buildRequest(
       say(`An op had no name; read as ${read}. Write op:"${read}".`, path)
       e = { ...e, op: read }
     } else if (synonym) {
-      say(`op "${op}" read as ${synonym}.`, path)
+      say(`op "${op.toLowerCase()}" read as ${synonym}.`, path)
       e = { ...e, op: synonym }
     } else if (
       op === 'site' &&
@@ -588,7 +589,11 @@ export function buildRequest(
         'op "site" is not an op; the site name was set. The header text is the node header.name.',
         path,
       )
+      // every other key stays, so the check on `site` refuses what is not the name instead of dropping it
+      const { value, ...beside } = e
       return {
+        ...beside,
+        ...(isObj(value) ? value : {}),
         op: 'site',
         name: typeof e.name === 'string' ? e.name : (e.value as Obj).name,
       }
@@ -620,6 +625,22 @@ export function buildRequest(
       )
     return r
   }
+  /** Ops the compact write adds by reading one op as several; with the ops sent they stay within what the write takes. */
+  let extra = 0
+  const grow = (n: number, path: string) => {
+    if (edits.length + extra + n > MAX_OPS) {
+      if (!out.errors.some(e => e.path === 'ops'))
+        out.errors.push(
+          bad(
+            'ops',
+            `A write takes at most ${MAX_OPS} ops, and ${path} reads as ${n + 1} (a list of nodes is one insert each; an insert with a parent or index is an insert and a move). Send fewer per write.`,
+          ),
+        )
+      return false
+    }
+    extra += n
+    return true
+  }
   const orderedItem = (raw: unknown, path: string): void => {
     if (!isObj(raw))
       return void error(path, 'Expected a JSON operation object.')
@@ -634,6 +655,12 @@ export function buildRequest(
         parent === undefined &&
         index === undefined
       ) {
+        if (rest.id !== undefined)
+          return void error(
+            `${path}.id`,
+            'An id beside a list of nodes would give every node the same id; put the id inside each node.',
+          )
+        if (!grow(node.length - 1, path)) return
         say('insert.node was a list; each section was inserted in turn.', path)
         for (const [j, n] of node.entries())
           orderedItem({ ...rest, node: n }, `${path}.node[${j}]`)
@@ -645,6 +672,7 @@ export function buildRequest(
         isObj(node) &&
         typeof node.id === 'string'
       ) {
+        if (!grow(1, path)) return
         const before = out.errors.length
         orderedItem({ ...rest, node }, path)
         if (out.errors.length > before) return
@@ -657,7 +685,11 @@ export function buildRequest(
         const at =
           typeof index === 'number'
             ? index
-            : (home && into && find(home, into)?.children?.length) || 0
+            : (home &&
+                into &&
+                find(home, into)?.children?.filter(c => c.id !== node.id)
+                  .length) ||
+              0
         return void orderedItem(
           { op: 'move', id: node.id, parent: into, index: at },
           path,
@@ -697,7 +729,12 @@ export function buildRequest(
       case 'site':
         if (!opts.convert || typeof edit.name !== 'string')
           return void error(`${path}.op`, OPS_MESSAGE)
-        fields(edit, ['op', 'name'], path)
+        {
+          const before = out.errors.length
+          fields(edit, ['op', 'name'], path)
+          // nothing but the name is set: any other key is refused, not dropped
+          if (out.errors.length > before) return
+        }
         project([{ op: 'setSite', name: edit.name }], path)
         break
       case 'update': {
@@ -785,6 +822,12 @@ export function buildRequest(
     }
   }
   edits.forEach((edit, i) => fromEdit(i, () => orderedItem(edit, `ops[${i}]`)))
+  // one note per font role for the whole write, not one per node
+  const roles = new Set<string>()
+  out.warnings = out.warnings.filter(w => {
+    const role = /: (font "(?:heading|body)" is a role)/.exec(w.message)
+    return !role || (!roles.has(role[1]!) && !!roles.add(role[1]!))
+  })
   out.trees.push(tree)
   return out.errors.length ? { ok: false, problems: out.errors } : out
 }
