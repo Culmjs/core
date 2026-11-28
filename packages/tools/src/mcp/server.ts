@@ -561,6 +561,22 @@ export const INSTRUCTIONS =
   ' The operation tools (apply, plan, catalogue) stay available for what JSX does not say. ' +
   'Culm builds a site through checked operations. Work in this order. 1. Read catalogue guide once: it has the setup batch and the shortest shape batch, so no catalogue lookups are needed after it. 2. Set the design first in one batch: setLook, setFonts, addPage. A Google family goes in setFonts as {google:"Name",weights:[400,700]} and is then named up:<name in lower case, dashes>; an icon may be any Iconify set:name. 3. Compose each section from kinds (column, row, grid, text, image, button, shape) with add, setStyle and setProps. Give every section at least one decorative shape or a recipe from catalogue recipes (hero, split, cta-band, card, divider, buttons): its ops go to apply as they are, then setText. 4. Send many operations in one apply; apply checks them as plan does, so skip plan for routine batches. Save a section you repeat with makeComponent. 5. End with measure, and repair what it reports. Fix each finding once on each node; if the same finding comes back on that node, try the other way its fix names once, then move on.'
 
+/** The characters an agent is served: the `instructions`, each tool's description and schema, and a proxy for Codex's `ALL_TOOLS` (every tool's description plus the instructions plus its schema). Used by tests and `scripts/`. */
+export const servedText = (o: {
+  tools: { name: string; description?: string; inputSchema: unknown }[]
+  instructions: string
+}) => {
+  const perTool: Record<string, { description: number; schema: number }> = {}
+  let codexListing = 0
+  for (const t of o.tools) {
+    const description = (t.description ?? '').length
+    const schema = JSON.stringify(t.inputSchema).length
+    perTool[t.name] = { description, schema }
+    codexListing += description + 2 + o.instructions.length + schema
+  }
+  return { instructions: o.instructions.length, perTool, codexListing }
+}
+
 export function createMcpServer(o: McpOptions): Server {
   const { store, registry, site, allow, locate } = o
   const sectionTools = [
