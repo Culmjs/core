@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import {
   basename,
+  isAbsolute,
   dirname,
   extname,
-  isAbsolute,
   join,
   relative,
   resolve,
@@ -86,6 +87,8 @@ export type RenderResult =
       sha256: string
       svg?: string
       findings: Finding[]
+      /** The compact profile: what was converted (nothing written, svg read as png). */
+      note?: string
     }
   | { ok: false; problems: Problem[] }
 
@@ -102,6 +105,8 @@ export type RenderEnv = {
   executable?: string
   images?: ImageConfig
   imageProvider?: ImageProvider
+  /** The compact profile: a scratch path outside the project, a missing `out`, or svg for a page renders and checks without writing, and says so in `note`. */
+  lenient?: boolean
 }
 
 const ORIGIN = 'https://frame.culm.invalid'
@@ -222,12 +227,30 @@ const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
         ),
       }
 
+const OUT_HINT = 'use a relative path such as out:"shots/home.png".'
+const outsideProject = (): Problem =>
+  bad(
+    'POLICY_VIOLATION',
+    `out path must stay inside the project folder; ${OUT_HINT}`,
+    'out',
+  )
+/** True when an absolute path lies in a scratch folder (`/tmp`, `/var/tmp`, the system temp folder): where an agent expects to leave a screenshot. */
+async function inScratch(abs: string): Promise<boolean> {
+  const real = await realish(abs)
+  for (const t of new Set(['/tmp', '/var/tmp', tmpdir()]))
+    if (inside(await realish(t), real)) return true
+  return false
+}
+
 async function resolveOutPath(
   cwd: string | undefined,
   out: string,
   contain: boolean,
+  lenient = false,
 ): Promise<
-  { ok: true; abs: string; rel: string } | { ok: false; problem: Problem }
+  | { ok: true; abs: string; rel: string }
+  | { ok: true; scratch: true }
+  | { ok: false; problem: Problem }
 > {
   const base = cwd ?? process.cwd()
   if (!out || /[\0]/.test(out))
@@ -235,34 +258,14 @@ async function resolveOutPath(
       ok: false,
       problem: bad('INVALID_OPERATION', 'out must be a file path.', 'out'),
     }
-  if (contain && isAbsolute(out)) {
-    const rootReal = await realish(base)
-    const outReal = await realish(out)
-    if (!inside(rootReal, outReal))
-      return {
-        ok: false,
-        problem: bad(
-          'POLICY_VIOLATION',
-          'out path must stay inside the project folder.',
-          'out',
-        ),
-      }
-    const rel = relative(rootReal, outReal).split(sep).join('/')
-    return imageOut(rel) ?? { ok: true, abs: outReal, rel }
-  }
   const abs = resolve(base, out)
   if (contain) {
     const rootReal = await realish(base)
     const outReal = await realish(abs)
     if (!inside(rootReal, outReal))
-      return {
-        ok: false,
-        problem: bad(
-          'POLICY_VIOLATION',
-          'out path must stay inside the project folder.',
-          'out',
-        ),
-      }
+      return lenient && isAbsolute(out) && (await inScratch(abs))
+        ? { ok: true, scratch: true }
+        : { ok: false, problem: outsideProject() }
     const rel = relative(rootReal, outReal).split(sep).join('/')
     return imageOut(rel) ?? { ok: true, abs: outReal, rel }
   }
@@ -367,7 +370,7 @@ export async function renderImage(
   input: RenderInput,
   env: RenderEnv = {},
 ): Promise<RenderResult> {
-  const format =
+  let format =
     input.format ??
     (input.out?.toLowerCase().endsWith('.svg')
       ? 'svg'
@@ -396,21 +399,31 @@ export async function renderImage(
   const { width, height } = dims
 
   let outInfo: { abs: string; rel: string } | undefined
+  let note: string | undefined
   if (input.out !== undefined) {
-    const o = await resolveOutPath(env.cwd, input.out, env.containInDir ?? true)
+    const o = await resolveOutPath(
+      env.cwd,
+      input.out,
+      env.containInDir ?? true,
+      env.lenient,
+    )
     if (!o.ok) return { ok: false, problems: [o.problem] }
-    outInfo = { abs: o.abs, rel: o.rel }
+    if ('scratch' in o)
+      note = `Nothing written: ${input.out} is outside the project; ${OUT_HINT}`
+    else outInfo = { abs: o.abs, rel: o.rel }
   } else if (format !== 'svg') {
-    return {
-      ok: false,
-      problems: [
-        bad(
-          'INVALID_OPERATION',
-          'out is required for png and webp: pass out:"<name>.png" (a path in the project), or format:"svg" for a shape node.',
-          'out',
-        ),
-      ],
-    }
+    if (!env.lenient)
+      return {
+        ok: false,
+        problems: [
+          bad(
+            'INVALID_OPERATION',
+            'out is required for png and webp: pass out:"<name>.png" (a path in the project), or format:"svg" for a shape node.',
+            'out',
+          ),
+        ],
+      }
+    note = 'Nothing written: pass out:"shots/home.png" to keep the image.'
   }
 
   const registry = env.registry ?? createRegistry()
@@ -522,6 +535,7 @@ export async function renderImage(
         sha256: createHash('sha256').update(bytes).digest('hex'),
         svg,
         findings: [],
+        ...(note ? { note } : {}),
       }
     }
     doc = frame.doc
@@ -540,6 +554,20 @@ export async function renderImage(
         ],
       }
     doc = env.doc
+    // a page or a section is not a shape: the compact profile checks it as a png, as the refusal would have told the agent to
+    if (
+      format === 'svg' &&
+      env.lenient &&
+      !outInfo &&
+      input.out === undefined
+    ) {
+      const n = input.id ? pickNode(doc, pageId, input.id) : undefined
+      if (!input.id || (n && n.kind !== 'shape')) {
+        format = 'png'
+        note =
+          'format:"svg" needs a shape node; checked as a png. Nothing written.'
+      }
+    }
     if (format === 'svg') {
       if (!input.id)
         return {
@@ -603,6 +631,7 @@ export async function renderImage(
         sha256: createHash('sha256').update(bytes).digest('hex'),
         svg,
         findings: [],
+        ...(note ? { note } : {}),
       }
     }
 
@@ -733,6 +762,7 @@ export async function renderImage(
       bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
       findings,
+      ...(note ? { note } : {}),
     }
   } finally {
     await page?.close().catch(() => {})

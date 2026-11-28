@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, basename } from 'node:path'
 import { createRegistry, emptySite } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -170,4 +177,91 @@ test('CLI culm render works standalone outside a project folder for SVG specs', 
   const svg = await readFile(join(dir, 'emblem.svg'), 'utf8')
   assert.match(svg, /STATIC · CHECKED · 2026/)
   assert.match(svg, /width="512" height="512"/)
+})
+
+// Replayed from out-g-head: 72 refused renders, all out:"/tmp/<name>.png"
+test('an out outside the project is refused with a relative example; a scratch path in the compact profile writes nothing and says so', async () => {
+  const dir = await makeDir()
+  const open = async (jsonOps: boolean) => {
+    const server = createMcpServer({
+      store: memoryStore({ s: emptySite('R', LOOK) }),
+      registry: createRegistry(),
+      site: 's',
+      data: { rows: {} },
+      cwd: dir,
+      jsonOps,
+    })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '0' })
+    await Promise.all([server.connect(b), client.connect(a)])
+    return client
+  }
+  const shape = { kind: 'shape', stamp: { text: 'SEAL' } }
+  const call = async (client: Client, out: string) => {
+    const res = await client.callTool({
+      name: 'render',
+      arguments: { out, format: 'svg', node: shape },
+    })
+    return JSON.parse((res.content as { text: string }[])[0]!.text)
+  }
+  const scratch = join(tmpdir(), `culm-scratch-${basename(dir)}.svg`)
+  const compact = await open(true)
+  const full = await open(false)
+  try {
+    const r = await call(compact, scratch)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.equal(r.out, undefined)
+    assert.match(r.svg, /^<svg /)
+    assert.equal(
+      r.note,
+      `Nothing written: ${scratch} is outside the project; use a relative path such as out:"shots/home.png".`,
+    )
+    await assert.rejects(access(scratch))
+    // the slash-tmp spelling the agent used
+    const tmp = await call(compact, `/tmp/${basename(dir)}.svg`)
+    assert.equal(tmp.ok, true)
+    await assert.rejects(access(`/tmp/${basename(dir)}.svg`))
+    // the full profile and every other outside path are refused, with the fix
+    for (const [client, out] of [
+      [full, scratch],
+      [compact, '/etc/culm-x.svg'],
+      [compact, '../outside.svg'],
+      [compact, join(tmpdir(), '..', 'culm-up.svg')],
+      [compact, '/Users/nobody/x.svg'],
+    ] as const) {
+      const bad = await call(client, out)
+      assert.notEqual(bad.ok, true, out)
+      assert.equal(bad.problems[0].code, 'POLICY_VIOLATION', out)
+      assert.equal(
+        bad.problems[0].message,
+        'out path must stay inside the project folder; use a relative path such as out:"shots/home.png".',
+        out,
+      )
+    }
+    // an absolute path that is inside the project is written there, and the guards are as before
+    const inside = join(dir, 'shots/a.svg')
+    const ok = await call(compact, inside)
+    assert.equal(ok.out, 'shots/a.svg')
+    await access(inside)
+    for (const out of [
+      join(dir, 'islands/x.svg'),
+      join(dir, 'packages/x.svg'),
+      join(dir, '.culm/x.svg'),
+      join(dir, 'culm.json'),
+    ]) {
+      const bad = await call(compact, out)
+      assert.equal(bad.problems[0].code, 'POLICY_VIOLATION', out)
+    }
+    // a scratch path that climbs out of the folder with .. is checked after normalising
+    const sneaky = await call(compact, join(dir, '..', 'escape.svg'))
+    assert.equal(
+      sneaky.ok,
+      true,
+      'it is a scratch path (the temp folder) so nothing is written',
+    )
+    await assert.rejects(access(join(dir, '..', 'escape.svg')))
+  } finally {
+    await compact.close()
+    await full.close()
+  }
 })

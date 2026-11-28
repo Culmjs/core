@@ -300,9 +300,9 @@ test('an id another page already holds names the rule and a free page-prefixed i
   assert.match(messages(again)[0]!, /ids are site-wide/)
 })
 
-// Replayed from out-stage-5b edit-05, out-t6-base edit-05: render
+// Replayed from out-stage-5b edit-05, out-t6-base edit-05: render. The compact profile now renders these (__browser__/render.spec.ts); the full profile still refuses them.
 test('render refusals name their fix', async () => {
-  const { write, call } = await connect()
+  const { write, call } = await connect(blank(), false)
   await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
   await write(
     insert({
@@ -672,4 +672,274 @@ test('a conversion that changed nothing says nothing, and two warnings show toge
     /theme\.colors was applied.* theme\.fonts was applied/,
   )
   assert.ok(c.json.warning.length <= 220)
+})
+
+// Replayed from out-g-head (google/gemini-4-hydrogen): build-01.culm.1[0], build-01.culm.2[0], build-01.culm.3[0], build-04.culm.3[0], build-02.culm.1[0]
+test('addPage with id, path and name is read as page, slug and title, with one warning', async () => {
+  for (const pages of [
+    [
+      { title: 'Home', path: '/', id: 'home', op: 'addPage' },
+      { title: 'Repairs', op: 'addPage', id: 'repairs', path: '/repairs' },
+    ],
+    [
+      { id: 'home', op: 'addPage', path: '/', name: 'Home' },
+      { name: 'Repairs', op: 'addPage', id: 'repairs', path: '/repairs' },
+    ],
+    [
+      { slug: '/', name: 'Home', id: 'home', op: 'addPage' },
+      { slug: '/repairs', id: 'repairs', op: 'addPage', name: 'Repairs' },
+    ],
+    [
+      { name: 'Home', page: 'home', path: '/', op: 'addPage' },
+      { name: 'Repairs', page: 'repairs', path: '/repairs', op: 'addPage' },
+    ],
+  ]) {
+    const { write, doc } = await connect()
+    const r = await write(pages)
+    assert.equal(r.error, false, r.text)
+    assert.deepEqual(r.json.pages, [
+      { id: 'home', slug: '/' },
+      { id: 'repairs', slug: '/repairs' },
+    ])
+    assert.equal((await doc()).pages[1]!.title, 'Repairs')
+    // the same spelling twice is one warning, not one per page
+    assert.equal(r.json.warningCount, 1, r.text)
+    assert.match(r.json.warning, /^addPage: read .* as (page|slug|title)/)
+  }
+})
+
+test('an alias never overwrites the field the schema names, and setPage reads the same words', async () => {
+  const { write, doc } = await connect()
+  // page and id both given: the id is not guessed at, the schema's list is shown
+  const r = await write([
+    { op: 'addPage', page: 'home', id: 'x', slug: '/', title: 'Home' },
+  ])
+  assert.equal(r.error, true)
+  assert.match(
+    messages(r)[0]!,
+    /Unknown field "id". Expected op, page, title, slug/,
+  )
+  const ok = await write([
+    { op: 'addPage', page: 'home', slug: '/', title: 'Home' },
+  ])
+  assert.equal(ok.error, false, ok.text)
+  const set = await write([{ op: 'setPage', id: 'home', name: 'Start' }])
+  assert.equal(set.error, false, set.text)
+  assert.equal((await doc()).pages[0]!.title, 'Start')
+})
+
+// Replayed from build-02.culm.1[0], build-04.culm.2[0], build-03.culm.3[1]
+test('op "site" with a name sets the site name; anything else is still an unknown op', async () => {
+  for (const op of [
+    { op: 'site', value: { name: 'Lakeside Pool' } },
+    { name: 'Lakeside Pool', op: 'site' },
+  ]) {
+    const { write, doc } = await connect()
+    const r = await write([op])
+    assert.equal(r.error, false, r.text)
+    assert.equal((await doc()).name, 'Lakeside Pool')
+    assert.match(
+      r.json.warning,
+      /^op "site" is not an op; the site name was set/,
+    )
+  }
+  const { write } = await connect()
+  const bad = await write([{ op: 'site', value: { colour: 'red' } }])
+  assert.equal(bad.error, true)
+  assert.match(messages(bad)[0]!, /^Use insert, update, move, remove, theme/)
+  // setSite is not an op of this profile, only the conversion reaches it
+  const direct = await write([{ op: 'setSite', name: 'X' }])
+  assert.equal(direct.error, true)
+  const alias = await write([{ op: 'toString' }])
+  assert.match(messages(alias)[0]!, /^Use insert/)
+})
+
+// Replayed from build-03.culm.3[3] (an insert with no op) and edit-04: set/delete/add
+test('an op with no name, or a plain synonym, is read as insert, update or remove with a warning', async () => {
+  const { write, doc } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  const a = await write(
+    [{ node: { kind: 'column', id: 'homehero', children: [text('homeh1')] } }],
+    'home',
+  )
+  assert.equal(a.error, false, a.text)
+  assert.match(a.json.warning, /^An op had no name; read as insert\./)
+  const b = await write(
+    [
+      { id: 'homeh1', style: { size: 40 } },
+      { op: 'set', id: 'homeh1', text: 'Hi' },
+    ],
+    'home',
+  )
+  assert.equal(b.error, false, b.text)
+  assert.match(b.json.warning, /An op had no name; read as update\./)
+  assert.match(b.json.warning, /op "set" read as update\./)
+  const c = await write([{ op: 'delete', id: 'homeh1' }], 'home')
+  assert.equal(c.error, false, c.text)
+  assert.equal(
+    (await doc()).pages[0]!.root.children![0]!.children?.length ?? 0,
+    0,
+  )
+  // a name-less op that could be several things is still refused
+  const d = await write([{ id: 'homehero' }], 'home')
+  assert.equal(d.error, true)
+  assert.match(messages(d)[0]!, /^Use insert/)
+})
+
+// Replayed from build-05.culm.1[7], build-06.culm.3[9]: node arrived as null, or [null]
+test('an insert whose node is empty says so and shows the shape', async () => {
+  const { write } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  for (const node of [null, [null]]) {
+    const r = await write([{ op: 'insert', node }], 'home')
+    assert.equal(r.error, true)
+    assert.equal(r.json.problems[0].code, 'INVALID_OPERATION')
+    assert.match(
+      messages(r)[0]!,
+      /^The node arrived empty \(null\)\. Resend it with the whole section: \{op:"insert",node:\{kind:"column",id:"intro",children:\[\.\.\.\]\}\}; for a long page send one section per insert\.$/,
+    )
+  }
+  // a node of the wrong kind keeps the old message
+  const kind = await write([{ op: 'insert', node: { kind: 'site' } }], 'home')
+  assert.match(messages(kind)[0]!, /^Insert takes one custom JSON node/)
+})
+
+test('an insert whose node is a list of sections inserts each, in order', async () => {
+  const { write, doc } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  const r = await write(
+    [{ op: 'insert', node: [text('homea'), text('homeb')] }],
+    'home',
+  )
+  assert.equal(r.error, false, r.text)
+  assert.match(r.json.warning, /^insert\.node was a list; each section/)
+  assert.deepEqual(
+    (await doc()).pages[0]!.root.children!.map(c => c.id),
+    ['homea', 'homeb'],
+  )
+})
+
+// Replayed from build-01.culm.3, build-03.culm.2, build-02.culm.3, build-06.culm.1: insert with a parent, an index, or an id at op level
+test('an insert with a parent or an index is an insert then a move, with a warning', async () => {
+  const { write, doc } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  await write(
+    insert(
+      node('homehero', 'column', [node('homeold', 'text')]),
+      node('homeband', 'column'),
+    ),
+    'home',
+  )
+  const r = await write(
+    [
+      { op: 'insert', parent: 'homehero', node: text('homeh1') },
+      { op: 'insert', parentId: 'homehero', index: 0, node: text('homelead') },
+      { op: 'insert', index: 0, node: node('homefirst', 'column') },
+    ],
+    'home',
+  )
+  assert.equal(r.error, false, r.text)
+  assert.match(r.json.warning, /insert has no parent or index; moved it/)
+  const root = (await doc()).pages[0]!.root
+  assert.deepEqual(
+    root.children!.map(c => c.id),
+    ['homefirst', 'homehero', 'homeband'],
+  )
+  assert.deepEqual(
+    root.children![1]!.children!.map(c => c.id),
+    ['homelead', 'homeold', 'homeh1'],
+  )
+  // the id at op level is the node's id when the node has none
+  const id = await write(
+    [{ op: 'insert', id: 'homeextra', node: { kind: 'column', name: 'x' } }],
+    'home',
+  )
+  assert.equal(id.error, false, id.text)
+  assert.equal((await doc()).pages[0]!.root.children!.at(-1)!.id, 'homeextra')
+})
+
+test('an insert that cannot be placed says what to do, and a failed insert is not moved', async () => {
+  const { write, call } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  // build-04.culm.3: placement:{before}
+  const r = await write(
+    [{ op: 'insert', placement: { before: 'x' }, node: text('homea') }],
+    'home',
+  )
+  assert.equal(r.error, true)
+  assert.match(
+    messages(r)[0]!,
+    /^Unknown field "placement"\. Expected op, node\. Insert appends to the page; place it with \{op:"move",id,parent,index\} after it\.$/,
+  )
+  // a bad node: one problem, no second one from the move
+  const bad = await write(
+    [{ op: 'insert', parent: 'home', node: { kind: 'nonsense', id: 'homeb' } }],
+    'home',
+  )
+  assert.equal(bad.error, true)
+  assert.equal(bad.json.problems.length, 1, bad.text)
+  // build-05.culm.2, edit-04: move with to, before, parentId
+  const mv = await write([{ op: 'move', id: 'homea', to: 'x' }], 'home')
+  assert.match(messages(mv)[0]!, /Move takes the id, the parent and the index/)
+  await call('describe')
+})
+
+test('move reads parentId as parent', async () => {
+  const { write, doc } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  await write(insert(node('homea', 'column'), node('homeb', 'column')), 'home')
+  const r = await write(
+    [{ op: 'move', id: 'homeb', index: 0, parentId: 'homea' }],
+    'home',
+  )
+  assert.equal(r.error, false, r.text)
+  assert.deepEqual(
+    (await doc()).pages[0]!.root.children![0]!.children!.map(c => c.id),
+    ['homeb'],
+  )
+})
+
+test('the full profile refuses every spelling the compact write reads', async () => {
+  const { call } = await connect(blank(), false)
+  const attempt = (ops: unknown[]) => call('write', { baseRevision: 0, ops })
+  const a = await attempt([{ op: 'addPage', id: 'home', path: '/', name: 'H' }])
+  assert.equal(a.error, true)
+  assert.match(messages(a)[0]!, /Unknown field "id"/)
+  const b = await attempt([{ op: 'site', name: 'X' }])
+  assert.match(messages(b)[0]!, /^Use insert/)
+  const c = await attempt([{ node: { kind: 'column' } }])
+  assert.match(messages(c)[0]!, /^Use insert/)
+  const d = await attempt([{ op: 'add', node: { kind: 'column' } }])
+  assert.match(messages(d)[0]!, /^Use insert/)
+  const e = await attempt([
+    { op: 'insert', index: 0, node: { kind: 'column' } },
+  ])
+  assert.match(messages(e)[0]!, /Unknown field "index"/)
+})
+
+// Replayed from build-03.culm.3[3], build-04.culm.3[2], build-05.culm.2[2], build-06.culm.3
+test('font "heading" and "body" are roles: left out with a warning, not fetched from Google', async () => {
+  const { write } = await connect()
+  const r = await write(
+    [
+      {
+        op: 'update',
+        id: 'header.name',
+        style: { weight: 700, font: 'heading', color: 'ink' },
+      },
+      { op: 'update', id: 'header.bar', style: { gap: 20 } },
+    ],
+    'header',
+  )
+  assert.equal(r.error, false, r.text)
+  assert.match(
+    r.json.warning,
+    /font "heading" is a role, not a family; left out \(headingFont and bodyFont in theme set them\)/,
+  )
+  const b = await write(
+    [{ op: 'update', id: 'footer.note', style: { font: 'Body', size: 15 } }],
+    'footer',
+  )
+  assert.equal(b.error, false, b.text)
+  assert.match(b.json.warning, /font "Body" is a role/)
 })

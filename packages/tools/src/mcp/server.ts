@@ -1650,6 +1650,7 @@ export function createMcpServer(o: McpOptions): Server {
         {
           cwd: o.cwd,
           containInDir: true,
+          lenient: compact,
           doc,
           registry,
           data: o.data,
@@ -1674,6 +1675,7 @@ export function createMcpServer(o: McpOptions): Server {
             bytes: res.bytes,
             sha256: res.sha256,
             ...(res.svg && !res.out ? { svg: res.svg } : {}),
+            ...(res.note ? { note: res.note } : {}),
             findings: res.findings.map(f => {
               const g = o.scrubFinding ? o.scrubFinding(f) : f
               return {

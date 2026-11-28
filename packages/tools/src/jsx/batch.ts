@@ -23,6 +23,46 @@ type Input = Parameters<typeof buildWrite>[2] & {
 }
 type Good = Extract<Built, { ok: true }>
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
+const OPS_MESSAGE =
+  'Use insert, update, move, remove, theme, addPage, removePage, setPage, addCustomEffect, setValues or setLiveSources.'
+const INSERT_HINT =
+  'Insert appends to the page; place it with {op:"move",id,parent,index} after it.'
+const MOVE_HINT =
+  'Move takes the id, the parent and the index among its children: {op:"move",id:"intro",parent:"home",index:0}.'
+/** What the compact write reads: the words an agent gives an op, and the fields it spells another way. */
+const OP_WORDS: Record<string, string> = {
+  add: 'insert',
+  set: 'update',
+  delete: 'remove',
+}
+const PAGE_FIELDS = { id: 'page', path: 'slug', name: 'title' }
+const ALIASES: Record<string, Record<string, string>> = {
+  addPage: PAGE_FIELDS,
+  setPage: PAGE_FIELDS,
+  removePage: { id: 'page' },
+  move: { parentId: 'parent' },
+  insert: { parentId: 'parent' },
+}
+const UPDATE_KEYS = [
+  'props',
+  'motion',
+  'live',
+  'text',
+  'set',
+  'slot',
+  'placement',
+  'hide',
+  'state',
+  'on',
+  'style',
+  'phone',
+  'tablet',
+  'dark',
+  'hover',
+]
+/** A node that arrived as nothing: null, or a list of nulls. */
+const emptyNode = (n: unknown) =>
+  n === null || n === undefined || (Array.isArray(n) && n.every(x => x == null))
 const bad = (path: string, message: string): Problem => ({
   code: 'INVALID_OPERATION',
   path,
@@ -244,12 +284,17 @@ export function buildRequest(
     } else if (firstInsert !== -1) fromEdit(firstInsert, addPage)
     else addPage()
   }
-  const fields = (item: Obj, allowed: string[], path: string) => {
+  const fields = (
+    item: Obj,
+    allowed: string[],
+    path: string,
+    hint?: string,
+  ) => {
     for (const k of Object.keys(item))
       if (!allowed.includes(k))
         error(
           `${path}.${k}`,
-          `Unknown field "${k}". Expected ${allowed.join(', ')}.`,
+          `Unknown field "${k}". Expected ${allowed.join(', ')}.${hint ? ` ${hint}` : ''}`,
         )
   }
   const settings = (block: string | undefined, v: unknown, path: string) => {
@@ -503,9 +548,122 @@ export function buildRequest(
     project(ops, path)
   }
   patches.forEach((p, i) => patchItem(p, `patch[${i}]`))
-  const orderedItem = (edit: unknown, path: string) => {
-    if (!isObj(edit))
+  const said = new Set<string>()
+  /** The compact write's conversions are listed once each, so a four-page batch does not repeat itself. */
+  const say = (message: string, path: string) => {
+    if (said.has(message)) return
+    said.add(message)
+    out.warnings.push({
+      message,
+      jsx: { path, line: start.line, column: start.col },
+    })
+  }
+  /** An op the compact write could not name or spell as the schema does: the obvious reading, with a warning; anything else is left for the refusal. */
+  const convertOp = (edit: Obj, path: string): Obj => {
+    let e = edit
+    const op = typeof e.op === 'string' ? e.op : undefined
+    const synonym =
+      op !== undefined && Object.hasOwn(OP_WORDS, op.toLowerCase())
+        ? OP_WORDS[op.toLowerCase()]
+        : undefined
+    if (op === undefined) {
+      const read =
+        'node' in e
+          ? 'insert'
+          : typeof e.id === 'string' && UPDATE_KEYS.some(k => k in e)
+            ? 'update'
+            : undefined
+      if (!read) return e
+      say(`An op had no name; read as ${read}. Write op:"${read}".`, path)
+      e = { ...e, op: read }
+    } else if (synonym) {
+      say(`op "${op}" read as ${synonym}.`, path)
+      e = { ...e, op: synonym }
+    } else if (
+      op === 'site' &&
+      (typeof e.name === 'string' ||
+        (isObj(e.value) && typeof e.value.name === 'string'))
+    ) {
+      say(
+        'op "site" is not an op; the site name was set. The header text is the node header.name.',
+        path,
+      )
+      return {
+        op: 'site',
+        name: typeof e.name === 'string' ? e.name : (e.value as Obj).name,
+      }
+    }
+    if (!Object.hasOwn(ALIASES, String(e.op))) return e
+    const map = ALIASES[String(e.op)]!
+    const r = { ...e }
+    const renamed: string[] = []
+    for (const [from, to] of Object.entries(map))
+      if (from in r && !(to in r)) {
+        r[to] = r[from]
+        delete r[from]
+        renamed.push(`${from} as ${to}`)
+      }
+    if (
+      r.op === 'insert' &&
+      typeof r.id === 'string' &&
+      isObj(r.node) &&
+      r.node.id === undefined
+    ) {
+      r.node = { ...r.node, id: r.id }
+      delete r.id
+      renamed.push('id as node.id')
+    }
+    if (renamed.length)
+      say(
+        `${String(e.op)}: read ${renamed.join(', ')}. Spell them as the schema does.`,
+        path,
+      )
+    return r
+  }
+  const orderedItem = (raw: unknown, path: string): void => {
+    if (!isObj(raw))
       return void error(path, 'Expected a JSON operation object.')
+    const edit = opts.convert ? convertOp(raw, path) : raw
+    if (opts.convert && edit.op === 'insert') {
+      const { node, parent, index, ...rest } = edit
+      // an array of sections is one insert each
+      if (
+        Array.isArray(node) &&
+        node.length > 1 &&
+        node.every(isObj) &&
+        parent === undefined &&
+        index === undefined
+      ) {
+        say('insert.node was a list; each section was inserted in turn.', path)
+        for (const [j, n] of node.entries())
+          orderedItem({ ...rest, node: n }, `${path}.node[${j}]`)
+        return
+      }
+      // the section goes where the agent put it: insert, then move, as the schema says
+      if (
+        (typeof parent === 'string' || typeof index === 'number') &&
+        isObj(node) &&
+        typeof node.id === 'string'
+      ) {
+        const before = out.errors.length
+        orderedItem({ ...rest, node }, path)
+        if (out.errors.length > before) return
+        say(
+          'insert has no parent or index; moved it there with a move op after the insert.',
+          path,
+        )
+        const home = root()
+        const into = typeof parent === 'string' ? parent : home?.id
+        const at =
+          typeof index === 'number'
+            ? index
+            : (home && into && find(home, into)?.children?.length) || 0
+        return void orderedItem(
+          { op: 'move', id: node.id, parent: into, index: at },
+          path,
+        )
+      }
+    }
     switch (edit.op) {
       case 'addCustomEffect':
         fields(edit, ['op', 'effect'], path)
@@ -520,7 +678,7 @@ export function buildRequest(
         project([edit], path)
         break
       case 'insert': {
-        fields(edit, ['op', 'node'], path)
+        fields(edit, ['op', 'node'], path, INSERT_HINT)
         if (
           !isObj(edit.node) ||
           ['site', 'header', 'footer', 'page', 'instance'].includes(
@@ -529,11 +687,19 @@ export function buildRequest(
         )
           return void error(
             `${path}.node`,
-            'Insert takes one custom JSON node with optional children.',
+            emptyNode(edit.node)
+              ? 'The node arrived empty (null). Resend it with the whole section: {op:"insert",node:{kind:"column",id:"intro",children:[...]}}; for a long page send one section per insert.'
+              : 'Insert takes one custom JSON node with optional children.',
           )
         add({ page, append: true, json: edit.node }, path)
         break
       }
+      case 'site':
+        if (!opts.convert || typeof edit.name !== 'string')
+          return void error(`${path}.op`, OPS_MESSAGE)
+        fields(edit, ['op', 'name'], path)
+        project([{ op: 'setSite', name: edit.name }], path)
+        break
       case 'update': {
         const p = { ...edit }
         delete p.op
@@ -563,6 +729,7 @@ export function buildRequest(
           edit,
           move ? ['op', 'id', 'parent', 'index'] : ['op', 'id'],
           path,
+          move ? MOVE_HINT : undefined,
         )
         project(
           [
@@ -614,10 +781,7 @@ export function buildRequest(
         break
       }
       default:
-        error(
-          `${path}.op`,
-          'Use insert, update, move, remove, theme, addPage, removePage, setPage, addCustomEffect, setValues or setLiveSources.',
-        )
+        error(`${path}.op`, OPS_MESSAGE)
     }
   }
   edits.forEach((edit, i) => fromEdit(i, () => orderedItem(edit, `ops[${i}]`)))

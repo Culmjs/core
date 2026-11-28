@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRegistry, emptySite } from '@culmjs/core'
@@ -200,6 +200,98 @@ test('MCP render clips an existing site node by id and reports contrast findings
     )
     const png = decodePng(await readFile(join(dir, 'assets/card.png')))
     assert.equal(png.width, 420)
+  } finally {
+    await client.close()
+  }
+})
+
+// Replayed from out-g-head: out:"/tmp/home.png" (72), no out with format png (12), format:"svg" of a page or a section (7)
+test('the compact render checks a page when out is a scratch path, missing, or svg for a page, and writes nothing', async () => {
+  const dir = await makeDir()
+  const server = createMcpServer({
+    store: memoryStore({ s: emptySite('RenderSite', LOOK) }),
+    registry: createRegistry(),
+    site: 's',
+    data: { rows: {} },
+    browser,
+    cwd: dir,
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  const render = async (args: Record<string, unknown>) =>
+    JSON.parse(
+      (
+        (await client.callTool({ name: 'render', arguments: args }))
+          .content as {
+          text: string
+        }[]
+      )[0]!.text,
+    )
+  try {
+    const wr = await client.callTool({
+      name: 'write',
+      arguments: {
+        baseRevision: 0,
+        page: 'home',
+        ops: [
+          {
+            op: 'insert',
+            node: {
+              kind: 'box',
+              id: 'card',
+              style: { width: 420, padding: 24, bg: '#ffffff' },
+              children: [
+                {
+                  kind: 'text',
+                  id: 'faint',
+                  text: 'Low contrast text',
+                  style: { color: '#f4f4f4', size: 16 },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    })
+    assert.equal(wr.isError, undefined, JSON.stringify(wr))
+    const scratch = `/tmp/culm-g1-${Date.now()}.png`
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [
+        { out: scratch, page: 'home', size: '800x600', format: 'png' },
+        /^Nothing written: .* is outside the project; use a relative path such as out:"shots\/home\.png"\.$/,
+      ],
+      [
+        { page: 'home', size: '800x600' },
+        /^Nothing written: pass out:"shots\/home\.png" to keep the image\.$/,
+      ],
+      [
+        { page: 'home', format: 'svg', size: '800x600' },
+        /^format:"svg" needs a shape node; checked as a png\. Nothing written\.$/,
+      ],
+      [
+        { page: 'home', id: 'card', format: 'svg', size: '800x600' },
+        /^format:"svg" needs a shape node; checked as a png\. Nothing written\.$/,
+      ],
+    ]
+    for (const [args, note] of cases) {
+      const r = await render(args)
+      assert.equal(r.ok, true, JSON.stringify(r))
+      assert.equal(r.format, 'png', JSON.stringify(args))
+      assert.equal(r.out, undefined)
+      assert.match(r.note, note)
+      assert.ok(r.sha256 && r.bytes > 0)
+    }
+    // the findings came back: the faint text in the card is a contrast finding
+    const r = await render({ page: 'home', id: 'card', size: '800x600' })
+    assert.ok(r.findings.some((f: { check: string }) => f.check === 'contrast'))
+    await assert.rejects(access(scratch))
+    assert.deepEqual(await readdir(dir), [])
+    // an svg with an out is not turned into a png file: it is refused as before
+    const kept = await render({ page: 'home', format: 'svg', out: 'x.svg' })
+    assert.equal(kept.ok, undefined)
+    assert.match(kept.problems[0].message, /^SVG export requires a shape node/)
   } finally {
     await client.close()
   }

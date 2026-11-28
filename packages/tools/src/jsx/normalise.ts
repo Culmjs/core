@@ -418,6 +418,13 @@ function fontValue(x: Ctx, v: unknown): Out {
   if (typeof v !== 'string') return undefined
   const t = v.trim()
   if (/^sys:(sans|serif|mono)$/.test(t)) return undefined
+  // "heading" and "body" are the look's font roles, not families: the text already takes them
+  if (x.c.convert && /^(heading|body)$/i.test(t)) {
+    x.note(
+      `font "${t}" is a role, not a family; left out (headingFont and bodyFont in theme set them)`,
+    )
+    return DROP
+  }
   let family: string | undefined
   let slug: string | undefined
   const m = /^(up|cat):([a-z0-9-]+)$/.exec(t)
