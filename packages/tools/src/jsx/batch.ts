@@ -591,12 +591,11 @@ export function buildRequest(
       )
       // every other key stays, so the check on `site` refuses what is not the name instead of dropping it
       const { value, ...beside } = e
-      return {
-        ...beside,
-        ...(isObj(value) ? value : {}),
-        op: 'site',
-        name: typeof e.name === 'string' ? e.name : (e.value as Obj).name,
-      }
+      const inner = isObj(value) ? value : undefined
+      // one name: two (or a value that is not an object) are left as they came, and the unknown `value` is refused
+      if (inner && typeof e.name !== 'string')
+        return { ...beside, ...inner, op: 'site', name: inner.name }
+      return { ...e, op: 'site' }
     }
     if (!Object.hasOwn(ALIASES, String(e.op))) return e
     const map = ALIASES[String(e.op)]!
@@ -676,10 +675,7 @@ export function buildRequest(
         const before = out.errors.length
         orderedItem({ ...rest, node }, path)
         if (out.errors.length > before) return
-        say(
-          'insert has no parent or index; moved it there with a move op after the insert.',
-          path,
-        )
+        say('insert had parent/index; applied as insert then move.', path)
         const home = root()
         const into = typeof parent === 'string' ? parent : home?.id
         const at =
@@ -735,7 +731,15 @@ export function buildRequest(
           // nothing but the name is set: any other key is refused, not dropped
           if (out.errors.length > before) return
         }
-        project([{ op: 'setSite', name: edit.name }], path)
+        const name = edit.name as string
+        if (!name.trim() || name.length > 200)
+          return void error(
+            `${path}.name`,
+            name.trim()
+              ? 'The site name is too long: 200 characters at most.'
+              : 'name must not be empty.',
+          )
+        project([{ op: 'setSite', name }], path)
         break
       case 'update': {
         const p = { ...edit }

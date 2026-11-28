@@ -339,8 +339,97 @@ test('a scratch render of a node fetches no font, generates no image and leaves 
       const r = JSON.parse((res.content as { text: string }[])[0]!.text)
       assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300))
       assert.match(r.note, /^Nothing written: /)
+      assert.match(
+        r.note,
+        /Fonts not held: Pacifico \(rendered with the fallback; a write fetches them\)\.$/,
+      )
       assert.equal(r.out, undefined)
     }
+    assert.equal(generated, 0)
+    assert.deepEqual(await readdir(dir), [])
+  } finally {
+    await client.close()
+  }
+})
+
+test('a throwaway svg render of a node fetches nothing: a layout node is refused first, a shape renders with what the project holds', async () => {
+  const dir = await makeDir()
+  let generated = 0
+  const server = createMcpServer({
+    store: memoryStore({ s: emptySite('RenderSite', LOOK) }),
+    registry: createRegistry(),
+    site: 's',
+    data: { rows: {} },
+    browser,
+    cwd: dir,
+    jsonOps: true,
+    imageProvider: async () => {
+      generated++
+      throw new Error('no image for a render that is refused or thrown away')
+    },
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  const call = async (args: Record<string, unknown>) =>
+    JSON.parse(
+      (
+        (await client.callTool({ name: 'render', arguments: args }))
+          .content as {
+          text: string
+        }[]
+      )[0]!.text,
+    )
+  try {
+    const layout = await call({
+      format: 'svg',
+      node: {
+        kind: 'column',
+        id: 'card',
+        children: [
+          { kind: 'text', id: 't', text: 'Hi', style: { font: 'Pacifico' } },
+          { kind: 'image', id: 'pic', generate: 'a lobster', alt: 'x' },
+        ],
+      },
+    })
+    assert.equal(layout.ok, undefined)
+    assert.match(
+      layout.problems[0].message,
+      /^SVG export requires a shape root node/,
+    )
+    // with an out the render would write, so only the order of the checks keeps it from fetching
+    const written = await call({
+      format: 'svg',
+      out: 'card.svg',
+      node: {
+        kind: 'column',
+        id: 'card2',
+        children: [
+          { kind: 'image', id: 'pic2', generate: 'a lobster', alt: 'x' },
+        ],
+      },
+    })
+    assert.match(
+      written.problems[0].message,
+      /^SVG export requires a shape root node/,
+    )
+    // a shape with a font the project does not hold: rendered, nothing fetched, the lack is named
+    const shape = await call({
+      format: 'svg',
+      fonts: [{ google: 'Pacifico' }],
+      node: { kind: 'shape', stamp: { text: 'SEAL' } },
+    })
+    assert.equal(shape.ok, true, JSON.stringify(shape).slice(0, 300))
+    assert.match(shape.note, /^Fonts not held: Pacifico /)
+    // four families: three are named
+    const four = await call({
+      format: 'svg',
+      fonts: ['Lobster', 'Pacifico', 'Oswald', 'Anton'].map(google => ({
+        google,
+      })),
+      node: { kind: 'shape', stamp: { text: 'SEAL' } },
+    })
+    assert.match(four.note, /Fonts not held: Lobster, Pacifico, Oswald … \(/)
     assert.equal(generated, 0)
     assert.deepEqual(await readdir(dir), [])
   } finally {

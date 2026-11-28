@@ -839,7 +839,10 @@ test('an insert with a parent or an index is an insert then a move, with a warni
     'home',
   )
   assert.equal(r.error, false, r.text)
-  assert.match(r.json.warning, /insert has no parent or index; moved it/)
+  assert.match(
+    r.json.warning,
+    /insert had parent\/index; applied as insert then move\./,
+  )
   const root = (await doc()).pages[0]!.root
   assert.deepEqual(
     root.children!.map(c => c.id),
@@ -1061,4 +1064,36 @@ test('conversion notes are listed once: op words in any case, and a font role na
   assert.equal(r.error, false, r.text)
   assert.equal(r.json.warningCount, 3, r.text)
   assert.match(r.json.warning, /^op "set" read as update\./)
+})
+
+test('op "site" refuses a value that is not an object, a second name, an empty name and a name that is too long', async () => {
+  for (const [op, message] of [
+    [
+      { op: 'site', name: 'L', value: 'str' },
+      /^Unknown field "value"\. Expected op, name\.$/,
+    ],
+    [
+      { op: 'site', name: 'L', value: { name: 'M' } },
+      /^Unknown field "value"\. Expected op, name\.$/,
+    ],
+    [{ op: 'site', name: '' }, /^name must not be empty\.$/],
+    [{ op: 'site', value: { name: '   ' } }, /^name must not be empty\.$/],
+    [
+      { op: 'site', name: 'x'.repeat(201) },
+      /^The site name is too long: 200 characters at most\.$/,
+    ],
+  ] as const) {
+    const { write, doc } = await connect()
+    const before = await doc()
+    const r = await write([op])
+    assert.equal(r.error, true, JSON.stringify(op).slice(0, 80))
+    assert.match(messages(r)[0]!, message)
+    assert.deepEqual(await doc(), before)
+  }
+  const { write, doc } = await connect()
+  assert.equal(
+    (await write([{ op: 'site', name: 'x'.repeat(200) }])).error,
+    false,
+  )
+  assert.equal((await doc()).name.length, 200)
 })

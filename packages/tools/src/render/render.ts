@@ -17,6 +17,7 @@ import {
   createRegistry,
   emptySite,
   find,
+  fontSlug,
   type Data,
   type FontRef,
   type Look,
@@ -450,6 +451,21 @@ export async function renderImage(
     if (env.doc?.styles) seedDoc.styles = env.doc.styles
     if (env.doc?.fonts?.length) seedDoc.fonts = [...env.doc.fonts]
 
+    // a layout node cannot go out as svg: refuse before anything is fetched
+    if (
+      format === 'svg' &&
+      env.lenient &&
+      String(input.node.kind ?? input.node.type).toLowerCase() !== 'shape'
+    )
+      return {
+        ok: false,
+        problems: [
+          bad(
+            'INVALID_DOCUMENT',
+            'SVG export requires a shape root node; use png or webp for layout frames.',
+          ),
+        ],
+      }
     const built = buildRequest(seedDoc, registry, {
       page: 'home',
       ops: [{ op: 'insert', node: input.node }],
@@ -464,11 +480,28 @@ export async function renderImage(
         ...ops,
       ]
 
-    // a render that says "Nothing written" fetches no font and pays for no image: it uses what the project already holds
-    if (env.cwd && note !== undefined) {
+    // a render that writes nothing fetches no font and pays for no image: it uses what the project already holds
+    if (env.cwd && (note !== undefined || (env.lenient && !outInfo))) {
       const held = await readHeld(env.cwd)
       fonts = { ...fonts, ...held.fonts }
       icons = { ...icons, ...held.icons }
+      const lacking = [
+        ...new Set(
+          ops.flatMap(o =>
+            o.op === 'setFonts' && Array.isArray(o.fonts)
+              ? (o.fonts as unknown[]).flatMap(f =>
+                  isObj(f) &&
+                  typeof f.google === 'string' &&
+                  !Object.hasOwn(held.fonts, fontSlug(f.google))
+                    ? [f.google.slice(0, 40)]
+                    : [],
+                )
+              : [],
+          ),
+        ),
+      ]
+      if (lacking.length)
+        note = `${note ? `${note} ` : ''}Fonts not held: ${lacking.slice(0, 3).join(', ')}${lacking.length > 3 ? ' …' : ''} (rendered with the fallback; a write fetches them).`
       ops = previewOps(ops)
     } else if (env.cwd) {
       const f = await fetchFor(env.cwd, seedDoc, ops, {
