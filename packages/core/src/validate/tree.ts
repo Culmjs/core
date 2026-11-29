@@ -54,6 +54,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkIsland, islandBad } from './islands.ts'
+import { toolProblems } from './tools.ts'
 import { checkStates, checkTabs, stateIn } from './states.ts'
 import { checkComposedMotions, checkMotion } from './motion.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
@@ -367,6 +368,15 @@ export function checkTrees(
   checkComposedTrees(c, trees, composed)
   checkComposedMotions(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
+  // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
+  const authored = new Map(
+    trees.flatMap(t =>
+      t.comp ? [] : t.entries.map(e => [e.w.id, e.w] as const),
+    ),
+  )
+  toolProblems(doc, reg, (w, message, path, code) =>
+    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
+  )
   return doc
 }
 

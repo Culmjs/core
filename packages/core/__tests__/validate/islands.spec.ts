@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRegistry, validateSite } from '../../src/index.ts'
 import type { Node, Registry, SiteDocument } from '../../src/index.ts'
-import { siteWith, twoPages } from '../kit.ts'
-import { counter, island, registryWith } from '../islandKit.ts'
+import { siteWith, text, twoPages } from '../kit.ts'
+import { counter, island, registryWith, withUses } from '../islandKit.ts'
 
 const check = (doc: SiteDocument, reg: Registry) =>
   validateSite(doc, reg).map(p => [p.code, p.nodeId, p.path])
@@ -309,4 +309,34 @@ test('an island a component use sets to another island is checked as the use put
   assert.deepEqual(overridden({ run: 'framed' }), [])
   assert.equal(overridden({ settings: { start: 99 } })[0]!.code, 'INVALID_NODE')
   assert.deepEqual(overridden({ settings: { start: 3 } }), [])
+})
+
+test('acts are refused anywhere but an in-page island that declares them', () => {
+  const acting = registryWith(
+    counter({
+      acts: [{ name: 'total', description: 'Read the total.', class: 'read' }],
+    }),
+  )
+  const refused = (doc: SiteDocument, id: string) =>
+    assert.deepEqual(check(doc, acting), [['INVALID_NODE', id, 'acts']])
+  const page = (n: Node) => siteWith([n])
+  const acts = ['total']
+  refused(page(text('t', 'x', { acts })), 't')
+  refused(page(island('i', { run: 'framed' }, { acts })), 'i')
+  refused(
+    page(island('i', {}, { acts, tool: { name: 'a', description: 'b' } })),
+    'i',
+  )
+  refused(page(island('i', {}, { acts: ['nope'] })), 'i')
+  refused(page(island('i', {}, { acts: [] })), 'i')
+  refused(page(island('i', {}, { acts: 'total' as never })), 'i')
+  refused(withUses(1, { acts }), 'u1')
+  assert.deepEqual(validateSite(page(island('i', {}, { acts })), acting), [])
+
+  // a use may frame the island a part names, acts and all
+  const framed = withUses(1, {
+    overrides: { part: { props: { run: 'framed' } } },
+  })
+  framed.components[0]!.root.acts = acts
+  assert.deepEqual(check(framed, acting), [['INVALID_NODE', 'u1', 'acts']])
 })

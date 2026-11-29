@@ -119,6 +119,16 @@ export function islandBad(
       }
     }
   }
+  if (Array.isArray(w.acts)) {
+    if (where !== 'page') say('Only an in-page island can offer acts.', 'acts')
+    else
+      for (const a of w.acts)
+        if (!def.acts?.some(d => d.name === a))
+          say(
+            `Island "${shown}" has no act "${typeof a === 'string' ? a.slice(0, 40) : '?'}".`,
+            'acts',
+          )
+  }
   for (const s of def.sources ?? [])
     if (!c.app.sources.has(s))
       say(
@@ -132,6 +142,15 @@ export function islandBad(
 /** The checks of an authored island node: `islandBad`, then where it sits and, for a persistent island, what has to hold for the page to keep it as it is. */
 export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
   const { w } = e
+  if (w.acts !== undefined) {
+    const acts: unknown = w.acts
+    if (w.kind !== 'island')
+      say('Only an in-page island can offer acts.', 'acts')
+    else if (w.tool !== undefined)
+      say('A node has acts or a tool, not both.', 'acts')
+    else if (!Array.isArray(acts) || !acts.length)
+      say('Its acts must be a list of at least one act name.', 'acts')
+  }
   if (w.kind !== 'island') return
   if (
     !islandBad(c, w, say, check, p => c.out.push({ ...p, nodeId: idOf(w) }), t)

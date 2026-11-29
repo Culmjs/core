@@ -548,7 +548,7 @@ const SECOND: Partial<Node>[] = [
   { props: { label: 'b', command: 'show-modal', opens: 'layer' } },
 ]
 const layer = () => column('layer', [], { props: { layer: 'dialog' } })
-/** Accepted by today's validation, refused here, and not listed. */
+/** Refused with a reason, and not listed. */
 const refused = (doc: SiteDocument, expected: unknown[]) => {
   assert.deepEqual(reasons(doc), expected)
   assert.deepEqual(list(doc), [])
@@ -610,6 +610,5 @@ test('a fire form that runs its own live load on submit is refused', () => {
     }),
     lazyOut(),
   ])
-  assert.deepEqual(validateSite(doc, reg), [])
   refused(doc, [['out', 'fireSecondTrigger']])
 })

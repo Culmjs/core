@@ -1,0 +1,135 @@
+/** The refusals of a declared `tool`, and of what tools and acts share: one name to a page. `acts` has its own in `islands.ts`. */
+import {
+  isPlainText,
+  walk,
+  type Code,
+  type Node,
+  type SiteDocument,
+} from '../document/index.ts'
+import { isObj } from '../document/rules.ts'
+import type { Registry } from '../registry/index.ts'
+import { originsOf, type Found, type Reason } from './origins.ts'
+
+type Say = (w: Node, message: string, path: string, code?: Code) => void
+
+/** Nothing here: the island checks report these. */
+type Elsewhere = 'actsNotIsland' | 'actsAndTool' | 'actUndeclared' | 'badIsland'
+
+const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
+  noOrigin:
+    'It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).',
+  manyOrigins:
+    'It could run a tool in more than one way; it needs exactly one.',
+  notOffered:
+    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page, or a form that posts with no submit trigger or live part.',
+  secondTrigger:
+    'It does more than the one thing the tool runs: a second trigger on the event, a link or a command of its own (on a live form, any submit trigger).',
+  noFire: 'No trigger loads it, so nothing can run the tool.',
+  manyFires: 'More than one node loads it; the tool needs exactly one.',
+  fireSecondTrigger:
+    'The node that loads it does more than that: a second trigger on the event, a link, a command or a live load of its own.',
+  sharedName: 'Two of its visible fields post under one name',
+  undescribed: 'A field of it has no description, label or placeholder',
+  password:
+    'A tool cannot be on, inside or run through a form that holds a password',
+}
+
+const textBad = (v: unknown) =>
+  typeof v !== 'string' || !v.trim() || !isPlainText(v)
+
+/** The one thing wrong with a declaration that has an origin, or sits where it cannot be offered. */
+function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
+  const path = f.node.tool === undefined ? 'acts' : 'tool'
+  if (f.inRepeat)
+    return ['It is inside a repeating node, so its tool name would repeat.']
+  if (f.uses > 1)
+    return [
+      'Its component is used more than once on the page, so its tool name would repeat.',
+    ]
+  if (f.hidden) return ['It is hidden on every layout, so it offers no tool.']
+  if (path === 'acts' || !('origin' in f)) return null
+  const tool: unknown = f.node.tool
+  if (
+    !isObj(tool) ||
+    Object.keys(tool).some(
+      k => !['name', 'description', 'confirm'].includes(k),
+    ) ||
+    (tool.confirm !== undefined && tool.confirm !== 'visitor')
+  )
+    return [
+      'A tool is a name, a description and, on a form, confirm: "visitor".',
+    ]
+  for (const k of ['name', 'description'] as const)
+    if (textBad(tool[k]))
+      return [`A tool ${k} must be plain text, and not empty.`, `tool.${k}`]
+  const { kind } = f.origin as { kind: string }
+  if (
+    tool.confirm !== undefined &&
+    kind !== 'liveForm' &&
+    kind !== 'staticForm'
+  )
+    return [
+      "Only a form's tool can ask the visitor to confirm.",
+      'tool.confirm',
+    ]
+  return null
+}
+
+/** Whether anything declares a tool or acts: `originsOf` unrolls every page, which a site without them should not pay for. */
+function declared(doc: SiteDocument) {
+  let any = false
+  for (const root of [
+    doc.header,
+    doc.footer,
+    ...doc.pages.map(p => p.root),
+    ...doc.components.map(c => c.root),
+  ])
+    walk(root, w => {
+      any ||= w.tool !== undefined || w.acts !== undefined
+    })
+  return any
+}
+
+/** Expects a tree that has passed the tree checks. A header or footer is judged on every page, and each problem is told once. */
+export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
+  if (!declared(doc)) return
+  const told = new Set<string>()
+  const tell: Say = (w, message, path, code) => {
+    const key = `${w.id} ${message}`
+    if (!told.has(key)) say(w, message, path, code)
+    told.add(key)
+  }
+  for (const page of doc.pages) {
+    const names = new Set<string>()
+    for (const f of originsOf(doc, registry, page.id)) {
+      const path = f.node.tool === undefined ? 'acts' : 'tool'
+      if ('reason' in f) {
+        if (!Object.hasOwn(WHY, f.reason)) continue
+        const why = WHY[f.reason as keyof typeof WHY]
+        tell(
+          f.node,
+          f.field ? `${why} (field "${f.field.id.slice(0, 41)}").` : why,
+          path,
+          f.reason === 'password' ? 'POLICY_VIOLATION' : undefined,
+        )
+        continue
+      }
+      const bad = placedBad(f)
+      if (bad) {
+        tell(f.node, bad[0], bad[1] ?? path)
+        continue
+      }
+      for (const name of f.origin.kind === 'islandActs'
+        ? f.origin.acts.map(a => a.name)
+        : [f.node.tool!.name]) {
+        if (names.has(name))
+          tell(
+            f.node,
+            `The name "${name.slice(0, 40)}" is already used by a tool or act on this page (the header and footer count).`,
+            path,
+          )
+        names.add(name)
+      }
+    }
+  }
+}

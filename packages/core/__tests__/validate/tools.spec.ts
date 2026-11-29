@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { validateSite } from '../../src/index.ts'
+import type { Node, SiteDocument } from '../../src/index.ts'
+import { counter, island, registryWith } from '../islandKit.ts'
+import { node, siteWith, text, twoPages } from '../kit.ts'
+
+const reg = registryWith(
+  counter({
+    acts: [{ name: 'total', description: 'Read the total.', class: 'read' }],
+  }),
+)
+const site = (kids: Node[], extra: Partial<SiteDocument> = {}) =>
+  siteWith(kids, {
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+    liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+    ...extra,
+  })
+const found = (doc: SiteDocument) =>
+  validateSite(doc, reg).map(p => [p.code, p.nodeId])
+const bad = (id: string) => ['INVALID_NODE', id]
+
+const tool = (name: string) => ({ name, description: `Does ${name}.` })
+const field = (id: string, props: Record<string, unknown>): Node => ({
+  id,
+  kind: 'field',
+  name: id,
+  slot: {},
+  props: props as never,
+})
+const form = (id: string, kids: Node[], x: Partial<Node> = {}): Node => ({
+  id,
+  kind: 'form',
+  name: id,
+  slot: {},
+  children: kids,
+  ...x,
+})
+const scroll = { on: 'click' as const, do: { scrollTo: 'x' } }
+const loads = { on: 'click' as const, do: { load: 'out' } }
+const button = (id: string, x: Partial<Node> = {}): Node => ({
+  id,
+  kind: 'button',
+  name: id,
+  slot: {},
+  props: { label: id },
+  ...x,
+})
+/** An accepted click-trigger tool; `x` is what a test breaks. */
+const press = (id: string, x: Partial<Node> = {}) =>
+  button(id, {
+    tool: tool(id),
+    on: [{ on: 'click', do: { scrollTo: id } }],
+    ...x,
+  })
+const lazy = (x: Partial<Node> = {}): Node => ({
+  ...node('out', 'column', []),
+  tool: tool('refresh'),
+  live: { source: 'read', load: 'trigger' },
+  ...x,
+})
+const use = (id: string, x: Partial<Node> = {}): Node => ({
+  id,
+  kind: 'instance',
+  name: id,
+  slot: {},
+  component: 'card',
+  ...x,
+})
+const card = (root: Node) => ({
+  components: [{ id: 'card', name: 'Card', root, props: [], variants: [] }],
+})
+const x = text('x', 'x')
+
+test('each origin is accepted', () => {
+  const email = () => field('a', { key: 'a', name: 'email', label: 'Email' })
+  const doc = site([
+    x,
+    form('live', [email()], {
+      tool: { ...tool('save'), confirm: 'visitor' },
+      live: { source: 'read', load: 'submit', send: { q: { field: 'a' } } },
+    }),
+    form('posted', [field('c', { name: 'email', label: 'Email' })], {
+      tool: { ...tool('contact'), confirm: 'visitor' },
+    }),
+    lazy(),
+    button('go', { on: [loads] }),
+    press('b'),
+    island('chart', {}, { acts: ['total'] }),
+    use('u1'),
+  ])
+  Object.assign(doc, card(press('part')))
+  assert.deepEqual(found(doc), [])
+})
+
+test('a declaration with no single origin is refused, on its node', () => {
+  const cases: [Node[], string][] = [
+    [[text('t', 'x', { tool: tool('a') })], 't'],
+    [[press('b', { live: { source: 'read', load: 'trigger' } }), lazy()], 'b'],
+    [[press('b', { on: [{ on: 'click', do: { goTo: { page: '/' } } }] })], 'b'],
+    [[press('b', { on: [scroll, scroll] })], 'b'],
+    [[lazy()], 'out'],
+    [
+      [lazy(), button('g', { on: [loads] }), button('h', { on: [loads] })],
+      'out',
+    ],
+    [[lazy(), button('g', { on: [loads, scroll] })], 'out'],
+    [[use('u1', { tool: tool('lost') })], 'u1'],
+  ]
+  for (const [kids, id] of cases) {
+    const doc = site([x, ...kids], card(text('part', 'x')))
+    // a button that is both a click tool and a live node has its own live problems
+    const got = found(doc).filter(p => p[1] === id)
+    assert.deepEqual(got, [bad(id)], JSON.stringify(kids))
+  }
+})
+
+test('a static form whose visible fields share a posted name is refused', () => {
+  const fields = [field('a', { label: 'First' }), field('b', { label: 'Last' })]
+  assert.deepEqual(found(site([form('f', fields, { tool: tool('f') })])), [
+    bad('f'),
+  ])
+})
+
+test('a parameter with no description, label or placeholder is refused', () => {
+  const doc = site([
+    form('f', [field('a', { name: 'email' })], { tool: tool('f') }),
+  ])
+  assert.deepEqual(found(doc), [bad('f')])
+})
+
+test('a password in the form is a policy violation, on whichever node carries the tool', () => {
+  const doc = site([
+    x,
+    form(
+      'f',
+      [field('p', { input: 'password', label: 'Password' }), press('peek')],
+      { tool: tool('signin') },
+    ),
+  ])
+  assert.deepEqual(found(doc), [
+    ['POLICY_VIOLATION', 'f'],
+    ['POLICY_VIOLATION', 'peek'],
+  ])
+  const fired = site([
+    form('f', [field('p', { input: 'password', label: 'Password' })], {
+      on: [{ on: 'submit', do: { load: 'out' } }],
+    }),
+    lazy(),
+  ])
+  assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
+})
+
+test('a tool in a repeat, in a component used twice, or hidden on every layout is refused', () => {
+  const repeated = site([
+    x,
+    { ...node('rep', 'list', [press('b')]), repeat: { source: 'projects' } },
+  ])
+  assert.deepEqual(
+    found(repeated).filter(p => p[1] === 'b'),
+    [bad('b')],
+  )
+  const twice = site([x, use('u1'), use('u2')], card(press('part')))
+  assert.deepEqual(found(twice), [bad('u1'), bad('u2')])
+  const hidden = site([x, press('b', { style: { base: { hidden: true } } })])
+  assert.deepEqual(found(hidden), [bad('b')])
+  const some = site([x, press('b', { hide: { phone: true } })])
+  assert.deepEqual(found(some), [])
+})
+
+test('confirm on a tool that is not a form’s is refused', () => {
+  const confirmed = { ...tool('a'), confirm: 'visitor' as const }
+  assert.deepEqual(found(site([x, press('b', { tool: confirmed })])), [
+    bad('b'),
+  ])
+  assert.deepEqual(
+    found(site([lazy({ tool: confirmed }), button('g', { on: [loads] })])),
+    [bad('out')],
+  )
+})
+
+test('a tool is a plain name and description, and nothing else', () => {
+  for (const t of [
+    null,
+    'save',
+    { name: '', description: 'd' },
+    { name: ' ', description: 'd' },
+    { name: 5, description: 'd' },
+    { name: '<b>', description: 'd' },
+    { name: 'a' },
+    { name: 'a', description: '' },
+    { name: 'a', description: 'a <i>b</i>' },
+    { name: 'a', description: 'd', confirm: 'never' },
+    { name: 'a', description: 'd', extra: 1 },
+  ])
+    assert.deepEqual(
+      found(site([x, press('b', { tool: t as never })])),
+      [bad('b')],
+      JSON.stringify(t),
+    )
+})
+
+test('one name is declared once on a page, over tools, acts, the header and the footer', () => {
+  const doc = site([x, press('b', { tool: tool('one') }), press('one')])
+  assert.deepEqual(found(doc), [bad('one')])
+  const act = site([
+    x,
+    press('total'),
+    island('chart', {}, { acts: ['total'] }),
+  ])
+  assert.deepEqual(found(act), [bad('chart')])
+  const two = twoPages([press('b', { tool: tool('top') })], [x])
+  two.header.children = [press('h', { tool: tool('top') })]
+  assert.deepEqual(found(two), [bad('b')])
+  // the same name on two pages is no clash, and a header's problem is told once
+  const apart = twoPages(
+    [press('p1', { tool: tool('same') })],
+    [press('p2', { tool: tool('same') }), x],
+  )
+  assert.deepEqual(found(apart), [])
+  apart.header.children = [text('h', 'x', { tool: tool('a') })]
+  assert.deepEqual(found(apart), [bad('h')])
+})

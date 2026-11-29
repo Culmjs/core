@@ -623,7 +623,7 @@ test('agents is absent or exactly { tools: true }', () => {
     )
 })
 
-test('a node may carry tool and acts, and a field may carry a plain description', () => {
+test('a node may carry a tool, and a field may carry a plain description', () => {
   const form = (description: unknown) =>
     node('form', 'form', [
       {
@@ -636,7 +636,7 @@ test('a node may carry tool and acts, and a field may carry a plain description'
     assert.ok(validateSite(site(col(form(d))), reg).length > 0)
   const tool = { name: 'send', description: 'Send a message' }
   assert.deepEqual(
-    validateSite(site(col({ ...form('Your address'), tool, acts: [] })), reg),
+    validateSite(site(col({ ...form('Your address'), tool })), reg),
     [],
   )
 })
