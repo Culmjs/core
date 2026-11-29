@@ -42,7 +42,7 @@ export type Reason =
   | 'sharedName'
   /** `field` has no description, label or placeholder. */
   | 'undescribed'
-  /** The node is on or inside a form that holds a password `field`. */
+  /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
   | 'actsNotIsland'
   | 'actsAndTool'
@@ -169,6 +169,25 @@ export function originsOf(
 
 type Judged = { origin: Origin } | { reason: Reason; field?: Node }
 
+/** The fields of the nearest form at or above a node. */
+function fieldsBy(spot: Spot, spots: Spot[]) {
+  const form = chain(spot).find(a => a.node.kind === 'form')
+  return form
+    ? spots.filter(s => s.node.kind === 'field' && chain(s).includes(form))
+    : []
+}
+const passwordBy = (spot: Spot, spots: Spot[]) =>
+  fieldsBy(spot, spots).find(s => fieldType({ ...s.node.props }) === 'refused')
+    ?.node
+
+/** Whether a click on the node does more than its one trigger `d`: it follows a link, or runs a command of its own. */
+const alsoActs = (n: Node, d: unknown) =>
+  n.props?.link !== undefined ||
+  n.bind?.link !== undefined ||
+  // `open` and `close` are held to `offered`'s rule: their command is the trigger itself
+  (n.props?.command !== undefined &&
+    !(isObj(d) && ('open' in d || 'close' in d)))
+
 function originOf(
   doc: SiteDocument,
   registry: Registry,
@@ -176,13 +195,9 @@ function originOf(
   spot: Spot,
 ): Judged {
   const { node } = spot
-  const form = chain(spot).find(a => a.node.kind === 'form')
-  const inForm = form
-    ? spots.filter(s => s.node.kind === 'field' && chain(s).includes(form))
-    : []
-  const secret = inForm.find(
-    s => fieldType({ ...s.node.props }) === 'refused',
-  )?.node
+  // the fields of the form the node is on or inside
+  const inForm = fieldsBy(spot, spots)
+  const secret = passwordBy(spot, spots)
   if (secret) return { reason: 'password', field: secret }
 
   if (node.acts !== undefined) {
@@ -220,9 +235,12 @@ function originOf(
   if (!kind) return { reason: on.length ? 'notOffered' : 'noOrigin' }
 
   if (kind === 'clickTrigger')
-    return clicks.length > 1
+    return clicks.length > 1 || alsoActs(node, clicks[0]!.do)
       ? { reason: 'secondTrigger' }
       : { origin: { kind, node } }
+  // a submit trigger would run beside the load
+  if (kind === 'liveForm' && on.some(t => t.on === 'submit'))
+    return { reason: 'secondTrigger' }
 
   const shown = inForm.filter(s => !hidden(s)).map(s => s.node)
   const sent = Object.values(node.live?.send ?? {})
@@ -242,11 +260,17 @@ function originOf(
           t.do.load === node.id,
       )
     const fires = spots.filter(s => s.node !== node && loads(s.node))
+    // the tool is run through the fire node, so its form counts too
+    const there = fires.map(s => passwordBy(s, spots)).find(Boolean)
+    if (there) return { reason: 'password', field: there }
     if (fires.length !== 1)
       return { reason: fires.length ? 'manyFires' : 'noFire' }
     const fire = fires[0]!.node
-    const event = loads(fire)!.on
-    if (triggers(fire).filter(t => t.on === event).length > 1)
+    const load = loads(fire)!
+    if (
+      triggers(fire).filter(t => t.on === load.on).length > 1 ||
+      alsoActs(fire, load.do)
+    )
       return { reason: 'fireSecondTrigger' }
     const source = doc.liveSources?.find(s => s.name === node.live!.source)
     const quiet = ![

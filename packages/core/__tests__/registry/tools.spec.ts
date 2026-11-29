@@ -530,3 +530,74 @@ test('an island whose acts are declared wrongly offers none', () => {
   assert.equal((f as { reason: string }).reason, 'badIsland')
   assert.deepEqual(toolsOf(doc, bad, doc.pages[0]!.id), [])
 })
+
+// ---- a second action beside the tool
+
+const scroll = { on: 'click' as const, do: { scrollTo: 'x' } }
+const lazyOut = () =>
+  column('out', [], {
+    tool: tool('refresh'),
+    live: { source: 'read', load: 'trigger' },
+  })
+const fireButton = (x: Partial<Node>) =>
+  button('go', { on: [{ on: 'click', do: { load: 'out' } }], ...x })
+/** Props, or a binding, that make a click on a button do something of its own. */
+const SECOND: Partial<Node>[] = [
+  { props: { label: 'b', link: { url: 'https://x.org' } } },
+  { bind: { link: { from: 'site', field: 'url' } } },
+  { props: { label: 'b', command: 'show-modal', opens: 'layer' } },
+]
+const layer = () => column('layer', [], { props: { layer: 'dialog' } })
+/** Accepted by today's validation, refused here, and not listed. */
+const refused = (doc: SiteDocument, expected: unknown[]) => {
+  assert.deepEqual(reasons(doc), expected)
+  assert.deepEqual(list(doc), [])
+}
+
+test('an offered button with a link or a command of its own is refused', () => {
+  for (const x of SECOND)
+    refused(
+      site([
+        button('b', { tool: tool('a'), on: [scroll], ...x }),
+        text('x', 'x'),
+        layer(),
+      ]),
+      [['b', 'secondTrigger']],
+    )
+})
+
+test('a fire button with a link or a command of its own is refused', () => {
+  for (const x of SECOND)
+    refused(site([fireButton(x), lazyOut(), layer()]), [
+      ['out', 'fireSecondTrigger'],
+    ])
+})
+
+test('a live form with a submit trigger of its own is refused', () => {
+  refused(
+    site([
+      form('f', [], {
+        tool: tool('save'),
+        live: { source: 'write', load: 'submit' },
+        on: [{ on: 'submit', do: { goTo: { page: '/' } } }],
+      }),
+    ]),
+    [['f', 'secondTrigger']],
+  )
+})
+
+test("a password in the fire node's form refuses the tool", () => {
+  const password = field('pw', { input: 'password', label: 'Password' })
+  const signin = form('signin', [password], {
+    on: [{ on: 'submit', do: { load: 'out' } }],
+  })
+  const inside = form('signin', [password, fireButton({})])
+  // two fire nodes as well: the password is what is reported
+  const twice = [signin, fireButton({}), lazyOut()]
+  for (const kids of [[signin, lazyOut()], [inside, lazyOut()], twice]) {
+    const doc = site(kids)
+    refused(doc, [['out', 'password']])
+    const [f] = originsOf(doc, reg, doc.pages[0]!.id)
+    assert.equal((f as { field?: Node }).field?.id, 'pw')
+  }
+})
