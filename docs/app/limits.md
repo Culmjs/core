@@ -168,9 +168,17 @@ What the tests in `packages/tools/__browser__/frame-attacks.spec.ts` rely on, an
 - **A granted source is read with the visitor's key**: the frame never has the key, but it gets what the key unlocks for that one source. A grant is therefore a person's decision: the default guard of the MCP server refuses `setGrants`, a `restore` that changes the grants, and a `setLiveSources` that changes or removes a granted source.
 - **What the tests do not cover.** Safari and Firefox (the sandbox, policy inheritance and `srcdoc` handling were run in Chromium only); a frame that is moved or reloaded by the page; a page with `embeds` (they add `frame-src` origins); a module that floods the broker with messages other than `get` (they cost the page a look at the message and nothing else).
 
-## Stage 7a Phase 0: tools checks and measurements (awaiting the owner)
+## Stage 7a Phase 0: tools checks and measurements
 
-Reproduce: `node --conditions=@culmjs/source --import tsx scripts/tools-spike.ts`. Nothing below is decided: the owner rules on each result.
+Reproduce: `node --conditions=@culmjs/source --import tsx scripts/tools-spike.ts`.
+
+### Owner rulings, 2026-11-29
+
+- The catalogue and guide additions are accepted as measured.
+- The list-reply cap moves from 10,500 to 11,500 characters. A site with both live data and tools measures 11,971; the cap's test covers only a plain site.
+- Island acts are built. `chart` keeps the readable `highlight` listener and its budget rises from 600 to 700, with the listener added after the bars are drawn.
+- The act event is a cancelable `culm-act` that the island acknowledges with `preventDefault()` (the contract is in the stage 7a design).
+- Still open: whether `open` and `close` are tool origins.
 
 ### Q1: `chart` with a listener for one act
 
