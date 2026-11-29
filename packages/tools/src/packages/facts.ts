@@ -184,9 +184,9 @@ export function computeFacts(files: Files): Facts {
         for (const s of value.sources) if (typeof s === 'string') sources.add(s)
       // not yet validated: only text is taken
       const str = (v: unknown) => (typeof v === 'string' ? v : '')
-      const island =
-        str(described.get(path)) || path.replace(/^.*\/|\.json$/g, '')
-      if (Array.isArray(value.acts))
+      const island = str(described.get(path))
+      // acts only of an island the manifest names: no other file's names are checked
+      if (described.has(path) && Array.isArray(value.acts))
         for (const a of value.acts)
           if (isObj(a))
             acts.push({

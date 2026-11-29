@@ -18,7 +18,7 @@ export const nameOk = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[a-z][a-zA-Z0-9]{0,31}$/.test(v) &&
   !['__proto__', 'constructor', 'prototype'].includes(v)
-/** An option value of a package island's select. */
+/** A plain token: an option value of a package island's select, and the name of an act. */
 const OPTION_VALUE = /^[A-Za-z0-9_.-]{1,40}$/
 export const MANIFEST_FILE = 'culm-package.json'
 /** A package's name, and the folder it is copied to. */
@@ -427,7 +427,8 @@ async function loadPieces(
     read,
     problems,
   )
-  // a select's values are plain tokens: an agent reads them as they are, so they cannot hold sentences (the labels are labelled)
+  // a select's values and the acts' names are plain tokens: an agent and the approving person read them as they are, so they
+  // cannot hold sentences (the labels and descriptions are labelled)
   for (const d of defs) {
     const { bad: say } = read(`islands/${d.name}.json`)
     d.settings?.forEach((st, i) =>
@@ -442,6 +443,14 @@ async function loadPieces(
         },
       ),
     )
+    d.acts?.forEach((a, i) => {
+      if (!OPTION_VALUE.test(a.name))
+        say(
+          'INVALID_DOCUMENT',
+          `The act ${i + 1} has a name that is not a plain token: 1 to 40 letters, digits, . _ or -.`,
+          ['acts', i, 'name'],
+        )
+    })
   }
   const registry = createRegistry({ packages: [{ name: manifest.name }] })
   if (defs.length)
