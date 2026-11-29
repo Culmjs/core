@@ -154,12 +154,22 @@ async function setTools(
       return 1
     }
   }
-  const r = await apply(store, project.registry, {
-    site: 'site',
-    baseRevision: head.revision,
-    key: randomUUID(),
-    ops: [{ op: 'setAgents', agents: on ? { tools: true } : null }],
-  })
+  const key = randomUUID()
+  const send = (baseRevision: number) =>
+    apply(store, project.registry, {
+      site: 'site',
+      baseRevision,
+      key,
+      ops: [{ op: 'setAgents', agents: on ? { tools: true } : null }],
+    })
+  let r = await send(head.revision)
+  // The store refuses its first commit after a hand edit, which it then records as a revision of its own. Sent once more, and only while
+  // the site is still the one read above.
+  if (!r.ok && r.problems[0]?.code === 'REVISION_CONFLICT') {
+    const now = await store.head('site')
+    if (!('problems' in now) && isDeepStrictEqual(now.doc, head.doc))
+      r = await send(now.revision)
+  }
   if (!r.ok) return (show(r.problems), 1)
   out(`Tools are ${on ? 'on' : 'off'}.\n`)
   return 0

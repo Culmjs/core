@@ -758,3 +758,18 @@ test('printed tools cannot move the cursor or forge a line, and say when one wai
   assert.equal(text.trim().split('\n').length, 2)
   assert.match(text, /waits for the visitor/)
 })
+
+test('culm agents on and off after a hand edit to a folder that has a history', async () => {
+  const dir = await copyFixture('site-basic')
+  const tty = { input: true, output: true }
+  // a first commit makes the history; the hand edits after it are what the store has not recorded
+  assert.equal((await agents(dir, 'on', 'Basic', tty)).code, 0)
+  await edit(dir, 'culm.json', ['out'], 'public')
+  const off = await agents(dir, 'off')
+  assert.equal(off.code, 0, off.err)
+  assert.doesNotMatch(await siteText(dir), /"agents"/)
+  await edit(dir, 'culm.json', ['out'], 'dist')
+  const on = await agents(dir, 'on', 'Basic', tty)
+  assert.equal(on.code, 0, on.err)
+  assert.match(await siteText(dir), /"agents"/)
+})
