@@ -22,7 +22,7 @@
         "name": "Contact",
         "tool": { "name": "sendContact", "description": "Send a message to the owner of the site.", "confirm": "visitor" },
         "children": [
-          { "id": "contactemail", "kind": "field", "name": "Email", "props": { "name": "email", "label": "Email", "required": true } },
+          { "id": "contactemail", "kind": "field", "name": "Email", "props": { "name": "email", "label": "Email", "required": true, "description": "The address to reply to." } },
           { "id": "contactmessage", "kind": "field", "name": "Message", "props": { "name": "message", "label": "Message", "required": true } },
           { "id": "contactbtn", "kind": "button", "name": "Send", "props": { "label": "Send" } }
         ]

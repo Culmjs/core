@@ -34,6 +34,13 @@ const PATTERNS = TERMS.map(
     ] as const,
 )
 
+// Browser API names: matched on the line as written, since the camelCase split below would break them apart. The second leaves the
+// MCP SDK's own `modelcontextprotocol` alone.
+const API_NAMES = [
+  ['WebMCP', /webmcp/i],
+  ['modelContext', /modelcontext(?!protocol)/i],
+] as const
+
 export function termHits(files: { path: string; source: string }[]): string[] {
   const out: string[] = []
   for (const { path, source } of files) {
@@ -54,6 +61,8 @@ export function termHits(files: { path: string; source: string }[]): string[] {
       for (const [term, re, compound] of PATTERNS)
         if (re.test(line) || compound?.test(line))
           out.push(`${path}:${i + 1} ${term}`)
+      for (const [term, re] of API_NAMES)
+        if (re.test(words)) out.push(`${path}:${i + 1} ${term}`)
     })
   }
   return out

@@ -119,3 +119,20 @@ test('the check needs packages/core/src: run from a directory without it, it exi
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+for (const [term, sources] of [
+  ['WebMCP', ['// the WebMCP draft', 'const webmcp = 1', 'useWebMCPTools()']],
+  [
+    'modelContext',
+    ['navigator.modelContext.registerTool(t)', 'const ModelContext = 1'],
+  ],
+] as const)
+  test(`${term} is a hit as written, camelCase and all`, () => {
+    for (const source of sources)
+      assert.deepEqual(termHits([{ path: 'a.ts', source }]), [`a.ts:1 ${term}`])
+  })
+test("the MCP SDK's package name and the protocol's name are not hits", () => {
+  const source =
+    "import { Server } from '@modelcontextprotocol/sdk/server/index.js' // ModelContextProtocol, Model Context Protocol, MCP"
+  assert.deepEqual(termHits([{ path: 'a.ts', source }]), [])
+})
