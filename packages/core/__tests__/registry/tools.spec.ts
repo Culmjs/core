@@ -601,3 +601,15 @@ test("a password in the fire node's form refuses the tool", () => {
     assert.equal((f as { field?: Node }).field?.id, 'pw')
   }
 })
+
+test('a fire form that runs its own live load on submit is refused', () => {
+  const doc = site([
+    form('f', [], {
+      live: { source: 'write', load: 'submit' },
+      on: [{ on: 'submit', do: { load: 'out' } }],
+    }),
+    lazyOut(),
+  ])
+  assert.deepEqual(validateSite(doc, reg), [])
+  refused(doc, [['out', 'fireSecondTrigger']])
+})

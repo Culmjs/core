@@ -269,6 +269,8 @@ function originOf(
     const load = loads(fire)!
     if (
       triggers(fire).filter(t => t.on === load.on).length > 1 ||
+      // its own live node would run on the same event (only `submit` is an event a load shares with a trigger)
+      fire.live?.load === load.on ||
       alsoActs(fire, load.do)
     )
       return { reason: 'fireSecondTrigger' }
