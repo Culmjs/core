@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { toolsOf } from '@culmjs/core'
 import { parse } from 'jsonc-parser'
+import { MANIFEST_FILE } from '../src/build/bundle.ts'
 import { openProject } from '../src/folder/project.ts'
 import { edit } from '../__tests__/cuj/kit.ts'
 import { builtHashes, sampleApp } from './fixtures/sample-app.ts'
@@ -70,4 +71,12 @@ test('with tools off, declared tools, acts and field descriptions change no buil
     assert.ok(a[f], `${f} was built`)
   assert.ok(Object.keys(a).some(f => f.startsWith('_culm/islands/')))
   assert.deepEqual(a, b)
+  // the manifest's `build` identity is of the document, so it alone may differ
+  const manifest = async (dir: string) => {
+    const text = await readFile(join(dir, 'dist', MANIFEST_FILE), 'utf8')
+    const { build, ...rest } = JSON.parse(text) as Json
+    assert.ok(build)
+    return rest
+  }
+  assert.deepEqual(await manifest(written), await manifest(stripped))
 })

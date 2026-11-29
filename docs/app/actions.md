@@ -2,7 +2,7 @@
 
 A site can say which of its actions are **tools**: a form, a live load, a click, or something an in-page island does. A declaration is data in the site document. `toolsOf` turns a page's declarations into a list with a JSON Schema for each input.
 
-**Nothing here reaches a built page.** The compiler reads none of `agents`, `tool`, `acts` or a field's `description`, so a built site is byte-identical with and without them (`packages/tools/__browser__/tools.spec.ts`). Nothing offers the tools to a visitor's browser yet, and nothing sends an island its act.
+**Nothing here reaches a built page.** The compiler reads none of `agents`, `tool`, `acts` or a field's `description`, so every page, script, island module and header file of a built site is byte-identical with and without them (`packages/tools/__browser__/tools.spec.ts`). The one difference is the `build` identity in `culm-manifest.json`, which is a hash of the document. Nothing offers the tools to a visitor's browser yet, and nothing sends an island its act.
 
 ## The data
 
@@ -140,10 +140,13 @@ Over MCP, `find` returns a node's tool entry with its input schema, and `update`
 
 ## What is not prevented
 
-The owner accepted these.
+Accepted by the owner:
 
 - **Once tools are on, an agent can declare a `send` tool that submits without the visitor**, even with the project setting off. `culm check` shows every tool and whether it waits; `confirm: "visitor"` makes a form's tool wait.
 - **With `mayTurnToolsOn` on, an agent can turn tools on**, with no person involved at either end. It is off by default and never honoured for a remote caller.
+- **No limit on tools per page or on description length**, and a name valid today may be refused once a protocol's limits are applied.
+
+Also true, and not prevented:
+
 - **The terminal check guards the command, not the files.** An agent with a shell can run `culm agents on` under a pseudo-terminal wrapper and type the site's name (which it can set). An agent with file access can edit `culm.json`, or write `agents` into `site.json` directly, which turns tools on with no command.
 - **A `send` tool on a live source with `cookies: true` acts with the visitor's session.**
-- **No limit on tools per page or on description length**, and a name valid today may be refused once a protocol's limits are applied.
