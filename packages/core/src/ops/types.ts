@@ -1,4 +1,5 @@
 import type {
+  Agents,
   Backend,
   Code,
   Grant,
@@ -24,6 +25,7 @@ import type {
   Slot,
   StateDecl,
   StyleLayer,
+  Tool,
   Trigger,
 } from '../document/index.ts'
 import type { TreeAt } from '../document/required.ts'
@@ -139,6 +141,9 @@ export type Op =
   | { op: 'setValues'; values: SiteValue[] }
   | { op: 'setLiveSources'; sources: LiveSource[] }
   | { op: 'setGrants'; grants: Grant[] }
+  | { op: 'setAgents'; agents: Agents | null }
+  | ({ op: 'setTool'; tool: Tool | null } & At)
+  | ({ op: 'setActs'; acts: string[] | null } & At)
 
 export type ChangeRequest = {
   site: string

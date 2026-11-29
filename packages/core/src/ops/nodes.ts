@@ -520,3 +520,9 @@ export const setMotion: OpFn<'setMotion'> = (doc, _registry, op) =>
 
 export const setLive: OpFn<'setLive'> = (doc, _registry, op) =>
   edit(doc, op, setFields({ live: isObj }))
+
+export const setTool: OpFn<'setTool'> = (doc, _registry, op) =>
+  edit(doc, op, setFields({ tool: isObj }))
+
+export const setActs: OpFn<'setActs'> = (doc, _registry, op) =>
+  edit(doc, op, setFields({ acts: list }))

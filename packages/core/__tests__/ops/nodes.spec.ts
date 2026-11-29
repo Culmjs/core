@@ -941,3 +941,20 @@ test('add treats a null name or slot as not given and fills it in; a present val
   invalid(add({ node: { kind: 'box', name: 7 } }), { path: 'node.name' })
   invalid(add({ node: { kind: 'box', slot: 'x' } }), { path: 'node.slot' })
 })
+
+test('setTool and setActs set and clear their key, and are refused on a missing node', () => {
+  const tool = { name: 'go', description: 'Goes.' }
+  for (const [name, key, value] of [
+    ['setTool', 'tool', tool],
+    ['setActs', 'acts', ['total']],
+  ] as const) {
+    const set = ok(run(name, base(), { id: 't', [key]: value }))
+    assert.deepEqual(nodeOf(set.doc, 't')[key], value)
+    assert.deepEqual(set.changed, [ref('t')])
+    const cleared = ok(run(name, set.doc, { id: 't', [key]: null }))
+    assert.equal(key in nodeOf(cleared.doc, 't'), false)
+    invalid(run(name, base(), { id: 'nope', [key]: value }), { path: 'id' })
+    invalid(run(name, base(), { id: 't', [key]: 'x' }), { path: key })
+    invalid(run(name, base(), { id: 't' }))
+  }
+})

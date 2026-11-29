@@ -20,7 +20,7 @@ import type {
 } from '../registry/index.ts'
 import { paged, tagOf } from './cap.ts'
 import { checkCustomEffects } from '../validate/gpu.ts'
-import { GUIDE as GUIDE_ROWS, LIVE_GUIDE } from './guide.ts'
+import { GUIDE as GUIDE_ROWS, LIVE_GUIDE, TOOLS_GUIDE } from './guide.ts'
 import { RECIPES } from './recipes.ts'
 import { OP_NAMES } from './plan.ts'
 import { capped, cut, len, marker } from './read.ts'
@@ -430,17 +430,31 @@ function islandView(i: RegisteredIsland): Entryview {
   return {
     name: `island:${i.name}`,
     list: () => head(GUIDE_LIST),
-    detail: () => ({
-      header: {
+    detail: () => {
+      const header: Row = {
         ...head(GUIDE),
         budget: num(i.budget) ?? 0,
         trust: str(i.trust, 20),
         ...(arr(i.sources).length
           ? { sources: listed(i.sources, LISTED, x => str(x)).items }
           : {}),
-      },
-      rows: settingRows(arr(i.settings).filter(isObj)),
-    }),
+      }
+      const acts = listed(i.acts, LISTED, a =>
+        isObj(a)
+          ? {
+              name: str(a.name),
+              class: str(a.class, 20),
+              description: str(a.description, GUIDE),
+            }
+          : undefined,
+      ).items
+      return {
+        header: acts.length
+          ? squeeze({ ...header, acts }, HEADER, ['acts'])
+          : header,
+        rows: settingRows(arr(i.settings).filter(isObj)),
+      }
+    },
   }
 }
 
@@ -695,7 +709,8 @@ const id: [string, false] = ['string', false]
 
 /**
  * The operations in the order of the spec's table. Each example is accepted by `plan` after the ones before it, applied in
- * order as one growing batch sequence, starting from a site whose home page holds one text, `t`, with the kit registry.
+ * order as one growing batch sequence, starting from a site whose home page holds one text, `t`, with the kit registry. `setTool`
+ * also needs a static form `f` there, and `setActs` an island `chart` whose definition declares the act `total`.
  */
 export const OPERATIONS: readonly Entry[] = [
   entry(
@@ -1048,6 +1063,30 @@ export const OPERATIONS: readonly Entry[] = [
     { grants: ['list', false] },
     { op: 'setGrants', grants: [] },
   ),
+  entry(
+    'setAgents',
+    { agents: ['object|null', false] },
+    { op: 'setAgents', agents: { tools: true } },
+  ),
+  entry(
+    'setTool',
+    { tree, id, tool: ['Tool|null', false] },
+    {
+      op: 'setTool',
+      tree: T,
+      id: 'f',
+      tool: {
+        name: 'contact',
+        description: 'Send a message.',
+        confirm: 'visitor',
+      },
+    },
+  ),
+  entry(
+    'setActs',
+    { tree, id, acts: ['list|null', false] },
+    { op: 'setActs', tree: T, id: 'chart', acts: ['total'] },
+  ),
 ]
 
 /** The legend of the operations list: a type longer than 24 characters is one of these keys. */
@@ -1084,11 +1123,32 @@ const LIVE_OPS = new Set([
   'setOrigins',
 ])
 
-/** The guide, with the live rows before the last one for a site that uses live data. */
-const guideRows = (site: Head | undefined) =>
-  usesLive(site)
-    ? [...GUIDE_ROWS.slice(0, -1), ...LIVE_GUIDE, ...GUIDE_ROWS.slice(-1)]
-    : GUIDE_ROWS
+const hasTool = (n: unknown): boolean =>
+  isObj(n) && (n.tool !== undefined || arr(n.children).some(hasTool))
+
+/** Whether the site has `agents` or any tool: only then do the guide and the operations list name the tool operations. */
+const usesTools = (site: Head | undefined) => {
+  const doc: unknown = site?.doc
+  if (!isObj(doc)) return false
+  const owned = [...arr(doc.pages), ...arr(doc.components)]
+  return (
+    doc.agents !== undefined ||
+    [doc.header, doc.footer, ...owned.map(o => isObj(o) && o.root)].some(
+      hasTool,
+    )
+  )
+}
+
+/** As `LIVE_OPS`, for a site that declares tools. */
+const TOOL_OPS = new Set(['setAgents', 'setTool', 'setActs'])
+
+/** The guide, with the live and tool rows before the last one for a site that uses them. */
+const guideRows = (site: Head | undefined) => [
+  ...GUIDE_ROWS.slice(0, -1),
+  ...(usesLive(site) ? LIVE_GUIDE : []),
+  ...(usesTools(site) ? TOOLS_GUIDE : []),
+  ...GUIDE_ROWS.slice(-1),
+]
 
 // ---- the query
 
@@ -1257,8 +1317,8 @@ export function catalogue(
           .filter(
             v =>
               (query.what !== 'operations' ||
-                usesLive(site) ||
-                !LIVE_OPS.has(v.name)) &&
+                ((usesLive(site) || !LIVE_OPS.has(v.name)) &&
+                  (!TOOL_OPS.has(v.name) || usesTools(site)))) &&
               (query.what !== 'kinds' ||
                 v.name !== 'island' ||
                 registry.islands().length > 0),
@@ -1272,6 +1332,8 @@ export function catalogue(
           null,
           (query.what === 'guide' || query.what === 'operations') &&
             usesLive(site),
+          (query.what === 'guide' || query.what === 'operations') &&
+            usesTools(site),
         ),
         wrap(
           query.what === 'operations'

@@ -18,13 +18,13 @@ import { OPERATIONS } from '../../src/ops/catalogue.ts'
 import { diffAll } from '../../src/ops/diff.ts'
 import {
   bigPage,
-  kitRegistry,
   node,
   sampleRegistry,
   siteWith,
   text,
   twoPages,
 } from '../kit.ts'
+import { examplesFixture } from '../islandKit.ts'
 
 const reg = sampleRegistry()
 const T = { page: 'home' }
@@ -422,6 +422,9 @@ test('OP_NAMES lists the operations in table order, each once', () => {
       'setLiveSources',
       'setLive',
       'setGrants',
+      'setAgents',
+      'setTool',
+      'setActs',
     ],
   )
   assert.equal(new Set(OP_NAMES).size, OP_NAMES.length)
@@ -443,7 +446,7 @@ test('a refusal carries problems and no document, whichever step refused', () =>
 })
 
 test('an unknown operation name lists the allowed names', () => {
-  assert.equal(OP_NAMES.length, 34)
+  assert.equal(OP_NAMES.length, 37)
   const ps = refused(run([{ op: 'paint' }]))
   assert.deepEqual(ps[0].allowed, OP_NAMES)
 })
@@ -607,9 +610,10 @@ test('the note lists every new dead link, not one that was dead before', () => {
 })
 
 test('after plan, created and changed are the ids of the diff, for every operation', () => {
-  const registry = kitRegistry({ gpu: { enabled: true } })
+  const fixture = examplesFixture()
+  const { registry } = fixture
   const pair = (t: unknown, id: string) => `${JSON.stringify(t)}|${id}`
-  let doc = siteWith([text('t', 'Hello')])
+  let { doc } = fixture
   let seen = 0
   for (const [i, entry] of OPERATIONS.entries()) {
     const r = plan(doc, registry, req([entry.example], { key: `k${i}` }))

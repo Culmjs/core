@@ -579,3 +579,11 @@ test('100,000 siblings, reversed, diff in time that rules out a quadratic compar
   // linear: well under a second; the quadratic comparison of 10^5 siblings takes tens of seconds
   assert.ok(ms < 2000, `${ms} ms`)
 })
+
+test('a changed agents key is a site change and affects no page', () => {
+  const a = twoPages([], [])
+  const b = clone(a)
+  b.agents = { tools: true }
+  const d = ok(diffSites(a, b))
+  assert.deepEqual([d.site, d.pages, d.trees], [['agents'], [], []])
+})

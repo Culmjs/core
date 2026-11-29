@@ -396,3 +396,12 @@ test('removePage is refused when the page holds the last use of a component with
   d.pages[0].root.children!.push(use('u2'))
   ok(run('removePage', d, { page: 'about' }))
 })
+
+test('setAgents sets and clears the key, and refuses what is not an object or null', () => {
+  const on = ok(run('setAgents', base(), { agents: { tools: true } }))
+  assert.deepEqual(on.doc!.agents, { tools: true })
+  const off = ok(run('setAgents', on.doc!, { agents: null }))
+  assert.equal('agents' in off.doc!, false)
+  invalid(run('setAgents', base(), { agents: true }), { path: 'agents' })
+  invalid(run('setAgents', base(), {}), { path: 'agents' })
+})

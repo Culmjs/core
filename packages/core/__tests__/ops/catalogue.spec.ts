@@ -8,7 +8,7 @@ import { catalogue, OPERATIONS } from '../../src/ops/catalogue.ts'
 import { OP_NAMES, plan } from '../../src/ops/plan.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import type { BlockDef, Plugin } from '../../src/registry/index.ts'
-import { counter } from '../islandKit.ts'
+import { counter, examplesFixture, registryWith } from '../islandKit.ts'
 import { LOOK, kitRegistry, sampleRegistry, siteWith, text } from '../kit.ts'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,6 +27,7 @@ const liveSite = () => ({
   doc: {
     ...siteWith([text('t', 'Hello')]),
     backends: [{ name: 'api', url: 'https://api.example.com' }],
+    agents: { tools: true as const },
   },
   revision: 0,
 })
@@ -390,8 +391,9 @@ test('OPERATIONS has one entry per name in OP_NAMES, in that order', () => {
 })
 
 test('every operation example is accepted by plan on its fixture', () => {
-  const registry = kitRegistry({ gpu: { enabled: true } })
-  let doc = siteWith([text('t', 'Hello')])
+  const fixture = examplesFixture()
+  const { registry } = fixture
+  let { doc } = fixture
   for (const [i, entry] of OPERATIONS.entries()) {
     const r = plan(doc, registry, request([entry.example], `k${i}`))
     assert.equal(r.ok, true, `${entry.op}: ${JSON.stringify(r)}`)
@@ -814,9 +816,9 @@ test('catalogue never throws, whatever it is given', () => {
 const whole = (what: 'operations' | 'blocks', registry = kitRegistry()) =>
   ok(catalogue(registry, { what, site: liveSite() }))
 
-test('operations list: 34 strings and a legend, at most 2,500 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
+test('operations list: 37 strings and a legend, at most 2,500 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
   const r = whole('operations')
-  assert.equal(r.rows.length, 34)
+  assert.equal(r.rows.length, 37)
   for (const row of r.rows) assert.equal(typeof row, 'string')
   assert.equal(r.rows[0], 'add(tree:T, parent:string, index:number, node:N)')
   assert.deepEqual(Object.keys(r.legend), ['T', 'N', 'L', 'U', 'V'])
@@ -842,8 +844,9 @@ test('every type in an operation line is at most 24 characters or a legend key, 
 })
 
 test('operations id=<op> still returns fields and the example, and the examples are still accepted by plan in order', () => {
-  const registry = kitRegistry({ gpu: { enabled: true } })
-  let doc = siteWith([text('t', 'Hello')])
+  const fixture = examplesFixture()
+  const { registry } = fixture
+  let { doc } = fixture
   for (const [i, e] of OPERATIONS.entries()) {
     const d = ok(catalogue(registry, { what: 'operations', id: e.op }))
     assert.deepEqual(d.rows[0].example, e.example)
@@ -938,4 +941,24 @@ test('the guide names {google:, up:lato, set:name, foldOn and borderBottom, and 
 test('catalogue kinds id=icon gives the name hint with both forms', () => {
   const d = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'icon' }))
   assert.match(JSON.stringify(d), /set:name/)
+})
+
+test("an island's detail view lists its acts with class and description; the list row does not", () => {
+  const acts = [
+    { name: 'total', description: 'Read the total.', class: 'read' as const },
+  ]
+  const registry = registryWith(counter({ acts }))
+  const d = ok(catalogue(registry, { what: 'blocks', id: 'island:counter' }))
+  assert.deepEqual(d.acts, [
+    { name: 'total', class: 'read', description: 'Read the total.' },
+  ])
+  const row = all(registry).find(r => r.island === 'counter')!
+  assert.equal('acts' in row, false)
+  const bare = ok(
+    catalogue(registryWith(counter()), {
+      what: 'blocks',
+      id: 'island:counter',
+    }),
+  )
+  assert.equal('acts' in bare, false)
 })

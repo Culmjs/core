@@ -1,6 +1,6 @@
 import { createRegistry } from '../src/index.ts'
 import type { IslandDef, Node, Plugin, Registry } from '../src/index.ts'
-import { siteWith, text } from './kit.ts'
+import { kitRegistry, siteWith, text } from './kit.ts'
 
 export const counter = (more: Partial<IslandDef> = {}): IslandDef => ({
   name: 'counter',
@@ -97,4 +97,43 @@ export const withUses = (n: number, more: Partial<Node> = {}) => {
     { id: 'box1', name: 'Box', root: island('part'), props: [], variants: [] },
   ] as never
   return doc
+}
+
+/** What the operation examples of the catalogue start from: `setTool` acts on the form `f`, `setActs` on the island `chart`. */
+export const examplesFixture = () => {
+  const registry = kitRegistry({ gpu: { enabled: true } })
+  registry.use({
+    name: 'isl',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'in-page',
+    islands: [
+      counter({
+        acts: [
+          { name: 'total', description: 'Read the total.', class: 'read' },
+        ],
+      }),
+    ],
+  })
+  const doc = siteWith([
+    text('t', 'Hello'),
+    {
+      id: 'f',
+      kind: 'form',
+      name: 'f',
+      slot: {},
+      children: [
+        {
+          id: 'em',
+          kind: 'field',
+          name: 'em',
+          slot: {},
+          props: { name: 'email', label: 'Email' } as never,
+        },
+      ],
+    },
+    island('chart'),
+  ])
+  return { registry, doc }
 }

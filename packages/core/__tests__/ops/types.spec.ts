@@ -70,6 +70,9 @@ const ops: { [K in Op['op']]: Extract<Op, { op: K }> } = {
   setValues: { op: 'setValues', values: [] },
   setLiveSources: { op: 'setLiveSources', sources: [] },
   setGrants: { op: 'setGrants', grants: [] },
+  setAgents: { op: 'setAgents', agents: null },
+  setTool: { op: 'setTool', tree: t, id: 'a', tool: null },
+  setActs: { op: 'setActs', tree: t, id: 'a', acts: null },
   setLive: { op: 'setLive', tree: t, id: 'a', live: null },
   insertBlock: {
     op: 'insertBlock',
@@ -128,8 +131,8 @@ const ops: { [K in Op['op']]: Extract<Op, { op: K }> } = {
   setFonts: { op: 'setFonts', fonts: ['sys:sans'] },
 }
 
-test('the 34 operations', () => {
+test('the 37 operations', () => {
   const names = Object.values(ops).map(o => o.op)
-  assert.equal(new Set(names).size, 34)
+  assert.equal(new Set(names).size, 37)
   assert.deepEqual(names, Object.keys(ops))
 })

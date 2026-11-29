@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { catalogue } from '../../src/ops/catalogue.ts'
-import { GUIDE } from '../../src/ops/guide.ts'
+import { GUIDE, TOOLS_GUIDE } from '../../src/ops/guide.ts'
 import { kitRegistry, siteWith, text } from '../kit.ts'
 import { counter, registryWith } from '../islandKit.ts'
 
@@ -106,4 +106,47 @@ test('the island kind is listed only when the registry has an island, and is fou
   assert.ok(kinds(registryWith(counter())).some(k => k.startsWith('island(')))
   for (const r of [reg, registryWith(counter())])
     assert.equal(catalogue(r, { what: 'kinds', id: 'island' }).ok, true)
+})
+
+const TOOL_OPS = ['setAgents', 'setTool', 'setActs']
+const bareDoc = () => siteWith([text('t', 'Hi')])
+const withTool = () =>
+  siteWith([{ ...text('t', 'Hi'), tool: { name: 'go', description: 'Goes.' } }])
+
+test('a site without agents or a tool lists no tool operation, in the guide or the operations list', () => {
+  for (const op of TOOL_OPS) {
+    assert.ok(!read('guide', bareDoc()).join('\n').includes(`${op} `), op)
+    assert.ok(
+      !read('operations', bareDoc()).some(o => o.startsWith(`${op}(`)),
+      op,
+    )
+    const r = catalogue(reg, {
+      what: 'operations',
+      id: op,
+      site: { doc: bareDoc(), revision: 0 },
+    })
+    assert.equal(r.ok, true, op)
+  }
+})
+
+test('agents or any tool brings the tool operations and one guide row, before the last row', () => {
+  const header = bareDoc()
+  header.header.tool = { name: 'go', description: 'Goes.' }
+  for (const doc of [
+    { ...bareDoc(), agents: { tools: true as const } },
+    withTool(),
+    header,
+  ]) {
+    const g = read('guide', doc)
+    assert.equal(g.length, GUIDE.length + 1)
+    assert.equal(g.at(-1), GUIDE.at(-1))
+    assert.equal(g.at(-2), TOOLS_GUIDE[0])
+    for (const op of TOOL_OPS) {
+      assert.ok(g.at(-2)!.includes(`${op} `), op)
+      assert.ok(
+        read('operations', doc).some(o => o.startsWith(`${op}(`)),
+        op,
+      )
+    }
+  }
 })

@@ -265,6 +265,7 @@ export function diffAll(
     'liveSources',
     'grants',
     'navigation',
+    'agents',
   ])
     if (!same(da[k], db[k])) site.push(k)
   const order = (m: Map<string, unknown>, o: Map<string, unknown>) =>

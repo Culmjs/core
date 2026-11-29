@@ -248,6 +248,21 @@ export const setOrigins: OpFn<'setOrigins'> = (doc, _registry, op) => {
   return done(next)
 }
 
+/** Tools on or off; `null` takes the key away, which is off. The checks of the document judge the object. */
+export const setAgents: OpFn<'setAgents'> = (doc, _registry, op) => {
+  const o = op as unknown as Fields
+  if (o.agents !== null && !isObj(o.agents))
+    return bad('agents must be an object, or null to remove it.', {
+      path: 'agents',
+    })
+  const unsafe = checkSafe(o, undefined, ['agents'])
+  if (unsafe) return unsafe
+  const next = { ...doc }
+  if (o.agents === null) delete next.agents
+  else next.agents = o.agents as SiteDocument['agents']
+  return done(next)
+}
+
 export const setLook: OpFn<'setLook'> = (doc, _registry, op) => {
   const o = op as unknown as Fields
   if (!isObj(o.look)) return bad('look must be an object.', { path: 'look' })
