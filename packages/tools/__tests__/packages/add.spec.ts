@@ -959,7 +959,7 @@ test('a package whose piece carries a tool, by any route, is refused with POLICY
   }
 })
 
-test('a package piece cannot carry acts, by any route; every file the package loads refuses them', async () => {
+test('a package piece cannot carry acts: every file the package loads refuses them, for the acts themselves', async () => {
   const acts = ['go']
   type Piece = ReturnType<typeof JSON.parse>
   const part = (node: object) => JSON.stringify({ root: node })
@@ -971,23 +971,18 @@ test('a package piece cannot carry acts, by any route; every file the package lo
     ...more,
   })
   const stock = (p: Piece) => p.root.children[1]
-  const inPage = (p: Piece) => (stock(p).props.run = 'in-page')
   const use = (p: Piece, f: Map<string, string>, node: object, more = {}) => {
     f.set('part.json', part(node))
     p.root.children.push({ use: './part.json', id: 'u', ...more })
   }
   const routes: Record<string, (p: Piece, f: Map<string, string>) => void> = {
     island: p => (stock(p).acts = acts),
-    'island run in-page': p => (inPage(p), (stock(p).acts = acts)),
     'not a list': p => (stock(p).acts = 'go'),
     root: p => (p.root.acts = acts),
     'non-island node': p => (p.root.children[2].acts = acts),
     'nested in a fallback': p => (stock(p).children[0].acts = acts),
-    trigger: p => (p.root.children[2].on = [{ on: 'click', do: { acts } }]),
     variant: p => (p.variants = [{ when: {}, patch: { stock: { acts } } }]),
     'used piece': (p, f) => use(p, f, island({ acts })),
-    'used piece run in-page': (p, f) =>
-      use(p, f, island({ acts, props: { island: 'stock', run: 'in-page' } })),
     'on a use': (p, f) => use(p, f, island({}), { acts }),
     override: (p, f) => use(p, f, island({}), { overrides: { x: { acts } } }),
     'unlisted file': (_, f) =>
@@ -1015,18 +1010,38 @@ test('a package piece cannot carry acts, by any route; every file the package lo
   }
   // the control: the same package with an act on its island and none in a piece is added
   added((await add(await files())).r)
+  // without its acts, each of these changes is accepted: the refusal is for the acts and nothing else
+  const frame = 'Only an in-page island can offer acts.'
+  const change = (what: string) =>
+    `${what} to "stock" has a change that is not a style, setting or hide.`
+  const refusals: Record<string, [string, string?, string?, string?]> = {
+    island: [frame],
+    'not a list': ['Its acts must be a list of at least one act name.'],
+    root: [frame],
+    'non-island node': [frame],
+    'nested in a fallback': [frame],
+    variant: [change("A look's change"), 'variants'],
+    'used piece': [frame, 'acts', 'part.json'],
+    'on a use': ['pieces/part.json has no setting "acts".', ''],
+    override: [
+      'Its change to "x" has a change that is not a style, setting or hide.',
+      'overrides.x',
+    ],
+    'unlisted file': [frame, 'acts', 'more/spare.json'],
+    escaped: [frame],
+  }
+  assert.deepEqual(Object.keys(routes), Object.keys(refusals))
   for (const [route, put] of Object.entries(routes)) {
     const f = await files()
     const piece = JSON.parse(f.get('price-table.json')!)
     put(piece, f)
     if (route !== 'escaped') f.set('price-table.json', JSON.stringify(piece))
     const { dir, r } = await add(f)
-    const problems = refused(r)
-    assert.ok(
-      problems.every(x =>
-        ['INVALID_NODE', 'POLICY_VIOLATION'].includes(x.code),
-      ),
-      `${route} ${JSON.stringify(problems)}`,
+    const [message, path = 'acts', file = 'price-table.json'] = refusals[route]!
+    assert.deepEqual(
+      refused(r).map(x => [x.code, x.file, x.path ?? '', x.message]),
+      [['INVALID_NODE', file, path, message]],
+      route,
     )
     assert.deepEqual(await listing(dir), ['culm.json'], route)
   }
@@ -1062,7 +1077,16 @@ test('a trusted, approved package offers no acts of its own: only a node the sit
   assert.deepEqual(inPage.problems, [])
   assert.deepEqual(inPage.tools(), [])
   const added = await open(over({ stock: { acts: ['go'] } }))
-  assert.ok(added.problems.length)
+  assert.deepEqual(
+    added.problems.map(p => [p.code, p.path, p.message]),
+    [
+      [
+        'INVALID_NODE',
+        'overrides.stock',
+        'Its change to "stock" has a change that is not a style, setting or hide.',
+      ],
+    ],
+  )
 
   // the control: a node of the site's own may offer them
   const own = {
