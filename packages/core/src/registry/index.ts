@@ -25,7 +25,12 @@ export type { Declaration } from './declaration.ts'
 export type { EffectDef, RegisteredEffect } from './effect.ts'
 export type { GpuCapability, GpuEffectDef, GpuOptions } from './gpu.ts'
 export { ISLAND_NAME, islandProblems } from './island.ts'
-export type { IslandDef, IslandProblem, RegisteredIsland } from './island.ts'
+export type {
+  IslandAct,
+  IslandDef,
+  IslandProblem,
+  RegisteredIsland,
+} from './island.ts'
 export { createRegistry } from './registry.ts'
 export type { PackageEntry, Plugin, Registry } from './registry.ts'
 export type { Rule } from './rule.ts'

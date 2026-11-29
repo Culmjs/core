@@ -1,6 +1,12 @@
 export { emptySite } from './empty.ts'
 export { hasSignIn } from './app.ts'
-export { INPUT_TABLE, isPlainText, postedName } from './tools.ts'
+export {
+  INPUT_TABLE,
+  fieldType,
+  isPlainText,
+  postedName,
+  settingType,
+} from './tools.ts'
 export type { InputRow } from './tools.ts'
 export type {
   Backend,

@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { INPUT_TABLE, isPlainText, postedName } from '../../src/index.ts'
+import {
+  fieldType,
+  isPlainText,
+  postedName,
+  settingType,
+} from '../../src/index.ts'
 
-const field = (name: string, input?: string) =>
-  INPUT_TABLE.find(
-    r =>
-      !r.setting &&
-      (r.name === undefined || r.name === name) &&
-      (r.input === undefined || r.input === input),
-  )?.type
-const setting = (type: string) =>
-  INPUT_TABLE.find(r => r.setting === type)?.type
+const field = (name: string, input?: string) => fieldType({ name, input })
+const setting = settingType
 
 test('a field posts under one of four names', () => {
   for (const n of ['email', 'message', 'subject', 'name'])

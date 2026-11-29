@@ -1,0 +1,394 @@
+/**
+ * Where each declared tool and act comes from: every origin rule, for `toolsOf` and for validation. It is in `validate` rather than
+ * `registry` because it reads the composed trees, and `unrollInstances` is above the registry.
+ */
+import {
+  walk,
+  type Node,
+  type SiteDocument,
+  type Tool,
+} from '../document/index.ts'
+import { LAYERS } from '../document/kinds.ts'
+import { nameOk } from '../document/app.ts'
+import { isObj } from '../document/rules.ts'
+import { fieldType, postedName, settingType } from '../document/tools.ts'
+import { shownAtLayout } from '../document/visibility.ts'
+import type { Registry } from '../registry/index.ts'
+import { islandProblems, runsIn, type IslandAct } from '../registry/island.ts'
+import { unrollEnv, unrollInstances, type Budget } from './unroll.ts'
+
+export type Origin =
+  | { kind: 'liveForm' | 'staticForm'; form: Node; fields: Node[] }
+  | {
+      kind: 'triggerLoaded'
+      node: Node
+      fire: Node
+      fields: Node[]
+      class: 'read' | 'send'
+    }
+  | { kind: 'clickTrigger'; node: Node }
+  | { kind: 'islandActs'; node: Node; acts: IslandAct[] }
+
+export type Reason =
+  | 'noOrigin'
+  | 'manyOrigins'
+  /** Its triggers or form setting make none of the origins. */
+  | 'notOffered'
+  | 'secondTrigger'
+  | 'noFire'
+  | 'manyFires'
+  | 'fireSecondTrigger'
+  /** Two fields of a static form post under one name; `field` is the second. */
+  | 'sharedName'
+  /** `field` has no description, label or placeholder. */
+  | 'undescribed'
+  /** The node is on or inside a form that holds a password `field`. */
+  | 'password'
+  | 'actsNotIsland'
+  | 'actsAndTool'
+  | 'actUndeclared'
+  /** The island's own declaration has problems, which the island checks report. */
+  | 'badIsland'
+
+export type Found = {
+  /** As composed: a component part has the id `<use>.<part>`. */
+  node: Node
+  /** Something around it repeats. */
+  inRepeat: boolean
+  /** How often the component it came from is used on the page; 1 for a node of the page itself. */
+  uses: number
+  /** Hidden on every layout, by itself or by something around it. */
+  hidden: boolean
+} & ({ origin: Origin } | { reason: Reason; field?: Node })
+
+export type JsonSchema = {
+  type: 'object'
+  properties: Record<
+    string,
+    { type: 'string' | 'number' | 'boolean'; description: string }
+  >
+  required?: string[]
+}
+
+export type ToolEntry = {
+  name: string
+  description: string
+  input: JsonSchema
+  class: 'read' | 'page' | 'send'
+  /** The node that carries the declaration. */
+  node: string
+  /** The node whose trigger loads a live node. */
+  fire?: string
+  confirm?: 'visitor'
+}
+
+type Spot = { node: Node; up: Spot | null }
+
+/** Marks a node of a composed tree with the component it was copied from. */
+const FROM = '__from'
+const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
+
+const chain = (s: Spot | null): Spot[] => {
+  const out: Spot[] = []
+  for (; s; s = s.up) out.push(s)
+  return out
+}
+const hidden = (s: Spot) => {
+  const around = chain(s)
+  return !LAYOUTS.some(l => around.every(a => shownAtLayout(a.node, l)))
+}
+const triggers = (n: Node) => (Array.isArray(n.on) ? n.on.filter(isObj) : [])
+const declares = (n: Node) => n.tool !== undefined || n.acts !== undefined
+
+/** The header, the page and the footer with every component use unrolled, and the declarations a use itself carries, which the unroll drops. */
+function compose(doc: SiteDocument, registry: Registry, pageId: string) {
+  const page = doc.pages.find(p => p.id === pageId)
+  if (!page) return
+  const ids = new Map(doc.components.map(c => [c.root, c.id]))
+  const calls = new Map<string, number>()
+  const dropped: Spot[] = []
+  const spots: Spot[] = []
+  const visit = (node: Node, up: Spot | null, into: Spot[], uses = false) => {
+    const spot = { node, up }
+    if (!uses || (node.kind === 'instance' && declares(node))) into.push(spot)
+    for (const k of node.children ?? []) visit(k, spot, into, uses)
+  }
+  const env = {
+    ...unrollEnv(doc, registry.kinds()),
+    masterRoot: (root: Node) => {
+      const id = ids.get(root)!
+      calls.set(id, (calls.get(id) ?? 0) + 1)
+      // a use written inside a master loses its own declaration the same way
+      visit(root, null, dropped, true)
+      const copy = structuredClone(root)
+      walk(copy, n => void Object.assign(n, { [FROM]: id }))
+      return copy
+    },
+  }
+  const budget: Budget = { n: 0, over: false }
+  for (const root of [doc.header, page.root, doc.footer]) {
+    visit(root, null, dropped, true)
+    visit(unrollInstances(root, doc.components, env, budget), null, spots)
+  }
+  const uses = (n: Node) =>
+    calls.get((n as Node & { [FROM]?: string })[FROM]!) ?? 1
+  return { spots, dropped, uses }
+}
+
+const found = (s: Spot, uses: number) => ({
+  node: s.node,
+  inRepeat: chain(s.up).some(a => a.node.repeat !== undefined),
+  uses,
+  hidden: hidden(s),
+})
+
+/** Every node of a page, header and footer that declares a tool or acts, with its one origin or why it has none. */
+export function originsOf(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): Found[] {
+  const page = compose(doc, registry, pageId)
+  if (!page) return []
+  const { spots, dropped, uses } = page
+  return [
+    ...dropped.map(s => ({
+      ...found(s, 1),
+      reason: (s.node.tool === undefined
+        ? 'actsNotIsland'
+        : 'noOrigin') as Reason,
+    })),
+    ...spots
+      .filter(s => declares(s.node))
+      .map(s => ({
+        ...found(s, uses(s.node)),
+        ...originOf(doc, registry, spots, s),
+      })),
+  ]
+}
+
+type Judged = { origin: Origin } | { reason: Reason; field?: Node }
+
+function originOf(
+  doc: SiteDocument,
+  registry: Registry,
+  spots: Spot[],
+  spot: Spot,
+): Judged {
+  const { node } = spot
+  const form = chain(spot).find(a => a.node.kind === 'form')
+  const inForm = form
+    ? spots.filter(s => s.node.kind === 'field' && chain(s).includes(form))
+    : []
+  const secret = inForm.find(
+    s => fieldType({ ...s.node.props }) === 'refused',
+  )?.node
+  if (secret) return { reason: 'password', field: secret }
+
+  if (node.acts !== undefined) {
+    if (node.tool !== undefined) return { reason: 'actsAndTool' }
+    const def =
+      node.kind === 'island'
+        ? registry.island(node.props?.island as string)
+        : undefined
+    if (!def || runsIn(def, node.props) !== 'page')
+      return { reason: 'actsNotIsland' }
+    if (islandProblems(def).length) return { reason: 'badIsland' }
+    const acts = Array.isArray(node.acts)
+      ? node.acts.map(name => def.acts?.find(a => a.name === name))
+      : [undefined]
+    return acts.every(a => a !== undefined)
+      ? { origin: { kind: 'islandActs', node, acts } }
+      : { reason: 'actUndeclared' }
+  }
+
+  const on = triggers(node)
+  const clicks = on.filter(t => t.on === 'click')
+  const isForm = node.kind === 'form'
+  const kinds = [
+    isForm && node.live?.load === 'submit' && 'liveForm',
+    // the page's scripts stop a native submit on a form with a submit trigger, or with a live node at or inside it
+    isForm &&
+      !on.some(t => t.on === 'submit') &&
+      !spots.some(s => s.node.live !== undefined && chain(s).includes(spot)) &&
+      'staticForm',
+    node.live?.load === 'trigger' && 'triggerLoaded',
+    clicks.some(t => offered(t.do, node, spots)) && 'clickTrigger',
+  ].filter(k => typeof k === 'string') as Origin['kind'][]
+  if (kinds.length > 1) return { reason: 'manyOrigins' }
+  const kind = kinds[0]
+  if (!kind) return { reason: on.length ? 'notOffered' : 'noOrigin' }
+
+  if (kind === 'clickTrigger')
+    return clicks.length > 1
+      ? { reason: 'secondTrigger' }
+      : { origin: { kind, node } }
+
+  const shown = inForm.filter(s => !hidden(s)).map(s => s.node)
+  const sent = Object.values(node.live?.send ?? {})
+  const read = shown.filter(
+    f =>
+      nameOk(f.props?.key) &&
+      sent.some(v => isObj(v) && 'field' in v && v.field === f.props!.key),
+  )
+  let origin: Origin
+  if (kind === 'triggerLoaded') {
+    const loads = (n: Node) =>
+      triggers(n).find(
+        t =>
+          (t.on === 'click' || t.on === 'submit') &&
+          isObj(t.do) &&
+          'load' in t.do &&
+          t.do.load === node.id,
+      )
+    const fires = spots.filter(s => s.node !== node && loads(s.node))
+    if (fires.length !== 1)
+      return { reason: fires.length ? 'manyFires' : 'noFire' }
+    const fire = fires[0]!.node
+    const event = loads(fire)!.on
+    if (triggers(fire).filter(t => t.on === event).length > 1)
+      return { reason: 'fireSecondTrigger' }
+    const source = doc.liveSources?.find(s => s.name === node.live!.source)
+    const quiet = ![
+      ...(node.live!.then ?? []),
+      ...(node.live!.else ?? []),
+    ].some(r => 'store' in r || 'clear' in r || 'goTo' in r)
+    origin = {
+      kind,
+      node,
+      fire,
+      fields: read,
+      class:
+        source && (source.method ?? 'GET') === 'GET' && quiet ? 'read' : 'send',
+    }
+  } else
+    origin = {
+      kind: kind as 'liveForm' | 'staticForm',
+      form: node,
+      fields: kind === 'liveForm' ? read : shown,
+    }
+
+  const names = new Set<string>()
+  for (const { name, field } of paramsOf(origin)) {
+    if (names.has(name)) return { reason: 'sharedName', field }
+    names.add(name)
+    if (!describe(field)) return { reason: 'undescribed', field }
+  }
+  return { origin }
+}
+
+/** Whether a click doing `d` only changes the page. */
+function offered(d: unknown, node: Node, spots: Spot[]): boolean {
+  if (!isObj(d)) return false
+  if (['set', 'toggle', 'step', 'scrollTo'].some(k => k in d)) return true
+  // `open` and `close`: only as the browser's own command on a button (see `nativeCommand` in compile)
+  const id = d.open ?? d.close
+  if (node.kind !== 'button' || node.props?.command !== undefined) return false
+  const layer = spots.find(s => s.node.id === id)?.node.props?.layer
+  return typeof layer === 'string' && LAYERS.includes(layer)
+}
+
+/** A form tool's parameters: the name each is called by, and its field. */
+function paramsOf(o: Origin): { name: string; field: Node }[] {
+  if (o.kind === 'clickTrigger' || o.kind === 'islandActs') return []
+  if (o.kind === 'staticForm')
+    return o.fields.map(field => ({
+      name: postedName({ ...field.props }),
+      field,
+    }))
+  const { live } = o.kind === 'triggerLoaded' ? o.node : o.form
+  return Object.entries(live?.send ?? {}).flatMap(([name, v]) => {
+    const field =
+      isObj(v) && 'field' in v
+        ? o.fields.find(f => f.props!.key === v.field)
+        : undefined
+    return field ? [{ name, field }] : []
+  })
+}
+
+const describe = ({ props }: Node) =>
+  [props?.description, props?.label, props?.placeholder].find(
+    (s): s is string => typeof s === 'string' && s !== '',
+  )
+
+type Param = {
+  name: string
+  type: 'string' | 'number' | 'boolean'
+  description: string
+  required?: boolean
+}
+
+function schema(params: Param[]): JsonSchema {
+  const required = params.filter(p => p.required).map(p => p.name)
+  return {
+    type: 'object',
+    properties: Object.fromEntries(
+      params.map(p => [p.name, { type: p.type, description: p.description }]),
+    ),
+    ...(required.length ? { required } : {}),
+  }
+}
+
+function entries(f: Found): ToolEntry[] {
+  if (!('origin' in f)) return []
+  const { origin: o, node } = f
+  if (o.kind === 'islandActs')
+    return o.acts.map(a => ({
+      name: a.name,
+      description: a.description,
+      class: a.class,
+      node: node.id,
+      // `badIsland` has left out every input whose type has no row
+      input: schema(
+        (a.input ?? []).map(s => ({
+          name: s.key,
+          type: settingType(s.type) as Param['type'],
+          description: s.label,
+        })),
+      ),
+    }))
+  const tool = node.tool as Tool | null
+  if (typeof tool?.name !== 'string' || typeof tool.description !== 'string')
+    return []
+  const isForm = o.kind === 'liveForm' || o.kind === 'staticForm'
+  return [
+    {
+      name: tool.name,
+      description: tool.description,
+      class:
+        o.kind === 'clickTrigger'
+          ? 'page'
+          : o.kind === 'triggerLoaded'
+            ? o.class
+            : 'send',
+      node: node.id,
+      input: schema(
+        paramsOf(o).map(({ name, field }) => ({
+          name,
+          // a password field has already refused the whole declaration
+          type: fieldType({ ...field.props }) as Param['type'],
+          description: describe(field)!,
+          required: !!field.props!.required,
+        })),
+      ),
+      ...(o.kind === 'triggerLoaded' ? { fire: o.fire.id } : {}),
+      ...(isForm && tool.confirm === 'visitor'
+        ? { confirm: tool.confirm }
+        : {}),
+    },
+  ]
+}
+
+/** The tools a page declares, whether or not the site has them on. Never throws; a declaration with no single origin is left out. */
+export function toolsOf(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): ToolEntry[] {
+  try {
+    return originsOf(doc, registry, pageId).flatMap(entries)
+  } catch {
+    // a document too broken to read: `validateSite` says why
+    return []
+  }
+}

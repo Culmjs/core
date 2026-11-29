@@ -26,4 +26,17 @@ export const INPUT_TABLE: readonly InputRow[] = [
   // `link` has no row: its value is an object.
 ]
 
+/** The schema type of a field, from its props. The catch-all row means there is always one. */
+export const fieldType = (props: Record<string, unknown>) =>
+  INPUT_TABLE.find(
+    r =>
+      !r.setting &&
+      (r.name === undefined || r.name === postedName(props)) &&
+      (r.input === undefined || r.input === props.input),
+  )!.type
+
+/** The schema type of an island setting type; undefined: it cannot be an input. */
+export const settingType = (type: string) =>
+  INPUT_TABLE.find(r => r.setting === type)?.type
+
 export const isPlainText = (s: string): boolean => !/[<>]/.test(s)

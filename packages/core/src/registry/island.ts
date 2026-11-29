@@ -1,5 +1,6 @@
 import type { Code } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
+import { isPlainText, settingType } from '../document/tools.ts'
 import type { Setting } from './block.ts'
 import type { Declaration } from './declaration.ts'
 import { sha256BytesHex } from './sha256.ts'
@@ -8,6 +9,14 @@ import { sha256BytesHex } from './sha256.ts'
 export const ISLAND_MODULE_MAX = 20_000
 export const ISLAND_LOADS = ['now', 'idle', 'visible', 'interact'] as const
 export const ISLAND_NAME = /^[a-z][a-z0-9-]{0,31}$/
+
+/** Something a visiting agent can ask an island to do. */
+export type IslandAct = {
+  name: string
+  description: string
+  input?: Setting[]
+  class: 'read' | 'page' | 'send'
+}
 
 /**
  * A piece of a page a person's module draws once the page has loaded. `module` is ES module source text: core hashes it and counts its
@@ -28,6 +37,7 @@ export type IslandDef = {
   persistent?: true
   /** At most 500 characters, for a person or an agent. */
   guide?: string
+  acts?: IslandAct[]
 }
 /**
  * An island as the registry holds it: its plug-in's name and trust go with it. A plug-in named like a package of the project is that
@@ -138,45 +148,82 @@ export function islandProblems(def: unknown): IslandProblem[] {
     !(typeof def.guide === 'string' && def.guide.length <= 500)
   )
     bad('Its guide is text of at most 500 characters.', 'guide')
-  if (def.settings !== undefined) {
-    if (!Array.isArray(def.settings) || def.settings.length > 32)
-      bad('Its settings are a list of at most 32.', 'settings')
-    else {
-      const seen = new Set<string>()
-      def.settings.forEach((x: unknown, i) => {
-        const at = `settings.${i}`
-        if (
-          !isObj(x) ||
-          !keyOk(x.key) ||
-          seen.has(x.key) ||
-          typeof x.label !== 'string' ||
-          !SETTING_TYPES.includes(x.type as string)
-        )
-          return bad(
-            'A setting needs a "key" (a letter, then letters and digits), a "label" and a "type".',
-            at,
-          )
-        seen.add(x.key)
-        if ('actions' in x || 'fn' in x)
-          bad('An island setting has no actions or function.', at)
-        if (
-          x.type === 'select' &&
-          !(
-            Array.isArray(x.options) &&
-            x.options.length &&
-            x.options.every(
-              o =>
-                isObj(o) &&
-                typeof o.value === 'string' &&
-                typeof o.label === 'string',
-            )
-          )
-        )
-          bad('A select needs "options" as labels and values.', `${at}.options`)
-      })
-    }
-  }
+  if (def.settings !== undefined)
+    settingProblems(def.settings, 'settings', 'Its settings are', bad)
+  if (def.acts !== undefined) actProblems(def.acts, bad)
   return out
+}
+
+type Bad = (message: string, path: string) => void
+
+/** A list of settings: the island's own, or the input of one of its acts. */
+function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
+  if (!Array.isArray(list) || list.length > 32)
+    return bad(`${what} a list of at most 32.`, path)
+  const seen = new Set<string>()
+  list.forEach((x: unknown, i) => {
+    const at = `${path}.${i}`
+    if (
+      !isObj(x) ||
+      !keyOk(x.key) ||
+      seen.has(x.key) ||
+      typeof x.label !== 'string' ||
+      !SETTING_TYPES.includes(x.type as string)
+    )
+      return bad(
+        'A setting needs a "key" (a letter, then letters and digits), a "label" and a "type".',
+        at,
+      )
+    seen.add(x.key)
+    if ('actions' in x || 'fn' in x)
+      bad('An island setting has no actions or function.', at)
+    if (
+      x.type === 'select' &&
+      !(
+        Array.isArray(x.options) &&
+        x.options.length &&
+        x.options.every(
+          o =>
+            isObj(o) &&
+            typeof o.value === 'string' &&
+            typeof o.label === 'string',
+        )
+      )
+    )
+      bad('A select needs "options" as labels and values.', `${at}.options`)
+  })
+}
+
+function actProblems(acts: unknown, bad: Bad) {
+  if (!Array.isArray(acts)) return bad('Its acts are a list.', 'acts')
+  const seen = new Set<unknown>()
+  acts.forEach((x: unknown, i) => {
+    const at = `acts.${i}`
+    if (!isObj(x))
+      return bad('An act needs a "name", a "description" and a "class".', at)
+    for (const k of ['name', 'description'] as const)
+      if (typeof x[k] !== 'string' || !x[k] || !isPlainText(x[k]))
+        bad(`An act "${k}" is text with no "<" or ">".`, `${at}.${k}`)
+    if (seen.has(x.name)) bad('Two of its acts have one name.', `${at}.name`)
+    seen.add(x.name)
+    if (!['read', 'page', 'send'].includes(x.class as string))
+      bad('An act "class" is read, page or send.', `${at}.class`)
+    if (x.input === undefined) return
+    settingProblems(x.input, `${at}.input`, 'An act input is', bad)
+    if (Array.isArray(x.input))
+      x.input.forEach((s: unknown, j) => {
+        // a type that is no setting type at all is already reported above
+        if (
+          isObj(s) &&
+          SETTING_TYPES.includes(s.type as string) &&
+          !settingType(s.type as string)
+        )
+          bad(
+            `A "${s.type as string}" setting cannot be an act input.`,
+            `${at}.input.${j}`,
+          )
+      })
+  })
 }
 
 /** The integrity text of some bytes, as a tag's `integrity` and the policy's `script-src` write it. */
