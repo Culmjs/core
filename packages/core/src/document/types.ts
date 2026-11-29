@@ -710,6 +710,16 @@ export type ControlField =
   | 'hidden'
   | 'limit'
 
+/** A node offered to agents as a tool. */
+export type Tool = {
+  name: string
+  description: string
+  /** Form tools only. Absent: the form submits when the tool is called. */
+  confirm?: 'visitor'
+}
+/** Absent from a site: tools are off. */
+export type Agents = { tools: true }
+
 export type Node = {
   id: string
   kind: Kind
@@ -737,6 +747,9 @@ export type Node = {
   motion?: Motion
   /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, ready, empty or error. */
   live?: Live
+  tool?: Tool
+  /** In-page island only: names of acts the island declares. */
+  acts?: string[]
   /**
    * This node must stay in the site: it is not hidden, and operations refuse to remove it. A `form` and a `field` count as required unless marked `false`.
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.
@@ -822,4 +835,5 @@ export type SiteDocument = {
   grants?: Grant[]
   /** `swap`: a link to another page of the site replaces the page body without a reload. */
   navigation?: 'swap'
+  agents?: Agents
 }

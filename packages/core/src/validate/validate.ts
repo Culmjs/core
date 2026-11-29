@@ -39,6 +39,7 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   liveSources: true,
   grants: true,
   navigation: true,
+  agents: true,
 })
 export const PAGE_KEYS = fieldsOf<Page>({
   id: true,
@@ -301,6 +302,16 @@ export function checkDocument(
     typeof doc.centreMaxWidth !== 'boolean'
   )
     bad('centreMaxWidth must be true or false.', 'centreMaxWidth')
+  const agents = doc.agents
+  if (
+    agents !== undefined &&
+    !(
+      isObj(agents) &&
+      Object.keys(agents).length === 1 &&
+      agents.tools === true
+    )
+  )
+    bad('agents must be { "tools": true }, or left out.', 'agents')
   checkApp(doc, out, registry)
   if (doc.languages !== undefined) {
     if (!Array.isArray(doc.languages) || doc.languages.length > 50)

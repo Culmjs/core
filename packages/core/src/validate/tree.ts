@@ -95,6 +95,9 @@ export const NODE_KEYS = fieldsOf<Node>({
   on: true,
   motion: true,
   live: true,
+  // these two only let the key through; their values are not checked here
+  tool: true,
+  acts: true,
   // only lets the key through; Task 6 checks its value and the rules
   required: true,
 })

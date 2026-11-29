@@ -1,5 +1,7 @@
 export { emptySite } from './empty.ts'
 export { hasSignIn } from './app.ts'
+export { INPUT_TABLE, isPlainText, postedName } from './tools.ts'
+export type { InputRow } from './tools.ts'
 export type {
   Backend,
   Grant,
@@ -45,6 +47,7 @@ export {
   walk,
 } from './tree.ts'
 export type {
+  Agents,
   AssetId,
   Blend,
   Box,
@@ -98,6 +101,7 @@ export type {
   StateDecl,
   Style,
   StyleLayer,
+  Tool,
   Track,
   Trigger,
   TriggerDo,

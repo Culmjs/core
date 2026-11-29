@@ -598,3 +598,45 @@ test('a page id must be an id', () => {
     assert.equal(r[0].path, 'pages.0.id', id)
   }
 })
+
+test('agents is absent or exactly { tools: true }', () => {
+  const found = (agents?: unknown) =>
+    validateSite(
+      { ...base(), ...(agents === undefined ? {} : { agents }) },
+      reg,
+    ).map(p => [p.code, p.path])
+  assert.deepEqual(found(), [])
+  assert.deepEqual(found({ tools: true }), [])
+  for (const bad of [
+    {},
+    { tools: false },
+    { tools: 'yes' },
+    { tools: true, more: 1 },
+    true,
+    null,
+    [],
+  ])
+    assert.deepEqual(
+      found(bad),
+      [['INVALID_DOCUMENT', 'agents']],
+      JSON.stringify(bad),
+    )
+})
+
+test('a node may carry tool and acts, and a field may carry a plain description', () => {
+  const form = (description: unknown) =>
+    node('form', 'form', [
+      {
+        ...node('f', 'field'),
+        props: { name: 'email', description } as never,
+      },
+    ])
+  assert.deepEqual(validateSite(site(col(form('x'.repeat(5000)))), reg), [])
+  for (const d of [1, 'x'.repeat(5001)])
+    assert.ok(validateSite(site(col(form(d))), reg).length > 0)
+  const tool = { name: 'send', description: 'Send a message' }
+  assert.deepEqual(
+    validateSite(site(col({ ...form('Your address'), tool, acts: [] })), reg),
+    [],
+  )
+})

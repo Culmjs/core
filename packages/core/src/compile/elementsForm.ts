@@ -1,4 +1,4 @@
-import { type Link } from '../document/index.ts'
+import { postedName, type Link } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
@@ -198,10 +198,7 @@ function unname(nodes: (HtmlNode | string)[]): void {
 }
 
 function field({ p, attrs, ctx, w }: Build): HtmlNode {
-  const name =
-    p.name === 'email' || p.name === 'message' || p.name === 'subject'
-      ? p.name
-      : 'name'
+  const name = postedName(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const input: Attrs = {
     name,

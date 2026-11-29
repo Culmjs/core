@@ -623,6 +623,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       name: sel(['name', 'email', 'subject', 'message']),
       label: { type: 'text', maxLength: 80 },
+      // parameter description, for a field a tool takes
+      description: { type: 'text' },
       placeholder: { type: 'text', maxLength: 80 },
       required: { type: 'switch' },
       // `key` names the field for a live node's `send` (a lower-case letter, then up to 31 letters or digits); `input` is the kind of input
