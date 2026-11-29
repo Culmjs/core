@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
+import { stripVTControlCharacters } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { copyFixture } from '../fixtures.ts'
@@ -772,4 +773,43 @@ test('culm agents on and off after a hand edit to a folder that has a history', 
   const on = await agents(dir, 'on', 'Basic', tty)
   assert.equal(on.code, 0, on.err)
   assert.match(await siteText(dir), /"agents"/)
+})
+
+test('a huge tool text cannot push the list away: each field is cut, and the count sits directly above the question', async () => {
+  const long = 'x'.repeat(900_000)
+  const cut = `${'x'.repeat(200)}…(cut)`
+  assert.equal(
+    toolLines(long, {
+      name: long,
+      class: 'send',
+      description: long,
+    }),
+    `${cut}:\n  ${cut}  send  runs without the visitor  ${cut}\n`,
+  )
+
+  const dir = await sample()
+  const page = join(dir, 'pages', 'items.json')
+  const text = await readFile(page, 'utf8')
+  assert.match(text, /Read the items that match a word\./)
+  await writeFile(page, text.replace('Read the items that match a word.', long))
+  const r = await agents(dir, 'on', 'no')
+  assert.equal(r.code, 1, r.err)
+  assert.ok(r.screen.length < 20_000, String(r.screen.length))
+  assert.match(r.screen, /x{200}…\(cut\)\n/)
+
+  const listed = r.screen.match(/^ {2}\S+ {2}(read|page|send) {2}.*$/gm)!
+  const pages = r.screen.match(/^\S+:$/gm)!
+  const send = listed.filter(l => / {2}send {2}/.test(l)).length
+  const wait = listed.filter(l =>
+    / {2}waits for the visitor {2}/.test(l),
+  ).length
+  assert.ok(send > 0 && wait > 0 && pages.length > 1)
+  // readline moves the cursor before it writes the question
+  const seen = stripVTControlCharacters(r.screen)
+  assert.ok(
+    seen.includes(
+      `\n${listed.length} tools on ${pages.length} pages: ${send} send, ${wait} wait for the visitor\nType the site's name`,
+    ),
+    seen.slice(-600),
+  )
 })

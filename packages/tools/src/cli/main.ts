@@ -29,7 +29,7 @@ import { authoringSchema } from '../schema/authoring.ts'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { renderImage, type RenderInput } from '../render/render.ts'
 import { isObj } from '../shared.ts'
-import { formatLocated, printTools, toolsText } from './print.ts'
+import { formatLocated, printTools, toolsCount, toolsText } from './print.ts'
 import { init } from './init.ts'
 import { addPackage, checkPackageFolder } from '../packages/add.ts'
 import {
@@ -140,7 +140,9 @@ async function setTools(
       terminal.output,
       `Type the site's name (${line(name, Infinity)}) to turn tools on, anything else to decline: `,
     )!
-    if (!(await confirm(toolsText(head.doc, project.registry)))) {
+    // the count last, directly above the question
+    const shown = `${toolsText(head.doc, project.registry)}${toolsCount(head.doc, project.registry)}`
+    if (!(await confirm(shown))) {
       err('Tools were not turned on. Nothing was changed.\n')
       return 1
     }

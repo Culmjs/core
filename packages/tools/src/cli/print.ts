@@ -23,17 +23,20 @@ export function formatLocated(p: (Problem | Finding) & Where): string {
 
 type Shown = Pick<ToolEntry, 'name' | 'class' | 'description' | 'confirm'>
 
-/** A page's tools under its id. What an author or an agent wrote is escaped and kept on its own line; nothing is cut. */
+// What an author or an agent wrote is escaped, kept on its own line and cut, so that one text cannot push the rest off the screen.
+const text = (v: string) => line(v, 200)
+
+/** A page's tools under its id. */
 export const toolLines = (page: string, ...tools: Shown[]): string =>
-  `${line(page, Infinity)}:\n${tools.map(toolLine).join('')}`
+  `${text(page)}:\n${tools.map(toolLine).join('')}`
 const toolLine = (t: Shown) =>
   `  ${[
-    line(t.name, Infinity),
+    text(t.name),
     t.class,
     t.confirm === 'visitor'
       ? 'waits for the visitor'
       : 'runs without the visitor',
-    line(t.description, Infinity),
+    text(t.description),
   ].join('  ')}\n`
 
 /** Whether tools are on, then each page's declared tools, on or off. */
@@ -45,6 +48,17 @@ export function toolsText(doc: SiteDocument, registry: Registry): string {
   return `Tools are ${doc.agents === undefined ? 'off' : 'on'}.\n${
     pages.join('') || 'No page declares a tool.\n'
   }`
+}
+
+/** How many tools there are, which no number of lines above can scroll away when it is printed last. No newline at its end. */
+export function toolsCount(doc: SiteDocument, registry: Registry): string {
+  const pages = doc.pages
+    .map(p => toolsOf(doc, registry, p.id))
+    .filter(tools => tools.length)
+  const all = pages.flat()
+  const send = all.filter(t => t.class === 'send').length
+  const wait = all.filter(t => t.confirm === 'visitor').length
+  return `${all.length} tools on ${pages.length} pages: ${send} send, ${wait} wait for the visitor`
 }
 
 export const printTools = (
