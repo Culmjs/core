@@ -167,3 +167,57 @@ What the tests in `packages/tools/__browser__/frame-attacks.spec.ts` rely on, an
 - **A frame's requests are limited.** The page answers a `get` for a granted source only if none for that source from that frame is in flight and the last answer was more than a second ago; the rest get `err`. A module that sends 300 in a burst makes one backend call (`get_is_limited`). A frame can still ask for each of its granted sources once a second.
 - **A granted source is read with the visitor's key**: the frame never has the key, but it gets what the key unlocks for that one source. A grant is therefore a person's decision: the default guard of the MCP server refuses `setGrants`, a `restore` that changes the grants, and a `setLiveSources` that changes or removes a granted source.
 - **What the tests do not cover.** Safari and Firefox (the sandbox, policy inheritance and `srcdoc` handling were run in Chromium only); a frame that is moved or reloaded by the page; a page with `embeds` (they add `frame-src` origins); a module that floods the broker with messages other than `get` (they cost the page a look at the message and nothing else).
+
+## Stage 7a Phase 0: tools checks and measurements (awaiting the owner)
+
+Reproduce: `node --conditions=@culmjs/source --import tsx scripts/tools-spike.ts`. Nothing below is decided: the owner rules on each result.
+
+### Q1: `chart` with a listener for one act
+
+Bytes are the module as written, which is what the compiler ships and counts: it does not build or minify an island module. "Minified" (esbuild, ES2017) is for information only. The listener is registered before the first `await`, listens for `culm-act` on the island's element, acknowledges with `preventDefault()` and calls `detail.reply` with an object. The design fixes no event shape, so these two are the spike's: **ack and reply only**, and **highlight** (checks the act's name, colours one bar from `input.row`, replies).
+
+| `chart` module       | Bytes | Budget 600 free | Minified |
+| -------------------- | ----: | --------------: | -------: |
+| today                |   392 |             208 |      209 |
+| + ack and reply only |   494 |             106 |      288 |
+| + highlight          |   651 |             -51 |      400 |
+
+`appScripts` (12,000) used / free, from `compilePage` on a copy of the sample with the shop package added and approved. `home` also frames the package's `stock` island: its module is 68 bytes in the fixture package and 275 as `cuj6.spec.ts` replaces it (`STOCK`). The design's 561 free is the `cuj6` setup.
+
+| Page and `stock` module | today          | + ack and reply only | + highlight    |
+| ----------------------- | -------------- | -------------------- | -------------- |
+| `home`, fixture 68 B    | 11,232 / 768   | 11,334 / 666         | 11,491 / 509   |
+| `home`, `cuj6` 275 B    | 11,439 / 561   | 11,541 / 459         | 11,698 / 302   |
+| `items`                 | 10,455 / 1,545 | 10,557 / 1,443       | 10,714 / 1,286 |
+| `account`               | 10,455 / 1,545 | 10,557 / 1,443       | 10,714 / 1,286 |
+
+### Q2: a scripted click on the compiler's open and close buttons
+
+HeadlessChrome 156.0.8078.4, the repository's driver. The page is compiler output with every `<script>` removed, clicked with `button.click()` and no user gesture.
+
+| Layer            | Command on the button                                 | Open | Close |
+| ---------------- | ----------------------------------------------------- | ---- | ----- |
+| `popover-auto`   | `show-popover` / `hide-popover` (and `popovertarget`) | ran  | ran   |
+| `popover-manual` | `show-popover` / `hide-popover` (and `popovertarget`) | ran  | ran   |
+| `dialog`         | `show-modal` / `close` only                           | ran  | ran   |
+
+Not checked: Safari and Firefox.
+
+### Authoring text (characters; tokens are characters divided by 4, rounded up)
+
+The drafts are held in `scripts/tools-spike.ts`: one guide row, three operation lines, `description` on the `field` kind, and one `JSON_GUIDE` addition for `tool`. They are drafts, not the final wording.
+
+| Text                                         | Today chars / tokens | With drafts   | Added tokens |
+| -------------------------------------------- | -------------------- | ------------- | -----------: |
+| Full: `catalogue guide`, plain site          | 4,960 / 1,240        | 5,360 / 1,340 |          100 |
+| Full: `catalogue guide`, live-data site      | 5,740 / 1,435        | 6,140 / 1,535 |          100 |
+| Full: `catalogue kinds`                      | 1,356 / 339          | 1,369 / 343   |            4 |
+| Full: `catalogue operations`, plain site     | 2,064 / 516          | 2,186 / 547   |           31 |
+| Full: `catalogue operations`, live-data site | 2,248 / 562          | 2,370 / 593   |           31 |
+| Full: guide + kinds + operations, plain      | 8,380 / 2,095        | 8,915 / 2,229 |          134 |
+| Full: guide + kinds + operations, live-data  | 9,344 / 2,336        | 9,879 / 2,470 |          134 |
+| Default: `JSON_GUIDE`                        | 2,610 / 653          | 2,875 / 719   |           66 |
+
+The cap on the five list replies (guide, kinds, operations, recipes, blocks; starter registry, plain site; limit 10,500 characters): **10,472 today** (28 free; the design says 2), **10,485** for a site with no tools once `field` has `description`, **11,007** for a site with tools. For a live-data site, which the cap's test does not cover: 11,436, 11,449 and 11,971.
+
+Not counted: the `tool` property the default profile's `update` schema would gain in the tool list (about 50 characters), and the per-operation detail replies.
