@@ -610,5 +610,9 @@ test('a fire form that runs its own live load on submit is refused', () => {
     }),
     lazyOut(),
   ])
+  assert.deepEqual(
+    validateSite(doc, reg).map(p => [p.code, p.nodeId]),
+    [['INVALID_NODE', 'out']],
+  )
   refused(doc, [['out', 'fireSecondTrigger']])
 })

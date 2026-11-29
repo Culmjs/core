@@ -221,3 +221,56 @@ test('one name is declared once on a page, over tools, acts, the header and the 
   apart.header.children = [text('h', 'x', { tool: tool('a') })]
   assert.deepEqual(found(apart), [bad('h')])
 })
+
+test('a node that does more than run the tool is refused', () => {
+  const second: Partial<Node>[] = [
+    { props: { label: 'b', link: { url: 'https://x.org' } } },
+    { bind: { link: { from: 'site', field: 'url' } } },
+    { props: { label: 'b', command: 'show-modal', opens: 'layer' } },
+  ]
+  const layer = node('layer', 'column', [])
+  layer.props = { layer: 'dialog' }
+  const submit = { on: 'submit' as const, do: { goTo: { page: '/' } } }
+  const save = { source: 'read', load: 'submit' as const }
+  const cases: [Node[], string][] = [
+    ...second.flatMap((s): [Node[], string][] => [
+      [[press('b', s)], 'b'],
+      [[lazy(), button('g', { on: [loads], ...s })], 'out'],
+    ]),
+    [[form('f', [], { tool: tool('f'), live: save, on: [submit] })], 'f'],
+    [
+      [
+        lazy(),
+        form('g', [], { live: save, on: [{ on: 'submit', do: loads.do }] }),
+      ],
+      'out',
+    ],
+    // a static form the page's scripts would intercept
+    [[form('f', [], { tool: tool('f'), on: [submit] })], 'f'],
+    [
+      [
+        form(
+          'f',
+          [
+            {
+              ...node('in', 'column', []),
+              live: { source: 'read', load: 'view' },
+            },
+          ],
+          {
+            tool: tool('f'),
+          },
+        ),
+      ],
+      'f',
+    ],
+  ]
+  for (const [kids, id] of cases) {
+    const got = found(site([layer, ...kids]))
+    assert.deepEqual(
+      got.filter(p => p[1] === id),
+      [bad(id)],
+      JSON.stringify([kids, got]),
+    )
+  }
+})

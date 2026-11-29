@@ -41,12 +41,12 @@ const textBad = (v: unknown) =>
 function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
   const path = f.node.tool === undefined ? 'acts' : 'tool'
   if (f.inRepeat)
-    return ['It is inside a repeating node, so its tool name would repeat.']
+    return ['It is inside a repeating node, so its name would repeat.']
   if (f.uses > 1)
     return [
-      'Its component is used more than once on the page, so its tool name would repeat.',
+      'Its component is used more than once on the page, so its name would repeat.',
     ]
-  if (f.hidden) return ['It is hidden on every layout, so it offers no tool.']
+  if (f.hidden) return ['It is hidden on every layout, so it offers nothing.']
   if (path === 'acts' || !('origin' in f)) return null
   const tool: unknown = f.node.tool
   if (
