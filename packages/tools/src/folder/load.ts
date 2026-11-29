@@ -143,6 +143,10 @@ export const defaultSlot = (parent: string | undefined): Slot =>
         ? { cols: 1, rows: 1 }
         : {}
 
+/** Said by the loader and the writer alike. */
+export const USE_TOOL =
+  'A component use cannot carry a tool; declare it on a part inside the component.'
+
 export const INSTANCE_FIELDS = new Set([
   'slot',
   'placement',
@@ -619,6 +623,10 @@ async function build(
         } else {
           nodeExtra[k] = v
         }
+        continue
+      }
+      if (k === 'tool' && !comp.props.some(p => p.key === k)) {
+        bad(USE_TOOL, file, [...path, k], 'INVALID_NODE', { nodeId })
         continue
       }
       if (!comp.props.some(p => p.key === k)) {

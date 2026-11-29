@@ -920,3 +920,27 @@ test('a bad agents value in site.json is a located problem there, never dropped'
   assert.ok(p, JSON.stringify(loaded.problems))
   assert.equal((p as { file?: string }).file, 'site.json')
 })
+
+test('a tool on a component use is refused by the writer, never dropped', async () => {
+  const loaded = await loadFolder(await copyFixture('site-basic'), registry)
+  const tool = { name: 'go', description: 'Go.' }
+  const menuRoot = (d: SiteDocument) => d.pages.find(p => p.id === 'menu')!.root
+  const held = (d: SiteDocument) =>
+    menuRoot(d).children!.find(n => n.id === 'visit2')!
+  const refused = (after: SiteDocument) => {
+    const e = fileEdits(loaded.doc!, after, loaded, registry)
+    assert.deepEqual(e.write, {})
+    assert.match(
+      e.problems[0]?.message ?? '',
+      /component use cannot carry a tool/,
+    )
+  }
+  // on a use the file already holds
+  const changed = structuredClone(loaded.doc!)
+  held(changed).tool = tool
+  refused(changed)
+  // on a use written new
+  const added = structuredClone(loaded.doc!)
+  menuRoot(added).children!.push({ ...held(added), id: 'visit9', tool })
+  refused(added)
+})

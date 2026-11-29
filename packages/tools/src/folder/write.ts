@@ -19,7 +19,7 @@ import type {
 } from '@culmjs/core'
 import { derivedId } from './ids.ts'
 import { editFile, parseFile, removeAt, type JsonPath } from './jsonc.ts'
-import { INSTANCE_FIELDS, defaultSlot, type Loaded } from './load.ts'
+import { INSTANCE_FIELDS, USE_TOOL, defaultSlot, type Loaded } from './load.ts'
 import type { Located } from './plugins.ts'
 import { isObj } from '../shared.ts'
 import { shaderPath } from './shaders.ts'
@@ -388,6 +388,8 @@ export function fileEdits(
   function rawNew(n: Node, parent: Node | undefined, file: string): Raw {
     const pf = n.component ? pieceFiles.get(n.component) : undefined
     const { id, slot, set, name } = n
+    // refused, since a use written to a file would silently lose it
+    if (n.kind === 'instance' && n.tool !== undefined) bad(file, [], USE_TOOL)
     if (
       pf &&
       n.kind === 'instance' &&
@@ -512,6 +514,7 @@ export function fileEdits(
     parent: Node | undefined,
     raw: Raw,
   ) {
+    if (a.tool !== undefined) return bad(file, path, USE_TOOL)
     const fixed = (n: Node) => omit(n, 'id', 'set', 'name', ...INSTANCE_FIELDS)
     if (!eq(fixed(b), fixed(a)))
       return bad(

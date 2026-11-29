@@ -7,8 +7,17 @@ import { createRegistry, emptySite, fontSlug, type Data } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import starter, { LOOK, STYLES } from '@culmjs/starter'
 import { createMcpServer } from '../../src/mcp/server.ts'
+import { plan } from '@culmjs/core/ops'
+import type { SiteDocument } from '@culmjs/core'
+import { buildRequest } from '../../src/jsx/batch.ts'
+import { emit } from '../../src/jsx/tree.ts'
 
 const data: Data = { rows: {} }
+const registry = () => {
+  const r = createRegistry()
+  r.use(starter)
+  return r
+}
 const closers: (() => Promise<void>)[] = []
 after(async () => {
   for (const c of closers) await c()
@@ -733,4 +742,98 @@ test('sections: a replayed write is measured at the head, so the receipt names m
   assert.equal(again.json.replayed, true, JSON.stringify(again.json))
   assert.equal(again.json.revision, first.json.revision)
   assert.equal(again.json.measuredRevision, await rev())
+})
+
+test('jsonOps declares tools: insert keeps tool, update emits one setTool, null clears', async () => {
+  const { call, store, rev } = await connect([], true)
+  const tool = { name: 'jump', description: 'Go to the top.' }
+  const ops = async (list: Record<string, unknown>[]) => {
+    const r = await call('write', { baseRevision: await rev(), ops: list })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+    return r.json
+  }
+  const head = async () =>
+    ((await store.head('s')) as { doc: SiteDocument }).doc
+  const button = async () =>
+    (await head()).pages[0]!.root.children![0]!.children![0]!
+  await ops([
+    {
+      op: 'insert',
+      node: {
+        kind: 'column',
+        id: 'top1',
+        children: [
+          {
+            kind: 'button',
+            id: 'jump',
+            label: 'Top',
+            on: [{ on: 'click', do: { scrollTo: 'top1' } }],
+            tool,
+          },
+        ],
+      },
+    },
+  ])
+  assert.deepEqual((await button()).tool, tool)
+  const next = { name: 'jump', description: 'Back up.' }
+  const sent = buildRequest(await head(), registry(), {
+    ops: [{ op: 'update', id: 'jump', tool: next }],
+  })
+  assert.ok(sent.ok, JSON.stringify(sent))
+  assert.deepEqual(sent.ops, [
+    { op: 'setTool', tree: { page: 'home' }, id: 'jump', tool: next },
+  ])
+  await ops([{ op: 'update', id: 'jump', tool: next }])
+  assert.deepEqual((await button()).tool, next)
+  // an op with no name is still read as an update
+  await ops([{ id: 'jump', tool: null }])
+  assert.equal((await button()).tool, undefined)
+  // the declaration and what runs it go together, in either direction
+  await ops([{ op: 'update', id: 'jump', tool }])
+  await ops([{ op: 'update', id: 'jump', on: null, tool: null }])
+  assert.equal((await button()).tool, undefined)
+})
+
+test('a JSX rewrite emits setTool for a changed tool only', () => {
+  const doc = emptySite('Ada', LOOK)
+  const made = buildRequest(doc, registry(), {
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'column',
+          id: 'top1',
+          children: [
+            {
+              kind: 'button',
+              id: 'jump',
+              label: 'Top',
+              on: [{ on: 'click', do: { scrollTo: 'top1' } }],
+              tool: { name: 'jump', description: 'One.' },
+            },
+          ],
+        },
+      },
+    ],
+  })
+  assert.ok(made.ok, JSON.stringify(made))
+  const planned = plan(doc, registry(), {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: made.ops as never,
+  })
+  assert.ok(planned.ok, JSON.stringify(planned))
+  const root = planned.doc.pages[0]!.root
+  const jsx = root.children!.map(c => emit(c)).join('\n')
+  assert.match(jsx, /tool=\{/)
+  const again = buildRequest(planned.doc, registry(), {
+    jsx: jsx.replace('One.', 'Two.'),
+    page: 'home',
+  })
+  assert.ok(again.ok, JSON.stringify(again))
+  assert.deepEqual(
+    again.ops.map(o => o.op),
+    ['setTool'],
+  )
 })

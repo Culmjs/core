@@ -158,7 +158,7 @@ const why = (e: unknown) =>
   (e instanceof Error ? e.message : String(e)).slice(0, 300)
 /** A `find` match as the compact profile shows it; `full` adds the node and its subtree as JSON. */
 const compactHit = (doc: SiteDocument, h: Hit, full: boolean) => {
-  const { tree, id, kind, path, text, children } = h
+  const { tree, id, kind, path, text, children, tool } = h
   const root = full
     ? treesOf(doc).find(([key]) => key === tree)?.[1]
     : undefined
@@ -169,6 +169,7 @@ const compactHit = (doc: SiteDocument, h: Hit, full: boolean) => {
     path,
     ...(text ? { text } : {}),
     children,
+    ...(tool ? { tool } : {}),
     ...(root ? { node: findNode(root, id) } : {}),
   }
 }
@@ -636,7 +637,7 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome (ids header.*, footer.*). Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome (ids header.*, footer.*). Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
@@ -1375,7 +1376,7 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         )
       }
-      const r = findNodes(h.doc, a as never)
+      const r = findNodes(h.doc, registry, a as never)
       if ('error' in r) return fail([bad(r.error, 'selector')])
       const trees = ['header', 'footer', ...h.doc.pages.map(p => p.id)]
       return reply(
@@ -1842,7 +1843,8 @@ export function createMcpServer(o: McpOptions): Server {
       more = want.length > LISTED
       nodes = []
       for (const w of want.slice(0, LISTED)) {
-        const hit = view && findNodes(view, { id: w.id, tree: w.tree })
+        const hit =
+          view && findNodes(view, registry, { id: w.id, tree: w.tree })
         const h = hit && 'hits' in hit ? hit.hits[0] : undefined
         if (!h) continue
         const one = compactHit(view!, h, w.full)

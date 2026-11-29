@@ -48,6 +48,7 @@ const UPDATE_KEYS = [
   'props',
   'motion',
   'live',
+  'tool',
   'text',
   'set',
   'slot',
@@ -364,6 +365,7 @@ export function buildRequest(
         'props',
         'motion',
         'live',
+        'tool',
         'text',
         'set',
         'slot',
@@ -472,6 +474,8 @@ export function buildRequest(
       ops.push({ op: 'setMotion', ...scope, motion: p.motion })
     if (p.live !== undefined)
       ops.push({ op: 'setLive', ...scope, live: p.live })
+    if (p.tool !== undefined)
+      ops.push({ op: 'setTool', ...scope, tool: p.tool })
     for (const [layer, decl] of Object.entries(w.layers))
       if (isObj(decl) && Object.keys(decl).length)
         ops.push({ op: 'setStyle', ...scope, layer, decl })

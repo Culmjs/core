@@ -280,3 +280,27 @@ test('GPU descriptor, references, capability and attachment have separate schema
   ])
     assert.equal(valid(value).ok, false)
 })
+
+test('declared tools: agents has one shape in site.json and another in culm.json; tool and acts on a node', () => {
+  const ok = check(createRegistry())
+  const tool = { name: 'save', description: 'Saves.', confirm: 'visitor' }
+  for (const value of [
+    { name: 'S', agents: { tools: true } },
+    { agents: { mayTurnToolsOn: true } },
+    { root: { kind: 'form', tool } },
+    { root: { kind: 'island', acts: ['add'] } },
+  ])
+    assert.ok(ok(value).ok, JSON.stringify(value))
+  for (const value of [
+    // neither shape, so the culm.json branch does not hide a broken site file
+    { name: 'S', agents: { tools: false } },
+    { name: 'S', agents: { tools: true }, header: 1 },
+    { agents: { mayTurnToolsOn: 'yes' } },
+    { agents: { tools: true, mayTurnToolsOn: true } },
+    { root: { kind: 'form', tool: { name: 'save' } } },
+    { root: { kind: 'form', tool: { ...tool, confirm: 'agent' } } },
+    { root: { kind: 'form', tool: { ...tool, extra: 1 } } },
+    { root: { kind: 'island', acts: [1] } },
+  ])
+    assert.equal(ok(value).ok, false, JSON.stringify(value))
+})

@@ -661,3 +661,17 @@ test('two pieces with the same id are refused, with file and line for both', asy
   assert.deepEqual(files, ['pieces/other.json', 'pieces/visit-card.json'])
   assert.ok(l.problems.every(p => p.line === 4))
 })
+
+test('a tool on a component use is refused: it belongs on the component', async () => {
+  const l = await load({
+    'pages/menu.json': swap(
+      'pages/menu.json',
+      '"id": "visit2"',
+      '"id": "visit2", "tool": { "name": "go", "description": "Go." }',
+    ),
+  })
+  const p = l.problems[0]
+  assert.ok(p, 'refused')
+  assert.equal(p.file, 'pages/menu.json')
+  assert.match(p.message, /component use cannot carry a tool/)
+})

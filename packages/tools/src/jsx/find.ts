@@ -1,6 +1,12 @@
 // `find`: where a thing is, as the small JSX of it, its tree, its element path (the one `write` errors use) and the id a targeted `write` needs.
 // Also the index of a site (each tree's top-level sections) and the path of any node id, for the replies of `write`.
-import type { Node, SiteDocument } from '@culmjs/core'
+import {
+  toolsOf,
+  type Node,
+  type Registry,
+  type SiteDocument,
+  type ToolEntry,
+} from '@culmjs/core'
 import { emit, nameOf } from './tree.ts'
 
 type Obj = Record<string, unknown>
@@ -12,6 +18,7 @@ export type Hit = {
   text?: string
   children: number
   jsx: string
+  tool?: ToolEntry
 }
 
 const label = (kind: string) =>
@@ -160,8 +167,10 @@ export type Query = {
 const clip = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s
 
+/** `doc` is the document as the agent reads it (package components opaque): the entry is derived from it and nothing else. */
 export function findNodes(
   doc: SiteDocument,
+  registry: Registry,
   q: Query,
 ): { hits: Hit[]; total: number } | { error: string } {
   const steps = q.selector !== undefined ? parseSelector(q.selector) : undefined
@@ -171,6 +180,19 @@ export function findNodes(
   const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
   const hits: Hit[] = []
   let total = 0
+  const lists = new Map<string, ToolEntry[]>()
+  /** The entry of a declaring node; a header or footer node is read on the first page that offers it. */
+  const toolOf = (id: string, tree: string) => {
+    const pages =
+      tree === 'header' || tree === 'footer' ? doc.pages.map(p => p.id) : [tree]
+    for (const page of pages) {
+      let list = lists.get(page)
+      if (!list) lists.set(page, (list = toolsOf(doc, registry, page)))
+      const entry = list.find(e => e.node === id)
+      if (entry) return entry
+    }
+    return undefined
+  }
   walk(doc, q.tree, (n, up, path, tree) => {
     if (q.id !== undefined && n.id !== q.id) return
     if (kind !== undefined && n.kind !== kind) return
@@ -185,6 +207,7 @@ export function findNodes(
       jsx = `(a ${n.kind} cannot be shown as JSX)`
     }
     const t = textOf(n)
+    const tool = n.tool ? toolOf(n.id, tree) : undefined
     hits.push({
       id: n.id,
       tree,
@@ -193,6 +216,7 @@ export function findNodes(
       ...(t ? { text: clip(t, 80) } : {}),
       children: (n.children ?? []).length,
       jsx: clip(jsx, q.full ? 3000 : 400),
+      ...(tool ? { tool } : {}),
     })
   })
   return { hits, total }

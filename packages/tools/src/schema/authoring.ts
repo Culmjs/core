@@ -139,6 +139,17 @@ const NODE_KEYS: Record<string, Schema> = {
     },
   },
   required: { type: 'boolean' },
+  tool: {
+    type: 'object',
+    properties: {
+      name: str,
+      description: str,
+      confirm: { const: 'visitor' },
+    },
+    required: ['name', 'description'],
+    additionalProperties: false,
+  },
+  acts: { type: 'array', items: str },
 }
 
 const propSchema = (f: KindSpec['props'][string]): Schema =>
@@ -330,6 +341,12 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           },
         },
         navigation: { const: 'swap' },
+        agents: {
+          type: 'object',
+          properties: { tools: { const: true } },
+          required: ['tools'],
+          additionalProperties: false,
+        },
         pages: { type: 'array', items: str },
         customEffects: {
           type: 'array',
@@ -385,6 +402,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           properties: { gpu: { type: 'boolean' } },
           additionalProperties: false,
         },
+        // a person's word on agents; `tools` is the key of the same name in site.json, never here
+        agents: {
+          type: 'object',
+          properties: { mayTurnToolsOn: { type: 'boolean' }, tools: false },
+        },
         // what a person says of each package in culm.lock.json: written by hand, never by an operation
         packages: {
           type: 'object',
@@ -410,6 +432,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         { required: ['out'] },
         { required: ['features'] },
         { required: ['packages'] },
+        { required: ['agents'] },
       ],
     },
     page: {
