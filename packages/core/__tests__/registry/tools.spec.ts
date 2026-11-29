@@ -177,7 +177,7 @@ test('a trigger-loaded tool records fire, and is read only for a GET with quiet 
           }),
         ],
         {
-          tool: { ...tool('find'), confirm: 'visitor' },
+          tool: tool('find'),
           state: [{ name: 'seen', values: 'on-off', initial: 'off' }],
           live: {
             source,
@@ -199,6 +199,10 @@ test('a trigger-loaded tool records fire, and is read only for a GET with quiet 
     },
   ])
   assert.equal(accepted(doc('write'))[0]!.class, 'send')
+  // `confirm` belongs to a form tool: here it is not carried over
+  const confirmed = doc('read')
+  confirmed.pages[0]!.root.children![0]!.tool!.confirm = 'visitor'
+  assert.equal('confirm' in list(confirmed)[0]!, false)
   for (const reply of [
     { store: 'q', field: 'q' },
     { clear: 'q' },
@@ -208,6 +212,47 @@ test('a trigger-loaded tool records fire, and is read only for a GET with quiet 
   const failed = doc('read')
   failed.pages[0]!.root.children![0]!.live!.else = [{ clear: 'q' }]
   assert.equal(accepted(failed)[0]!.class, 'send')
+})
+
+test('a submit trigger on a form can fire a trigger-loaded node', () => {
+  const doc = site([
+    form('f', [field('a', { key: 'term', label: 'Term' })], {
+      on: [{ on: 'submit', do: { load: 'out' } }],
+    }),
+    column('out', [], {
+      tool: tool('refresh'),
+      live: { source: 'read', load: 'trigger' },
+    }),
+  ])
+  const [t] = accepted(doc)
+  assert.deepEqual([t!.node, t!.fire, t!.class], ['out', 'f', 'read'])
+})
+
+test('a declaration on a use inside a component is reported once', () => {
+  const use = (id: string, component: string): Node => ({
+    id,
+    kind: 'instance',
+    name: id,
+    slot: {},
+    component,
+  })
+  const card = (id: string, root: Node) => ({
+    id,
+    name: id,
+    root,
+    props: [],
+    variants: [],
+  })
+  const doc = site([use('u1', 'outer'), use('u2', 'outer')], {
+    components: [
+      card(
+        'outer',
+        column('o', [{ ...use('in', 'leaf'), tool: tool('lost') }]),
+      ),
+      card('leaf', text('l', 'x')),
+    ],
+  })
+  assert.deepEqual(reasons(doc), [['in', 'noOrigin']])
 })
 
 test('a click trigger that changes the page has an empty input', () => {

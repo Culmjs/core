@@ -117,9 +117,9 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
     ...unrollEnv(doc, registry.kinds()),
     masterRoot: (root: Node) => {
       const id = ids.get(root)!
+      // a use written inside a master loses its own declaration the same way; reported once, however often the master is used
+      if (!calls.has(id)) visit(root, null, dropped, true)
       calls.set(id, (calls.get(id) ?? 0) + 1)
-      // a use written inside a master loses its own declaration the same way
-      visit(root, null, dropped, true)
       const copy = structuredClone(root)
       walk(copy, n => void Object.assign(n, { [FROM]: id }))
       return copy
