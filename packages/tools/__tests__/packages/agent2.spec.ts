@@ -290,3 +290,75 @@ test('only an island the manifest names has acts in the facts, so no unchecked n
   assert.ok(r.ok, JSON.stringify(r))
   assert.equal(r.facts.acts, undefined)
 })
+
+test("an island whose descriptor would be npm's file or the manifest is refused at add, at approve and at load", async () => {
+  /** The fixture package with its island's two files moved to `module` and the descriptor beside it. */
+  const moved = async (module: string) => {
+    const f = await fixtureFiles()
+    f.set(module, f.get('islands/stock.js')!)
+    f.set(module.replace(/js$/, 'json'), f.get('islands/stock.json')!)
+    f.delete('islands/stock.js')
+    f.delete('islands/stock.json')
+    f.set(
+      'culm-package.json',
+      f.get('culm-package.json')!.replace('islands/stock.js', module),
+    )
+    return f
+  }
+  const add = async (f: Map<string, string>) =>
+    addTarball(await copyFixture('site-basic'), await tgz(f), {
+      from: 'shop@1.0.0',
+    })
+  const refusedFile = (p: { code: string; message: string }[]) =>
+    assert.ok(
+      p.some(
+        x =>
+          x.code === 'INVALID_DOCUMENT' &&
+          /island .*descriptor/i.test(x.message),
+      ),
+      JSON.stringify(p),
+    )
+  const root = await add(await moved('package.js'))
+  assert.ok(!root.ok, JSON.stringify(root))
+  refusedFile(root.problems)
+  // only the root names are taken: in a folder it is a file like any other
+  const inFolder = await add(await moved('islands/package.js'))
+  assert.ok(inFolder.ok, JSON.stringify(inFolder))
+  // the manifest of an added package changed by hand
+  for (const module of ['package.js', 'culm-package.js']) {
+    const dir = await withShop()
+    await bindShop(dir)
+    const at = (p: string) => join(dir, 'packages/shop', p)
+    for (const [from, to] of [
+      ['islands/stock.js', module],
+      ['islands/stock.json', module.replace(/js$/, 'json')],
+    ] as const)
+      // the manifest keeps its own text: for culm-package.js it is the file beside the module
+      if (to !== 'culm-package.json')
+        await writeFile(at(to), await readFile(at(from)))
+    await writeFile(
+      at('culm-package.json'),
+      (await readFile(at('culm-package.json'), 'utf8')).replace(
+        'islands/stock.js',
+        module,
+      ),
+    )
+    let asked = false
+    const a = await approvePackage(dir, 'shop', async () => (asked = true))
+    assert.ok(!a.ok, module)
+    refusedFile(a.problems)
+    assert.equal(asked, false)
+    const read = await readPackageFiles(dir, 'shop')
+    assert.ok('files' in read)
+    const print = fingerprint(read.files)
+    const lock = await readLock(dir)
+    Object.assign(lock.packages.shop!, {
+      fingerprint: print,
+      approved: { fingerprint: print, at: 'then' },
+    })
+    await writeLock(dir, lock)
+    const p = await openProject(dir)
+    refusedFile(p.loaded.problems)
+    assert.equal(p.registry.island('stock'), undefined)
+  }
+})

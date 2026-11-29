@@ -313,6 +313,15 @@ function readManifest(
         ...at,
         'file',
       )
+    // its descriptor must not be a file that is read as something else: the facts would skip what it declares
+    else if (
+      [NPM_FILE, MANIFEST_FILE].includes(c.file.replace(/\.js$/, '.json'))
+    )
+      fail(
+        `The island file "${short(c.file, 80)}" cannot be used: its descriptor would be ${c.file.replace(/\.js$/, '.json')}.`,
+        ...at,
+        'file',
+      )
     else if (!files.has(c.file))
       fail(
         `The island module "${short(c.file, 80)}" does not exist in the package.`,
