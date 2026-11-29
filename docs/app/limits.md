@@ -174,22 +174,29 @@ Reproduce: `node --conditions=@culmjs/source --import tsx scripts/tools-spike.ts
 
 ### Q1: `chart` with a listener for one act
 
-Bytes are the module as written, which is what the compiler ships and counts: it does not build or minify an island module. "Minified" (esbuild, ES2017) is for information only. The listener is registered before the first `await`, listens for `culm-act` on the island's element, acknowledges with `preventDefault()` and calls `detail.reply` with an object. The design fixes no event shape, so these two are the spike's: **ack and reply only**, and **highlight** (checks the act's name, colours one bar from `input.row`, replies).
+Bytes are the module as written, which is what the compiler ships and counts: it does not build or minify an island module. "Minified" (esbuild, ES2017) is for information only. Every listener is registered before the first `await`, listens for `culm-act` on the island's element, acknowledges synchronously with `preventDefault()` and calls `detail.reply` with an object. The design fixes no event shape, so these two choices are the spike's.
 
-| `chart` module       | Bytes | Budget 600 free | Minified |
-| -------------------- | ----: | --------------: | -------: |
-| today                |   392 |             208 |      209 |
-| + ack and reply only |   494 |             106 |      288 |
-| + highlight          |   651 |             -51 |      400 |
+**The answer to Q1 depends on what the listener does and how tightly it is written.** `chart`'s leading comment line alone is 126 B of the 600 B budget.
+
+The variants: **ack and reply only**; **highlight** (checks the act's name, colours one bar from `input.row`, replies); **compact highlight, name check** (the same behaviour, written tighter, no destructuring); **compact highlight, no name check** (answers any act name as `highlight`).
+
+| `chart` module                  | Bytes | Budget 600 free | Minified |
+| ------------------------------- | ----: | --------------: | -------: |
+| today                           |   392 |             208 |      209 |
+| + ack and reply only            |   494 |             106 |      288 |
+| + highlight                     |   651 |             -51 |      400 |
+| + compact highlight, name check |   617 |             -17 |      380 |
+| + compact highlight, no check   |   579 |              21 |      357 |
 
 `appScripts` (12,000) used / free, from `compilePage` on a copy of the sample with the shop package added and approved. `home` also frames the package's `stock` island: its module is 68 bytes in the fixture package and 275 as `cuj6.spec.ts` replaces it (`STOCK`). The design's 561 free is the `cuj6` setup.
 
-| Page and `stock` module | today          | + ack and reply only | + highlight    |
-| ----------------------- | -------------- | -------------------- | -------------- |
-| `home`, fixture 68 B    | 11,232 / 768   | 11,334 / 666         | 11,491 / 509   |
-| `home`, `cuj6` 275 B    | 11,439 / 561   | 11,541 / 459         | 11,698 / 302   |
-| `items`                 | 10,455 / 1,545 | 10,557 / 1,443       | 10,714 / 1,286 |
-| `account`               | 10,455 / 1,545 | 10,557 / 1,443       | 10,714 / 1,286 |
+| `chart` module                  | `home`, fixture 68 B | `home`, `cuj6` 275 B | `items` and `account` |
+| ------------------------------- | -------------------- | -------------------- | --------------------- |
+| today                           | 11,232 / 768         | 11,439 / 561         | 10,455 / 1,545        |
+| + ack and reply only            | 11,334 / 666         | 11,541 / 459         | 10,557 / 1,443        |
+| + highlight                     | 11,491 / 509         | 11,698 / 302         | 10,714 / 1,286        |
+| + compact highlight, name check | 11,457 / 543         | 11,664 / 336         | 10,680 / 1,320        |
+| + compact highlight, no check   | 11,419 / 581         | 11,626 / 374         | 10,642 / 1,358        |
 
 ### Q2: a scripted click on the compiler's open and close buttons
 
@@ -216,7 +223,9 @@ The drafts are held in `scripts/tools-spike.ts`: one guide row, three operation 
 | Full: `catalogue operations`, live-data site | 2,248 / 562          | 2,370 / 593   |           31 |
 | Full: guide + kinds + operations, plain      | 8,380 / 2,095        | 8,915 / 2,229 |          134 |
 | Full: guide + kinds + operations, live-data  | 9,344 / 2,336        | 9,879 / 2,470 |          134 |
-| Default: `JSON_GUIDE`                        | 2,610 / 653          | 2,875 / 719   |           66 |
+| Default: `JSON_GUIDE` as served              | 2,708 / 677          | 2,975 / 744   |           67 |
+
+The default profile serves `JSON_GUIDE` as a string field of the compact `describe` reply, so its figure is the JSON-escaped length, quotes included (the constant itself is 2,610 characters).
 
 The cap on the five list replies (guide, kinds, operations, recipes, blocks; starter registry, plain site; limit 10,500 characters): **10,472 today** (28 free; the design says 2), **10,485** for a site with no tools once `field` has `description`, **11,007** for a site with tools. For a live-data site, which the cap's test does not cover: 11,436, 11,449 and 11,971.
 

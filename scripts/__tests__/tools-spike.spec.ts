@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { priceModule, priceText, withListener } from '../tools-spike.ts'
+import {
+  LISTENERS,
+  priceModule,
+  priceText,
+  withListener,
+} from '../tools-spike.ts'
 
 test('a module is priced in UTF-8 bytes against its budget and the appScripts room', () => {
   assert.deepEqual(priceModule('aé', 2, 12_001), {
@@ -29,4 +34,31 @@ test('the listener goes before the first await of mount', () => {
     ),
     '// c\nexport default async function (el) {\n  L\n  await 1\n}\n',
   )
+})
+
+test('every measured listener acknowledges and replies with JSON data before it returns', () => {
+  for (const [name, source] of Object.entries(LISTENERS)) {
+    const bar = { style: { background: '' } }
+    let listener: ((e: unknown) => void) | undefined
+    new Function('el', source)({
+      children: [bar],
+      addEventListener: (type: string, f: (e: unknown) => void) => {
+        assert.equal(type, 'culm-act')
+        listener = f
+      },
+    })
+    let acknowledged = false
+    let reply: unknown
+    listener!({
+      detail: {
+        name: 'highlight',
+        input: { row: 0 },
+        reply: (data: unknown) => (reply = data),
+      },
+      preventDefault: () => (acknowledged = true),
+    })
+    assert.ok(acknowledged, name)
+    assert.ok(JSON.stringify(reply), name)
+    assert.equal(!!bar.style.background, name.includes('highlight'), name)
+  }
 })

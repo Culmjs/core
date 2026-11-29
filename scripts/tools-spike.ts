@@ -111,8 +111,8 @@ async function compiled(dir: string, pageId: string) {
 
 // ---- Q1: chart with a listener for one act ----
 
-/** The two listeners measured. `preventDefault` is the synchronous acknowledgment: the design names no shape. */
-const LISTENERS = {
+/** The listeners measured. `preventDefault` is the synchronous acknowledgment: the design names no shape. */
+export const LISTENERS = {
   'ack and reply only': `  el.addEventListener('culm-act', e => {
     e.preventDefault()
     e.detail.reply({ ok: true })
@@ -125,6 +125,21 @@ const LISTENERS = {
     const bar = el.children[input.row]
     if (bar) bar.style.background = '#e60'
     reply({ found: !!bar })
+  })
+`,
+  'compact highlight, name check': `  el.addEventListener('culm-act', e => {
+    let d = e.detail, b = el.children[d.input.row]
+    if (d.name != 'highlight') return
+    e.preventDefault()
+    if (b) b.style.background = '#e60'
+    d.reply({ found: !!b })
+  })
+`,
+  'compact highlight, no name check': `  el.addEventListener('culm-act', e => {
+    let d = e.detail, b = el.children[d.input.row]
+    e.preventDefault()
+    if (b) b.style.background = '#e60'
+    d.reply({ found: !!b })
   })
 `,
 }
@@ -149,7 +164,13 @@ async function q1() {
       withListener(chart, l),
     ]),
   ]
-  const rows: Record<string, string>[] = []
+  const rows: Record<string, string>[] = [
+    {
+      check: 'Q1',
+      case: "chart's leading comment line",
+      result: `${byteLength(/^\/\/.*\n/.exec(chart)![0])} B of the ${budget} B budget`,
+    },
+  ]
   for (const [setup, stock] of [
     ['fixture stock.js', undefined],
     ['cuj6 STOCK', cuj6],
@@ -365,7 +386,12 @@ async function text() {
       five(after[i]),
     )
   })
-  add('default, JSON_GUIDE', JSON_GUIDE, JSON_GUIDE + DRAFT_JSON_GUIDE)
+  // the default profile serves the guide as a string field of a JSON reply, so it is counted escaped, quotes included
+  add(
+    'default, JSON_GUIDE as served',
+    JSON.stringify(JSON_GUIDE),
+    JSON.stringify(JSON_GUIDE + DRAFT_JSON_GUIDE),
+  )
   return rows
 }
 
