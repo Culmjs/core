@@ -178,7 +178,7 @@ Reproduce: `node --conditions=@culmjs/source --import tsx scripts/tools-spike.ts
 - The list-reply cap moves from 10,500 to 11,500 characters. A site with both live data and tools measures 11,971; the cap's test covers only a plain site.
 - Island acts are built. `chart` keeps the readable `highlight` listener and its budget rises from 600 to 700, with the listener added after the bars are drawn.
 - The act event is a cancelable `culm-act` that the island acknowledges with `preventDefault()` (the contract is in the stage 7a design).
-- Still open: whether `open` and `close` are tool origins.
+- Still open: whether `open` and `close` are tool origins. The code treats them as origins (a button with no `command` of its own, opening or closing a layer), on a recommendation the owner has not answered.
 
 ### Q1: `chart` with a listener for one act
 
@@ -238,3 +238,26 @@ The default profile serves `JSON_GUIDE` as a string field of the compact `descri
 The cap on the five list replies (guide, kinds, operations, recipes, blocks; starter registry, plain site; limit 10,500 characters): **10,472 today** (28 free; the design says 2), **10,485** for a site with no tools once `field` has `description`, **11,007** for a site with tools. For a live-data site, which the cap's test does not cover: 11,436, 11,449 and 11,971.
 
 Not counted: the `tool` property the default profile's `update` schema would gain in the tool list (about 50 characters), and the per-operation detail replies.
+
+## Stage 7a: figures with the shipped text and module
+
+Measured on the built code (characters; tokens are characters divided by 4, rounded up). The Phase 0 sections above are the drafts the rulings were made from.
+
+### `chart` and its listener
+
+`chart`'s module is **651 bytes** against its budget of **700** (ruled; it was 600), the listener added after the bars are drawn. `appScripts` (12,000) on the sample application: `home` 11,491 (509 free; it also frames the shop package's 68-byte fixture `stock`), `items` and `account` 10,714 (1,286 free).
+
+### Authoring text
+
+| Text                                    | Before stage 7a | Shipped, site without tools | Shipped, site with tools | Added tokens with tools |
+| --------------------------------------- | --------------- | --------------------------- | ------------------------ | ----------------------: |
+| Full: guide + kinds + operations, plain | 8,380 / 2,095   | 8,393 / 2,099               | 8,915 / 2,229            |                     134 |
+| Full: guide + kinds + operations, live  | 9,344 / 2,336   | 9,357 / 2,340               | 9,879 / 2,470            |                     134 |
+| Full: five list replies, plain          | 10,472          | 10,485                      | 11,007                   |                         |
+| Full: five list replies, live           | 11,436          | 11,449                      | 11,971                   |                         |
+| Default: `JSON_GUIDE` as served         | 2,708 / 677     | 2,975 / 744                 | 2,975 / 744              |                      67 |
+
+- The shipped text is the length the drafts predicted, and the owner accepted the additions as measured.
+- The ruled cap on the five list replies is **11,500**. A plain site with tools is under it (11,007). **A site with live data and tools is 471 over (11,971)**; the cap's test covers only a plain site.
+- **`JSON_GUIDE`'s tool sentences are served on every site**, with or without tools; the design said only on a site that uses them. The full profile's guide row and operation lines do appear only on a site with `agents` or a `tool`.
+- Not in the table: the `tool` property in the default profile's `write` schema and description, about 84 characters (21 tokens) on every site, and the per-operation detail replies.

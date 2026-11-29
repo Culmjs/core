@@ -15,6 +15,7 @@ An island is two files in the project's `islands/` folder, `islands/<name>.js` a
 - `budget`: the most bytes the module may be, at most 20,000.
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
+- `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
 - `settings`, `sources`, `persistent`, `guide`: optional. `sources` are the live sources of the site its module may load.
 
 A page draws one with a node `{ "kind": "island", "props": { "island": "<name>", "settings": { … } } }`. Its children are the fallback, shown with scripts off, until the module mounts, and in place of the module if it throws. See `islands/chart.js` in the sample application for the shortest working one.
@@ -35,6 +36,31 @@ The module's default export is `mount(el, settings, ctx)`. A function it returns
 Under a hash-only `script-src`, `import()` of a same-origin module is refused (measured, even with `'strict-dynamic'`). So the compiler writes a `<script type="module" src="/_culm/islands/<name>.<8 hex>.js" integrity="sha256-…">` tag for every island a page draws and lists each hash in the site policy; the islands script then `import()`s the same address, and the browser reuses the module the tag loaded. A module a page did not load as a tag is refused. Safari and Firefox have not been run on this; treat it as a Chromium result.
 
 Module bytes count toward the page's `appScripts` ceiling of 12,000, with the live, navigation and islands scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 270 bytes and the chart is 651.
+
+### Acts
+
+An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node ([actions.md](actions.md)). A framed island offers none.
+
+```json
+"acts": [
+  {
+    "name": "highlight",
+    "description": "Highlight the bar of one row.",
+    "class": "page",
+    "input": [{ "key": "row", "label": "Row number, from 0", "type": "number" }]
+  }
+]
+```
+
+`name` and `description` are plain text, names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`.
+
+**The event an island answers.** The contract is below. **Nothing in Culm sends it yet**; a page's own code or a test can.
+
+- `new CustomEvent('culm-act', { cancelable: true, detail: { name, input, reply } })`, dispatched on the island's element (the `el` of `mount`). It does not bubble.
+- The island acknowledges by calling `preventDefault()` during the dispatch. An act nobody acknowledged is to be reported as not ready.
+- The first `reply` call wins.
+- The reply is JSON data, and the sender copies it.
+- An island adds its listener only once it can act, so a mount that fails acknowledges nothing. The sample `chart` adds it after the bars are drawn.
 
 ## In-page islands
 

@@ -22,6 +22,8 @@ An npm or git dependency at an exact version or commit, with a manifest, `culm-p
 }
 ```
 
+**A package cannot offer a tool.** A package with a key named `tool` anywhere in a JSON file other than the manifest and npm's `package.json` is refused (`POLICY_VIOLATION`), even where the key is meant as something else, and no operation can add one to a package's component later. A package's islands may declare [acts](islands.md#acts): a site offers one only where a node runs that island in the page, which needs `trusted` (below). Each act's name must be a plain token, 1 to 40 letters, digits, `.`, `_` or `-`. A package island's file may not be one whose descriptor would be `package.json` or `culm-package.json`.
+
 A package declares no backends, origins or live sources: it names the sources it needs, and the site binds them to its own backends. A piece that declares a backend, a live source or an origin, a `live` setting that names a backend, or a `package.json` with `dependencies`, is refused when the package is added. Its pieces may still hold link addresses, and its JavaScript any address; the facts list what is found, and the approval screen shows the code. It cannot declare a backend, a grant, trust or a plug-in; the manifest has no such keys. An older schema is migrated in memory when it is read; the files are never touched.
 
 Check one while you write it: in a folder with a `culm-package.json`, `culm check` validates the package and prints its facts. It does not measure.
@@ -55,6 +57,7 @@ culm approve shop
 
 - the name, version, source, fingerprint;
 - the **facts**, computed from the files: whether it holds JavaScript and how many bytes, the sources it asks for, every address it holds, its dependencies, and how many forms, frames, outside links and fixed overlays its pieces hold;
+- the acts each of its islands declares, with class and description (an agent's `add_package` reply carries at most 32 of them, cut and labelled);
 - the author's note, labelled as the author's;
 - what changed since the earlier approval, if there was one, and what differs from what `culm add` copied if the bytes were edited since;
 - the file list, and **the whole text of every `.js`, `.mjs`, `.cjs` and `.html` file** (and of an `.svg` that has script). Control characters, escapes and invisible or direction-changing characters are shown as `\u{hex}`, so a module cannot hide itself on a terminal.

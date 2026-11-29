@@ -48,6 +48,8 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
   // optional AI image generator for `image.generate` / `bgImage.generate` (cached in assets/gen/):
   // image generation is off until this key exists (an empty object `{}` is enough); a stray API key in the environment alone never starts it:
   // "images": { "provider": "gemini" | "openai" | "higgsfield" | "http", "model"?: "...", "endpoint"?: "..." }
+  // a person's word that an agent may turn the site's declared tools on (see app/actions.md):
+  // "agents": { "mayTurnToolsOn": true }
 }
 ```
 
@@ -55,6 +57,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 - `features.gpu`: enables `contours`, `ripple_field`, and site-local `effects/<name>.json` + `<name>.frag` shaders (`customEffects` in `site.json`). Built sites emit lazy `_culm/gpu.js` (`<= 9,513` B, loaded with SRI outside reduced motion / `Save-Data`), record `wasmModules` in `culm-manifest.json`, and grant `worker-src blob:` and `'wasm-unsafe-eval'` in `_headers` only when rendered pages require them.
 - `host` says where the built site is served. It decides how the site policy is delivered: `_headers` for every host, plus `vercel.json` or `firebase.json` for those hosts, and `meta-only` for `github-pages`, which cannot send a header. See [app/policy.md](app/policy.md).
 - `packages` is a person's word about each package in `culm.lock.json`: `sources` binds each source the package asks for to a source of `site.json`, and `trusted: true` lets an island of the package run in the page when a node asks. It is written by hand; no operation writes it, and each key and value is judged and located. See [app/packages.md](app/packages.md).
+- `agents.mayTurnToolsOn` lets an agent talking to `culm mcp` turn the site's declared tools on. Off unless the literal `true`. It is written by hand, and it is not the switch itself: that is `agents` in `site.json`. See [app/actions.md](app/actions.md).
 - `out` is the build folder. It may not be, or lie inside, `blocks`, `pages`, `pieces`, `data`, `islands`, `packages`, `assets`, `fonts`, `node_modules`, `.culm`, `site.json`, `culm.lock.json` or `culm.json`, and may not leave the project.
 
 ### `site.json`
@@ -76,6 +79,8 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 ```
 
 A site that reads from a web service adds these keys, each described in [app/live-data.md](app/live-data.md): `backends` (the services a page may call), `origins` (`{ "img": [...] }`, the origins images may load from), `values` (state that outlives a view, and the key), `liveSources` (the requests a page may make), `grants` (what a framed island may read, [app/islands.md](app/islands.md)) and `navigation: "swap"` (pages change in place). Each is judged and located like the rest. The sample application in `packages/tools/__browser__/fixtures/app` is a whole site that uses them.
+
+`"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
 
 The `pages` list is the order of the pages. A file in `pages/` that the list does not name is a problem, and so is a name in the list with no file.
 
@@ -225,15 +230,16 @@ A syntax error in a JSON file is one problem for that file, and no document load
 | `culm init <folder> [--blank] [--from folder]` | Writes a bakery starter (or minimal single-page site with `--blank`) into a new or empty folder.                                                                                                                                                                                                                    |
 | `culm dev [--port n]`                          | Serves the compiled pages on `127.0.0.1` (default port 4321), watches the folder, recompiles on save and reloads the page through server-sent events. On a problem it keeps serving the last good pages and draws an overlay.                                                                                       |
 | `culm build`                                   | Writes the compiled pages, `assets/`, `_fonts/` and `culm-manifest.json` to `out`. It writes nothing when anything is a problem.                                                                                                                                                                                    |
-| `culm check [--chrome path] [--classes 1,2,3]` | Validates, then measures every page in Chrome, and prints problems and findings with file and line.                                                                                                                                                                                                                 |
+| `culm check [--chrome path] [--classes 1,2,3]` | Validates, prints each page's declared tools, then measures every page in Chrome, and prints problems and findings with file and line.                                                                                                                                                                              |
 | `culm add <spec>`                              | Copies a package, `name@1.2.3` or `git+https://host/repo.git#<commit>`, into `packages/` and writes its entry in `culm.lock.json`. Nothing of it runs, and it is not approved. Fetching uses npm (or git), so this command uses the network and the `.npmrc` of the person. See [app/packages.md](app/packages.md). |
 | `culm approve <name>`                          | A person at a terminal approves an added package: prints what it holds and asks for its name, typed. With no terminal it exits 2 and writes nothing.                                                                                                                                                                |
+| `culm agents on\|off`                          | Turns the site's declared tools on (a person at a terminal, who types the site's name; with no terminal it exits 2) or off. See [app/actions.md](app/actions.md).                                                                                                                                                   |
 | `culm expand <file> <id>`                      | Rewrites one short form as its nodes.                                                                                                                                                                                                                                                                               |
 | `culm render [spec \| page] --out <file>`      | Exports a standalone JSON/shape visual, site node, or page as PNG, WebP, or SVG with integrated measure checks.                                                                                                                                                                                                     |
 | `culm schema`                                  | Writes `culm.schema.json`.                                                                                                                                                                                                                                                                                          |
 | `culm mcp [--port n] [--chrome path] [--full]` | Starts the MCP server (see [mcp.md](mcp.md)).                                                                                                                                                                                                                                                                       |
 
-Exit codes: 0 done; 1 problems or findings (also `approve` declined); 2 wrong usage, `check` could not measure, or `approve` run with no terminal. `culm check` exits 1 on any problem, or on a finding of class 1 or 2, and 2 when measure could not run or was incomplete, so a missing browser is told apart from a finding.
+Exit codes: 0 done; 1 problems or findings (also `approve` or `agents on` declined); 2 wrong usage, `check` could not measure, or `approve` or `agents on` run with no terminal. `culm check` exits 1 on any problem, or on a finding of class 1 or 2, and 2 when measure could not run or was incomplete, so a missing browser is told apart from a finding.
 
 ### `culm dev`
 

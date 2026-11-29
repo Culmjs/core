@@ -17,6 +17,8 @@ culm add <spec>                     copy a package, name@1.2.3 or git+https://ho
 culm approve <name>                 a person at a terminal approves an added package: it prints what the package
                                     holds and asks for its name, typed; with no terminal it exits 2 (no flag skips it;
                                     a shell with a pseudo-terminal could still type the name, see docs/app/packages.md)
+culm agents on|off                  turn the site's declared tools on (a person at a terminal, who types the
+                                    site's name; with no terminal it exits 2) or off
 culm expand <file> <id>             rewrite the short form <id> in <file> as its nodes
 culm render [spec.json | page] --out <file>
                                     export a standalone node, page or shape as PNG, WebP or SVG
@@ -35,7 +37,7 @@ source of `site.json`; `trusted` only permits an island of the package to run in
 `products` to `products`. A build fails for any package whose files differ by one byte from the approved ones, and for a use of a
 package that is not approved.
 
-Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no terminal for `culm approve`. Run a command from the project folder (the one holding `culm.json`).
+Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no terminal for `culm approve` or `culm agents on`. Run a command from the project folder (the one holding `culm.json`).
 
 ## Browser
 

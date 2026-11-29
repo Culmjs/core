@@ -25,7 +25,7 @@ culm mcp --sections         # five tools; each write replies with a short receip
 A host process builds the same server over its own storage:
 
 ```ts
-import { createMcpServer, protect } from '@culmjs/tools'
+import { createMcpServer, protect, toolsOnGuard } from '@culmjs/tools'
 
 const server = createMcpServer({
   store, // a SiteStore: memoryStore, fileStore, or your own
@@ -34,12 +34,14 @@ const server = createMcpServer({
   data, // rows for data sources
   jsonOps: true, // same six tools as the CLI; omit for the full SDK interface
   // sections: true, // the five-tool receipt profile (culm mcp --sections)
-  allow: protect, // the default guard; your own `Allow` also works
+  // the two guards `culm mcp` uses; your own `Allow` can be added to the chain
+  allow: (op, doc, head) =>
+    protect(op, doc, head) ?? toolsOnGuard(op, doc, head),
   // browser, executable, out, locate, pageFile, build, folder: all optional
 })
 ```
 
-`createMcpServer` returns an unconnected SDK `Server`. Connect it to a transport yourself. `build` is `UNSUPPORTED_CAPABILITY` unless you pass a `build` function. A host that builds its own server this way does not get the package guards: `lockPackages`, the agent-read redaction `opaquePackages` and `scrubFinding` are not exported (only `protect` is), so such a host must use the CLI's server or accept the gap.
+`createMcpServer` returns an unconnected SDK `Server`. Connect it to a transport yourself. `build` is `UNSUPPORTED_CAPABILITY` unless you pass a `build` function. A host that builds its own server this way does not get the package guards: `lockPackages`, the agent-read redaction `opaquePackages` and `scrubFinding` are not exported (of the guards only `protect` and `toolsOnGuard` are), so such a host must use the CLI's server or accept the gap.
 
 ## Every reply
 
@@ -127,7 +129,7 @@ Start `culm mcp` (the default profile; `--full` is the general server), or pass 
 }
 ```
 
-`insert.node` appends one ordinary subtree; `page: "header" | "footer"` edits site chrome; `addPage`, `removePage` and `setPage` manage pages. `update` merges `text`, `props`, `set`, `slot`, `placement`, `hide`, `state`, `on`, `motion` or style layers on an `id` (`null` clears a style key or `motion`/`placement`/`hide`/`state`/`on`); `move` takes `id`, destination `index` and optional `parent` (page root by default); `remove` takes an `id`; `theme.value` changes the look. The receipt names the revision and section ids, and, when the batch ran an `addPage`, `pages: [{ id, slug }]` for the pages it created (absent otherwise), so the next write can name them. `find {}` returns the section outline. For a targeted read, use e.g. `{"id":"title","full":true}`. Measurement is explicit: call `measure`, or ask for it on the last write of a batch (see [Measure and read on a write](#measure-and-read-on-a-write)). A `crowded-phone-row` finding reports the constrained heading/button, its parent, its measured width and line count, and a fix suggesting `setProps` or `setStyle`. Horizontal schedule rows can stay horizontal.
+`insert.node` appends one ordinary subtree; `page: "header" | "footer"` edits site chrome; `addPage`, `removePage` and `setPage` manage pages. `update` merges `text`, `props`, `set`, `slot`, `placement`, `hide`, `state`, `on`, `motion`, `tool` or style layers on an `id` (`tool` is described under [Declared tools](#declared-tools); `null` clears a style key or `tool`/`motion`/`placement`/`hide`/`state`/`on`); `move` takes `id`, destination `index` and optional `parent` (page root by default); `remove` takes an `id`; `theme.value` changes the look. The receipt names the revision and section ids, and, when the batch ran an `addPage`, `pages: [{ id, slug }]` for the pages it created (absent otherwise), so the next write can name them. `find {}` returns the section outline. For a targeted read, use e.g. `{"id":"title","full":true}`. Measurement is explicit: call `measure`, or ask for it on the last write of a batch (see [Measure and read on a write](#measure-and-read-on-a-write)). A `crowded-phone-row` finding reports the constrained heading/button, its parent, its measured width and line count, and a fix suggesting `setProps` or `setStyle`. Horizontal schedule rows can stay horizontal.
 
 #### Refusals that name their fix, and values the write converts
 
@@ -369,6 +371,15 @@ The server states its working order once, in the `instructions` of its initializ
 
 The default (compact) profile's `instructions` are the one-sentence constant `MCP_POINTER` (under 200 characters; it names `describe` and `write`). The authoring guide (`JSON_GUIDE`: ops, ids, style keys, shorthands for shapes, charts and motion, and the `measure`/`read` line) comes back once in the `describe {}` reply, as `guide` after `pages` and `outline`; `describe {example}` is unchanged. `outline` is what a bare `find {}` returns at that revision (each tree's top-level sections as id, kind and first words, read as `find` reads it, so a package component is opaque), so the first request gives the guide, the pages and the starting outline. It is in the reply only, never in a tool description. When the reply would pass the read cap, the outline is cut first, then the pages (`cut` is true; `find` with a `tree` reads the rest); the guide is never cut. The reason is cost: in code mode Codex appends a server's `instructions` to the entry of every tool it lists, so a 2,500-character guide there was sent seven times in the tool listing. The `--full` and `--sections` profiles keep their `instructions` byte for byte.
 
+## Declared tools
+
+What a declaration is, where one may sit and who may turn tools on: [app/actions.md](app/actions.md).
+
+- **Default profile.** `update` takes `tool: { name, description, confirm? }` (`null` clears it), and a node given to `insert` may carry `tool`. It has no op for the site's switch or an island's `acts`, so an agent here can declare a tool and cannot turn tools on. A field's parameter description is `props.description`. The authoring guide says this on every site.
+- **`--full`.** `setAgents { agents: { tools: true } | null }`, `setTool { tree, id, tool }` and `setActs { tree, id, acts }`; `null` clears. The catalogue's `guide` and `operations` lists name them only for a site that has `agents` or a node with a `tool` (a site with `acts` alone does not list them); `id` finds each on any site.
+- **`find`.** A match that declares a `tool` also has `tool`, its derived entry: name, description, class, input schema, `node`, and `fire` and `confirm` where they apply. A match in a component's own tree has none, and neither does an island node that offers `acts`.
+- **The guard.** `culm mcp` refuses turning tools on unless `culm.json` holds `"agents": { "mayTurnToolsOn": true }`, in every profile and on both transports (rule `agents`).
+
 ## What `protect` refuses
 
 `allow` is the hook a product uses to add its own refusals; it runs on every operation, in `plan`, `apply` and `restore`. `culm mcp` passes `protect` (and, on a folder, the guard for packages below), and a host process can pass it too. Every refusal is `POLICY_VIOLATION`, with the rule that refused it.
@@ -396,6 +407,8 @@ An agent can still write live nodes, ordinary values, and sources that no grant 
 
 - no operation changes, moves into, removes, detaches or makes a component from a component of an approved package, or from a tree that holds a use of one: `detach` and `makeComponent` on a package instance are refused (rule `package`). A use of a package component on a page is the project's own and stays open;
 - a `setLiveSources` (or a `restore`) that drops, renames or changes the backend, path, method or `cookies` of a source that `culm.json` binds for a package is refused, naming the source and the package (rule `package`).
+
+**Turning tools on** is not `protect`'s: it is `toolsOnGuard`, a second guard that `culm mcp` chains after `protect`. A host that passes `protect` alone has no guard on it. It refuses a `setAgents` that turns tools on and a `restore` to a revision with tools on when the site has them off (rule `agents`). `culm mcp` skips it when `culm.json` allows ([app/actions.md](app/actions.md#turning-tools-on)).
 
 **Files no tool writes.** An agent has no way to write `islands/`, `packages/`, `culm.lock.json` or `culm.json`: no operation names a file, the revision store holds only `site.json`, `pages/`, `pieces/`, `blocks/`, shader pairs and (as a record only) `culm.json`, and a `restore` never writes `culm.json` back. `render` and `build` refuse an `out` under `islands`, `packages`, `culm.lock.json` or any source folder. Nothing in `tools/list` has the word approve or trust in its name, and a test fails if one is added. That is what the tools hold; a caller with file access is outside it ([folder-sites.md](folder-sites.md), "What this does not protect").
 

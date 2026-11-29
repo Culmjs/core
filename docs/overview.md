@@ -20,6 +20,7 @@ The document holds the pages and what they share.
 | `components`              | Reusable trees. An `instance` node points at one                                               |
 | `fonts`, `styles`, `look` | Fonts in use, named styles (colours, text styles, spacing, shadows) and the site's look tokens |
 | `languages`               | Language codes and direction                                                                   |
+| `agents`                  | Optional: whether the site's declared tools are on ([app/actions.md](app/actions.md))          |
 
 A page slug is a site path. It begins with `/`, the home page is exactly `/`, and each segment uses lowercase letters, digits and dashes. `compileSite` reports a problem when no page that is switched on has the slug `/`, and still returns the files, so a preview can show a site that has no home page yet.
 
@@ -34,6 +35,7 @@ A page is a tree of nodes. A node has:
 - optional `state` and `on`: declared states and the triggers that change them
 - optional `motion`: a trigger and either checked steps or a registered effect (including Stage 4 GPU/WASM effects such as `contours`, `ripple_field` or custom shaders when `gpu` is enabled). An entrance can run once on entering view; a scroll track can seek in either direction. [Motion docs](motion/replay.md) · [GPU exit summary](gpu/exit.md)
 - optional `repeat`, `bind`, `showIf`: data binding and conditional display
+- optional `tool` and `acts`: a declared tool, or the acts an in-page island offers ([app/actions.md](app/actions.md)). Nothing of them reaches a built page
 - optional `slot` and `placement`: how it sits in its parent
 
 There are 23 core kinds, all layout or content: `free`, `box`, `row`, `column`, `grid`, `list`, `table`, `table-row`, `table-cell`, `text`, `image`, `icon`, `button`, `divider`, `embed`, `video`, `menu`, `form`, `field`, `details`, `instance`, `shape` and `island` (a place a module draws into, see [app/islands.md](app/islands.md)). A `shape` is a vector drawing (rect, ellipse, polygon, star, line, blob, path or a group of up to 32 parts) painted with site colours, a gradient or a stroke; a button may hold up to 4 shapes behind its label, and any container may hold shapes placed `behind` or `front`. A shape is decoration unless it has a `label`, and it never counts as text. A plug-in can add more.
@@ -148,7 +150,7 @@ A change is a request: a list of operations, applied to a known revision of a si
 
 ### Operations
 
-There are 34 operations. Each has typed arguments, and `catalogue` lists them with an example of each.
+There are 37 operations. Each has typed arguments, and `catalogue` lists them with an example of each.
 
 | Group       | Operations                                                                                                                              |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -158,6 +160,7 @@ There are 34 operations. Each has typed arguments, and `catalogue` lists them wi
 | Site (8)    | `addPage`, `removePage`, `setPage`, `movePage`, `setSite`, `setLook`, `setSiteStyles`, `setFonts`                                       |
 | Effects (1) | `addCustomEffect`                                                                                                                       |
 | Live (6)    | `setBackends`, `setOrigins`, `setValues`, `setLiveSources`, `setLive`, `setGrants`                                                      |
+| Tools (3)   | `setAgents`, `setTool`, `setActs` ([app/actions.md](app/actions.md))                                                                    |
 
 A node is addressed by a tree and an id: `{ tree: 'header' | 'footer' | { page: id } | { component: id }, id }`. A component's tree has its own ids, apart from the pages. `add` fills in an id (the lowest unused `n` id), a slot and a name when the node leaves them out. `detach` turns an instance back into its own nodes: the component's own parts get new ids, while the root and the content a person placed in the instance's slots keep theirs. It is refused with `RESOURCE_LIMIT_EXCEEDED` when the instance, filled in, holds more than 2,000 elements, because the copy would be cut. `updateBlock` brings an inserted block to the registered version of its block and lists, as a note, the parts a person had changed. The block's root keeps its slot, placement, hiding, show conditions, lock and name.
 
@@ -216,7 +219,7 @@ catalogue(registry, { what: 'kinds', id: 'text' }) // one entry in full
 
 `what` is `guide`, `kinds`, `operations`, `recipes`, `blocks`, `sources` or `effects`. It is generated from the registry, so a plug-in's kinds, blocks, sources and effects appear with the core ones. The list views are terse: `guide` is rows of plain sentences on composing a section; `kinds` is one string per kind (`kind(role): setting, setting`); `operations` is one string per operation with a `legend` for the long types; `recipes` is rows `{ recipe, name, guide, ops }`; a block is `{ block, name, category, looks, guide }`; a source has its fields; an effect has its name and minimum tier. A view with an `id` returns the one entry in full: a kind's settings with their `hint` (the grammar of a shape's `geometry`, `fill` and `stroke`), an operation's fields and example, a recipe's batch (its first operation aimed at the first page of the site, which `plan` accepts as it stands), a block's settings with a ready insert (pass `site` to name the first page of the site), a source's first sample row or an effect's numeric settings. Effect detail includes a `setMotion` example for a compatible site node, or describes the required target. An unknown `id` is refused with the code of its kind and the allowed names; an unknown recipe or effect is `INVALID_OPERATION` at `id`.
 
-`GUIDE` and `RECIPES` are core data, like `OPERATIONS`: six recipes (`hero`, `split`, `cta-band`, `buttons`, `divider`, `card`) that use only site colours and leave node ids out so one can be applied twice. The five list replies `guide`, `kinds`, `operations`, `recipes` and `blocks` stay within 11,500 characters on the starter registry (10,485); the live operations and the `island` kind are listed only where a site or registry uses them.
+`GUIDE` and `RECIPES` are core data, like `OPERATIONS`: six recipes (`hero`, `split`, `cta-band`, `buttons`, `divider`, `card`) that use only site colours and leave node ids out so one can be applied twice. The five list replies `guide`, `kinds`, `operations`, `recipes` and `blocks` stay within 11,500 characters on the starter registry (10,485; 11,007 for a site that declares tools, which also lists the three tool operations; 11,449 with live data, and 11,971 with both, which is over the figure); the live operations and the `island` kind are listed only where a site or registry uses them.
 
 ### Diff and restore
 
@@ -310,7 +313,7 @@ The `measure` layer of the core says what is wrong with a rendered page, in a fo
 | What           | Does                                                                                                                                                                                                      |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Folder sites   | `loadFolder` reads a folder of JSON files into the document with a source map; `fileStore` is a `SiteStore` that writes changes back into the same files and keeps history in `.culm/`                    |
-| `culm` command | `init`, `dev`, `build`, `check`, `add`, `approve`, `expand`, `render`, `schema`, `mcp`                                                                                                                    |
+| `culm` command | `init`, `dev`, `build`, `check`, `add`, `approve`, `expand`, `render`, `schema`, `agents`, `mcp`                                                                                                          |
 | Dev server     | Serves the pages on `127.0.0.1`, reloads on save, and shows an overlay with file, line and message when a save has a problem                                                                              |
 | Measure runner | Opens Chrome over the DevTools protocol on a pipe, with no dependency and no port, and runs the probe and the checks on every page                                                                        |
 | MCP server     | `createMcpServer`: 6 authoring tools by default (`culm mcp` / `jsonOps: true`, including `render`), or 12 full tools (`culm mcp --full`), over stdio and optionally a local HTTP port with a bearer token |
