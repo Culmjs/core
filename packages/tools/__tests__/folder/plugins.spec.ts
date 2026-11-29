@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadPlugins } from '../../src/folder/plugins.ts'
+import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 
 const fixtureEsm = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -470,3 +470,59 @@ for (const [endpoint, ok] of [
       )
     }
   })
+
+test('agentsMayTurnToolsOn: true only for text that parses and holds the literal true', () => {
+  const on = '{"agents":{"mayTurnToolsOn":true}}'
+  assert.equal(agentsMayTurnToolsOn(on), true)
+  assert.equal(agentsMayTurnToolsOn(`// a person's\n${on}`), true)
+  for (const text of [
+    '',
+    '{}',
+    'null',
+    'true',
+    '[]',
+    '{"agents":{}}',
+    '{"agents":true}',
+    '{"agents":null}',
+    '{"agents":[true]}',
+    '{"agents":{"mayTurnToolsOn":false}}',
+    '{"agents":{"mayTurnToolsOn":"true"}}',
+    '{"agents":{"mayTurnToolsOn":1}}',
+    '{"mayTurnToolsOn":true}',
+    '{"__proto__":{"agents":{"mayTurnToolsOn":true}}}',
+    // truncated or followed by junk: the parser recovers a value, which is not trusted
+    on.slice(0, -1),
+    `${on} x`,
+  ])
+    assert.equal(agentsMayTurnToolsOn(text), false, text)
+})
+
+test('culm.json "agents": an object with an optional boolean, else a located problem', async () => {
+  const dir = project()
+  try {
+    for (const [value, want] of [
+      ['{}', { mayTurnToolsOn: false }],
+      ['{"mayTurnToolsOn":false}', { mayTurnToolsOn: false }],
+      ['{"mayTurnToolsOn":true}', { mayTurnToolsOn: true }],
+    ] as const) {
+      const r = await loadPlugins(
+        dir,
+        files({ 'culm.json': `{"agents":${value}}` }),
+      )
+      assert.deepEqual(r.problems, [], value)
+      assert.deepEqual(r.config.agents, want)
+    }
+    for (const value of ['true', 'null', '[]', '{"mayTurnToolsOn":"yes"}']) {
+      const r = await loadPlugins(
+        dir,
+        files({ 'culm.json': `{\n  "agents": ${value}\n}` }),
+      )
+      assert.equal(r.problems.length, 1, value)
+      assert.equal(r.problems[0]!.file, 'culm.json')
+      assert.equal(r.problems[0]!.line, 2)
+      assert.equal(r.config.agents, undefined)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

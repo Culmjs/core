@@ -159,6 +159,27 @@ export const protect: Allow = (op, doc, head) => {
 }
 
 /**
+ * The guard on turning declared tools on: no `setAgents` that turns them on, and no `restore` to a revision that has them on when the
+ * site now has not. `protect` does not cover this; chain both. Any value but `null` counts as on, since a guard runs before the operation
+ * judges it; a `restore` with no `head` to compare is refused.
+ */
+export const toolsOnGuard: Allow = (op, doc, head) => {
+  const turnsOn =
+    op.op === 'setAgents'
+      ? op.agents !== null && doc.agents === undefined
+      : op.op === 'restore' &&
+        doc.agents !== undefined &&
+        head?.agents === undefined
+  if (turnsOn)
+    return veto(
+      'Turning tools on is a person\'s change to the project: run `culm agents on`, or set "agents": { "mayTurnToolsOn": true } in culm.json to let an agent do it.',
+      'agents',
+      { path: op.op === 'restore' ? 'to' : 'agents' },
+    )
+  return undefined
+}
+
+/**
  * The guard for a folder with packages. The pieces of an approved package are the package's, as a person approved them: no operation
  * changes, moves into, removes, detaches or makes a component from one (`isPackage` says which component ids those are); a use of one is
  * the project's own and stays open. And a live source that culm.json binds for a package (`bound` gives its name and the package) is not

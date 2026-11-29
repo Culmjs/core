@@ -883,3 +883,40 @@ test('unreferenced piece files load and removeComponent deletes them; setInstanc
   assert.deepEqual(again.problems, [])
   assert.deepEqual(again.doc, mod.doc)
 })
+
+test('setAgents is written to site.json, read back, and taken away again', async () => {
+  const { dir, again } = await run([
+    { op: 'setAgents', agents: { tools: true } },
+  ])
+  assert.deepEqual(again.problems, [])
+  assert.deepEqual(again.doc!.agents, { tools: true })
+  assert.match(await read(dir, 'site.json'), /"agents"/)
+  const planned = plan(again.doc!, registry, {
+    site: 'site',
+    baseRevision: 0,
+    key: 'k2',
+    ops: [{ op: 'setAgents', agents: null }],
+  })
+  assert.ok(planned.ok)
+  const edits = fileEdits(again.doc!, planned.doc, again, registry)
+  assert.deepEqual(edits.problems, [])
+  await put(dir, edits)
+  assert.equal((await loadFolder(dir, registry)).doc!.agents, undefined)
+  assert.doesNotMatch(await read(dir, 'site.json'), /"agents"/)
+})
+
+test('a bad agents value in site.json is a located problem there, never dropped', async () => {
+  const dir = await copyFixture('site-basic')
+  const path = join(dir, 'site.json')
+  await writeFile(
+    path,
+    (await read(dir, 'site.json')).replace(
+      '"name": "Basic",',
+      '"name": "Basic",\n  "agents": null,',
+    ),
+  )
+  const loaded = await loadFolder(dir, registry)
+  const p = loaded.problems.find(p => p.path?.startsWith('agents'))
+  assert.ok(p, JSON.stringify(loaded.problems))
+  assert.equal((p as { file?: string }).file, 'site.json')
+})

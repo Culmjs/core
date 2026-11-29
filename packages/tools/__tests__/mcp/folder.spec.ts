@@ -1,10 +1,13 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'jsonc-parser'
 import { compileSite } from '@culmjs/core'
+import { apply, type Op } from '@culmjs/core/ops'
 import { copyFixture } from '../fixtures.ts'
+import { fileStore } from '../../src/folder/store.ts'
+import { edit } from '../cuj/kit.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { buildSite } from '../../src/build/bundle.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
@@ -439,4 +442,145 @@ test('a reused key with other ops is KEY_CONFLICT at the head revision with no r
   const retry = await call('apply', { baseRevision: n, key: 'k9', ops: slab })
   assert.deepEqual(retry.json, first.json)
   assert.deepEqual(fake.hits, [])
+})
+
+const ON = { op: 'setAgents', agents: { tools: true } } as const
+const SETTING = ['agents'],
+  MAY = { mayTurnToolsOn: true }
+
+/**
+ * Sends a change at the current revision. A hand edit (culm.json is part of a revision) makes the store refuse the next commit once as
+ * a conflict; as a client would, it is sent again at the new revision.
+ */
+async function send(
+  call: Awaited<ReturnType<typeof serve>>['call'],
+  tool: 'apply' | 'restore',
+  args: Record<string, unknown>,
+) {
+  const once = async () => {
+    const d = await call('describe')
+    return call(tool, { ...args, baseRevision: d.json.revision })
+  }
+  const r = await once()
+  return r.json.problems?.[0]?.code === 'REVISION_CONFLICT' ? once() : r
+}
+
+/** The refusal of an MCP `setAgents` on, and that nothing was written. */
+async function refusedOn(
+  call: Awaited<ReturnType<typeof serve>>['call'],
+  dir: string,
+  rule = 'agents',
+) {
+  const before = await files(dir)
+  const d = await call('describe')
+  const r = await call('apply', {
+    baseRevision: d.json.revision,
+    key: `on-${Math.random()}`,
+    ops: [ON],
+  })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+  assert.equal(r.json.problems[0].rule, rule)
+  assert.deepEqual(await files(dir), before)
+}
+
+test('MCP cannot turn tools on without the setting; with it written, the same call passes without a restart', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir)
+  await refusedOn(call, dir)
+  for (const value of [
+    {},
+    { mayTurnToolsOn: false },
+    { mayTurnToolsOn: 'true' },
+  ]) {
+    await edit(dir, 'culm.json', SETTING, value)
+    // a value that is not a boolean is also a problem in the file, which refuses before any guard
+    if (typeof value.mayTurnToolsOn !== 'string') await refusedOn(call, dir)
+  }
+  await edit(dir, 'culm.json', SETTING, MAY)
+  const r = await send(call, 'apply', { key: 'on', ops: [ON] })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.match(await readFile(join(dir, 'site.json'), 'utf8'), /"agents"/)
+  // turning off needs no setting
+  await edit(dir, 'culm.json', SETTING, undefined)
+  const off = await send(call, 'apply', {
+    key: 'off',
+    ops: [{ op: 'setAgents', agents: null }],
+  })
+  assert.equal(off.error, false, JSON.stringify(off.json))
+  assert.doesNotMatch(
+    await readFile(join(dir, 'site.json'), 'utf8'),
+    /"agents"/,
+  )
+})
+
+test('the folder guard reads the setting as it is now, and anything but a readable literal true is off', async () => {
+  const dir = await copyFixture('site-basic')
+  const project = await openProject(dir)
+  const { allow } = await folderMcpOptions(dir, project)
+  const doc = project.loaded.doc!
+  const path = join(dir, 'culm.json')
+  const refused = () => allow(ON, doc)?.rule
+  const on = '{"agents":{"mayTurnToolsOn":true}}'
+  await writeFile(path, on)
+  assert.equal(refused(), undefined)
+  for (const text of [
+    '',
+    '{',
+    on.slice(0, -1),
+    '{"agents":{"mayTurnToolsOn":1}}',
+    '[]',
+  ]) {
+    await writeFile(path, text)
+    assert.equal(refused(), 'agents', text)
+  }
+  await rm(path)
+  assert.equal(refused(), 'agents')
+  // a missing or broken file does not stop what the guard does not cover
+  assert.equal(allow({ op: 'setAgents', agents: null }, doc), undefined)
+  await mkdir(path)
+  assert.equal(refused(), 'agents')
+})
+
+test('MCP restore to a revision with tools on needs the setting; protect still refuses other backends with it on', async () => {
+  const dir = await copyFixture('site-basic')
+  const project = await openProject(dir)
+  const store = await fileStore(dir, project.registry)
+  let key = 0
+  // a person's changes: no guard
+  const person = async (...ops: Op[]) => {
+    const head = await store.head('site')
+    assert.ok(!('problems' in head))
+    const r = await apply(store, project.registry, {
+      site: 'site',
+      baseRevision: head.revision,
+      key: `p${key++}`,
+      ops,
+    })
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.revision
+  }
+  const toolsOnly = await person(ON)
+  const both = await person({
+    op: 'setBackends',
+    backends: [{ name: 'api', url: 'http://localhost:4000' }],
+  })
+  await person(
+    { op: 'setAgents', agents: null },
+    { op: 'setBackends', backends: [] },
+  )
+  const { call } = await serve(dir)
+  const back = (to: number) => send(call, 'restore', { to, key: `r${key++}` })
+  const first = await back(toolsOnly)
+  assert.equal(first.error, true)
+  assert.equal(first.json.problems[0].rule, 'agents')
+  await edit(dir, 'culm.json', SETTING, MAY)
+  const other = await back(both)
+  assert.equal(other.error, true)
+  assert.equal(other.json.problems[0].rule, 'backends')
+  const ok = await back(toolsOnly)
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+  assert.match(await readFile(join(dir, 'site.json'), 'utf8'), /"agents"/)
+  // the restore never puts an older culm.json back
+  assert.match(await readFile(join(dir, 'culm.json'), 'utf8'), /mayTurnToolsOn/)
 })

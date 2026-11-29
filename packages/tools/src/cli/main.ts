@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import { parseArgs } from 'node:util'
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { parse as parseJsonc } from 'jsonc-parser'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { buildSite, fileHashes } from '../build/bundle.ts'
@@ -15,24 +16,26 @@ import { loadFolder } from '../folder/load.ts'
 import { parseFile } from '../folder/jsonc.ts'
 import { sharedHostNotices } from '@culmjs/core'
 import type { Problem, SiteDocument, TreeRef } from '@culmjs/core'
+import { apply, type Allow } from '@culmjs/core/ops'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
 import { openProject, type Project } from '../folder/project.ts'
-import type { Located } from '../folder/plugins.ts'
+import { agentsMayTurnToolsOn, type Located } from '../folder/plugins.ts'
 import { runMeasure } from '../measure/run.ts'
 import { createMcpServer } from '../mcp/server.ts'
 import { listenLocal } from '../mcp/http.ts'
-import { lockPackages, protect } from '../mcp/protect.ts'
+import { lockPackages, protect, toolsOnGuard } from '../mcp/protect.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { renderImage, type RenderInput } from '../render/render.ts'
 import { isObj } from '../shared.ts'
-import { formatLocated } from './print.ts'
+import { formatLocated, printTools, toolsText } from './print.ts'
 import { init } from './init.ts'
 import { addPackage, checkPackageFolder } from '../packages/add.ts'
 import {
   approvePackage,
   factLines,
+  line,
   terminalConfirm,
 } from '../packages/approve.ts'
 import {
@@ -71,6 +74,8 @@ Commands:
                                into packages/ and wait for approval
   approve <name>               a person at a terminal approves a package that was added:
                                it shows what the package is and asks for its name, typed
+  agents on|off                turn the site's declared tools on (a person at a terminal:
+                               it shows them and asks for the site's name, typed) or off
   expand <file> <id>           rewrite the short form <id> in <file> as its nodes
   render [spec.json | page] --out <file>
                                export a standalone node/page/shape as PNG, WebP, or SVG
@@ -81,7 +86,7 @@ Commands:
                                serve the site to an agent over standard input and
                                output; --port also opens a local port with a token
 
-Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or approve with no terminal.
+Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or approve or agents on with no terminal.
 --chrome (or CULM_CHROME) names the Chrome or Chromium that measuring opens.
 `
 
@@ -100,6 +105,65 @@ const untilStopped = (also: Promise<unknown> = new Promise(() => {})) =>
     process.once('SIGTERM', stop)
     void also.then(stop)
   })
+
+/**
+ * `culm agents on|off`: a person's own change, so it goes through the folder store with no guard and is a recorded revision. `on` shows
+ * the tools of the revision it will change and is made only if the site is still that when the person has typed its name.
+ */
+async function setTools(
+  cwd: string,
+  project: Project,
+  on: boolean,
+  terminal: NonNullable<Io['terminal']>,
+  out: (text: string) => void,
+  show: (problems: Located[]) => void,
+  err: (text: string) => void,
+): Promise<number> {
+  const store = await fileStore(cwd, project.registry)
+  const head = await store.head('site')
+  if ('problems' in head) return (show(head.problems), 1)
+  if ((head.doc.agents !== undefined) === on) {
+    out(`Tools are already ${on ? 'on' : 'off'}.\n`)
+    return 0
+  }
+  if (on) {
+    const name = head.doc.name.trim()
+    if (!name) {
+      err(
+        'The site has no name to type; give it one in site.json, then run this again.\n',
+      )
+      return 1
+    }
+    const confirm = terminalConfirm(
+      name,
+      terminal.input,
+      terminal.output,
+      `Type the site's name (${line(name, Infinity)}) to turn tools on, anything else to decline: `,
+    )!
+    if (!(await confirm(toolsText(head.doc, project.registry)))) {
+      err('Tools were not turned on. Nothing was changed.\n')
+      return 1
+    }
+    // a hand edit makes no new revision, so the revision check alone would not see it
+    const now = await store.head('site')
+    if ('problems' in now) return (show(now.problems), 1)
+    if (!isDeepStrictEqual(now.doc, head.doc)) {
+      err(
+        'The site changed while you were deciding; tools were not turned on. Run culm agents on again.\n',
+      )
+      return 1
+    }
+  }
+  const r = await apply(store, project.registry, {
+    site: 'site',
+    baseRevision: head.revision,
+    key: randomUUID(),
+    ops: [{ op: 'setAgents', agents: on ? { tools: true } : null }],
+  })
+  if (!r.ok) return (show(r.problems), 1)
+  out(`Tools are ${on ? 'on' : 'off'}.\n`)
+  return 0
+}
 
 /**
  * The options `culm mcp` serves a folder with. The map and the data are read again whenever the store reads the folder, so a later
@@ -133,6 +197,22 @@ export async function folderMcpOptions(
       return bound
     },
   )
+  // culm.json as it is now; anything that keeps it from being read is off
+  const mayTurnToolsOn = () => {
+    try {
+      return agentsMayTurnToolsOn(readFileSync(join(cwd, 'culm.json'), 'utf8'))
+    } catch {
+      return false
+    }
+  }
+  const allow: Allow = (op, doc, head) => {
+    const refused = protect(op, doc, head)
+    if (refused) return refused
+    // the setting is read only when the guard would refuse, and honoured nowhere else
+    const toolsOn = toolsOnGuard(op, doc, head)
+    if (toolsOn && !mayTurnToolsOn()) return toolsOn
+    return packageLock(op, doc, head)
+  }
   let data = loaded.data
   const store = await fileStore(cwd, project.registry, {
     onHead(now) {
@@ -170,8 +250,7 @@ export async function folderMcpOptions(
     // an agent reads the pieces of a package as references, never as the author's nodes and texts
     redact: (doc: SiteDocument) => opaquePackages(doc, map),
     scrubFinding: scrubFinding(() => authored),
-    allow: ((op, doc, head) =>
-      protect(op, doc, head) ?? packageLock(op, doc, head)) as typeof protect,
+    allow,
     folder: true,
     cwd,
     images: project.config.images,
@@ -272,6 +351,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     check: { args: 0, chrome: true, classes: true },
     add: { args: 1 },
     approve: { args: 1 },
+    agents: { args: 1 },
     expand: { args: 2 },
     render: { args: [0, 1], chrome: true, render: true },
     schema: { args: 0 },
@@ -337,6 +417,9 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
   }
 
+  if (command === 'agents' && args[0] !== 'on' && args[0] !== 'off')
+    return usage('culm agents takes on or off.')
+
   // Approval needs a person: the question is made only when both streams are terminals, and nothing else can answer it (no option,
   // no variable, no piped input). This is decided before the folder is read or anything is shown.
   const terminal = io.terminal ?? {
@@ -349,6 +432,15 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       : undefined
   if (command === 'approve' && !confirm) {
     err('Approval needs a person at a terminal.\n')
+    return 2
+  }
+  // the same check for turning tools on; the word to type, the site's name, is not known yet
+  if (
+    command === 'agents' &&
+    args[0] === 'on' &&
+    !terminalConfirm('', terminal.input, terminal.output)
+  ) {
+    err('Turning tools on needs a person at a terminal.\n')
     return 2
   }
 
@@ -538,6 +630,17 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       return 1
     }
 
+    if (command === 'agents')
+      return await setTools(
+        cwd,
+        project,
+        args[0] === 'on',
+        terminal,
+        out,
+        show,
+        err,
+      )
+
     if (command === 'schema') {
       await writeFile(
         join(cwd, 'culm.schema.json'),
@@ -614,6 +717,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         show([...refused].map(([rel, why]) => refusal(rel, why)))
         return 1
       }
+      printTools(loaded.doc!, project.registry, out)
       const report = await (io.measure ?? runMeasure)({
         doc: loaded.doc!,
         registry: project.registry,

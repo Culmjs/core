@@ -265,6 +265,7 @@ export function terminalConfirm(
   name: string,
   input: Readable & Tty,
   output: Writable & Tty,
+  question = `Type the name of the package (${name}) to approve it, anything else to decline: `,
 ): ((shown: string) => Promise<boolean>) | undefined {
   if (input.isTTY !== true || output.isTTY !== true) return undefined
   return async shown => {
@@ -273,10 +274,7 @@ export function terminalConfirm(
     try {
       const answer = await new Promise<string | undefined>(done => {
         rl.once('close', () => done(undefined))
-        rl.question(
-          `Type the name of the package (${name}) to approve it, anything else to decline: `,
-          done,
-        )
+        rl.question(question, done)
       })
       return answer?.trim() === name
     } finally {

@@ -1,8 +1,9 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import {
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -13,13 +14,24 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { copyFixture } from '../fixtures.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
-import { formatLocated } from '../../src/cli/print.ts'
+import { formatLocated, toolLines } from '../../src/cli/print.ts'
+import { addTarball } from '../../src/packages/add.ts'
+import { approvePackage } from '../../src/packages/approve.ts'
+import { edit } from '../cuj/kit.ts'
+import { fixtureFiles, tgz } from '../packages/kit.ts'
 import * as tools from '../../src/index.ts'
+
+const made: string[] = []
+after(async () => {
+  for (const d of made.splice(0)) await rm(d, { recursive: true, force: true })
+})
 
 /** Runs `main` in this process, with its own folder and its own output. */
 async function run(args: string[], cwd: string) {
@@ -312,7 +324,7 @@ test('an unknown command and a missing argument: exit 2 and the usage text', asy
   assert.match(help.out, /Usage: culm/)
   assert.match(
     help.out,
-    /2 wrong usage, no browser, or approve with no terminal/,
+    /2 wrong usage, no browser, or approve or agents on with no terminal/,
   )
 })
 
@@ -458,7 +470,7 @@ test('formatLocated: file:line:column, the code or the check, the message, then 
   )
 })
 
-test('tools index exports exactly the eleven names', () => {
+test('tools index exports exactly the twelve names', () => {
   assert.deepEqual(Object.keys(tools).sort(), [
     'approvePackage',
     'authoringSchema',
@@ -471,6 +483,7 @@ test('tools index exports exactly the eleven names', () => {
     'protect',
     'renderImage',
     'runMeasure',
+    'toolsOnGuard',
   ])
 })
 
@@ -577,4 +590,171 @@ test('mcp starts on a folder whose files have problems, and a tool returns them 
   } finally {
     await client.close()
   }
+})
+
+/** `culm agents …` through `main`, at streams that say they are terminals, a person typing `typed` once asked. */
+async function agents(
+  dir: string,
+  arg: string,
+  typed = '',
+  tty = { input: true, output: true },
+  onAsk: () => Promise<void> = async () => {},
+) {
+  const input = Object.assign(new PassThrough(), { isTTY: tty.input })
+  const output = Object.assign(new PassThrough(), { isTTY: tty.output })
+  let screen = ''
+  let asked = false
+  output.on('data', d => {
+    screen += d
+    if (!asked && /anything else to decline: $/.test(screen)) {
+      asked = true
+      void onAsk().then(() => input.write(`${typed}\n`))
+    }
+  })
+  let out = ''
+  let err = ''
+  const code = await main(['agents', arg], {
+    cwd: dir,
+    out: s => void (out += s),
+    err: s => void (err += s),
+    terminal: { input, output },
+  })
+  return { code, out, err, screen, asked }
+}
+const siteText = (dir: string) => readFile(join(dir, 'site.json'), 'utf8')
+const revisions = (dir: string) =>
+  readdir(join(dir, '.culm', 'revisions')).catch(() => [] as string[])
+
+/** The sample application of `cuj6.spec.ts`, with the shop package added and approved. */
+async function sample(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-agents-'))
+  made.push(dir)
+  await cp(
+    fileURLToPath(new URL('../../__browser__/fixtures/app', import.meta.url)),
+    dir,
+    { recursive: true },
+  )
+  const added = await addTarball(dir, await tgz(await fixtureFiles()), {
+    from: 'shop@1.0.0',
+  })
+  assert.ok(added.ok, JSON.stringify(added))
+  await edit(dir, 'culm.json', ['packages'], {
+    shop: { sources: { products: 'products' } },
+  })
+  const approved = await approvePackage(dir, 'shop', async () => true)
+  assert.ok(approved.ok, JSON.stringify(approved))
+  return dir
+}
+
+test('culm agents on: the tools are shown, the typed site name turns them on as a revision; off asks nothing', async () => {
+  const dir = await sample()
+  const before = await siteText(dir)
+  for (const typed of ['', 'y', 'sample app', 'Sample']) {
+    const r = await agents(dir, 'on', typed)
+    assert.equal(r.code, 1, typed)
+    assert.equal(r.asked, true)
+    assert.equal(await siteText(dir), before)
+  }
+  const had = (await revisions(dir)).length
+  const on = await agents(dir, 'on', 'Sample app')
+  assert.equal(on.code, 0, on.err)
+  assert.match(on.screen, /highlight {2}page .*Highlight the bar of one row\./)
+  assert.match(on.screen, /Type the site's name \(Sample app\)/)
+  assert.match(await siteText(dir), /"agents"/)
+  assert.ok((await revisions(dir)).length > had)
+
+  const again = await agents(dir, 'on', 'Sample app')
+  assert.equal(again.code, 0)
+  assert.equal(again.asked, false)
+  assert.match(again.out, /already on/)
+
+  const none = { input: false, output: false }
+  const off = await agents(dir, 'off', '', none)
+  assert.equal(off.code, 0, off.err)
+  assert.equal(off.screen, '')
+  assert.doesNotMatch(await siteText(dir), /"agents"/)
+  const twice = await agents(dir, 'off', '', none)
+  assert.equal(twice.code, 0)
+  assert.match(twice.out, /already off/)
+})
+
+test('culm agents on without a terminal on both sides: exit 2 before the folder is read, nothing written', async () => {
+  const dir = await copyFixture('site-basic')
+  const empty = await mkdtemp(join(tmpdir(), 'culm-none-'))
+  made.push(empty)
+  const before = await siteText(dir)
+  for (const tty of [
+    { input: false, output: true },
+    { input: true, output: false },
+    { input: false, output: false },
+  ])
+    for (const cwd of [dir, empty]) {
+      const r = await agents(cwd, 'on', 'Basic', tty)
+      assert.equal(r.code, 2)
+      assert.match(r.err, /needs a person at a terminal/)
+      assert.equal(r.screen, '')
+    }
+  assert.equal(await siteText(dir), before)
+  assert.deepEqual(await revisions(dir), [])
+})
+
+test('culm agents on: a folder with problems asks nothing; a blank name cannot be confirmed; another argument is usage', async () => {
+  const bad = await copyFixture('site-basic')
+  await edit(bad, 'pages/home.json', ['nonsense'], 1)
+  await writeFile(join(bad, 'pages', 'menu.json'), '{')
+  const r = await agents(bad, 'on', 'Basic')
+  assert.equal(r.code, 1)
+  assert.equal(r.asked, false)
+  assert.match(r.err, /pages\/menu\.json/)
+
+  const blank = await copyFixture('site-basic')
+  await edit(blank, 'site.json', ['name'], '  ')
+  const b = await agents(blank, 'on', '')
+  assert.equal(b.code, 1, b.out)
+  assert.equal(b.asked, false)
+  assert.doesNotMatch(await siteText(blank), /"agents"/)
+
+  const u = await agents(blank, 'maybe')
+  assert.equal(u.code, 2)
+  assert.match(u.err, /Usage:/)
+})
+
+test('culm agents on: a change committed while the person decides turns nothing on', async () => {
+  const dir = await copyFixture('site-basic')
+  const r = await agents(dir, 'on', 'Basic', undefined, async () => {
+    // an outside write: no new revision, and not what the person was shown
+    await edit(dir, 'site.json', ['name'], 'Other')
+  })
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.err, /changed while you were deciding/)
+  assert.doesNotMatch(await siteText(dir), /"agents"/)
+})
+
+test('culm check prints each page’s tools and whether tools are on, and keeps its exit code', async () => {
+  const dir = await sample()
+  const check = () => run(['check', '--chrome', '/nonexistent/chrome'], dir)
+  const off = await check()
+  assert.equal(off.code, 2, off.err)
+  assert.match(off.out, /^Tools are off\./m)
+  assert.match(off.out, /^items:$/m)
+  assert.match(
+    off.out,
+    /^ {2}highlight {2}page {2}runs without the visitor {2}Highlight the bar of one row\.$/m,
+  )
+  assert.equal((await agents(dir, 'on', 'Sample app')).code, 0)
+  const on = await check()
+  assert.equal(on.code, 2)
+  assert.match(on.out, /^Tools are on\./m)
+})
+
+test('printed tools cannot move the cursor or forge a line, and say when one waits for the visitor', () => {
+  const text = toolLines('x\u001b[2K\ny', {
+    name: 'a\u001b[1A',
+    class: 'send',
+    description: 'one\nTools are off.',
+    confirm: 'visitor',
+  })
+  assert.ok(!text.includes('\u001b'))
+  assert.equal(text.trim().split('\n').length, 2)
+  assert.match(text, /waits for the visitor/)
 })

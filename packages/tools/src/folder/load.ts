@@ -976,6 +976,9 @@ async function build(
     ...(site.grants !== undefined
       ? { grants: site.grants as SiteDocument['grants'] }
       : {}),
+    ...(site.agents !== undefined
+      ? { agents: site.agents as SiteDocument['agents'] }
+      : {}),
     ...(site.navigation !== undefined
       ? { navigation: site.navigation as SiteDocument['navigation'] }
       : {}),

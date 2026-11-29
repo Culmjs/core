@@ -7,7 +7,7 @@ import {
 } from '@culmjs/core'
 import { apply, memoryStore, restore, type Op } from '@culmjs/core/ops'
 import { LOOK, siteWith, text } from '../../../core/__tests__/kit.ts'
-import { protect } from '../../src/mcp/protect.ts'
+import { protect, toolsOnGuard } from '../../src/mcp/protect.ts'
 
 const T = { page: 'home' }
 const doc = (): SiteDocument => {
@@ -287,4 +287,66 @@ test('setLiveSources cannot change or remove a source a framed island is granted
     } as SiteDocument),
     undefined,
   )
+})
+
+const AGENTS_ON = { tools: true } as const
+const agents = (a: unknown) => ({ op: 'setAgents', agents: a }) as Op
+const withTools = (): SiteDocument => ({ ...doc(), agents: AGENTS_ON })
+
+test('toolsOnGuard refuses setAgents that turns tools on, whatever non-null value it carries', () => {
+  for (const a of [AGENTS_ON, {}, { tools: false }, undefined]) {
+    const p = toolsOnGuard(agents(a), doc())
+    assert.equal(p?.code, 'POLICY_VIOLATION', JSON.stringify(a))
+    assert.equal(p?.rule, 'agents')
+    assert.match(p!.message, /culm agents on/)
+    assert.match(p!.message, /culm\.json/)
+    assert.match(p!.message, /mayTurnToolsOn/)
+  }
+})
+
+test('toolsOnGuard allows turning tools off, setting them on again, and declaring a tool', () => {
+  assert.equal(toolsOnGuard(agents(null), withTools()), undefined)
+  assert.equal(toolsOnGuard(agents(null), doc()), undefined)
+  assert.equal(toolsOnGuard(agents(AGENTS_ON), withTools()), undefined)
+  const tool = { name: 'send', description: 'Send.' }
+  assert.equal(
+    toolsOnGuard({ op: 'setTool', tree: T, id: 'free', tool } as Op, doc()),
+    undefined,
+  )
+})
+
+test('toolsOnGuard refuses a restore that turns tools on, and one with no head to compare', () => {
+  const restoreOp = { op: 'restore', to: 1 } as const
+  for (const head of [doc(), undefined]) {
+    const p = toolsOnGuard(restoreOp, withTools(), head)
+    assert.equal(p?.code, 'POLICY_VIOLATION')
+    assert.equal(p?.rule, 'agents')
+  }
+  assert.equal(toolsOnGuard(restoreOp, withTools(), withTools()), undefined)
+  assert.equal(toolsOnGuard(restoreOp, doc(), withTools()), undefined)
+  assert.equal(toolsOnGuard(restoreOp, doc(), doc()), undefined)
+})
+
+test('protect alone leaves turning tools on to toolsOnGuard', () => {
+  assert.equal(protect(agents(AGENTS_ON), doc()), undefined)
+  assert.equal(protect({ op: 'restore', to: 1 }, withTools(), doc()), undefined)
+})
+
+test('a batch that turns tools off and on again is refused', async () => {
+  const store = memoryStore({ site: withTools() })
+  const head = await store.head('site')
+  assert.ok(!('problems' in head))
+  const r = await apply(
+    store,
+    createRegistry(),
+    {
+      site: 'site',
+      baseRevision: head.revision,
+      key: 'k',
+      ops: [agents(null), agents(AGENTS_ON)],
+    },
+    toolsOnGuard,
+  )
+  assert.ok(!r.ok)
+  assert.equal(r.problems[0]!.rule, 'agents')
 })

@@ -241,6 +241,26 @@ export type ProjectConfig = {
   images?: ImageConfig
   host?: (typeof HOSTS)[number]
   packages?: Record<string, PackageConfig>
+  /** A person's word that an agent may turn the site's declared tools on. */
+  agents?: { mayTurnToolsOn?: boolean }
+}
+
+/**
+ * The one reader of that setting, given the text of culm.json: true only when the whole text parses and holds the literal `true`.
+ * A text with a parse error is off even where the parser recovers a value from it.
+ */
+export function agentsMayTurnToolsOn(text: string): boolean {
+  try {
+    const { value, errors } = parseFile(text)
+    return (
+      !errors.length &&
+      isObj(value) &&
+      isObj(value.agents) &&
+      value.agents.mayTurnToolsOn === true
+    )
+  } catch {
+    return false
+  }
 }
 
 export async function loadPlugins(
@@ -310,7 +330,23 @@ export async function loadPlugins(
     } else if (!isObj(value))
       bad('INVALID_DOCUMENT', 'culm.json must be an object.')
     else {
-      const { plugins, out, images, features, host } = value
+      const { plugins, out, images, features, host, agents } = value
+      if (agents !== undefined) {
+        if (
+          isObj(agents) &&
+          (agents.mayTurnToolsOn === undefined ||
+            typeof agents.mayTurnToolsOn === 'boolean')
+        )
+          config.agents = {
+            mayTurnToolsOn: agentsMayTurnToolsOn(files.get('culm.json')!),
+          }
+        else
+          bad(
+            'INVALID_DOCUMENT',
+            '"agents" must be an object; its "mayTurnToolsOn" is true or false.',
+            ['agents'],
+          )
+      }
       if (host !== undefined) {
         if (!HOSTS.includes(host as never))
           bad(

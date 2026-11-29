@@ -44,6 +44,7 @@ const SITE_KEYS = [
   'values',
   'liveSources',
   'grants',
+  'agents',
   'navigation',
 ]
 
