@@ -432,7 +432,15 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         { required: ['out'] },
         { required: ['features'] },
         { required: ['packages'] },
-        { required: ['agents'] },
+        // site.json has `agents` too: here it tells culm.json only where no key of a site is
+        {
+          required: ['agents'],
+          not: {
+            anyOf: ['name', 'look', 'pages', 'header', 'footer'].map(k => ({
+              required: [k],
+            })),
+          },
+        },
       ],
     },
     page: {

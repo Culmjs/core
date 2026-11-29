@@ -855,6 +855,27 @@ test("find returns a node's tool entry: the sample account save form, class send
     },
   }
   assert.deepEqual(saved.json.read[0].tool, entry)
+  // a page that uses the package: its opaque component must not empty the page's entries
+  const jump = { name: 'toTitle', description: 'Go to the title.' }
+  const onHome = await compact.call('write', {
+    baseRevision: 1,
+    page: 'home',
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'button',
+          id: 'jumpbtn',
+          label: 'Up',
+          on: [{ on: 'click', do: { scrollTo: 'hometitle' } }],
+          tool: jump,
+        },
+      },
+    ],
+    read: true,
+  })
+  assert.equal(onHome.error, false, JSON.stringify(onHome.json))
+  assert.equal(onHome.json.read[0].tool?.name, 'toTitle')
   const doc = (await compact.store.get('s', 1))!
   for (const jsonOps of [false, true]) {
     const { call } = await connect(doc, { registry, redact, jsonOps })

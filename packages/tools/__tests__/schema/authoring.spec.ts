@@ -287,6 +287,7 @@ test('declared tools: agents has one shape in site.json and another in culm.json
   for (const value of [
     { name: 'S', agents: { tools: true } },
     { agents: { mayTurnToolsOn: true } },
+    { agents: {} },
     { root: { kind: 'form', tool } },
     { root: { kind: 'island', acts: ['add'] } },
   ])
@@ -295,6 +296,8 @@ test('declared tools: agents has one shape in site.json and another in culm.json
     // neither shape, so the culm.json branch does not hide a broken site file
     { name: 'S', agents: { tools: false } },
     { name: 'S', agents: { tools: true }, header: 1 },
+    { name: 'S', agents: {} },
+    { name: 'S', agents: { tool: true } },
     { agents: { mayTurnToolsOn: 'yes' } },
     { agents: { tools: true, mayTurnToolsOn: true } },
     { root: { kind: 'form', tool: { name: 'save' } } },
