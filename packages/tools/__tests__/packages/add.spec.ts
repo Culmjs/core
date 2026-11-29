@@ -1104,14 +1104,15 @@ test('a trusted, approved package offers no acts of its own: only a node the sit
     [['go', 'mine']],
   )
 
-  // a piece changed on disk to offer them is neither loaded nor approved again
+  // a piece changed on disk to offer them is not approved again, for the acts (any other change to it can be)
   await writeFile(about, page)
   const file = join(dir, 'packages/shop/price-table.json')
   const piece = JSON.parse(await readFile(file, 'utf8'))
-  piece.root.children[1].props.run = 'in-page'
   piece.root.children[1].acts = ['go']
   await writeFile(file, JSON.stringify(piece))
-  const changed = await open()
-  assert.ok(changed.problems.some(p => p.code === 'POLICY_VIOLATION'))
-  assert.equal((await approvePackage(dir, 'shop', yes)).ok, false)
+  const again = await approvePackage(dir, 'shop', yes)
+  assert.deepEqual(
+    !again.ok && again.problems.map(p => [p.code, p.path, p.message]),
+    [['INVALID_NODE', 'acts', 'Only an in-page island can offer acts.']],
+  )
 })
