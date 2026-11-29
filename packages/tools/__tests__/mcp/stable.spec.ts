@@ -94,3 +94,15 @@ test('the tools README states the real tool counts', async () => {
     new RegExp(`--sections serves ${await count(true, true)} tools`),
   )
 })
+
+test('the tools README lists every export, and how many', async () => {
+  const names = Object.keys(await import('../../src/index.ts'))
+  const readme = readFileSync(
+    new URL('../../README.md', import.meta.url),
+    'utf8',
+  )
+  const line = readme.match(/^`@culmjs\/tools` exports (\w+) names: .*$/m)!
+  assert.equal(line[1], 'twelve')
+  assert.equal(names.length, 12)
+  for (const n of names) assert.ok(line[0].includes(`\`${n}\``), n)
+})

@@ -45,6 +45,6 @@ Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no ter
 
 ## Exports
 
-`@culmjs/tools` exports eleven names: `openProject`, `fileStore`, `loadFolder`, `buildSite`, `runMeasure`, `measureSince`, `authoringSchema`, `createMcpServer`, `protect`, `renderImage` and `approvePackage` (the function a product's own approval screen calls; it takes a callback that must ask a person).
+`@culmjs/tools` exports twelve names: `openProject`, `fileStore`, `loadFolder`, `buildSite`, `runMeasure`, `measureSince`, `authoringSchema`, `createMcpServer`, `protect`, `toolsOnGuard`, `renderImage` and `approvePackage` (the function a product's own approval screen calls; it takes a callback that must ask a person). A product's own server must chain both `protect` and `toolsOnGuard`.
 
 It needs `@culmjs/core` as a peer dependency. See `docs/folder-sites.md` and `docs/mcp.md` for the folder format and the agent tools.
