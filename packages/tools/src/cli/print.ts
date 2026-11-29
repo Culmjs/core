@@ -55,10 +55,14 @@ export function toolsCount(doc: SiteDocument, registry: Registry): string {
   const pages = doc.pages
     .map(p => toolsOf(doc, registry, p.id))
     .filter(tools => tools.length)
-  const all = pages.flat()
-  const send = all.filter(t => t.class === 'send').length
-  const wait = all.filter(t => t.confirm === 'visitor').length
-  return `${all.length} tools on ${pages.length} pages: ${send} send, ${wait} wait for the visitor`
+  // a header or footer tool is on every page and is one tool
+  const all = [
+    ...new Map(pages.flat().map(t => [`${t.node} ${t.name}`, t])).values(),
+  ]
+  const send = all.filter(t => t.class === 'send')
+  const alone = send.filter(t => t.confirm !== 'visitor').length
+  const some = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+  return `${some(all.length, 'tool')} on ${some(pages.length, 'page')}: ${send.length} send, ${alone} of them without the visitor`
 }
 
 export const printTools = (

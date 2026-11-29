@@ -17,12 +17,14 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
+import { createRegistry, emptySite, type Node } from '@culmjs/core'
+import starter, { LOOK } from '@culmjs/starter'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { copyFixture } from '../fixtures.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
-import { formatLocated, toolLines } from '../../src/cli/print.ts'
+import { formatLocated, toolLines, toolsCount } from '../../src/cli/print.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { edit } from '../cuj/kit.ts'
@@ -800,16 +802,60 @@ test('a huge tool text cannot push the list away: each field is cut, and the cou
   const listed = r.screen.match(/^ {2}\S+ {2}(read|page|send) {2}.*$/gm)!
   const pages = r.screen.match(/^\S+:$/gm)!
   const send = listed.filter(l => / {2}send {2}/.test(l)).length
-  const wait = listed.filter(l =>
-    / {2}waits for the visitor {2}/.test(l),
+  const alone = listed.filter(l =>
+    / {2}send {2}runs without the visitor {2}/.test(l),
   ).length
-  assert.ok(send > 0 && wait > 0 && pages.length > 1)
+  assert.ok(send > alone && pages.length > 1)
   // readline moves the cursor before it writes the question
   const seen = stripVTControlCharacters(r.screen)
   assert.ok(
     seen.includes(
-      `\n${listed.length} tools on ${pages.length} pages: ${send} send, ${wait} wait for the visitor\nType the site's name`,
+      `\n${listed.length} tools on ${pages.length} pages: ${send} send, ${alone} of them without the visitor\nType the site's name`,
     ),
     seen.slice(-600),
+  )
+})
+
+test('the count says how many send tools run without the visitor, and counts a header or footer tool once', () => {
+  const registry = createRegistry()
+  registry.use(starter)
+  const form = (id: string, confirm?: 'visitor'): Node => ({
+    id,
+    kind: 'form',
+    name: id,
+    slot: {},
+    tool: { name: id, description: id, ...(confirm ? { confirm } : {}) },
+    children: [],
+  })
+  const press: Node = {
+    id: 'show',
+    kind: 'button',
+    name: 'show',
+    slot: {},
+    props: { label: 'Show' },
+    tool: { name: 'show', description: 'show' },
+    on: [{ on: 'click', do: { scrollTo: 'show' } }],
+  }
+  const doc = emptySite('Ada', LOOK)
+  const first = doc.pages[0]!
+  const page = (id: string, ...children: Node[]) => ({
+    ...first,
+    id,
+    root: { ...first.root, id: `${id}root`, children },
+  })
+  const count = () => toolsCount(doc, registry)
+
+  doc.pages = [page('a', form('only'))]
+  assert.equal(
+    count(),
+    '1 tool on 1 page: 1 send, 1 of them without the visitor',
+  )
+
+  doc.header = { ...doc.header, children: [form('top')] }
+  doc.footer = { ...doc.footer, children: [form('end', 'visitor')] }
+  doc.pages = [page('a', form('ask', 'visitor')), page('b', press)]
+  assert.equal(
+    count(),
+    '4 tools on 2 pages: 3 send, 1 of them without the visitor',
   )
 })
