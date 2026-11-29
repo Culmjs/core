@@ -1,4 +1,4 @@
-// The items: a search box, paging, and a live list of what the backend answers.
+// The items: a search box, paging and a live list of what the backend answers; then the declared tools (the chart offers one act).
 {
   "$schema": "../culm.schema.json",
   "id": "items",
