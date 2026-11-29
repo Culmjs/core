@@ -169,16 +169,23 @@ export function originsOf(
 
 type Judged = { origin: Origin } | { reason: Reason; field?: Node }
 
-/** The fields of the nearest form at or above a node. */
-function fieldsBy(spot: Spot, spots: Spot[]) {
-  const form = chain(spot).find(a => a.node.kind === 'form')
+const isFormSpot = (s: Spot) => s.node.kind === 'form'
+
+/** The fields of a form; by default the nearest one at or above a node. */
+function fieldsBy(
+  spot: Spot,
+  spots: Spot[],
+  form = chain(spot).find(isFormSpot),
+) {
   return form
     ? spots.filter(s => s.node.kind === 'field' && chain(s).includes(form))
     : []
 }
+// the outermost form, which holds the fields of every form around the node
 const passwordBy = (spot: Spot, spots: Spot[]) =>
-  fieldsBy(spot, spots).find(s => fieldType({ ...s.node.props }) === 'refused')
-    ?.node
+  fieldsBy(spot, spots, chain(spot).findLast(isFormSpot)).find(
+    s => fieldType({ ...s.node.props }) === 'refused',
+  )?.node
 
 /** Whether a click on the node does more than its one trigger `d`: it follows a link, or runs a command of its own. */
 const alsoActs = (n: Node, d: unknown) =>

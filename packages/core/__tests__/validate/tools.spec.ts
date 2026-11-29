@@ -151,6 +151,25 @@ test('a password in the form is a policy violation, on whichever node carries th
   assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
 })
 
+test('a password in any enclosing form refuses the tool, through nested forms', () => {
+  const password = field('p', { input: 'password', label: 'Password' })
+  const outer = (kids: Node[]) =>
+    form('outer', [password, node('col', 'column', kids)])
+  const nested = site([
+    x,
+    outer([form('f', [press('peek')], { tool: tool('inner') })]),
+  ])
+  assert.deepEqual(found(nested), [
+    ['POLICY_VIOLATION', 'f'],
+    ['POLICY_VIOLATION', 'peek'],
+  ])
+  const fired = site([
+    outer([form('f', [], { on: [{ on: 'submit', do: { load: 'out' } }] })]),
+    lazy(),
+  ])
+  assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
+})
+
 test('a tool in a repeat, in a component used twice, or hidden on every layout is refused', () => {
   const repeated = site([
     x,

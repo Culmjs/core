@@ -602,6 +602,29 @@ test("a password in the fire node's form refuses the tool", () => {
   }
 })
 
+test('nested forms: any enclosing password refuses; parameters still come from the nearest form', () => {
+  const nest = (first: Node) =>
+    site([
+      form('outer', [
+        first,
+        column('col', [
+          form('f', [field('a', { name: 'email', label: 'Email' })], {
+            tool: tool('save'),
+          }),
+        ]),
+      ]),
+    ])
+  refused(nest(field('pw', { input: 'password', label: 'Password' })), [
+    ['f', 'password'],
+  ])
+  assert.deepEqual(
+    list(nest(field('o', { name: 'other', label: 'Other' }))).map(t =>
+      Object.keys(t.input.properties),
+    ),
+    [['email']],
+  )
+})
+
 test('a fire form that runs its own live load on submit is refused', () => {
   const doc = site([
     form('f', [], {
