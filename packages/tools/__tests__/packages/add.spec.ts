@@ -25,6 +25,8 @@ import {
   runProcess,
   type Added,
 } from '../../src/packages/add.ts'
+import { toolsOf } from '@culmjs/core'
+import { approvePackage } from '../../src/packages/approve.ts'
 import { computeFacts, fingerprint } from '../../src/packages/facts.ts'
 import { readLock } from '../../src/packages/lock.ts'
 import {
@@ -38,6 +40,7 @@ import {
   spy,
   tgz,
 } from './kit.ts'
+import { bindShop, useShop, withShop, yes } from './shop.ts'
 
 const exists = (p: string) =>
   readFile(p).then(
@@ -954,4 +957,137 @@ test('a package whose piece carries a tool, by any route, is refused with POLICY
     assert.ok(found.message.includes(file), route)
     assert.deepEqual(await listing(dir), ['culm.json'], route)
   }
+})
+
+test('a package piece cannot carry acts, by any route; every file the package loads refuses them', async () => {
+  const acts = ['go']
+  type Piece = ReturnType<typeof JSON.parse>
+  const part = (node: object) => JSON.stringify({ root: node })
+  const island = (more: object) => ({
+    id: 'x',
+    kind: 'island',
+    name: 'X',
+    props: { island: 'stock', settings: {} },
+    ...more,
+  })
+  const stock = (p: Piece) => p.root.children[1]
+  const inPage = (p: Piece) => (stock(p).props.run = 'in-page')
+  const use = (p: Piece, f: Map<string, string>, node: object, more = {}) => {
+    f.set('part.json', part(node))
+    p.root.children.push({ use: './part.json', id: 'u', ...more })
+  }
+  const routes: Record<string, (p: Piece, f: Map<string, string>) => void> = {
+    island: p => (stock(p).acts = acts),
+    'island run in-page': p => (inPage(p), (stock(p).acts = acts)),
+    'not a list': p => (stock(p).acts = 'go'),
+    root: p => (p.root.acts = acts),
+    'non-island node': p => (p.root.children[2].acts = acts),
+    'nested in a fallback': p => (stock(p).children[0].acts = acts),
+    trigger: p => (p.root.children[2].on = [{ on: 'click', do: { acts } }]),
+    variant: p => (p.variants = [{ when: {}, patch: { stock: { acts } } }]),
+    'used piece': (p, f) => use(p, f, island({ acts })),
+    'used piece run in-page': (p, f) =>
+      use(p, f, island({ acts, props: { island: 'stock', run: 'in-page' } })),
+    'on a use': (p, f) => use(p, f, island({}), { acts }),
+    override: (p, f) => use(p, f, island({}), { overrides: { x: { acts } } }),
+    'unlisted file': (_, f) =>
+      f.set('more/spare.json', part({ id: 'x', kind: 'column', acts })),
+    escaped: (_, f) =>
+      f.set(
+        'price-table.json',
+        f
+          .get('price-table.json')!
+          .replace('"id": "stock",', '$&"a\\u0063ts":["go"],'),
+      ),
+  }
+  const files = async () => {
+    const f = await fixtureFiles()
+    const d = JSON.parse(f.get('islands/stock.json')!)
+    d.acts = [{ name: 'go', description: 'Go', class: 'page' }]
+    return f.set('islands/stock.json', JSON.stringify(d))
+  }
+  const add = async (f: Map<string, string>) => {
+    const dir = await project()
+    return {
+      dir,
+      r: await addTarball(dir, await tgz(f), { from: 'shop@1.0.0' }),
+    }
+  }
+  // the control: the same package with an act on its island and none in a piece is added
+  added((await add(await files())).r)
+  for (const [route, put] of Object.entries(routes)) {
+    const f = await files()
+    const piece = JSON.parse(f.get('price-table.json')!)
+    put(piece, f)
+    if (route !== 'escaped') f.set('price-table.json', JSON.stringify(piece))
+    const { dir, r } = await add(f)
+    const problems = refused(r)
+    assert.ok(
+      problems.every(x =>
+        ['INVALID_NODE', 'POLICY_VIOLATION'].includes(x.code),
+      ),
+      `${route} ${JSON.stringify(problems)}`,
+    )
+    assert.deepEqual(await listing(dir), ['culm.json'], route)
+  }
+})
+
+test('a trusted, approved package offers no acts of its own: only a node the site writes does', async () => {
+  const f = await fixtureFiles()
+  const d = JSON.parse(f.get('islands/stock.json')!)
+  d.acts = [{ name: 'go', description: 'Go', class: 'page' }]
+  f.set('islands/stock.json', JSON.stringify(d))
+  const dir = await withShop(f)
+  await bindShop(dir, true)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const about = join(dir, 'pages/about.json')
+  const page = await readFile(about, 'utf8')
+  const open = async (text = page) => {
+    await writeFile(about, text)
+    const { loaded, registry } = await openProject(dir)
+    const tools = () =>
+      loaded.doc!.pages.flatMap(p => toolsOf(loaded.doc!, registry, p.id))
+    return { problems: loaded.problems, registry, tools }
+  }
+  const approved = await open()
+  assert.deepEqual(approved.problems, [])
+  assert.equal(approved.registry.island('stock')!.trusted, true)
+  assert.deepEqual(approved.tools(), [])
+
+  // the site's use: run the part in the page, still nothing; add acts to it, refused
+  const over = (change: object) =>
+    page.replace('"id":"pt1",', `$&"overrides":${JSON.stringify(change)},`)
+  const inPage = await open(over({ stock: { props: { run: 'in-page' } } }))
+  assert.deepEqual(inPage.problems, [])
+  assert.deepEqual(inPage.tools(), [])
+  const added = await open(over({ stock: { acts: ['go'] } }))
+  assert.ok(added.problems.length)
+
+  // the control: a node of the site's own may offer them
+  const own = {
+    kind: 'island',
+    id: 'mine',
+    props: { island: 'stock', run: 'in-page', settings: {} },
+    acts: ['go'],
+  }
+  const mine = await open(
+    page.replace('"children": [', `$&${JSON.stringify(own)},`),
+  )
+  assert.deepEqual(mine.problems, [])
+  assert.deepEqual(
+    mine.tools().map(t => [t.name, t.node]),
+    [['go', 'mine']],
+  )
+
+  // a piece changed on disk to offer them is neither loaded nor approved again
+  await writeFile(about, page)
+  const file = join(dir, 'packages/shop/price-table.json')
+  const piece = JSON.parse(await readFile(file, 'utf8'))
+  piece.root.children[1].props.run = 'in-page'
+  piece.root.children[1].acts = ['go']
+  await writeFile(file, JSON.stringify(piece))
+  const changed = await open()
+  assert.ok(changed.problems.some(p => p.code === 'POLICY_VIOLATION'))
+  assert.equal((await approvePackage(dir, 'shop', yes)).ok, false)
 })
