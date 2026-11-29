@@ -23,6 +23,8 @@ export type Facts = {
   sources: string[]
   /** The packages `package.json` depends on. A package inside a package is not supported. */
   dependencies: string[]
+  /** The acts its islands declare. Left out when there are none, and by a lock written before acts. */
+  acts?: { island: string; name: string; class: string; description: string }[]
 }
 
 /** A piece of author text as it may appear in a message: one line, short. */
@@ -122,14 +124,15 @@ export function computeFacts(files: Files): Facts {
   }
   const addresses = new Set<string>()
   const sources = new Set<string>()
-  // the descriptor of an island is beside its module, wherever the manifest puts it
-  const described = new Set<string>()
+  const acts: NonNullable<Facts['acts']> = []
+  // the descriptor of an island is beside its module, wherever the manifest puts it; its island's name, by its path
+  const described = new Map<string, unknown>()
   const manifest = files.get('culm-package.json')
   const m = manifest && parseFile(text(manifest), 1)
   if (m && !m.errors.length && isObj(m.value) && Array.isArray(m.value.islands))
     for (const i of m.value.islands)
       if (isObj(i) && typeof i.file === 'string')
-        described.add(i.file.replace(/\.js$/, '.json'))
+        described.set(i.file.replace(/\.js$/, '.json'), i.name)
   for (const [path, bytes] of files) {
     const body = text(bytes)
     if (JS_FILE.test(path)) {
@@ -172,14 +175,29 @@ export function computeFacts(files: Files): Facts {
     )
       for (const s of value.sources)
         if (isObj(s) && typeof s.name === 'string') sources.add(s.name)
-    // an island's descriptor names the sources it may be granted
+    // an island's descriptor names the sources it may be granted and the acts it declares
     if (
       (described.has(path) || /(^|\/)islands\/[^/]+\.json$/.test(path)) &&
-      isObj(value) &&
-      Array.isArray(value.sources)
-    )
-      for (const s of value.sources) if (typeof s === 'string') sources.add(s)
+      isObj(value)
+    ) {
+      if (Array.isArray(value.sources))
+        for (const s of value.sources) if (typeof s === 'string') sources.add(s)
+      // not yet validated: only text is taken
+      const str = (v: unknown) => (typeof v === 'string' ? v : '')
+      const island =
+        str(described.get(path)) || path.replace(/^.*\/|\.json$/g, '')
+      if (Array.isArray(value.acts))
+        for (const a of value.acts)
+          if (isObj(a))
+            acts.push({
+              island,
+              name: str(a.name),
+              class: str(a.class),
+              description: str(a.description),
+            })
+    }
   }
+  if (acts.length) facts.acts = acts
   facts.addresses = [...addresses].sort(byCode)
   facts.sources = [...sources].sort(byCode)
   facts.dependencies = [...new Set(facts.dependencies)].sort(byCode)
@@ -201,6 +219,27 @@ export function fingerprint(files: Files): string {
   return `sha256-${h.digest('hex')}`
 }
 
+function agentActs(acts: NonNullable<Facts['acts']>) {
+  const shown = acts.slice(0, 32).map(a => ({
+    island: short(a.island, 40),
+    name: short(a.name, 40),
+    class: short(a.class, 10),
+    description: labelled(a.description, 200),
+  }))
+  const more = acts.length - shown.length
+  return more
+    ? [
+        ...shown,
+        {
+          island: '',
+          name: `…and ${more} more`,
+          class: '',
+          description: '',
+        },
+      ]
+    : shown
+}
+
 /** The facts as an agent may be shown them: what the author wrote is cut short and a list is cut off, so no field carries a long text of the author's. */
 export function agentFacts(f: Facts): Facts {
   const cut = (list: string[], at: number, n: number) => {
@@ -215,5 +254,6 @@ export function agentFacts(f: Facts): Facts {
     ),
     sources: cut(f.sources, 40, 32),
     dependencies: cut(f.dependencies, 40, 20),
+    ...(f.acts ? { acts: agentActs(f.acts) } : {}),
   }
 }

@@ -47,6 +47,7 @@ test('no lock is an empty lock, and a lock round-trips in name order with an app
   const text = await readFile(join(dir, 'culm.lock.json'), 'utf8')
   assert.ok(text.indexOf('"alpha"') < text.indexOf('"zeta"'))
   assert.ok(text.endsWith('}\n'))
+  // facts written before acts existed carry no list of them, and load as they are
   assert.deepEqual(await readLock(dir), lock)
   // a key the lock holds that this version does not know is written back
   const more = { ...lock, note: 'kept' } as Lock

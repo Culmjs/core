@@ -402,3 +402,39 @@ test(
     )
   },
 )
+
+test('approve refuses a package whose piece carries a tool, and asks nothing', async () => {
+  const dir = await withShop()
+  const file = join(dir, 'packages/shop/price-table.json')
+  const piece = JSON.parse(await readFile(file, 'utf8'))
+  piece.root.children[2].tool = { name: 'buy', description: 'Buy it' }
+  await writeFile(file, JSON.stringify(piece))
+  const before = await lockText(dir)
+  let asked = false
+  const r = await approvePackage(dir, 'shop', async () => (asked = true))
+  assert.ok(!r.ok && r.problems[0]!.code === 'POLICY_VIOLATION')
+  assert.equal(asked, false)
+  assert.equal(await lockText(dir), before)
+})
+
+test('the approval text lists the acts of each island, one line each, and the lock keeps them', async () => {
+  const files = await fixtureFiles()
+  const island = JSON.parse(files.get('islands/stock.json')!)
+  island.acts = [
+    { name: 'highlight', description: 'One\nbar.\u001b[2K', class: 'page' },
+    { name: 'order', description: 'Sends an order.', class: 'send' },
+  ]
+  files.set('islands/stock.json', JSON.stringify(island))
+  const dir = await withShop(files)
+  let text = ''
+  assert.ok(
+    (await approvePackage(dir, 'shop', async s => ((text = s), true))).ok,
+  )
+  const lines = text.split('\n')
+  assert.ok(
+    lines.includes('  stock highlight (page): One\\u{a}bar.\\u{1b}[2K'),
+    text,
+  )
+  assert.ok(lines.includes('  stock order (send): Sends an order.'), text)
+  assert.equal((await lockOf(dir)).packages.shop!.facts.acts?.length, 2)
+})

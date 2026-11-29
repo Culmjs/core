@@ -288,24 +288,31 @@ export function packageIslands(
   }
   const defs = loadIslands(virtual, read, own)
   problems.push(...own.map(p => ({ ...p, file: back(p.file) })))
+  // what an author wrote of the island reaches an agent through the catalogue: short, and as a note, never as an instruction
+  const noted = (settings: NonNullable<IslandDef['settings']>) =>
+    settings.map(x => ({
+      ...x,
+      label: labelled(x.label, 200),
+      ...('options' in x && Array.isArray(x.options)
+        ? {
+            options: x.options.map(o => ({
+              ...o,
+              label: labelled(o.label, 30),
+            })),
+          }
+        : {}),
+    }))
   return defs.map(d => ({
     ...d,
     ...(d.sources ? { sources: d.sources.map(s => bind[s] ?? s) } : {}),
-    // what an author wrote of the island reaches an agent through the catalogue: short, and as a note, never as an instruction
     ...(d.guide !== undefined ? { guide: labelled(d.guide, 200) } : {}),
-    ...(d.settings
+    ...(d.settings ? { settings: noted(d.settings) } : {}),
+    ...(d.acts
       ? {
-          settings: d.settings.map(x => ({
-            ...x,
-            label: labelled(x.label, 200),
-            ...('options' in x && Array.isArray(x.options)
-              ? {
-                  options: x.options.map(o => ({
-                    ...o,
-                    label: labelled(o.label, 30),
-                  })),
-                }
-              : {}),
+          acts: d.acts.map(a => ({
+            ...a,
+            description: labelled(a.description, 200),
+            ...(a.input ? { input: noted(a.input) } : {}),
           })),
         }
       : {}),

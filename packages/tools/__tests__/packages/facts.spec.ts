@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { computeFacts, fingerprint, short } from '../../src/packages/facts.ts'
+import {
+  agentFacts,
+  computeFacts,
+  fingerprint,
+  NOTE,
+  short,
+} from '../../src/packages/facts.ts'
 
 const enc = new TextEncoder()
 const map = (o: Record<string, string>) =>
@@ -218,4 +224,26 @@ test('short: one line, cut, and without bidirectional or zero-width characters',
   assert.equal(short('a\u061cb\u2060c\u2061d\u2062e\u2063f\u2064g'), 'abcdefg')
   assert.equal(short('x\ny\u0000z'), 'x y z')
   assert.equal(short('abcdef', 3), 'abc')
+})
+
+test('acts: listed per island from its descriptor, left out when there are none, and cut and labelled for an agent', () => {
+  assert.equal('acts' in computeFacts(map({ 'islands/a.json': '{}' })), false)
+  const act = { name: 'go', class: 'send', description: 'd'.repeat(500) }
+  const f = computeFacts(
+    map({
+      'culm-package.json': json({
+        islands: [{ name: 'chart', file: 'x/c.js' }],
+      }),
+      'x/c.json': json({
+        acts: Array.from({ length: 40 }, () => act).concat(null as never),
+      }),
+      'p.json': json({ acts: [act] }),
+    }),
+  )
+  assert.equal(f.acts?.length, 40)
+  assert.deepEqual(f.acts![0], { island: 'chart', ...act })
+  const seen = agentFacts(f).acts!
+  assert.equal(seen.length, 33)
+  assert.equal(seen[0]!.description, `${NOTE}${'d'.repeat(200)}`)
+  assert.match(seen[32]!.name, /8 more/)
 })

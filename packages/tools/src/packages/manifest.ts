@@ -73,7 +73,7 @@ const jsonFiles = (files: Files) =>
 
 /**
  * The problems of a package, found from its files alone: the manifest, every piece against a registry (core's, with the package's
- * islands as framed ones), and that no piece carries an address. `add` and `culm check` ask the same question.
+ * islands as framed ones), and that no piece carries an address or a tool. `add`, `approve` and `culm check` ask the same question.
  */
 export async function validatePackage(
   files: Files,
@@ -122,7 +122,9 @@ export async function validatePackage(
   if (problems.length) return { problems }
 
   const manifest = readManifest(files, parse, bad)
-  // no address of any kind in a piece or a descriptor: the site that uses the package binds each source to its own backend
+  // no address of any kind in a piece or a descriptor: the site that uses the package binds each source to its own backend.
+  // No tool either: a package must not put one on a site unseen, and core judges only the tools of pages.
+  // shortcut: any key "tool" at any depth, so a component setting of that name is refused too; narrow it if a package needs one
   for (const file of jsonFiles(files)) {
     if (file === MANIFEST_FILE) continue
     const walk = (v: unknown, path: JsonPath) => {
@@ -134,6 +136,13 @@ export async function validatePackage(
             bad(
               'POLICY_VIOLATION',
               'A package carries no addresses.',
+              file,
+              here,
+            )
+          else if (k === 'tool')
+            bad(
+              'POLICY_VIOLATION',
+              `The piece "${short(file, 80)}" carries a tool; a package cannot offer one.`,
               file,
               here,
             )

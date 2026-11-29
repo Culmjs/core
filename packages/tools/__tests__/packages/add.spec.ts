@@ -910,3 +910,48 @@ test('what the author wrote reaches an agent only as one short labelled note: no
     'the first add stands',
   )
 })
+
+test('a package whose piece carries a tool, by any route, is refused with POLICY_VIOLATION and nothing is copied', async () => {
+  const tool = { name: 'buy', description: 'Buy it' }
+  type Piece = ReturnType<typeof JSON.parse>
+  const routes: Record<string, (p: Piece, f: Map<string, string>) => void> = {
+    root: p => (p.root.tool = tool),
+    nested: p => (p.root.children[1].children[0].tool = tool),
+    trigger: p => (p.root.children[2].on = [{ on: 'click', do: { tool } }]),
+    variant: p => (p.variants = [{ when: {}, patch: { buy: { tool } } }]),
+    use: p =>
+      p.root.children.push({ use: './part.json', overrides: { x: { tool } } }),
+    unlisted: (_, f) =>
+      f.set(
+        'more/part.json',
+        JSON.stringify({ root: { id: 'x', kind: 'column', tool } }),
+      ),
+    escaped: (_, f) =>
+      f.set(
+        'price-table.json',
+        f
+          .get('price-table.json')!
+          .replace('"id": "buy",', '$&"to\\u006fl":{},'),
+      ),
+  }
+  for (const [route, put] of Object.entries(routes)) {
+    const files = await fixtureFiles()
+    const piece = JSON.parse(files.get('price-table.json')!)
+    put(piece, files)
+    // the escaped route writes the file's text itself
+    if (route !== 'escaped')
+      files.set('price-table.json', JSON.stringify(piece))
+    const dir = await project()
+    const p = refused(
+      await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }),
+    )
+    const found = p.find(
+      x => x.code === 'POLICY_VIOLATION' && /tool/.test(x.message),
+    )
+    assert.ok(found, `${route} ${JSON.stringify(p)}`)
+    const file = route === 'unlisted' ? 'more/part.json' : 'price-table.json'
+    assert.equal(found.file, file, route)
+    assert.ok(found.message.includes(file), route)
+    assert.deepEqual(await listing(dir), ['culm.json'], route)
+  }
+})

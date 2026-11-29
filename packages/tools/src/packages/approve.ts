@@ -79,6 +79,15 @@ export function factLines(f: Facts): string {
     `Addresses in its files: ${list(f.addresses)}`,
     `Packages it depends on: ${list(f.dependencies)}`,
     `Forms ${f.forms}, frames ${f.frames}, outside links ${f.outsideLinks}, fixed overlays ${f.fixedOverlays}`,
+    ...(f.acts
+      ? [
+          'Acts its islands declare:',
+          ...f.acts.map(
+            a =>
+              `  ${line(a.island, 40)} ${line(a.name, 80)} (${line(a.class, 10)}): ${line(a.description, 300)}`,
+          ),
+        ]
+      : []),
     '',
   ].join('\n')
 }

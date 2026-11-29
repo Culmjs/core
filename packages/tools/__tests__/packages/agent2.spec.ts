@@ -187,3 +187,29 @@ test('the approval screen shows a path, a note and a cut as what they are: line 
   assert.ok(text.includes('…(cut)'))
   void long
 })
+
+test("a package act's description reaches an agent through the catalogue as the author's note, cut short", async () => {
+  const f = await fixtureFiles()
+  const island = JSON.parse(f.get('islands/stock.json')!)
+  island.acts = [
+    {
+      name: 'highlight',
+      description: `ZQXACT ${'a'.repeat(300)} ZQXACTTAIL`,
+      class: 'page',
+      input: [{ key: 'bar', label: `ZQXIN ${'i'.repeat(300)}`, type: 'text' }],
+    },
+  ]
+  f.set('islands/stock.json', JSON.stringify(island))
+  const dir = await withShop(f)
+  await bindShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const act = (await openProject(dir)).registry.island('stock')!.acts![0]!
+  assert.ok(act.description.startsWith(`${NOTE}ZQXACT`))
+  assert.ok(act.input![0]!.label.startsWith(`${NOTE}ZQXIN`))
+  const { call } = await serve(dir)
+  const detail = JSON.stringify(
+    (await call('catalogue', { what: 'blocks', id: 'island:stock' })).json,
+  )
+  assert.ok(detail.includes(`${NOTE}ZQXACT`), detail)
+  assert.ok(!detail.includes('ZQXACTTAIL'))
+})
