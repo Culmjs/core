@@ -57,13 +57,13 @@ test('each catalogue list reply is byte-identical at revisions 0 and 1 of a site
     assert.equal(await call('catalogue', { what }), before[what], what)
 })
 
-// Decision 13: the 2d `catalogue operations` reply, 10,500 characters, is the whole first read.
-test('the five list replies guide, kinds, operations, recipes and blocks on the starter registry total at most 10,500 characters', async () => {
+// Ruled 29 November 2026 (stage 7a): the cap on the whole first read is 11,500 characters.
+test('the five list replies guide, kinds, operations, recipes and blocks on the starter registry total at most 11,500 characters', async () => {
   const { call } = await connect()
   let total = 0
   for (const what of ['guide', 'kinds', 'operations', 'recipes', 'blocks'])
     total += (await call('catalogue', { what })).length
-  assert.ok(total <= 10500, `${total}`)
+  assert.ok(total <= 11500, `${total}`)
 })
 
 test('the tools README states the real tool counts', async () => {

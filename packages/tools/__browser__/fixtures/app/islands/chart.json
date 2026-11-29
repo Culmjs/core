@@ -1,7 +1,15 @@
 {
-  "budget": 600,
+  "budget": 700,
   "size": { "h": 40 },
   "load": "visible",
   "sources": ["items"],
+  "acts": [
+    {
+      "name": "highlight",
+      "description": "Highlight the bar of one row.",
+      "class": "page",
+      "input": [{ "key": "row", "label": "Row number, from 0", "type": "number" }]
+    }
+  ],
   "guide": "A bar for each row of the items source."
 }

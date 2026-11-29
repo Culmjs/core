@@ -34,7 +34,7 @@ The module's default export is `mount(el, settings, ctx)`. A function it returns
 
 Under a hash-only `script-src`, `import()` of a same-origin module is refused (measured, even with `'strict-dynamic'`). So the compiler writes a `<script type="module" src="/_culm/islands/<name>.<8 hex>.js" integrity="sha256-…">` tag for every island a page draws and lists each hash in the site policy; the islands script then `import()`s the same address, and the browser reuses the module the tag loaded. A module a page did not load as a tag is refused. Safari and Firefox have not been run on this; treat it as a Chromium result.
 
-Module bytes count toward the page's `appScripts` ceiling of 12,000, with the live, navigation and islands scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 270 bytes and the chart is 392.
+Module bytes count toward the page's `appScripts` ceiling of 12,000, with the live, navigation and islands scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 270 bytes and the chart is 651.
 
 ## In-page islands
 

@@ -1,4 +1,4 @@
-// About: plain text, no live part. With navigation on it loads the navigation script and nothing else.
+// About: plain text and a static contact form, no live part. With navigation on it loads the navigation script and nothing else.
 {
   "$schema": "../culm.schema.json",
   "id": "about",
@@ -14,7 +14,19 @@
     "name": "Page",
     "children": [
       { "id": "abouttitle", "kind": "text", "name": "Title", "props": { "level": "h1", "runs": [{ "text": "About" }] } },
-      { "id": "abouttext", "kind": "text", "name": "Text", "props": { "level": "p", "runs": [{ "text": "A sample application." }] } }
+      { "id": "abouttext", "kind": "text", "name": "Text", "props": { "level": "p", "runs": [{ "text": "A sample application." }] } },
+      // A static form: it posts to the deploy host's form address and adds no script.
+      {
+        "id": "contact",
+        "kind": "form",
+        "name": "Contact",
+        "tool": { "name": "sendContact", "description": "Send a message to the owner of the site.", "confirm": "visitor" },
+        "children": [
+          { "id": "contactemail", "kind": "field", "name": "Email", "props": { "name": "email", "label": "Email", "required": true } },
+          { "id": "contactmessage", "kind": "field", "name": "Message", "props": { "name": "message", "label": "Message", "required": true } },
+          { "id": "contactbtn", "kind": "button", "name": "Send", "props": { "label": "Send" } }
+        ]
+      }
     ]
   }
 }

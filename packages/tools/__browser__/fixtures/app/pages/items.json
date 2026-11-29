@@ -57,7 +57,63 @@
         "kind": "island",
         "name": "Chart",
         "props": { "island": "chart", "settings": {} },
+        "acts": ["highlight"],
         "children": [{ "id": "itemschartfb", "kind": "text", "name": "Chart fallback", "props": { "level": "p", "runs": [{ "text": "Chart" }] } }]
+      },
+      // The declared tools. They come after the chart so that it stays on the first screen and mounts on load.
+      {
+        "id": "filterform",
+        "kind": "form",
+        "name": "Filter",
+        "tool": { "name": "filterItems", "description": "Read the items that match a word." },
+        "live": { "source": "items", "load": "trigger", "send": { "q": { "field": "fq" } } },
+        "children": [
+          { "id": "fqf", "kind": "field", "name": "Filter word", "props": { "key": "fq", "input": "search", "label": "Filter" } },
+          { "id": "filterbtn", "kind": "button", "name": "Filter", "props": { "label": "Filter" }, "on": [{ "on": "click", "do": { "load": "filterform" } }] }
+        ]
+      },
+      {
+        "id": "itemtools",
+        "kind": "column",
+        "name": "Tools",
+        "state": [
+          { "name": "menu", "values": "on-off", "initial": "off" },
+          { "name": "order", "values": ["asc", "desc"], "initial": "asc" }
+        ],
+        "children": [
+          {
+            "id": "togglebtn",
+            "kind": "button",
+            "name": "Menu",
+            "props": { "label": "Menu" },
+            "tool": { "name": "toggleMenu", "description": "Open or close the items menu." },
+            "on": [{ "on": "click", "do": { "toggle": "menu" } }]
+          },
+          {
+            "id": "detailsbtn",
+            "kind": "button",
+            "name": "Details",
+            "props": { "label": "Details" },
+            "tool": { "name": "openDetails", "description": "Open the details of the list." },
+            "on": [{ "on": "click", "do": { "open": "details" } }]
+          },
+          {
+            "id": "sortbtn",
+            "kind": "button",
+            "name": "Sort",
+            "hide": { "phone": true },
+            "props": { "label": "Sort" },
+            "tool": { "name": "sortItems", "description": "Switch the sort order of the items." },
+            "on": [{ "on": "click", "do": { "step": "order", "by": 1, "over": ["asc", "desc"] } }]
+          },
+          {
+            "id": "details",
+            "kind": "column",
+            "name": "Details",
+            "props": { "layer": "popover-auto" },
+            "children": [{ "id": "detailstext", "kind": "text", "name": "Details text", "props": { "level": "p", "runs": [{ "text": "The items the service answers." }] } }]
+          }
+        ]
       }
     ]
   }

@@ -6,4 +6,12 @@ export default async function (el, s, ctx) {
     b.style.cssText = `height:8px;margin:2px;background:#25a;width:${r.title.length * 6}px`
     el.append(b)
   })
+  el.addEventListener('culm-act', e => {
+    const { name, input, reply } = e.detail
+    if (name != 'highlight') return
+    e.preventDefault()
+    const bar = el.children[input.row]
+    if (bar) bar.style.background = '#e60'
+    reply({ found: !!bar })
+  })
 }
