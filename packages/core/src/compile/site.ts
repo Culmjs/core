@@ -40,6 +40,8 @@ export type CompiledSite = {
   /** Where policy violation reports go, when a backend takes them. */
   reportUri?: string
   manifest: Manifest
+  /** The pages that carry a tool table, with its bytes. Not written to the manifest. */
+  toolPages: { id: string; tableBytes: number }[]
   problems: Problem[]
 }
 
@@ -74,6 +76,7 @@ export function compileSite(
       files,
       policy: sitePolicy({ scriptHashes: [] }),
       manifest,
+      toolPages: [],
       problems: invalid,
     }
   const problems: Problem[] = []
@@ -87,6 +90,7 @@ export function compileSite(
     NonNullable<Manifest['wasmModules']>[number]
   >()
   const assets = new Map<string, string>()
+  const toolPages: CompiledSite['toolPages'] = []
   function price(name: string, bytes: number, page: string) {
     const known = manifest.scripts.find(s => s.name === name)
     if (known) {
@@ -119,6 +123,8 @@ export function compileSite(
       page.slug === '/' ? 'index.html' : `${page.slug.slice(1)}/index.html`
     files.push({ path, content: r.html })
     manifest.pages.push({ id: page.id, path })
+    if (r.stats.toolTableBytes !== undefined)
+      toolPages.push({ id: page.id, tableBytes: r.stats.toolTableBytes })
     if (r.stats.gpuData)
       (manifest.gpuData ??= []).push({ page: page.id, ...r.stats.gpuData })
     manifest.styles.push({
@@ -172,5 +178,12 @@ export function compileSite(
       path: 'pages',
       message: 'No page that is on has the slug "/".',
     })
-  return { files, policy, ...(reportUri && { reportUri }), manifest, problems }
+  return {
+    files,
+    policy,
+    ...(reportUri && { reportUri }),
+    manifest,
+    toolPages,
+    problems,
+  }
 }

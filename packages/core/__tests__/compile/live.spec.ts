@@ -23,7 +23,10 @@ import {
   LIVE_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import {
+  agentRegistry,
+  DEMO_PLUGIN,
   node,
+  pressTool,
   projectsList,
   sampleRegistry,
   siteWith,
@@ -616,4 +619,21 @@ test('live node: a goTo to a page that is off has no address in the config', () 
   )
   doc.pages[1]!.on = false
   assert.deepEqual(configOf(compile(doc).html).pages, {})
+})
+
+test('a page with a tool table leaves its live lists two elements fewer', () => {
+  const doc = withApp([liveList(), pressTool('go')], {
+    agents: { tools: true },
+  })
+  const [without, withTools] = [undefined, 'void 0'].map(code => {
+    const r = agentRegistry(code)
+    r.use(DEMO_PLUGIN)
+    const c = compilePage(doc, 'home', { registry: r, links })
+    assert.ok(c.ok)
+    return c
+  })
+  assert.equal(withTools!.stats.elements, without!.stats.elements + 2)
+  // a row of this list is three elements (li, p, span): two fewer elements are one row fewer here
+  assert.deepEqual(attr(without!.html, 'data-l-max'), ['661'])
+  assert.deepEqual(attr(withTools!.html, 'data-l-max'), ['660'])
 })

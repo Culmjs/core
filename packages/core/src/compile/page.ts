@@ -68,6 +68,8 @@ import {
 } from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
+import { lowerTools, toolMarks } from './tools.ts'
+import { toolPlans } from '../validate/index.ts'
 
 export type CompileOptions = {
   registry: Registry
@@ -318,6 +320,7 @@ export function siteElement(
   p: Prepared,
   mail: { used: boolean },
   rendered?: Map<Node, HtmlNode>,
+  marks?: ReturnType<typeof toolMarks>,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
@@ -338,6 +341,7 @@ export function siteElement(
     ...(mode === 'live' ? { mail } : {}),
     current: page.id,
     targets: triggerTargets(header, root, footer),
+    ...marks,
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
     el(tag, { class: cls }, [toElements(tree, holds ? { ...ctx, holds } : ctx)])
@@ -420,7 +424,20 @@ export function build(
         }
       })
   const rendered = hasGpu || hasSteps ? new Map<Node, HtmlNode>() : undefined
-  const site = siteElement(doc, page, p, mail, rendered)
+  // tools ship on a published page of a site that turns them on, when a plug-in supplies the script
+  const agent =
+    mode === 'live' && !p.ids && doc.agents?.tools === true
+      ? options.registry.toolScript()
+      : undefined
+  const plans = agent && toolPlans(doc, options.registry, page.id)
+  const site = siteElement(
+    doc,
+    page,
+    p,
+    mail,
+    rendered,
+    plans && toolMarks(plans),
+  )
   const motion =
     hasSteps && rendered
       ? motionCss(p.trees, site, rendered, options.registry, p)
@@ -441,6 +458,7 @@ export function build(
           options.registry.gpu,
         )
       : undefined
+  const tools = plans && lowerTools(site, plans)
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly
     ? PLAYBACK_TIMELINE_SCRIPT
@@ -510,6 +528,8 @@ export function build(
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
             Number(nav) +
+            // the tool table and the tool script tag
+            (tools ? 2 : 0) +
             // the islands script and a module tag for each island
             (hasIslands ? islands.length + 1 : 0) +
             // the config and the script tag
@@ -533,6 +553,12 @@ export function build(
       name: 'nav',
       src: `/${NAV_PATH}`,
       integrity: NAV_INTEGRITY,
+    })
+  if (tools && agent)
+    scripts.push({
+      name: 'tool',
+      src: `/${agent.path}`,
+      integrity: agent.integrity,
     })
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
@@ -570,13 +596,24 @@ export function build(
       attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
       raw: { kind: 'script', content: '' },
     })
+  if (tools && agent)
+    body.push(tools.node, {
+      tag: 'script',
+      attrs: { defer: true, src: `/${agent.path}`, integrity: agent.integrity },
+      raw: { kind: 'script', content: '' },
+    })
   if (hasIslands) body.push(...islandTags(islands))
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
-      'data-n': nav ? (motion?.timeline || gpu ? '0' : '1') : undefined,
+      // tools are registered once per document, so a page with them loads in full
+      'data-n': nav
+        ? motion?.timeline || gpu || tools
+          ? '0'
+          : '1'
+        : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(
         [...readValues].flatMap(name => {
@@ -659,7 +696,9 @@ export function build(
           frames.reduce((n, f) => n + f.script.module, 0),
       }),
       ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
+      ...(tools && agent && { tool: agent.bytes }),
     },
+    ...(tools && { toolTableBytes: tools.bytes }),
     // Site + inert/executable body scripts, plus one reserved live display slot.
     elements: siteCount + body.length - 1 + Number(!!gpu?.worker),
     depth: p.depth,
@@ -672,11 +711,12 @@ export function build(
     scripts,
     embeds: [...embeds],
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
-    ...((gpu || live?.used || nav || hasIslands) && {
+    ...((gpu || live?.used || nav || tools || hasIslands) && {
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
+        ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
       ],
     }),

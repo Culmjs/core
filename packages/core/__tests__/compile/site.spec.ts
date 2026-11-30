@@ -7,8 +7,10 @@ import { validateSite } from '../../src/validate/index.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import { BASE_SCRIPT, STATES_SCRIPT } from '../../src/scripts/index.ts'
 import {
+  agentRegistry,
   DEMO_PLUGIN,
   node,
+  pressTool,
   projectsList,
   sampleRegistry,
   siteWith,
@@ -289,4 +291,29 @@ test('compilePage and validateSite do not report it', () => {
   doc.pages[0].slug = '/home'
   assert.deepEqual(compilePage(doc, 'about', { registry }).problems, [])
   assert.deepEqual(validateSite(doc, registry), [])
+})
+
+test('the tool script is one manifest row with the pages that carry it; the pages with a table are returned, not written', () => {
+  const registry = agentRegistry('void 0')
+  const doc = twoPages([pressTool('go')], [text('t', 'Hi')], {
+    agents: { tools: true },
+  })
+  const s = compileSite(doc, {
+    registry,
+    links: { page: p => p, file: f => f },
+  })
+  assert.deepEqual(s.problems, [])
+  assert.deepEqual(
+    s.manifest.scripts.filter(x => x.name === 'tool'),
+    [{ name: 'tool', bytes: 6, pages: ['home'] }],
+  )
+  assert.equal(s.toolPages.length, 1)
+  assert.equal(s.toolPages[0]!.id, 'home')
+  assert.ok(s.toolPages[0]!.tableBytes > 0)
+  assert.ok(!('toolPages' in s.manifest))
+  assert.ok(!JSON.stringify(s.manifest).includes('tableBytes'))
+  // a site that is refused carries an empty list too
+  const bad = compileSite({ ...doc, pages: [] }, { registry })
+  assert.ok(bad.problems.length)
+  assert.deepEqual(bad.toolPages, [])
 })

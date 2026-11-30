@@ -40,7 +40,11 @@ export type PageStats = {
     frame?: number
     /** The bytes of the island modules the page loads, together. */
     modules?: number
+    /** The site's tool script, on a page that carries a tool table. Reported, and not part of `appScripts`. */
+    tool?: number
   }
+  /** The tool table's JSON as written, on a page that carries one. */
+  toolTableBytes?: number
   /** Inert data, once per used definition. The two module counts describe the same bytes. */
   gpuData?: {
     shaderBytes: number

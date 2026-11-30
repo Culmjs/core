@@ -35,7 +35,7 @@ A page is a tree of nodes. A node has:
 - optional `state` and `on`: declared states and the triggers that change them
 - optional `motion`: a trigger and either checked steps or a registered effect (including Stage 4 GPU/WASM effects such as `contours`, `ripple_field` or custom shaders when `gpu` is enabled). An entrance can run once on entering view; a scroll track can seek in either direction. [Motion docs](motion/replay.md) · [GPU exit summary](gpu/exit.md)
 - optional `repeat`, `bind`, `showIf`: data binding and conditional display
-- optional `tool` and `acts`: a declared tool, or the acts an in-page island offers ([app/actions.md](app/actions.md)). Nothing of them reaches a built page
+- optional `tool` and `acts`: a declared tool, or the acts an in-page island offers ([app/actions.md](app/actions.md)). Nothing of them reaches a built page, unless tools are on and a listed plug-in supplies a tool script
 - optional `slot` and `placement`: how it sits in its parent
 
 There are 23 core kinds, all layout or content: `free`, `box`, `row`, `column`, `grid`, `list`, `table`, `table-row`, `table-cell`, `text`, `image`, `icon`, `button`, `divider`, `embed`, `video`, `menu`, `form`, `field`, `details`, `instance`, `shape` and `island` (a place a module draws into, see [app/islands.md](app/islands.md)). A `shape` is a vector drawing (rect, ellipse, polygon, star, line, blob, path or a group of up to 32 parts) painted with site colours, a gradient or a stroke; a button may hold up to 4 shapes behind its label, and any container may hold shapes placed `behind` or `front`. A shape is decoration unless it has a `label`, and it never counts as text. A plug-in can add more.

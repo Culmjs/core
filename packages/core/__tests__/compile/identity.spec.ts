@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { FRAMEWORK_VERSION, buildIdentity } from '../../src/compile/index.ts'
 import { SCRIPTS_DIGEST } from '../../src/scripts/scriptsMin.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
-import { siteWith, text } from '../kit.ts'
+import { agentRegistry, pressTool, siteWith, text } from '../kit.ts'
 
 const plug = (version = 1, name = 'p') => ({
   name,
@@ -146,4 +146,25 @@ test('a changed shipped script changes the identity', async () => {
   const other = await buildIdentity(doc(), data, reg(), files, 'different')
   assert.equal(real, same)
   assert.notEqual(real, other)
+})
+
+test('the tool script’s text is part of the identity of a site with tools, and of no other', async () => {
+  const on = {
+    ...siteWith([pressTool('go')]),
+    agents: { tools: true as const },
+  }
+  const off = { ...on, agents: undefined }
+  const id = (d: typeof on | typeof off, code?: string) =>
+    buildIdentity(d, data, agentRegistry(code), files)
+  const a = await id(on, 'void 0')
+  assert.notEqual(a, await id(on, 'void 1'))
+  assert.equal(a, await id(on, 'void 0'))
+  // with no tool script, the plug-in's name and version alone, as before
+  assert.notEqual(a, await id(on))
+  // a plug-in of the same name and version that declares nothing more
+  const bare = createRegistry()
+  bare.use(plug(1, 'agent'))
+  assert.equal(await id(on), await buildIdentity(on, data, bare, files))
+  assert.equal(await id(off, 'void 0'), await id(off))
+  assert.equal(await id(off, 'void 1'), await id(off))
 })

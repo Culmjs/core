@@ -297,8 +297,10 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   // the two delivery policy artifacts must recover the *entire* previous result.
   const meta = /<meta http-equiv="Content-Security-Policy" content="[^"]+">/
   const control = compiled(plain)
-  // `policy` is a third delivery artifact: it leaves the digest like the two it repeats
-  const site = { ...compileSite(plain, { registry }), policy: undefined }
+  // `policy` is a third delivery artifact: it leaves the digest like the two it repeats; `toolPages` is a report, written nowhere
+  const compiledSite = compileSite(plain, { registry })
+  assert.deepEqual(compiledSite.toolPages, [])
+  const site = { ...compiledSite, policy: undefined, toolPages: undefined }
   assert.equal(
     sha(control.html.replace(meta, '')),
     '4ff9ed130a08642ffa6aa1f1432c1800b46a3cf0399f399d0f5d504a4039280f',

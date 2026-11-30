@@ -146,3 +146,26 @@ test('the frame runtime counts in appScripts with the rest: a page with live, na
     ['appScripts'],
   )
 })
+
+test('the tool script is reported and is not part of appScripts', () => {
+  const stats: PageStats = {
+    bytes: 0,
+    styleBytes: 0,
+    scriptBytes: {
+      base: 0,
+      states: 0,
+      live: byteLength(LIVE_SCRIPT),
+      nav: byteLength(NAV_SCRIPT),
+      modules:
+        BUDGETS.appScripts -
+        1 -
+        byteLength(LIVE_SCRIPT) -
+        byteLength(NAV_SCRIPT),
+      tool: BUDGETS.toolScript,
+    },
+    toolTableBytes: 500,
+    elements: 1,
+    depth: 1,
+  }
+  assert.deepEqual(checkBudgets(stats), [])
+})

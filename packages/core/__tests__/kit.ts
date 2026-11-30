@@ -418,3 +418,29 @@ export function bigPage(n: number): SiteDocument {
   }
   return siteWith(kids)
 }
+
+/** A registry with one plug-in, `agent`; with `code` it supplies the site's tool script. The same name and version either way. */
+export function agentRegistry(code?: string): Registry {
+  const r = createRegistry()
+  r.use({
+    name: 'agent',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build', 'browser'],
+    trust: 'in-page',
+    ...(code === undefined ? {} : { toolScript: { code } }),
+  })
+  return r
+}
+
+/** A button offered as a click tool named after its id. */
+export const pressTool = (id: string, more: Partial<Node> = {}): Node => ({
+  id,
+  kind: 'button',
+  name: id,
+  slot: {},
+  props: { label: id },
+  tool: { name: id, description: `Does ${id}.` },
+  on: [{ on: 'click', do: { scrollTo: id } }],
+  ...more,
+})

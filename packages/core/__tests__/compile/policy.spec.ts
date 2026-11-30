@@ -6,7 +6,14 @@ import {
   policyHeader,
   sitePolicy,
 } from '../../src/index.ts'
-import { sampleRegistry, siteWith, text, twoPages } from '../kit.ts'
+import {
+  agentRegistry,
+  pressTool,
+  sampleRegistry,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
 import type { Node } from '../../src/index.ts'
 
 const registry = sampleRegistry()
@@ -216,4 +223,20 @@ test('with a backend declared, a form with no links.form may still post to its o
   const one = compilePage(doc, 'home', { registry })
   assert.ok(one.ok)
   assert.equal(metaOf(one.html), site.policy)
+})
+
+test('the tool script’s hash is in the policy of every page, and in the header', () => {
+  const registry = agentRegistry('void 0')
+  const doc = twoPages([pressTool('go')], [text('t', 'Hi')], {
+    agents: { tools: true },
+  })
+  const s = compileSite(doc, {
+    registry,
+    links: { page: p => p, file: f => f },
+  })
+  assert.deepEqual(s.problems, [])
+  const hash = `'${registry.toolScript()!.integrity}'`
+  for (const f of s.files.filter(f => f.path.endsWith('.html')))
+    assert.ok(metaOf(f.content).includes(hash), f.path)
+  assert.ok(s.files.find(f => f.path === '_headers')!.content.includes(hash))
 })

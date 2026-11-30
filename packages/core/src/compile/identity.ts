@@ -111,6 +111,8 @@ export async function buildIdentity(
     )
   const gpu = gpuIdentity(doc, registry)
   const islands = islandIdentity(doc, registry)
+  // a changed tool script at the same plug-in version is another build; a site without tools keeps its identity
+  const tool = doc.agents?.tools === true ? registry.toolScript() : undefined
   let text: string
   try {
     text = canonicalJson([
@@ -123,6 +125,7 @@ export async function buildIdentity(
       sorted ?? null,
       ...(gpu ? [gpu] : []),
       ...(islands ? [['islands', islands]] : []),
+      ...(tool ? [['toolScript', tool.plugin, tool.integrity]] : []),
     ])
   } catch {
     throw new Error(

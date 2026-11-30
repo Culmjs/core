@@ -2,7 +2,7 @@
 
 A site can say which of its actions are **tools**: a form, a live load, a click, or something an in-page island does. A declaration is data in the site document. `toolsOf` turns a page's declarations into a list with a JSON Schema for each input.
 
-**Nothing here reaches a built page.** The compiler reads none of `agents`, `tool`, `acts` or a field's `description`, so every page, script, island module and header file of a built site is byte-identical with and without them (`packages/tools/__browser__/tools.spec.ts`). The one difference is the `build` identity in `culm-manifest.json`, which is a hash of the document. Nothing offers the tools to a visitor's browser yet, and nothing sends an island its act.
+**Nothing here reaches a built page, unless tools are on and a listed plug-in supplies a tool script.** Without both, the compiler reads none of `agents`, `tool`, `acts` or a field's `description`, so every page, script, island module and header file of a built site is byte-identical with and without them (`packages/tools/__browser__/tools.spec.ts`); the one difference is the `build` identity in `culm-manifest.json`, which is a hash of the document. With both, a page whose tool is drawn carries the tool table, the marks and the script's tag, loads in full on a `swap` site, and every page's policy names the script. Nothing offers the tools to a visitor's browser yet, and nothing sends an island its act.
 
 ## The data
 

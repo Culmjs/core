@@ -3,12 +3,26 @@ import { test } from 'node:test'
 import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
 import { jsonText, writeHtml, type HtmlNode } from '../../src/compile/html.ts'
-import { prepare } from '../../src/compile/page.ts'
+import { compilePage, prepare } from '../../src/compile/page.ts'
+import { compileSite, type CompiledSite } from '../../src/compile/site.ts'
+import { compileSubtree } from '../../src/compile/subtree.ts'
+import { policyMeta } from '../../src/compile/gpuPolicy.ts'
 import { lowerTools, toolMarks } from '../../src/compile/tools.ts'
 import { toolPlans, type ToolPlan } from '../../src/validate/index.ts'
+import { ACT_EVENT, API_VERSION, type SiteDocument } from '../../src/index.ts'
 import type { Node } from '../../src/index.ts'
+import { integrityOf } from '../../src/registry/island.ts'
+import { LIVE_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
-import { node, siteWith } from '../kit.ts'
+import {
+  agentRegistry,
+  node,
+  pressTool,
+  siteWith,
+  stateful,
+  text,
+  twoPages,
+} from '../kit.ts'
 
 const plan = (name: string, x: Partial<ToolPlan> = {}): ToolPlan => ({
   name,
@@ -295,4 +309,391 @@ test('with no marks given, an element is drawn as before', () => {
     assert.ok(before.includes(tag), `${tag} in ${before}`)
   assert.ok(!/data-tf?=/.test(before))
   assert.equal(html(toolMarks([])), before)
+})
+
+// The page compiler: a two-page site, its home page offering one click tool, and the plug-in `agent` with or without a tool script.
+const SCRIPT = 'void 0'
+const scripted = () => agentRegistry(SCRIPT)
+const plain = () => agentRegistry()
+const AGENT = scripted().toolScript()!
+const toolSite = (
+  home: Node[] = [pressTool('go')],
+  more: Partial<SiteDocument> = {},
+): SiteDocument =>
+  twoPages(home, [text('words', 'About us')], {
+    agents: { tools: true },
+    navigation: 'swap',
+    ...more,
+  })
+const off = (doc: SiteDocument): SiteDocument => ({
+  ...doc,
+  agents: undefined,
+})
+const links = { page: (s: string) => s, file: (s: string) => s }
+const site = (doc: SiteDocument, registry = scripted()) =>
+  compileSite(doc, { registry, links })
+const file = (s: CompiledSite, path: string) =>
+  s.files.find(f => f.path === path)?.content ?? ''
+const shipped = (s: CompiledSite) => ({
+  files: s.files,
+  policy: s.policy,
+  manifest: s.manifest,
+  problems: s.problems,
+})
+/** A compiled site as it was before tools: equal to `site` in every file, its policy and its manifest, and carrying no table. */
+const unchanged = (s: CompiledSite, today: CompiledSite) => {
+  assert.deepEqual(shipped(s), shipped(today))
+  assert.deepEqual(s.toolPages, [])
+  for (const f of s.files)
+    assert.ok(!/culm-tools|data-tf?=|agent\.js/.test(f.content), f.path)
+}
+const withoutPolicy = (html: string, s: CompiledSite) =>
+  html.replace(policyMeta(s.policy), '')
+
+test('emission: tools off, with or without a tool script, is the build of today', () => {
+  const today = site(off(toolSite()), plain())
+  assert.deepEqual(today.problems, [])
+  unchanged(today, today)
+  unchanged(site(off(toolSite()), scripted()), today)
+})
+
+test('emission: tools on and no tool script is the build of today, with or without a tool on a page', () => {
+  unchanged(site(toolSite(), plain()), site(off(toolSite()), plain()))
+  const none = toolSite([text('t', 'Hi')])
+  unchanged(site(none, plain()), site(off(none), plain()))
+})
+
+test('emission: tools on, a tool script and no page with a drawn tool ships nothing', () => {
+  const none = toolSite([text('t', 'Hi')])
+  unchanged(site(none), site(none, plain()))
+  // the only tool page is off: it is not built
+  const dark = toolSite()
+  dark.pages[0] = { ...dark.pages[0]!, on: false }
+  const s = site(dark)
+  assert.deepEqual(s.toolPages, [])
+  unchanged({ ...s, problems: [] }, { ...site(dark, plain()), problems: [] })
+})
+
+test('emission: tools on and a tool script ship the table, the marks, the tag and the full-load flag on the page with a tool', () => {
+  const s = site(toolSite())
+  assert.deepEqual(s.problems, [])
+  const home = file(s, 'index.html')
+  assert.match(home, /<html lang="en" data-n="0">/)
+  assert.match(home, /<button [^>]*data-t="go"[^>]*>go<\/button>/)
+  const table =
+    /<script type="application\/json" id="culm-tools">(.*?)<\/script>/.exec(
+      home,
+    )
+  assert.deepEqual(
+    JSON.parse(table![1]!).map((e: { n: string }) => e.n),
+    ['go'],
+  )
+  assert.ok(
+    home.includes(
+      `<script defer src="/_culm/agent.js" integrity="${AGENT.integrity}"></script>`,
+    ),
+  )
+  assert.equal(file(s, '_culm/agent.js'), SCRIPT)
+  assert.ok(file(s, '_headers').includes(`'${AGENT.integrity}'`))
+  assert.ok(s.policy.includes(`'${AGENT.integrity}'`))
+  assert.deepEqual(s.toolPages, [
+    { id: 'home', tableBytes: Buffer.byteLength(table![1]!) },
+  ])
+})
+
+test('emission: a page with no tool, on a site whose other page has one, differs only in its policy tag', () => {
+  const s = site(toolSite())
+  const today = site(toolSite(), plain())
+  const about = file(s, 'about/index.html')
+  assert.match(about, /<html lang="en" data-n="1">/)
+  assert.ok(about.includes(AGENT.integrity))
+  assert.notEqual(about, file(today, 'about/index.html'))
+  assert.equal(
+    withoutPolicy(about, s),
+    withoutPolicy(file(today, 'about/index.html'), today),
+  )
+})
+
+test('the tool tag sits after the live and nav tags and before the island tags', () => {
+  const reg = registryWith(counter(), 'in-page', {
+    runs: ['build', 'browser'],
+    toolScript: { code: SCRIPT },
+  })
+  const home = [
+    pressTool('go'),
+    {
+      ...node('out', 'column', []),
+      live: { source: 'read', load: 'view' },
+    } as Node,
+    island('chart'),
+  ]
+  const s = site(
+    toolSite(home, {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+    }),
+    reg,
+  )
+  assert.deepEqual(s.problems, [])
+  const srcs = [
+    ...file(s, 'index.html').matchAll(
+      /<script[^>]*(?:id="culm-[a-z]+"|src="([^"]+)")/g,
+    ),
+  ].map(m => m[1] ?? m[0].match(/id="([^"]+)"/)![1])
+  assert.deepEqual(srcs.slice(0, 5), [
+    'culm-live',
+    '/_culm/live.js',
+    '/_culm/nav.js',
+    'culm-tools',
+    '/_culm/agent.js',
+  ])
+  assert.ok(
+    srcs.slice(5).length > 0 && srcs.slice(5).every(x => x!.includes('island')),
+    String(srcs),
+  )
+})
+
+test('a header or footer tool is on every page, and every page loads in full', () => {
+  for (const strip of ['header', 'footer'] as const) {
+    const doc = toolSite([text('t', 'Hi')])
+    doc[strip] = { ...doc[strip], children: [pressTool('menu')] }
+    const s = site(doc)
+    assert.deepEqual(s.problems, [], strip)
+    for (const path of ['index.html', 'about/index.html']) {
+      assert.match(file(s, path), /data-n="0"/, path)
+      assert.match(file(s, path), /id="culm-tools"/, path)
+      assert.match(
+        file(s, path),
+        new RegExp(`<${strip}[^>]*>.*data-t="menu".*</${strip}>`),
+        path,
+      )
+    }
+    assert.deepEqual(
+      s.toolPages.map(p => p.id),
+      ['home', 'about'],
+      strip,
+    )
+  }
+  const doc = toolSite([text('t', 'Hi')])
+  doc.header = { ...doc.header, children: [pressTool('menu')] }
+  const s = site(doc)
+  assert.deepEqual(
+    s.toolPages.map(p => p.id),
+    ['home', 'about'],
+  )
+  assert.deepEqual(
+    s.manifest.scripts.find(x => x.name === 'tool'),
+    {
+      name: 'tool',
+      bytes: AGENT.bytes,
+      pages: ['home', 'about'],
+    },
+  )
+})
+
+test('a header hidden on every layout cannot hold a tool; one hidden on a layout still offers it', () => {
+  const doc = toolSite([text('t', 'Hi')])
+  doc.header = {
+    ...doc.header,
+    style: { base: { hidden: true } },
+    children: [pressTool('menu')],
+  }
+  assert.ok(site(doc).problems.some(p => p.code === 'INVALID_NODE'))
+  doc.header = { ...doc.header, style: undefined, hide: { phone: true } }
+  const s = site(doc)
+  assert.deepEqual(s.problems, [])
+  assert.match(file(s, 'about/index.html'), /id="culm-tools"/)
+})
+
+test('edit and measure modes, and a subtree, get no table, no marks and no script', () => {
+  const doc = toolSite()
+  for (const mode of ['edit', 'measure'] as const) {
+    const r = compilePage(doc, 'home', { registry: scripted(), links, mode })
+    assert.ok(r.ok, mode)
+    assert.ok(!/culm-tools|data-tf?=|agent\.js/.test(r.html), mode)
+    assert.ok(!r.scripts.some(x => x.name === 'tool'), mode)
+    assert.ok(!(r.assets ?? []).some(a => a.path === AGENT.path), mode)
+    assert.equal(r.stats.toolTableBytes, undefined)
+  }
+  const sub = compileSubtree(doc, 'home', 'go', { registry: scripted(), links })
+  assert.ok(sub.ok)
+  assert.ok(!/data-tf?=/.test(sub.html))
+})
+
+test('the tool script is a file: written as its bytes, and a closing script tag in it never reaches the page', () => {
+  for (const code of ['"</script><script>x()</script>"', 'x="\ud800"']) {
+    const reg = agentRegistry(code)
+    const r = compilePage(toolSite(), 'home', { registry: reg, links })
+    assert.ok(r.ok)
+    const asset = r.assets!.find(a => a.path === '_culm/agent.js')!
+    assert.equal(asset.content, code)
+    assert.equal(
+      integrityOf(new TextEncoder().encode(asset.content)),
+      reg.toolScript()!.integrity,
+    )
+    assert.equal(
+      r.html.match(/<\/script/g)?.length,
+      r.html.match(/<script/g)?.length,
+    )
+    assert.ok(!r.html.includes('x()'))
+    assert.deepEqual(
+      r.scripts.find(x => x.name === 'tool'),
+      {
+        name: 'tool',
+        src: '/_culm/agent.js',
+        integrity: reg.toolScript()!.integrity,
+      },
+    )
+    assert.equal(r.stats.scriptBytes.tool, reg.toolScript()!.bytes)
+  }
+})
+
+test('a component root fires a trigger-loaded tool by the id of its use, and its part is found by the composed id', () => {
+  // a component's trigger reaches only its own tree, and a load is fired by a click or a submit: the root is a form that loads the part it holds
+  const out: Node = {
+    ...node('out', 'column', []),
+    tool: { name: 'refresh', description: 'Load again.' },
+    live: { source: 'read', load: 'trigger' },
+  }
+  const root: Node = {
+    ...node('box', 'column', [
+      out,
+      {
+        id: 'go',
+        kind: 'button',
+        name: 'go',
+        slot: {},
+        props: { label: 'Go' },
+      },
+    ]),
+    kind: 'form',
+    on: [{ on: 'submit', do: { load: 'out' } }],
+  }
+  const doc = toolSite(
+    [{ id: 'u1', kind: 'instance', name: 'u1', slot: {}, component: 'card' }],
+    {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+      components: [{ id: 'card', name: 'Card', root, props: [], variants: [] }],
+    },
+  )
+  const plans = toolPlans(doc, scripted(), 'home')
+  assert.deepEqual(
+    plans.map(p => [p.node, p.fire]),
+    [['u1.out', 'u1']],
+  )
+  const r = compilePage(doc, 'home', { registry: scripted(), links })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(
+    r.html,
+    /<form [^>]*data-tf="refresh"[^>]*>.*<div [^>]*id="w-u1.out"[^>]*data-t="refresh"/,
+  )
+  const table = /id="culm-tools">(.*?)<\/script>/.exec(r.html)!
+  assert.deepEqual(
+    JSON.parse(table[1]!).map((e: { n: string }) => e.n),
+    ['refresh'],
+  )
+})
+
+test('pins of API version 2: what core writes and the tool script reads', () => {
+  assert.equal(API_VERSION, 2)
+  assert.equal(ACT_EVENT, 'culm-act')
+  assert.match(LIVE_SCRIPT, /"loading"/)
+  const out = lowerTools(tree(marked('a'), marked(undefined, 'a')), [
+    plan('a', {
+      kind: 'trigger',
+      live: true,
+      fire: 'f',
+      confirm: 'visitor',
+      params: [{ name: 'q', by: 'key', value: 'k' }],
+      state: 's',
+    }),
+  ])!
+  assert.deepEqual(out.node.attrs, {
+    type: 'application/json',
+    id: 'culm-tools',
+  })
+  assert.deepEqual(Object.keys(read(out)[0]!), [
+    'n',
+    'd',
+    'i',
+    'c',
+    'k',
+    'w',
+    'l',
+    'p',
+    's',
+  ])
+  assert.deepEqual(Object.keys(toolMarks([]) as object), ['tools', 'fires'])
+  const field = (id: string, props: Record<string, unknown>): Node => ({
+    id,
+    kind: 'field',
+    name: id,
+    slot: {},
+    props: props as never,
+  })
+  const doc = toolSite(
+    [
+      {
+        id: 'posted',
+        kind: 'form',
+        name: 'posted',
+        slot: {},
+        tool: { name: 'contact', description: 'Write to us.' },
+        children: [
+          field('n', { key: 'k2', name: 'email', label: 'Email' }),
+          {
+            id: 'send',
+            kind: 'button',
+            name: 'send',
+            slot: {},
+            props: { label: 'Send' },
+          } as Node,
+        ],
+      },
+      {
+        id: 'live',
+        kind: 'form',
+        name: 'live',
+        slot: {},
+        tool: { name: 'save', description: 'Save.' },
+        live: { source: 'read', load: 'submit', send: { q: { field: 'k1' } } },
+        children: [field('a', { key: 'k1', label: 'Words' })],
+      },
+      stateful(),
+      {
+        ...node('out', 'column', []),
+        tool: { name: 'refresh', description: 'Load again.' },
+        live: { source: 'read', load: 'trigger' },
+      },
+      {
+        id: 'more',
+        kind: 'button',
+        name: 'more',
+        slot: {},
+        props: { label: 'More' },
+        on: [{ on: 'click', do: { load: 'out' } }],
+      },
+    ],
+    {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+    },
+  )
+  const r = compilePage(doc, 'home', {
+    registry: scripted(),
+    links: { ...links, form: () => '/_forms' },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  for (const pin of [
+    'id="culm-tools"',
+    'data-t="contact"',
+    'data-tf="refresh"',
+    'name="email"',
+    'type="submit"',
+    'data-key="k1"',
+    'data-s-live',
+    'data-s-tab',
+  ])
+    assert.ok(r.html.includes(pin), pin)
 })
