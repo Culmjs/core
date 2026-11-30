@@ -386,7 +386,7 @@ test('OPERATIONS has one entry per name in OP_NAMES, in that order', () => {
     [...OP_NAMES],
   )
   const rows = all(
-    kitRegistry(),
+    kitRegistry({ gpu: { enabled: true } }),
     'operations' as never,
     liveSite(),
   ) as unknown as string[]
@@ -394,6 +394,24 @@ test('OPERATIONS has one entry per name in OP_NAMES, in that order', () => {
     rows.map(r => r.slice(0, r.indexOf('('))),
     [...OP_NAMES],
   )
+})
+
+test('without the GPU capability no operations view names addCustomEffect', () => {
+  const names = OP_NAMES.filter(n => n !== 'addCustomEffect')
+  const rows = all(
+    kitRegistry(),
+    'operations' as never,
+    liveSite(),
+  ) as unknown as string[]
+  assert.deepEqual(
+    rows.map(r => r.slice(0, r.indexOf('('))),
+    names,
+  )
+  for (const id of ['addCustomEffect', 'zzz']) {
+    const o = refused(catalogue(kitRegistry(), { what: 'operations', id }))
+    assert.equal(o.code, 'INVALID_OPERATION', id)
+    assert.deepEqual(o.allowed, names, id)
+  }
 })
 
 test('every operation example is accepted by plan on its fixture', () => {
@@ -490,7 +508,10 @@ test('an unknown what and an unknown id are refused with allowed', () => {
   assert.deepEqual(s.allowed, ['projects'])
   const o = refused(catalogue(r, { what: 'operations', id: 'zzz' }))
   assert.equal(o.code, 'INVALID_OPERATION')
-  assert.deepEqual(o.allowed, [...OP_NAMES])
+  assert.deepEqual(
+    o.allowed,
+    OP_NAMES.filter(n => n !== 'addCustomEffect'),
+  )
 })
 
 test('id narrows to one entry', () => {
@@ -823,7 +844,7 @@ const whole = (what: 'operations' | 'blocks', registry = kitRegistry()) =>
   ok(catalogue(registry, { what, site: liveSite() }))
 
 test('operations list: 37 strings and a legend, at most 2,500 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
-  const r = whole('operations')
+  const r = whole('operations', kitRegistry({ gpu: { enabled: true } }))
   assert.equal(r.rows.length, 37)
   for (const row of r.rows) assert.equal(typeof row, 'string')
   assert.equal(r.rows[0], 'add(tree:T, parent:string, index:number, node:N)')

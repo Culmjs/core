@@ -27,7 +27,6 @@ import {
   TOOLS_GUIDE,
 } from './guide.ts'
 import { RECIPES } from './recipes.ts'
-import { OP_NAMES } from './plan.ts'
 import { capped, cut, len, marker } from './read.ts'
 import { refuse } from './types.ts'
 import type { Head, Op, TreeRef } from './types.ts'
@@ -1268,7 +1267,10 @@ export function catalogue(
         }),
       }))
     } else
-      views = OPERATIONS.map(o => ({
+      // core refuses addCustomEffect without the capability, so no view names it there
+      views = OPERATIONS.filter(
+        o => registry.gpu?.enabled === true || o.op !== 'addCustomEffect',
+      ).map(o => ({
         name: o.op,
         list: () => line(o) as never,
         detail: () => ({ header: {}, rows: [{ ...o }] }),
@@ -1303,7 +1305,7 @@ export function catalogue(
             )
           : bad(`No operation "${cut(query.id, TEXT)}".`, {
               path: 'id',
-              allowed: [...OP_NAMES],
+              allowed: views.map(v => v.name),
             })
       }
       const { header, rows } = hit.detail()

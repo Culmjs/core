@@ -3,8 +3,12 @@ import { writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { createRegistry, emptySite } from '@culmjs/core'
 import { memoryStore, type SiteStore } from '@culmjs/core/ops'
 import { parse } from 'jsonc-parser'
+import { LOOK } from '../../src/cli/blank.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
@@ -393,4 +397,69 @@ test('both profiles deliver bounded, parseable shader diagnostics and honor the 
       assert.equal((await call('describe')).json.revision, revision)
     }
   }
+})
+
+test('gpu_follows_the_project_file: a folder serves the GPU operation only once culm.json sets features.gpu', async () => {
+  const dir = await copyFixture('site-basic')
+  for (const gpu of [false, true]) {
+    if (gpu) await gpuFolder(dir)
+    const options = await folderMcpOptions(dir, await openProject(dir))
+    // the three profiles, chosen the way `culm mcp` chooses them
+    for (const [profile, more] of [
+      ['default', { jsonOps: true }],
+      ['full', { jsonOps: false }],
+      ['sections', { jsonOps: true, sections: true }],
+    ] as const) {
+      const [a, b] = InMemoryTransport.createLinkedPair()
+      const client = new Client({ name: 'test', version: '0' })
+      await Promise.all([
+        createMcpServer({ ...options, ...more }).connect(b),
+        client.connect(a),
+      ])
+      const read = async (name: string, args = {}) =>
+        (
+          (await client.callTool({ name, arguments: args })).content as {
+            text: string
+          }[]
+        )[0]!.text
+      const texts = [
+        client.getInstructions() ?? '',
+        JSON.stringify((await client.listTools()).tools),
+        await read('describe'),
+      ]
+      if (profile === 'full')
+        for (const what of ['guide', 'operations'])
+          texts.push(await read('catalogue', { what }))
+      const all = texts.join('\n')
+      // the sections profile has neither, either way
+      const served = gpu && profile !== 'sections'
+      assert.equal(all.includes('addCustomEffect'), served, `${profile} ${gpu}`)
+      assert.equal(/gpu:\\?"mist/.test(all), served, `${profile} ${gpu}`)
+      await client.close()
+    }
+  }
+})
+
+// Ruled 2026-11-30: core keeps refusing a write to such a site.
+test('gpu_off_site_with_effect: describe succeeds and a text insert is refused', async () => {
+  const call = await connectClient(
+    createMcpServer({
+      store: memoryStore({
+        s: { ...emptySite('Ada', LOOK), customEffects: [mist] },
+      }),
+      registry: createRegistry(),
+      site: 's',
+      data: { rows: {} },
+      jsonOps: true,
+    }),
+  )
+  assert.equal((await call('describe')).error, false)
+  const r = await call('write', {
+    baseRevision: 0,
+    page: 'home',
+    ops: [{ op: 'insert', node: { kind: 'text', id: 't', text: 'Hi' } }],
+  })
+  assert.equal(r.error, true)
+  assert.equal(r.json.problems[0].code, 'UNSUPPORTED_CAPABILITY')
+  assert.equal((await call('describe')).json.revision, 0)
 })
