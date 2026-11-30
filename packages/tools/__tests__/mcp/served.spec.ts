@@ -254,19 +254,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
-      write: { description: 1043, schema: 3252 },
+      write: { description: 1018, schema: 3252 },
       find: { description: 132, schema: 239 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 7292,
+    codexListing: 7267,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -280,7 +280,7 @@ test('first_write_facts: the write description says what a first write needs, an
   const write = text('write')
   assert.match(write, /One write edits one page/)
   assert.match(write, /page:"header"\|"footer" for chrome/)
-  assert.match(write, /header\.\*, footer\.\*/)
+  assert.doesNotMatch(write, /header\.|footer\./)
   assert.match(write, /Give addPage a page id and write to it/)
   assert.match(
     write,
@@ -344,7 +344,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [156, 156, 147, 156],
-    'write.description': [1043, 1037, 946, 935],
+    'write.description': [1018, 1012, 921, 910],
     'write.schema': [3252, 3174, 3170, 2468],
     'find.description': [132, 132, 132, 132],
     'find.schema': [239, 239, 239, 239],
@@ -387,7 +387,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
     'describe reply': [580, 580, 558, 537],
-    'guide reply': [4918, 4918, 4918, 4554],
+    'guide reply': [4920, 4920, 4920, 4556],
   },
   sections: {
     instructions: [6473, 6473, 6473, 6473],

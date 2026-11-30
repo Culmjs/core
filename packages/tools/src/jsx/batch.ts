@@ -590,7 +590,7 @@ export function buildRequest(
         (isObj(e.value) && typeof e.value.name === 'string'))
     ) {
       say(
-        'op "site" is not an op; the site name was set. The header text is the node header.name.',
+        'op "site" is not an op; the site name was set. The header text is a node; see find.',
         path,
       )
       // every other key stays, so the check on `site` refuses what is not the name instead of dropping it

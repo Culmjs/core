@@ -268,8 +268,8 @@ Characters, then tokens (characters divided by 4, rounded up, taken once on each
 
 | Profile  | All served     | Tools    | Motion    | GPU         |
 | -------- | -------------- | -------- | --------- | ----------- |
-| default  | 9,815 / 2,454  | 351 / 88 | 778 / 195 | 892 / 223   |
-| full     | 22,212 / 5,553 | 78 / 20  | 113 / 29  | 1,191 / 298 |
+| default  | 9,790 / 2,448  | 351 / 88 | 778 / 195 | 892 / 223   |
+| full     | 22,214 / 5,554 | 78 / 20  | 113 / 29  | 1,191 / 298 |
 | sections | 9,822 / 2,456  | 0 / 0    | 31 / 8    | 43 / 11     |
 
 | Against 200 tokens, default profile | Tokens | Result           |
