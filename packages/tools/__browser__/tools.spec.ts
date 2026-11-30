@@ -61,7 +61,7 @@ test('with tools off, declared tools, acts and field descriptions change no buil
 
   const removed = await strip(stripped)
   // each kind of key was really there, or the comparison below would prove nothing about it
-  assert.deepEqual(removed, { agents: 1, tool: 5, acts: 2, description: 1 })
+  assert.deepEqual(removed, { agents: 1, tool: 6, acts: 2, description: 1 })
   assert.ok((await tools(written)).length > 0)
   assert.deepEqual(await tools(stripped), [])
 

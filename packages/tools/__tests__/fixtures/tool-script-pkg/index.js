@@ -1,0 +1,16 @@
+// A tool script that only shows it ran: it writes the tool names of the page's table on <html>.
+const code = `(() => {
+  const table = document.getElementById('culm-tools')
+  if (!table) return
+  const names = JSON.parse(table.textContent).map(t => t.n)
+  document.documentElement.setAttribute('data-culm-tool-names', names.join(' '))
+})()`
+
+export default {
+  name: 'tool-script-pkg',
+  version: 1,
+  api: [2],
+  runs: ['build', 'browser'],
+  trust: 'in-page',
+  toolScript: { code },
+}

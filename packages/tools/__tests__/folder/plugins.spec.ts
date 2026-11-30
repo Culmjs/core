@@ -768,3 +768,54 @@ test('a package root above the project whose entry is inside the project is refu
     rmSync(base, { recursive: true })
   }
 })
+
+// declares the name `tool-script-pkg`; installed under another npm name so the two cannot be confused
+const toolFixture = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../fixtures/tool-script-pkg',
+)
+async function loadToolFixture(more: Record<string, string> = {}) {
+  const dir = project()
+  try {
+    symlinkSync(toolFixture, join(dir, 'node_modules/culm-tool-fixture'), 'dir')
+    for (const [name, text] of Object.entries(more))
+      writeFileSync(join(dir, name), text)
+    return await loadPlugins(
+      dir,
+      files({ 'culm.json': '{ "plugins": ["culm-tool-fixture"] }' }),
+    )
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+}
+
+test('a tool script is held under the declared name of its plug-in, not the npm name', async () => {
+  const r = await loadToolFixture()
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(
+    r.plugins.loaded.map(p => p.name),
+    ['culm-tool-fixture'],
+  )
+  assert.equal(r.registry.toolScript()?.plugin, 'tool-script-pkg')
+})
+
+test('a data package with the declared name of a tool-script plug-in gets the plug-in refused', async () => {
+  const entry = {
+    from: 'tool-script-pkg@1.0.0',
+    version: '1.0.0',
+    fingerprint: 'x',
+    files: {},
+    facts: {},
+  }
+  const r = await loadToolFixture({
+    'culm.lock.json': JSON.stringify({
+      packages: { 'tool-script-pkg': entry },
+    }),
+  })
+  assert.equal(r.registry.toolScript(), undefined)
+  assert.deepEqual(
+    r.plugins.refused.map(p => p.name),
+    ['culm-tool-fixture'],
+  )
+  assert.match(r.plugins.refused[0]!.reason, /named like a package/)
+})

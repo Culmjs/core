@@ -18,6 +18,7 @@
         "id": "saveform",
         "kind": "form",
         "name": "Save",
+        "tool": { "name": "saveAccount", "description": "Saves the account title." },
         "state": [{ "name": "saved", "values": "on-off", "initial": "off" }],
         "live": {
           "source": "save",

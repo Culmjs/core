@@ -87,7 +87,11 @@ test('the sample application loads, validates and builds, and each page lists ex
         'page',
       ),
     ],
-    account: [],
+    account: [
+      tool('saveAccount', 'Saves the account title.', 'saveform', 'send', {
+        title: str('Title'),
+      }),
+    ],
     about: [
       tool(
         'sendContact',

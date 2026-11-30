@@ -212,6 +212,7 @@ export default function () {}
 /** Where the compiler draws each tool node of the sample. shortcut: the compiler writes no `data-t` yet, so the spike finds the sample's elements by their own attributes; replaced by the real marks in Phase 5. */
 const MARKS: Record<string, RegExp> = {
   filterform: /<form[^>]*id="w-filterform"/,
+  saveform: /<form[^>]*data-s-saved="off"/,
   togglebtn: /<button[^>]*data-s-on="click:toggle:menu"/,
   detailsbtn: /<button[^>]*commandfor="w-details"/,
   sortbtn: /<button[^>]*data-s-on="click:step:order[^"]*"/,
