@@ -38,6 +38,8 @@ export type Reason =
   | 'noFire'
   | 'manyFires'
   | 'fireSecondTrigger'
+  | 'fireInRepeat'
+  | 'fireHidden'
   /** Two fields of a static form post under one name; `field` is the second. */
   | 'sharedName'
   /** `field` has no description, label or placeholder. */
@@ -97,6 +99,7 @@ const hidden = (s: Spot) => {
   const around = chain(s)
   return !LAYOUTS.some(l => around.every(a => shownAtLayout(a.node, l)))
 }
+const repeated = (s: Spot) => chain(s.up).some(a => a.node.repeat !== undefined)
 const triggers = (n: Node) => (Array.isArray(n.on) ? n.on.filter(isObj) : [])
 const declares = (n: Node) => n.tool !== undefined || n.acts !== undefined
 
@@ -137,7 +140,7 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
 
 const found = (s: Spot, uses: number) => ({
   node: s.node,
-  inRepeat: chain(s.up).some(a => a.node.repeat !== undefined),
+  inRepeat: repeated(s),
   uses,
   hidden: hidden(s),
 })
@@ -281,6 +284,8 @@ function originOf(
       alsoActs(fire, load.do)
     )
       return { reason: 'fireSecondTrigger' }
+    if (repeated(fires[0]!)) return { reason: 'fireInRepeat' }
+    if (hidden(fires[0]!)) return { reason: 'fireHidden' }
     const source = doc.liveSources?.find(s => s.name === node.live!.source)
     const quiet = ![
       ...(node.live!.then ?? []),

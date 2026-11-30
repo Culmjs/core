@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validateSite } from '../../src/index.ts'
+import { toolsOf, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
-import { node, siteWith, text, twoPages } from '../kit.ts'
+import { DEMO_PLUGIN, node, siteWith, text, twoPages } from '../kit.ts'
 
 const reg = registryWith(
   counter({
@@ -185,6 +185,88 @@ test('a tool in a repeat, in a component used twice, or hidden on every layout i
   assert.deepEqual(found(hidden), [bad('b')])
   const some = site([x, press('b', { hide: { phone: true } })])
   assert.deepEqual(found(some), [])
+})
+
+test('a firing node that repeats or is never shown refuses the tool', () => {
+  const g = (x: Partial<Node> = {}) => button('g', { on: [loads], ...x })
+  const around = (x: Partial<Node>, kid = g()) => ({
+    ...node('wrap', 'column', [kid]),
+    ...x,
+  })
+  const part = (x: Partial<Node> = {}) =>
+    card(node('root', 'column', [lazy(), g(x)]))
+  const none: Partial<Node> = { style: { base: { hidden: true } } }
+  const repeat: Partial<Node> = { repeat: { source: 'projects' } }
+  // the repeat's source must be known, or the tool checks never run
+  const known = registryWith(counter(), 'in-page', {
+    sources: DEMO_PLUGIN.sources,
+  })
+  const judged = (kids: Node[], extra: Partial<SiteDocument> = {}) => {
+    const doc = site([x, ...kids], extra)
+    return {
+      said: validateSite(doc, known)
+        .filter(p => p.nodeId === 'out' || p.nodeId === 'u1')
+        .map(p => [p.code, p.message]),
+      offered: toolsOf(doc, known, doc.pages[0]!.id).map(t => t.name),
+    }
+  }
+  const refused = (why: string) => ({
+    said: [['INVALID_NODE', why]],
+    offered: [],
+  })
+  const inRepeat = refused('Its firing node is inside a repeating node.')
+  const never = refused('Its firing node is hidden on every layout.')
+  const list = (kid: Node) => ({
+    ...node('rep', 'list', [node('row', 'column', [kid])]),
+    ...repeat,
+  })
+  assert.deepEqual(judged([lazy(), list(g())]), inRepeat)
+  assert.deepEqual(judged([lazy(), g(none)]), never)
+  assert.deepEqual(
+    judged([lazy(), g({ hide: { desktop: true, phone: true } })]),
+    never,
+  )
+  assert.deepEqual(judged([lazy(), around(none)]), never)
+  assert.deepEqual(judged([lazy(), g({ hide: { phone: true } })]), {
+    said: [],
+    offered: ['refresh'],
+  })
+  // a firing node that is a component part: judged where the use puts it
+  assert.deepEqual(judged([use('u1')], part()), {
+    said: [],
+    offered: ['refresh'],
+  })
+  assert.deepEqual(judged([use('u1')], part(none)), never)
+  // what is around the use is around its parts
+  const gone = use('u1', { hide: { desktop: true, phone: true } })
+  assert.deepEqual(judged([gone], part()), never)
+  assert.deepEqual(judged([around(none, use('u1'))], part()), never)
+  assert.deepEqual(judged([list(use('u1'))], part()), inRepeat)
+  // a page node in a use's slot keeps its id but sits inside the component
+  const slotted = (x: Partial<Node> = {}, hole: Partial<Node> = {}) =>
+    judged([lazy(), use('u1', { children: [g()], ...x })], {
+      components: [
+        {
+          id: 'card',
+          name: 'Card',
+          root: node('root', 'column', [
+            { ...node('hole', 'column', []), ...hole },
+          ]),
+          props: [{ key: 'body', label: 'Body', type: 'slot', part: 'hole' }],
+          variants: [],
+        },
+      ],
+    })
+  assert.deepEqual(slotted(), { said: [], offered: ['refresh'] })
+  assert.deepEqual(slotted({ hide: { desktop: true, phone: true } }), never)
+  assert.deepEqual(slotted({}, none), never)
+  const rows: Partial<Node> = {
+    kind: 'list',
+    children: [node('tpl', 'column', [])],
+    repeat: { source: 'projects' },
+  }
+  const row = { children: [node('row', 'column', [g()])] }
+  assert.deepEqual(slotted(row, rows), inRepeat)
 })
 
 test('confirm on a tool that is not a form’s is refused', () => {

@@ -29,6 +29,8 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   manyFires: 'More than one node loads it; the tool needs exactly one.',
   fireSecondTrigger:
     'The node that loads it does more than that: a second trigger on the event, a link, a command or a live load of its own.',
+  fireInRepeat: 'Its firing node is inside a repeating node.',
+  fireHidden: 'Its firing node is hidden on every layout.',
   sharedName: 'Two of its visible fields post under one name',
   undescribed: 'A field of it has no description, label or placeholder',
   password:

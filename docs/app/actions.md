@@ -88,6 +88,7 @@ With `INVALID_NODE`:
 - a static form that a script intercepts (it has a `submit` trigger, or a live node at or inside it);
 - a trigger-loaded node with no firing node or more than one;
 - a firing node that does more than load: a second trigger on that event, a link, a command, or its own live load on `submit`;
+- a firing node inside a repeating node, or hidden on every layout (by itself or by something around it; a component part is judged where its use puts it);
 - two visible fields of a static form that post under one name;
 - a parameter with no description, label or placeholder;
 - a declaration inside a repeating node, inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
