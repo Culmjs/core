@@ -25,8 +25,9 @@ import {
   text,
   twoPages,
 } from '../../../core/__tests__/kit.ts'
-import { createRegistry, emptySite } from '@culmjs/core'
-import starter, { LOOK as STARTER_LOOK, STYLES } from '@culmjs/starter'
+import { emptySite } from '@culmjs/core'
+import { LOOK as BLANK_LOOK, STYLES } from '../../src/cli/blank.ts'
+import chrome from '../fixtures/chrome-pkg/index.js'
 import { GUIDE } from '../../../core/src/ops/guide.ts'
 import { INSTRUCTIONS, createMcpServer } from '../../src/mcp/server.ts'
 import { protect } from '../../src/mcp/protect.ts'
@@ -39,7 +40,7 @@ import type { SourceMap } from '../../src/folder/sourceMap.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { opaquePackages } from '../../src/packages/agent.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
-import { edit } from '../cuj/kit.ts'
+import { codeRegistry, edit, localBlocks, siteFolder } from '../cuj/kit.ts'
 import { fixtureFiles, tgz } from '../packages/kit.ts'
 
 type Options = Parameters<typeof createMcpServer>[0]
@@ -617,7 +618,7 @@ test('a measure cursor for a report that is no longer held is refused, and no br
 const blockOps = [
   ['page-header', 'bar', 'top1'],
   ['hero', 'plain', 'hero1'],
-  ['card-grid', 'cards', 'grid1'],
+  ['cards', 'plain', 'grid1'],
 ].map(([block, look, id], index) => ({
   op: 'insertBlock',
   tree: T,
@@ -627,31 +628,17 @@ const blockOps = [
   look,
   id,
 }))
-function starterSite() {
-  const registry = createRegistry()
-  registry.use(starter)
-  registry.use({
-    name: 'rows',
-    version: 1,
-    api: [1],
-    runs: ['build'],
-    trust: 'declarative',
-    sources: [
-      {
-        name: 'menu',
-        fields: { name: 'text', text: 'text', price: 'text', image: 'text' },
-        sample: [],
-      },
-    ],
-  })
+async function blockSite() {
+  const registry = codeRegistry([], await localBlocks(await siteFolder()))
+  registry.use(chrome)
   return connect(
-    { ...emptySite('Ada', STARTER_LOOK), styles: STYLES },
+    { ...emptySite('Ada', BLANK_LOOK), styles: STYLES },
     { registry },
   )
 }
 
-test('apply of page-header, hero and card-grid replies counts, roots ["home:<id>" x 3], pages and the hint, no created list, in at most 600 characters', async () => {
-  const { call } = await starterSite()
+test('apply of page-header, hero and cards replies counts, roots ["home:<id>" x 3], pages and the hint, no created list, in at most 600 characters', async () => {
+  const { call } = await blockSite()
   const r = await call('apply', { baseRevision: 0, key: 'a', ops: blockOps })
   assert.equal(r.error, false, JSON.stringify(r.json))
   assert.deepEqual(r.json.roots, ['home:top1', 'home:hero1', 'home:grid1'])
@@ -664,7 +651,7 @@ test('apply of page-header, hero and card-grid replies counts, roots ["home:<id>
 })
 
 test('plan replies the same shape without from; a batch of 30 changes lists 20 and more: 10', async () => {
-  const { call } = await starterSite()
+  const { call } = await blockSite()
   const p = await call('plan', { baseRevision: 0, ops: blockOps })
   assert.deepEqual(p.json.roots, ['home:top1', 'home:hero1', 'home:grid1'])
   assert.equal('from' in p.json, false)
@@ -681,7 +668,7 @@ test('plan replies the same shape without from; a batch of 30 changes lists 20 a
 })
 
 test('createdRoots lists a created node once and none of its created children', async () => {
-  const { call } = await starterSite()
+  const { call } = await blockSite()
   const r = await call('apply', {
     baseRevision: 0,
     key: 'nest',

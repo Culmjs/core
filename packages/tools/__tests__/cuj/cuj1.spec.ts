@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compileSite, emptySite } from '@culmjs/core'
-import { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { edit, folderTarget, memoryTarget, type Target } from './kit.ts'
 
 const home = { page: 'home' }
@@ -14,7 +14,7 @@ async function journey(t: Target, headerRoot: string) {
 
   const blocks = await t.call('catalogue', { what: 'blocks' })
   assert.equal(blocks.error, false)
-  for (const b of ['page-header', 'hero', 'card-grid'])
+  for (const b of ['top', 'hero', 'cards'])
     assert.ok(JSON.stringify(blocks.json).includes(`"${b}"`), b)
   const sources = await t.call('catalogue', { what: 'sources' })
   assert.ok(JSON.stringify(sources.json).includes('"menu"'))
@@ -25,8 +25,8 @@ async function journey(t: Target, headerRoot: string) {
       tree: 'header',
       parent: headerRoot,
       index: 0,
-      block: 'page-header',
-      look: 'bar',
+      block: 'top',
+      look: 'plain',
       id: 'top1',
     },
     {
@@ -44,8 +44,8 @@ async function journey(t: Target, headerRoot: string) {
       tree: home,
       parent: 'homeroot',
       index: 1,
-      block: 'card-grid',
-      look: 'cards',
+      block: 'cards',
+      look: 'plain',
       id: 'grid1',
       settings: { heading: 'Our menu' },
     },
@@ -126,14 +126,14 @@ test('CUJ 1 on the memory store with a registry built in code', async () => {
   assert.equal(n, 0)
 })
 
-test('CUJ 1 on a folder made by init, with its pages emptied', async () => {
+test('CUJ 1 on a copy of the fixture site, with its pages emptied', async () => {
   const t = await folderTarget(async dir => {
     await edit(dir, 'site.json', ['header'], {
       id: 'hdr',
       kind: 'row',
       name: 'Header',
     })
-    for (const p of ['home', 'menu', 'about', 'visit'])
+    for (const p of ['home', 'menu', 'about'])
       await edit(dir, `pages/${p}.json`, ['root', 'children'], [])
   })
   const { doc } = await journey(t, HEADER_ROOT.folder)

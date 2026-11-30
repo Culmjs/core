@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import {
@@ -12,7 +12,7 @@ import {
   type SiteDocument,
 } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
-import { starterFolder } from '../__tests__/cuj/kit.ts'
+import { edit, siteFolder } from '../__tests__/cuj/kit.ts'
 import { buildSite } from '../src/build/bundle.ts'
 import { startDev } from '../src/dev/server.ts'
 import { openProject } from '../src/folder/project.ts'
@@ -413,17 +413,9 @@ test('one_policy: the policy of every page of the site is the same string, and a
   assert.deepEqual(p.errors, [])
 })
 
-test('a built starter site with navigation swaps by its real addresses, behind a host that adds the slash', async t => {
-  const dir = await starterFolder()
-  const file = join(dir, 'site.json')
-  const text0 = await readFile(file, 'utf8')
-  await writeFile(
-    file,
-    text0.replace(
-      '"centreMaxWidth": true,',
-      '"centreMaxWidth": true,\n  "navigation": "swap",',
-    ),
-  )
+test('a built fixture site with navigation swaps by its real addresses, behind a host that adds the slash', async t => {
+  const dir = await siteFolder()
+  await edit(dir, 'site.json', ['navigation'], 'swap')
   const built = await buildSite(await openProject(dir))
   assert.ok(built.ok, JSON.stringify(!built.ok && built.problems))
   assert.ok(built.files.includes('_culm/nav.js'))
@@ -488,8 +480,8 @@ test('a built starter site with navigation swaps by its real addresses, behind a
   t.after(() => dev.close())
   assert.ok((await p.goto(dev.url, 10000)).ok)
   await mark(p)
-  await p.evaluate(`document.querySelector('a[href="/visit"]').click()`)
-  await until(p, `location.pathname==='/visit'`)
+  await p.evaluate(`document.querySelector('a[href="/about"]').click()`)
+  await until(p, `location.pathname==='/about'`)
   assert.ok(await same(p), 'swapped in dev')
   assert.deepEqual(p.errors, [])
 })

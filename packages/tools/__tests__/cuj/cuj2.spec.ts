@@ -1,15 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { diffSites } from '@culmjs/core'
+import { derivedId } from '../../src/folder/ids.ts'
 import { memoryTarget, folderTarget, type Target } from './kit.ts'
 
 const home = { page: 'home' }
 
-/** CUJ 2: the template at revision N, one component on three pages; a batch adds a page and changes the component; a second caller at N is refused; restore. */
+/** CUJ 2: the fixture site at revision N, one component on three pages; a batch adds a page and changes the component; a second caller at N is refused; restore. */
 async function journey(t: Target) {
   const before = await t.doc()
   const cid = before.components![0]!.id
-  assert.equal(cid, 'visitcard')
+  // the piece names no id, so the loader derives it from the file
+  assert.equal(cid, derivedId('pieces/visit-card.json', []))
   const n = (await t.call('describe')).json.revision as number
 
   const other = await t.another()
@@ -18,7 +20,7 @@ async function journey(t: Target) {
     {
       op: 'setText',
       tree: { component: cid },
-      id: 'cardheading',
+      id: 'heading',
       text: 'Visit us today',
     },
   ]
@@ -31,7 +33,7 @@ async function journey(t: Target) {
     'menu',
     'news',
   ])
-  assert.ok(first.json.changed.some((c: string) => c.endsWith(':cardheading')))
+  assert.ok(first.json.changed.some((c: string) => c.endsWith(':heading')))
   assert.ok(
     first.json.roots.some((r: string) => r.startsWith('news:')),
     JSON.stringify(first.json.roots),
@@ -53,7 +55,7 @@ async function journey(t: Target) {
   )
   assert.deepEqual(
     diff.json.trees[1].changed.map((c: { id: string }) => c.id),
-    ['cardheading'],
+    ['heading'],
   )
   const touched = diff.json.trees.flatMap(
     (x: {
@@ -63,13 +65,13 @@ async function journey(t: Target) {
       changed: { id: string }[]
     }) => [...x.added, ...x.removed, ...x.moved, ...x.changed.map(c => c.id)],
   )
-  assert.deepEqual(touched.sort(), ['cardheading', 'n1'])
+  assert.deepEqual(touched.sort(), ['heading', 'n1'])
 
   // a second caller still at N is refused, and the head stays at N+1
   const late = await other('apply', {
     baseRevision: n,
     key: 'late',
-    ops: [{ op: 'setText', tree: home, id: 'homehero.title', text: 'Late' }],
+    ops: [{ op: 'setText', tree: home, id: 'hero1.title', text: 'Late' }],
   })
   assert.equal(late.error, true)
   assert.equal(late.json.problems[0].code, 'REVISION_CONFLICT')
@@ -96,7 +98,7 @@ test('CUJ 2 on the memory store with a registry built in code', async () => {
   await journey(t)
 })
 
-test('CUJ 2 on a folder made by init', async () => {
+test('CUJ 2 on a copy of the fixture site', async () => {
   const t = await folderTarget()
   const before = await t.files!()
   await journey(t)

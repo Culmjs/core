@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
@@ -11,7 +11,7 @@ import {
   siteWith,
   text,
 } from '../../core/__tests__/kit.ts'
-import { starterFolder } from '../__tests__/cuj/kit.ts'
+import { chromeFolder } from '../__tests__/cuj/kit.ts'
 import { buildSite } from '../src/build/bundle.ts'
 import { startDev } from '../src/dev/server.ts'
 import { openProject } from '../src/folder/project.ts'
@@ -50,8 +50,22 @@ const violations = (p: Page, run: string) =>
     return [...seen]
   })()`)
 
-test('the built starter site runs every page under the site policy with no violation, and a call to an undeclared origin is blocked', async t => {
-  const dir = await starterFolder()
+test('the built fixture site runs every page under the site policy with no violation, and a call to an undeclared origin is blocked', async t => {
+  const dir = await chromeFolder()
+  // the fixture shows no image: one of the site's own files, on the about page
+  await mkdir(join(dir, 'assets'))
+  await writeFile(
+    join(dir, 'assets/dot.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+  )
+  const about = join(dir, 'pages/about.json')
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"children": [',
+      '"children": [\n{ "id": "dot", "kind": "image", "name": "Dot", "props": { "assetId": "dot.svg", "alt": "A dot" } },',
+    ),
+  )
   const built = await buildSite(await openProject(dir))
   assert.ok(built.ok, JSON.stringify(!built.ok && built.problems))
   const files: Files = new Map()
@@ -70,7 +84,8 @@ test('the built starter site runs every page under the site policy with no viola
   await p.setViewport(1000, 800)
 
   const pages = built.files.filter(f => f.endsWith('index.html'))
-  assert.equal(pages.length, 4)
+  assert.equal(pages.length, 3)
+  let images = 0
   for (const f of pages) {
     const path =
       f === 'index.html' ? '/' : `/${f.slice(0, -'index.html'.length)}`
@@ -84,12 +99,14 @@ test('the built starter site runs every page under the site policy with no viola
       [],
       path,
     )
+    images += await p.evaluate<number>(`document.images.length`)
     assert.equal(
       await p.evaluate(`document.querySelector('meta[http-equiv]').content`),
       header.replace("; frame-ancestors 'self'", ''),
       path,
     )
   }
+  assert.ok(images > 0, 'an image was loaded')
 
   // the page's own call to a place it never declared is refused, once
   const seen = await violations(p, `await fetch('https://undeclared.example/')`)
@@ -173,7 +190,7 @@ test('the page error list does report a violation, so an empty one above means n
 })
 
 test('culm dev lists a blocked call over the page, with its address', async t => {
-  const dev = await startDev(await starterFolder(), { port: 0 })
+  const dev = await startDev(await chromeFolder(), { port: 0 })
   t.after(() => dev.close())
   const b = await openBrowser()
   assert.ok(b.ok)

@@ -22,7 +22,6 @@ import {
   type Row,
   type SiteDocument,
 } from '@culmjs/core'
-import starter from '@culmjs/starter'
 import { init } from '../../src/cli/init.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
@@ -97,12 +96,12 @@ export async function edit(
   )
 }
 
-/** The rows of the template's menu. */
+/** The rows of the folder's menu. */
 export async function menuRows(dir: string): Promise<Row[]> {
   return parse(await readFile(join(dir, 'data/menu.json'), 'utf8')).rows
 }
 
-/** A registry built in code: the starter, the sources `menu` and `links` with sample rows, and (when given) the template's own block. */
+/** A registry built in code: the source `menu` with sample rows, and (when given) the folder's own blocks. */
 export function codeRegistry(rows: Row[], local: BlockDef[] = []): Registry {
   const data: Plugin = {
     name: 'rows',
@@ -116,11 +115,9 @@ export function codeRegistry(rows: Row[], local: BlockDef[] = []): Registry {
         fields: { name: 'text', text: 'text', price: 'text', image: 'text' },
         sample: rows,
       },
-      { name: 'links', fields: { name: 'text', link: 'text' }, sample: [] },
     ],
   }
   const reg = createRegistry()
-  reg.use(starter)
   reg.use(data)
   if (local.length)
     reg.use({
@@ -135,11 +132,13 @@ export function codeRegistry(rows: Row[], local: BlockDef[] = []): Registry {
 }
 
 export async function localBlocks(dir: string): Promise<BlockDef[]> {
-  const b = parse(
-    await readFile(join(dir, 'blocks/opening-hours.json'), 'utf8'),
+  return Promise.all(
+    ['cards', 'hero', 'top'].map(async name => {
+      const b = parse(await readFile(join(dir, `blocks/${name}.json`), 'utf8'))
+      delete b.$schema
+      return b
+    }),
   )
-  delete b.$schema
-  return [b]
 }
 
 export type Target = {
@@ -160,12 +159,12 @@ export type Target = {
   files?: () => Promise<Record<string, string>>
 }
 
-/** The same MCP client over a folder made by `init`, after `prepare` changed its files. */
+/** The same MCP client over a copy of the fixture site, after `prepare` changed its files. */
 export async function folderTarget(
   prepare: (dir: string) => Promise<void> = async () => {},
   executable?: string,
 ): Promise<Target> {
-  const dir = await starterFolder()
+  const dir = await siteFolder()
   await prepare(dir)
   const { call, project } = await serve(dir, executable)
   return {
@@ -185,12 +184,12 @@ export async function folderTarget(
   }
 }
 
-/** The same client over a `memoryStore` holding the document `make` builds from the template, with a registry built in code. */
+/** The same client over a `memoryStore` holding the document `make` builds from the fixture site, with a registry built in code. */
 export async function memoryTarget(
-  make: (template: SiteDocument) => SiteDocument,
+  make: (site: SiteDocument) => SiteDocument,
   executable?: string,
 ): Promise<Target> {
-  const dir = await starterFolder()
+  const dir = await siteFolder()
   const project = await openProject(dir)
   const rows = await menuRows(dir)
   const registry = codeRegistry(rows, await localBlocks(dir))

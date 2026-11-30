@@ -2,12 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runChecks, type SiteDocument } from '@culmjs/core'
 import { openProject } from '../../src/folder/project.ts'
-import { starterFolder } from '../cuj/kit.ts'
+import { chromeFolder } from '../cuj/kit.ts'
 
-/** The trees the template's starter-chrome names on home, after `edit` has changed its document. */
+/** The trees starter-chrome names on home of the fixture site with chrome-pkg, its pages holding only blocks and pieces, after `edit` has changed its document. */
 async function templateFindings(edit: (d: SiteDocument) => void) {
-  const p = await openProject(await starterFolder())
+  const p = await openProject(await chromeFolder())
   const doc = p.loaded.doc!
+  // the fixture's hand-written texts would make it the person's own already
+  for (const pg of doc.pages)
+    pg.root.children = pg.root.children!.filter(
+      c => c.origin || c.kind === 'instance',
+    )
   edit(doc)
   return doc.pages.flatMap(pg =>
     runChecks({
@@ -33,11 +38,11 @@ const addText = (d: SiteDocument) =>
     props: { level: 'p', runs: [{ text: 'Mine' }] },
   })
 
-test('the template site gives no starter-chrome: it is pristine', async () => {
+test('the site gives no starter-chrome: it is pristine', async () => {
   assert.deepEqual(await templateFindings(() => {}), [])
 })
 
-test('the template with one added text on home gives starter-chrome on header and on footer', async () => {
+test('the site with one added text on home gives starter-chrome on header and on footer', async () => {
   const f = await templateFindings(addText)
   assert.deepEqual(f, ['header', 'footer'])
 })

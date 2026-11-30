@@ -6,16 +6,38 @@ import { copyFixture } from '../__tests__/fixtures.ts'
 import { find } from '@culmjs/core'
 import { files, lineOf, serve } from '../__tests__/mcp/serve.ts'
 import {
+  edit,
   folderTarget,
   memoryTarget,
   type Target,
 } from '../__tests__/cuj/kit.ts'
 
 const home = { page: 'home' }
-const title = 'homehero.title'
+const title = 'hero1.title'
 const TITLE = 'Fresh bread from our corner oven, daily!'
 
-/** CUJ 3 on the starter: the home hero title is 40 characters at size 64 with `nowrap` on its base layer, written before the journey starts. */
+// The fixture site made finished, so the title is the one fault: a header of its own (the block `top` as inserted is a finding),
+// a brand rule on the footer, the visit card's two texts side by side, and display headings up to 240 px.
+const HEADER = {
+  id: 'hdr',
+  kind: 'row',
+  name: 'Header',
+  slot: {},
+  style: { base: { padding: 16 } },
+  children: [
+    {
+      id: 'hdrnav',
+      kind: 'menu',
+      name: 'Menu',
+      slot: {},
+      props: { which: 'menu' },
+    },
+  ],
+}
+const RULE = { border: { width: 2, style: 'solid', color: 'brand' } }
+const DISPLAY_MAX = 240
+
+/** CUJ 3 on the fixture site: the home hero title is 40 characters at size 64 with `nowrap` on its base layer, written before the journey starts. */
 async function journey(t: Target) {
   const { call } = t
   const setup = await call('apply', {
@@ -28,8 +50,16 @@ async function journey(t: Target) {
         tree: home,
         id: title,
         layer: 'base',
-        // Pin tracking to keep this deliberately over-wide repair fixture stable across starter looks.
+        // Pin tracking to keep this deliberately over-wide repair fixture stable across looks.
         decl: { size: 64, letterSpacing: 0, nowrap: true, balance: false },
+      },
+      // the hero's row stacked at every width, so the title's box is past it on desktop and tablet too, not only on a phone
+      {
+        op: 'setStyle',
+        tree: home,
+        id: 'hero1.inner',
+        layer: 'base',
+        decl: { direction: 'column' },
       },
     ],
   })
@@ -114,19 +144,19 @@ async function journey(t: Target) {
   assert.equal(five.json.revision, n + 1)
   const doc = await t.doc()
   const hero = doc.pages.find(p => p.id === 'home')!.root.children![0]!
-  assert.equal(hero.id, 'homehero')
+  assert.equal(hero.id, 'hero1')
   assert.deepEqual(hero.origin?.block, 'hero')
   assert.equal(find(hero, title)!.style!.phone!.size, 28)
   if (t.files) {
     const written = (await t.files())['pages/home.json']!
-    // the form is nodes: `homehero` has a kind, and `block` is left only under its origin
-    assert.ok(!/"id": "homehero",\s*"block"/.test(written))
-    assert.ok(/"id": "homehero",\s*"kind"/.test(written))
+    // the form is nodes: `hero1` has a kind, and `block` is left only under its origin
+    assert.ok(!/"id": "hero1",\s*"block"/.test(written))
+    assert.ok(/"id": "hero1",\s*"kind"/.test(written))
     assert.ok(written.includes(`"id": "${title}"`))
   }
 
-  // measure since n. The spec: "reports the finding as fixed and lists no new finding". The 390 overflow is fixed. The starter's
-  // title is 1152 px wide, so it also overflows at 834 and 1280, where the phone layer does not apply: those two findings were
+  // measure since n. The spec: "reports the finding as fixed and lists no new finding". The 390 overflow is fixed. The
+  // title is about 1346 px wide, so it also overflows at 834 and 1280, where the phone layer does not apply: those two findings were
   // there at n and are still there, so they are `present` (not new). Nothing is added, and nothing else changes.
   const since = await call('measure', { since: n })
   assert.equal(since.error, false, JSON.stringify(since.json))
@@ -137,7 +167,7 @@ async function journey(t: Target) {
     at: string[]
     new?: true
   }[]
-  // the 1152 px title also runs to the window edge at 1280: the bleed-gutter row of the same cause, present before and after
+  // the same title also runs to the window edge at 1280: the bleed-gutter row of the same cause, present before and after
   assert.deepEqual(rows.map(r => r.check).sort(), ['bleed-gutter', 'overflow'])
   const over = rows.find(r => r.check === 'overflow')!
   assert.deepEqual(over.nodes, [title])
@@ -197,11 +227,29 @@ async function journey(t: Target) {
 }
 
 test('CUJ 3 on the memory store with a registry built in code', async () => {
-  await journey(await memoryTarget(d => d, process.env.CULM_CHROME))
+  const t = await memoryTarget(d => {
+    d.header = HEADER as typeof d.header
+    d.footer!.style = { base: RULE as never }
+    d.components![0]!.root.kind = 'row'
+    d.styles!.textRange!.displayMax = DISPLAY_MAX
+    return d
+  }, process.env.CULM_CHROME)
+  await journey(t)
 })
 
-test('CUJ 3 on a folder made by init', async () => {
-  await journey(await folderTarget(async () => {}, process.env.CULM_CHROME))
+test('CUJ 3 on a copy of the fixture site', async () => {
+  const t = await folderTarget(async dir => {
+    await edit(dir, 'site.json', ['header'], HEADER)
+    await edit(dir, 'site.json', ['footer', 'style'], { base: RULE })
+    await edit(dir, 'pieces/visit-card.json', ['root', 'kind'], 'row')
+    await edit(
+      dir,
+      'site.json',
+      ['styles', 'textRange', 'displayMax'],
+      DISPLAY_MAX,
+    )
+  }, process.env.CULM_CHROME)
+  await journey(t)
 })
 
 test('a real finding and a validation problem on the folder each name the file and line', async () => {
