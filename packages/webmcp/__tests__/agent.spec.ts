@@ -1,0 +1,640 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- a stand-in document and untyped results */
+// The tool script against a small stand-in document. Events are Node's own `Event`, `CustomEvent` and `EventTarget`.
+import test, { afterEach, beforeEach, mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { hostAgent } from '../src/agentHost.ts'
+
+type Watch = { o: Observer; filter: string[] }
+
+class El extends EventTarget {
+  tag: string
+  attrs: Record<string, string>
+  kids: El[]
+  parent: El | null = null
+  shown = true
+  valid = true
+  value = ''
+  textContent = ''
+  watches: Watch[] = []
+  /** What was done to the element, shared by the whole document. */
+  log: string[] = []
+  focused = false
+  constructor(tag: string, attrs: Record<string, string>, kids: El[]) {
+    super()
+    this.tag = tag
+    this.attrs = attrs
+    this.kids = kids
+    for (const k of kids) k.parent = this
+  }
+  get tagName() {
+    return this.tag.toUpperCase()
+  }
+  get type() {
+    return this.tag === 'textarea' ? 'textarea' : (this.attrs.type ?? 'text')
+  }
+  getAttribute(n: string) {
+    return Object.hasOwn(this.attrs, n) ? this.attrs[n]! : null
+  }
+  setAttribute(n: string, v: string) {
+    this.attrs[n] = v
+    for (const w of this.watches) if (w.filter.includes(n)) w.o.queue()
+  }
+  matches(sel: string) {
+    if (!sel.startsWith('[')) return this.tag === sel
+    const m = /^\[([\w-]+)(?:(~?=)("?)([^"\]]*)\3)?\]$/.exec(sel)
+    if (!m) throw Error(`stand-in: selector ${sel}`)
+    const [, name, op, , want] = m
+    const have = this.getAttribute(name!)
+    if (have === null) return false
+    return !op || (op === '=' ? have === want : have.split(' ').includes(want!))
+  }
+  closest(sel: string): El | null {
+    return this.matches(sel) ? this : (this.parent?.closest(sel) ?? null)
+  }
+  querySelectorAll(sel: string): El[] {
+    return this.kids.flatMap(k => [
+      ...(k.matches(sel) ? [k] : []),
+      ...k.querySelectorAll(sel),
+    ])
+  }
+  querySelector(sel: string) {
+    return this.querySelectorAll(sel)[0] ?? null
+  }
+  getClientRects() {
+    return this.shown ? [{}] : []
+  }
+  did(what: string) {
+    this.log.push(`${what} ${this.attrs.id ?? this.tag}`)
+  }
+  click() {
+    this.did('click')
+    this.dispatchEvent(new Event('click'))
+  }
+  focus() {
+    this.focused = true
+  }
+  checkValidity() {
+    return this.valid
+  }
+  requestSubmit() {
+    this.did('requestSubmit')
+    if (this.valid) this.dispatchEvent(new Event('submit'))
+  }
+}
+
+class Observer {
+  records = 0
+  node?: El
+  cb: () => void
+  constructor(cb: () => void) {
+    this.cb = cb
+  }
+  observe(node: El, opts: { attributeFilter: string[] }) {
+    this.node = node
+    node.watches.push({ o: this, filter: opts.attributeFilter })
+  }
+  queue() {
+    this.records++
+    queueMicrotask(() => {
+      if (this.takeRecords().length) this.cb()
+    })
+  }
+  takeRecords() {
+    const out = Array(this.records).fill({})
+    this.records = 0
+    return out
+  }
+  disconnect() {
+    this.records = 0
+    if (this.node)
+      this.node.watches = this.node.watches.filter(w => w.o !== this)
+  }
+}
+;(globalThis as any).MutationObserver = Observer
+
+beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
+afterEach(() => mock.timers.reset())
+
+const h = (tag: string, attrs: Record<string, string> = {}, ...kids: El[]) =>
+  new El(tag, attrs, kids)
+
+const entry = (n: string, k: string, extra: Record<string, unknown> = {}) => ({
+  n,
+  d: `Does ${n}.`,
+  i: { type: 'object', properties: {} },
+  c: 'p',
+  k,
+  ...extra,
+})
+
+const input = (types: Record<string, string>, required?: string[]) => ({
+  type: 'object',
+  properties: Object.fromEntries(
+    Object.entries(types).map(([n, type]) => [n, { type, description: n }]),
+  ),
+  ...(required ? { required } : {}),
+})
+
+type Tool = {
+  name: string
+  description: string
+  inputSchema: unknown
+  annotations: Record<string, boolean>
+  execute: (input: unknown) => Promise<any>
+}
+
+function boot(table: unknown, elements: El[], mc?: unknown) {
+  const tools: Tool[] = []
+  const signals: AbortSignal[] = []
+  const log: string[] = []
+  const root = h('body', {}, ...elements)
+  if (table !== undefined) {
+    const el = h('script', { id: 'culm-tools' })
+    el.textContent = typeof table === 'string' ? table : JSON.stringify(table)
+    el.parent = root
+    root.kids.push(el)
+  }
+  const all = (e: El): El[] => [e, ...e.kids.flatMap(all)]
+  for (const e of all(root)) e.log = log
+  const d = {
+    querySelector: (s: string) => root.querySelector(s),
+    getElementById: (id: string) => root.querySelector(`[id="${id}"]`),
+    modelContext:
+      mc === undefined
+        ? {
+            registerTool(tool: Tool, o: { signal: AbortSignal }) {
+              tools.push(tool)
+              if (!signals.includes(o.signal)) signals.push(o.signal)
+              return Promise.resolve()
+            },
+          }
+        : mc,
+  }
+  const w = new EventTarget()
+  hostAgent(d as any, w as any)
+  return {
+    tools,
+    signals,
+    log,
+    call: (name: string, input: unknown = {}) =>
+      tools.findLast(t => t.name === name)!.execute(input),
+    resize: () => w.dispatchEvent(new Event('resize')),
+  }
+}
+
+const flush = () => new Promise(r => setImmediate(r))
+
+/** What the live script does in the gesture: `loading`, synchronously. The test writes the outcome. */
+function live(node: El, on: El = node, event = 'submit') {
+  on.addEventListener(event, () => node.setAttribute('data-s-live', 'loading'))
+  return (state: string) => node.setAttribute('data-s-live', state)
+}
+
+test('leaves at once without the API, without a table, or with an unreadable one', () => {
+  const button = () => h('button', { 'data-t': 'a' })
+  const without = boot([entry('a', 'c')], [button()], null)
+  assert.equal(without.tools.length, 0)
+  for (const table of [undefined, '{}', 'nonsense', ''])
+    assert.equal(boot(table, [button()]).tools.length, 0, `${table}`)
+})
+
+test('registers only the tools whose pressed element has a layout box', () => {
+  const hidden = h('button', { 'data-t': 'gone' })
+  hidden.shown = false
+  const node = h('div', { 'data-t': 'load' })
+  node.shown = false
+  const fire = h('button', { 'data-tf': 'load' })
+  const dark = h('div', { 'data-t': 'dim' })
+  const off = h('button', { 'data-tf': 'dim' })
+  off.shown = false
+  const page = boot(
+    [
+      entry('one', 'c'),
+      entry('two', 'c'),
+      entry('gone', 'c'),
+      entry('missing', 'c'),
+      entry('load', 't'),
+      entry('dim', 't'),
+    ],
+    [h('button', { 'data-t': 'one two' }), hidden, node, fire, dark, off],
+  )
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['one', 'two', 'load'],
+  )
+  assert.equal(page.tools[0]!.description, 'Does one.')
+  assert.deepEqual(page.tools[0]!.inputSchema, {
+    type: 'object',
+    properties: {},
+  })
+})
+
+test('registers again only when the shown set changes', () => {
+  const b = h('button', { 'data-t': 'b' })
+  b.shown = false
+  const page = boot(
+    [entry('a', 'c'), entry('b', 'c')],
+    [h('button', { 'data-t': 'a' }), b],
+  )
+  page.resize()
+  assert.equal(page.signals.length, 1)
+  assert.equal(page.signals[0]!.aborted, false)
+  b.shown = true
+  page.resize()
+  assert.equal(page.signals.length, 2)
+  assert.equal(page.signals[0]!.aborted, true)
+  assert.equal(page.signals[1]!.aborted, false)
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['a', 'a', 'b'],
+  )
+})
+
+test('one refused tool does not stop the rest', async () => {
+  const got: string[] = []
+  boot(
+    [entry('a', 'c'), entry('b', 'c'), entry('c', 'c')],
+    [h('button', { 'data-t': 'a b c' })],
+    {
+      registerTool(t: Tool) {
+        if (t.name === 'a') throw Error('refused')
+        got.push(t.name)
+        return t.name === 'b' ? Promise.reject(Error('refused')) : undefined
+      },
+    },
+  )
+  await flush()
+  assert.deepEqual(got, ['b', 'c'])
+})
+
+test('each class and kind registers its hints', () => {
+  const page = boot(
+    [
+      entry('r', 'c', { c: 'r' }),
+      entry('s', 'c', { c: 's' }),
+      entry('p', 'c'),
+      entry('a', 'a'),
+    ],
+    [h('button', { 'data-t': 'r s p a' })],
+  )
+  assert.deepEqual(
+    page.tools.map(t => t.annotations),
+    [
+      { readOnlyHint: true },
+      { consequentialHint: true },
+      {},
+      { untrustedContentHint: true },
+    ],
+  )
+})
+
+test('click: with `s` the state of the nearest holder, without it an empty result', async () => {
+  const button = h('button', { id: 'menu', 'data-t': 'toggle plain' })
+  const holder = h('div', { 'data-s-menu': 'off' }, button)
+  button.addEventListener('click', () =>
+    holder.setAttribute('data-s-menu', 'on'),
+  )
+  const page = boot(
+    [entry('toggle', 'c', { s: 'menu' }), entry('plain', 'c')],
+    [holder],
+  )
+  assert.deepEqual(await page.call('toggle'), { state: 'on' })
+  assert.deepEqual(await page.call('plain'), {})
+  assert.deepEqual(page.log, ['click menu', 'click menu'])
+})
+
+/** A form with a hidden control and a not-shown field of the same name before the one the visitor sees. */
+function formPage(attr: 'name' | 'data-key', key = 'title') {
+  const hidden = h('input', { type: 'hidden', [attr]: key })
+  const unseen = h('input', { [attr]: key })
+  unseen.shown = false
+  const field = h('input', { [attr]: key })
+  const count = h('input', { [attr]: 'count', type: 'number' })
+  const submit = h('button', { type: 'submit' })
+  const form = h(
+    'form',
+    { id: 'form', 'data-t': 'save', 'data-s-live': 'loading' },
+    hidden,
+    unseen,
+    field,
+    count,
+    submit,
+  )
+  const events: string[] = []
+  for (const type of ['input', 'change'])
+    field.addEventListener(type, e =>
+      events.push(`${e.type} ${e.bubbles} ${field.value}`),
+    )
+  return { form, field, count, hidden, unseen, submit, events }
+}
+
+const save = (extra: Record<string, unknown> = {}) =>
+  entry('save', 'f', {
+    c: 's',
+    i: input({ title: 'string', count: 'number' }, ['title']),
+    p: { title: 'title', count: 'count' },
+    ...extra,
+  })
+
+test('live form: fields set, input then change, one requestSubmit, the settled state', async () => {
+  const f = formPage('data-key', 'k1')
+  const settle = live(f.form)
+  const page = boot(
+    [save({ l: 1, p: { title: 'k1', count: 'count' } })],
+    [f.form],
+  )
+  const got = page.call('save', { title: 'Hello', count: 3 })
+  await flush()
+  assert.equal(f.field.value, 'Hello')
+  assert.equal(f.count.value, '3')
+  assert.equal(f.hidden.value, '')
+  assert.equal(f.unseen.value, '')
+  assert.deepEqual(f.events, ['input true Hello', 'change true Hello'])
+  assert.deepEqual(page.log, ['requestSubmit form'])
+  settle('ready')
+  assert.deepEqual(await got, { state: 'ready' })
+})
+
+test('static form: fields set by name, one requestSubmit, no result', async () => {
+  const f = formPage('name')
+  const page = boot([save()], [f.form])
+  assert.equal(await page.call('save', { title: 'Hello' }), undefined)
+  assert.equal(f.field.value, 'Hello')
+  assert.equal(f.hidden.value, '')
+  assert.equal(f.count.value, '')
+  assert.deepEqual(page.log, ['requestSubmit form'])
+})
+
+test('a field with a layout box is preferred, one without is still filled', async () => {
+  const f = formPage('name')
+  f.field.shown = false
+  const page = boot([save()], [f.form])
+  await page.call('save', { title: 'Hello' })
+  assert.equal(f.unseen.value, 'Hello')
+  assert.equal(f.hidden.value, '')
+})
+
+test('a confirm form: fields set, the submit button focused, nothing sent', async () => {
+  const f = formPage('name')
+  f.form.valid = false
+  const page = boot([save({ w: 1 })], [f.form])
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    pending: 'visitor',
+  })
+  assert.equal(f.field.value, 'Hello')
+  assert.equal(f.submit.focused, true)
+  assert.deepEqual(page.log, [])
+})
+
+test('a confirm form with no submit button keeps focus and still returns pending', async () => {
+  const field = h('input', { name: 'title' })
+  const form = h('form', { 'data-t': 'save' }, field)
+  const page = boot([save({ w: 1 })], [form])
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    pending: 'visitor',
+  })
+  assert.equal(field.focused, false)
+  assert.equal(form.focused, false)
+  assert.deepEqual(page.log, [])
+})
+
+test('act: a cancelable culm-act event on the island, the first reply copied', async () => {
+  const island = h('div', { 'data-t': 'sort' })
+  const value = { order: ['a', 'b'] }
+  const seen: unknown[] = []
+  island.addEventListener('culm-act', e => {
+    const { name, input, reply } = (e as CustomEvent).detail
+    seen.push(e.type, e.cancelable, name, input)
+    e.preventDefault()
+    reply(value)
+    reply({ order: [] })
+  })
+  const page = boot(
+    [entry('sort', 'a', { i: input({ by: 'string' }) })],
+    [island],
+  )
+  const got = await page.call('sort', { by: 'name' })
+  assert.deepEqual(seen, ['culm-act', true, 'sort', { by: 'name' }])
+  assert.deepEqual(got, value)
+  assert.notEqual(got, value)
+  assert.deepEqual(page.log, [])
+})
+
+test('a reply of undefined or a circular object is null', async () => {
+  const circular: any = {}
+  circular.self = circular
+  for (const value of [undefined, circular]) {
+    const island = h('div', { 'data-t': 'sort' })
+    island.addEventListener('culm-act', e => {
+      e.preventDefault()
+      ;(e as CustomEvent).detail.reply(value)
+    })
+    const page = boot([entry('sort', 'a')], [island])
+    assert.equal(await page.call('sort'), null)
+  }
+})
+
+/** A trigger-loaded tool: the live node settles when `fire` is pressed. */
+function trigger(node: El, fire: El, root: El[], params = true) {
+  const settle = live(node, fire, fire.tag === 'form' ? 'submit' : 'click')
+  const page = boot(
+    [
+      entry('find', 't', {
+        c: 'r',
+        l: 1,
+        ...(params ? { i: input({ q: 'string' }), p: { q: 'q' } } : {}),
+      }),
+    ],
+    root,
+  )
+  return { page, settle }
+}
+
+test('a trigger-loaded tool whose data-t element is itself a form', async () => {
+  const field = h('input', { 'data-key': 'q' })
+  const node = h('form', { 'data-t': 'find' }, field)
+  const fire = h('button', { id: 'go', 'data-tf': 'find' })
+  const { page, settle } = trigger(node, fire, [node, fire])
+  const got = page.call('find', { q: 'oak' })
+  await flush()
+  assert.equal(field.value, 'oak')
+  assert.deepEqual(page.log, ['click go'])
+  settle('empty')
+  assert.deepEqual(await got, { state: 'empty' })
+})
+
+test('a trigger-loaded tool inside a form without being one reads that form', async () => {
+  const outside = h('input', { 'data-key': 'q' })
+  const field = h('input', { 'data-key': 'q' })
+  const node = h('div', { 'data-t': 'find' })
+  const fire = h('form', { id: 'other', 'data-tf': 'find' }, outside)
+  const form = h('form', {}, field, node)
+  const { page, settle } = trigger(node, fire, [fire, form])
+  const got = page.call('find', { q: 'oak' })
+  await flush()
+  assert.equal(field.value, 'oak')
+  assert.equal(outside.value, '')
+  assert.deepEqual(page.log, ['requestSubmit other'])
+  settle('ready')
+  assert.deepEqual(await got, { state: 'ready' })
+})
+
+test('a trigger-loaded tool whose firing button is outside the form', async () => {
+  const field = h('input', { 'data-key': 'q' })
+  const node = h('div', { 'data-t': 'find' })
+  const form = h('form', {}, field, node)
+  const fire = h('button', { id: 'go', 'data-tf': 'find' })
+  const { page, settle } = trigger(node, fire, [form, fire])
+  const got = page.call('find', { q: 'oak' })
+  await flush()
+  assert.equal(field.value, 'oak')
+  assert.deepEqual(page.log, ['click go'])
+  settle('ready')
+  assert.deepEqual(await got, { state: 'ready' })
+
+  form.valid = false
+  assert.deepEqual(await page.call('find', { q: 'elm' }), {
+    ok: false,
+    reason: 'invalid',
+  })
+  assert.deepEqual(page.log, ['click go'])
+})
+
+test('a trigger-loaded tool with no parameters and no form is pressed', async () => {
+  const node = h('div', { 'data-t': 'find' })
+  const fire = h('button', { id: 'go', 'data-tf': 'find' })
+  const { page, settle } = trigger(node, fire, [node, fire], false)
+  const got = page.call('find')
+  await flush()
+  assert.deepEqual(page.log, ['click go'])
+  settle('error')
+  assert.deepEqual(await got, { state: 'error' })
+})
+
+test('invalid: bad input, a failing form or a missing field; nothing is pressed', async () => {
+  const invalid = { ok: false, reason: 'invalid' }
+  const f = formPage('name')
+  const page = boot([save()], [f.form])
+  for (const bad of [
+    { title: 5 },
+    {},
+    { count: 1 },
+    { title: 'a', x: 'b' },
+    { title: 'a', constructor: 'b' },
+    JSON.parse('{"title":"a","__proto__":"b"}'),
+    null,
+    'title',
+  ])
+    assert.deepEqual(await page.call('save', bad), invalid, JSON.stringify(bad))
+  assert.equal(f.field.value, '')
+  f.form.valid = false
+  assert.deepEqual(await page.call('save', { title: 'a' }), invalid)
+  assert.deepEqual(page.log, [])
+
+  // a required name that every object inherits is still missing
+  const odd = boot(
+    [save({ i: input({ constructor: 'string' }, ['constructor']), p: {} })],
+    [h('form', { 'data-t': 'save' })],
+  )
+  assert.deepEqual(await odd.call('save', {}), invalid)
+  assert.deepEqual(odd.log, [])
+
+  for (const w of [undefined, 1]) {
+    const bare = h('form', { 'data-t': 'save' })
+    const none = boot([save({ w })], [bare])
+    assert.deepEqual(await none.call('save', { title: 'a' }), invalid)
+    assert.deepEqual(none.log, [])
+  }
+})
+
+test('a parameter named like an inherited property is not written when absent', async () => {
+  const field = h('input', { name: 'name' })
+  const form = h('form', { 'data-t': 'save' }, field)
+  const page = boot(
+    [
+      save({
+        i: input({ constructor: 'string' }),
+        p: { constructor: 'name' },
+      }),
+    ],
+    [form],
+  )
+  await page.call('save', {})
+  assert.equal(field.value, '')
+})
+
+test('not-started: the gesture writes no data-s-live', async () => {
+  const f = formPage('data-key')
+  const page = boot([save({ l: 1 })], [f.form])
+  assert.deepEqual(await page.call('save', { title: 'a' }), {
+    ok: false,
+    reason: 'not-started',
+  })
+  assert.equal(f.form.watches.length, 0)
+})
+
+test('not-ready: a lost layout box, and an act nobody acknowledges', async () => {
+  const notReady = { ok: false, reason: 'not-ready' }
+  const button = h('button', { 'data-t': 'a' })
+  const island = h('div', { 'data-t': 'sort' })
+  const page = boot([entry('a', 'c'), entry('sort', 'a')], [button, island])
+  button.shown = false
+  assert.deepEqual(await page.call('a'), notReady)
+  assert.deepEqual(await page.call('sort'), notReady)
+  assert.deepEqual(page.log, [])
+})
+
+test('timeout: a request that never settles and an island that never replies, at 10 seconds', async () => {
+  const f = formPage('data-key')
+  live(f.form)
+  const island = h('div', { 'data-t': 'sort' })
+  island.addEventListener('culm-act', e => e.preventDefault())
+  const page = boot([save({ l: 1 }), entry('sort', 'a')], [f.form, island])
+  const done: unknown[] = []
+  for (const got of [
+    page.call('save', { title: 'a' }),
+    page.call('sort'),
+  ] as const)
+    got.then(v => done.push(v))
+  await flush()
+  mock.timers.tick(9999)
+  await flush()
+  assert.deepEqual(done, [])
+  mock.timers.tick(1)
+  await flush()
+  const timeout = { ok: false, reason: 'timeout' }
+  assert.deepEqual(done, [timeout, timeout])
+})
+
+test('a second call while one is in flight settles both', async () => {
+  const f = formPage('data-key')
+  const settle = live(f.form)
+  const page = boot([save({ l: 1 })], [f.form])
+  const first = page.call('save', { title: 'a' })
+  await flush()
+  const second = page.call('save', { title: 'b' })
+  await flush()
+  settle('ready')
+  assert.deepEqual(await Promise.all([first, second]), [
+    { state: 'ready' },
+    { state: 'ready' },
+  ])
+  assert.equal(f.form.watches.length, 0)
+})
+
+test("no result holds a string the page's rows hold", async () => {
+  const row = h('li')
+  const node = h('form', { 'data-t': 'save' }, h('input', { 'data-key': 'q' }))
+  node.kids.push(row)
+  const settle = live(node)
+  const page = boot([save({ l: 1, i: input({}), p: {} })], [node])
+  const got = page.call('save')
+  await flush()
+  row.textContent = 'SECRET'
+  row.setAttribute('data-note', 'SECRET')
+  node.textContent = 'SECRET'
+  settle('ready')
+  const result = await got
+  assert.deepEqual(result, { state: 'ready' })
+  assert.ok(!JSON.stringify(result).includes('SECRET'))
+})

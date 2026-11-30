@@ -8,6 +8,7 @@ dist
 .pack
 docs/stage-2*-exit.md
 packages/core/src/measure/probeMin.ts
+packages/webmcp/src/agentSource.ts
 .ruff_cache
 __pycache__
 .git

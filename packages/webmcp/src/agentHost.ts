@@ -1,0 +1,167 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- the table is parsed JSON and the API has no types */
+/**
+ * The tool script. It ships as `(hostAgent)(document, window)`, minified by `npm run gen:scripts`, as `_culm/agent.js`, and reads
+ * only the page's `#culm-tools` table and the marked elements. This file holds one function, no import and no object spread.
+ * Keep it plain: the shipped text must stay within 3,000 bytes.
+ */
+export function hostAgent(d: Document, w: Window) {
+  const mc = (d as any).modelContext
+  if (!mc) return
+  let list: any[]
+  try {
+    list = JSON.parse(d.getElementById('culm-tools')!.textContent!)
+  } catch {
+    return
+  }
+  if (!Array.isArray(list)) return
+  let ctl: AbortController | undefined
+  let last: string
+  const fail = (reason: string) => ({ ok: false, reason: reason })
+  // the element the visitor presses, when it has a layout box
+  function shown(e: any) {
+    const x = d.querySelector(
+      '[data-t' + (e.k == 't' ? 'f' : '') + '~="' + e.n + '"]',
+    ) as HTMLElement | null
+    return x && x.getClientRects().length ? x : null
+  }
+  const names = () =>
+    list
+      .filter(shown)
+      .map(e => e.n)
+      .join()
+  // the browser does not check input against the schema
+  function check(s: any, input: any) {
+    if (!input || typeof input != 'object') return false
+    // own properties only: "constructor" is in every object
+    for (const r of s.required || []) if (!Object.hasOwn(input, r)) return false
+    for (const k in input)
+      if (
+        !Object.hasOwn(s.properties, k) ||
+        typeof input[k] != s.properties[k].type
+      )
+        return false
+    return true
+  }
+  function fill(form: Element, e: any, input: any) {
+    for (const k in e.p) {
+      if (!Object.hasOwn(input, k)) continue
+      // a hidden control of the same name may come first
+      const all = [
+        ...form.querySelectorAll(
+          '[' + (e.l ? 'data-key' : 'name') + '="' + e.p[k] + '"]',
+        ),
+      ] as HTMLInputElement[]
+      const f =
+        all.find(x => x.type != 'hidden' && x.getClientRects().length) ||
+        all.find(x => x.type != 'hidden')
+      if (!f) return false
+      f.value = '' + input[k]
+      for (const t of ['input', 'change'])
+        f.dispatchEvent(new Event(t, { bubbles: true }))
+    }
+    return true
+  }
+  // the live script writes data-s-live during the gesture, then once more when it settles
+  function settle(node: Element, go: () => void) {
+    return new Promise(res => {
+      const o = new MutationObserver(() => {
+        const v = node.getAttribute('data-s-live')
+        if (v != 'loading') {
+          o.disconnect()
+          res({ state: v })
+        }
+      })
+      o.observe(node, { attributes: true, attributeFilter: ['data-s-live'] })
+      go()
+      if (!o.takeRecords().length) {
+        o.disconnect()
+        res(fail('not-started'))
+      }
+    })
+  }
+  function act(e: any, input: any): any {
+    const press = shown(e) as any
+    if (!press) return fail('not-ready')
+    if (!check(e.i, input)) return fail('invalid')
+    const x =
+      e.k == 't'
+        ? (d.querySelector('[data-t~="' + e.n + '"]') as HTMLElement)
+        : press
+    if (e.k == 'c') {
+      press.click()
+      if (!e.s) return {}
+      const h = press.closest('[data-s-' + e.s + ']')
+      return { state: h && h.getAttribute('data-s-' + e.s) }
+    }
+    if (e.k == 'a') {
+      let reply: (v: any) => void
+      const got = new Promise(r => (reply = r))
+      const ev = new CustomEvent('culm-act', {
+        cancelable: true,
+        detail: { name: e.n, input: input, reply: reply! },
+      })
+      press.dispatchEvent(ev)
+      // a reply is passed on as a JSON copy; one that cannot be copied is null
+      return ev.defaultPrevented
+        ? got.then(v => {
+            try {
+              return JSON.parse(JSON.stringify(v))
+            } catch {
+              return null
+            }
+          })
+        : fail('not-ready')
+    }
+    const form = (e.k == 't' ? x.closest('form') : x) as HTMLFormElement | null
+    if (form) {
+      if (!fill(form, e, input)) return fail('invalid')
+      if (e.w) {
+        const b = form.querySelector('[type=submit]') as HTMLElement | null
+        if (b) b.focus()
+        return { pending: 'visitor' }
+      }
+      if (!form.checkValidity()) return fail('invalid')
+    }
+    const go = () =>
+      press.tagName == 'FORM' ? press.requestSubmit() : press.click()
+    return e.l ? settle(x, go) : go()
+  }
+  function call(e: any, input: any) {
+    let t: any
+    return Promise.race([
+      new Promise(r => r(act(e, input))),
+      new Promise(r => (t = setTimeout(() => r(fail('timeout')), 10000))),
+    ]).finally(() => clearTimeout(t))
+  }
+  function register() {
+    if (ctl) ctl.abort()
+    ctl = new AbortController()
+    last = names()
+    for (const e of list.filter(shown)) {
+      const a: any = {}
+      if (e.c == 'r') a.readOnlyHint = true
+      if (e.c == 's') a.consequentialHint = true
+      if (e.k == 'a') a.untrustedContentHint = true
+      try {
+        Promise.resolve(
+          mc.registerTool(
+            {
+              name: e.n,
+              description: e.d,
+              inputSchema: e.i,
+              annotations: a,
+              execute: (input: any) => call(e, input),
+            },
+            { signal: ctl.signal },
+          ),
+        ).catch(() => {})
+      } catch {
+        /* one refused tool does not stop the rest */
+      }
+    }
+  }
+  register()
+  w.addEventListener('resize', () => {
+    if (names() != last) register()
+  })
+}

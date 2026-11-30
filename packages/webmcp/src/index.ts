@@ -1,0 +1,14 @@
+import type { Plugin } from '@culmjs/core'
+import { AGENT_SOURCE } from './agentSource.ts'
+
+/** Experimental. Supplies the script that offers a page's declared tools to the browser. */
+const plugin: Plugin = {
+  name: 'webmcp',
+  version: 1,
+  api: [2],
+  runs: ['build', 'browser'],
+  trust: 'in-page',
+  toolScript: { code: AGENT_SOURCE },
+}
+
+export default plugin

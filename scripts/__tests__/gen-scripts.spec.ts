@@ -5,7 +5,12 @@ import { createHash } from 'node:crypto'
 import { transformSync } from 'esbuild'
 import { runInNewContext } from 'node:vm'
 import { shareScriptKeys } from '../share-script-keys.ts'
-import { render, renderProbe, renderGpuWorker } from '../gen-scripts.ts'
+import {
+  render,
+  renderAgentSource,
+  renderProbe,
+  renderGpuWorker,
+} from '../gen-scripts.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
 import { BUDGETS, byteLength } from '../../packages/core/src/compile/budgets.ts'
@@ -44,6 +49,17 @@ test('scriptsMin.ts is up to date', () => {
       'utf8',
     ),
     render(),
+    'run `npm run gen:scripts`',
+  )
+})
+
+test('agentSource.ts is up to date', () => {
+  assert.equal(
+    readFileSync(
+      new URL('../../packages/webmcp/src/agentSource.ts', import.meta.url),
+      'utf8',
+    ),
+    renderAgentSource(),
     'run `npm run gen:scripts`',
   )
 })
