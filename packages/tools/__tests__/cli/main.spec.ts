@@ -20,7 +20,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { createRegistry, emptySite, type Node } from '@culmjs/core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { copyFixture } from '../fixtures.ts'
+import { copyFixture, goodPlugin, siteWithPlugins } from '../fixtures.ts'
 import { LOOK } from '../../src/cli/blank.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
@@ -114,6 +114,56 @@ test('build: exit 0 and dist/ holds three pages; with a problem: exit 1 and file
   assert.equal(r.code, 1)
   assert.match(r.err, /^pages\/home\.json:\d+:\d+ \S+ .+/m)
   assert.equal(r.out, '')
+})
+
+/** `check` with no browser: the exit code and what went to standard error. */
+async function checkErr(cwd: string) {
+  let err = ''
+  const code = await main(['check'], {
+    cwd,
+    out: () => {},
+    err: s => void (err += s),
+    measure: (async () => ({
+      findings: [],
+      measured: [],
+      incomplete: [],
+    })) as never,
+  })
+  return { code, err }
+}
+
+test('check: one line for each loaded code plug-in on standard error', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const r = await checkErr(dir)
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.err, /^plugin good 1\.2\.3 .+culm-linked-[^/\\]+[/\\]good$/m)
+})
+
+test('check: a refused plug-in has its line and stops the command', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') }, [
+    'good',
+    'gone',
+  ])
+  const r = await checkErr(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /^plugin good 1\.2\.3 /m)
+  assert.match(
+    r.err,
+    /^plugin gone refused: package gone is not installed in node_modules$/m,
+  )
+})
+
+test('check: neither a plug-in name nor what its code throws can add a line or move the terminal', async () => {
+  const forged = 'x\nplugin evil 9.9.9 /tmp\u001b[2J\r\u2028\u202e'
+  const dir = await siteWithPlugins(
+    { bad: `throw new Error(${JSON.stringify(forged)})` },
+    ['bad', forged],
+  )
+  const r = await checkErr(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /^plugin bad refused: .*plugin evil/m)
+  assert.doesNotMatch(r.err, /^plugin evil/m)
+  assert.doesNotMatch(r.err, /[\u001b\r\u2028\u202e]/)
 })
 
 test('schema: writes culm.schema.json in the project root', async () => {

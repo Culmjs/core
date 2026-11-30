@@ -7,6 +7,7 @@ import {
 } from '@culmjs/core'
 import type { Finding } from '@culmjs/core/measure'
 import { line } from '../packages/approve.ts'
+import type { PluginRecord } from '../folder/plugins.ts'
 
 type Where = { file?: string; line?: number; column?: number }
 
@@ -20,6 +21,17 @@ export function formatLocated(p: (Problem | Finding) & Where): string {
     (allowed ? `\n  allowed: ${allowed.join(', ')}` : '')
   )
 }
+
+/** A line for each listed code plug-in: what loaded and from where, or why it did not. */
+export const pluginLines = ({ loaded, refused }: PluginRecord): string[] => [
+  // a path is not cut short in practice: a cut one would not say where the code is
+  ...loaded.map(
+    p => `plugin ${line(p.name, 214)} ${p.npmVersion} ${line(p.root, 4096)}`,
+  ),
+  ...refused.map(
+    p => `plugin ${line(p.name, 214)} refused: ${line(p.reason, 1000)}`,
+  ),
+]
 
 type Shown = Pick<ToolEntry, 'name' | 'class' | 'description' | 'confirm'>
 

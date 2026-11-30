@@ -22,6 +22,7 @@ import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
 import { loadIslands } from './islands.ts'
 import { LOCK_FILE } from '../packages/lock.ts'
 import { nameOk } from '../packages/manifest.ts'
+import { short } from '../packages/facts.ts'
 import { packagePlugin, readPackages, type Packages } from '../packages/read.ts'
 import { setPackages, type PackageState } from '../packages/view.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
@@ -540,7 +541,9 @@ export async function loadPlugins(
             continue
           }
           config.plugins.push(name)
-          const refuse = (code: Problem['code'], reason: string) => {
+          const refuse = (code: Problem['code'], why: string) => {
+            // the name and what plug-in code throws are author text: one line, nothing that moves a terminal
+            const reason = short(why, 1000)
             bad(code, reason, ['plugins', i])
             record.refused.push({ name, reason })
           }

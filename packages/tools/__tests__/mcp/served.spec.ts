@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3233
+const DESCRIBE_REPLY = 3246
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -356,7 +356,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3233, 2966, 2651, 3233],
+    'describe reply': [3246, 2979, 2664, 3246],
   },
   full: {
     instructions: [7463, 7463, 7463, 7463],
@@ -386,7 +386,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [580, 580, 558, 537],
+    'describe reply': [593, 593, 571, 550],
     'guide reply': [4920, 4920, 4920, 4556],
   },
   sections: {
@@ -401,7 +401,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [580, 580, 558, 537],
+    'describe reply': [593, 593, 571, 550],
   },
 }
 // what each feature costs in one session: the sum over a profile's sizes of the difference

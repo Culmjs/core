@@ -11,6 +11,7 @@ import { approvedShop } from '../packages/shop.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { connectClient } from './serve.ts'
+import { goodPlugin, siteWithPlugins } from '../fixtures.ts'
 
 const data: Data = { rows: {} }
 const closers: (() => Promise<void>)[] = []
@@ -160,4 +161,30 @@ test('describe_package_opaque: on a site with an approved package piece, describ
   assert.ok(d.json.outline.length > 0)
   assert.deepEqual(d.json.outline, f.json.outline)
   assert.ok(!JSON.stringify(d.json.outline).includes('ZQX'))
+})
+
+test('describe_plugins: the compact and the full reply name each loaded code plug-in and its version, and no path', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') }, [
+    'good',
+    'gone',
+  ])
+  const options = await folderMcpOptions(dir, await openProject(dir))
+  for (const jsonOps of [true, false]) {
+    const call = await connectClient(createMcpServer({ ...options, jsonOps }))
+    const d = await call('describe')
+    assert.deepEqual(d.json.plugins, [{ name: 'good', npmVersion: '1.2.3' }])
+    // the temporary folders' own names, which hold whether or not /var is shown as /private/var
+    assert.doesNotMatch(
+      JSON.stringify(d.json),
+      /culm-linked-|culm-site-basic-|not installed/,
+    )
+  }
+})
+
+test('describe_plugins_kept: a large site is trimmed and the plug-ins stay; a path handed in is not passed on', async () => {
+  const given = { name: 'good', npmVersion: '1.2.3', root: '/secret/good' }
+  const call = await connect(bigSite(4000, 1), { plugins: [given] })
+  const d = await call('describe')
+  assert.equal(d.json.cut, true)
+  assert.deepEqual(d.json.plugins, [{ name: 'good', npmVersion: '1.2.3' }])
 })

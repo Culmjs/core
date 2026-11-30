@@ -1,5 +1,5 @@
 import { after } from 'node:test'
-import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,3 +25,36 @@ export async function copyFixture(
   )
   return dir
 }
+
+/**
+ * A copy of the fixture site that lists the code plug-ins `listed`. The `installed` ones (name to module code) live beside the project
+ * and are linked into its node_modules, version 1.2.3.
+ */
+export async function siteWithPlugins(
+  installed: Record<string, string>,
+  listed = Object.keys(installed),
+): Promise<string> {
+  const dir = await copyFixture('site-basic')
+  const store = await mkdtemp(join(tmpdir(), 'culm-linked-'))
+  made.push(store)
+  await mkdir(join(dir, 'node_modules'), { recursive: true })
+  for (const [name, code] of Object.entries(installed)) {
+    const root = join(store, name)
+    await mkdir(root)
+    await writeFile(
+      join(root, 'package.json'),
+      JSON.stringify({ name, version: '1.2.3', type: 'module' }),
+    )
+    await writeFile(join(root, 'index.js'), code)
+    await symlink(root, join(dir, 'node_modules', name), 'dir')
+  }
+  await writeFile(
+    join(dir, 'culm.json'),
+    JSON.stringify({ plugins: listed, out: 'dist' }),
+  )
+  return dir
+}
+
+/** The module of a code plug-in that loads. */
+export const goodPlugin = (name: string) =>
+  `export default { name: '${name}', version: 1, api: [1], runs: ['load'], trust: 'declarative' }`

@@ -29,7 +29,13 @@ import { authoringSchema } from '../schema/authoring.ts'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { renderImage, type RenderInput } from '../render/render.ts'
 import { isObj } from '../shared.ts'
-import { formatLocated, printTools, toolsCount, toolsText } from './print.ts'
+import {
+  formatLocated,
+  pluginLines,
+  printTools,
+  toolsCount,
+  toolsText,
+} from './print.ts'
 import { init } from './init.ts'
 import { addPackage, checkPackageFolder } from '../packages/add.ts'
 import {
@@ -255,6 +261,11 @@ export async function folderMcpOptions(
     store,
     registry: project.registry,
     site: 'site',
+    // name and version only: where a plug-in is on disk is not an agent's to read
+    plugins: project.plugins.loaded.map(({ name, npmVersion }) => ({
+      name,
+      npmVersion,
+    })),
     get data() {
       return data
     },
@@ -626,6 +637,9 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       p.file === 'culm.json' ||
       p.file?.startsWith('blocks/') ||
       p.file?.startsWith('data/')
+    // before the stop below: a refused plug-in is one of its problems
+    if (command === 'check')
+      for (const l of pluginLines(project.plugins)) err(`${l}\n`)
     if (
       command === 'mcp' || command === 'schema'
         ? loaded.problems.some(registryProblem)

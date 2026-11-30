@@ -115,6 +115,8 @@ export type McpOptions = {
   images?: ImageConfig
   /** Optional image generation provider override (used by tests or embedded hosts). */
   imageProvider?: ImageProvider
+  /** Folder sites: the code plug-ins that loaded; `describe` names them. */
+  plugins?: { name: string; npmVersion: string }[]
   /** Compact JSON-only operation writer with explicit rather than per-write browser measurement. */
   jsonOps?: boolean
   /** Five tools (describe, write, find, measure, build); each write replies with a short receipt: at most 3 issues and a measurement status. */
@@ -780,6 +782,11 @@ export function createMcpServer(o: McpOptions): Server {
           node: examples[a.example as keyof typeof examples],
         })
       }
+      // picked field by field: a path or a refusal reason is never served
+      const plugins = (o.plugins ?? []).map(({ name, npmVersion }) => ({
+        name,
+        npmVersion,
+      }))
       // the guide is served here once: `fit` counts it but trims only the outline, then the pages
       if (compact) {
         const { doc } = readable(h)
@@ -792,6 +799,7 @@ export function createMcpServer(o: McpOptions): Server {
               ...(doc.styles?.textRange
                 ? { textRange: doc.styles.textRange }
                 : {}),
+              plugins,
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
               guide: JSON_GUIDE,
@@ -822,6 +830,7 @@ export function createMcpServer(o: McpOptions): Server {
         required: s.required,
         textRange: s.textRange ?? null,
         folder: o.folder === true,
+        plugins,
         ...(o.out ? { out: o.out } : {}),
       })
     },
