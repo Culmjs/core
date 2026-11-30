@@ -16,8 +16,8 @@ const home = { page: 'home' }
 const title = 'hero1.title'
 const TITLE = 'Fresh bread from our corner oven, daily!'
 
-// The fixture site made finished, so the title is the one fault: a header of its own (the block `top` as inserted is a finding),
-// a brand rule on the footer, the visit card's two texts side by side, and display headings up to 240 px.
+// The fixture site made finished, so the title is the one fault.
+// removes starter-chrome on the header: the block `top` as inserted
 const HEADER = {
   id: 'hdr',
   kind: 'row',
@@ -34,7 +34,9 @@ const HEADER = {
     },
   ],
 }
+// removes no-accent on every page: the footer is read below each page's hero
 const RULE = { border: { width: 2, style: 'solid', color: 'brand' } }
+// keeps the textRange refusal's allowed range at ['11', '240']: display headings up to 240 px
 const DISPLAY_MAX = 240
 
 /** CUJ 3 on the fixture site: the home hero title is 40 characters at size 64 with `nowrap` on its base layer, written before the journey starts. */
@@ -53,7 +55,7 @@ async function journey(t: Target) {
         // Pin tracking to keep this deliberately over-wide repair fixture stable across looks.
         decl: { size: 64, letterSpacing: 0, nowrap: true, balance: false },
       },
-      // the hero's row stacked at every width, so the title's box is past it on desktop and tablet too, not only on a phone
+      // keeps overflow on the title at 834 and 1280: the hero's row stacked at every width, so the title's box is past it there too
       {
         op: 'setStyle',
         tree: home,
@@ -230,6 +232,7 @@ test('CUJ 3 on the memory store with a registry built in code', async () => {
   const t = await memoryTarget(d => {
     d.header = HEADER as typeof d.header
     d.footer!.style = { base: RULE as never }
+    // removes all-stacked on every page: the visit card's two texts side by side
     d.components![0]!.root.kind = 'row'
     d.styles!.textRange!.displayMax = DISPLAY_MAX
     return d
@@ -241,6 +244,7 @@ test('CUJ 3 on a copy of the fixture site', async () => {
   const t = await folderTarget(async dir => {
     await edit(dir, 'site.json', ['header'], HEADER)
     await edit(dir, 'site.json', ['footer', 'style'], { base: RULE })
+    // removes all-stacked on every page: the visit card's two texts side by side
     await edit(dir, 'pieces/visit-card.json', ['root', 'kind'], 'row')
     await edit(
       dir,

@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Node, SiteDocument } from '@culmjs/core'
 import { compilePage } from '@culmjs/core/compile'
-import { starterFolder } from '../__tests__/cuj/kit.ts'
+import { chromeFolder, finish } from '../__tests__/cuj/kit.ts'
 import { fileHashes } from '../src/build/bundle.ts'
 import { readAsset } from '../src/folder/files.ts'
 import { openProject, type Project } from '../src/folder/project.ts'
@@ -16,7 +16,7 @@ before(async () => {
   const o = await openBrowser()
   assert.ok(o.ok, o.ok ? '' : JSON.stringify(o.problems))
   browser = o.browser
-  dir = await starterFolder()
+  dir = await chromeFolder()
   project = await openProject(dir)
   assert.deepEqual(project.loaded.problems, [])
 })
@@ -133,8 +133,9 @@ test('at 390 the summary shows and the links are hidden until it is clicked; at 
   }
 })
 
-test('the folded template gives no class 1 or 2 finding at 1280, 834 and 390, light and dark, ltr and rtl', async () => {
+test('the folded fixture site, finished, gives no class 1 or 2 finding at 1280, 834 and 390, light and dark, ltr and rtl', async () => {
   const doc = folded()
+  finish(doc)
   doc.languages = [{ code: 'en' }, { code: 'ar', dir: 'rtl' }]
   const r = await runMeasure({
     doc,

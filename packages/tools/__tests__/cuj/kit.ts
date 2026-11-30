@@ -76,6 +76,23 @@ export async function chromeFolder(): Promise<string> {
   return dir
 }
 
+/** The fixture site's document made finished, so a run that asks for no finding measures what is added, not the fixture. */
+export function finish(doc: SiteDocument): void {
+  const home = doc.pages[0]!.root
+  // removes overflow, orphan-heading and bleed-gutter on hero1: its title is too wide on purpose
+  home.children = home.children!.filter(n => n.id !== 'hero1')
+  // removes no-accent on every page: the footer is read below each page's hero
+  doc.footer.style = {
+    ...doc.footer.style,
+    base: {
+      ...doc.footer.style?.base,
+      border: { width: 2, style: 'solid', color: 'brand', sides: ['top'] },
+    },
+  }
+  // removes all-stacked on every page: each page holds the visit card, now two texts side by side
+  doc.components![0]!.root.kind = 'row'
+}
+
 /** Sets a JSON value in a file of the folder, keeping its comments. */
 export async function edit(
   dir: string,

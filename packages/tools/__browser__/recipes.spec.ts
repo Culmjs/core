@@ -6,7 +6,7 @@ import { walk, type SiteDocument } from '@culmjs/core'
 import { plan } from '@culmjs/core/ops'
 import { GUIDE } from '../../core/src/ops/guide.ts'
 import { RECIPES } from '../../core/src/ops/recipes.ts'
-import { starterFolder } from '../__tests__/cuj/kit.ts'
+import { chromeFolder, finish } from '../__tests__/cuj/kit.ts'
 import { fileHashes } from '../src/build/bundle.ts'
 import { readAsset } from '../src/folder/files.ts'
 import { copyFixture } from '../__tests__/fixtures.ts'
@@ -24,10 +24,10 @@ before(async () => {
   browser = o.browser
   dir = await copyFixture('site-basic')
   project = await openProject(dir)
-  const tdir = await starterFolder()
+  const tdir = await chromeFolder()
   sites = {
     'site-basic': { project, dir },
-    template: { project: await openProject(tdir), dir: tdir },
+    'chrome-pkg': { project: await openProject(tdir), dir: tdir },
   }
 })
 after(async () => {
@@ -41,14 +41,14 @@ const ids = (doc: SiteDocument) => {
 }
 
 // Review Focus 4: each recipe in light and dark, left to right and right to left, at the three widths.
-for (const site of ['site-basic', 'template'] as const)
+for (const site of ['site-basic', 'chrome-pkg'] as const)
   for (const recipe of RECIPES)
     test(`${site}: ${recipe.id} at 1280, 834 and 390, light and dark, ltr and rtl: no class 1 or 2 finding on its nodes`, async () => {
       const sd = sites[site]!
       const { project, dir } = sd
       const base: SiteDocument = structuredClone(project.loaded.doc!)
       // the site's own header and footer, so starter-chrome is not the recipe's
-      if (site === 'template')
+      if (site === 'chrome-pkg')
         for (const n of [base.header, base.footer])
           n.style = {
             ...n.style,
@@ -99,12 +99,12 @@ for (const site of ['site-basic', 'template'] as const)
       )
     })
 
-// The template as `culm init` makes it, with a batch applied to its home page (or a change made to its document first).
-async function onTemplate(
+// The fixture site with chrome-pkg's header and footer, finished, with a batch applied to its home page (or a change made to its document first).
+async function onFixture(
   ops: unknown[],
   change: (d: SiteDocument) => void = () => {},
 ) {
-  const tdir = await starterFolder()
+  const tdir = await chromeFolder()
   const tp = await openProject(tdir)
   const base: SiteDocument = structuredClone(tp.loaded.doc!)
   // the site's own header and footer, so starter-chrome is not the batch's to answer for
@@ -113,6 +113,7 @@ async function onTemplate(
       ...n.style,
       base: { ...n.style?.base, padding: [20, 16, 20, 16] },
     }
+  finish(base)
   base.languages = [{ code: 'en' }, { code: 'ar', dir: 'rtl' }]
   change(base)
   const first = base.pages[0]!
@@ -153,8 +154,8 @@ const atHome = (ops: unknown[]) =>
     i ? o : { ...o, tree: { page: 'home' }, parent: 'homeroot' },
   )
 
-test('hero as the first section of a template page gives no hero-bare, bleed-gutter or orphan-heading', async () => {
-  const r = await onTemplate(atHome(recipe('hero')))
+test('hero as the first section of a fixture page gives no hero-bare, bleed-gutter or orphan-heading', async () => {
+  const r = await onFixture(atHome(recipe('hero')))
   assert.deepEqual(low(r.before), [])
   assert.deepEqual(low(r.after), [])
 })
@@ -181,7 +182,7 @@ test('split on an all-stacked page clears all-stacked', async () => {
   }
   const at = atHome(recipe('split')) as { index: number }[]
   at[0]!.index = 1 // below the first section, where no-accent reads
-  const r = await onTemplate(at, stack)
+  const r = await onFixture(at, stack)
   assert.ok(
     low(r.before).some(m => m.startsWith('all-stacked')),
     'all-stacked is there to clear',
@@ -193,7 +194,7 @@ test('split on an all-stacked page clears all-stacked', async () => {
   assert.deepEqual(low(r.after), [])
 })
 
-test("the guide's shortest hero batch, applied to a template page, gives no class 1 or 2 finding", async () => {
+test("the guide's shortest hero batch, applied to a fixture page, gives no class 1 or 2 finding", async () => {
   const row = GUIDE.find(g => g.startsWith('Shortest shape behind a hero'))!
   // verbatim: only the page root id is filled in
   const batch = row
@@ -201,12 +202,12 @@ test("the guide's shortest hero batch, applied to a template page, gives no clas
     .replace(/([{,])([a-zA-Z]+):/g, '$1"$2":')
     .replace('<page root id>', 'homeroot')
   const op = JSON.parse(batch)
-  const r = await onTemplate([op])
-  assert.equal(r.after.measured.length, 4 * 12) // four pages, 12 cells each
+  const r = await onFixture([op])
+  assert.equal(r.after.measured.length, 3 * 12) // three pages, 12 cells each
   assert.deepEqual(low(r.after), [])
 })
 
-test('hero, split and cta-band together on the template: no class 1 or 2 finding at 12 cells', async () => {
+test('hero, split and cta-band together on the fixture: no class 1 or 2 finding at 12 cells', async () => {
   const ops = ['hero', 'split', 'cta-band'].flatMap((id, i) =>
     (recipe(id) as Record<string, unknown>[]).map(o => ({
       ...o,
@@ -215,6 +216,6 @@ test('hero, split and cta-band together on the template: no class 1 or 2 finding
       index: i,
     })),
   )
-  const r = await onTemplate(ops)
+  const r = await onFixture(ops)
   assert.deepEqual(low(r.after), [])
 })
