@@ -284,7 +284,7 @@ Characters, then tokens (characters divided by 4, rounded up, taken once on each
 
 ## WebMCP first task
 
-**Status: awaiting the owner.** Measured 2026-11-29 (the script prints the UTC date) by `node --conditions=@culmjs/source --import tsx scripts/webmcp-spike.ts`, rerun whenever the test browser is updated. The browser is the one `openBrowser()` picks with no executable: Playwright's headless shell, **HeadlessChrome/156.0.8078.4**. Unless a row says otherwise it ran with `--enable-features=WebMCPTesting` (chosen because its name matches the documented `chrome://flags/#enable-webmcp-testing`; that this is the flag's launch form is not confirmed, since no public page names a switch; the four tried are listed in the first row). The page is a built copy of the sample application with tools on and a framed probe island on `about`, served from `127.0.0.1` with the site's own policy as a header; the spike adds the table, the marks and the tool script, because the compiler writes none of them yet. Port numbers and invocation ids change on every run.
+**Status: ruled 2026-11-30** (rulings below the table). Measured 2026-11-29 (the script prints the UTC date) by `node --conditions=@culmjs/source --import tsx scripts/webmcp-spike.ts`, rerun whenever the test browser is updated. The browser is the one `openBrowser()` picks with no executable: Playwright's headless shell, **HeadlessChrome/156.0.8078.4**. Unless a row says otherwise it ran with `--enable-features=WebMCPTesting` (chosen because its name matches the documented `chrome://flags/#enable-webmcp-testing`; that this is the flag's launch form is not confirmed, since no public page names a switch; the four tried are listed in the first row). The page is a built copy of the sample application with tools on and a framed probe island on `about`, served from `127.0.0.1` with the site's own policy as a header; the spike adds the table, the marks and the tool script, because the compiler writes none of them yet. Port numbers and invocation ids change on every run.
 
 The table below is the script's output, pasted as printed.
 
@@ -303,4 +303,16 @@ The table below is the script's output, pasted as printed.
 | Q7: is a trial token needed, and does it work as a <meta>? | with no launch flag: {"document":"undefined","navigator":"undefined"}, so in this build the API is off unless something turns it on<br>not answered: whether a token turns it on, and whether it works as a <meta>: no trial token is available to the spike, and registering one is outside it |
 | With document.modelContext deleted, does a page with the spike script behave identically? | compared with the same page without the tool script, the API deleted in both (a run with the API present is not compared)<br>home: API gone true; DOM same; backend calls same ["GET /items","GET /items"]; console same (0)<br>items: API gone true; DOM same; backend calls same ["GET /items","GET /items"]; console same (0)<br>account: API gone true; DOM same; backend calls same ["GET /items"]; console same (0)<br>about: API gone true; DOM same; backend calls same []; console same (0) |
 
-Owner rulings: none yet. To rule on: whether WebMCP goes on; the ceiling, since the spike script is 2,797 bytes against 2,500; Q1, though the strongest route (a DevTools Protocol domain, `WebMCP`) worked; Q8.
+Corrections to how the table words three results (the table is left as pasted):
+
+- Input against the schema: the probe shows only that a wrong type and a missing required field reach `execute`. The extra field `x` shows nothing, because the probe's schema allowed it.
+- Navigation during a call: "Inspected target navigated or closed" is the test driver's error for its own evaluation, not something a caller in the page saw.
+- DevTools route: it connected through a separate TCP port (`--remote-debugging-port`), not through the driver's pipe.
+
+Owner rulings, 2026-11-30:
+
+- WebMCP goes on to Phases 5 and 6, each phase with its own review and plan first.
+- Each tool script's limit is 3,000 bytes (was 2,500). The spike script's 2,797 bytes are within it.
+- Q8: a firing node inside a repeat, or hidden on every layout, is refused at validation.
+- Q1: the protocol route and the page route both work; no ruling is needed.
+- Q7 (trial token): not answered.
