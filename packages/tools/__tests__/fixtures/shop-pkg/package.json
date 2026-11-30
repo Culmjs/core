@@ -2,10 +2,5 @@
   "name": "shop",
   "version": "1.0.0",
   "description": "A small shop kit for Culm.",
-  "license": "MIT",
-  "scripts": {
-    "prepare": "node -e \"require('fs').writeFileSync(process.env.CULM_MARKER, 'prepare')\"",
-    "prepack": "node -e \"require('fs').writeFileSync(process.env.CULM_MARKER, 'prepack')\"",
-    "postinstall": "node -e \"require('fs').writeFileSync(process.env.CULM_MARKER, 'postinstall')\""
-  }
+  "license": "MIT"
 }

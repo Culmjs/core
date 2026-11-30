@@ -117,12 +117,12 @@ export async function tgz(
   return file
 }
 
-/** `npm pack` of the fixture folder into a fresh folder: the archive, without running any script of it. */
-export async function packFixture(): Promise<string> {
+/** `npm pack` of a package folder (the fixture) into a fresh folder: the archive, without running any script of it. */
+export async function packFixture(folder = FIXTURE): Promise<string> {
   const to = await scratch('packed')
   await exec(
     'npm',
-    ['pack', '--ignore-scripts', '--pack-destination', to, '--', FIXTURE],
+    ['pack', '--ignore-scripts', '--pack-destination', to, '--', folder],
     {
       cwd: to,
       env: process.env,

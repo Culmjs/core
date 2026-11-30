@@ -169,6 +169,28 @@ export async function validatePackage(
       'Packages inside packages are not supported.',
       NPM_FILE,
     )
+  // a workspace glob over packages/* links this folder, and npm then runs what these name
+  const runs = (message: string, file: string, path: JsonPath = []) =>
+    bad(
+      'UNSUPPORTED_CAPABILITY',
+      `A data package runs nothing: remove ${message}.`,
+      file,
+      path,
+    )
+  const npm = files.has(NPM_FILE) ? parse(NPM_FILE).value : undefined
+  if (isObj(npm)) {
+    // the key's presence, whatever it holds
+    for (const k of ['scripts', 'devDependencies', 'bin', 'gypfile'])
+      if (Object.hasOwn(npm, k)) runs(`"${k}" from package.json`, NPM_FILE, [k])
+    if (isObj(npm.directories) && Object.hasOwn(npm.directories, 'bin'))
+      runs('"directories.bin" from package.json', NPM_FILE, [
+        'directories',
+        'bin',
+      ])
+  }
+  // npm builds it with no script, and a disk that ignores case finds it under any case
+  for (const file of files.keys())
+    if (file.toLowerCase() === 'binding.gyp') runs('binding.gyp', 'binding.gyp')
   for (const s of facts.sources)
     if (!nameOk(s))
       bad(

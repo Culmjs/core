@@ -8,7 +8,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -226,21 +226,89 @@ test('adds_from_git: a bare repository at an exact commit', async () => {
   )
 })
 
-test('no_scripts_run: the package scripts (prepare, prepack, postinstall) write no marker, from the tarball and from a git repository', async () => {
-  const pkg = JSON.parse((await fixtureFiles()).get('package.json')!)
-  assert.deepEqual(
-    Object.keys(pkg.scripts).sort(),
-    ['prepack', 'postinstall', 'prepare'].sort(),
-  )
+/** The fixture with this as its package.json. */
+async function withNpmFile(extra: Record<string, unknown>) {
+  const files = await fixtureFiles()
+  const pkg = JSON.parse(files.get('package.json')!)
+  return files.set('package.json', JSON.stringify({ ...pkg, ...extra }))
+}
+const runsNothing = (key: string) =>
+  `A data package runs nothing: remove "${key}" from package.json.`
+
+test('no_scripts_run: a package with scripts (prepare, prepack, postinstall) is refused and writes no marker, from the tarball and from a git repository', async () => {
+  const mark = (name: string) =>
+    `node -e "require('fs').writeFileSync(process.env.CULM_MARKER, '${name}')"`
+  const files = await withNpmFile({
+    scripts: Object.fromEntries(
+      ['prepare', 'prepack', 'postinstall'].map(n => [n, mark(n)]),
+    ),
+  })
+  const folder = await scratch('scripted')
+  for (const [path, text] of files) {
+    await mkdir(dirname(join(folder, path)), { recursive: true })
+    await writeFile(join(folder, path), text)
+  }
   await rm(MARKER, { force: true })
-  // the tarball leg: nothing in the add runs a script, and the archive was written without the scripts too
-  const dir = await project()
-  added(await addTarball(dir, await packFixture(), { from: 'shop@1.0.0' }))
-  assert.equal(await exists(MARKER), false, 'tarball')
+  const repo = await bareRepo(files)
   // the git leg: npm would run `prepare` for a git spec without --ignore-scripts
-  const repo = await bareRepo(await fixtureFiles())
-  added(await addPackage(await project(), repo.spec))
-  assert.equal(await exists(MARKER), false, 'git')
+  const legs: Record<string, (dir: string) => Promise<Added>> = {
+    tarball: async dir =>
+      addTarball(dir, await packFixture(folder), { from: 'shop@1.0.0' }),
+    git: dir => addPackage(dir, repo.spec),
+  }
+  for (const [leg, add] of Object.entries(legs)) {
+    const dir = await project()
+    const r = refused(await add(dir))
+    assert.deepEqual(
+      r.map(p => p.message),
+      [runsNothing('scripts')],
+      leg,
+    )
+    assert.deepEqual(await listing(dir), ['culm.json'], leg)
+    assert.equal(await exists(MARKER), false, leg)
+  }
+})
+
+test('install_code_refused: a data package whose package.json or files could run code at install is not added', async () => {
+  const cases: [Record<string, unknown>, string][] = [
+    [{ scripts: { test: 'node test.js' } }, 'scripts'],
+    [{ scripts: {} }, 'scripts'],
+    [{ devDependencies: { left: '1.0.0' } }, 'devDependencies'],
+    [{ bin: 'cli.js' }, 'bin'],
+    [{ bin: { shop: 'cli.js' } }, 'bin'],
+    [{ directories: { bin: 'tools' } }, 'directories.bin'],
+    [{ gypfile: true }, 'gypfile'],
+  ]
+  const tries: [Map<string, string>, string, string][] = []
+  for (const [extra, key] of cases)
+    tries.push([await withNpmFile(extra), runsNothing(key), 'package.json'])
+  for (const name of ['binding.gyp', 'Binding.gyp'])
+    tries.push([
+      (await fixtureFiles()).set(name, '{}'),
+      'A data package runs nothing: remove binding.gyp.',
+      'binding.gyp',
+    ])
+  for (const [files, message, file] of tries) {
+    const dir = await project()
+    const r = refused(
+      await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }),
+    )
+    assert.deepEqual(
+      r.map(p => [p.code, p.message, p.file]),
+      [['UNSUPPORTED_CAPABILITY', message, file]],
+    )
+    assert.deepEqual(await listing(dir), ['culm.json'], message)
+  }
+  // the fixture as it is, and a `directories` with no "bin", are accepted
+  for (const files of [
+    await fixtureFiles(),
+    await withNpmFile({ directories: { lib: 'lib' } }),
+  ])
+    added(
+      await addTarball(await project(), await tgz(files), {
+        from: 'shop@1.0.0',
+      }),
+    )
 })
 
 test('refuses_unsafe_archive: ../x, an absolute path, a link, a hard link, a device and a name outside package/ each leave packages/ unchanged, each for its own reason', async () => {
