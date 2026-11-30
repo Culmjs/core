@@ -17,6 +17,7 @@ import { fileStore } from '../../src/folder/store.ts'
 import { copyFixture } from '../fixtures.ts'
 import { attach, define, gpuFolder, invalid, mist } from '../fixtures/shader.ts'
 import { files } from '../mcp/serve.ts'
+import { API_VERSION } from '@culmjs/core'
 
 for (const action of [
   'remove',
@@ -412,7 +413,7 @@ test('folder feature opt-in grants no host permissions, and effects/ is a protec
     enabled.registry.use({
       name: 'self',
       version: 1,
-      api: [1],
+      api: [API_VERSION],
       runs: ['build'],
       trust: 'declarative',
       effects: [

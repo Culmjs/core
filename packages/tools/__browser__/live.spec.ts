@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import test, { type TestContext } from 'node:test'
 import {
+  API_VERSION,
   compilePage,
   createRegistry,
   type Node,
@@ -16,7 +17,7 @@ const registry = createRegistry()
 registry.use({
   name: 'feed',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   blocks: [],

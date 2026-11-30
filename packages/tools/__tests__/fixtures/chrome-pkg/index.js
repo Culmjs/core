@@ -117,7 +117,7 @@ export const pageFooter = {
 export default {
   name: 'chrome-pkg',
   version: 1,
-  api: [1],
+  api: [2],
   runs: ['load', 'edit', 'build'],
   trust: 'declarative',
   blocks: [pageHeader, pageFooter],

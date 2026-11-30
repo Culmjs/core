@@ -7,6 +7,7 @@ import {
 } from '../../src/document/index.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
 import {
+  API_VERSION,
   createRegistry,
   type Plugin,
   type Registry,
@@ -56,7 +57,7 @@ export function calloutPlugin(): Plugin {
   return {
     name: 'callout',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     kinds: { callout: { ...KINDS.box, label: 'Callout' } },
@@ -152,7 +153,7 @@ export const reg2 = (() => {
   r.use({
     name: 'more',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     sources: [PEOPLE],
@@ -242,7 +243,7 @@ export const withRules = (rules: Plugin['rules']): Registry => {
   r.use({
     name: 'rules',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     rules,

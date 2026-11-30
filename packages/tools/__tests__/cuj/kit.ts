@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyEdits, modify, parse } from 'jsonc-parser'
 import {
+  API_VERSION,
   createRegistry,
   memoryStore,
   type BlockDef,
@@ -88,7 +89,7 @@ export function codeRegistry(rows: Row[], local: BlockDef[] = []): Registry {
   const data: Plugin = {
     name: 'rows',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     sources: [
@@ -105,7 +106,7 @@ export function codeRegistry(rows: Row[], local: BlockDef[] = []): Registry {
     reg.use({
       name: 'local',
       version: 1,
-      api: [1],
+      api: [API_VERSION],
       runs: ['build'],
       trust: 'declarative',
       blocks: local,

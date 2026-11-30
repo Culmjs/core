@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRegistry } from '@culmjs/core'
+import { API_VERSION, createRegistry } from '@culmjs/core'
 import type { Plugin, Registry } from '@culmjs/core'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import type { ErrorObject } from 'ajv/dist/2020.js'
@@ -128,7 +128,7 @@ test('the schema changes when a block is registered', () => {
   const plugin: Plugin = {
     name: 'extra',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['load', 'edit', 'build'],
     trust: 'declarative',
     blocks: [
@@ -214,7 +214,7 @@ test('authoringSchema never throws for a block whose settings or options are mal
   r.use({
     name: 'odd',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['load'],
     trust: 'declarative',
     blocks: [

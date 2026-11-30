@@ -39,6 +39,9 @@ export const fieldType = (props: Record<string, unknown>) =>
 export const settingType = (type: string) =>
   INPUT_TABLE.find(r => r.setting === type)?.type
 
+/** The DOM event that asks an island to run an act. */
+export const ACT_EVENT = 'culm-act'
+
 /** Culm's grammar for the name of a tool or act. */
 export const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/
 

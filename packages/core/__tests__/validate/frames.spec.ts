@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRegistry, validateSite } from '../../src/index.ts'
+import { API_VERSION, createRegistry, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { apply } from '../../src/ops/apply.ts'
 import { memoryStore } from '../../src/ops/memoryStore.ts'
@@ -141,7 +141,7 @@ test('an island a component use sets to a package island is checked as it is put
   reg.use({
     name: 'isl',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'in-page',
     islands: [counter()],
@@ -149,7 +149,7 @@ test('an island a component use sets to a package island is checked as it is put
   reg.use({
     name: 'pkg',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'framed',
     islands: [counter({ name: 'foreign' })],
@@ -246,7 +246,7 @@ test('setGrants replaces the list, an empty list takes the key away, and the che
   reg.use({
     name: 'pkg',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'framed',
     islands: [counter()],

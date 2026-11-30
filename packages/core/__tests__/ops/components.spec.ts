@@ -23,13 +23,14 @@ import {
   stateful,
   text,
 } from '../kit.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
 
 const reg = sampleRegistry()
 // a block named "pattern", so that a node with that origin is a known block
 reg.use({
   name: 'pat',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   blocks: [
@@ -761,7 +762,7 @@ test('makeComponent refuses, through the validity guard, a result that would not
   strict.use({
     name: 'strict',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     rules: [

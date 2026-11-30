@@ -15,6 +15,7 @@ import { toElements } from '../../src/compile/elements.ts'
 import { writeHtml } from '../../src/compile/index.ts'
 import { DEMO_PLUGIN, projectsList, siteWith, text, twoPages } from '../kit.ts'
 import { counter, island, registryWith, withUses } from '../islandKit.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
 
 const links = { page: (s: string) => s, file: (id: string) => `/f/${id}` }
 const API = { name: 'api', url: 'https://api.example.com' }
@@ -304,7 +305,7 @@ test('identity_follows_the_module: an island a component use sets to another isl
     r.use({
       name: 'more',
       version: 1,
-      api: [1],
+      api: [API_VERSION],
       runs: ['build'],
       trust: 'in-page',
       islands: [other(module)],

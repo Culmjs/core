@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import {
+  API_VERSION,
   compileSite,
   createRegistry,
   policyHeader,
@@ -34,7 +35,7 @@ const links = {
 const feedSource = {
   name: 'feed',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   blocks: [],
@@ -143,7 +144,7 @@ async function open(t: TestContext, o: Options) {
   registry.use({
     name: 'pkg',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'framed',
     islands: o.islands,

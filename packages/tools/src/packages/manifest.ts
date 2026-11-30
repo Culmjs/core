@@ -1,4 +1,9 @@
-import { createRegistry, ISLAND_NAME, SCHEMA_VERSION } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  ISLAND_NAME,
+  SCHEMA_VERSION,
+} from '@culmjs/core'
 import type { IslandDef, Problem } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import { loadIslands } from '../folder/islands.ts'
@@ -507,7 +512,7 @@ async function loadPieces(
     registry.use({
       name: manifest.name,
       version: 1,
-      api: [1],
+      api: [API_VERSION],
       runs: ['build', 'browser'],
       trust: 'framed',
       islands: defs,

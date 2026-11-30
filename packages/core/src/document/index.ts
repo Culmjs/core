@@ -1,6 +1,7 @@
 export { emptySite } from './empty.ts'
 export { hasSignIn } from './app.ts'
 export {
+  ACT_EVENT,
   INPUT_TABLE,
   fieldType,
   isPlainText,

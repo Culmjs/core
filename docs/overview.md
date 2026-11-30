@@ -71,7 +71,7 @@ const registry = createRegistry()
 registry.use(myPlugin)
 ```
 
-A plug-in is a plain object. It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[1]`), when it runs and its trust tier, and it may carry:
+A plug-in is a plain object. It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
 
 | Field        | What it adds                                                                       |
 | ------------ | ---------------------------------------------------------------------------------- |

@@ -28,6 +28,7 @@ import {
   type PackageManifest,
 } from './manifest.ts'
 import type { PackageState } from './view.ts'
+import { API_VERSION } from '@culmjs/core'
 
 /** Names a package may not have: the plug-ins the project itself registers. */
 export const RESERVED_NAMES = ['local', 'local-islands']
@@ -335,7 +336,7 @@ export function packagePlugin(
   return {
     name,
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'framed',
     islands: packageIslands(name, files, manifest, bind, problems),

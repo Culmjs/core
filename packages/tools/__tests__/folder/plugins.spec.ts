@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { pluginLines } from '../../src/cli/print.ts'
+import { API_VERSION } from '@culmjs/core'
 
 const fixtureEsm = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -150,8 +151,7 @@ test('a package that cannot be imported is a problem at the line of its name in 
 test('a package whose default export is not a plug-in is a problem, and nothing of it is registered', async () => {
   const dir = project({
     notplug: 'export default { name: "x" }',
-    throws:
-      'export default { name: "t", version: 1, api: [1], runs: [], trust: "declarative", blocks: [{ id: "dup" }, { id: "dup" }] }',
+    throws: `export default { name: "t", version: 1, api: [${API_VERSION}], runs: [], trust: "declarative", blocks: [{ id: "dup" }, { id: "dup" }] }`,
   })
   try {
     const r = await loadPlugins(
@@ -566,7 +566,7 @@ function pkg(root: string, version: unknown = '1.2.3') {
     join(root, 'index.js'),
     `import { writeFileSync } from 'node:fs'
 writeFileSync(${JSON.stringify(`${root}.ran`)}, '')
-export default { name: 'x', version: 1, api: [1], runs: ['load'], trust: 'declarative' }
+export default { name: 'x', version: 1, api: [${API_VERSION}], runs: ['load'], trust: 'declarative' }
 `,
   )
 }

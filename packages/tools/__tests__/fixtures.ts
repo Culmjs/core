@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { API_VERSION } from '@culmjs/core'
 
 const made: string[] = []
 // Registered when a test file imports this module: every copy goes when that file's tests are done.
@@ -57,4 +58,4 @@ export async function siteWithPlugins(
 
 /** The module of a code plug-in that loads. */
 export const goodPlugin = (name: string) =>
-  `export default { name: '${name}', version: 1, api: [1], runs: ['load'], trust: 'declarative' }`
+  `export default { name: '${name}', version: 1, api: [${API_VERSION}], runs: ['load'], trust: 'declarative' }`

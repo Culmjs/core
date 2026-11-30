@@ -5,6 +5,7 @@ import { parse } from 'jsonc-parser'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import {
+  API_VERSION,
   createRegistry,
   emptySite,
   type BlockDef,
@@ -63,7 +64,7 @@ async function connect(site: SiteDocument = blank(), jsonOps = true) {
   registry.use({
     name: 'local',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     blocks: [hero],

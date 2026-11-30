@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { FRAMEWORK_VERSION, buildIdentity } from '../../src/compile/index.ts'
 import { SCRIPTS_DIGEST } from '../../src/scripts/scriptsMin.ts'
-import { createRegistry } from '../../src/registry/index.ts'
+import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import { siteWith, text } from '../kit.ts'
 
 const plug = (version = 1, name = 'p') => ({
   name,
   version,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build' as const],
   trust: 'declarative' as const,
 })

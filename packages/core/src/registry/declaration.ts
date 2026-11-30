@@ -1,6 +1,8 @@
 import type { MigrationStep, Problem } from '../document/index.ts'
 
-export const API_VERSION = 1
+// Version 2 adds `toolScript`, the tool table's keys, the two marks and the page
+// markup a tool script reads.
+export const API_VERSION = 2
 
 export type Declaration = {
   name: string

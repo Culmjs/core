@@ -26,6 +26,8 @@ An npm or git dependency at an exact version or commit, with a manifest, `culm-p
 
 A package declares no backends, origins or live sources: it names the sources it needs, and the site binds them to its own backends. A piece that declares a backend, a live source or an origin, a `live` setting that names a backend, or a `package.json` with `dependencies`, is refused when the package is added. So is a package that could run code at install, because a `packages/*` workspace glob would link it and npm would run it: a `package.json` that holds `scripts` (even an empty one, or only `test`), `devDependencies`, `bin`, `directories.bin` or `gypfile`, or a root file named `binding.gyp` in any letter case, or any file under a `node_modules` folder (or named `node_modules`) in any letter case. A root `package.json` in any letter case is judged the same way, and one that is not a JSON object is refused too (`INVALID_DOCUMENT`); a `package.json` below the root is refused whatever it holds. Remove them to publish a data package. Its pieces may still hold link addresses, and its JavaScript any address; the facts list what is found, and the approval screen shows the code. It cannot declare a backend, a grant, trust or a plug-in; the manifest has no such keys. An older schema is migrated in memory when it is read; the files are never touched.
 
+The plug-in API version is 2. A code plug-in (a package named in `culm.json`'s `plugins`) whose `api` list does not hold 2 is refused at load, and the problem (`INVALID_DOCUMENT`) names it. A data package declares no `api`: Culm makes that declaration itself.
+
 Check one while you write it: in a folder with a `culm-package.json`, `culm check` validates the package and prints its facts. It does not measure.
 
 ## Adding one

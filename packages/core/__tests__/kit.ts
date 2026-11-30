@@ -6,7 +6,7 @@ import type {
   Run,
   SiteDocument,
 } from '../src/document/index.ts'
-import { createRegistry } from '../src/registry/index.ts'
+import { API_VERSION, createRegistry } from '../src/registry/index.ts'
 import type {
   BlockDef,
   DataSource,
@@ -121,7 +121,7 @@ export const UPPER: SettingFn = {
 export const DEMO_PLUGIN: Plugin = {
   name: 'demo',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   blocks: [DEMO],
@@ -348,7 +348,7 @@ const SHOUT: SettingFn = {
 export const KIT_PLUGIN: Plugin = {
   name: 'kit',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   kinds: { badge: BADGE },

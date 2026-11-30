@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { parse } from 'jsonc-parser'
-import { find } from '@culmjs/core'
+import { API_VERSION, find } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { folderMcpOptions, main } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -405,7 +405,7 @@ test('effects catalogue pages registered numeric settings and provides a runnabl
   project.registry.use({
     name: 'waves',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     effects: [
@@ -483,7 +483,7 @@ test('effect list continuation covers every name at one revision and refuses a s
   project.registry.use({
     name: 'waves',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     effects: names.map(name => ({ ...riseDef, name })),

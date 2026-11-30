@@ -1,5 +1,10 @@
 // A section hero with a linked button, for the GPU tests and the GPU spike: pinned sizes and pixel sample points rest on this tree.
-import { type BlockDef, type Node, type Plugin } from '@culmjs/core'
+import {
+  API_VERSION,
+  type BlockDef,
+  type Node,
+  type Plugin,
+} from '@culmjs/core'
 import { STYLES } from '../../src/cli/blank.ts'
 
 const leaf = (id: string, kind: 'text' | 'button' | 'image', name: string) => ({
@@ -282,7 +287,7 @@ const hero: BlockDef = {
 const plugin: Plugin = {
   name: 'gpu-hero',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   blocks: [hero],

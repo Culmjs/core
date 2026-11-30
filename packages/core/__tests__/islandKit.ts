@@ -1,4 +1,4 @@
-import { createRegistry } from '../src/index.ts'
+import { API_VERSION, createRegistry } from '../src/index.ts'
 import type { IslandDef, Node, Plugin, Registry } from '../src/index.ts'
 import { kitRegistry, siteWith, text } from './kit.ts'
 
@@ -34,7 +34,7 @@ export const registryWith = (
   r.use({
     name: 'isl',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust,
     islands: [def],
@@ -55,7 +55,7 @@ export const packageRegistry = (
   r.use({
     name: 'pkg',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'framed',
     islands: [def],
@@ -105,7 +105,7 @@ export const examplesFixture = () => {
   registry.use({
     name: 'isl',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'in-page',
     islands: [

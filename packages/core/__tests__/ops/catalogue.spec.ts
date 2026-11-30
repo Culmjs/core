@@ -12,7 +12,11 @@ import {
   LIVE_GUIDE,
   TOOLS_GUIDE,
 } from '../../src/ops/guide.ts'
-import { createRegistry, type Registry } from '../../src/registry/index.ts'
+import {
+  API_VERSION,
+  createRegistry,
+  type Registry,
+} from '../../src/registry/index.ts'
 import type { BlockDef, Plugin } from '../../src/registry/index.ts'
 import { counter, examplesFixture, registryWith } from '../islandKit.ts'
 import { LOOK, kitRegistry, sampleRegistry, siteWith, text } from '../kit.ts'
@@ -42,7 +46,7 @@ const islandRegistry = () => {
   r.use({
     name: 'isl',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'in-page',
     islands: [counter()],
@@ -96,7 +100,7 @@ const one = (
 const plugin = (name: string, more: Partial<Plugin>): Plugin => ({
   name,
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   ...more,
@@ -252,7 +256,7 @@ test('every registered block appears with every look and setting; every source w
   reg.use({
     name: 'data',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     guide: undefined,
@@ -360,7 +364,7 @@ test('a ready operation sets each select to its first option and each number to 
   reg.use({
     name: 'p',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     blocks: [block],
@@ -446,7 +450,7 @@ test('with 300 registered blocks, replies page through within READ_CAP and reach
     reg.use({
       name: `plug${i}`,
       version: 1,
-      api: [1],
+      api: [API_VERSION],
       runs: ['build'],
       trust: 'declarative',
       blocks: [
@@ -729,7 +733,7 @@ test('a block, kind or source with huge declarations stays within a bounded row'
   reg.use({
     name: 'big',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     blocks: [

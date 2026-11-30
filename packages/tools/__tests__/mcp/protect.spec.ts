@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  API_VERSION,
   createRegistry,
   defaultSiteStyles,
   type SiteDocument,
@@ -181,7 +182,7 @@ const framedRegistry = () => {
   reg.use({
     name: 'pkg',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'framed',
     islands: [

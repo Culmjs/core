@@ -2,7 +2,7 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { find, type Node, type SiteDocument } from '@culmjs/core'
+import { API_VERSION, find, type Node, type SiteDocument } from '@culmjs/core'
 import { memoryStore, type SiteStore } from '@culmjs/core/ops'
 import {
   kitRegistry,
@@ -351,7 +351,7 @@ const framedRegistry = () => {
   reg.use({
     name: 'pkg',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'framed',
     islands: [

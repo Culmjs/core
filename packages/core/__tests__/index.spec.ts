@@ -4,6 +4,7 @@ import * as core from '../src/index.ts'
 
 // The compatibility promise: a new public name is a decision, so it must be added here on purpose.
 const PUBLIC_NAMES = [
+  'ACT_EVENT',
   'API_VERSION',
   'BASE_SCRIPT',
   'BUDGETS',

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { emptySite, type SiteDocument } from '../../src/document/index.ts'
-import { createRegistry, insertBlock } from '../../src/registry/index.ts'
+import {
+  API_VERSION,
+  createRegistry,
+  insertBlock,
+} from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { LOOK, node } from '../kit.ts'
 import {
@@ -563,7 +567,7 @@ test('a rule problem is copied field by field: only known, short fields of the r
   r.use({
     name: 'loud',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     rules: [
       {
         name: 'loud',

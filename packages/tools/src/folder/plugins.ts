@@ -2,6 +2,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
+  API_VERSION,
   checkRows,
   createRegistry,
   emptySite,
@@ -36,7 +37,7 @@ export const readByPlugins = (file: string): boolean =>
 const LOCAL = {
   name: 'local',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['load', 'edit', 'build'],
   trust: 'declarative',
 } as const satisfies Plugin
@@ -756,7 +757,7 @@ export async function loadPlugins(
       registry.use({
         name: 'local-islands',
         version: 1,
-        api: [1],
+        api: [API_VERSION],
         runs: ['build', 'browser'],
         trust: 'in-page',
         islands,

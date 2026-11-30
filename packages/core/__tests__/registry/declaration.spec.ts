@@ -1,23 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkDeclaration } from '../../src/registry/index.ts'
+import { API_VERSION, checkDeclaration } from '../../src/registry/index.ts'
 import type { Declaration } from '../../src/registry/index.ts'
 
 const decl = (more: Partial<Declaration> = {}): Declaration => ({
   name: 'p',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   ...more,
 })
 
 test('a plug-in built for another API version is refused', () => {
-  assert.equal(
-    checkDeclaration(decl({ api: [2] }))[0]?.code,
-    'POLICY_VIOLATION',
-  )
+  for (const api of [[API_VERSION - 1], [API_VERSION + 1]])
+    assert.equal(checkDeclaration(decl({ api }))[0]?.code, 'POLICY_VIOLATION')
   assert.deepEqual(checkDeclaration(decl()), [])
+})
+
+test('the API version is 2', () => {
+  assert.equal(API_VERSION, 2)
 })
 
 test('a bad name or version is an invalid document', () => {

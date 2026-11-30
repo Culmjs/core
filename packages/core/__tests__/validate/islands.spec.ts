@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRegistry, validateSite } from '../../src/index.ts'
+import { API_VERSION, createRegistry, validateSite } from '../../src/index.ts'
 import type { Node, Registry, SiteDocument } from '../../src/index.ts'
 import { siteWith, text, twoPages } from '../kit.ts'
 import { counter, island, registryWith, withUses } from '../islandKit.ts'
@@ -39,7 +39,7 @@ test('a registered island node validates, and the registry keeps the trust of it
       r2.use({
         name: 'other',
         version: 1,
-        api: [1],
+        api: [API_VERSION],
         runs: ['build'],
         trust: 'in-page',
         islands: [counter()],
@@ -276,7 +276,7 @@ test('an island a component use sets to another island is checked as the use put
   reg.use({
     name: 'isl',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'in-page',
     islands: [counter()],
@@ -284,7 +284,7 @@ test('an island a component use sets to another island is checked as the use put
   reg.use({
     name: 'pkg',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'framed',
     islands: [counter({ name: 'foreign' })],

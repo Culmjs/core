@@ -25,6 +25,7 @@ import {
   twoPages,
 } from '../kit.ts'
 import { examplesFixture } from '../islandKit.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
 
 const reg = sampleRegistry()
 const T = { page: 'home' }
@@ -730,7 +731,7 @@ test('a bad setMotion on a 41-character block descendant identifies its exact no
   custom.use({
     name: 'policies',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     rules: [

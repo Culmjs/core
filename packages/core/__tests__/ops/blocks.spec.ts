@@ -12,7 +12,11 @@ import * as nodeOps from '../../src/ops/nodes.ts'
 import { rootOf } from '../../src/ops/trees.ts'
 import type { Op, OpResult } from '../../src/ops/types.ts'
 import { DEMO, DEMO_PLUGIN } from '../kit.ts'
-import { createRegistry, type Plugin } from '../../src/registry/index.ts'
+import {
+  API_VERSION,
+  createRegistry,
+  type Plugin,
+} from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import {
   bigPage,
@@ -576,7 +580,7 @@ test('updateBlock: a required: false mark is not carried onto a node that is no 
   const plugin = (version: number, kind: Node['kind']): Plugin => ({
     name: 'kc',
     version,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build' as const],
     trust: 'declarative' as const,
     blocks: [

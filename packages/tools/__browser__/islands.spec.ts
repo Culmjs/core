@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import {
+  API_VERSION,
   compileSite,
   createRegistry,
   policyHeader,
@@ -63,7 +64,7 @@ const registryOf = (...islands: IslandDef[]) => {
   r.use({
     name: 'isl',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'in-page',
     islands,

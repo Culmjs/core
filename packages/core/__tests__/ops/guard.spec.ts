@@ -9,6 +9,7 @@ import { validateSite } from '../../src/validate/index.ts'
 import { droppedRequired } from '../../src/validate/required.ts'
 import type { SettingFn } from '../../src/registry/index.ts'
 import { STAMP, kitRegistry, node, siteWith, text, twoPages } from '../kit.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
 
 // Goal 5 through `plan`: what a person cannot do to required content, however it is tried.
 
@@ -638,7 +639,7 @@ const markRegistry = (version = 1, fn?: SettingFn) => {
   r.use({
     name: 'mark',
     version,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     blocks: [
@@ -772,7 +773,7 @@ const chromeRegistry = (fn?: SettingFn) => {
   r.use({
     name: 'chromekit',
     version: 1,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     blocks: [
@@ -983,7 +984,7 @@ const formRegistry = (version: number) => {
   r.use({
     name: 'formkit',
     version,
-    api: [1],
+    api: [API_VERSION],
     runs: ['build'],
     trust: 'declarative',
     blocks: [

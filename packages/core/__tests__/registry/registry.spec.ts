@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { KINDS } from '../../src/document/index.ts'
-import { createRegistry } from '../../src/registry/index.ts'
+import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import type {
   BlockDef,
   DataSource,
@@ -13,7 +13,7 @@ import type {
 const plug = (more: Partial<Plugin> = {}): Plugin => ({
   name: 'p',
   version: 1,
-  api: [1],
+  api: [API_VERSION],
   runs: ['build'],
   trust: 'declarative',
   ...more,
@@ -88,7 +88,7 @@ test('a plug-in kind may not take a core kind name or repeat a plug-in kind', ()
 })
 
 test('a plug-in built for another API version is refused', () => {
-  assert.throws(() => createRegistry().use(plug({ api: [2] })))
+  assert.throws(() => createRegistry().use(plug({ api: [API_VERSION + 1] })))
 })
 
 test('lookups', () => {
