@@ -1,4 +1,4 @@
-import { KINDS } from '@culmjs/core'
+import { KINDS, TOOL_NAME } from '@culmjs/core'
 import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
 
@@ -142,7 +142,7 @@ const NODE_KEYS: Record<string, Schema> = {
   tool: {
     type: 'object',
     properties: {
-      name: str,
+      name: { type: 'string', pattern: TOOL_NAME.source, maxLength: 128 },
       description: str,
       confirm: { const: 'visitor' },
     },

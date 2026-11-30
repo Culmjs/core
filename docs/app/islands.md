@@ -52,7 +52,7 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 ]
 ```
 
-`name` and `description` are plain text, names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`.
+`name` follows the [tool name grammar](actions.md), `description` is plain text, names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`.
 
 **The event an island answers.** The contract is below. **Nothing in Culm sends it yet**; a page's own code or a test can.
 

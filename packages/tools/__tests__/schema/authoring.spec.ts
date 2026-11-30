@@ -307,3 +307,13 @@ test('declared tools: agents has one shape in site.json and another in culm.json
   ])
     assert.equal(ok(value).ok, false, JSON.stringify(value))
 })
+
+test("the schema holds a tool name to core's grammar", () => {
+  const ok = check(createRegistry())
+  const named = (name: string) =>
+    ok({ root: { kind: 'form', tool: { name, description: 'Saves.' } } }).ok
+  for (const name of ['a', 'a'.repeat(128), 'a_b-c.d'])
+    assert.equal(named(name), true, name)
+  for (const name of ['', 'a'.repeat(129), 'a b', 'é', 'a\n'])
+    assert.equal(named(name), false, JSON.stringify(name))
+})

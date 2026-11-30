@@ -16,7 +16,7 @@ All keys are optional and live in the site document at schema version 2.
 | A `field`      | `props.description`                            | The description of its parameter                                                                         |
 | An island      | `acts: [{ name, description, class, input? }]` | The acts it has, in its descriptor ([islands.md](islands.md))                                            |
 
-A `name` and a `description` are plain text: not empty after trimming, with no `<` and no `>`. Culm sets no length limit on either, no limit on how many tools a page has, and does not refuse control characters in them.
+A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop. A `description` is plain text: not empty after trimming, with no `<` and no `>`. Culm sets no length limit on a description, no limit on how many tools a page has, and does not refuse control characters in it.
 
 `acts` is not called `actions`, because a block's setting actions already have that name.
 
@@ -91,7 +91,7 @@ With `INVALID_NODE`:
 - two visible fields of a static form that post under one name;
 - a parameter with no description, label or placeholder;
 - a declaration inside a repeating node, inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
-- a `tool` with a key other than `name`, `description` and `confirm`; a name or description that is empty or not plain text; `confirm` on anything but a form's tool;
+- a `tool` with a key other than `name`, `description` and `confirm`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool;
 - two tools or acts of one name on a page;
 - `acts` on a node that is not an in-page island, beside a `tool`, empty, or naming an act the island does not declare.
 

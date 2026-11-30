@@ -39,4 +39,14 @@ export const fieldType = (props: Record<string, unknown>) =>
 export const settingType = (type: string) =>
   INPUT_TABLE.find(r => r.setting === type)?.type
 
+/** Culm's grammar for the name of a tool or act. */
+export const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/
+
+export const TOOL_NAME_RULE =
+  'A tool name is 1 to 128 characters from A-Z, a-z, 0-9, _, - and the full stop.'
+
+/** A type check first: `test` alone turns `null` into a name. */
+export const isToolName = (v: unknown): boolean =>
+  typeof v === 'string' && TOOL_NAME.test(v)
+
 export const isPlainText = (s: string): boolean => !/[<>]/.test(s)

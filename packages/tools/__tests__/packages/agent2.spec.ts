@@ -229,12 +229,21 @@ test('a package act name that is not a plain token is refused at add, at approve
     f.set('islands/stock.json', JSON.stringify(island))
     return f
   }
+  // outside core's grammar, core refuses it first; the package rule only shortens it to 40
+  const rule = (name: string) =>
+    /^[a-z]{41}$/.test(name)
+      ? /act 1 .*plain token/
+      : /^A tool name is 1 to 128/
   const refusedName = (
     p: { code: string; path?: string; message: string }[],
     name: string,
   ) => {
-    assert.equal(p[0]?.code, 'INVALID_DOCUMENT', JSON.stringify(p))
-    assert.match(p[0]!.message, /act 1 .*plain token/)
+    assert.equal(
+      p[0]?.code,
+      /^[a-z]{41}$/.test(name) ? 'INVALID_DOCUMENT' : 'INVALID_NODE',
+      JSON.stringify(p),
+    )
+    assert.match(p[0]!.message, rule(name))
     assert.ok(!p[0]!.message.includes(name))
   }
   for (const name of bad) {
@@ -270,7 +279,7 @@ test('a package act name that is not a plain token is refused at add, at approve
   })
   await writeLock(dir, lock)
   const p = await openProject(dir)
-  assert.ok(p.loaded.problems.some(x => /plain token/.test(x.message)))
+  assert.ok(p.loaded.problems.some(x => rule(bad[1]!).test(x.message)))
   assert.equal(p.registry.island('stock'), undefined)
 })
 

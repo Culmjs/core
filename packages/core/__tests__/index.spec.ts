@@ -33,6 +33,7 @@ const PUBLIC_NAMES = [
   'STATES_SCRIPT',
   'THRESHOLDS',
   'TIMELINE_SCRIPT',
+  'TOOL_NAME',
   'apply',
   'applySetting',
   'buildIdentity',

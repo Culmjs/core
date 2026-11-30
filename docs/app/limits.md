@@ -268,7 +268,7 @@ Characters, then tokens (characters divided by 4, rounded up, taken once on each
 
 | Profile  | All served, no GPU | All served, GPU | Tools    | Motion    | GPU text, no GPU | GPU text, GPU |
 | -------- | ------------------ | --------------- | -------- | --------- | ---------------- | ------------- |
-| default  | 8,911 / 2,228      | 9,827 / 2,457   | 351 / 88 | 778 / 195 | 0 / 0            | 892 / 223     |
+| default  | 8,931 / 2,233      | 9,847 / 2,462   | 371 / 93 | 778 / 195 | 0 / 0            | 892 / 223     |
 | full     | 21,157 / 5,290     | 22,308 / 5,577  | 159 / 40 | 113 / 29  | 43 / 11          | 1,191 / 298   |
 | sections | 9,835 / 2,459      | 9,835 / 2,459   | 0 / 0    | 31 / 8    | 43 / 11          | 43 / 11       |
 
@@ -276,7 +276,7 @@ The threshold is 200 tokens per session in the default profile. A figure above i
 
 | Against 200 tokens, default profile | Tokens | Result           |
 | ----------------------------------- | -----: | ---------------- |
-| Tools                               |     88 | under, by 112    |
+| Tools                               |     93 | under, by 107    |
 | Motion                              |    195 | under, by 5 only |
 
 - **Motion's result depends on one clause.** The `write` description's `, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}` (92 characters) sits in the sentence "Give motion as …". It is GPU text (ruled), is counted as GPU only and is left out without the capability. Counted as motion text as well, motion would be **870 characters, 218 tokens, over the threshold** on a GPU server.

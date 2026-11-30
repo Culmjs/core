@@ -293,3 +293,32 @@ test('a node that does more than run the tool is refused', () => {
     )
   }
 })
+
+const NAME_RULE =
+  'A tool name is 1 to 128 characters from A-Z, a-z, 0-9, _, - and the full stop.'
+
+test("a tool name follows Culm's grammar", () => {
+  const named = (name: unknown) =>
+    validateSite(
+      site([press('p', { tool: { ...tool('p'), name: name as string } })]),
+      reg,
+    ).map(p => [p.code, p.nodeId, p.message])
+  for (const name of ['a', 'a'.repeat(128), 'a_b-c.d', 'A9'])
+    assert.deepEqual(named(name), [], name)
+  // `null`, `true` and `['a']` would pass a bare `RegExp.test`
+  for (const name of [
+    '',
+    'a'.repeat(129),
+    'a b',
+    'é',
+    'a\n',
+    null,
+    true,
+    ['a'],
+  ])
+    assert.deepEqual(
+      named(name),
+      [['INVALID_NODE', 'p', NAME_RULE]],
+      JSON.stringify(name),
+    )
+})

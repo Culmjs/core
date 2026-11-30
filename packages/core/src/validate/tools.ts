@@ -7,6 +7,7 @@ import {
   type SiteDocument,
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
+import { isToolName, TOOL_NAME_RULE } from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
 import { originsOf, type Found, type Reason } from './origins.ts'
 
@@ -59,9 +60,12 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
     return [
       'A tool is a name, a description and, on a form, confirm: "visitor".',
     ]
-  for (const k of ['name', 'description'] as const)
-    if (textBad(tool[k]))
-      return [`A tool ${k} must be plain text, and not empty.`, `tool.${k}`]
+  if (!isToolName(tool.name)) return [TOOL_NAME_RULE, 'tool.name']
+  if (textBad(tool.description))
+    return [
+      'A tool description must be plain text, and not empty.',
+      'tool.description',
+    ]
   const { kind } = f.origin as { kind: string }
   if (
     tool.confirm !== undefined &&

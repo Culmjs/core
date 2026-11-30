@@ -1,6 +1,11 @@
 import type { Code } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
-import { isPlainText, settingType } from '../document/tools.ts'
+import {
+  isPlainText,
+  isToolName,
+  settingType,
+  TOOL_NAME_RULE,
+} from '../document/tools.ts'
 import type { Setting } from './block.ts'
 import type { Declaration } from './declaration.ts'
 import { sha256BytesHex } from './sha256.ts'
@@ -201,9 +206,13 @@ function actProblems(acts: unknown, bad: Bad) {
     const at = `acts.${i}`
     if (!isObj(x))
       return bad('An act needs a "name", a "description" and a "class".', at)
-    for (const k of ['name', 'description'] as const)
-      if (typeof x[k] !== 'string' || !x[k] || !isPlainText(x[k]))
-        bad(`An act "${k}" is text with no "<" or ">".`, `${at}.${k}`)
+    if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
+    const d = x.description
+    if (typeof d !== 'string' || !d || !isPlainText(d))
+      bad(
+        'An act "description" is text with no "<" or ">".',
+        `${at}.description`,
+      )
     if (seen.has(x.name)) bad('Two of its acts have one name.', `${at}.name`)
     seen.add(x.name)
     if (!['read', 'page', 'send'].includes(x.class as string))

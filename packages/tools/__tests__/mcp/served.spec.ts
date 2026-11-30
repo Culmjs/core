@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3246
+const DESCRIBE_REPLY = 3266
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -345,7 +345,7 @@ test('first_write_facts: the write description says what a first write needs, an
 const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
   tools: [
     // default: the guide in the describe reply (the field sentence names no word, but exists only for tools)
-    'update also takes tool:{name,description,confirm?:"visitor"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, text with no < or >. ',
+    'update also takes tool:{name,description,confirm?:"visitor"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, text with 1 to 128 of A-Z a-z 0-9 _ - .. ',
     "A field's props.description describes its parameter. ",
     'A person turns tools on. ',
     // full: the instructions
@@ -407,7 +407,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3246, 2979, 2664, 3246],
+    'describe reply': [3266, 2979, 2684, 3266],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -461,7 +461,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1018, 1012, 921, 910],
     'write.schema': [3252, 3174, 3170, 2468],
-    'describe reply': [3270, 3003, 2688, 3270],
+    'describe reply': [3290, 3003, 2708, 3290],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
@@ -473,10 +473,10 @@ Object.assign(FEATURE_SIZES, {
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the two ceilings of the describe reply
-  default: { tools: 351, motion: 778, gpu: 0 },
+  default: { tools: 371, motion: 778, gpu: 0 },
   full: { tools: 159, motion: 113, gpu: 43 },
   sections: { tools: 0, motion: 31, gpu: 43 },
-  'default gpu': { tools: 351, motion: 778, gpu: 892 },
+  'default gpu': { tools: 371, motion: 778, gpu: 892 },
   'full gpu': { tools: 159, motion: 113, gpu: 1191 },
   'sections gpu': { tools: 0, motion: 31, gpu: 43 },
 }

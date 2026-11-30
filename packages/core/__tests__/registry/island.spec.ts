@@ -31,6 +31,27 @@ test('an act needs a name and a description of non-empty plain text', () => {
       )
 })
 
+test("an act name follows Culm's grammar for tool names", () => {
+  for (const name of ['a', 'a'.repeat(128), 'a_b-c.d'])
+    assert.deepEqual(check([act({ name })]), [], name)
+  for (const name of ['', 'a'.repeat(129), 'a b', 'é', 'a\n', null, true])
+    assert.deepEqual(
+      islandProblems(counter({ acts: [act({ name })] as never })).map(p => [
+        p.code,
+        p.path,
+        p.message,
+      ]),
+      [
+        [
+          'INVALID_NODE',
+          'acts.0.name',
+          'A tool name is 1 to 128 characters from A-Z, a-z, 0-9, _, - and the full stop.',
+        ],
+      ],
+      JSON.stringify(name),
+    )
+})
+
 test('an act input takes only setting types that have an input row', () => {
   assert.deepEqual(
     check([act({ input: [{ key: 'to', label: 'To', type: 'link' }] })]),

@@ -952,3 +952,31 @@ test('an empty batch is refused', () => {
   assert.equal(p[0].code, 'INVALID_OPERATION')
   assert.equal(p[0].path, 'ops')
 })
+
+test('setTool is held to the tool name grammar', () => {
+  const doc = siteWith([
+    {
+      id: 'go',
+      kind: 'button',
+      name: 'go',
+      slot: {},
+      props: { label: 'Go' },
+      on: [{ on: 'click', do: { scrollTo: 't' } }],
+    },
+    text('t', 'x'),
+  ])
+  const named = (name: string) =>
+    run(
+      [
+        {
+          op: 'setTool',
+          tree: T,
+          id: 'go',
+          tool: { name, description: 'Goes.' },
+        },
+      ],
+      doc,
+    )
+  ok(named('go.now'))
+  assert.match(refused(named('go now'))[0].message, /^A tool name is 1 to 128/)
+})

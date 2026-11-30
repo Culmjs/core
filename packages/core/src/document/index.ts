@@ -6,6 +6,7 @@ export {
   isPlainText,
   postedName,
   settingType,
+  TOOL_NAME,
 } from './tools.ts'
 export type { InputRow } from './tools.ts'
 export type {
