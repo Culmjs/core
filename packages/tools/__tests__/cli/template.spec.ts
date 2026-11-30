@@ -1,7 +1,6 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -15,33 +14,26 @@ import { join } from 'node:path'
 import { parse } from 'jsonc-parser'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { compilePage } from '@culmjs/core'
-import { LOOK, STYLES } from '@culmjs/starter'
+import { BLANK_SITE, LOOK, STYLES } from '../../src/cli/blank.ts'
+import { init } from '../../src/cli/init.ts'
 import { authoringSchema } from '../../src/schema/authoring.ts'
 import { buildSite } from '../../src/build/bundle.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
+import { chromeFolder, edit, siteFolder } from '../cuj/kit.ts'
 
-const TEMPLATE = new URL('../../../starter/template/', import.meta.url).pathname
 const made: string[] = []
 after(async () => {
   for (const d of made) await rm(d, { recursive: true, force: true })
 })
 
-/** A copy of the template that finds the plug-in the way an installed site does. */
-async function copy() {
-  const dir = await mkdtemp(join(tmpdir(), 'culm-template-'))
-  made.push(dir)
-  await cp(TEMPLATE, dir, { recursive: true })
-  const pkg = join(dir, 'node_modules/@culmjs/starter')
-  await mkdir(pkg, { recursive: true })
-  await writeFile(
-    join(pkg, 'package.json'),
-    '{"name":"@culmjs/starter","type":"module","exports":"./index.js"}',
-  )
-  await writeFile(
-    join(pkg, 'index.js'),
-    `export { default } from ${JSON.stringify(import.meta.resolve('@culmjs/starter'))}\n`,
-  )
+/** A new site, as `culm init` writes it. */
+async function blank() {
+  const parent = await mkdtemp(join(tmpdir(), 'culm-template-'))
+  made.push(parent)
+  const dir = join(parent, 'site')
+  const r = await init(dir)
+  assert.ok(r.ok, JSON.stringify(r))
   return dir
 }
 async function jsonFiles(dir: string, sub = ''): Promise<string[]> {
@@ -55,8 +47,8 @@ async function jsonFiles(dir: string, sub = ''): Promise<string[]> {
   return out
 }
 
-test('the template loads and builds with no problem and no notice', async () => {
-  const dir = await copy()
+test('the blank site loads and builds with no problem and no notice', async () => {
+  const dir = await blank()
   const p = await openProject(dir)
   assert.deepEqual(p.loaded.problems, [])
   assert.deepEqual(p.loaded.notices, [])
@@ -64,8 +56,8 @@ test('the template loads and builds with no problem and no notice', async () => 
   assert.ok(r.ok, JSON.stringify(r))
 })
 
-test('the template compiles within every ceiling', async () => {
-  const p = await openProject(await copy())
+test('the blank site compiles within every ceiling', async () => {
+  const p = await openProject(await blank())
   assert.deepEqual(p.loaded.problems, [])
   const doc = p.loaded.doc!
   for (const page of doc.pages) {
@@ -79,20 +71,21 @@ test('the template compiles within every ceiling', async () => {
   }
 })
 
-test('it has a page at "/" and four pages', async () => {
-  const p = await openProject(await copy())
+test('it has a page at "/" and one page', async () => {
+  const p = await openProject(await blank())
   const pages = p.loaded.doc!.pages
-  assert.equal(pages.length, 4)
+  assert.equal(pages.length, 1)
   assert.ok(pages.some(x => x.slug === '/'))
 })
 
-test('every JSON file passes authoringSchema, names $schema and carries a comment', async () => {
-  const dir = await copy()
+test('every file of the blank site passes authoringSchema, names $schema and carries a comment', async () => {
+  const dir = await blank()
   const p = await openProject(dir)
   const check = new Ajv2020({ allErrors: true }).compile(
     JSON.parse(JSON.stringify(authoringSchema(p.registry))),
   )
-  for (const f of await jsonFiles(dir)) {
+  // package.json and culm.schema.json are not site files
+  for (const f of Object.keys(BLANK_SITE)) {
     const text = await readFile(join(dir, f), 'utf8')
     const value = parse(text)
     assert.ok(value.$schema, `${f} names no $schema`)
@@ -101,14 +94,14 @@ test('every JSON file passes authoringSchema, names $schema and carries a commen
   }
 })
 
-test('site.json look and styles equal tokens.ts', async () => {
-  const site = parse(await readFile(join(TEMPLATE, 'site.json'), 'utf8'))
+test('site.json look and styles equal blank.ts', async () => {
+  const site = parse(await readFile(join(await blank(), 'site.json'), 'utf8'))
   assert.deepEqual(site.look, LOOK)
   assert.deepEqual(site.styles, STYLES)
 })
 
 test('visit-card is used on exactly three pages', async () => {
-  const dir = TEMPLATE
+  const dir = await siteFolder()
   let n = 0
   for (const f of await readdir(join(dir, 'pages')))
     if (
@@ -120,31 +113,58 @@ test('visit-card is used on exactly three pages', async () => {
   assert.equal(n, 3)
 })
 
-test('data/menu.json has the four fields and eight rows, and every image names a file in assets/', async () => {
-  const d = parse(await readFile(join(TEMPLATE, 'data/menu.json'), 'utf8'))
+test('data/menu.json has the four fields and four rows, and every image names a file in assets/', async () => {
+  const dir = await siteFolder()
+  const d = parse(await readFile(join(dir, 'data/menu.json'), 'utf8'))
+  // the fixture has no assets/: the copy gets one small picture per row
+  await mkdir(join(dir, 'assets'))
+  for (const r of d.rows)
+    await writeFile(
+      join(dir, 'assets', r.image),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>\n',
+    )
   assert.deepEqual(Object.keys(d.fields), ['name', 'text', 'price', 'image'])
-  assert.equal(d.rows.length, 8)
+  assert.equal(d.rows.length, 4)
   for (const r of d.rows) {
     assert.ok(r.name)
-    assert.ok((await stat(join(TEMPLATE, 'assets', r.image))).isFile())
+    assert.ok((await stat(join(dir, 'assets', r.image))).isFile())
   }
-  for (const f of await readdir(join(TEMPLATE, 'assets')))
-    assert.ok((await stat(join(TEMPLATE, 'assets', f))).size < 2000)
+  for (const f of await readdir(join(dir, 'assets')))
+    assert.ok((await stat(join(dir, 'assets', f))).size < 2000)
 })
 
-test('header and footer are short forms; opening-hours is a block written as JSON with no function field', async () => {
-  const site = parse(await readFile(join(TEMPLATE, 'site.json'), 'utf8'))
+test('header and footer are short forms; hero is a block written as JSON with no function field', async () => {
+  const dir = await chromeFolder()
+  const site = parse(await readFile(join(dir, 'site.json'), 'utf8'))
   assert.equal(site.header.block, 'page-header')
   assert.equal(site.footer.block, 'page-footer')
-  const text = await readFile(
-    join(TEMPLATE, 'blocks/opening-hours.json'),
-    'utf8',
-  )
+  const text = await readFile(join(dir, 'blocks/hero.json'), 'utf8')
   assert.doesNotMatch(text, /"fn"|onInsert/)
 })
 
 test('expanding every short form and loading again gives the same document', async () => {
-  const dir = await copy()
+  const dir = await chromeFolder()
+  // the fixture has four short forms; six more, so the round trip covers many
+  const about = parse(await readFile(join(dir, 'pages/about.json'), 'utf8'))
+  await edit(
+    dir,
+    'pages/about.json',
+    ['root', 'children'],
+    [
+      ...about.root.children,
+      ...[1, 2, 3].map(n => ({
+        block: 'hero',
+        id: `morehero${n}`,
+        title: `Hero ${n}`,
+      })),
+      ...[1, 2, 3].map(n => ({
+        block: 'cards',
+        id: `morecards${n}`,
+        source: 'menu',
+        heading: `Cards ${n}`,
+      })),
+    ],
+  )
   const before = (await openProject(dir)).loaded.doc
   const shorts: [string, string][] = []
   for (const f of await jsonFiles(dir)) {
@@ -175,8 +195,8 @@ test('expanding every short form and loading again gives the same document', asy
   assert.deepEqual(after.loaded.doc, before)
 })
 
-test('every heading node of the template is required', async () => {
-  const p = await openProject(await copy())
+test('every heading node of the blank site is required', async () => {
+  const p = await openProject(await blank())
   const bad: string[] = []
   const walk = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(walk)

@@ -63,8 +63,8 @@ export interface Io {
 const USAGE = `Usage: culm <command> [options]
 
 Commands:
-  init <folder> [--blank] [--from folder]
-                               write a new bakery site (or minimal single-page site with --blank)
+  init <folder> [--from folder]
+                               write a new site
   dev [--port n]               serve the site, recompile on save (default port 4321)
   build                        write the compiled site to the output folder
   check [--chrome path] [--classes 1,2,3]
@@ -326,7 +326,6 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         full: { type: 'boolean' },
         sections: { type: 'boolean' },
         from: { type: 'string' },
-        blank: { type: 'boolean' },
         classes: { type: 'string' },
         out: { type: 'string' },
         id: { type: 'string' },
@@ -353,7 +352,6 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       port?: true
       chrome?: true
       from?: true
-      blank?: true
       classes?: true
       render?: true
     }
@@ -368,7 +366,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     render: { args: [0, 1], chrome: true, render: true },
     schema: { args: 0 },
     mcp: { args: 0, port: true, chrome: true },
-    init: { args: 1, from: true, blank: true },
+    init: { args: 1, from: true },
   }
   const want = command ? wants[command] : undefined
   if (values.full && command !== 'mcp') return usage('--full is for culm mcp.')
@@ -393,8 +391,6 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return usage(`culm ${command} has no --chrome.`)
   if (values.from !== undefined && !want.from)
     return usage(`culm ${command} has no --from.`)
-  if (values.blank && !want.blank)
-    return usage(`culm ${command} has no --blank.`)
   if (values.classes !== undefined && !want.classes)
     return usage(`culm ${command} has no --classes.`)
   for (const flag of [
@@ -458,10 +454,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
 
   if (command === 'init') {
     try {
-      const r = await init(resolve(cwd, args[0]!), {
-        from: values.from,
-        blank: values.blank,
-      })
+      const r = await init(resolve(cwd, args[0]!), { from: values.from })
       if (!r.ok) return (r.problems.forEach(p => err(`${p.message}\n`)), 1)
       const dir = args[0]!
       const shown = /^[\w@%+=:,./-]+$/.test(dir)

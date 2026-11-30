@@ -1,13 +1,4 @@
-import { after } from 'node:test'
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyEdits, modify, parse } from 'jsonc-parser'
@@ -22,37 +13,11 @@ import {
   type Row,
   type SiteDocument,
 } from '@culmjs/core'
-import { init } from '../../src/cli/init.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { protect } from '../../src/mcp/protect.ts'
 import { connectClient, files, serve } from '../mcp/serve.ts'
 import { copyFixture } from '../fixtures.ts'
-
-const made: string[] = []
-after(async () => {
-  for (const d of made.splice(0)) await rm(d, { recursive: true, force: true })
-})
-
-/** A site made by `culm init`, finding the starter the way an installed site does. */
-export async function starterFolder(): Promise<string> {
-  const parent = await mkdtemp(join(tmpdir(), 'culm-cuj-'))
-  made.push(parent)
-  const dir = join(parent, 'site')
-  const r = await init(dir)
-  if (!r.ok) throw new Error(JSON.stringify(r.problems))
-  const pkg = join(dir, 'node_modules/@culmjs/starter')
-  await mkdir(pkg, { recursive: true })
-  await writeFile(
-    join(pkg, 'package.json'),
-    '{"name":"@culmjs/starter","type":"module","exports":"./index.js"}',
-  )
-  await writeFile(
-    join(pkg, 'index.js'),
-    `export { default } from ${JSON.stringify(import.meta.resolve('@culmjs/starter'))}\n`,
-  )
-  return dir
-}
 
 /** A copy of the fixture site. */
 export const siteFolder = (): Promise<string> => copyFixture('site-basic')

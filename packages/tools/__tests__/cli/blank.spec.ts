@@ -98,14 +98,19 @@ test('the three files of BLANK_SITE load, compile and pass the schema with no pr
     assert.ok(check(parse(text)), `${file}: ${JSON.stringify(check.errors)}`)
 })
 
-test('BLANK_SITE is what init --blank writes, but for the id and name of the look', async () => {
+test('init writes exactly the files of BLANK_SITE', async () => {
   const dir = join(await tmp(), 'site')
-  const r = await init(dir, { blank: true })
+  const r = await init(dir)
   assert.ok(r.ok, JSON.stringify(r))
-  const written = (f: string) => readFile(join(dir, f), 'utf8')
-  assert.equal(BLANK_SITE['pages/home.json'], await written('pages/home.json'))
-  const site = JSON.parse(await written('site.json'))
-  site.look.id = 'default'
-  site.look.name = 'Default'
-  assert.equal(BLANK_SITE['site.json'], `${JSON.stringify(site, null, 2)}\n`)
+  assert.deepEqual(
+    r.files,
+    [
+      ...Object.keys(BLANK_SITE),
+      '.gitignore',
+      'culm.schema.json',
+      'package.json',
+    ].sort(),
+  )
+  for (const [file, text] of Object.entries(BLANK_SITE))
+    assert.equal(await readFile(join(dir, file), 'utf8'), text, file)
 })

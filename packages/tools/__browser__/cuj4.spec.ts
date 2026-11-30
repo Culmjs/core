@@ -2,6 +2,7 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import {
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -17,7 +18,7 @@ import { promisify } from 'node:util'
 import { parse } from 'jsonc-parser'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
 import { MIME } from '../src/shared.ts'
-import { edit } from '../__tests__/cuj/kit.ts'
+import { chromeFolder, edit } from '../__tests__/cuj/kit.ts'
 
 const run = promisify(execFile)
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
@@ -58,15 +59,15 @@ const h1 = (p: Page) =>
   p.evaluate<string>("document.querySelector('h1')?.textContent ?? ''")
 const heroButton = (p: Page) =>
   p.evaluate<string>(
-    "getComputedStyle([...document.querySelectorAll('a,button')].find(e => e.textContent.trim() === 'See the menu')).backgroundColor",
+    "getComputedStyle([...document.querySelectorAll('a,button')].find(e => e.textContent.trim() === 'Order')).backgroundColor",
   )
 const order = (p: Page) =>
   p.evaluate<boolean>(
-    "(t => t.indexOf('Find us on the corner') < t.indexOf('Today at the counter'))(document.body.innerText)",
+    "(t => t.indexOf('Visit us') < t.indexOf('We bake before the sun comes up.'))(document.body.innerText)",
   )
 
 test('CUJ 4: a person edits a site by hand', async t => {
-  // 1 the three packages, packed
+  // 1 the packages, packed (core and tools are used)
   await run('npm', ['run', 'pack:all'], { cwd: ROOT })
   const work = await mkdtemp(join(tmpdir(), 'culm-cuj4-'))
   cleanup.push(() => rm(work, { recursive: true, force: true }))
@@ -75,7 +76,7 @@ test('CUJ 4: a person edits a site by hand', async t => {
   const unpacked = join(work, 'unpacked')
   await mkdir(join(unpacked, 'node_modules/@culmjs'), { recursive: true })
   const packed = await readdir(PACK)
-  for (const n of ['core', 'starter', 'tools']) {
+  for (const n of ['core', 'tools']) {
     const tar = packed
       .sort()
       .find(f => f.startsWith(`culmjs-${n}-`) && f.endsWith('.tgz'))
@@ -123,6 +124,51 @@ test('CUJ 4: a person edits a site by hand', async t => {
     throw e
   }
 
+  // the blank site has nothing to recolour or reorder: the fixture site with the chrome-pkg header and footer goes over it.
+  // The plugin is a real folder in node_modules, put there after the install, which would remove it.
+  await cp(await chromeFolder(), site, {
+    recursive: true,
+    filter: f => !f.includes('/node_modules'),
+  })
+  await cp(
+    fileURLToPath(new URL('../__tests__/fixtures/chrome-pkg', import.meta.url)),
+    join(site, 'node_modules/chrome-pkg'),
+    { recursive: true },
+  )
+  // a colour list with brand, so the brand edit below goes the way it goes on a site that has one; the header,
+  // expanded into nodes, paints its button with that colour (the block paints it with the look's brand)
+  await edit(
+    site,
+    'site.json',
+    ['styles', 'colors'],
+    [{ id: 'brand', name: 'Brand', value: '#2255aa' }],
+  )
+  await run('npx', ['culm', 'expand', 'site.json', 'header'], { cwd: site })
+  const bar = parse(await readFile(join(site, 'site.json'), 'utf8')).header
+    .children[0].children as { kind: string }[]
+  const b = bar.findIndex(n => n.kind === 'button')
+  assert.ok(b >= 0, JSON.stringify(bar))
+  await edit(
+    site,
+    'site.json',
+    ['header', 'children', 0, 'children', b, 'style', 'base', 'bg'],
+    { style: 'brand' },
+  )
+  // every page shows its heading as root.children[0].title: menu and about get a hero first
+  for (const [page, title] of [
+    ['menu', 'Our bread and cakes'],
+    ['about', 'A small bakery'],
+  ] as const) {
+    const kids = parse(await readFile(join(site, `pages/${page}.json`), 'utf8'))
+      .root.children
+    await edit(
+      site,
+      `pages/${page}.json`,
+      ['root', 'children'],
+      [{ block: 'hero', id: `${page}hero`, title }, ...kids],
+    )
+  }
+
   // 4 npx culm dev, and the home page open in Chrome (nothing is intercepted: the page talks to the dev server)
   const dev: ChildProcess = spawn('npx', ['culm', 'dev', '--port', '0'], {
     cwd: site,
@@ -151,7 +197,7 @@ test('CUJ 4: a person edits a site by hand', async t => {
   await page.unblock()
   await page.setScheme('light')
   assert.deepEqual(await page.goto(`${url}/`, 15000), { ok: true })
-  assert.equal(await h1(page), 'Bread, baked before sunrise')
+  assert.equal(await h1(page), 'Fresh sourdough baked every morning here')
   const brand = await heroButton(page)
   assert.equal(await order(page), false)
 
@@ -160,12 +206,12 @@ test('CUJ 4: a person edits a site by hand', async t => {
     site,
     'pages/home.json',
     ['root', 'children', 0, 'title'],
-    'Bread, baked before sunset',
+    'Fresh sourdough baked every evening here',
   )
   await until(
     'the new heading',
     () => h1(page),
-    v => v === 'Bread, baked before sunset',
+    v => v === 'Fresh sourdough baked every evening here',
   )
   const colours = parse(await readFile(join(site, 'site.json'), 'utf8')).styles
     .colors as { id: string }[]
@@ -186,7 +232,7 @@ test('CUJ 4: a person edits a site by hand', async t => {
     site,
     'pages/home.json',
     ['root', 'children'],
-    [kids[0], kids[2], kids[1], kids[3]],
+    [kids[0], kids[2], kids[1]],
   )
   await until(
     'the new order',
@@ -212,7 +258,7 @@ test('CUJ 4: a person edits a site by hand', async t => {
   const allowed = /Allowed: (.*)/.exec(overlay)?.[1] ?? ''
   for (const k of ['column', 'row', 'text', 'image', 'button'])
     assert.ok(allowed.split(', ').includes(k), `${k} in: ${allowed}`)
-  assert.equal(await h1(page), 'Bread, baked before sunset')
+  assert.equal(await h1(page), 'Fresh sourdough baked every evening here')
   assert.equal(await order(page), true)
 
   // 7 the fix is shown, then the site is built and served by another server
@@ -230,7 +276,7 @@ test('CUJ 4: a person edits a site by hand', async t => {
   const files = (await readdir(dist, { recursive: true }))
     .filter(f => f.endsWith('index.html'))
     .sort()
-  assert.equal(files.length, 4, files.join())
+  assert.equal(files.length, 3, files.join())
 
   const server: Server = createServer(async (req, res) => {
     const p = decodeURIComponent((req.url ?? '/').split(/[?#]/)[0]!)
@@ -263,7 +309,7 @@ test('CUJ 4: a person edits a site by hand', async t => {
     const d = parse(await readFile(join(site, 'pages', f), 'utf8'))
     slugs[d.slug] = d.root.children[0].title
   }
-  assert.equal(Object.keys(slugs).length, 4)
+  assert.equal(Object.keys(slugs).length, 3)
   for (const scripts of [true, false]) {
     const view = await o.browser.newPage()
     await view.setScripts(scripts)

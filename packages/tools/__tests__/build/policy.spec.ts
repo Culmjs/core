@@ -1,46 +1,22 @@
-import test, { after } from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { policyHeader, sitePolicy } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
+import { chromeFolder } from '../cuj/kit.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { buildSite, slugProblems } from '../../src/build/bundle.ts'
 import { main } from '../../src/cli/main.ts'
 
-const TEMPLATE = new URL('../../../starter/template/', import.meta.url).pathname
-const made: string[] = []
-after(async () => {
-  for (const d of made) await rm(d, { recursive: true, force: true })
-})
-
-/** A copy of the starter template that finds the plug-in the way an installed site does. */
-async function starter() {
-  const dir = await mkdtemp(join(tmpdir(), 'culm-policy-'))
-  made.push(dir)
-  await cp(TEMPLATE, dir, { recursive: true })
-  const pkg = join(dir, 'node_modules/@culmjs/starter')
-  await mkdir(pkg, { recursive: true })
-  await writeFile(
-    join(pkg, 'package.json'),
-    '{"name":"@culmjs/starter","type":"module","exports":"./index.js"}',
-  )
-  await writeFile(
-    join(pkg, 'index.js'),
-    `export { default } from ${JSON.stringify(import.meta.resolve('@culmjs/starter'))}\n`,
-  )
-  return dir
-}
-
 const META = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
-/** SHA-256 of the starter's home page HTML with the policy `<meta>` taken out, measured at f9090f2 before this task changed any compile code. */
-const STARTER_HOME_DIGEST =
-  'c6d76dd9d69b36d918c5873bba30124ab47babd2b4e9d7b9d0ba1e1f6001eadd'
+/** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; today's code gives the same. */
+const HOME_DIGEST =
+  'e7ebe7cec8a63ce043dd7de95930fd385b7faa06d4169a741e4e3300c30d2c1d'
 
-test('the starter site has the same HTML as at f9090f2 except the policy <meta>, and carries no stage 5 key', async () => {
-  const p = await openProject(await starter())
+test('the fixture site with chrome blocks has the same HTML as at f9090f2 except the policy <meta>, and carries no stage 5 key', async () => {
+  const p = await openProject(await chromeFolder())
   assert.equal(p.loaded.doc?.backends, undefined)
   assert.equal(p.loaded.doc?.origins, undefined)
   const r = await buildSite(p)
@@ -48,7 +24,7 @@ test('the starter site has the same HTML as at f9090f2 except the policy <meta>,
   const home = await readFile(join(r.out, 'index.html'), 'utf8')
   assert.equal(
     createHash('sha256').update(home.replace(META, '')).digest('hex'),
-    STARTER_HOME_DIGEST,
+    HOME_DIGEST,
   )
   // the same scripts as before, and no file under _culm/
   assert.deepEqual(
@@ -58,8 +34,8 @@ test('the starter site has the same HTML as at f9090f2 except the policy <meta>,
   assert.ok(!r.files.some(f => f.startsWith('_culm/')))
 })
 
-test('every page of the starter carries site.policy first, _headers carries its header form, and the site is open to nothing it did not ask for', async () => {
-  const dir = await starter()
+test('every page of the fixture site carries site.policy first, _headers carries its header form, and the site is open to nothing it did not ask for', async () => {
+  const dir = await chromeFolder()
   const p = await openProject(dir)
   const r = await buildSite(p)
   assert.ok(r.ok)
@@ -71,7 +47,7 @@ test('every page of the starter carries site.policy first, _headers carries its 
   const policy = header.replace("; frame-ancestors 'self'", '')
   assert.equal(r.policyDelivery, 'header')
   const pages = r.files.filter(f => f.endsWith('index.html'))
-  assert.equal(pages.length, 4)
+  assert.equal(pages.length, 3)
   for (const f of pages) {
     const html: string = await readFile(join(r.out, f), 'utf8')
     assert.equal(META.exec(html)![1].replaceAll('&#39;', "'"), policy, f)

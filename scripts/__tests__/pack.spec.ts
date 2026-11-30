@@ -147,10 +147,7 @@ test('pack:all installs core, starter and tools; packed CLI initializes a projec
     const pkg = JSON.parse(
       readFileSync(join(app, 'my-site/package.json'), 'utf8'),
     )
-    assert.match(
-      pkg.dependencies['@culmjs/starter'],
-      /^file:.*culmjs-starter-.*\.tgz$/,
-    )
+    assert.equal(pkg.dependencies['@culmjs/starter'], undefined)
     for (const f of [
       'culm.json',
       'site.json',

@@ -11,7 +11,6 @@ const pkg = JSON.parse(
 
 test('the dependencies are pinned to exact versions, and playwright is not one', () => {
   assert.deepEqual(pkg.dependencies, {
-    '@culmjs/starter': '0.0.0',
     '@modelcontextprotocol/sdk': '1.32.2',
     htmlparser2: '12.0.0',
     'jsonc-parser': '3.3.1',

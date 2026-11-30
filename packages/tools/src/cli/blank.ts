@@ -175,6 +175,7 @@ const HOME = {
           {
             kind: 'text',
             id: 'heading',
+            required: true,
             props: {
               level: 'h1',
               textStyle: 'h1',
@@ -211,17 +212,19 @@ export const BLANK_SITE: Record<string, string> = {
   "out": "dist"
 }
 `,
-  'site.json': json({
-    $schema: './culm.schema.json',
-    name: 'My site',
-    centreMaxWidth: true,
-    look: LOOK,
-    styles: STYLES,
-    fonts: ['sys:sans'],
-    languages: [{ code: 'en' }],
-    pages: ['home.json'],
-    header: HEADER,
-    footer: FOOTER,
-  }),
-  'pages/home.json': json(HOME),
+  'site.json': `// The site: its look, its text styles, the order of its pages, and its header and footer.
+${json({
+  $schema: './culm.schema.json',
+  name: 'My site',
+  centreMaxWidth: true,
+  look: LOOK,
+  styles: STYLES,
+  fonts: ['sys:sans'],
+  languages: [{ code: 'en' }],
+  pages: ['home.json'],
+  header: HEADER,
+  footer: FOOTER,
+})}`,
+  'pages/home.json': `// The Home page: a heading and one line under it.
+${json(HOME)}`,
 }

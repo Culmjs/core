@@ -22,7 +22,7 @@ const tmp = async () => {
 const list = async (dir: string): Promise<string[]> =>
   (await readdir(dir, { recursive: true })).sort()
 
-test('init into a new folder writes the template, package.json, .gitignore and culm.schema.json, and installs nothing', async () => {
+test('init into a new folder writes the blank site, package.json, .gitignore and culm.schema.json, and installs nothing', async () => {
   const dir = join(await tmp(), 'my-site')
   const r = await init(dir)
   assert.ok(r.ok, JSON.stringify(r))
@@ -31,15 +31,19 @@ test('init into a new folder writes the template, package.json, .gitignore and c
     'culm.json',
     'site.json',
     'pages/home.json',
-    'pieces/visit-card.json',
-    'blocks/opening-hours.json',
-    'data/menu.json',
-    'assets/loaf.svg',
     'package.json',
     '.gitignore',
     'culm.schema.json',
   ])
     assert.ok(names.includes(f), `missing ${f}`)
+  for (const f of [
+    'pieces/visit-card.json',
+    'blocks/opening-hours.json',
+    'data/menu.json',
+    'assets/loaf.svg',
+    'pages/menu.json',
+  ])
+    assert.ok(!names.includes(f), `unexpected ${f}`)
   assert.ok(!existsSync(join(dir, 'node_modules')))
   assert.equal(
     await readFile(join(dir, '.gitignore'), 'utf8'),
@@ -57,7 +61,6 @@ test('the version written is the version of the running tools', async () => {
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
   assert.deepEqual(pkg.dependencies, {
     '@culmjs/core': version,
-    '@culmjs/starter': version,
     '@culmjs/tools': version,
   })
 })
@@ -111,24 +114,28 @@ test('init into a path with a space works', async () => {
   assert.ok(existsSync(join(dir, 'pages/home.json')))
 })
 
-test('--from writes file: paths to the three tarballs; a folder that lacks one of them is refused', async () => {
+test('--from writes file: paths to the two tarballs; a folder that lacks one of them is refused', async () => {
   const from = await tmp()
-  for (const n of ['core', 'starter', 'tools'])
+  for (const n of ['core', 'tools'])
     await writeFile(join(from, `culmjs-${n}-0.0.0.tgz`), '')
   const dir = join(await tmp(), 'f')
   const r = await init(dir, { from })
   assert.ok(r.ok, JSON.stringify(r))
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
-  for (const n of ['core', 'starter', 'tools'])
+  assert.deepEqual(Object.keys(pkg.dependencies), [
+    '@culmjs/core',
+    '@culmjs/tools',
+  ])
+  for (const n of ['core', 'tools'])
     assert.equal(
       pkg.dependencies[`@culmjs/${n}`],
       `file:${join(from, `culmjs-${n}-0.0.0.tgz`)}`,
     )
-  await rm(join(from, 'culmjs-starter-0.0.0.tgz'))
+  await rm(join(from, 'culmjs-tools-0.0.0.tgz'))
   const dir2 = join(await tmp(), 'g')
   const r2 = await init(dir2, { from })
   assert.ok(!r2.ok)
-  assert.match(JSON.stringify(r2), /starter/)
+  assert.match(JSON.stringify(r2), /tools/)
   assert.ok(!existsSync(dir2))
 })
 
@@ -172,14 +179,23 @@ test("init's next-step hint quotes a path with a space or a quote, and leaves a 
   assert.match(await hint('plain-site'), /Next: cd plain-site && npm install/)
 })
 
-test('init --blank writes minimal single-page project and package scripts; --from prefers highest semver', async () => {
+test('--blank is refused as an unknown option', async () => {
+  const cwd = await tmp()
+  let err = ''
+  const io = { cwd, out: () => {}, err: (s: string) => void (err += s) }
+  assert.equal(await main(['init', 'b', '--blank'], io), 2)
+  assert.match(err, /blank/)
+  assert.deepEqual(await list(cwd), [])
+})
+
+test('init writes the package scripts; --from prefers highest semver', async () => {
   const from = await tmp()
-  for (const n of ['core', 'starter', 'tools']) {
+  for (const n of ['core', 'tools']) {
     await writeFile(join(from, `culmjs-${n}-0.2.0.tgz`), '')
     await writeFile(join(from, `culmjs-${n}-0.10.0.tgz`), '')
   }
   const dir = join(await tmp(), 'blank-site')
-  const r = await init(dir, { from, blank: true })
+  const r = await init(dir, { from })
   assert.ok(r.ok, JSON.stringify(r))
   const names = await list(dir)
   assert.ok(names.includes('pages/home.json'))

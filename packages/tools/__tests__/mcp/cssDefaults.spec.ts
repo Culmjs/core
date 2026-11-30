@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { createRegistry, emptySite, type SiteDocument } from '@culmjs/core'
 import { compilePage } from '@culmjs/core/compile'
 import { plan } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { BLANK_SITE, LOOK, STYLES } from '../../src/cli/blank.ts'
+import { init } from '../../src/cli/init.ts'
 import { buildWrite } from '../../src/jsx/write.ts'
 import { JsxError, parseJsx } from '../../src/jsx/parse.ts'
 
 const registry = createRegistry()
-registry.use(starter)
 const site = (): SiteDocument => ({
   ...emptySite('Ada', LOOK),
   styles: STYLES,
@@ -49,7 +49,7 @@ test('a Google family is fetched at every weight the JSX and the site styles use
   assert.deepEqual(fonts[0]!.weights, [100, 300, 400, 600, 700])
 })
 
-test('the first write makes the starter background white; a look the author gives is kept', () => {
+test('the first write makes the blank site background white; a look the author gives is kept', () => {
   const a = build(`<Text>a</Text>`)
   assert.equal(
     (a.ops.find(o => o.op === 'setLook') as { look: { bg: string } }).look.bg,
@@ -61,7 +61,7 @@ test('the first write makes the starter background white; a look the author give
   assert.equal((looks[0] as { look: { bg: string } }).look.bg, '#111111')
 })
 
-test('a write to the header takes padding, rule and centring off the starter root', () => {
+test('a write to the header takes padding, rule and centring off the blank site root', () => {
   const doc = site()
   doc.header.style = {
     base: { padding: [16, 16, 16, 16], align: 'center', width: 'fill' },
@@ -142,15 +142,16 @@ test('font weight requests use the heading or body family according to the text 
 })
 
 test('the first write on a fresh site uses a white canvas', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const j = JSON.parse(
-    (
-      await readFile(
-        new URL('../../../starter/template/site.json', import.meta.url),
-        'utf8',
-      )
-    ).replace(/^\s*\/\/.*$/gm, ''),
-  )
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const parent = await mkdtemp(join(tmpdir(), 'culm-css-'))
+  const r = await init(join(parent, 'site'))
+  assert.ok(r.ok, JSON.stringify(r))
+  const text = await readFile(join(parent, 'site/site.json'), 'utf8')
+  await rm(parent, { recursive: true, force: true })
+  assert.equal(text, BLANK_SITE['site.json'])
+  const j = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''))
   assert.equal(j.centreMaxWidth, true)
   assert.equal(j.look.bg, '#fafaf9')
   const doc = site()
