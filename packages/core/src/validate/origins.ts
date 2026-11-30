@@ -84,6 +84,17 @@ export type ToolEntry = {
   confirm?: 'visitor'
 }
 
+/** A tool and how it is performed on its page. */
+export type ToolPlan = ToolEntry & {
+  kind: 'click' | 'form' | 'trigger' | 'act'
+  /** A live form or a trigger-loaded tool. */
+  live: boolean
+  /** How each parameter's field is found: by its `data-key`, or by the name it posts under. */
+  params: { name: string; by: 'key' | 'name'; value: string }[]
+  /** The state a click changes. */
+  state?: string
+}
+
 type Spot = { node: Node; up: Spot | null }
 
 /** Marks a node of a composed tree with the component it was copied from. */
@@ -419,6 +430,44 @@ function entries(f: Found): ToolEntry[] {
   ]
 }
 
+const KINDS = {
+  clickTrigger: 'click',
+  liveForm: 'form',
+  staticForm: 'form',
+  triggerLoaded: 'trigger',
+  islandActs: 'act',
+} as const
+
+/** The state the click trigger of a click tool sets, toggles or steps. */
+function stateOf(node: Node): string | undefined {
+  const d = triggers(node).find(t => t.on === 'click')!.do as {
+    set?: unknown
+    toggle?: unknown
+    step?: unknown
+  }
+  const name = d.set ?? d.toggle ?? d.step
+  return typeof name === 'string' ? name : undefined
+}
+
+function plans(f: Found): ToolPlan[] {
+  if (!('origin' in f)) return []
+  const { origin: o } = f
+  const live = o.kind === 'liveForm' || o.kind === 'triggerLoaded'
+  const params: ToolPlan['params'] = paramsOf(o).map(({ name, field }) =>
+    live
+      ? { name, by: 'key', value: field.props!.key as string }
+      : { name, by: 'name', value: name },
+  )
+  const state = o.kind === 'clickTrigger' ? stateOf(o.node) : undefined
+  return entries(f).map(entry => ({
+    ...entry,
+    kind: KINDS[o.kind],
+    live,
+    params,
+    ...(state === undefined ? {} : { state }),
+  }))
+}
+
 /** The tools a page declares, whether or not the site has them on. Never throws; a declaration with no single origin is left out. */
 export function toolsOf(
   doc: SiteDocument,
@@ -429,6 +478,19 @@ export function toolsOf(
     return originsOf(doc, registry, pageId).flatMap(entries)
   } catch {
     // a document too broken to read: `validateSite` says why
+    return []
+  }
+}
+
+/** `toolsOf`, each with how it is performed on the page. Never throws. */
+export function toolPlans(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): ToolPlan[] {
+  try {
+    return originsOf(doc, registry, pageId).flatMap(plans)
+  } catch {
     return []
   }
 }

@@ -103,6 +103,7 @@ const PUBLIC_NAMES = [
   'siteOutline',
   'sitePolicy',
   'textRangeFor',
+  'toolPlans',
   'toolsOf',
   'treeKey',
   'validateSite',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { toolsOf, validateSite } from '../../src/index.ts'
+import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
 import { DEMO_PLUGIN, node, siteWith, text, twoPages } from '../kit.ts'
@@ -20,8 +20,22 @@ const site = (kids: Node[], extra: Partial<SiteDocument> = {}) =>
     liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
     ...extra,
   })
-const found = (doc: SiteDocument) =>
-  validateSite(doc, reg).map(p => [p.code, p.nodeId])
+const without = (o: object, ...keys: string[]) =>
+  Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
+/** `toolPlans`, held on every page to be `toolsOf` with the four keys added. */
+const plansOf = (doc: SiteDocument, registry = reg) =>
+  doc.pages.flatMap(p => {
+    const plans = toolPlans(doc, registry, p.id)
+    assert.deepEqual(
+      plans.map(p => without(p, 'kind', 'live', 'params', 'state')),
+      toolsOf(doc, registry, p.id),
+    )
+    return plans
+  })
+const found = (doc: SiteDocument) => {
+  plansOf(doc)
+  return validateSite(doc, reg).map(p => [p.code, p.nodeId])
+}
 const bad = (id: string) => ['INVALID_NODE', id]
 
 const tool = (name: string) => ({ name, description: `Does ${name}.` })
@@ -213,6 +227,7 @@ test('a firing node that repeats or is never shown refuses the tool', () => {
   const repeat: Partial<Node> = { repeat: { source: 'projects' } }
   const judged = (kids: Node[], extra: Partial<SiteDocument> = {}) => {
     const doc = site([x, ...kids], extra)
+    plansOf(doc, known)
     return {
       said: validateSite(doc, known)
         .filter(p => p.nodeId === 'out' || p.nodeId === 'u1')
@@ -428,4 +443,101 @@ test("a tool name follows Culm's grammar", () => {
       [['INVALID_NODE', 'p', NAME_RULE]],
       JSON.stringify(name),
     )
+})
+
+/** What a plan adds to the tool's entry. */
+const how = (kids: Node[]) =>
+  plansOf(site([x, ...kids])).map(p =>
+    without(p, 'description', 'input', 'node', 'fire', 'confirm'),
+  )
+const clicking = { kind: 'click', class: 'page', live: false, params: [] }
+
+test('a click plan names the state it changes, and none for another action', () => {
+  const doing = (id: string, does: object) =>
+    press(id, {
+      // a trigger of another event sits beside the offered one
+      on: [
+        { on: 'hover', do: { toggle: 'other' } },
+        { on: 'click', do: does as never },
+      ],
+    })
+  assert.deepEqual(
+    how([
+      doing('a', { set: 'tab', to: 'two' }),
+      doing('b', { toggle: 'open' }),
+      doing('c', { step: 'slide', by: 1, over: ['1', '2'] }),
+      doing('d', { scrollTo: 'x' }),
+    ]),
+    [
+      { name: 'a', ...clicking, state: 'tab' },
+      { name: 'b', ...clicking, state: 'open' },
+      { name: 'c', ...clicking, state: 'slide' },
+      { name: 'd', ...clicking },
+    ],
+  )
+})
+
+test('a live form’s fields are found by key, a static form’s by posted name', () => {
+  const email = field('a', { key: 'a', name: 'email', label: 'Email' })
+  const live = {
+    source: 'read',
+    load: 'submit' as const,
+    send: { q: { field: 'a' } },
+  }
+  assert.deepEqual(how([form('f', [email], { tool: tool('save'), live })]), [
+    {
+      name: 'save',
+      kind: 'form',
+      class: 'send',
+      live: true,
+      params: [{ name: 'q', by: 'key', value: 'a' }],
+    },
+  ])
+  const posted = field('c', { key: 'c', name: 'email', label: 'Email' })
+  assert.deepEqual(how([form('g', [posted], { tool: tool('contact') })]), [
+    {
+      name: 'contact',
+      kind: 'form',
+      class: 'send',
+      live: false,
+      params: [{ name: 'email', by: 'name', value: 'email' }],
+    },
+  ])
+})
+
+test('a trigger-loaded plan is live and carries its firing node', () => {
+  const q = field('a', { key: 'a', label: 'Search' })
+  const out = lazy({
+    live: { source: 'read', load: 'trigger', send: { q: { field: 'a' } } },
+  })
+  const doc = site([form('f', [q, out, button('go', { on: [loads] })])])
+  const [plan, ...rest] = plansOf(doc)
+  assert.deepEqual(rest, [])
+  assert.deepEqual(
+    [plan!.kind, plan!.live, plan!.node, plan!.fire, plan!.params],
+    ['trigger', true, 'out', 'go', [{ name: 'q', by: 'key', value: 'a' }]],
+  )
+})
+
+test('each act of an island is a plan of its own, on the one node', () => {
+  const two = registryWith(
+    counter({
+      acts: [
+        { name: 'total', description: 'Read the total.', class: 'read' },
+        { name: 'reset', description: 'Start again.', class: 'page' },
+      ],
+    }),
+  )
+  const doc = site([x, island('chart', {}, { acts: ['total', 'reset'] })])
+  assert.deepEqual(
+    plansOf(doc, two).map(p => [p.name, p.kind, p.node, p.live, p.params]),
+    [
+      ['total', 'act', 'chart', false, []],
+      ['reset', 'act', 'chart', false, []],
+    ],
+  )
+})
+
+test('a document too broken to read has no plans', () => {
+  assert.deepEqual(toolPlans({} as never, reg, 'home'), [])
 })
