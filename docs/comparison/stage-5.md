@@ -1,3 +1,5 @@
+> Recorded on the `@culmjs/starter` package, which has since been removed; the comparison cannot be rerun.
+
 # Agent comparison at the end of stage 5
 
 **Status: RUN on 2026-11-27, 72 runs, measured results below.** The owner authorised the paid run and the controller ran it at `87d824e` with the command under "Commands". This file records what was checked before the run, what the run needed, the commands as run, the measured table and what the table does not answer. The result is stated as it came out; it is not a verdict on how the sites look.

@@ -2,7 +2,7 @@
 
 Culm is a JavaScript framework that builds websites from data. This page says exactly what exists in the repository today. The package is `@culmjs/core`. It has no runtime dependencies and runs in Node 22+, edge workers and the browser.
 
-This page describes the site document, validation, compilation and checked operations in `@culmjs/core`. `@culmjs/tools` provides folder sites, the CLI and [agent authoring over MCP](mcp.md#ordered-json-edits). `@culmjs/starter` supplies the site created by `culm init`.
+This page describes the site document, validation, compilation and checked operations in `@culmjs/core`. `@culmjs/tools` provides folder sites, the CLI and [agent authoring over MCP](mcp.md#ordered-json-edits).
 
 ## The idea in three sentences
 
@@ -219,7 +219,7 @@ catalogue(registry, { what: 'kinds', id: 'text' }) // one entry in full
 
 `what` is `guide`, `kinds`, `operations`, `recipes`, `blocks`, `sources` or `effects`. It is generated from the registry, so a plug-in's kinds, blocks, sources and effects appear with the core ones. The list views are terse: `guide` is rows of plain sentences on composing a section; `kinds` is one string per kind (`kind(role): setting, setting`); `operations` is one string per operation with a `legend` for the long types; `recipes` is rows `{ recipe, name, guide, ops }`; a block is `{ block, name, category, looks, guide }`; a source has its fields; an effect has its name and minimum tier. A view with an `id` returns the one entry in full: a kind's settings with their `hint` (the grammar of a shape's `geometry`, `fill` and `stroke`), an operation's fields and example, a recipe's batch (its first operation aimed at the first page of the site, which `plan` accepts as it stands), a block's settings with a ready insert (pass `site` to name the first page of the site), a source's first sample row or an effect's numeric settings. Effect detail includes a `setMotion` example for a compatible site node, or describes the required target. An unknown `id` is refused with the code of its kind and the allowed names; an unknown recipe or effect is `INVALID_OPERATION` at `id`.
 
-`GUIDE` and `RECIPES` are core data, like `OPERATIONS`: six recipes (`hero`, `split`, `cta-band`, `buttons`, `divider`, `card`) that use only site colours and leave node ids out so one can be applied twice. The five list replies `guide`, `kinds`, `operations`, `recipes` and `blocks` stay within 11,500 characters on the starter registry (10,485; 11,007 for a site that declares tools, which also lists the three tool operations; 11,449 with live data, and 11,971 with both, which is over the figure); the live operations and the `island` kind are listed only where a site or registry uses them.
+`GUIDE` and `RECIPES` are core data, like `OPERATIONS`: six recipes (`hero`, `split`, `cta-band`, `buttons`, `divider`, `card`) that use only site colours and leave node ids out so one can be applied twice. The five list replies `guide`, `kinds`, `operations`, `recipes` and `blocks` stay within 11,500 characters on the tests' fixture registry (9,679). Last measured on the former starter registry, and not again since: 11,007 for a site that declares tools, which also lists the three tool operations; 11,449 with live data, and 11,971 with both, which is over the figure. The live operations and the `island` kind are listed only where a site or registry uses them.
 
 ### Diff and restore
 
@@ -298,7 +298,7 @@ CSS-only motion ships no timeline script. The shared 20,000-byte cap applies ind
 The `measure` layer of the core says what is wrong with a rendered page, in a form an agent can act on, and confirms a repair. It has no browser in it: it takes measurements that a runner made and returns findings.
 
 - `PROBE_SCRIPT` is one function a runner evaluates in the page. It returns, for every element with a node id, its box, whether it paints, its background, clipping, text lines and size, and tap size.
-- `runChecks(input)` takes those measurements for every layout of one page, and returns findings. There are 31 checks and one row for a compile problem (`invalid`). Class 1 is a compile problem, class 2 a defect (`off-screen`, `overflow`, `h-scroll`, `overlap`, `contrast`, `tap-target`, and for shapes `shape-covers`, `shape-complex` and `raw-colour`; and the design findings `stretched-button`, `header-edge`, `hero-bare`, `orphan-heading`, `bleed-gutter`, `all-stacked`, `no-accent`, `starter-chrome`, `side-stripe`, `gradient-text`, `glow` and `emoji-icon`, each with a `fix`) and class 3 taste (`column`, `alignment`, `symmetry`, `rhythm`, `empty-band`, `line-length`, `heading-order`, `duplicate-heading`, `stacked-row`, `phone-order`). The thresholds are in `THRESHOLDS`. `runChecks` takes the document (`doc`), not a root, and unrolls the header, the page and the footer itself.
+- `runChecks(input)` takes those measurements for every layout of one page, and returns findings. There are 31 checks and one row for a compile problem (`invalid`). Class 1 is a compile problem, class 2 a defect (`off-screen`, `overflow`, `h-scroll`, `overlap`, `contrast`, `tap-target`, and for shapes `shape-covers`, `shape-complex` and `raw-colour`; and the design findings `stretched-button`, `header-edge`, `hero-bare`, `orphan-heading`, `bleed-gutter`, `all-stacked`, `no-accent`, `chrome-as-inserted`, `side-stripe`, `gradient-text`, `glow` and `emoji-icon`, each with a `fix`) and class 3 taste (`column`, `alignment`, `symmetry`, `rhythm`, `empty-band`, `line-length`, `heading-order`, `duplicate-heading`, `stacked-row`, `phone-order`). The thresholds are in `THRESHOLDS`. `runChecks` takes the document (`doc`), not a root, and unrolls the header, the page and the footer itself.
 - A finding names the check, the class, the page, the width, the theme, the direction, the nodes, what was observed, what was expected, and a `key` (`findingKey`) that is the same on every run for the same defect.
 - `buildReport` joins the findings of many cells into one `Report`, and `compareReports(old, new, doc)` says, for each earlier finding, whether it is `fixed`, still `present`, `unobservable` (every node of the finding is gone or hidden at the finding's width) or `unchecked`, and lists the findings that are new.
 - The measure profile is version 1: widths 1280, 834 and 390, themes light and dark, each direction the site's languages declare, and the default state of each part. `MEASURE_PROFILE` is that version, and a report says what the profile skipped.
@@ -321,22 +321,11 @@ The `measure` layer of the core says what is wrong with a rendered page, in a fo
 
 Read [docs/folder-sites.md](folder-sites.md) for the folder format, `.culm/` and the commands, and [docs/mcp.md](mcp.md) for the MCP tools, what `protect` refuses and the local port.
 
-## The starter
+## A new site
 
-`@culmjs/starter` is a plug-in (`trust: 'declarative'`, build only) with eight blocks and one look, written only against the public names of `@culmjs/core`. Every setting of every block is a declared action; no block has `onInsert`, and the plug-in has no setting functions, kinds or rules. An ESLint rule limits its imports to the public names of `@culmjs/core`, and `npm run check:terms` finds no product term in it. A test in `packages/starter` shows it and core's test plug-in sharing one registry and one page, and a test in `packages/tools` shows that the template compiles within every ceiling.
+`culm init` writes a blank site: `culm.json` with no plug-in, `site.json` with the default look, named styles, a header (site name and menu) and a footer (note and menu), and one page, `pages/home.json`, with a heading and one line under it. It registers no block. The data is `BLANK_SITE` in `packages/tools/src/cli/blank.ts`, and `packages/tools/__tests__/cli/blank.spec.ts` shows that it loads, compiles and passes the schema with no problem.
 
-| Block            | Looks                       | What it is                                                                                                      |
-| ---------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `page-header`    | `bar`, `centered`           | The site name, the navigation and an optional button; the navigation is required in every look                  |
-| `page-footer`    | `simple`, `columns`         | A note and optional links                                                                                       |
-| `hero`           | `plain`, `image`            | The page title (a required `h1`), a lead line and a button, with an optional image                              |
-| `text-section`   | `narrow`, `wide`            | A heading and text in a column of 640 or 960 px                                                                 |
-| `image-text`     | `image-left`, `image-right` | An image beside a heading and text                                                                              |
-| `card-grid`      | `cards`, `rows`             | A heading and one card or row for each row of a source (default source `menu`); with no rows, the heading alone |
-| `link-list`      | `plain`, `boxed`            | A heading and one link for each row of a source (default source `links`); with no rows, the heading alone       |
-| `call-to-action` | `band`, `card`              | A heading and a button                                                                                          |
-
-Tokens: colours `ink #1c1917`, `canvas #fafaf9`, `brand #b45309`, `muted #57534e`, `line #e7e5e4`; text styles `eyebrow` 11, `body` 17, `lead` 20, `h3` 24, `h2` 32, `h1` 48. New starters set `textRange` to 11–96px for regular text with `displayMax: 240` for H1/H2. Phone size, leading and tracking can be set independently. Spacing: `xs` 4, `s` 8, `m` 16, `l` 24, `xl` 40, `2xl` 64. Fonts are the system stacks only; the package ships no font file. Every heading and the navigation are required content.
+Tokens: colours `ink #1c1917`, `canvas #fafaf9`, `brand #b45309`, `muted #57534e`, `line #e7e5e4`; text styles `eyebrow` 11, `body` 17, `lead` 20, `h3` 24, `h2` 32, `h1` 48. A new site sets `textRange` to 11–96px for regular text with `displayMax: 240` for H1/H2. Phone size, leading and tracking can be set independently. Spacing: `xs` 4, `s` 8, `m` 16, `l` 24, `xl` 40, `2xl` 64. Fonts are the system stacks only. The home heading is required content.
 
 ### First run
 
@@ -348,9 +337,9 @@ npx culm dev     # serve the site; reloads on save
 npx culm build   # write the site to dist/
 ```
 
-Nothing is on npm yet, so until a release the steps above do not work. From a checkout of this repository, run `npm run pack:all` (it writes three tarballs to `.pack/`), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz`, `culmjs-starter-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
+Nothing is on npm yet, so until a release the steps above do not work. From a checkout of this repository, run `npm run pack:all` (it writes two tarballs to `.pack/`), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
 
-`culm init <folder> [--blank]` writes a 4-page bakery site (or a minimal single-page site with `--blank`) into a new or empty folder. A folder that holds anything, hidden files included, is refused, and the message lists up to five of the names found. It also writes a `package.json`, a `culm.schema.json` and a `.gitignore` (which excludes `node_modules`, `dist` and `.culm/`).
+`culm init <folder> [--from folder]` writes the blank site into a new or empty folder. A folder that holds anything, hidden files included, is refused, and the message lists up to five of the names found. It also writes a `package.json`, a `culm.schema.json` and a `.gitignore` (which excludes `node_modules`, `dist` and `.culm/`).
 
 ## Guarantees and their limits
 

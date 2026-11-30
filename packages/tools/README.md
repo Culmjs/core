@@ -5,8 +5,8 @@ The `culm` command line and the tools behind it: a folder of JSON files becomes 
 ## Commands
 
 ```
-culm init <folder> [--blank] [--from folder]
-                                    write a bakery starter (or minimal single-page site with --blank)
+culm init <folder> [--from folder]
+                                    write a blank one-page site into a new or empty folder
 culm dev [--port n]                 serve the site on 127.0.0.1 (default port 4321), recompile on save
 culm build                          write the compiled site to the output folder
 culm check [--chrome path] [--classes 1,2,3]

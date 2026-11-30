@@ -34,6 +34,8 @@ const PATTERNS = TERMS.map(
     ] as const,
 )
 
+export const ROOTS = ['packages/core/src', 'packages/tools/src']
+
 // Browser API names: matched on the line as written, since the camelCase split below would break them apart. The second leaves the
 // MCP SDK's own `modelcontextprotocol` alone.
 const API_NAMES = [
@@ -72,20 +74,14 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const roots = [
-    'packages/core/src',
-    'packages/tools/src',
-    'packages/starter/src',
-    'packages/starter/template',
-  ]
-  const missing = roots.find(r => !existsSync(r))
+  const missing = ROOTS.find(r => !existsSync(r))
   if (missing) {
     console.error(
       `${missing} not found: run check:terms from the repository root.`,
     )
     process.exit(1)
   }
-  const lines = roots.flatMap(root =>
+  const lines = ROOTS.flatMap(root =>
     termHits(readFiles(root).map(f => ({ ...f, path: `${root}/${f.path}` }))),
   )
   for (const l of lines) console.log(l)

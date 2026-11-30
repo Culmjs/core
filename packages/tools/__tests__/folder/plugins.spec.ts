@@ -110,6 +110,20 @@ test('a block file that names a function (onInsert, or a setting with fn) is ref
   assert.equal(r.registry.block('a'), undefined)
 })
 
+test('a culm.json that still lists @culmjs/starter gives one "is not installed" problem', async () => {
+  const dir = project()
+  try {
+    const r = await loadPlugins(
+      dir,
+      files({ 'culm.json': '{ "plugins": ["@culmjs/starter"] }' }),
+    )
+    assert.equal(r.problems.length, 1)
+    assert.match(r.problems[0]!.message, /is not installed/)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
 test('a package that cannot be imported is a problem at the line of its name in culm.json', async () => {
   const dir = project()
   try {

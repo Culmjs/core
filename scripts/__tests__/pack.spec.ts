@@ -87,7 +87,7 @@ test('packed core installs offline and every sub-path imports', () => {
   }
 })
 
-test('pack:all installs core, starter and tools; packed CLI initializes a project and builds the GPU delivery files', async () => {
+test('pack:all installs core and tools; packed CLI initializes a project and builds the GPU delivery files', async () => {
   const root = join(import.meta.dirname, '../..')
   const tmp = mkdtempSync(join(tmpdir(), 'culm-packall-'))
   const packDir = join(tmp, 'pack')
@@ -95,7 +95,7 @@ test('pack:all installs core, starter and tools; packed CLI initializes a projec
   mkdirSync(packDir)
   mkdirSync(app)
   try {
-    for (const ws of ['packages/core', 'packages/starter', 'packages/tools'])
+    for (const ws of ['packages/core', 'packages/tools'])
       run(
         'npm',
         ['pack', '--workspace=' + ws, '--pack-destination', packDir],
@@ -104,12 +104,8 @@ test('pack:all installs core, starter and tools; packed CLI initializes a projec
     const tars = readdirSync(packDir).filter(f => f.endsWith('.tgz'))
     const core = tars.find(f => f.startsWith('culmjs-core-'))
     const tools = tars.find(f => f.startsWith('culmjs-tools-'))
-    const starter = tars.find(f => f.startsWith('culmjs-starter-'))
-    assert.ok(
-      core && starter && tools,
-      `missing tarballs in packDir: ${tars.join()}`,
-    )
-    for (const tar of [core, starter, tools]) {
+    assert.ok(core && tools, `missing tarballs in packDir: ${tars.join()}`)
+    for (const tar of [core, tools]) {
       const files = run('tar', ['-tzf', join(packDir, tar)], tmp)
         .split('\n')
         .filter(Boolean)
@@ -122,7 +118,6 @@ test('pack:all installs core, starter and tools; packed CLI initializes a projec
       [
         'install',
         join(packDir, core),
-        join(packDir, starter),
         join(packDir, tools),
         '--prefer-offline',
         '--no-audit',
@@ -134,10 +129,7 @@ test('pack:all installs core, starter and tools; packed CLI initializes a projec
     )
     run(
       'node',
-      [
-        '-e',
-        "await import('@culmjs/core'); await import('@culmjs/starter'); await import('@culmjs/tools')",
-      ],
+      ['-e', "await import('@culmjs/core'); await import('@culmjs/tools')"],
       app,
     )
     const out = run('npx', ['culm', '--help'], app)
@@ -190,7 +182,7 @@ test('pack:all installs core, starter and tools; packed CLI initializes a projec
     )
   } finally {
     rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
-    for (const pkg of ['core', 'starter', 'tools'])
+    for (const pkg of ['core', 'tools'])
       rmSync(join(root, 'packages', pkg, 'dist'), {
         recursive: true,
         force: true,

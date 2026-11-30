@@ -1,3 +1,5 @@
+> Recorded on the `@culmjs/starter` package, which has since been removed; the comparison cannot be rerun.
+
 # Stage 5 exit record
 
 Stage 5 (live data, islands, navigation, packages and the security policy) is on the branch `stage-5`, from `main` at `f9090f2`, tasks 1 to 11 at `8a699b8`. The checkpoints are tagged locally: `culm-stage-5a` (`bfba441`), `culm-stage-5b` (`67381af`), `culm-stage-5c` (`190a79b`). `culm-stage-5d` and `culm-stage-5` are made at the commit that adds this file. Nothing is pushed or merged; the owner decides.

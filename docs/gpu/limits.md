@@ -35,6 +35,8 @@ cmp scripts/gpu-spike/ripple.wasm .superpowers/gpu-build/verify.wasm
 
 ## What a page pays
 
+The figures in this table and the next were measured on two heroes of the `@culmjs/starter` package, which has since been removed. `scripts/gpu-spike/pages.ts` now builds the heroes from a copy of that block (`packages/tools/__tests__/fixtures/gpu-hero.ts`).
+
 All columns are **bytes**, uncompressed. Shared JS = UTF-8 of actual inline parts joined with `;` + every distinct lazy JS asset that can load. The 388-byte loader (observer, fixed host path, SRI and invocation) costs **389** with its join. The host is one ES2017 minified IIFE, including its worker as a quoted minified IIFE, Blob bootstrap, vertex shader, fragment wrapper, limiter and WASM glue. No separate worker price or hidden executable in the JSON. Host SHA-256: `cad57a6f982b752fe12815f38665df5a91ea8dde6f255ce31126ccdba877a857`.
 
 | Compiled page + spike attachments                          | Compiled inline before | Inline with loader | Lazy host JS | Shared JS | JS left | WASM raw / encoded | Shade GLSL | Inert JSON | Added HTML |

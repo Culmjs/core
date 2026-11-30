@@ -317,3 +317,32 @@ Owner rulings, 2026-11-30:
 - Each tool script's limit is 3,000 bytes (was 2,500). The spike script's 2,797 bytes are within it.
 - Q8: a firing node inside a repeat, or hidden on every layout, is refused at validation.
 - Q7 (trial token): not answered.
+
+## Pins moved by removing the starter
+
+Characters unless a row says otherwise. The registry behind the first two rows changed from the starter's to the tests' fixtures (`chrome-pkg` and three blocks of `site-basic`); the rest moved with agent text that no longer names the starter's ids. "Agent text by feature and profile" above already shows the new figures; the Stage 7a sections keep theirs as measured on the starter.
+
+| Pin                                                  | Old                           | New                           |
+| ---------------------------------------------------- | ----------------------------- | ----------------------------- |
+| `catalogue blocks` reply (`stable.spec`)             | 1,368                         | 602                           |
+| Five list replies (`stable.spec`, cap 11,500)        | 10,485                        | 9,679                         |
+| `describe` reply (four pinned cases)                 | 3,236 / 2,969 / 2,654 / 3,236 | 3,233 / 2,966 / 2,651 / 3,233 |
+| Full `catalogue guide` reply (four pinned cases)     | 4,960 / 4,960 / 4,960 / 4,596 | 4,920 / 4,920 / 4,920 / 4,556 |
+| Full profile `instructions`                          | 7,633                         | 7,463                         |
+| Sections profile `instructions`                      | 6,643                         | 6,473                         |
+| `write` description (`served_budget`)                | 1,043                         | 1,018                         |
+| `write` description, default (four pinned cases)     | 1,043 / 1,037 / 946 / 935     | 1,018 / 1,012 / 921 / 910     |
+| `codexListing`                                       | 7,292                         | 7,267                         |
+| All served, default (characters / tokens)            | 9,818 / 2,455                 | 9,790 / 2,448                 |
+| All served, full (characters / tokens)               | 22,424 / 5,606                | 22,214 / 5,554                |
+| All served, sections (characters / tokens)           | 9,992 / 2,498                 | 9,822 / 2,456                 |
+| Full profile hash (`served.spec`)                    | `3e0a3df8…593a`               | `a4bfaa34…2225`               |
+| Sections profile hash (`served.spec`)                | `7efcd42e…5cfc`               | `411e022a…8832`               |
+| Home page digest (`build/policy.spec`)               | `c6d76dd9…1eadd`              | `e7ebe7ce…2c1d`               |
+| Built pages (`build/policy`, `cuj4`, browser policy) | 4                             | 3                             |
+| Pages `init` writes (`cli/template`, browser)        | 4                             | 1                             |
+| Menu rows (`cli/template`)                           | 8                             | 4                             |
+| `init` dependencies and `--from` tarballs            | 3                             | 2                             |
+| Cells measured (`recipes.spec`)                      | 4 * 12                        | 3 * 12                        |
+
+The feature costs did not move.

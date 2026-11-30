@@ -20,7 +20,7 @@ npm install
 npx culm dev
 ```
 
-`init` creates an editable 4-page bakery starter (or pass `--blank` for a minimal single-page starter). `dev` previews it locally and reloads on save. Run `npx culm check` to validate and measure pages in Chrome, or `npx culm build` in the site folder to write the site to `dist/`.
+`init` writes a blank one-page site with the default look and no plug-in. `dev` previews it locally and reloads on save. Run `npx culm check` to validate and measure pages in Chrome, or `npx culm build` in the site folder to write the site to `dist/`.
 
 ## Benchmarks: Culm vs. Astro & GSAP
 
@@ -112,7 +112,7 @@ For example, this `write` appends a section to `home`. Replace `baseRevision` wi
 }
 ```
 
-To change that title, send `{"op":"update","id":"studiotitle","text":"Studio hours"}` in the next `write` at the returned revision. You can compose original sections from nodes, including paths, strokes and gradients; starter blocks are optional.
+To change that title, send `{"op":"update","id":"studiotitle","text":"Studio hours"}` in the next `write` at the returned revision. You can compose original sections from nodes, including paths, strokes and gradients; registered blocks are optional.
 
 `culm mcp --full` exposes the general editing API, including source import (HTML/CSS, literal JSX and JSONC), catalogue, plan/apply, diff and restore. Existing integrations that call these tools directly should use `--full`. Programmatic `createMcpServer` hosts retain the full interface by default; pass `jsonOps: true` for the six authoring tools.
 
@@ -130,7 +130,6 @@ A site can also read from a web service in the browser, sign a visitor in, chang
 ## Packages and documentation
 
 - [`@culmjs/core`](docs/overview.md): document model, validation, operations and deterministic static compilation.
-- [`@culmjs/starter`](packages/starter/README.md): site template, styles and editable registered blocks.
 - [`@culmjs/tools`](docs/folder-sites.md): CLI, folder storage, dev server, browser measurement and [MCP authoring reference](docs/mcp.md).
 
 ## Development
