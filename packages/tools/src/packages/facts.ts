@@ -62,9 +62,8 @@ const NPM_DEPENDENCIES = [
 ]
 /** The files that npm owns: not a piece, never read for what a page would show. */
 export const NPM_FILE = 'package.json'
-/** In any folder and any case: a workspace glob or a disk that ignores case can give npm each of them. */
-export const isNpmFile = (path: string) =>
-  path.split('/').at(-1)!.toLowerCase() === NPM_FILE
+/** At the root, in any case: a disk that ignores case gives npm each spelling. */
+export const isNpmFile = (path: string) => path.toLowerCase() === NPM_FILE
 
 const text = (b: Uint8Array) => Buffer.from(b).toString('utf8')
 const sha256 = (b: Uint8Array | string) =>
@@ -149,13 +148,12 @@ export function computeFacts(files: Files): Facts {
     if (!isJson) continue
     const { value, strs } = scanned(body)
     for (const s of strs) for (const a of addressesIn(s)) addresses.add(a)
-    // only the exact root name is not also read as a piece
     if (isNpmFile(path)) {
       if (isObj(value))
         for (const k of NPM_DEPENDENCIES)
           if (isObj(value[k]))
             for (const d of Object.keys(value[k])) facts.dependencies.push(d)
-      if (path === NPM_FILE) continue
+      continue
     }
     // an unparsable file is read raw: the package is refused for it, and the facts stay as high as they can
     if (value === undefined) {

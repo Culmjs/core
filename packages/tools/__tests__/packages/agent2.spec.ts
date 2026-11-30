@@ -321,9 +321,15 @@ test("an island whose descriptor would be npm's file or the manifest is refused 
   const root = await add(await moved('package.js'))
   assert.ok(!root.ok, JSON.stringify(root))
   refusedFile(root.problems)
-  // only the root names are taken: in a folder it is a file like any other
-  const inFolder = await add(await moved('islands/package.js'))
+  // in a folder culm-package is a file like any other; a package.json there is refused whatever it holds
+  const inFolder = await add(await moved('islands/culm-package.js'))
   assert.ok(inFolder.ok, JSON.stringify(inFolder))
+  const nested = await add(await moved('islands/package.js'))
+  assert.ok(!nested.ok, JSON.stringify(nested))
+  assert.deepEqual(
+    nested.problems.map(p => p.message),
+    ['A data package runs nothing: remove islands/package.json.'],
+  )
   // the manifest of an added package changed by hand
   for (const module of ['package.js', 'culm-package.js']) {
     const dir = await withShop()

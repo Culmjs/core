@@ -70,7 +70,7 @@ const textOf = (files: Files, path: string) =>
 
 /** Every JSON file a package holds that Culm reads as a piece, a descriptor or the manifest: not npm's own `package.json`. */
 const jsonFiles = (files: Files) =>
-  [...files.keys()].filter(p => p.endsWith('.json') && p !== NPM_FILE)
+  [...files.keys()].filter(p => p.endsWith('.json') && !isNpmFile(p))
 
 /**
  * The problems of a package, found from its files alone: the manifest, every piece against a registry (core's, with the package's
@@ -172,13 +172,14 @@ export async function validatePackage(
       file,
       path,
     )
-  for (const file of [...files.keys()].filter(isNpmFile)) {
-    if (computeFacts(new Map([[file, files.get(file)!]])).dependencies.length)
-      bad(
-        'UNSUPPORTED_CAPABILITY',
-        'Packages inside packages are not supported.',
-        file,
-      )
+  const npmFiles = [...files.keys()].filter(isNpmFile)
+  if (facts.dependencies.length)
+    bad(
+      'UNSUPPORTED_CAPABILITY',
+      'Packages inside packages are not supported.',
+      npmFiles[0]!,
+    )
+  for (const file of npmFiles) {
     // read as npm reads it (the decoder drops a byte order mark): what is not an object here is not judged, so it is refused
     let npm: unknown
     try {
@@ -201,9 +202,12 @@ export async function validatePackage(
   if ([...files.keys()].some(p => p.toLowerCase() === 'binding.gyp'))
     runs('binding.gyp', 'binding.gyp')
   // `npm rebuild` runs the scripts of what is bundled there
-  for (const file of files.keys())
-    if (file.split('/').some(s => s.toLowerCase() === 'node_modules'))
-      runs('node_modules', file)
+  for (const file of files.keys()) {
+    const parts = file.toLowerCase().split('/')
+    if (parts.includes('node_modules')) runs('node_modules', file)
+    // below the root it is refused whatever it holds: a wider glob would link its folder
+    else if (parts.length > 1 && parts.at(-1) === NPM_FILE) runs(file, file)
+  }
   for (const s of facts.sources)
     if (!nameOk(s))
       bad(
@@ -295,7 +299,7 @@ function readManifest(
       )
     else if (
       !files.has(c.file) ||
-      c.file === NPM_FILE ||
+      isNpmFile(c.file) ||
       c.file === MANIFEST_FILE
     )
       fail(
@@ -350,7 +354,9 @@ function readManifest(
       )
     // its descriptor must not be a file that is read as something else: the facts would skip what it declares
     else if (
-      [NPM_FILE, MANIFEST_FILE].includes(c.file.replace(/\.js$/, '.json'))
+      [NPM_FILE, MANIFEST_FILE].includes(
+        c.file.replace(/\.js$/, '.json').toLowerCase(),
+      )
     )
       fail(
         `The island file "${short(c.file, 80)}" cannot be used: its descriptor would be ${c.file.replace(/\.js$/, '.json')}.`,

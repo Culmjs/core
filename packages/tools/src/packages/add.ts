@@ -21,6 +21,7 @@ import {
   computeFacts,
   fileHashes,
   fingerprint,
+  isNpmFile,
   labelled,
   short,
   type Facts,
@@ -425,6 +426,8 @@ async function place(
   from: string,
   manifest: { version: string; note?: string },
 ): Promise<Added> {
+  // package.json was judged and goes no further: its "name" would let npm link this folder in place of a real dependency
+  files = new Map([...files].filter(([p]) => !isNpmFile(p)))
   const facts = computeFacts(files)
   const print = fingerprint(files)
   const entry = {

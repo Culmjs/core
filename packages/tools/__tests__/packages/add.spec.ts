@@ -27,8 +27,13 @@ import {
 } from '../../src/packages/add.ts'
 import { toolsOf } from '@culmjs/core'
 import { approvePackage } from '../../src/packages/approve.ts'
-import { computeFacts, fingerprint } from '../../src/packages/facts.ts'
-import { readLock } from '../../src/packages/lock.ts'
+import { readPackageFiles, readPackages } from '../../src/packages/read.ts'
+import {
+  computeFacts,
+  fileHashes,
+  fingerprint,
+} from '../../src/packages/facts.ts'
+import { readLock, writeLock } from '../../src/packages/lock.ts'
 import {
   MARKER,
   bareRepo,
@@ -170,6 +175,7 @@ test('adds_from_tarball: the files land under packages/shop and the lock holds t
   ])
   assert.deepEqual(await listing(join(dir, 'packages')), ['shop'])
   const mine = await fixtureFiles()
+  mine.delete('package.json')
   const onDisk = new Map<string, Uint8Array>()
   for (const p of [...mine.keys()])
     onDisk.set(p, await readFile(join(dir, 'packages/shop', p)))
@@ -387,35 +393,143 @@ test('install_code_other_routes: package.json in any case, and any node_modules 
     )
 })
 
-test('install_code_nested: a package.json in any folder is judged, and the problem names it', async () => {
+test('install_code_nested: a package.json below the root is refused whatever it holds', async () => {
   const files = await fixtureFiles()
-  // also a valid piece, so only the npm checks can refuse it
-  const piece = JSON.parse(files.get('price-table.json')!)
-  for (const path of ['sub/package.json', 'a/b/Package.JSON']) {
-    for (const [extra, message] of [
-      [{ scripts: { postinstall: 'x' } }, runsNothing('scripts')],
-      [
-        { dependencies: { left: '1.0.0' } },
-        'Packages inside packages are not supported.',
-      ],
-    ] as const) {
+  const piece = files.get('price-table.json')!
+  for (const path of ['sub/package.json', 'a/b/Package.JSON'])
+    for (const text of [piece, '{}', '[]']) {
       const dir = await project()
       const r = refused(
-        await addTarball(
-          dir,
-          await tgz(
-            new Map(files).set(path, JSON.stringify({ ...piece, ...extra })),
-          ),
-          { from: 'shop@1.0.0' },
-        ),
+        await addTarball(dir, await tgz(new Map(files).set(path, text)), {
+          from: 'shop@1.0.0',
+        }),
       )
+      // first: a file that is no piece has problems of its own after it
       assert.deepEqual(
-        r.map(p => [p.code, p.message, p.file]),
-        [['UNSUPPORTED_CAPABILITY', message, path]],
+        [r[0]!.code, r[0]!.message, r[0]!.file],
+        [
+          'UNSUPPORTED_CAPABILITY',
+          `A data package runs nothing: remove ${path}.`,
+          path,
+        ],
       )
       assert.deepEqual(await listing(dir), ['culm.json'])
     }
+})
+
+test('npm_file_not_written: the root package.json, in any case, is judged and then left out of the folder and the lock', async () => {
+  for (const name of ['package.json', 'Package.json', 'PACKAGE.JSON']) {
+    const files = await fixtureFiles()
+    const text = files.get('package.json')!
+    files.delete('package.json')
+    const dir = await project()
+    const r = added(
+      await addTarball(dir, await tgz(files.set(name, text)), {
+        from: 'shop@1.0.0',
+      }),
+    )
+    files.delete(name)
+    const written = await readPackageFiles(dir, 'shop')
+    assert.ok('files' in written)
+    const keys = [...written.files.keys()].sort()
+    assert.deepEqual(keys, [...files.keys()].sort(), name)
+    const entry = (await readLock(dir)).packages.shop!
+    assert.deepEqual(Object.keys(entry.files).sort(), keys)
+    assert.equal(entry.fingerprint, fingerprint(written.files))
+    assert.equal(r.fingerprint, entry.fingerprint)
+    assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+    assert.equal(
+      (await readPackages(dir)).states.get('shop')!.status,
+      'approved',
+    )
   }
+  // what is not written cannot be a piece of the package
+  const files = await fixtureFiles()
+  const manifest = JSON.parse(files.get('culm-package.json')!)
+  manifest.components[0].file = 'Package.json'
+  files.delete('package.json')
+  files.set('Package.json', files.get('price-table.json')!)
+  const r = refused(
+    await addTarball(
+      await project(),
+      await tgz(files.set('culm-package.json', JSON.stringify(manifest))),
+      { from: 'shop@1.0.0' },
+    ),
+  )
+  assert.ok(
+    r.some(p => /"Package\.json" does not exist/.test(p.message)),
+    JSON.stringify(r),
+  )
+})
+
+test('a copy added earlier, with its package.json, still matches its lock and loads', async () => {
+  const dir = await project()
+  added(
+    await addTarball(dir, await tgz(await fixtureFiles()), {
+      from: 'shop@1.0.0',
+    }),
+  )
+  await writeFile(
+    join(dir, 'packages/shop/package.json'),
+    (await fixtureFiles()).get('package.json')!,
+  )
+  const old = await readPackageFiles(dir, 'shop')
+  assert.ok('files' in old)
+  const lock = await readLock(dir)
+  await writeLock(dir, {
+    ...lock,
+    packages: {
+      shop: {
+        ...lock.packages.shop!,
+        files: fileHashes(old.files),
+        fingerprint: fingerprint(old.files),
+      },
+    },
+  })
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const state = (await readPackages(dir)).states.get('shop')!
+  assert.equal(state.status, 'approved', JSON.stringify(state.problems))
+  // a newer add over it drops the file, and the old approval no longer names the bytes
+  added(
+    await addTarball(dir, await tgz(await fixtureFiles()), {
+      from: 'shop@1.0.1',
+    }),
+  )
+  assert.equal(await exists(join(dir, 'packages/shop/package.json')), false)
+  assert.equal((await readPackages(dir)).states.get('shop')!.status, 'changed')
+})
+
+test('no_shadowing: under a packages/* workspace, npm does not link a data package named like a dependency', async () => {
+  const dir = await project()
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'site',
+      private: true,
+      workspaces: ['packages/*'],
+      dependencies: { shop: '^1.0.0' },
+    }),
+  )
+  added(
+    await addTarball(dir, await tgz(await fixtureFiles()), {
+      from: 'shop@1.0.0',
+    }),
+  )
+  const install = () =>
+    runProcess('npm', ['install', '--offline', '--no-audit', '--no-fund'], {
+      cwd: dir,
+    })
+  const linked = () => exists(join(dir, 'node_modules/shop/culm-package.json'))
+  // the dependency is the registry's, which an offline npm with an empty cache cannot get
+  await assert.rejects(install(), /ENOTCACHED/)
+  assert.equal(await linked(), false)
+  // the control: with the file there, the same install takes the folder for the dependency
+  await writeFile(
+    join(dir, 'packages/shop/package.json'),
+    (await fixtureFiles()).get('package.json')!,
+  )
+  await install()
+  assert.equal(await linked(), true)
 })
 
 test('a name this disk could fold into package.json or binding.gyp by Unicode is not a package file name', async () => {
