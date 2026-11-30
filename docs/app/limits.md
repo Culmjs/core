@@ -309,10 +309,11 @@ Corrections to how the table words three results (the table is left as pasted):
 - Navigation during a call: "Inspected target navigated or closed" is the test driver's error for its own evaluation, not something a caller in the page saw.
 - DevTools route: it connected through a separate TCP port (`--remote-debugging-port`), not through the driver's pipe.
 
+Note on Q1: the protocol route and the page route both work, so no ruling is needed.
+
 Owner rulings, 2026-11-30:
 
 - WebMCP goes on to Phases 5 and 6, each phase with its own review and plan first.
 - Each tool script's limit is 3,000 bytes (was 2,500). The spike script's 2,797 bytes are within it.
 - Q8: a firing node inside a repeat, or hidden on every layout, is refused at validation.
-- Q1: the protocol route and the page route both work; no ruling is needed.
 - Q7 (trial token): not answered.
