@@ -175,8 +175,8 @@ const realOf = realpathSync.native
 
 // An agent can write in the project, so code is loaded from there only out of its own node_modules.
 // The segments are compared whole: `..x` is a folder inside the project, not a way out of it.
-function insideProject(dir: string, root: string): boolean {
-  const rel = relative(realOf(dir), root)
+function insideProject(dir: string, real: string): boolean {
+  const rel = relative(realOf(dir), real)
   const first = rel.split(sep)[0]
   return !isAbsolute(rel) && first !== '..' && first !== 'node_modules'
 }
@@ -549,10 +549,14 @@ export async function loadPlugins(
             refuse('INVALID_DOCUMENT', found.error)
             continue
           }
-          if (insideProject(dir, found.root)) {
+          // The entry too: a package root above the project can name a file inside it, and then the path shown is that file.
+          const within = [found.root, found.entry].find(path =>
+            insideProject(dir, path),
+          )
+          if (within !== undefined) {
             refuse(
               'POLICY_VIOLATION',
-              `Plug-in "${name}" is inside the project (${found.root}). A code plug-in is loaded only from node_modules.`,
+              `Plug-in "${name}" is inside the project (${within}). A code plug-in is loaded only from node_modules.`,
             )
             continue
           }

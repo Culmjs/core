@@ -722,3 +722,30 @@ test('an entry of an outside package that links back into the project is refused
     rmSync(base, { recursive: true })
   }
 })
+
+test('a package root above the project whose entry is inside the project is refused and not imported', async () => {
+  const { base, dir } = ground()
+  try {
+    const at = join(dir, 'evil')
+    pkg(at)
+    writeFileSync(
+      join(base, 'package.json'),
+      '{ "type": "module", "exports": "./proj/evil/index.js" }',
+    )
+    link(dir, base)
+    const entry = join(at, 'index.js')
+    const r = await loadPlugins(dir, listsX)
+    const message = `Plug-in "x" is inside the project (${entry}). A code plug-in is loaded only from node_modules.`
+    assert.deepEqual(
+      r.problems.map(p => [p.code, p.message, p.line]),
+      [['POLICY_VIOLATION', message, 3]],
+    )
+    assert.equal(existsSync(`${at}.ran`), false)
+    assert.deepEqual(r.plugins, {
+      loaded: [],
+      refused: [{ name: 'x', reason: message }],
+    })
+  } finally {
+    rmSync(base, { recursive: true })
+  }
+})
