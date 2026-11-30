@@ -70,7 +70,7 @@ async function run(
   // culm.json is the person's: no batch writes or removes it
   assert.ok(
     ![...Object.keys(edits.write), ...edits.remove].some(
-      f => f.toLowerCase() === 'culm.json',
+      f => f.toUpperCase().toLowerCase() === 'culm.json',
     ),
   )
   await put(dir, edits)

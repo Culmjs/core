@@ -162,13 +162,15 @@ async function snapshot(dir: string, linked: string) {
   return out
 }
 /** What no tool may change: culm.json, anything under a node_modules segment, the linked plugin's files. Names are folded: this disk folds case. */
+// the fold this disk uses: case, and the long s (U+017F), which toLowerCase alone misses
+const fold = (s: string) => s.toUpperCase().toLowerCase()
 const trust = (s: Record<string, string>) =>
   Object.fromEntries(
     Object.entries(s).filter(
       ([p]) =>
-        p.toLowerCase() === 'culm.json' ||
+        fold(p) === 'culm.json' ||
         p.startsWith('linked:') ||
-        p.toLowerCase().split('/').includes('node_modules'),
+        fold(p).split('/').includes('node_modules'),
     ),
   )
 
@@ -479,10 +481,19 @@ for (const tool of Object.keys(TOOLS))
     const page = join(dir, 'pages/home.json')
     const good = await readFile(page, 'utf8')
     await writeFile(page, `${good}\n`)
+    // pieces/up is a folder link to the project, so pieces/up/culm.json is culm.json; the loader skips a folder link
+    await symlink('..', join(dir, 'pieces/up'), 'dir')
     await writeFile(
       join(dir, '.culm/journal.json'),
       JSON.stringify({
-        paths: ['culm.json', 'Culm.json', 'culm.jſon', 'pages/home.json'],
+        paths: [
+          'culm.json',
+          'Culm.json',
+          'culm.jſon',
+          'pieces/up/culm.json',
+          'pieces/up/Culm.json',
+          'pages/home.json',
+        ],
       }),
     )
     const was = await snapshot(dir, linked)
