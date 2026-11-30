@@ -8,7 +8,12 @@ import type { Rule } from './rule.ts'
 import { checkedEffect, rise, type RegisteredEffect } from './effect.ts'
 import { gpuAuthority, type GpuCapability, type GpuOptions } from './gpu.ts'
 import { contours, rippleField } from './gpuBuiltins.ts'
-import type { IslandDef, RegisteredIsland } from './island.ts'
+import {
+  integrityOf,
+  TOOL_SCRIPT_MAX,
+  type IslandDef,
+  type RegisteredIsland,
+} from './island.ts'
 
 export type Plugin = Declaration & {
   blocks?: BlockDef[]
@@ -18,6 +23,20 @@ export type Plugin = Declaration & {
   islands?: IslandDef[]
   kinds?: Record<string, KindSpec>
   settingFns?: Record<string, SettingFn>
+  /**
+   * Experimental. Finished script text that runs in every visitor's browser on pages with tools. Only a plug-in that runs in the
+   * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
+   */
+  toolScript?: { code: string }
+}
+
+/** The site's one tool script as the registry holds it, with the path it is served at. */
+export type ToolScript = {
+  plugin: string
+  path: '_culm/agent.js'
+  integrity: string
+  bytes: number
+  code: string
 }
 
 /** An npm package a person approved in the project: only a `trusted` one may run its islands in the page. */
@@ -43,6 +62,7 @@ export type Registry = {
   effects(): RegisteredEffect[]
   kinds(): ReadonlyMap<string, KindSpec>
   settingFn(name: string): SettingFn | undefined
+  toolScript(): ToolScript | undefined
   /** Each registered plug-in's name and version, in name order. */
   plugins(): { name: string; version: number }[]
 }
@@ -76,6 +96,7 @@ export function createRegistry({
   }
   const kinds = new Map<string, KindSpec>()
   const fns = new Map<string, SettingFn>()
+  let toolScript: ToolScript | undefined
 
   // Collects a plug-in's entries, refusing a name taken in `into`, in the core kinds, or earlier in the same plug-in.
   function stage<T>(
@@ -95,6 +116,43 @@ export function createRegistry({
       add.set(name, v)
     }
     return add
+  }
+
+  // The text will run in visitors' browsers: each property is read once, so what is checked is what is held.
+  function stageToolScript(p: Plugin, plugin: string): ToolScript | undefined {
+    const field: unknown = p.toolScript
+    if (field === undefined) return toolScript
+    const refuse = (why: string): never => {
+      throw new Error(`Plug-in "${plugin}": ${why}`)
+    }
+    const code = (field as { code?: unknown } | null)?.code
+    if (typeof code !== 'string' || !code)
+      return refuse('its tool script needs "code", a non-empty string.')
+    const runs: unknown = p.runs
+    if (!Array.isArray(runs) || !runs.includes('browser'))
+      return refuse('a tool script needs "runs" to include "browser".')
+    if (p.trust !== 'in-page')
+      return refuse('a tool script needs "trust" to be "in-page".')
+    if (held.has(plugin))
+      return refuse(
+        'it is named like a package of the project, and a package may not supply a tool script.',
+      )
+    const data = new TextEncoder().encode(code)
+    if (data.length > TOOL_SCRIPT_MAX)
+      return refuse(
+        `its tool script is ${data.length} bytes; the most is ${TOOL_SCRIPT_MAX}.`,
+      )
+    if (toolScript)
+      return refuse(
+        `a site has one tool script, and plug-in "${toolScript.plugin}" already supplies it.`,
+      )
+    return Object.freeze({
+      plugin,
+      path: '_culm/agent.js',
+      integrity: integrityOf(data),
+      bytes: data.length,
+      code,
+    })
   }
 
   return {
@@ -168,7 +226,9 @@ export function createRegistry({
         fns,
         Object.entries(p.settingFns ?? {}),
       )
+      const script = stageToolScript(p, name)
       plugins.set(name, version)
+      toolScript = script
       for (const [m, add] of [
         [blocks, b],
         [sources, s],
@@ -192,6 +252,7 @@ export function createRegistry({
     effects: () => [...effects.values()],
     kinds: () => new Map(kinds),
     settingFn: name => fns.get(name),
+    toolScript: () => toolScript,
     plugins: () =>
       [...plugins]
         .map(([name, version]) => ({ name, version }))

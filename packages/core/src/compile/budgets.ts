@@ -1,5 +1,5 @@
 import type { Problem } from '../document/index.ts'
-import { ISLAND_MODULE_MAX } from '../registry/island.ts'
+import { ISLAND_MODULE_MAX, TOOL_SCRIPT_MAX } from '../registry/island.ts'
 
 export const BUDGETS = {
   /** Base, states, timeline and the GPU loader and host. */
@@ -11,6 +11,8 @@ export const BUDGETS = {
   islandsScript: 3_500,
   /** One island module, unless it declares less. */
   islandModule: ISLAND_MODULE_MAX,
+  /** The one tool script of a site; checked when its plug-in registers, so `checkBudgets` has no row for it. */
+  toolScript: TOOL_SCRIPT_MAX,
   baseScript: 10_000,
   statesScript: 6_193,
   timelineScript: 8_192,

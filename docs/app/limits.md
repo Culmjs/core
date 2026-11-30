@@ -269,8 +269,8 @@ Characters, then tokens (characters divided by 4, rounded up, taken once on each
 | Profile  | All served, no GPU | All served, GPU | Tools    | Motion    | GPU text, no GPU | GPU text, GPU |
 | -------- | ------------------ | --------------- | -------- | --------- | ---------------- | ------------- |
 | default  | 8,948 / 2,237      | 9,864 / 2,466   | 388 / 97 | 778 / 195 | 0 / 0            | 892 / 223     |
-| full     | 21,157 / 5,290     | 22,308 / 5,577  | 159 / 40 | 113 / 29  | 43 / 11          | 1,191 / 298   |
-| sections | 9,835 / 2,459      | 9,835 / 2,459   | 0 / 0    | 31 / 8    | 43 / 11          | 43 / 11       |
+| full     | 21,175 / 5,294     | 22,326 / 5,582  | 177 / 45 | 113 / 29  | 43 / 11          | 1,191 / 298   |
+| sections | 9,853 / 2,464      | 9,853 / 2,464   | 18 / 5   | 31 / 8    | 43 / 11          | 43 / 11       |
 
 The threshold is 200 tokens per session in the default profile. A figure above it means the text is replaced by one line naming a lookup call, which is not designed.
 
@@ -282,8 +282,22 @@ The threshold is 200 tokens per session in the default profile. A figure above i
 - **Motion's result depends on one clause.** The `write` description's `, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}` (92 characters) sits in the sentence "Give motion as …". It is GPU text (ruled), is counted as GPU only and is left out without the capability. Counted as motion text as well, motion would be **870 characters, 218 tokens, over the threshold** on a GPU server.
 - The full profile's GPU guide row names `setMotion` and `motion` and is counted as GPU only, for the same reason.
 - The 43 characters left without GPU are the `gpuHostScript` and `gpuShaderData` ceilings in the full and sections `describe` replies. The default `describe` reply of a GPU server also has `features` (24 characters), counted in "All served" and not in "GPU text".
+- The 18 characters of tools text in the full and sections `describe` replies are the `toolScript` ceiling (`"toolScript":3000,`).
 - The full profile's tools figure is for a site with no tools, and includes the 81-character pointer to `setTool` in its `instructions`. A site with tools also gets the tools guide row and operation lines (see "Authoring text" above).
 - Not measured: the other `catalogue` replies, examples, refusals and the live-data variants.
+
+## Pins moved by the tool-script ceiling
+
+`BUDGETS.toolScript` is served in the full and sections `describe` replies. Characters, then tokens.
+
+| Pin (`served.spec`, `feature_split`)    | Old            | New            |
+| --------------------------------------- | -------------- | -------------- |
+| `describe` reply, full and sections     | 593            | 611            |
+| Tools cost, full (with and without GPU) | 159            | 177            |
+| Tools cost, sections (same)             | 0              | 18             |
+| All served, full                        | 21,157 / 5,290 | 21,175 / 5,294 |
+| All served, full, GPU                   | 22,308 / 5,577 | 22,326 / 5,582 |
+| All served, sections                    | 9,835 / 2,459  | 9,853 / 2,464  |
 
 ## WebMCP first task
 

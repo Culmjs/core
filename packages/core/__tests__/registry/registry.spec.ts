@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { KINDS } from '../../src/document/index.ts'
-import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
+import {
+  API_VERSION,
+  createRegistry,
+  TOOL_SCRIPT_MAX,
+} from '../../src/registry/index.ts'
+import { BUDGETS } from '../../src/compile/budgets.ts'
+import { integrityOf } from '../../src/registry/island.ts'
 import type {
   BlockDef,
   DataSource,
@@ -183,4 +189,107 @@ test('a guide that is not a string (a number, a list of 600 items, an object wit
   const r = createRegistry()
   r.use(plug({ blocks: [{ ...blk('b'), guide: '' }] }))
   assert.equal(r.plugins().length, 1)
+})
+
+const scripted = (code: unknown, more: Partial<Plugin> = {}): Plugin =>
+  plug({
+    runs: ['build', 'browser'],
+    trust: 'in-page',
+    toolScript: { code } as { code: string },
+    ...more,
+  })
+
+test('tool script: held with its path, integrity and byte count, up to exactly 3,000 bytes', () => {
+  assert.equal(TOOL_SCRIPT_MAX, 3_000)
+  assert.equal(BUDGETS.toolScript, TOOL_SCRIPT_MAX)
+  const r = createRegistry()
+  assert.equal(r.toolScript(), undefined)
+  const code = '€'.repeat(1000) // 1,000 characters, 3,000 bytes
+  r.use(scripted(code))
+  const held = r.toolScript()!
+  assert.deepEqual(held, {
+    plugin: 'p',
+    path: '_culm/agent.js',
+    integrity: integrityOf(new TextEncoder().encode(code)),
+    bytes: 3000,
+    code,
+  })
+  assert.ok(Object.isFrozen(held))
+})
+
+test('tool script: every refusal names the plug-in', () => {
+  const refused: [string, Plugin][] = [
+    ['code missing', scripted(undefined)],
+    ['code empty', scripted('')],
+    ['code not a string', scripted(1)],
+    ['code a String object', scripted(new String('x'))],
+    ['toolScript null', plug({ ...scripted('x'), toolScript: null as never })],
+    [
+      'toolScript a string',
+      plug({ ...scripted('x'), toolScript: 'x' as never }),
+    ],
+    ['3,001 bytes', scripted('x'.repeat(3001))],
+    ['3,003 bytes', scripted('€'.repeat(1001))],
+    ['runs without browser', scripted('x', { runs: ['build'] })],
+    ['runs a string', scripted('x', { runs: 'browser' as never })],
+    ['trust declarative', scripted('x', { trust: 'declarative' })],
+    ['trust framed', scripted('x', { trust: 'framed' })],
+    ['a held package name', scripted('x', { name: 'held' })],
+  ]
+  for (const [why, p] of refused) {
+    const r = createRegistry({ packages: [{ name: 'held' }] })
+    assert.throws(
+      () => r.use(p),
+      new RegExp(`^Error: Plug-in "${p.name}":`),
+      why,
+    )
+    assert.deepEqual([r.plugins(), r.toolScript()], [[], undefined], why)
+  }
+})
+
+test('tool script: a second one is refused, naming both plug-ins', () => {
+  const r = createRegistry()
+  r.use(scripted('a', { name: 'first' }))
+  const held = r.toolScript()
+  assert.throws(
+    () => r.use(scripted('b', { name: 'second', blocks: [blk('b')] })),
+    /^Error: Plug-in "second":.*"first"/,
+  )
+  assert.equal(r.toolScript(), held)
+  assert.deepEqual(r.plugins(), [{ name: 'first', version: 1 }])
+  assert.deepEqual(r.blocks(), [])
+})
+
+test('refused_registers_nothing', () => {
+  const r = createRegistry()
+  r.use(plug({ name: 'q', blocks: [blk('b')] }))
+  const state = () => [r.blocks(), r.plugins(), r.toolScript()]
+  const before = state()
+  assert.throws(
+    () => r.use(scripted('', { blocks: [blk('c')] })),
+    /^Error: Plug-in "p":/,
+  )
+  assert.deepEqual(state(), before)
+  assert.throws(() => r.use(scripted('x', { blocks: [blk('b')] })), /"b"/)
+  assert.deepEqual(state(), before)
+})
+
+test('tool script: the field and its code are read once, so what was checked is what is held', () => {
+  const reads = { toolScript: 0, code: 0 }
+  const r = createRegistry()
+  const p = plug({ runs: ['browser'], trust: 'in-page' })
+  Object.defineProperty(p, 'toolScript', {
+    get: () => {
+      reads.toolScript++
+      return {
+        get code() {
+          return reads.code++ ? 'x'.repeat(9000) : 'ok'
+        },
+      }
+    },
+  })
+  r.use(p)
+  assert.deepEqual(reads, { toolScript: 1, code: 1 })
+  assert.equal(r.toolScript()!.code, 'ok')
+  assert.equal(r.toolScript()!.bytes, 2)
 })

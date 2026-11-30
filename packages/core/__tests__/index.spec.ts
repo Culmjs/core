@@ -35,6 +35,7 @@ const PUBLIC_NAMES = [
   'THRESHOLDS',
   'TIMELINE_SCRIPT',
   'TOOL_NAME',
+  'TOOL_SCRIPT_MAX',
   'apply',
   'applySetting',
   'buildIdentity',

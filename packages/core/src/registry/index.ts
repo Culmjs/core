@@ -24,7 +24,7 @@ export { API_VERSION, checkDeclaration } from './declaration.ts'
 export type { Declaration } from './declaration.ts'
 export type { EffectDef, RegisteredEffect } from './effect.ts'
 export type { GpuCapability, GpuEffectDef, GpuOptions } from './gpu.ts'
-export { ISLAND_NAME, islandProblems } from './island.ts'
+export { ISLAND_NAME, islandProblems, TOOL_SCRIPT_MAX } from './island.ts'
 export type {
   IslandAct,
   IslandDef,
@@ -32,5 +32,5 @@ export type {
   RegisteredIsland,
 } from './island.ts'
 export { createRegistry } from './registry.ts'
-export type { PackageEntry, Plugin, Registry } from './registry.ts'
+export type { PackageEntry, Plugin, Registry, ToolScript } from './registry.ts'
 export type { Rule } from './rule.ts'

@@ -355,6 +355,8 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     // default and full: the write schema, insert.node then update
     ',"tool":{"type":"object"}',
     ',"tool":{"anyOf":[{"type":"object"},{"type":"null"}]}',
+    // full and sections: a ceiling in the describe reply
+    '"toolScript":3000,',
   ],
   motion: [
     // default: the guide in the describe reply
@@ -437,7 +439,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [593, 593, 571, 550],
+    'describe reply': [611, 593, 589, 568],
     'guide reply': [4553, 4553, 4553, 4553],
   },
   sections: {
@@ -452,7 +454,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [593, 593, 571, 550],
+    'describe reply': [611, 593, 589, 568],
   },
 }
 // the same with the GPU capability: only these differ
@@ -474,11 +476,11 @@ Object.assign(FEATURE_SIZES, {
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the two ceilings of the describe reply
   default: { tools: 388, motion: 778, gpu: 0 },
-  full: { tools: 159, motion: 113, gpu: 43 },
-  sections: { tools: 0, motion: 31, gpu: 43 },
+  full: { tools: 177, motion: 113, gpu: 43 },
+  sections: { tools: 18, motion: 31, gpu: 43 },
   'default gpu': { tools: 388, motion: 778, gpu: 892 },
-  'full gpu': { tools: 159, motion: 113, gpu: 1191 },
-  'sections gpu': { tools: 0, motion: 31, gpu: 43 },
+  'full gpu': { tools: 177, motion: 113, gpu: 1191 },
+  'sections gpu': { tools: 18, motion: 31, gpu: 43 },
 }
 
 test('feature_split: the served characters of each profile, with and without each feature’s text', async () => {
