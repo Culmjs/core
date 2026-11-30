@@ -387,6 +387,37 @@ test('install_code_other_routes: package.json in any case, and any node_modules 
     )
 })
 
+test('install_code_nested: a package.json in any folder is judged, and the problem names it', async () => {
+  const files = await fixtureFiles()
+  // also a valid piece, so only the npm checks can refuse it
+  const piece = JSON.parse(files.get('price-table.json')!)
+  for (const path of ['sub/package.json', 'a/b/Package.JSON']) {
+    for (const [extra, message] of [
+      [{ scripts: { postinstall: 'x' } }, runsNothing('scripts')],
+      [
+        { dependencies: { left: '1.0.0' } },
+        'Packages inside packages are not supported.',
+      ],
+    ] as const) {
+      const dir = await project()
+      const r = refused(
+        await addTarball(
+          dir,
+          await tgz(
+            new Map(files).set(path, JSON.stringify({ ...piece, ...extra })),
+          ),
+          { from: 'shop@1.0.0' },
+        ),
+      )
+      assert.deepEqual(
+        r.map(p => [p.code, p.message, p.file]),
+        [['UNSUPPORTED_CAPABILITY', message, path]],
+      )
+      assert.deepEqual(await listing(dir), ['culm.json'])
+    }
+  }
+})
+
 test('a name this disk could fold into package.json or binding.gyp by Unicode is not a package file name', async () => {
   // APFS folds U+017F to "s": such a name opens as the plain one
   for (const name of ['package.j\u017fon', 'culm-package.j\u017fon']) {

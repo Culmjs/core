@@ -7,6 +7,7 @@ import { parseFile, type JsonPath } from '../folder/jsonc.ts'
 import type { Located } from '../folder/plugins.ts'
 import {
   computeFacts,
+  isNpmFile,
   NPM_FILE,
   short,
   type Facts,
@@ -163,15 +164,6 @@ export async function validatePackage(
     walk(parse(file).value, [])
   }
   const facts = computeFacts(files)
-  // a disk that ignores case gives npm these under any case
-  const named = (name: string) =>
-    [...files.keys()].filter(p => p.toLowerCase() === name)
-  if (facts.dependencies.length)
-    bad(
-      'UNSUPPORTED_CAPABILITY',
-      'Packages inside packages are not supported.',
-      named(NPM_FILE)[0]!,
-    )
   // a workspace glob over packages/* links this folder, and npm then runs what these name
   const runs = (message: string, file: string, path: JsonPath = []) =>
     bad(
@@ -180,7 +172,13 @@ export async function validatePackage(
       file,
       path,
     )
-  for (const file of named(NPM_FILE)) {
+  for (const file of [...files.keys()].filter(isNpmFile)) {
+    if (computeFacts(new Map([[file, files.get(file)!]])).dependencies.length)
+      bad(
+        'UNSUPPORTED_CAPABILITY',
+        'Packages inside packages are not supported.',
+        file,
+      )
     // read as npm reads it (the decoder drops a byte order mark): what is not an object here is not judged, so it is refused
     let npm: unknown
     try {
@@ -199,8 +197,9 @@ export async function validatePackage(
     if (isObj(npm.directories) && Object.hasOwn(npm.directories, 'bin'))
       runs('"directories.bin" from package.json', file, ['directories', 'bin'])
   }
-  // npm builds it with no script
-  if (named('binding.gyp').length) runs('binding.gyp', 'binding.gyp')
+  // npm builds it with no script; a disk that ignores case finds it under any case
+  if ([...files.keys()].some(p => p.toLowerCase() === 'binding.gyp'))
+    runs('binding.gyp', 'binding.gyp')
   // `npm rebuild` runs the scripts of what is bundled there
   for (const file of files.keys())
     if (file.split('/').some(s => s.toLowerCase() === 'node_modules'))

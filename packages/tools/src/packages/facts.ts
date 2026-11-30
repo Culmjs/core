@@ -62,6 +62,9 @@ const NPM_DEPENDENCIES = [
 ]
 /** The files that npm owns: not a piece, never read for what a page would show. */
 export const NPM_FILE = 'package.json'
+/** In any folder and any case: a workspace glob or a disk that ignores case can give npm each of them. */
+export const isNpmFile = (path: string) =>
+  path.split('/').at(-1)!.toLowerCase() === NPM_FILE
 
 const text = (b: Uint8Array) => Buffer.from(b).toString('utf8')
 const sha256 = (b: Uint8Array | string) =>
@@ -146,8 +149,8 @@ export function computeFacts(files: Files): Facts {
     if (!isJson) continue
     const { value, strs } = scanned(body)
     for (const s of strs) for (const a of addressesIn(s)) addresses.add(a)
-    // in any case it is npm's on a disk that ignores case; only the exact name is not also read as a piece
-    if (path.toLowerCase() === NPM_FILE) {
+    // only the exact root name is not also read as a piece
+    if (isNpmFile(path)) {
       if (isObj(value))
         for (const k of NPM_DEPENDENCIES)
           if (isObj(value[k]))
