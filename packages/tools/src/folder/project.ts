@@ -12,6 +12,7 @@ import {
   loadPlugins,
   readByPlugins,
   type Located,
+  type PluginRecord,
   type ProjectConfig,
 } from './plugins.ts'
 
@@ -21,6 +22,7 @@ export type Project = {
   config: ProjectConfig
   loaded: Loaded
   links: Links
+  plugins: PluginRecord
   /** What the folder holds that a build uses (fonts so far). */
   held: Awaited<ReturnType<typeof readHeld>>
 }
@@ -32,6 +34,7 @@ type CachedProject = {
   config: ProjectConfig
   pluginProblems: Located[]
   pluginNotices: Located[]
+  plugins: PluginRecord
   loaded: Loaded
 }
 
@@ -64,6 +67,7 @@ export async function openProject(dir: string): Promise<Project> {
         dir,
         registry: cached.registry,
         config: cached.config,
+        plugins: cached.plugins,
         loaded: {
           ...cached.loaded,
           doc:
@@ -87,6 +91,7 @@ export async function openProject(dir: string): Promise<Project> {
           config: cached.config,
           problems: cached.pluginProblems,
           notices: cached.pluginNotices,
+          plugins: cached.plugins,
         }
       : await loadPlugins(dir, files, packages)
     const loaded = await loadFiles(
@@ -105,6 +110,7 @@ export async function openProject(dir: string): Promise<Project> {
         config: plugins.config,
         pluginProblems: [...plugins.problems],
         pluginNotices: [...plugins.notices],
+        plugins: plugins.plugins,
         loaded: {
           ...loaded,
           doc:
@@ -120,13 +126,14 @@ export async function openProject(dir: string): Promise<Project> {
       dir,
       registry: plugins.registry,
       config: plugins.config,
+      plugins: plugins.plugins,
       loaded,
       held: await readHeld(dir),
       // no `page`: the default, the slug itself, is right
       links: { page: slug => slug, file: id => `/assets/${id}` },
     }
   }
-  const { registry, config, problems, notices } = await loadPlugins(
+  const { registry, config, problems, notices, plugins } = await loadPlugins(
     dir,
     files,
     packages,
@@ -143,6 +150,7 @@ export async function openProject(dir: string): Promise<Project> {
     dir,
     registry,
     config,
+    plugins,
     loaded,
     held: await readHeld(dir),
     // no `page`: the default, the slug itself, is right

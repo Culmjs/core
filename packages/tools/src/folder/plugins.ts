@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync } from 'node:fs'
-import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   checkRows,
@@ -170,8 +170,25 @@ function pick(target: unknown): string | undefined {
   return undefined
 }
 
-/** The file to import for a package installed in `<dir>/node_modules`; never looks in a parent folder. */
-function entryOf(dir: string, name: string): string | { error: string } {
+// The one resolver of both sides of a path test: `native` gives the case the disk stores, so no case is folded.
+const realOf = realpathSync.native
+
+// An agent can write in the project, so code is loaded from there only out of its own node_modules.
+// The segments are compared whole: `..x` is a folder inside the project, not a way out of it.
+function insideProject(dir: string, root: string): boolean {
+  const rel = relative(realOf(dir), root)
+  const first = rel.split(sep)[0]
+  return !isAbsolute(rel) && first !== '..' && first !== 'node_modules'
+}
+
+/**
+ * The file to import for a package installed in `<dir>/node_modules`, with the package's real root and the `version` its
+ * package.json holds; never looks in a parent folder.
+ */
+function entryOf(
+  dir: string,
+  name: string,
+): { entry: string; root: string; version: unknown } | { error: string } {
   if (
     !NAME_RE.test(name) ||
     name.startsWith('.') ||
@@ -204,11 +221,12 @@ function entryOf(dir: string, name: string): string | { error: string } {
   if (rel === undefined)
     return { error: `package ${name} has no entry for import` }
   try {
-    const real = realpathSync(resolve(root, rel))
-    const inside = relative(realpathSync(root), real)
+    const entry = realOf(resolve(root, rel))
+    const realRoot = realOf(root)
+    const inside = relative(realRoot, entry)
     if (inside.startsWith('..') || isAbsolute(inside))
       return { error: `package ${name} has an entry outside its folder` }
-    return real
+    return { entry, root: realRoot, version: p.version }
   } catch {
     return { error: `package ${name} has no entry for import` }
   }
@@ -263,6 +281,12 @@ export function agentsMayTurnToolsOn(text: string): boolean {
   }
 }
 
+/** The listed plug-ins, by what became of each; the built-in ones are in neither list. */
+export type PluginRecord = {
+  loaded: { name: string; npmVersion: string; root: string }[]
+  refused: { name: string; reason: string }[]
+}
+
 export async function loadPlugins(
   dir: string,
   files: ReadonlyMap<string, string>,
@@ -272,6 +296,7 @@ export async function loadPlugins(
   config: ProjectConfig
   problems: Located[]
   notices: Located[]
+  plugins: PluginRecord
 }> {
   // the packages are read before anything is registered: the registry has to know every package's name, so a plug-in that is
   // named like one is held to framed whatever it declares
@@ -282,6 +307,7 @@ export async function loadPlugins(
   const config: ProjectConfig = { plugins: [], out: 'dist' }
   const problems: Located[] = [...pk.problems]
   const notices: Located[] = []
+  const record: PluginRecord = { loaded: [], refused: [] }
   let gpu = false
 
   // Reads one JSON file; every problem it reports carries the file and, where the path is known, the line.
@@ -514,21 +540,40 @@ export async function loadPlugins(
             continue
           }
           config.plugins.push(name)
+          const refuse = (code: Problem['code'], reason: string) => {
+            bad(code, reason, ['plugins', i])
+            record.refused.push({ name, reason })
+          }
           const found = entryOf(dir, name)
-          if (typeof found !== 'string') {
-            bad('INVALID_DOCUMENT', found.error, ['plugins', i])
+          if ('error' in found) {
+            refuse('INVALID_DOCUMENT', found.error)
+            continue
+          }
+          if (insideProject(dir, found.root)) {
+            refuse(
+              'POLICY_VIOLATION',
+              `Plug-in "${name}" is inside the project (${found.root}). A code plug-in is loaded only from node_modules.`,
+            )
             continue
           }
           try {
-            const mod = (await import(pathToFileURL(found).href)) as {
+            const mod = (await import(pathToFileURL(found.entry).href)) as {
               default?: Plugin
             }
             registry.use(mod.default as Plugin)
+            const v = found.version
+            record.loaded.push({
+              name,
+              npmVersion:
+                typeof v === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(v)
+                  ? v
+                  : 'unknown',
+              root: found.root,
+            })
           } catch (e) {
-            bad(
+            refuse(
               'INVALID_DOCUMENT',
               `Plug-in "${name}" was refused: ${e instanceof Error ? e.message : String(e)}`,
-              ['plugins', i],
             )
           }
         }
@@ -751,7 +796,7 @@ export async function loadPlugins(
     view.set(name, now)
   }
   setPackages(registry, view)
-  return { registry, config, problems, notices }
+  return { registry, config, problems, notices, plugins: record }
 }
 
 const endpointOk = (raw: string): boolean => {

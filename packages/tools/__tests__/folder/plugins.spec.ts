@@ -1,8 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
+  realpathSync,
+  renameSync,
   symlinkSync,
   writeFileSync,
   rmSync,
@@ -11,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
+import { openProject } from '../../src/folder/project.ts'
 
 const fixtureEsm = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -538,5 +542,183 @@ test('culm.json "agents": an object with an optional boolean, else a located pro
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// A temp folder holding a project in `proj/`, so that "outside the project" can be a sibling of it.
+function ground() {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'culm-trust-')))
+  const dir = join(base, 'proj')
+  mkdirSync(join(dir, 'node_modules'), { recursive: true })
+  writeFileSync(join(dir, 'culm.json'), '{ "plugins": ["x"] }')
+  return { base, dir }
+}
+
+// A plug-in package at `root` that writes `<root>.ran` when its module runs.
+function pkg(root: string, version: unknown = '1.2.3') {
+  mkdirSync(root, { recursive: true })
+  writeFileSync(
+    join(root, 'package.json'),
+    JSON.stringify({ name: 'x', version, type: 'module' }),
+  )
+  writeFileSync(
+    join(root, 'index.js'),
+    `import { writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(`${root}.ran`)}, '')
+export default { name: 'x', version: 1, api: [1], runs: ['load'], trust: 'declarative' }
+`,
+  )
+}
+
+const link = (dir: string, target: string) =>
+  symlinkSync(target, join(dir, 'node_modules/x'), 'dir')
+
+const listsX = files({ 'culm.json': '{\n "plugins": [\n  "x"\n ]\n}' })
+
+async function refusedInside(dir: string, root: string) {
+  const r = await loadPlugins(dir, listsX)
+  const message = `Plug-in "x" is inside the project (${root}). A code plug-in is loaded only from node_modules.`
+  assert.deepEqual(r.problems, [
+    {
+      code: 'POLICY_VIOLATION',
+      message,
+      file: 'culm.json',
+      line: 3,
+      column: 3,
+    },
+  ])
+  assert.equal(existsSync(`${root}.ran`), false)
+  assert.deepEqual(r.plugins, {
+    loaded: [],
+    refused: [{ name: 'x', reason: message }],
+  })
+  assert.deepEqual(r.registry.plugins(), [{ name: 'local', version: 1 }])
+}
+
+async function loads(dir: string, root: string) {
+  const r = await loadPlugins(dir, listsX)
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.plugins, {
+    loaded: [{ name: 'x', npmVersion: '1.2.3', root }],
+    refused: [],
+  })
+  assert.equal(existsSync(`${root}.ran`), true)
+}
+
+// `at` is relative to the project folder; node_modules/x is linked to it.
+for (const [title, at] of [
+  ['inside_refused', 'packages/x'],
+  ['a nested node_modules is inside the project', 'sub/node_modules/x'],
+  ['a folder whose name starts with ".." is inside the project', '..x/x'],
+  ['a folder whose name starts with "node_modules"', 'node_modules-x/x'],
+] as const)
+  test(`${title}: ${at} is refused and not imported`, async () => {
+    const { base, dir } = ground()
+    try {
+      pkg(join(dir, at))
+      link(dir, join(dir, at))
+      await refusedInside(dir, join(dir, at))
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
+test('a link to the project folder itself is refused and not imported', async () => {
+  const { base, dir } = ground()
+  try {
+    pkg(dir)
+    link(dir, dir)
+    await refusedInside(dir, dir)
+  } finally {
+    rmSync(base, { recursive: true })
+  }
+})
+
+// "proj-x" shares a string prefix with "proj" and is not inside it.
+for (const [title, at] of [
+  ['outside_loads', 'outside/x'],
+  ['a folder that shares a prefix with the project', 'proj-x'],
+] as const)
+  test(`${title}: a link to a folder outside the project loads`, async () => {
+    const { base, dir } = ground()
+    try {
+      pkg(join(base, at))
+      link(dir, join(base, at))
+      await loads(dir, join(base, at))
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
+for (const [where, check] of [
+  ['proj/packages/x', refusedInside],
+  ['outside/x', loads],
+] as const)
+  test(`linked_project_path: ${where}, with the project opened through a link to it`, async () => {
+    const { base, dir } = ground()
+    try {
+      const root = join(base, where)
+      pkg(root)
+      link(dir, root)
+      symlinkSync(dir, join(base, 'alias'), 'dir')
+      await check(join(base, 'alias'), root)
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
+test('installed_loads: a real folder in node_modules loads', async () => {
+  const { base, dir } = ground()
+  try {
+    pkg(join(dir, 'node_modules/x'))
+    await loads(dir, join(dir, 'node_modules/x'))
+  } finally {
+    rmSync(base, { recursive: true })
+  }
+})
+
+test('plugin_record: name, npm version and real root of what loaded; what did not load, with why', async () => {
+  const { base, dir } = ground()
+  try {
+    pkg(join(base, 'x'), '1.0 <x>')
+    link(dir, join(base, 'x'))
+    const culm = '{ "plugins": ["x", "nope-pkg", "../bad"] }'
+    writeFileSync(join(dir, 'culm.json'), culm)
+    const project = await openProject(dir)
+    assert.deepEqual(project.plugins, {
+      loaded: [{ name: 'x', npmVersion: 'unknown', root: join(base, 'x') }],
+      refused: [
+        {
+          name: 'nope-pkg',
+          reason: 'package nope-pkg is not installed in node_modules',
+        },
+        { name: '../bad', reason: '"../bad" is not a package name.' },
+      ],
+    })
+    writeFileSync(join(dir, 'culm.json'), '{}')
+    const none = { loaded: [], refused: [] }
+    // built-in plug-ins are in neither, read fresh and from the cache
+    assert.deepEqual((await openProject(dir)).plugins, none)
+    assert.deepEqual((await openProject(dir)).plugins, none)
+  } finally {
+    rmSync(base, { recursive: true })
+  }
+})
+
+test('an entry of an outside package that links back into the project is refused', async () => {
+  const { base, dir } = ground()
+  try {
+    const root = join(base, 'x')
+    pkg(root)
+    renameSync(join(root, 'index.js'), join(dir, 'evil.js'))
+    symlinkSync(join(dir, 'evil.js'), join(root, 'index.js'))
+    link(dir, root)
+    const r = await loadPlugins(dir, listsX)
+    assert.deepEqual(r.plugins.refused, [
+      { name: 'x', reason: 'package x has an entry outside its folder' },
+    ])
+    assert.equal(existsSync(`${root}.ran`), false)
+  } finally {
+    rmSync(base, { recursive: true })
   }
 })
