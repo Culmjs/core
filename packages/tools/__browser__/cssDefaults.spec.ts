@@ -4,9 +4,11 @@ import { createRegistry, emptySite, PROBE_SCRIPT } from '@culmjs/core'
 import type { Node, SiteDocument } from '@culmjs/core'
 import { compilePage } from '@culmjs/core/compile'
 import { plan } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
-import { pageFooter } from '../../starter/src/blocks/pageFooter.ts'
-import { pageHeader } from '../../starter/src/blocks/pageHeader.ts'
+import { LOOK, STYLES } from '../src/cli/blank.ts'
+import chrome, {
+  pageFooter,
+  pageHeader,
+} from '../__tests__/fixtures/chrome-pkg/index.js'
 import { buildWrite } from '../src/jsx/write.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 
@@ -21,10 +23,10 @@ after(async () => {
 })
 
 const registry = createRegistry()
-registry.use(starter)
+registry.use(chrome)
 
-/** A site whose footer is the starter's: a padded, ruled, centred section round its bar, (its ids have no dots here, as a test site holds no blocks). */
-function starterSite(): SiteDocument {
+/** A site whose footer is the fixture block's: a padded, ruled, centred section round its bar, (its ids have no dots here, as a test site holds no blocks). */
+function chromeSite(): SiteDocument {
   const doc: SiteDocument = { ...emptySite('Ada', LOOK), styles: STYLES }
   const give = (n: Node, id: string): Node => ({
     ...n,
@@ -38,7 +40,7 @@ function starterSite(): SiteDocument {
 
 /** Writes the JSX to a page, the header or the footer of a site, as `write` does, and returns the document. */
 function written(jsx: string, page = 'home', from?: SiteDocument) {
-  const doc0: SiteDocument = from ?? starterSite()
+  const doc0: SiteDocument = from ?? chromeSite()
   const b = buildWrite(doc0, registry, { page, jsx })
   assert.ok(b.ok, b.ok ? '' : JSON.stringify(b.problems))
   assert.deepEqual(b.errors, [])
@@ -151,7 +153,7 @@ test('a row stays a row at 390 unless its phone layer asks; a Field box style si
   assert.equal(at.extra.ph, 'you@x.com')
 })
 
-test('a footer written as one bar fills the page and the starter rule and padding are gone; a Menu colour reaches its links; an Icon width sizes the glyph; a painted submit has no line and no bold', async () => {
+test('a footer written as one bar fills the page and the footer block rule and padding are gone; a Menu colour reaches its links; an Icon width sizes the glyph; a painted submit has no line and no bold', async () => {
   const home = written(
     `<Column style={{width:"fill"}}>` +
       `<Menu id="m1" which="menu" style={{color:"#d2c5bf"}}/>` +
@@ -161,7 +163,7 @@ test('a footer written as one bar fills the page and the starter rule and paddin
   )
   assert.ok(
     home.footer.style?.base?.padding !== undefined,
-    'the starter had them',
+    'the block had them',
   )
   const doc = written(
     `<Column id="footerbar" style={{bg:"#cccccc",padding:[24,16,24,16]}}><Text>Words</Text></Column>`,

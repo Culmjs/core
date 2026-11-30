@@ -12,7 +12,8 @@ import {
   createRegistry,
   insertBlock,
 } from '@culmjs/core'
-import starter, { STYLES } from '@culmjs/starter'
+import { STYLES } from '../src/cli/blank.ts'
+import heroPlugin from '../__tests__/fixtures/gpu-hero.ts'
 import { scenes } from '../__tests__/fixtures/motion-scenes.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
 import { DEMO_PLUGIN, node, siteWith, text } from '../../core/__tests__/kit.ts'
@@ -102,9 +103,9 @@ async function pixels(p: Page) {
   })()`)
 }
 
-test('two production starter heroes share one worker context behind the unchanged foreground', async t => {
+test('two linked block heroes share one worker context behind the unchanged foreground', async t => {
   const registry = createRegistry({ gpu: { enabled: true } })
-  registry.use(starter)
+  registry.use(heroPlugin)
   const doc = await scenes.control()
   doc.styles = STYLES
   const heroes = [0, 1].map(i => {
@@ -1043,7 +1044,6 @@ test('a custom shader ending in a line comment cannot switch off the builtin on 
     settings: {},
   }
   const registry = createRegistry({ gpu: { enabled: true, reviewed: [tail] } })
-  registry.use(starter)
   const doc = await scenes.control()
   doc.customEffects = [tail]
   doc.pages[0].root.children!.unshift(

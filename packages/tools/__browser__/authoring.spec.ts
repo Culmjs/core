@@ -4,9 +4,11 @@ import { createRegistry, emptySite, PROBE_SCRIPT } from '@culmjs/core'
 import type { Node, SiteDocument } from '@culmjs/core'
 import { compilePage } from '@culmjs/core/compile'
 import { plan } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
-import { pageFooter } from '../../starter/src/blocks/pageFooter.ts'
-import { pageHeader } from '../../starter/src/blocks/pageHeader.ts'
+import { LOOK, STYLES } from '../src/cli/blank.ts'
+import chrome, {
+  pageFooter,
+  pageHeader,
+} from '../__tests__/fixtures/chrome-pkg/index.js'
 import { buildWrite } from '../src/jsx/write.ts'
 import { buildRequest } from '../src/jsx/batch.ts'
 import { runMeasure } from '../src/measure/run.ts'
@@ -23,10 +25,10 @@ after(async () => {
 })
 
 const registry = createRegistry()
-registry.use(starter)
+registry.use(chrome)
 
-/** A site whose footer is the starter's: a padded, ruled, centred section round its bar, (its ids have no dots here, as a test site holds no blocks). */
-function starterSite(): SiteDocument {
+/** A site whose footer is the fixture block's: a padded, ruled, centred section round its bar, (its ids have no dots here, as a test site holds no blocks). */
+function chromeSite(): SiteDocument {
   const doc: SiteDocument = { ...emptySite('Ada', LOOK), styles: STYLES }
   const give = (n: Node, id: string): Node => ({
     ...n,
@@ -40,7 +42,7 @@ function starterSite(): SiteDocument {
 
 /** Writes the JSX to a page, the header or the footer of a site, as `write` does, and returns the document. */
 function written(jsx: string, page = 'home', from?: SiteDocument) {
-  const doc0: SiteDocument = from ?? starterSite()
+  const doc0: SiteDocument = from ?? chromeSite()
   const b = buildWrite(doc0, registry, { page, jsx })
   assert.ok(b.ok, b.ok ? '' : JSON.stringify(b.problems))
   assert.deepEqual(b.errors, [])
@@ -101,7 +103,7 @@ test('the phone finding names the constraining row and its checked update fixes 
       <Button id="cta" label="EMAIL YOUR DEMO ↗" href="mailto:desk@example.org" style={{size:14,weight:800,padding:"20px 28px"}} />
     </Row></Column>`,
     'home',
-    { ...starterSite(), centreMaxWidth: true },
+    { ...chromeSite(), centreMaxWidth: true },
   )
   const measure = async (doc: SiteDocument) =>
     runMeasure({
@@ -163,7 +165,7 @@ test('HTML imported from a fragment retains native title ink, scale, artwork and
     '<section id="intro"><h1>Relay <i>FM</i></h1><div class="heading"><h2>Material studies</h2><p>Collection notes</p></div><div id="art"><div id="vessel"></div></div></section>'
   const css =
     '*{box-sizing:border-box}body{margin:0;color:#eee9dc;font-family:Arial,sans-serif}#intro{background:#191919;padding:5%}h1{font-size:clamp(80px,16vw,260px)}h1,h2,p{margin:0}.heading{display:flex;justify-content:space-between;align-items:end}#art{position:relative;height:100px}#vessel{position:absolute;left:50%;bottom:10%;width:80px;height:60px;transform:translateX(-50%);background:linear-gradient(90deg,#555,#888 40%,#333)}@media(max-width:600px){.heading{display:block}.heading p{margin-top:32px}h1{font-size:16vw}}'
-  const site = starterSite(),
+  const site = chromeSite(),
     b = buildWrite(site, registry, { html, css, page: 'home' })
   assert.ok(b.ok)
   const r = plan(site, registry, {
@@ -203,7 +205,7 @@ test('HTML imported from a fragment retains native title ink, scale, artwork and
 })
 
 test('a full HTML write preserves its landmarks, responsive styles and working fragment link', async () => {
-  const site = starterSite()
+  const site = chromeSite()
   const b = buildWrite(site, registry, {
     html: `<!doctype html><html><head><title>Kiln Index</title><style>
     .hero {padding:24px 5%}

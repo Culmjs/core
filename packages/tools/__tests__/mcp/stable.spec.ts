@@ -1,17 +1,47 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { parse } from 'jsonc-parser'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { createRegistry, emptySite, type Data } from '@culmjs/core'
+import {
+  createRegistry,
+  emptySite,
+  type BlockDef,
+  type Data,
+} from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
-import starter, { LOOK } from '@culmjs/starter'
+import { LOOK } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
+import chrome from '../fixtures/chrome-pkg/index.js'
 
 const data: Data = { rows: {} }
-async function connect() {
+const siteBlocks = ['cards', 'hero', 'top'].map(name => {
+  const block = parse(
+    readFileSync(
+      new URL(`../fixtures/site-basic/blocks/${name}.json`, import.meta.url),
+      'utf8',
+    ),
+  )
+  delete block.$schema
+  return block as BlockDef
+})
+/** `chrome-pkg` and the three blocks of site-basic. */
+function fixtureRegistry() {
   const registry = createRegistry()
-  registry.use(starter)
+  registry.use(chrome)
+  registry.use({
+    name: 'local',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: siteBlocks,
+  })
+  return registry
+}
+async function connect() {
+  const registry = fixtureRegistry()
   const store = memoryStore({ s: emptySite('Ada', LOOK) })
   const server = createMcpServer({ store, registry, site: 's', data })
   const [a, b] = InMemoryTransport.createLinkedPair()
@@ -32,7 +62,7 @@ test('tools/list is byte-identical between two calls and between two servers', a
   assert.equal(JSON.stringify(await b.client.listTools()), one)
 })
 
-test('each catalogue list reply is byte-identical at revisions 0 and 1 of a site whose first page did not change; the starter blocks list is at most 1,500 characters', async () => {
+test('each catalogue list reply is byte-identical at revisions 0 and 1 of a site whose first page did not change; the fixture blocks list is at most 1,500 characters', async () => {
   const { call } = await connect()
   const before = {} as Record<string, string>
   for (const what of [
@@ -45,6 +75,7 @@ test('each catalogue list reply is byte-identical at revisions 0 and 1 of a site
   ])
     before[what] = await call('catalogue', { what })
   assert.ok(before.blocks!.length <= 1500, `${before.blocks!.length}`)
+  assert.equal(before.blocks!.length, 602)
   const r = JSON.parse(
     await call('apply', {
       baseRevision: 0,
@@ -58,18 +89,18 @@ test('each catalogue list reply is byte-identical at revisions 0 and 1 of a site
 })
 
 // Ruled 29 November 2026 (stage 7a): the cap on the whole first read is 11,500 characters.
-test('the five list replies guide, kinds, operations, recipes and blocks on the starter registry total at most 11,500 characters', async () => {
+test('the five list replies guide, kinds, operations, recipes and blocks on the fixture registry total at most 11,500 characters', async () => {
   const { call } = await connect()
   let total = 0
   for (const what of ['guide', 'kinds', 'operations', 'recipes', 'blocks'])
     total += (await call('catalogue', { what })).length
   assert.ok(total <= 11500, `${total}`)
+  assert.equal(total, 9719)
 })
 
 test('the tools README states the real tool counts', async () => {
   const count = async (jsonOps: boolean, sections = false) => {
-    const registry = createRegistry()
-    registry.use(starter)
+    const registry = fixtureRegistry()
     const server = createMcpServer({
       store: memoryStore({ s: emptySite('Ada', LOOK) }),
       registry,

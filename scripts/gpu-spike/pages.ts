@@ -13,7 +13,8 @@ import {
   pageScriptPolicy,
   policyMeta,
 } from '@culmjs/core'
-import starter, { STYLES } from '@culmjs/starter'
+import { STYLES } from '../../packages/tools/src/cli/blank.ts'
+import heroPlugin from '../../packages/tools/__tests__/fixtures/gpu-hero.ts'
 import { scenes } from '../../packages/tools/__tests__/fixtures/motion-scenes.ts'
 import { writeHtml } from '../../packages/core/src/compile/html.ts'
 import { sources, type EffectName, type Payload } from './shaders.ts'
@@ -68,10 +69,10 @@ export const dataScript = (payload: Payload) =>
 export async function makePage(name: Variant) {
   const doc = await scenes[name === 'mixed' ? 'mixed' : 'control']()
   const registry = createRegistry()
-  registry.use(starter)
+  registry.use(heroPlugin)
   doc.styles = STYLES
   const names = variants[name] as EffectName[]
-  // Both the no-GPU control and GPU pages have the same first two starter heroes.
+  // Both the no-GPU control and GPU pages have the same first two heroes.
   const heroes = Array.from({ length: Math.max(2, names.length) }, (_, i) => {
     const r = insertBlock(registry, 'hero', 'plain', `hero${i}`)
     assert.ok(r.ok)

@@ -11,9 +11,10 @@ import {
 } from '@culmjs/core'
 import { memoryStore, type plan } from '@culmjs/core/ops'
 import { validateSite } from '@culmjs/core/validate'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { JsxError, parseJsx } from '../../src/jsx/parse.ts'
+import chrome from '../fixtures/chrome-pkg/index.js'
 
 const data: Data = { rows: {} }
 const closers: (() => Promise<void>)[] = []
@@ -58,7 +59,7 @@ async function connect(
   probe?: Probe,
 ) {
   const registry = createRegistry()
-  registry.use(starter)
+  registry.use(chrome)
   const store = memoryStore({
     s: { ...emptySite('Ada', LOOK), styles: STYLES },
   })
@@ -80,7 +81,7 @@ async function connect(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return { error: r.isError === true, json: JSON.parse(text) as any }
   }
-  // the starter's header block, so the site has a menu that must stay
+  // the fixture's header block, so the site has a menu that must stay
   const first = await call('apply', {
     baseRevision: 0,
     key: 'setup',
@@ -167,7 +168,7 @@ test('write refuses a parse error and an unknown element with line, column and t
   assert.equal(three.json.problems[0].jsx.line, 3)
 })
 
-test('write on an empty starter page builds a hero that compiles and passes plan, and replies with findings', async () => {
+test('write on an empty blank page builds a hero that compiles and passes plan, and replies with findings', async () => {
   const { call, store, registry, revision } = await connect()
   const r = await call('write', {
     page: 'home',

@@ -53,7 +53,7 @@ export const pageHeader = {
     {
       id: 'bar',
       name: 'Bar',
-      tree: section('Header', 'bottom', [16, 16, 16, 16], {
+      tree: section('Header', 'bottom', 16, {
         id: 'bar',
         kind: 'row',
         name: 'Bar',

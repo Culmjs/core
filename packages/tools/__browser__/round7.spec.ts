@@ -5,9 +5,11 @@ import { createRegistry, emptySite, PROBE_SCRIPT } from '@culmjs/core'
 import type { Node, SiteDocument } from '@culmjs/core'
 import { compilePage } from '@culmjs/core/compile'
 import { plan } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
-import { pageFooter } from '../../starter/src/blocks/pageFooter.ts'
-import { pageHeader } from '../../starter/src/blocks/pageHeader.ts'
+import { LOOK, STYLES } from '../src/cli/blank.ts'
+import chrome, {
+  pageFooter,
+  pageHeader,
+} from '../__tests__/fixtures/chrome-pkg/index.js'
 import { buildWrite } from '../src/jsx/write.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 
@@ -22,10 +24,10 @@ after(async () => {
 })
 
 const registry = createRegistry()
-registry.use(starter)
+registry.use(chrome)
 
-/** A site whose footer is the starter's: a padded, ruled, centred section round its bar, (its ids have no dots here, as a test site holds no blocks). */
-function starterSite(): SiteDocument {
+/** A site whose footer is the fixture block's: a padded, ruled, centred section round its bar, (its ids have no dots here, as a test site holds no blocks). */
+function chromeSite(): SiteDocument {
   const doc: SiteDocument = { ...emptySite('Ada', LOOK), styles: STYLES }
   const give = (n: Node, id: string): Node => ({
     ...n,
@@ -39,7 +41,7 @@ function starterSite(): SiteDocument {
 
 /** Writes the JSX to a page, the header or the footer of a site, as `write` does, and returns the document. */
 function written(jsx: string, page = 'home', from?: SiteDocument) {
-  const doc0: SiteDocument = from ?? starterSite()
+  const doc0: SiteDocument = from ?? chromeSite()
   const b = buildWrite(doc0, registry, { page, jsx })
   assert.ok(b.ok, b.ok ? '' : JSON.stringify(b.problems))
   assert.deepEqual(b.errors, [])
@@ -129,7 +131,7 @@ test('round 7, the real restaurant header with a folded Menu: its links are 64 p
     '',
   )
   const gaps = `(()=>{const a=[...document.querySelectorAll('header nav a')].map(x=>x.getBoundingClientRect());return a.slice(1).map((r,i)=>Math.round(r.left-a[i].right))})()`
-  const doc = withPages(written(jsx, 'header', starterSite()))
+  const doc = withPages(written(jsx, 'header', chromeSite()))
   const wide = await laidOut<number[]>(doc, 1280, gaps)
   assert.ok(wide.extra.length >= 2, JSON.stringify(wide.extra))
   for (const g of wide.extra) assert.ok(Math.abs(g - 64) <= 2, `gap ${g}`)
@@ -137,7 +139,7 @@ test('round 7, the real restaurant header with a folded Menu: its links are 64 p
     written(
       jsx.replace('foldOn="phone"', 'foldOn="phone" toggle="box"'),
       'header',
-      starterSite(),
+      chromeSite(),
     ),
   )
   const phone = await laidOut<{
