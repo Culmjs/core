@@ -1,7 +1,15 @@
 import { after } from 'node:test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { applyEdits, modify, parse } from 'jsonc-parser'
 import {
   createRegistry,
@@ -20,6 +28,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { protect } from '../../src/mcp/protect.ts'
 import { connectClient, files, serve } from '../mcp/serve.ts'
+import { copyFixture } from '../fixtures.ts'
 
 const made: string[] = []
 after(async () => {
@@ -43,6 +52,28 @@ export async function starterFolder(): Promise<string> {
     join(pkg, 'index.js'),
     `export { default } from ${JSON.stringify(import.meta.resolve('@culmjs/starter'))}\n`,
   )
+  return dir
+}
+
+/** A copy of the fixture site. */
+export const siteFolder = (): Promise<string> => copyFixture('site-basic')
+
+/** That copy with the header and footer blocks of `chrome-pkg`. */
+export async function chromeFolder(): Promise<string> {
+  const dir = await siteFolder()
+  await mkdir(join(dir, 'node_modules'))
+  await symlink(
+    fileURLToPath(new URL('../fixtures/chrome-pkg', import.meta.url)),
+    join(dir, 'node_modules/chrome-pkg'),
+    'dir',
+  )
+  await edit(dir, 'culm.json', ['plugins'], ['chrome-pkg'])
+  // the ids are written: without one the loader derives another, and `header.nav` is not found
+  for (const [key, block] of [
+    ['header', 'page-header'],
+    ['footer', 'page-footer'],
+  ] as const)
+    await edit(dir, 'site.json', [key], { block, id: key })
   return dir
 }
 
