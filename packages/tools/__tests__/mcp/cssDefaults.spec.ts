@@ -146,10 +146,14 @@ test('the first write on a fresh site uses a white canvas', async () => {
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
   const parent = await mkdtemp(join(tmpdir(), 'culm-css-'))
-  const r = await init(join(parent, 'site'))
-  assert.ok(r.ok, JSON.stringify(r))
-  const text = await readFile(join(parent, 'site/site.json'), 'utf8')
-  await rm(parent, { recursive: true, force: true })
+  let text: string
+  try {
+    const r = await init(join(parent, 'site'))
+    assert.ok(r.ok, JSON.stringify(r))
+    text = await readFile(join(parent, 'site/site.json'), 'utf8')
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+  }
   assert.equal(text, BLANK_SITE['site.json'])
   const j = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''))
   assert.equal(j.centreMaxWidth, true)

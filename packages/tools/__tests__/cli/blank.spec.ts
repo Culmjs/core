@@ -98,6 +98,17 @@ test('the three files of BLANK_SITE load, compile and pass the schema with no pr
     assert.ok(check(parse(text)), `${file}: ${JSON.stringify(check.errors)}`)
 })
 
+test('the home heading is required, balanced and 32 px on a phone', () => {
+  const heading = parse(BLANK_SITE['pages/home.json']!).root.children[0]
+    .children[0]
+  assert.equal(heading.id, 'heading')
+  assert.equal(heading.required, true)
+  assert.deepEqual(heading.style, {
+    base: { balance: true },
+    phone: { size: 32 },
+  })
+})
+
 test('init writes exactly the files of BLANK_SITE', async () => {
   const dir = join(await tmp(), 'site')
   const r = await init(dir)

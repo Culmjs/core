@@ -111,11 +111,6 @@ test('with a 120-character heading and a 60-character button label it has none a
     [...intro, 0, 'props', 'runs', 0, 'text'],
     title,
   )
-  // the blank heading is 48 px and not balanced, so a long one ends on one short word (orphan-heading); the starter's hero title was balanced and 32 px on a phone
-  await edit(dir, 'pages/home.json', [...intro, 0, 'style'], {
-    base: { balance: true },
-    phone: { size: 32 },
-  })
   await edit(dir, 'pages/home.json', [...intro, 2], {
     kind: 'button',
     id: 'cta',

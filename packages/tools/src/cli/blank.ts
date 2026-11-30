@@ -176,6 +176,7 @@ const HOME = {
             kind: 'text',
             id: 'heading',
             required: true,
+            style: { base: { balance: true }, phone: { size: 32 } },
             props: {
               level: 'h1',
               textStyle: 'h1',
