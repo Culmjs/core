@@ -4,7 +4,7 @@ import { runChecks, type SiteDocument } from '@culmjs/core'
 import { openProject } from '../../src/folder/project.ts'
 import { chromeFolder } from '../cuj/kit.ts'
 
-/** The trees starter-chrome names on home of the fixture site with chrome-pkg, its pages holding only blocks and pieces, after `edit` has changed its document. */
+/** The trees chrome-as-inserted names on home of the fixture site with chrome-pkg, its pages holding only blocks and pieces, after `edit` has changed its document. */
 async function templateFindings(edit: (d: SiteDocument) => void) {
   const p = await openProject(await chromeFolder())
   const doc = p.loaded.doc!
@@ -25,8 +25,15 @@ async function templateFindings(edit: (d: SiteDocument) => void) {
       registry: p.registry,
       loaded: { fonts: true, assets: true },
     })
-      .filter(f => f.check === 'starter-chrome' && pg.id === 'home')
-      .map(f => f.nodes.join()),
+      .filter(f => f.check === 'chrome-as-inserted' && pg.id === 'home')
+      .map(f => {
+        assert.equal(
+          f.message,
+          'A header or footer block is still as inserted, on a site with its own content.',
+        )
+        assert.equal(f.fix, 'Edit the block, or remove it.')
+        return f.nodes.join()
+      }),
   )
 }
 const addText = (d: SiteDocument) =>
@@ -38,16 +45,16 @@ const addText = (d: SiteDocument) =>
     props: { level: 'p', runs: [{ text: 'Mine' }] },
   })
 
-test('the site gives no starter-chrome: it is pristine', async () => {
+test('the site gives no chrome-as-inserted: it is pristine', async () => {
   assert.deepEqual(await templateFindings(() => {}), [])
 })
 
-test('the site with one added text on home gives starter-chrome on header and on footer', async () => {
+test('the site with one added text on home gives chrome-as-inserted on header and on footer', async () => {
   const f = await templateFindings(addText)
   assert.deepEqual(f, ['header', 'footer'])
 })
 
-test('the same with the header padding changed gives starter-chrome on footer only', async () => {
+test('the same with the header padding changed gives chrome-as-inserted on footer only', async () => {
   const f = await templateFindings(d => {
     addText(d)
     d.header!.style!.base!.padding = 40
@@ -55,7 +62,7 @@ test('the same with the header padding changed gives starter-chrome on footer on
   assert.deepEqual(f, ['footer'])
 })
 
-test('a header with its button removed still gives starter-chrome; a changed look does not', async () => {
+test('a header with its button removed still gives chrome-as-inserted; a changed look does not', async () => {
   const f = await templateFindings(d => {
     addText(d)
     d.header!.children![0]!.children = d.header!.children![0]!.children!.filter(

@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3236
+const DESCRIBE_REPLY = 3233
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -219,10 +219,10 @@ test('each_text_under_2000: instructions and every tool description are at most 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '3e0a3df867060709a83d43cff809dbb2d4d426fa6b53a11880ea738786e1593a',
-  sections: '7efcd42ee14d556dc0d59b1dcf00f10399b168d382437d27aec1b3ded1c35cfc',
+  full: 'a4bfaa547339e6aa73b288a39f09a77109c0b11fe657961a47d0dd3a9f1c2225',
+  sections: '411e022ada46447625d3ba7eccb028b9020da3646065419542b961a12b608832',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -356,10 +356,10 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3236, 2969, 2654, 3236],
+    'describe reply': [3233, 2966, 2651, 3233],
   },
   full: {
-    instructions: [7633, 7633, 7633, 7633],
+    instructions: [7463, 7463, 7463, 7463],
     'describe.description': [122, 122, 122, 122],
     'describe.schema': [156, 156, 147, 156],
     'read.description': [336, 336, 336, 336],
@@ -387,10 +387,10 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
     'describe reply': [580, 580, 558, 537],
-    'guide reply': [4960, 4960, 4960, 4596],
+    'guide reply': [4918, 4918, 4918, 4554],
   },
   sections: {
-    instructions: [6643, 6643, 6643, 6643],
+    instructions: [6473, 6473, 6473, 6473],
     'describe.description': [122, 122, 122, 122],
     'describe.schema': [156, 156, 147, 156],
     'write.description': [655, 655, 655, 655],

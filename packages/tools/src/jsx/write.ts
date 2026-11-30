@@ -11,6 +11,7 @@ import {
 } from '@culmjs/core'
 import { plan } from '@culmjs/core/ops'
 import { ID_RE, isObj } from '../shared.ts'
+import { LOOK } from '../cli/blank.ts'
 import { rewriteImageOps } from '../image/generate.ts'
 import { JsxError, type El } from './parse.ts'
 import { safeData, sourceElements, start, type Source } from './formats.ts'
@@ -655,9 +656,9 @@ export function buildWrite(
 
   let site: Obj[] = []
   let siteAt: JsxError['at'] | undefined
-  // a new site's page is white, as a page written in CSS is (the starter's off-white is for sites that never had a write)
+  // a new site's page is white, as a page written in CSS is (LOOK's off-white is for sites that never had a write)
   const base =
-    doc.look.bg === '#fafaf9'
+    doc.look.bg === LOOK.bg
       ? { ...doc, look: { ...doc.look, bg: '#ffffff' } }
       : doc
   if (first) {
@@ -718,7 +719,7 @@ export function buildWrite(
     } else if (typeof key === 'string') {
       const root = doc[key]
       const stripped: Obj[] = []
-      // the starter's root is padded, ruled and centred; the JSX cannot reach it, so what it draws is the author's: the first element fills the bar
+      // the blank site's header and footer are padded, ruled, centred; JSX cannot reach the root, so the author's first element fills the bar
       if (!a.append)
         for (const L of ['base', 'tablet', 'phone'] as const) {
           const have = (root.style?.[L] ?? {}) as Obj

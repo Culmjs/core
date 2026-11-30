@@ -244,7 +244,7 @@ function dropPath(root: Node, target: string): void {
 }
 
 /**
- * Whether a block's root is still as `insertBlock` made it: the same look as a fresh expansion of its origin, except for what its settings write and for starter nodes removed or hidden (a node added, or any style changed, is false)
+ * Whether a block's root is still as `insertBlock` made it: the same look as a fresh expansion of its origin, except for what its settings write and for nodes the block inserted removed or hidden (a node added, or any style changed, is false)
  * (the site name, a note, labels, links, shown switches). False when the origin's version is not the block's version, because the old default is not held.
  */
 export function isAsInserted(registry: Registry, root: Node): boolean {
@@ -273,7 +273,7 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
         dropPath(b, t)
       }
     }
-  // Appearance only: a node the starter inserted may be removed or hidden, a node added may not.
+  // Appearance only: a node the block inserted may be removed or hidden, a node added may not.
   const gone = (n: Node) => {
     n.children = n.children?.filter(c => find(a, c.id))
     n.children?.forEach(gone)

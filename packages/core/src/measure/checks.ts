@@ -95,7 +95,7 @@ type CheckId =
   | 'bleed-gutter'
   | 'all-stacked'
   | 'no-accent'
-  | 'starter-chrome'
+  | 'chrome-as-inserted'
   | 'side-stripe'
   | 'gradient-text'
   | 'glow'
@@ -130,7 +130,7 @@ const CLASS: Record<CheckId, 1 | 2 | 3> = {
   'bleed-gutter': 2,
   'all-stacked': 2,
   'no-accent': 2,
-  'starter-chrome': 2,
+  'chrome-as-inserted': 2,
   'side-stripe': 2,
   'gradient-text': 2,
   glow: 2,
@@ -163,8 +163,7 @@ export const FIX: Partial<Record<CheckId, string>> = {
     'Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).',
   'no-accent':
     'Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.',
-  'starter-chrome':
-    "Make it the site's own: change its padding or background, add a divider, or give the site name the heading font or weight.",
+  'chrome-as-inserted': 'Edit the block, or remove it.',
   'side-stripe':
     "Drop the one-sided border: tint the block's background, or give it a full hairline border.",
   'gradient-text':
@@ -406,7 +405,7 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
-  // The design findings of the document. `starter-chrome` waits until the layouts are read.
+  // The design findings of the document. `chrome-as-inserted` waits until the layouts are read.
   const design = docDesign(doc, page, trees, input.registry)
   const pushDoc = (h: (typeof design)[number]) =>
     push(
@@ -418,7 +417,7 @@ export function runChecks(input: Input): Finding[] {
       h.expected,
       h.message,
     )
-  for (const h of design) if (h.check !== 'starter-chrome') pushDoc(h)
+  for (const h of design) if (h.check !== 'chrome-as-inserted') pushDoc(h)
 
   for (const c of contrast) {
     const seen = Math.floor(c.ratio * 10) / 10 // never rounds up to the threshold
@@ -1166,10 +1165,10 @@ export function runChecks(input: Input): Finding[] {
           )
       }
   }
-  // The overlap rule: a header or footer that fails header-edge is told about that, not also that it is the starter's.
+  // The overlap rule: a header or footer that fails header-edge is told about that, not also that it is as inserted.
   for (const h of design)
     if (
-      h.check === 'starter-chrome' &&
+      h.check === 'chrome-as-inserted' &&
       !out.some(f => f.check === 'header-edge' && f.nodes[0] === h.nodes[0])
     )
       pushDoc(h)

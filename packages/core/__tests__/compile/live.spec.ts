@@ -109,7 +109,7 @@ const attr = (html: string, name: string) =>
   )
 
 test('no_feature_page_is_unchanged: a page with no live node has the same scripts and no stage 5 markup', () => {
-  // the starter home page's HTML digest is pinned by packages/tools/__tests__/build/policy.spec.ts, which core cannot import
+  // the fixture home page's HTML digest is pinned by packages/tools/__tests__/build/policy.spec.ts, which core cannot import
   assert.deepEqual(names(siteWith([text('a', 'Hello')])), ['base'])
   const r = compile(siteWith([text('a', 'Hello')]))
   assert.ok(!/culm-live|data-l|data-v|<template/.test(r.html))

@@ -6,6 +6,7 @@ import type { Node } from '../../src/document/index.ts'
 import { READ_CAP } from '../../src/ops/cap.ts'
 import { catalogue, OPERATIONS } from '../../src/ops/catalogue.ts'
 import { OP_NAMES, plan } from '../../src/ops/plan.ts'
+import { GUIDE } from '../../src/ops/guide.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import type { BlockDef, Plugin } from '../../src/registry/index.ts'
 import { counter, examplesFixture, registryWith } from '../islandKit.ts'
@@ -857,7 +858,15 @@ test('operations id=<op> still returns fields and the example, and the examples 
   }
 })
 
-test('blocks list rows have exactly block, name, category, looks and guide; guide is at most 60 characters (the starter list at most 1,500 is in tools stable.spec)', () => {
+test('the guide names the blank header and footer by their ids', () => {
+  const row = GUIDE.find(g => g.startsWith('setLook already'))!
+  assert.ok(
+    row.includes('header > hrow > brand, hnav; footer > frow > fnote, fnav'),
+  )
+  assert.doesNotMatch(row, /starter|header\.name|footer\.note/i)
+})
+
+test('blocks list rows have exactly block, name, category, looks and guide; guide is at most 60 characters (the fixture list at most 1,500 is in tools stable.spec)', () => {
   const r = whole('blocks')
   for (const row of r.rows) {
     for (const k of Object.keys(row))

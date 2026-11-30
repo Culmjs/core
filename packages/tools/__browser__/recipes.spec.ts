@@ -47,7 +47,7 @@ for (const site of ['site-basic', 'chrome-pkg'] as const)
       const sd = sites[site]!
       const { project, dir } = sd
       const base: SiteDocument = structuredClone(project.loaded.doc!)
-      // the site's own header and footer, so starter-chrome is not the recipe's
+      // the site's own header and footer, so chrome-as-inserted is not the recipe's
       if (site === 'chrome-pkg')
         for (const n of [base.header, base.footer])
           n.style = {
@@ -107,7 +107,7 @@ async function onFixture(
   const tdir = await chromeFolder()
   const tp = await openProject(tdir)
   const base: SiteDocument = structuredClone(tp.loaded.doc!)
-  // the site's own header and footer, so starter-chrome is not the batch's to answer for
+  // the site's own header and footer, so chrome-as-inserted is not the batch's to answer for
   for (const n of [base.header, base.footer])
     n.style = {
       ...n.style,

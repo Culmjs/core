@@ -1207,7 +1207,7 @@ const hsl = (h: number) => {
 }
 const DOC_FIND = [
   'no-accent',
-  'starter-chrome',
+  'chrome-as-inserted',
   'side-stripe',
   'gradient-text',
   'glow',
@@ -1994,7 +1994,7 @@ test('every design fix names two devices of its row in DEVICES, names only recip
     'bleed-gutter': ['inner column', 'side padding'],
     'all-stacked': ['grid', 'image'],
     'no-accent': ['divider', 'button'],
-    'starter-chrome': ['padding', 'divider'],
+    'chrome-as-inserted': ['Edit the block', 'remove it'],
     'side-stripe': ['tint', 'hairline'],
     'gradient-text': ['weight', 'shape behind'],
     glow: ['offset', 'none'],

@@ -6,7 +6,7 @@ import { THRESHOLDS } from './checks.ts'
 
 export type DocCheck =
   | 'no-accent'
-  | 'starter-chrome'
+  | 'chrome-as-inserted'
   | 'side-stripe'
   | 'gradient-text'
   | 'glow'
@@ -340,7 +340,7 @@ export function docDesign(
   if (na) out.push(na)
   const sections = new Set(trees.flatMap(t => t.children?.map(c => c.id) ?? []))
   out.push(...tells(doc, trees, sections))
-  // The starter's header and footer, still as inserted, on a site where the person has added nothing of their own.
+  // A header or footer block, still as inserted, on a site where the person has added nothing of their own.
   const pristine = doc.pages.every(p => {
     let ok = true
     const go = (n: Node, top: boolean) => {
@@ -359,11 +359,12 @@ export function docDesign(
         isAsInserted(registry, t)
       )
         out.push({
-          check: 'starter-chrome',
+          check: 'chrome-as-inserted',
           nodes: [t.id],
           observed: t.origin.block,
           expected: 'a header and footer made the site’s own',
-          message: `${label(t)} is still the starter's ${t.origin.block} as inserted, on a site with its own content.`,
+          message:
+            'A header or footer block is still as inserted, on a site with its own content.',
         })
   return out
 }

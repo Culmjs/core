@@ -17,7 +17,7 @@ const title = 'hero1.title'
 const TITLE = 'Fresh bread from our corner oven, daily!'
 
 // The fixture site made finished, so the title is the one fault.
-// removes starter-chrome on the header: the block `top` as inserted
+// removes chrome-as-inserted on the header: the block `top` as inserted
 const HEADER = {
   id: 'hdr',
   kind: 'row',

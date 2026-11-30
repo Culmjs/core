@@ -309,8 +309,8 @@ test('a target write refuses an unknown id and a stale revision with the revisio
 
 test('the instructions carry the blank start, the one-shot and the edit workflow; they are byte-stable', () => {
   assert.match(INSTRUCTIONS, /starts with NO pages/)
-  assert.match(INSTRUCTIONS, /header\.bar/)
-  assert.match(INSTRUCTIONS, /footer\.bar/)
+  assert.match(INSTRUCTIONS, /header > hrow > brand, hnav/)
+  assert.match(INSTRUCTIONS, /footer > frow > fnote, fnav/)
   assert.match(INSTRUCTIONS, /One-shot: ONE write/)
   assert.match(INSTRUCTIONS, /<Page path="\/" title="Home">/)
   assert.match(INSTRUCTIONS, /Edit: find/)
