@@ -294,3 +294,177 @@ test('first_write_facts: the write description says what a first write needs, an
     /theme\.value keys: brand, ink, bg, headingFont, bodyFont, corners \(px number or "square"\), dark\./,
   )
 })
+
+// The text that exists only for one feature, as exact substrings of what is served (plain; a reply's JSON-escaped form is matched too). Picked by the words tool, acts, agents; motion, setMotion, timeline, scroll; gpu, shader, addCustomEffect. A part naming both motion and GPU that exists only for GPU is GPU's.
+const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
+  tools: [
+    // default: the guide in the describe reply (the field sentence names no word, but exists only for tools)
+    'update also takes tool:{name,description,confirm?:"visitor"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, text with no < or >. ',
+    "A field's props.description describes its parameter. ",
+    'A person turns tools on. ',
+    // default: the write description's field list
+    ', tool',
+    // default and full: the write schema, insert.node then update
+    ',"tool":{"type":"object"}',
+    ',"tool":{"anyOf":[{"type":"object"},{"type":"null"}]}',
+  ],
+  motion: [
+    // default: the guide in the describe reply
+    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw); pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, mask is for split text, and draw (0–1) is for stroked path shapes. ',
+    // default: the example name in the describe description, and the write description
+    ', motion',
+    'Give motion as {trigger,effect,settings?}, {trigger,steps}',
+    '; update.motion:null clears it.',
+    // every profile: the describe schema's example name
+    '"motion",',
+    // default and full: the write schema, insert.node then update
+    '"motion":{"type":"object"},',
+    '"motion":{"anyOf":[{"type":"object"},{"type":"null"}]},',
+    // full and sections: a ceiling in the describe reply
+    '"timelineScript":8192,',
+  ],
+  gpu: [
+    // default: the write description
+    '/addCustomEffect',
+    ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}',
+    // default and full: the write schema's addCustomEffect operation
+    '{"type":"object","properties":{"op":{"const":"addCustomEffect"},"effect":{"type":"object","properties":{"name":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,31}$"},"settings":{"type":"object","maxProperties":16,"additionalProperties":{"oneOf":[{"type":"object","properties":{"type":{"const":"number"},"min":{"type":"number"},"max":{"type":"number"},"default":{"type":"number"}},"required":["type","min","max","default"],"additionalProperties":false},{"type":"object","properties":{"type":{"const":"color"},"default":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}},"required":["type","default"],"additionalProperties":false}]}},"source":{"type":"string"}},"required":["name","settings","source"],"additionalProperties":false}},"required":["op","effect"],"additionalProperties":false},',
+    // full: the catalogue guide's GPU row
+    'When GPU support is enabled, addCustomEffect {effect:{name,settings,source}} creates a checked site definition. Attach with setMotion {tree,id,motion:{trigger:"enter-view",gpu:"mist"}} in the same batch on a layout with visible static content. motion:null clears it. A definition changes the customEffects site field; affected pages depend on where it is used.',
+    // full and sections: ceilings in the describe reply
+    '"gpuHostScript":9513,"gpuShaderData":16384,',
+  ],
+}
+
+/** A substring as it is, and as it reads inside a JSON string. */
+const forms = (s: string) => [s, JSON.stringify(s).slice(1, -1)]
+const without = (text: string, list: string[]) =>
+  list.flatMap(forms).reduce((t, s) => t.split(s).join(''), text)
+
+// each size as [as served, without tools text, without motion text, without GPU text], characters
+const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
+  default: {
+    instructions: [116, 116, 116, 116],
+    'describe.description': [185, 185, 177, 185],
+    'describe.schema': [156, 156, 147, 156],
+    'write.description': [1043, 1037, 946, 935],
+    'write.schema': [3252, 3174, 3170, 2468],
+    'find.description': [132, 132, 132, 132],
+    'find.schema': [239, 239, 239, 239],
+    'measure.description': [139, 139, 139, 139],
+    'measure.schema': [269, 269, 269, 269],
+    'build.description': [63, 63, 63, 63],
+    'build.schema': [61, 61, 61, 61],
+    'add_package.description': [241, 241, 241, 241],
+    'add_package.schema': [105, 105, 105, 105],
+    'render.description': [187, 187, 187, 187],
+    'render.schema': [394, 394, 394, 394],
+    'describe reply': [3236, 2969, 2654, 3236],
+  },
+  full: {
+    instructions: [7633, 7633, 7633, 7633],
+    'describe.description': [122, 122, 122, 122],
+    'describe.schema': [156, 156, 147, 156],
+    'read.description': [336, 336, 336, 336],
+    'read.schema': [373, 373, 373, 373],
+    'write.description': [472, 472, 472, 472],
+    'write.schema': [4034, 3956, 3952, 3250],
+    'find.description': [391, 391, 391, 391],
+    'find.schema': [239, 239, 239, 239],
+    'catalogue.description': [242, 242, 242, 242],
+    'catalogue.schema': [216, 216, 216, 216],
+    'plan.description': [69, 69, 69, 69],
+    'plan.schema': [299, 299, 299, 299],
+    'apply.description': [72, 72, 72, 72],
+    'apply.schema': [305, 305, 305, 305],
+    'measure.description': [139, 139, 139, 139],
+    'measure.schema': [269, 269, 269, 269],
+    'diff.description': [73, 73, 73, 73],
+    'diff.schema': [155, 155, 155, 155],
+    'restore.description': [59, 59, 59, 59],
+    'restore.schema': [179, 179, 179, 179],
+    'build.description': [63, 63, 63, 63],
+    'build.schema': [61, 61, 61, 61],
+    'add_package.description': [241, 241, 241, 241],
+    'add_package.schema': [105, 105, 105, 105],
+    'render.description': [187, 187, 187, 187],
+    'render.schema': [394, 394, 394, 394],
+    'describe reply': [580, 580, 558, 537],
+    'guide reply': [4960, 4960, 4960, 4596],
+  },
+  sections: {
+    instructions: [6643, 6643, 6643, 6643],
+    'describe.description': [122, 122, 122, 122],
+    'describe.schema': [156, 156, 147, 156],
+    'write.description': [655, 655, 655, 655],
+    'write.schema': [674, 674, 674, 674],
+    'find.description': [391, 391, 391, 391],
+    'find.schema': [239, 239, 239, 239],
+    'measure.description': [139, 139, 139, 139],
+    'measure.schema': [269, 269, 269, 269],
+    'build.description': [63, 63, 63, 63],
+    'build.schema': [61, 61, 61, 61],
+    'describe reply': [580, 580, 558, 537],
+  },
+}
+// what each feature costs in one session: the sum over a profile's sizes of the difference
+const FEATURE_COST: Record<string, Record<string, number>> = {
+  default: { tools: 351, motion: 778, gpu: 892 },
+  full: { tools: 78, motion: 113, gpu: 1191 },
+  sections: { tools: 0, motion: 31, gpu: 43 },
+}
+
+test('feature_split: the served characters of each profile, with and without each feature’s text', async () => {
+  const all: string[] = []
+  const sizes: typeof FEATURE_SIZES = {}
+  const cost: typeof FEATURE_COST = {}
+  for (const [profile, more] of [
+    ['default', {}],
+    ['full', { jsonOps: false }],
+    ['sections', { sections: true }],
+  ] as const) {
+    const client = await connect(NAME, more)
+    const texts: Record<string, string> = {
+      instructions: client.getInstructions() ?? '',
+    }
+    for (const t of (await client.listTools()).tools) {
+      texts[`${t.name}.description`] = t.description ?? ''
+      texts[`${t.name}.schema`] = JSON.stringify(t.inputSchema)
+    }
+    texts['describe reply'] = await describeReply(client)
+    if (profile === 'full')
+      texts['guide reply'] = (
+        (await call(client, 'catalogue', { what: 'guide' })).content as {
+          text: string
+        }[]
+      )[0]!.text
+    all.push(...Object.values(texts))
+    sizes[profile] = Object.fromEntries(
+      Object.entries(texts).map(([k, text]) => [
+        k,
+        [
+          text.length,
+          ...Object.values(FEATURE_TEXT).map(l => without(text, l).length),
+        ],
+      ]),
+    )
+    cost[profile] = Object.fromEntries(
+      Object.keys(FEATURE_TEXT).map((feature, i) => [
+        feature,
+        Object.values(sizes[profile]!).reduce(
+          (n, row) => n + row[0]! - row[i + 1]!,
+          0,
+        ),
+      ]),
+    )
+  }
+  for (const s of Object.values(FEATURE_TEXT).flat())
+    assert.ok(
+      all.some(text => forms(s).some(f => text.includes(f))),
+      `not served: ${s}`,
+    )
+  assert.deepEqual(
+    { cost, sizes },
+    { cost: FEATURE_COST, sizes: FEATURE_SIZES },
+  )
+})

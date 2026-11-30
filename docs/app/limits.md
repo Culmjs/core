@@ -262,6 +262,26 @@ Measured on the built code (characters; tokens are characters divided by 4, roun
 - **`JSON_GUIDE`'s tool sentences are served on every site**, with or without tools; the design said only on a site that uses them. The full profile's guide row and operation lines do appear only on a site with `agents` or a `tool`.
 - Not in the table: the `tool` property in the default profile's `write` schema and description, about 84 characters (21 tokens) on every site, and the per-operation detail replies.
 
+## Agent text by feature and profile
+
+Characters, then tokens (characters divided by 4, rounded up, taken once on each total). One session: the `instructions`, every tool description and schema, one `describe` reply and, on the full profile, one `catalogue guide` reply. The test site is empty, with no tools, no live data and GPU not enabled; `add_package` is offered. Pinned by `feature_split` in `packages/tools/__tests__/mcp/served.spec.ts`, which lists the exact text counted for each feature. A feature's cost is what leaves the served text when its list is removed.
+
+| Profile  | All served     | Tools    | Motion    | GPU         |
+| -------- | -------------- | -------- | --------- | ----------- |
+| default  | 9,818 / 2,455  | 351 / 88 | 778 / 195 | 892 / 223   |
+| full     | 22,424 / 5,606 | 78 / 20  | 113 / 29  | 1,191 / 298 |
+| sections | 9,992 / 2,498  | 0 / 0    | 31 / 8    | 43 / 11     |
+
+| Against 200 tokens, default profile | Tokens | Result           |
+| ----------------------------------- | -----: | ---------------- |
+| Tools                               |     88 | under, by 112    |
+| Motion                              |    195 | under, by 5 only |
+
+- **Motion's result depends on one clause.** The `write` description's `, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}` (92 characters) sits in the sentence "Give motion as …". It is counted as GPU only, because it exists only for GPU. Counted as motion text as well, motion is **870 characters, 218 tokens, over the threshold**.
+- The full profile's GPU guide row names `setMotion` and `motion` and is counted as GPU only, for the same reason.
+- The full profile's tools figure is for a site with no tools. A site with tools also gets the tools guide row and operation lines (see "Authoring text" above).
+- Not measured: the other `catalogue` replies, examples, refusals and the live-data variants.
+
 ## WebMCP first task
 
 **Status: awaiting the owner.** Measured 2026-11-29 (the script prints the UTC date) by `node --conditions=@culmjs/source --import tsx scripts/webmcp-spike.ts`, rerun whenever the test browser is updated. The browser is the one `openBrowser()` picks with no executable: Playwright's headless shell, **HeadlessChrome/156.0.8078.4**. Unless a row says otherwise it ran with `--enable-features=WebMCPTesting` (chosen because its name matches the documented `chrome://flags/#enable-webmcp-testing`; that this is the flag's launch form is not confirmed, since no public page names a switch; the four tried are listed in the first row). The page is a built copy of the sample application with tools on and a framed probe island on `about`, served from `127.0.0.1` with the site's own policy as a header; the spike adds the table, the marks and the tool script, because the compiler writes none of them yet. Port numbers and invocation ids change on every run.
