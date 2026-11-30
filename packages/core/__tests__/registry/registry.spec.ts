@@ -293,3 +293,25 @@ test('tool script: the field and its code are read once, so what was checked is 
   assert.equal(r.toolScript()!.code, 'ok')
   assert.equal(r.toolScript()!.bytes, 2)
 })
+
+test('use reads the declaration once, so a changing getter cannot pass one check and be held as another', () => {
+  const reads: Record<string, number> = {}
+  const p = scripted('x', { islands: [] })
+  const first = {
+    name: 'ok',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['browser'],
+    trust: 'in-page',
+  }
+  const later = { ...first, name: new String('held'), trust: 'framed' }
+  for (const k of Object.keys(first) as (keyof typeof first)[])
+    Object.defineProperty(p, k, {
+      get: () => ((reads[k] = (reads[k] ?? 0) + 1) > 1 ? later : first)[k],
+    })
+  const r = createRegistry({ packages: [{ name: 'held' }] })
+  r.use(p)
+  assert.deepEqual(reads, { name: 1, version: 1, api: 1, runs: 1, trust: 1 })
+  assert.equal(r.toolScript()!.plugin, 'ok')
+  assert.deepEqual(r.plugins(), [{ name: 'ok', version: 1 }])
+})

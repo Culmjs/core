@@ -119,19 +119,21 @@ export function createRegistry({
   }
 
   // The text will run in visitors' browsers: each property is read once, so what is checked is what is held.
-  function stageToolScript(p: Plugin, plugin: string): ToolScript | undefined {
+  function stageToolScript(
+    p: Plugin,
+    { name: plugin, runs, trust }: Declaration,
+  ): ToolScript | undefined {
     const field: unknown = p.toolScript
-    if (field === undefined) return toolScript
+    if (field === undefined) return undefined
     const refuse = (why: string): never => {
       throw new Error(`Plug-in "${plugin}": ${why}`)
     }
     const code = (field as { code?: unknown } | null)?.code
     if (typeof code !== 'string' || !code)
       return refuse('its tool script needs "code", a non-empty string.')
-    const runs: unknown = p.runs
     if (!Array.isArray(runs) || !runs.includes('browser'))
       return refuse('a tool script needs "runs" to include "browser".')
-    if (p.trust !== 'in-page')
+    if (trust !== 'in-page')
       return refuse('a tool script needs "trust" to be "in-page".')
     if (held.has(plugin))
       return refuse(
@@ -160,12 +162,20 @@ export function createRegistry({
       return authority?.capability
     },
     use(p) {
-      const problems = checkDeclaration(p)
+      // read once: what is checked is what is registered, even if the plug-in's properties are getters
+      const d = {
+        name: p?.name,
+        version: p?.version,
+        api: p?.api,
+        runs: p?.runs,
+        trust: p?.trust,
+      }
+      const problems = checkDeclaration(d)
       if (problems.length)
         throw new Error(
           `Plug-in refused: ${problems.map(x => x.message).join(' ')}`,
         )
-      const { name, version } = p
+      const { name, version } = d
       if (plugins.has(name)) throw new Error(`Duplicate plug-in "${name}".`)
       // Stage everything first so a refused plug-in registers nothing.
       for (const [what, name, guide] of [
@@ -202,7 +212,7 @@ export function createRegistry({
           Object.freeze({
             ...structuredClone(x),
             // a plug-in the project holds as a package is framed whatever it says of itself
-            trust: held.has(name) ? ('framed' as const) : p.trust,
+            trust: held.has(name) ? ('framed' as const) : d.trust,
             plugin: name,
             ...(held.get(name)?.trusted && { trusted: true as const }),
           }),
@@ -226,9 +236,9 @@ export function createRegistry({
         fns,
         Object.entries(p.settingFns ?? {}),
       )
-      const script = stageToolScript(p, name)
+      const script = stageToolScript(p, d)
       plugins.set(name, version)
-      toolScript = script
+      if (script) toolScript = script
       for (const [m, add] of [
         [blocks, b],
         [sources, s],
