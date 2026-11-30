@@ -20,7 +20,12 @@ import type {
 } from '../registry/index.ts'
 import { paged, tagOf } from './cap.ts'
 import { checkCustomEffects } from '../validate/gpu.ts'
-import { GUIDE as GUIDE_ROWS, LIVE_GUIDE, TOOLS_GUIDE } from './guide.ts'
+import {
+  GPU_GUIDE,
+  GUIDE as GUIDE_ROWS,
+  LIVE_GUIDE,
+  TOOLS_GUIDE,
+} from './guide.ts'
 import { RECIPES } from './recipes.ts'
 import { OP_NAMES } from './plan.ts'
 import { capped, cut, len, marker } from './read.ts'
@@ -1142,11 +1147,12 @@ const usesTools = (site: Head | undefined) => {
 /** As `LIVE_OPS`, for a site that declares tools. */
 const TOOL_OPS = new Set(['setAgents', 'setTool', 'setActs'])
 
-/** The guide, with the live and tool rows before the last one for a site that uses them. */
-const guideRows = (site: Head | undefined) => [
+/** The guide, with the live and tool rows before the last one for a site that uses them, and the GPU row when the registry has GPU. */
+const guideRows = (site: Head | undefined, gpu: boolean) => [
   ...GUIDE_ROWS.slice(0, -1),
   ...(usesLive(site) ? LIVE_GUIDE : []),
   ...(usesTools(site) ? TOOLS_GUIDE : []),
+  ...(gpu ? GPU_GUIDE : []),
   ...GUIDE_ROWS.slice(-1),
 ]
 
@@ -1231,7 +1237,7 @@ export function catalogue(
     } else if (query.what === 'guide') {
       if (query.id !== undefined)
         return bad('The guide has no entries by id.', { path: 'id' })
-      views = guideRows(site).map(g => ({
+      views = guideRows(site, registry.gpu?.enabled === true).map(g => ({
         name: g,
         list: () => g as never,
         detail: () => ({ header: {}, rows: [] }),

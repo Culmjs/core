@@ -573,6 +573,7 @@ export const SECTIONS_INSTRUCTIONS = JSX_INSTRUCTIONS.replace(
 export const INSTRUCTIONS =
   JSX_INSTRUCTIONS +
   ' The operation tools (apply, plan, catalogue) stay available for what JSX does not say. ' +
+  'To declare a tool on a site that has none, read the catalogue entry for setTool. ' +
   'Culm builds a site through checked operations. Work in this order. 1. Read catalogue guide once: it has the setup batch and the shortest shape batch, so no catalogue lookups are needed after it. 2. Set the design first in one batch: setLook, setFonts, addPage. A Google family goes in setFonts as {google:"Name",weights:[400,700]} and is then named up:<name in lower case, dashes>; an icon may be any Iconify set:name. 3. Compose each section from kinds (column, row, grid, text, image, button, shape) with add, setStyle and setProps. Give every section at least one decorative shape or a recipe from catalogue recipes (hero, split, cta-band, card, divider, buttons): its ops go to apply as they are, then setText. 4. Send many operations in one apply; apply checks them as plan does, so skip plan for routine batches. Save a section you repeat with makeComponent. 5. End with measure, and repair what it reports. Fix each finding once on each node; if the same finding comes back on that node, try the other way its fix names once, then move on.'
 
 /** The characters an agent is served: the `instructions`, each tool's description and schema, and a proxy for Codex's `ALL_TOOLS` (every tool's description plus the instructions plus its schema). Used by tests and `scripts/`. */
@@ -609,6 +610,7 @@ export function createMcpServer(o: McpOptions): Server {
       ? sectionTools
       : undefined
   const compact = o.jsonOps && !o.sections
+  const gpu = registry.gpu?.enabled === true
   /** Whether the site the server started with declares backends, values or live sources: only then are the live operations listed and accepted. Read once. */
   let started: Promise<boolean> | undefined
   const hasLive = (h: { doc: SiteDocument } | { problems: Problem[] }) =>
@@ -639,13 +641,13 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage/addCustomEffect${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
                       page: str,
                       key: str,
-                      ops: editSchema(live),
+                      ops: editSchema(live, gpu),
                       measure: { anyOf: [bool, { type: 'object' }] },
                       read: bool,
                     },
@@ -666,7 +668,19 @@ export function createMcpServer(o: McpOptions): Server {
                     }
                   : t,
           )
-        : TOOLS
+        : gpu
+          ? TOOLS
+          : TOOLS.map(t => {
+              if (t.name !== 'write') return t
+              const s = t.inputSchema as { properties: Obj }
+              return {
+                ...t,
+                inputSchema: {
+                  ...s,
+                  properties: { ...s.properties, ops: editSchema(true, false) },
+                },
+              }
+            })
   // `add_package` is offered where there is a project folder to add to, and in no profile where there is none
   const exposed = (live: boolean) =>
     listed(live).filter(t => t.name !== 'add_package' || o.addPackage)
@@ -795,7 +809,7 @@ export function createMcpServer(o: McpOptions): Server {
             {
               revision: h.revision,
               name: doc.name,
-              ...(registry.gpu?.enabled ? { features: { gpu: true } } : {}),
+              ...(gpu ? { features: { gpu: true } } : {}),
               ...(doc.styles?.textRange
                 ? { textRange: doc.styles.textRange }
                 : {}),

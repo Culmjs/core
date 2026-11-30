@@ -9,7 +9,6 @@ export const GUIDE: readonly string[] = [
   'Gradient: a shape fill {from,to,angle} or a block style gradient {angle,stops:[{color,at}]}; stop colours are site colour names (brand, ink, bg, muted, line), never #hex. Put a plain bg under it for text contrast.',
   'Display type: one big headline (size 56-96, weight 800, lineHeight 1, letterSpacing -0.02, fluidSize {min,max} so a phone shrinks it, balance true so a heading never ends on one word), a small upper eyebrow above, a muted lead below.',
   'Shape: geometry rect (radius 9999 is a pill), ellipse, polygon, star, blob (seed), line, path, group, or compact scene/marks, curve, arc, wave, chart, diagram, contours, stamp. A group holds up to 32 parts at slot {x,y,w,h} in its view; marks holds up to 256 primitives with repeat. label makes a shape an image; otherwise it is decoration. Give a hero a visual on its empty side: a shape beside the text (shown above), an image kind, or recipe split for two columns. A button may hold up to 4 shapes, all behind (a gradient pill, a sheen); avoid an outline ring: a stroke is cut at the box edge. Icon name: built-in (star) or Iconify set:name (lucide:camera).',
-  'When GPU support is enabled, addCustomEffect {effect:{name,settings,source}} creates a checked site definition. Attach with setMotion {tree,id,motion:{trigger:"enter-view",gpu:"mist"}} in the same batch on a layout with visible static content. motion:null clears it. A definition changes the customEffects site field; affected pages depend on where it is used.',
   'Measure at the end and repair what it reports: fix each finding once on each node; if it comes back there, try the other way its fix names once, then move on.',
 ]
 
@@ -24,4 +23,9 @@ export const LIVE_GUIDE: readonly string[] = [
 /** The row for declared tools; `catalogue guide` adds it only for a site that has `agents` or a tool, before the last row. */
 export const TOOLS_GUIDE: readonly string[] = [
   'setAgents {agents:{tools:true}|null} turns tools on or off; a person turns them on. setTool {tree,id,tool:{name,description,confirm?:"visitor"}|null} declares a tool on a submit form, static form, trigger-loaded live node or click-trigger node; name unique on the page, no < or >; null clears; a field takes props.description. setActs {tree,id,acts:[name]|null} offers an island\'s declared acts.',
+]
+
+/** The row for GPU effects; `catalogue guide` adds it only when the registry has the GPU capability, before the last row. */
+export const GPU_GUIDE: readonly string[] = [
+  'When GPU support is enabled, addCustomEffect {effect:{name,settings,source}} creates a checked site definition. Attach with setMotion {tree,id,motion:{trigger:"enter-view",gpu:"mist"}} in the same batch on a layout with visible static content. motion:null clears it. A definition changes the customEffects site field; affected pages depend on where it is used.',
 ]

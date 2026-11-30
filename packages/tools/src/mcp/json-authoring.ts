@@ -215,14 +215,20 @@ const operation = (
   required: ['op', ...required],
   additionalProperties: false,
 })
-/** The ordered operations; `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. */
-export const editSchema = (live: boolean) => ({
+/** The ordered operations; `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. */
+export const editSchema = (live: boolean, gpu: boolean) => ({
   type: 'array',
   minItems: 1,
   maxItems: 32,
   items: {
     oneOf: [
-      operation('addCustomEffect', { effect: shaderSchema(false) }, ['effect']),
+      ...(gpu
+        ? [
+            operation('addCustomEffect', { effect: shaderSchema(false) }, [
+              'effect',
+            ]),
+          ]
+        : []),
       ...(live
         ? [
             operation('setValues', { values: { type: 'array' } }, ['values']),
@@ -305,4 +311,4 @@ export const editSchema = (live: boolean) => ({
     ],
   },
 })
-export const jsonEditSchema = editSchema(true)
+export const jsonEditSchema = editSchema(true, true)

@@ -6,8 +6,13 @@ import type { Node } from '../../src/document/index.ts'
 import { READ_CAP } from '../../src/ops/cap.ts'
 import { catalogue, OPERATIONS } from '../../src/ops/catalogue.ts'
 import { OP_NAMES, plan } from '../../src/ops/plan.ts'
-import { GUIDE } from '../../src/ops/guide.ts'
-import { createRegistry } from '../../src/registry/index.ts'
+import {
+  GPU_GUIDE,
+  GUIDE,
+  LIVE_GUIDE,
+  TOOLS_GUIDE,
+} from '../../src/ops/guide.ts'
+import { createRegistry, type Registry } from '../../src/registry/index.ts'
 import type { BlockDef, Plugin } from '../../src/registry/index.ts'
 import { counter, examplesFixture, registryWith } from '../islandKit.ts'
 import { LOOK, kitRegistry, sampleRegistry, siteWith, text } from '../kit.ts'
@@ -889,6 +894,26 @@ test('the guide names behind, front, gradient, shape and measure', () => {
   const all = g.rows.join(' ')
   for (const w of ['behind', 'front', 'gradient', 'shape', 'measure'])
     assert.ok(all.includes(w), w)
+})
+
+test('the GPU guide row is listed only with the capability, after the live and tools rows and before the last row', () => {
+  const doc = {
+    ...siteWith([text('t', 'Hi')]),
+    agents: { tools: true as const },
+    values: [{ name: 'v', type: 'text', initial: '', keep: 'view' }],
+  } as never
+  const rows = (registry: Registry) =>
+    ok(catalogue(registry, { what: 'guide', site: { doc, revision: 0 } })).rows
+  const off = rows(kitRegistry())
+  assert.ok(!off.join(' ').includes('addCustomEffect'))
+  assert.deepEqual(rows(kitRegistry({ gpu: { enabled: true } })), [
+    ...GUIDE.slice(0, -1),
+    ...LIVE_GUIDE,
+    ...TOOLS_GUIDE,
+    ...GPU_GUIDE,
+    GUIDE.at(-1),
+  ])
+  assert.equal(GPU_GUIDE.length, 1)
 })
 
 test('kinds lists one line per kind and kinds id=shape shows the hint of geometry, fill and stroke', () => {

@@ -218,10 +218,59 @@ test('each_text_under_2000: instructions and every tool description are at most 
   }
 })
 
+const PROFILES = [
+  ['default', {}],
+  ['full', { jsonOps: false }],
+  ['sections', { sections: true }],
+] as const
+const gpuOn = () => ({
+  registry: createRegistry({ gpu: { enabled: true } }),
+})
+
+test('gpu_text_gated: the GPU operation and its clause are served only with the capability', async () => {
+  for (const [profile, more] of PROFILES)
+    for (const gpu of [false, true]) {
+      const client = await connect(NAME, { ...more, ...(gpu ? gpuOn() : {}) })
+      const one = await served(client)
+      assert.equal(await served(client), one, profile)
+      const replies = [await describeReply(client)]
+      if (profile === 'full')
+        replies.push(
+          (
+            (await call(client, 'catalogue', { what: 'guide' })).content as {
+              text: string
+            }[]
+          )[0]!.text,
+        )
+      const all = [one, ...replies].join('\n')
+      // the sections profile has neither the operations nor the guide row, either way
+      for (const s of ['addCustomEffect', 'gpu:"mist"'])
+        assert.equal(
+          forms(s).some(f => all.includes(f)),
+          gpu && profile !== 'sections',
+          `${profile} gpu=${gpu} ${s}`,
+        )
+    }
+})
+
+const SET_TOOL =
+  'To declare a tool on a site that has none, read the catalogue entry for setTool.'
+
+test('set_tool_pointer: only the full instructions point to the setTool entry', async () => {
+  for (const [profile, more] of PROFILES) {
+    const text = (await connect(NAME, more)).getInstructions() ?? ''
+    assert.equal(
+      text.split(SET_TOOL).length - 1,
+      profile === 'full' ? 1 : 0,
+      profile,
+    )
+  }
+})
+
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: 'a4bfaa547339e6aa73b288a39f09a77109c0b11fe657961a47d0dd3a9f1c2225',
+  full: 'bf2469239cf4087fb19c140d25ad97c29ad419c7957b190d6c25d2431b37c1b3',
   sections: '411e022ada46447625d3ba7eccb028b9020da3646065419542b961a12b608832',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
@@ -254,19 +303,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
-      write: { description: 1018, schema: 3252 },
+      write: { description: 910, schema: 2468 },
       find: { description: 132, schema: 239 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 7267,
+    codexListing: 6375,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -299,6 +348,8 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     'update also takes tool:{name,description,confirm?:"visitor"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, text with no < or >. ',
     "A field's props.description describes its parameter. ",
     'A person turns tools on. ',
+    // full: the instructions
+    'To declare a tool on a site that has none, read the catalogue entry for setTool. ',
     // default: the write description's field list
     ', tool',
     // default and full: the write schema, insert.node then update
@@ -344,8 +395,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [156, 156, 147, 156],
-    'write.description': [1018, 1012, 921, 910],
-    'write.schema': [3252, 3174, 3170, 2468],
+    'write.description': [910, 904, 813, 910],
+    'write.schema': [2468, 2390, 2386, 2468],
     'find.description': [132, 132, 132, 132],
     'find.schema': [239, 239, 239, 239],
     'measure.description': [139, 139, 139, 139],
@@ -359,13 +410,13 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe reply': [3246, 2979, 2664, 3246],
   },
   full: {
-    instructions: [7463, 7463, 7463, 7463],
+    instructions: [7544, 7463, 7544, 7544],
     'describe.description': [122, 122, 122, 122],
     'describe.schema': [156, 156, 147, 156],
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
-    'write.schema': [4034, 3956, 3952, 3250],
+    'write.schema': [3250, 3172, 3168, 3250],
     'find.description': [391, 391, 391, 391],
     'find.schema': [239, 239, 239, 239],
     'catalogue.description': [242, 242, 242, 242],
@@ -387,7 +438,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
     'describe reply': [593, 593, 571, 550],
-    'guide reply': [4920, 4920, 4920, 4556],
+    'guide reply': [4553, 4553, 4553, 4553],
   },
   sections: {
     instructions: [6473, 6473, 6473, 6473],
@@ -404,22 +455,43 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe reply': [593, 593, 571, 550],
   },
 }
+// the same with the GPU capability: only these differ
+Object.assign(FEATURE_SIZES, {
+  'default gpu': {
+    ...FEATURE_SIZES.default,
+    'write.description': [1018, 1012, 921, 910],
+    'write.schema': [3252, 3174, 3170, 2468],
+    'describe reply': [3270, 3003, 2688, 3270],
+  },
+  'full gpu': {
+    ...FEATURE_SIZES.full,
+    'write.schema': [4034, 3956, 3952, 3250],
+    'guide reply': [4920, 4920, 4920, 4556],
+  },
+  'sections gpu': FEATURE_SIZES.sections,
+})
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
-  default: { tools: 351, motion: 778, gpu: 892 },
-  full: { tools: 78, motion: 113, gpu: 1191 },
+  // without GPU, what is left of its cost is the two ceilings of the describe reply
+  default: { tools: 351, motion: 778, gpu: 0 },
+  full: { tools: 159, motion: 113, gpu: 43 },
   sections: { tools: 0, motion: 31, gpu: 43 },
+  'default gpu': { tools: 351, motion: 778, gpu: 892 },
+  'full gpu': { tools: 159, motion: 113, gpu: 1191 },
+  'sections gpu': { tools: 0, motion: 31, gpu: 43 },
 }
 
 test('feature_split: the served characters of each profile, with and without each feature’s text', async () => {
   const all: string[] = []
   const sizes: typeof FEATURE_SIZES = {}
   const cost: typeof FEATURE_COST = {}
+  // a server without the GPU capability and one with it, so what GPU costs is still measured
   for (const [profile, more] of [
-    ['default', {}],
-    ['full', { jsonOps: false }],
-    ['sections', { sections: true }],
-  ] as const) {
+    ...PROFILES,
+    ...PROFILES.map(
+      ([name, more]) => [`${name} gpu`, { ...more, ...gpuOn() }] as const,
+    ),
+  ]) {
     const client = await connect(NAME, more)
     const texts: Record<string, string> = {
       instructions: client.getInstructions() ?? '',
@@ -429,7 +501,7 @@ test('feature_split: the served characters of each profile, with and without eac
       texts[`${t.name}.schema`] = JSON.stringify(t.inputSchema)
     }
     texts['describe reply'] = await describeReply(client)
-    if (profile === 'full')
+    if (profile.startsWith('full'))
       texts['guide reply'] = (
         (await call(client, 'catalogue', { what: 'guide' })).content as {
           text: string
