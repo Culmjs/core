@@ -67,6 +67,12 @@ async function run(
   assert.ok(planned.ok, JSON.stringify(planned))
   const edits = fileEdits(loaded.doc!, planned.doc, loaded, reg)
   assert.deepEqual(edits.problems, [])
+  // culm.json is the person's: no batch writes or removes it
+  assert.ok(
+    ![...Object.keys(edits.write), ...edits.remove].some(
+      f => f.toLowerCase() === 'culm.json',
+    ),
+  )
   await put(dir, edits)
   const again = await loadFolder(dir, reg)
   return { dir, loaded, planned, edits, again }

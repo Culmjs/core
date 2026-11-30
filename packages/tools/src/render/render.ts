@@ -215,9 +215,13 @@ const realish = async (p: string): Promise<string> => {
   }
 }
 
+// installed packages live in a node_modules folder at any depth; the fold matches what this disk folds (case, and the long s)
+const inNodeModules = (rel: string) =>
+  rel.split('/').some(s => s.toUpperCase().toLowerCase() === 'node_modules')
 const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
   /\.(svg|png|jpe?g|webp)$/i.test(rel) &&
-  !/^(\.culm|node_modules|islands|packages)(\/|$)/.test(rel)
+  !/^(\.culm|islands|packages)(\/|$)/.test(rel) &&
+  !inNodeModules(rel)
     ? undefined
     : {
         ok: false,

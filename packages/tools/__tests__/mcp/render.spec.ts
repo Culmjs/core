@@ -124,6 +124,11 @@ test('render refuses an out path that is not an image file', async () => {
       '.culm/head',
       '.culm/x.svg',
       'node_modules/x.svg',
+      // installed packages at any depth, in any spelling this disk folds to node_modules (case, the long s)
+      'pages/node_modules/x.svg',
+      'tools/node_modules/dep/x.svg',
+      'pages/Node_Modules/x.svg',
+      'pages/node_moduleſ/x.svg',
       // island code is a person's file: no tool of the agent writes in islands/
       'islands/x.js',
       'islands/x.json',

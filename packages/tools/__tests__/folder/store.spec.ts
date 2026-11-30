@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -742,4 +743,35 @@ test('head() on an open store rolls back a journal another process left', async 
   assert.equal((await headOf(store)).revision, r0)
   assert.deepEqual(await readProject(dir), old)
   assert.ok(!existsSync(join(dir, '.culm/journal.json')))
+})
+
+test('journal_keeps_culm_json: recovery leaves culm.json byte-identical, whatever spelling or folder link names it', async () => {
+  // this disk folds case and the long s (U+017F); blocks/ is linked to the project folder, so blocks/culm.json is the root file
+  for (const name of [
+    'culm.json',
+    './culm.json',
+    './/culm.json',
+    'pages/../culm.json',
+    'Culm.json',
+    'CULM.JSON',
+    'culm.jſon',
+    'blocks/culm.json',
+    'blocks/Culm.json',
+    'blocks/culm.jſon',
+  ]) {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok)
+    symlinkSync('.', join(dir, 'blocks'))
+    // the person's culm.json, changed after the last revision: it says which plugins run
+    const mine = '{\n  "plugins": [],\n  "out": "site"\n}\n'
+    writeFileSync(join(dir, 'culm.json'), mine)
+    writeFileSync(
+      join(dir, '.culm/journal.json'),
+      JSON.stringify({ paths: [name] }),
+    )
+    await fileStore(dir, registry)
+    assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), mine, name)
+    assert.ok(!existsSync(join(dir, '.culm/journal.json')), name)
+  }
 })

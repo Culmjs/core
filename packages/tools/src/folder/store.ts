@@ -416,6 +416,15 @@ export async function fileStore(
       await release()
     }
   }
+  /** Whether `p` lands on the project's culm.json: through a folder link, or in a spelling this disk folds (case, and the long s). */
+  async function isCulmJson(p: string) {
+    const fold = (s: string) => s.toUpperCase().toLowerCase()
+    const parent = await realpath(dirname(join(dir, p))).catch(() => '')
+    return (
+      fold(basename(p)) === 'culm.json' &&
+      fold(parent) === fold(await realpath(dir))
+    )
+  }
   /** Rolls back a half-written commit. The caller holds the lock. */
   async function undo() {
     const now2 = await state()
@@ -442,7 +451,8 @@ export async function fileStore(
           'Cannot recover shader files through an unsafe effects/ folder.',
         )
       for (const p of Array.isArray(paths) ? paths : []) {
-        if (typeof p !== 'string' || !safe(p)) continue
+        // culm.json is the person's (it says which plugins run): recovery never writes or removes it, whatever path lands on it
+        if (typeof p !== 'string' || !safe(p) || (await isCulmJson(p))) continue
         const h = now2.rec.files[p]
         await projectFile(p, h ? await blobText(h) : undefined)
       }
