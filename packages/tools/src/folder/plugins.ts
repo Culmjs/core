@@ -285,7 +285,13 @@ export function agentsMayTurnToolsOn(text: string): boolean {
 
 /** The listed plug-ins, by what became of each; the built-in ones are in neither list. */
 export type PluginRecord = {
-  loaded: { name: string; npmVersion: string; root: string }[]
+  loaded: {
+    name: string
+    npmVersion: string
+    root: string
+    /** This one supplied the site's tool script: the registry holds it under the declared name, the commands print this one. */
+    toolScript?: true
+  }[]
   refused: { name: string; reason: string }[]
 }
 
@@ -568,6 +574,7 @@ export async function loadPlugins(
             const mod = (await import(pathToFileURL(found.entry).href)) as {
               default?: Plugin
             }
+            const had = registry.toolScript()
             registry.use(mod.default as Plugin)
             const v = found.version
             record.loaded.push({
@@ -577,6 +584,7 @@ export async function loadPlugins(
                   ? v
                   : 'unknown',
               root: found.root,
+              ...(!had && registry.toolScript() && { toolScript: true }),
             })
           } catch (e) {
             refuse(

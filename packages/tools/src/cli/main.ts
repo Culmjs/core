@@ -33,6 +33,8 @@ import {
   formatLocated,
   pluginLines,
   printTools,
+  shippedText,
+  toolNotices,
   toolsCount,
   toolsText,
 } from './print.ts'
@@ -683,6 +685,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
             ? `The site policy is written to _headers${host === 'vercel' ? ' and vercel.json' : host === 'firebase' ? ' and firebase.json' : ''}, so the host sends it as a header.\n`
             : 'This host cannot send headers: the site policy reaches visitors only in the <meta> of each page, which leaves out frame-ancestors and report-uri.\n',
       )
+      out(shippedText(r.tools))
       return 0
     }
 
@@ -737,6 +740,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         return 1
       }
       printTools(loaded.doc!, project.registry, out)
+      for (const n of toolNotices(
+        loaded.doc!,
+        project.registry,
+        project.plugins,
+      ))
+        out(`${n}\n`)
       const report = await (io.measure ?? runMeasure)({
         doc: loaded.doc!,
         registry: project.registry,

@@ -15,13 +15,14 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildIdentity } from '@culmjs/core'
-import { copyFixture } from '../fixtures.ts'
+import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
 import { attachedGpuFolder, invalid, mist } from '../fixtures/shader.ts'
 import { CLIENT_MARKER } from '../../src/dev/client.ts'
 import { startFake } from '../fakeSources.ts'
 import { fetchFor } from '../../src/folder/fetch.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { buildSite, fileHashes, MANIFEST_FILE } from '../../src/build/bundle.ts'
+import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
 const IMG = `{ "id": "loafpic", "kind": "image", "name": "Loaf", "props": { "assetId": "loaf.svg", "alt": "A loaf" } },`
@@ -493,4 +494,45 @@ test('a site that names no fetched font builds byte for byte as before the folde
       await readFile(join(plain.out, n), 'utf8'),
       n,
     )
+})
+
+test('the result says what tools ship: pages that are on, the script by npm name, the largest table', async () => {
+  const dir = await toolSite()
+  await edit(
+    dir,
+    'pages/about.json',
+    ['root', 'children', -1],
+    toolButton('jump', 'abouttitle'),
+  )
+  await edit(dir, 'pages/menu.json', ['on'], false)
+  await edit(dir, 'site.json', ['navigation'], 'swap')
+  const build = async () => {
+    const r = await buildSite(await openProject(dir))
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.tools
+  }
+  const pages = (about: boolean) => [
+    { id: 'home', fullLoad: false },
+    { id: 'about', fullLoad: about },
+  ]
+
+  const off = await build()
+  assert.deepEqual(off.pages, pages(false))
+  assert.equal(off.largestTable, 0)
+  assert.equal(off.unshipped, false)
+
+  await edit(dir, 'site.json', ['agents'], { tools: true })
+  const on = await build()
+  assert.deepEqual(on.pages, pages(true))
+  assert.equal(on.script?.plugin, 'culm-tool-fixture')
+  assert.ok(on.script!.bytes > 0 && on.largestTable > 0)
+  assert.equal(on.unshipped, false)
+
+  await writeFile(join(dir, 'culm.json'), '{ "plugins": [] }')
+  const unlisted = await build()
+  assert.deepEqual(unlisted, {
+    pages: pages(false),
+    largestTable: 0,
+    unshipped: true,
+  })
 })

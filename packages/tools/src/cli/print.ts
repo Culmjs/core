@@ -8,6 +8,7 @@ import {
 import type { Finding } from '@culmjs/core/measure'
 import { line } from '../packages/approve.ts'
 import type { PluginRecord } from '../folder/plugins.ts'
+import type { ShippedTools } from '../build/bundle.ts'
 
 type Where = { file?: string; line?: number; column?: number }
 
@@ -60,6 +61,47 @@ export function toolsText(doc: SiteDocument, registry: Registry): string {
   return `Tools are ${doc.agents === undefined ? 'off' : 'on'}.\n${
     pages.join('') || 'No page declares a tool.\n'
   }`
+}
+
+const UNSHIPPED =
+  'Tools are on, and no listed plugin ships them to the browser.'
+
+/** For a site with tools on: who supplies the tool script, and at most one thing to know about it. It does not build. */
+export function toolNotices(
+  doc: SiteDocument,
+  registry: Registry,
+  { loaded }: PluginRecord,
+): string[] {
+  if (doc.agents?.tools !== true) return []
+  const by = loaded.find(p => p.toolScript)
+  if (!by) return [UNSHIPPED]
+  const supplies = `plugin ${line(by.name, 214)} supplies a tool script`
+  const on = doc.pages.filter(p => p.on)
+  const having = on.filter(p => toolsOf(doc, registry, p.id).length).length
+  if (!having) return [supplies, 'Tools are on, and no page has one.']
+  return having === on.length && doc.navigation === 'swap'
+    ? [supplies, 'Every page has a tool, so every page loads in full.']
+    : [supplies]
+}
+
+/** What a build says of the tools it shipped, or that it could ship none; empty when there is nothing to say. */
+export function shippedText({
+  pages,
+  script,
+  largestTable,
+  unshipped,
+}: ShippedTools): string {
+  if (unshipped) return `${UNSHIPPED}\n`
+  // a table has bytes, so none means no page shipped one
+  if (!script || !largestTable) return ''
+  const full = pages.filter(p => p.fullLoad).map(p => text(p.id))
+  return [
+    ...(full.length ? [`loads in full: ${full.join(', ')}`] : []),
+    `${line(script.plugin, 214)}: ${script.bytes} bytes`,
+    `largest tool table: ${largestTable} bytes`,
+  ]
+    .map(l => `${l}\n`)
+    .join('')
 }
 
 /** How many tools there are, which no number of lines above can scroll away when it is printed last. No newline at its end. */

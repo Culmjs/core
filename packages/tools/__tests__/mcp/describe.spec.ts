@@ -182,7 +182,12 @@ test('describe_plugins: the compact and the full reply name each loaded code plu
 })
 
 test('describe_plugins_kept: a large site is trimmed and the plug-ins stay; a path handed in is not passed on', async () => {
-  const given = { name: 'good', npmVersion: '1.2.3', root: '/secret/good' }
+  const given = {
+    name: 'good',
+    npmVersion: '1.2.3',
+    root: '/secret/good',
+    toolScript: true as const,
+  }
   const call = await connect(bigSite(4000, 1), { plugins: [given] })
   const d = await call('describe')
   assert.equal(d.json.cut, true)

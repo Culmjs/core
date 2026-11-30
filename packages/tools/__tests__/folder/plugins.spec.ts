@@ -797,6 +797,8 @@ test('a tool script is held under the declared name of its plug-in, not the npm 
     ['culm-tool-fixture'],
   )
   assert.equal(r.registry.toolScript()?.plugin, 'tool-script-pkg')
+  // the record is how the commands know which npm package supplied it
+  assert.equal(r.plugins.loaded[0]!.toolScript, true)
 })
 
 test('a data package with the declared name of a tool-script plug-in gets the plug-in refused', async () => {

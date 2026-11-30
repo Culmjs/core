@@ -818,7 +818,7 @@ test("find returns a node's tool entry: the sample account save form, class send
   const { loaded, registry } = await openProject(dir)
   assert.deepEqual(loaded.problems, [])
   const redact = (doc: SiteDocument) => opaquePackages(doc, loaded.map)
-  // the sample leaves its save form undeclared: an agent on the default profile declares it
+  // the sample declares saveAccount on its save form: an agent on the default profile replaces it
   const compact = await connect(loaded.doc!, {
     registry,
     redact,

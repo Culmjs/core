@@ -216,6 +216,36 @@ export function fontProblems(
   return problems
 }
 
+/** What the site's tools ship. `pages` are the pages that are on; `script` names its plug-in by npm name. */
+export type ShippedTools = {
+  pages: { id: string; fullLoad: boolean }[]
+  script?: { plugin: string; bytes: number }
+  largestTable: number
+  /** The site's tools are on and no listed plug-in supplies the script. */
+  unshipped: boolean
+}
+
+function shippedTools(
+  doc: SiteDocument,
+  { registry, plugins }: Project,
+  { toolPages }: CompiledSite,
+): ShippedTools {
+  const script = registry.toolScript()
+  const plugin = plugins.loaded.find(p => p.toolScript)?.name
+  // only a site that swaps its pages has a page that is loaded in full instead
+  const full = new Set(
+    doc.navigation === 'swap' ? toolPages.map(p => p.id) : [],
+  )
+  return {
+    pages: doc.pages
+      .filter(p => p.on)
+      .map(({ id }) => ({ id, fullLoad: full.has(id) })),
+    ...(script && plugin && { script: { plugin, bytes: script.bytes } }),
+    largestTable: Math.max(0, ...toolPages.map(p => p.tableBytes)),
+    unshipped: doc.agents?.tools === true && !script,
+  }
+}
+
 /**
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
@@ -232,6 +262,7 @@ export async function buildSite(
       policyDelivery: PolicyDelivery
       /** What the build says without failing: a package that is waiting for approval and is not used. */
       notices: Located[]
+      tools: ShippedTools
     }
   | { ok: false; problems: Located[] }
 > {
@@ -387,6 +418,7 @@ export async function buildSite(
     manifest,
     policyDelivery: policyDelivery(project.config.host),
     notices: loaded.notices.filter(n => n.file === LOCK_FILE),
+    tools: shippedTools(doc, project, site),
     files: [
       ...written.map(f => f.path),
       ...hashes.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

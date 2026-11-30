@@ -20,7 +20,13 @@ import { stripVTControlCharacters } from 'node:util'
 import { createRegistry, emptySite, type Node } from '@culmjs/core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { copyFixture, goodPlugin, siteWithPlugins } from '../fixtures.ts'
+import {
+  copyFixture,
+  goodPlugin,
+  siteWithPlugins,
+  toolButton,
+  toolSite,
+} from '../fixtures.ts'
 import { LOOK } from '../../src/cli/blank.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
@@ -798,6 +804,94 @@ test('culm check prints each page’s tools and whether tools are on, and keeps 
   const on = await check()
   assert.equal(on.code, 2)
   assert.match(on.out, /^Tools are on\./m)
+})
+
+const NO_SCRIPT =
+  'Tools are on, and no listed plugin ships them to the browser.'
+const SUPPLIES = 'plugin culm-tool-fixture supplies a tool script'
+const NO_PAGE = 'Tools are on, and no page has one.'
+const EVERY_PAGE = 'Every page has a tool, so every page loads in full.'
+/** The lines of standard output that are about what ships. */
+const shipLines = (out: string) =>
+  out
+    .split('\n')
+    .filter(l =>
+      /supplies a tool script|^Tools are on, and|^Every page|^loads in full|bytes$/.test(
+        l,
+      ),
+    )
+const checked = async (dir: string) =>
+  shipLines((await run(['check', '--chrome', '/nonexistent/chrome'], dir)).out)
+const addTool = (dir: string, file: string, target: string, id = 'jump') =>
+  edit(
+    dir,
+    file,
+    [...(file === 'site.json' ? ['footer'] : ['root']), 'children', -1],
+    toolButton(id, target),
+  )
+
+test('check says which plug-in supplies the tool script, and at most one notice', async () => {
+  const dir = await toolSite()
+  await edit(dir, 'site.json', ['agents'], { tools: true })
+  assert.deepEqual(await checked(dir), [SUPPLIES, NO_PAGE])
+
+  // a tool on a page that is off does not count
+  await addTool(dir, 'pages/about.json', 'abouttitle')
+  await edit(dir, 'pages/about.json', ['on'], false)
+  assert.deepEqual(await checked(dir), [SUPPLIES, NO_PAGE])
+  await edit(dir, 'pages/about.json', ['on'], true)
+  assert.deepEqual(await checked(dir), [SUPPLIES])
+
+  // the footer's tool is on every page; only a `swap` site has anything to say about that
+  await addTool(dir, 'site.json', 'foot', 'down')
+  assert.deepEqual(await checked(dir), [SUPPLIES])
+  await edit(dir, 'site.json', ['navigation'], 'swap')
+  assert.deepEqual(await checked(dir), [SUPPLIES, EVERY_PAGE])
+})
+
+test('check and build say that no listed plug-in ships the tools', async () => {
+  const dir = await toolSite([])
+  await edit(dir, 'site.json', ['agents'], { tools: true })
+  await addTool(dir, 'pages/about.json', 'abouttitle')
+  assert.deepEqual(await checked(dir), [NO_SCRIPT])
+  const built = await run(['build'], dir)
+  assert.equal(built.code, 0, built.err)
+  assert.deepEqual(shipLines(built.out), [NO_SCRIPT])
+})
+
+test('build says what ships: pages loaded in full on a `swap` site, the script and the largest table', async () => {
+  const dir = await toolSite()
+  await edit(dir, 'site.json', ['agents'], { tools: true })
+  await addTool(dir, 'pages/about.json', 'abouttitle')
+  const plain = await run(['build'], dir)
+  assert.equal(plain.code, 0, plain.err)
+  const [script, table, ...rest] = shipLines(plain.out)
+  assert.match(script!, /^culm-tool-fixture: [1-9]\d* bytes$/)
+  assert.match(table!, /^largest tool table: [1-9]\d* bytes$/)
+  assert.deepEqual(rest, [])
+
+  await edit(dir, 'site.json', ['navigation'], 'swap')
+  const swap = await run(['build'], dir)
+  assert.deepEqual(shipLines(swap.out), ['loads in full: about', script, table])
+  assert.doesNotMatch(swap.out, /tool-script-pkg/)
+})
+
+test('with tools off, a listed tool script adds no line to check or build', async () => {
+  const dir = await toolSite()
+  await edit(dir, 'site.json', ['navigation'], 'swap')
+  await addTool(dir, 'pages/about.json', 'abouttitle')
+  assert.deepEqual(await checked(dir), [])
+  const built = await run(['build'], dir)
+  assert.equal(built.code, 0, built.err)
+  assert.deepEqual(shipLines(built.out), [])
+})
+
+test('culm agents on prints no notice about what ships', async () => {
+  const dir = await toolSite()
+  await addTool(dir, 'pages/about.json', 'abouttitle')
+  const r = await agents(dir, 'on', 'Basic')
+  assert.equal(r.code, 0, r.err)
+  assert.doesNotMatch(r.out + r.screen, /supplies a tool script/)
 })
 
 test('printed tools cannot move the cursor or forge a line, and say when one waits for the visitor', () => {

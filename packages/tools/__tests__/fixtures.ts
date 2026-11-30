@@ -59,3 +59,31 @@ export async function siteWithPlugins(
 /** The module of a code plug-in that loads. */
 export const goodPlugin = (name: string) =>
   `export default { name: '${name}', version: 1, api: [${API_VERSION}], runs: ['load'], trust: 'declarative' }`
+
+/** A button with a tool that scrolls to `target`, for any tree of the fixture. */
+export const toolButton = (id: string, target: string) => ({
+  id,
+  kind: 'button',
+  name: 'Jump',
+  props: { label: 'Up' },
+  on: [{ on: 'click', do: { scrollTo: target } }],
+  tool: { name: id, description: 'Jump.' },
+})
+
+/** site-basic with the tool-script fixture installed under its npm name, `culm-tool-fixture`, and listed unless `listed` is empty. */
+export async function toolSite(
+  listed = ['culm-tool-fixture'],
+): Promise<string> {
+  const dir = await copyFixture('site-basic')
+  await mkdir(join(dir, 'node_modules'), { recursive: true })
+  await symlink(
+    fileURLToPath(new URL('./fixtures/tool-script-pkg', import.meta.url)),
+    join(dir, 'node_modules/culm-tool-fixture'),
+    'dir',
+  )
+  await writeFile(
+    join(dir, 'culm.json'),
+    JSON.stringify({ plugins: listed, out: 'dist' }),
+  )
+  return dir
+}
