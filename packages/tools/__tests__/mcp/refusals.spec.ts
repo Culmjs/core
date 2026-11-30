@@ -1,19 +1,30 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { parse } from 'jsonc-parser'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import {
   createRegistry,
   emptySite,
+  type BlockDef,
   type Data,
   type Node,
   type SiteDocument,
 } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 
 const data: Data = { rows: {} }
+// core refuses an `origin.block` that is not registered, and these documents say `hero`
+const hero: BlockDef & { $schema?: string } = parse(
+  await readFile(
+    new URL('../fixtures/site-basic/blocks/hero.json', import.meta.url),
+    'utf8',
+  ),
+)
+delete hero.$schema
 const closers: (() => Promise<void>)[] = []
 after(async () => {
   for (const c of closers) await c()
@@ -49,7 +60,14 @@ const blank = (): SiteDocument => {
 
 async function connect(site: SiteDocument = blank(), jsonOps = true) {
   const registry = createRegistry()
-  registry.use(starter)
+  registry.use({
+    name: 'local',
+    version: 1,
+    api: [1],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [hero],
+  })
   const store = memoryStore({ s: site })
   const server = createMcpServer({
     store,

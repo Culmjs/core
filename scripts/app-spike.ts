@@ -483,7 +483,7 @@ export async function listeners() {
 
 // ---- (d): the __browser__ suite with the Task 2 site policy added to every answered page ----
 
-/** Task 2's `sitePolicy` with no backends, origins or embeds (the starter case); HASHES is each page's own script hashes. */
+/** Task 2's `sitePolicy` with no backends, origins or embeds (the plain-site case); HASHES is each page's own script hashes. */
 export const SITE_POLICY =
   "default-src 'none'; script-src HASHES; style-src 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; media-src 'self'; frame-src 'none'; connect-src 'none'; form-action 'self'; worker-src 'none'; base-uri 'none'; object-src 'none'"
 

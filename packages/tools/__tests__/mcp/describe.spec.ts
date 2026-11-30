@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createRegistry, emptySite, type Data } from '@culmjs/core'
 import { READ_CAP, memoryStore } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { JSON_GUIDE } from '../../src/mcp/json-authoring.ts'
 import { approvedShop } from '../packages/shop.ts'
@@ -23,7 +23,6 @@ async function connect(
   more: Partial<Parameters<typeof createMcpServer>[0]> = {},
 ) {
   const registry = createRegistry()
-  registry.use(starter)
   const server = createMcpServer({
     store: memoryStore({ s: site }),
     registry,

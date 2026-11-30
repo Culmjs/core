@@ -19,7 +19,7 @@ import { compilePage } from '../packages/core/src/compile/page.ts'
 import { createRegistry, emptySite } from '../packages/core/src/index.ts'
 import { catalogue } from '../packages/core/src/ops/index.ts'
 import type { Head } from '../packages/core/src/ops/types.ts'
-import starter, { LOOK } from '../packages/starter/src/index.ts'
+import { LOOK } from '../packages/tools/src/cli/blank.ts'
 import { openProject } from '../packages/tools/src/folder/project.ts'
 import { JSON_GUIDE } from '../packages/tools/src/mcp/json-authoring.ts'
 import { addTarball } from '../packages/tools/src/packages/add.ts'
@@ -317,7 +317,6 @@ const DRAFT_JSON_GUIDE =
 
 async function text() {
   const registry = createRegistry()
-  registry.use(starter)
   const plain: Head = { doc: emptySite('Ada', LOOK), revision: 0 }
   const live: Head = {
     doc: (await compiled(await app(), 'home')).doc,

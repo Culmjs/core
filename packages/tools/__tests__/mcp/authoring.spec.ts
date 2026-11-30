@@ -5,7 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { INSTRUCTIONS, SECTIONS_INSTRUCTIONS } from '../../src/mcp/server.ts'
 import { createRegistry, emptySite, fontSlug, type Data } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { plan } from '@culmjs/core/ops'
 import type { SiteDocument } from '@culmjs/core'
@@ -15,7 +15,6 @@ import { emit } from '../../src/jsx/tree.ts'
 const data: Data = { rows: {} }
 const registry = () => {
   const r = createRegistry()
-  r.use(starter)
   return r
 }
 const closers: (() => Promise<void>)[] = []
@@ -74,7 +73,6 @@ async function connect(
   sections = false,
 ) {
   const registry = createRegistry()
-  registry.use(starter)
   const store = memoryStore({
     s: { ...emptySite('Ada', LOOK), styles: STYLES },
   })
@@ -309,7 +307,7 @@ test('a target write refuses an unknown id and a stale revision with the revisio
   assert.deepEqual(order, ['a', 'b2', 'd'])
 })
 
-test('the instructions carry the starter, the one-shot and the edit workflow; they are byte-stable', () => {
+test('the instructions carry the blank start, the one-shot and the edit workflow; they are byte-stable', () => {
   assert.match(INSTRUCTIONS, /starts with NO pages/)
   assert.match(INSTRUCTIONS, /header\.bar/)
   assert.match(INSTRUCTIONS, /footer\.bar/)
@@ -674,7 +672,6 @@ test('sections: a clean write has no issues, no moreIssues, and no measuredRevis
 
 test('sections: measurement is incomplete when the browser cannot measure, and ops is refused', async () => {
   const registry = createRegistry()
-  registry.use(starter)
   const store = memoryStore({
     s: { ...emptySite('Ada', LOOK), styles: STYLES },
   })

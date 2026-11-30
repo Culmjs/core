@@ -1,12 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRegistry, emptySite } from '@culmjs/core'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { buildWrite, diagnose } from '../../src/jsx/write.ts'
 
 type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const registry = createRegistry()
-registry.use(starter)
 const doc = { ...emptySite('Ada', LOOK), styles: STYLES }
 
 /** Writes one element to a page of the empty site; core must accept the result. */

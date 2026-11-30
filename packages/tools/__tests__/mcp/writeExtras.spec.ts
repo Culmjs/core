@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createRegistry, emptySite, type Data } from '@culmjs/core'
 import { READ_CAP, memoryStore } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 
 const data: Data = { rows: {} }
@@ -67,7 +67,6 @@ async function connect(
   site = { ...emptySite('Ada', LOOK), styles: STYLES },
 ) {
   const registry = createRegistry()
-  registry.use(starter)
   const store = memoryStore({ s: site })
   let wide: string[] = []
   const opened = { n: 0 }

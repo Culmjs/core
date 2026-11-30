@@ -18,10 +18,10 @@ import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
 import { createRegistry, emptySite, type Node } from '@culmjs/core'
-import starter, { LOOK } from '@culmjs/starter'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { copyFixture } from '../fixtures.ts'
+import { LOOK } from '../../src/cli/blank.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
 import { formatLocated, toolLines, toolsCount } from '../../src/cli/print.ts'
@@ -818,7 +818,6 @@ test('a huge tool text cannot push the list away: each field is cut, and the cou
 
 test('the count says how many send tools run without the visitor, and counts a header or footer tool once', () => {
   const registry = createRegistry()
-  registry.use(starter)
   const form = (id: string, confirm?: 'visitor'): Node => ({
     id,
     kind: 'form',

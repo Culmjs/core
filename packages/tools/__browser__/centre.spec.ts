@@ -95,10 +95,9 @@ test('without it the same column stays at the start, as sites made before it do'
 test('a written column with a max width and the default slot alignment is centred at 1280', async () => {
   const { createRegistry, emptySite } = await import('@culmjs/core')
   const { plan } = await import('@culmjs/core/ops')
-  const { default: starter, LOOK, STYLES } = await import('@culmjs/starter')
+  const { LOOK, STYLES } = await import('../src/cli/blank.ts')
   const { buildWrite } = await import('../src/jsx/write.ts')
   const registry = createRegistry()
-  registry.use(starter)
   const doc0: SiteDocument = { ...emptySite('Ada', LOOK), styles: STYLES }
   const jsx =
     '<Column style={{width:"fill",maxWidth:936}}><Text>Our plans</Text></Column>'

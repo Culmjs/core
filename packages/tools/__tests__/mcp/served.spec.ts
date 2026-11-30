@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createRegistry, emptySite, type Data } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
-import starter, { LOOK, STYLES } from '@culmjs/starter'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer, servedText } from '../../src/mcp/server.ts'
 import { JSON_GUIDE, MCP_POINTER } from '../../src/mcp/json-authoring.ts'
 
@@ -68,7 +68,6 @@ async function connect(
   doc: object = {},
 ) {
   const registry = createRegistry()
-  registry.use(starter)
   const server = createMcpServer({
     store: memoryStore({
       [ID]: { ...emptySite(name, LOOK), styles: STYLES, ...doc },
@@ -194,7 +193,6 @@ test('guide_never_cut: a site with many pages loses pages from the describe repl
     slug: `/page-number-${i}`,
   }))
   const registry = createRegistry()
-  registry.use(starter)
   const server = createMcpServer({
     store: memoryStore({ [ID]: site }),
     registry,
@@ -232,7 +230,6 @@ test('other_profiles_unchanged: the --full and --sections instructions and tools
     ['sections', { jsonOps: true, sections: true }],
   ] as const) {
     const registry = createRegistry()
-    registry.use(starter)
     const server = createMcpServer({
       store: memoryStore({ s: { ...emptySite('Ada', LOOK), styles: STYLES } }),
       registry,
