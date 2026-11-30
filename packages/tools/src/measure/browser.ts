@@ -82,6 +82,10 @@ export type OpenOptions = {
   system?: string[]
   /** Launch arguments to leave out, spelled as the driver writes them. Only a test that measures what a flag hides uses this. */
   dropArgs?: string[]
+  /** Launch arguments to add after the driver's own; `dropArgs` does not apply to them. */
+  addArgs?: string[]
+  /** Script every new page runs after the driver's guard and before any script of the page. */
+  initScript?: string
 }
 
 const incomplete = (message: string): Problem => ({
@@ -193,17 +197,14 @@ function findChrome(o: OpenOptions): { path: string } | { problem: Problem } {
       }
 }
 
-/** Starts Chrome (headless, its own temporary profile, no port: DevTools over a pipe). Never downloads a browser. */
-export async function openBrowser(
-  o: OpenOptions = {},
-): Promise<
-  { ok: true; browser: Browser } | { ok: false; problems: Problem[] }
-> {
-  const found = findChrome(o)
-  if ('problem' in found) return { ok: false, problems: [found.problem] }
-  const profile = await mkdtemp(join(tmpdir(), 'culm-chrome-'))
-  const args = [
-    ...(found.path.includes('headless-shell') ? [] : ['--headless=new']),
+/** The arguments Chrome is started with. */
+export function launchArgs(
+  o: OpenOptions,
+  path: string,
+  profile: string,
+): string[] {
+  const own = [
+    ...(path.includes('headless-shell') ? [] : ['--headless=new']),
     '--remote-debugging-pipe',
     `--user-data-dir=${profile}`,
     '--no-first-run',
@@ -223,6 +224,19 @@ export async function openBrowser(
     '--font-render-hinting=none',
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
   ].filter(a => !o.dropArgs?.includes(a))
+  return [...own, ...(o.addArgs ?? [])]
+}
+
+/** Starts Chrome (headless, its own temporary profile, no port: DevTools over a pipe). Never downloads a browser. */
+export async function openBrowser(
+  o: OpenOptions = {},
+): Promise<
+  { ok: true; browser: Browser } | { ok: false; problems: Problem[] }
+> {
+  const found = findChrome(o)
+  if ('problem' in found) return { ok: false, problems: [found.problem] }
+  const profile = await mkdtemp(join(tmpdir(), 'culm-chrome-'))
+  const args = launchArgs(o, found.path, profile)
   const child = spawn(found.path, args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
   })
@@ -256,7 +270,7 @@ export async function openBrowser(
     let closing: Promise<void> | undefined
     const browser: Browser = {
       version: String(v.product ?? 'Chrome'),
-      newPage: () => newPage(cdp, hub),
+      newPage: () => newPage(cdp, hub, o.initScript),
       close: () =>
         (closing ??= (async () => {
           cdp.send('Browser.close', {}, undefined, 2000).catch(() => {})
@@ -547,7 +561,7 @@ async function hook(cdp: Cdp, owner: Owner, session: string) {
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, session)
 }
 
-async function newPage(cdp: Cdp, hub: Hub): Promise<Page> {
+async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   const { targetId } = await cdp.send('Target.createTarget', {
     url: 'about:blank',
   })
@@ -619,6 +633,8 @@ async function newPage(cdp: Cdp, hub: Hub): Promise<Page> {
         "for (const k of ['RTCPeerConnection','webkitRTCPeerConnection','WebSocket','WebSocketStream','EventSource']) delete window[k];" +
         'window.open = u => { window.culmBlocked(String(u)); return null }',
     })
+    if (initScript)
+      await s('Page.addScriptToEvaluateOnNewDocument', { source: initScript })
     await hub.adopt(owner, sessionId)
     await s('Runtime.runIfWaitingForDebugger')
   } catch (e) {

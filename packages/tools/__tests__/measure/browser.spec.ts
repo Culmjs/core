@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openBrowser } from '../../src/measure/browser.ts'
+import { launchArgs, openBrowser } from '../../src/measure/browser.ts'
 
 const made: string[] = []
 after(async () => {
@@ -86,4 +86,49 @@ test('an executable that is not Chrome is reported, and leaves no profile folder
     d.startsWith('culm-chrome-'),
   )
   assert.deepEqual(now, before)
+})
+
+const root = process.getuid?.() === 0 ? ['--no-sandbox'] : []
+const DEFAULT_ARGS = [
+  '--headless=new',
+  '--remote-debugging-pipe',
+  '--user-data-dir=/p',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--disable-background-networking',
+  '--disable-component-update',
+  '--disable-sync',
+  '--disable-default-apps',
+  '--disable-extensions',
+  '--metrics-recording-only',
+  '--no-pings',
+  '--dns-prefetch-disable',
+  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--hide-scrollbars',
+  '--mute-audio',
+  '--force-color-profile=srgb',
+  '--font-render-hinting=none',
+  ...root,
+]
+
+test('launchArgs_default', () => {
+  assert.deepEqual(launchArgs({}, '/x/chrome', '/p'), DEFAULT_ARGS)
+})
+
+test('launchArgs_add', () => {
+  assert.deepEqual(launchArgs({ addArgs: ['--x'] }, '/x/chrome', '/p'), [
+    ...DEFAULT_ARGS,
+    '--x',
+  ])
+})
+
+test('launchArgs_drop', () => {
+  assert.deepEqual(
+    launchArgs(
+      { dropArgs: ['--mute-audio'], addArgs: ['--mute-audio'] },
+      '/x/chrome',
+      '/p',
+    ),
+    [...DEFAULT_ARGS.filter(a => a !== '--mute-audio'), '--mute-audio'],
+  )
 })
