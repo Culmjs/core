@@ -5,13 +5,14 @@ import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import {
+  API_VERSION,
   compileSite,
   createRegistry,
   policyHeader,
   type Node,
   type SiteDocument,
 } from '@culmjs/core'
-import { node, siteWith, text } from '../../core/__tests__/kit.ts'
+import { node, pressTool, siteWith, text } from '../../core/__tests__/kit.ts'
 import { edit, siteFolder } from '../__tests__/cuj/kit.ts'
 import { buildSite } from '../src/build/bundle.ts'
 import { startDev } from '../src/dev/server.ts'
@@ -127,8 +128,9 @@ async function open(
   t: TestContext,
   doc: SiteDocument,
   start = '/',
+  reg = registry,
 ): Promise<Rig & { built: ReturnType<typeof compileSite> }> {
-  const built = compileSite(doc, { registry, links })
+  const built = compileSite(doc, { registry: reg, links })
   assert.deepEqual(built.problems, [])
   const files = new Map(built.files.map(f => [f.path, f.content]))
   const header = policyHeader(built)
@@ -297,6 +299,48 @@ test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the 
   await mark(p)
   await visit(p, '/states/', 'Flip')
   assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
+test('tool_page_full_load: a link to or from a page with a tool loads in full; between two pages without one it still swaps', async t => {
+  const reg = createRegistry({ gpu: { enabled: true } })
+  reg.use({
+    name: 'agent',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build', 'browser'],
+    trust: 'in-page',
+    toolScript: { code: 'void 0' },
+  })
+  const doc = site({ agents: { tools: true } })
+  doc.pages.find(p => p.id === 'mail')!.root.children!.push(pressTool('press'))
+  const { p, built } = await open(t, doc, '/', reg)
+  const html = (path: string) => built.files.find(f => f.path === path)!.content
+  assert.match(html('mail/index.html'), /<html[^>]* data-n="0"/)
+  assert.match(html('mail/index.html'), /id="culm-tools"/)
+  assert.match(html('about/index.html'), /<html[^>]* data-n="1"/)
+  await mark(p)
+  await visit(p, '/about/', 'About page')
+  assert.ok(await same(p), 'about swapped in')
+  // to the tool page: a new document
+  await p.evaluate(`document.querySelector('a[href="/mail/"]').click()`)
+  await until(
+    p,
+    `location.pathname==='/mail/' && window.__same===undefined && document.readyState==='complete' && document.querySelector('main').textContent.includes('Mail page')`,
+    'a new document for the tool page',
+  )
+  // from the tool page: a new document again
+  await mark(p)
+  await p.evaluate(`document.querySelector('a[href="/about/"]').click()`)
+  await until(
+    p,
+    `location.pathname==='/about/' && window.__same===undefined && document.readyState==='complete' && document.querySelector('main').textContent.includes('About page')`,
+    'a new document from the tool page',
+  )
+  // between two pages without tools: a swap (the loaded page's deferred nav script has run)
+  await mark(p)
+  await visit(p, '/states/', 'Flip')
+  assert.ok(await same(p), 'states swapped in')
   assert.deepEqual(p.errors, [])
 })
 

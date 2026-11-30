@@ -299,6 +299,31 @@ The threshold is 200 tokens per session in the default profile. A figure above i
 | All served, full, GPU                   | 22,308 / 5,577 | 22,326 / 5,582 |
 | All served, sections                    | 9,835 / 2,459  | 9,853 / 2,464  |
 
+## The tool-script slot on the sample
+
+Measured 2026-11-30 by `packages/tools/__browser__/tool-slot.spec.ts` (it prints the table bytes as a diagnostic): the sample with tools on and the fixture tool script (`__tests__/fixtures/tool-script-pkg`, 229 bytes). Bytes are the table's JSON as written in the page.
+
+| Page    | Tools in its table                                                   | Table bytes |
+| ------- | -------------------------------------------------------------------- | ----------- |
+| home    | none (no table, no script tag, `data-n="1"`)                         | 0           |
+| items   | `highlight`, `filterItems`, `toggleMenu`, `openDetails`, `sortItems` | 702         |
+| account | `saveAccount`                                                        | 181         |
+| about   | `sendContact`                                                        | 319         |
+
+The largest table is items' 702 bytes, which `culm build` reports as `largestTable`. The spike's hand-written items table was 720 bytes.
+
+Pins Phase 5 moved:
+
+| Pin                                                                 | Old                  | New                                                              |
+| ------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------- |
+| `describe` reply, tools cost and all-served figures (`served.spec`) | see the table above  | see the table above                                              |
+| Declared `tool` keys in the sample (`__browser__/tools.spec`)       | 5                    | 6 (`saveAccount`)                                                |
+| Tools of the sample's account page (`folder/sample.spec`)           | none                 | `saveAccount`                                                    |
+| Golden digest of the site (`motion-references.spec`)                | whole `CompiledSite` | leaves out `toolPages` (`[]` here); every golden value unchanged |
+| Live row ceiling on items, tools shipped (`tool-slot.spec`)         | `data-l-max="650"`   | `data-l-max="649"`                                               |
+
+The plug-in API version moved from 1 to 2, which changed no pinned length. `app-tools-off.snapshot.json` did not change; `app-tools-shipped.snapshot.json` is new.
+
 ## WebMCP first task
 
 **Status: ruled 2026-11-30** (rulings below the table). Measured 2026-11-29 (the script prints the UTC date) by `node --conditions=@culmjs/source --import tsx scripts/webmcp-spike.ts`, rerun whenever the test browser is updated. The browser is the one `openBrowser()` picks with no executable: Playwright's headless shell, **HeadlessChrome/156.0.8078.4**. Unless a row says otherwise it ran with `--enable-features=WebMCPTesting` (chosen because its name matches the documented `chrome://flags/#enable-webmcp-testing`; that this is the flag's launch form is not confirmed, since no public page names a switch; the four tried are listed in the first row). The page is a built copy of the sample application with tools on and a framed probe island on `about`, served from `127.0.0.1` with the site's own policy as a header; the spike adds the table, the marks and the tool script, because the compiler writes none of them yet. Port numbers and invocation ids change on every run.

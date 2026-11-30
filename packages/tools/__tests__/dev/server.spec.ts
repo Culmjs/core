@@ -13,7 +13,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
-import { copyFixture } from '../fixtures.ts'
+import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
 import {
   attachedGpuFolder,
   gpuFolder,
@@ -24,6 +24,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { buildSite } from '../../src/build/bundle.ts'
 import { CLIENT_MARKER, CLIENT_SCRIPT } from '../../src/dev/client.ts'
 import { startDev } from '../../src/dev/server.ts'
+import { edit } from '../cuj/kit.ts'
 
 type Dev = Awaited<ReturnType<typeof startDev>>
 type Ev = { event: string; data: unknown }
@@ -542,4 +543,28 @@ test('dev reports what build refuses: a catalogue font missing from fonts/ and a
       )
     },
   )
+})
+
+test('dev answers the tool script at _culm/agent.js with the bytes build writes', async () => {
+  const dir = await toolSite()
+  await edit(
+    dir,
+    'pages/about.json',
+    ['root', 'children', -1],
+    toolButton('jump', 'abouttitle'),
+  )
+  await edit(dir, 'site.json', ['agents'], { tools: true })
+  const built = await buildSite(await openProject(dir))
+  assert.ok(built.ok, JSON.stringify(built))
+  const want = await readFile(join(built.out, '_culm/agent.js'), 'utf8')
+  assert.match(want, /data-culm-tool-names/)
+  const dev = await startDev(dir, { port: 0 })
+  try {
+    const r = await fetch(dev.url + '/_culm/agent.js')
+    assert.equal(r.status, 200)
+    assert.match(r.headers.get('content-type')!, /javascript/)
+    assert.equal(await r.text(), want)
+  } finally {
+    await dev.close()
+  }
 })

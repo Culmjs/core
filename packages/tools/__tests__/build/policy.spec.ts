@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { policyHeader, sitePolicy } from '@culmjs/core'
-import { copyFixture } from '../fixtures.ts'
-import { chromeFolder } from '../cuj/kit.ts'
+import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
+import { chromeFolder, edit } from '../cuj/kit.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { buildSite, slugProblems } from '../../src/build/bundle.ts'
 import { main } from '../../src/cli/main.ts'
@@ -111,6 +111,31 @@ test('the policy is written to _headers for every host, and vercel and firebase 
         },
       ])
     }
+  }
+})
+
+test('with tools on, the tool script’s hash is in the header file of every host', async () => {
+  const dir = await toolSite()
+  await edit(
+    dir,
+    'pages/about.json',
+    ['root', 'children', -1],
+    toolButton('jump', 'abouttitle'),
+  )
+  await edit(dir, 'site.json', ['agents'], { tools: true })
+  for (const [host, file] of [
+    ['netlify', '_headers'],
+    ['vercel', 'vercel.json'],
+    ['firebase', 'firebase.json'],
+  ] as const) {
+    await edit(dir, 'culm.json', ['host'], host)
+    const r = await buildSite(await openProject(dir))
+    assert.ok(r.ok, host)
+    const hash = `'sha256-${createHash('sha256')
+      .update(await readFile(join(r.out, '_culm/agent.js')))
+      .digest('base64')}'`
+    for (const f of ['_headers', file])
+      assert.ok((await readFile(join(r.out, f), 'utf8')).includes(hash), f)
   }
 })
 

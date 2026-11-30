@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TestContext } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { buildSite, MANIFEST_FILE } from '../../src/build/bundle.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { addTarball } from '../../src/packages/add.ts'
@@ -16,9 +16,13 @@ const APP = fileURLToPath(new URL('./app', import.meta.url))
 
 /**
  * A copy of the sample application as it is written (its backend stays `http://localhost:4000`; nothing calls it), with the shop
- * package, unchanged from `__tests__/fixtures/shop-pkg`, added, bound and approved.
+ * package, unchanged from `__tests__/fixtures/shop-pkg`, added, bound and approved. `tools` turns the site's tools on; each of
+ * `plugins` is installed as a stub package in the project's `node_modules/<name>` that re-exports `entry`, and listed.
  */
-export async function sampleApp(t: TestContext) {
+export async function sampleApp(
+  t: TestContext,
+  options: { tools?: boolean; plugins?: { name: string; entry: string }[] } = {},
+) {
   const dir = await mkdtemp(join(tmpdir(), 'culm-tools-off-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   await cp(APP, dir, { recursive: true })
@@ -31,6 +35,27 @@ export async function sampleApp(t: TestContext) {
   })
   const approved = await approvePackage(dir, 'shop', async () => true)
   assert.ok(approved.ok, JSON.stringify(approved))
+  // a stub, not a link: the loader takes code only from inside the project's node_modules
+  for (const { name, entry } of options.plugins ?? []) {
+    const root = join(dir, 'node_modules', name)
+    await mkdir(root, { recursive: true })
+    await writeFile(
+      join(root, 'package.json'),
+      JSON.stringify({ type: 'module', exports: './index.js' }),
+    )
+    await writeFile(
+      join(root, 'index.js'),
+      `export { default } from ${JSON.stringify(pathToFileURL(entry).href)}\n`,
+    )
+  }
+  if (options.plugins?.length)
+    await edit(
+      dir,
+      'culm.json',
+      ['plugins'],
+      options.plugins.map(p => p.name),
+    )
+  if (options.tools) await edit(dir, 'site.json', ['agents'], { tools: true })
   return dir
 }
 
