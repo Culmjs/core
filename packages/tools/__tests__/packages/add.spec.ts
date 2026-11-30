@@ -311,6 +311,96 @@ test('install_code_refused: a data package whose package.json or files could run
     )
 })
 
+test('install_code_other_routes: package.json in any case, and any node_modules segment, are refused', async () => {
+  const files = await fixtureFiles()
+  const npm = JSON.parse(files.get('package.json')!)
+  // also a valid piece, so only the npm checks can refuse it
+  const piece = JSON.parse(files.get('price-table.json')!)
+  const only = async (f: Map<string, string>) => {
+    const dir = await project()
+    const r = refused(
+      await addTarball(dir, await tgz(f), { from: 'shop@1.0.0' }),
+    )
+    assert.deepEqual(await listing(dir), ['culm.json'])
+    return r.map(p => [p.code, p.message, p.file])
+  }
+  const as = (name: string, text: string) => {
+    const f = new Map(files)
+    f.delete('package.json')
+    return f.set(name, text)
+  }
+  const code = 'UNSUPPORTED_CAPABILITY'
+  for (const name of ['Package.json', 'PACKAGE.JSON']) {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ scripts: {} }, runsNothing('scripts')],
+      [{ devDependencies: {} }, runsNothing('devDependencies')],
+      [{ bin: 'cli.js' }, runsNothing('bin')],
+      [{ directories: { bin: 'x' } }, runsNothing('directories.bin')],
+      [{ gypfile: false }, runsNothing('gypfile')],
+      ...['dependencies', 'optionalDependencies', 'peerDependencies'].map(
+        (k): [Record<string, unknown>, string] => [
+          { [k]: { left: '1.0.0' } },
+          'Packages inside packages are not supported.',
+        ],
+      ),
+    ]
+    for (const [extra, message] of cases)
+      assert.deepEqual(
+        await only(as(name, JSON.stringify({ ...piece, ...npm, ...extra }))),
+        // a name ending .JSON is not read as a piece
+        [[code, message, name]],
+        `${name}: ${message}`,
+      )
+  }
+  // what npm cannot read as an object is not let through
+  for (const name of ['package.json', 'Package.json', 'PACKAGE.JSON'])
+    for (const text of [
+      '{"scripts":{},}',
+      '// x\n{}',
+      '{',
+      '',
+      '[]',
+      '"x"',
+      'null',
+    ])
+      assert.ok(
+        (await only(as(name, text))).some(
+          ([c, , file]) => c === 'INVALID_DOCUMENT' && file === name,
+        ),
+        `${name}: ${JSON.stringify(text)}`,
+      )
+  for (const path of [
+    'node_modules/x/package.json',
+    'Node_Modules/x/index.js',
+    'islands/NODE_MODULES/x.js',
+    'node_modules',
+  ])
+    assert.deepEqual(
+      await only(
+        new Map(files).set(
+          path,
+          path.endsWith('.json') ? JSON.stringify(piece) : 'x',
+        ),
+      ),
+      [[code, 'A data package runs nothing: remove node_modules.', path]],
+      path,
+    )
+})
+
+test('a name this disk could fold into package.json or binding.gyp by Unicode is not a package file name', async () => {
+  // APFS folds U+017F to "s": such a name opens as the plain one
+  for (const name of ['package.j\u017fon', 'culm-package.j\u017fon']) {
+    const dir = await project()
+    const r = refused(
+      await addTarball(dir, await tgz((await fixtureFiles()).set(name, '{}')), {
+        from: 'shop@1.0.0',
+      }),
+    )
+    assert.equal(r[0]!.code, 'POLICY_VIOLATION', name)
+    assert.deepEqual(await listing(dir), ['culm.json'])
+  }
+})
+
 test('refuses_unsafe_archive: ../x, an absolute path, a link, a hard link, a device and a name outside package/ each leave packages/ unchanged, each for its own reason', async () => {
   const files = await fixtureFiles()
   const outside = join(await scratch('outside'), 'escaped.txt')

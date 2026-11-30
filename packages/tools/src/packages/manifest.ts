@@ -163,11 +163,14 @@ export async function validatePackage(
     walk(parse(file).value, [])
   }
   const facts = computeFacts(files)
+  // a disk that ignores case gives npm these under any case
+  const named = (name: string) =>
+    [...files.keys()].filter(p => p.toLowerCase() === name)
   if (facts.dependencies.length)
     bad(
       'UNSUPPORTED_CAPABILITY',
       'Packages inside packages are not supported.',
-      NPM_FILE,
+      named(NPM_FILE)[0]!,
     )
   // a workspace glob over packages/* links this folder, and npm then runs what these name
   const runs = (message: string, file: string, path: JsonPath = []) =>
@@ -177,20 +180,31 @@ export async function validatePackage(
       file,
       path,
     )
-  const npm = files.has(NPM_FILE) ? parse(NPM_FILE).value : undefined
-  if (isObj(npm)) {
+  for (const file of named(NPM_FILE)) {
+    // read as npm reads it (the decoder drops a byte order mark): what is not an object here is not judged, so it is refused
+    let npm: unknown
+    try {
+      npm = JSON.parse(textOf(files, file))
+    } catch {
+      bad('INVALID_DOCUMENT', 'Invalid JSON: npm cannot read it.', file)
+      continue
+    }
+    if (!isObj(npm)) {
+      bad('INVALID_DOCUMENT', `${file} must be an object.`, file)
+      continue
+    }
     // the key's presence, whatever it holds
     for (const k of ['scripts', 'devDependencies', 'bin', 'gypfile'])
-      if (Object.hasOwn(npm, k)) runs(`"${k}" from package.json`, NPM_FILE, [k])
+      if (Object.hasOwn(npm, k)) runs(`"${k}" from package.json`, file, [k])
     if (isObj(npm.directories) && Object.hasOwn(npm.directories, 'bin'))
-      runs('"directories.bin" from package.json', NPM_FILE, [
-        'directories',
-        'bin',
-      ])
+      runs('"directories.bin" from package.json', file, ['directories', 'bin'])
   }
-  // npm builds it with no script, and a disk that ignores case finds it under any case
+  // npm builds it with no script
+  if (named('binding.gyp').length) runs('binding.gyp', 'binding.gyp')
+  // `npm rebuild` runs the scripts of what is bundled there
   for (const file of files.keys())
-    if (file.toLowerCase() === 'binding.gyp') runs('binding.gyp', 'binding.gyp')
+    if (file.split('/').some(s => s.toLowerCase() === 'node_modules'))
+      runs('node_modules', file)
   for (const s of facts.sources)
     if (!nameOk(s))
       bad(

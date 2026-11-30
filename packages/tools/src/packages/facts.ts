@@ -146,12 +146,13 @@ export function computeFacts(files: Files): Facts {
     if (!isJson) continue
     const { value, strs } = scanned(body)
     for (const s of strs) for (const a of addressesIn(s)) addresses.add(a)
-    if (path === NPM_FILE) {
+    // in any case it is npm's on a disk that ignores case; only the exact name is not also read as a piece
+    if (path.toLowerCase() === NPM_FILE) {
       if (isObj(value))
         for (const k of NPM_DEPENDENCIES)
           if (isObj(value[k]))
             for (const d of Object.keys(value[k])) facts.dependencies.push(d)
-      continue
+      if (path === NPM_FILE) continue
     }
     // an unparsable file is read raw: the package is refused for it, and the facts stay as high as they can
     if (value === undefined) {
