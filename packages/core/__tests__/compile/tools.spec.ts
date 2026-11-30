@@ -697,3 +697,61 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
   ])
     assert.ok(r.html.includes(pin), pin)
 })
+
+test('a page carries only the marks its table lists, and none without a table', () => {
+  const api = {
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+    liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+  }
+  const gone = { showIf: { from: 'site' as const, field: 'show' } }
+  const out = (x: Partial<Node> = {}): Node => ({
+    ...node('out', 'column', []),
+    tool: { name: 'refresh', description: 'Load again.' },
+    live: { source: 'read', load: 'trigger' },
+    ...x,
+  })
+  const go = (x: Partial<Node> = {}): Node => ({
+    id: 'go',
+    kind: 'button',
+    name: 'go',
+    slot: {},
+    props: { label: 'Go' },
+    on: [{ on: 'click', do: { load: 'out' } }],
+    ...x,
+  })
+  // the firing node is not drawn; then the tool node is not, its firing node is
+  for (const home of [
+    [out(), go(gone)],
+    [out(gone), go()],
+  ]) {
+    const doc = toolSite(home, api)
+    const s = site(doc)
+    assert.deepEqual(s.problems, [])
+    unchanged(s, site(doc, plain()))
+    // one listed tool beside the unlisted one: only the listed one is marked
+    const both = site(toolSite([...home, pressTool('press')], api))
+    const html = file(both, 'index.html')
+    assert.deepEqual(html.match(/data-tf?="[^"]*"/g), ['data-t="press"'])
+    assert.match(html, /id="culm-tools"/)
+  }
+})
+
+test('an element with several acts keeps the names its table lists', () => {
+  const root = tree(marked('a b c', 'b'), marked(undefined, 'z'))
+  lowerTools(
+    root,
+    [
+      plan('a', { kind: 'act' }),
+      plan('b', { kind: 'trigger', fire: 'f' }),
+      plan('c', { kind: 'act' }),
+      plan('z', { kind: 'trigger', fire: 'f' }),
+    ].filter(p => p.name !== 'c'),
+  )
+  assert.equal(
+    writeHtml(root),
+    '<div><div data-t="a b" data-tf="b"></div><div></div></div>',
+  )
+  const none = tree(marked('x', 'y'))
+  assert.equal(lowerTools(none, [plan('q')]), undefined)
+  assert.equal(writeHtml(none), '<div><div></div></div>')
+})

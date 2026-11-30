@@ -34,6 +34,19 @@ function written(
   return into
 }
 
+/** Keeps in each mark only the names in `listed`; a mark left empty is removed. */
+function prune(e: HtmlNode | string, listed: Set<string>) {
+  if (typeof e === 'string') return
+  for (const attr of ['data-t', 'data-tf']) {
+    const names = e.attrs?.[attr]
+    if (typeof names !== 'string') continue
+    const kept = names.split(' ').filter(n => listed.has(n))
+    if (kept.length) e.attrs![attr] = kept.join(' ')
+    else delete e.attrs![attr]
+  }
+  for (const c of e.children ?? []) prune(c, listed)
+}
+
 const entry = (p: ToolPlan) => ({
   n: p.name,
   d: p.description,
@@ -48,7 +61,10 @@ const entry = (p: ToolPlan) => ({
   ...(p.state === undefined ? {} : { s: p.state }),
 })
 
-/** The inert table element for the tools whose elements were drawn, and the bytes of its JSON as written; undefined when none were. */
+/**
+ * The inert table element for the tools whose elements were drawn, and the bytes of its JSON as written; undefined when none were.
+ * The drawn tree then carries marks only for the tools the table lists, and none when there is no table.
+ */
 export function lowerTools(
   root: HtmlNode,
   plans: ToolPlan[],
@@ -59,6 +75,7 @@ export function lowerTools(
   const kept = plans.filter(
     p => tools.has(p.name) && (p.fire === undefined || fires.has(p.name)),
   )
+  prune(root, new Set(kept.map(p => p.name)))
   if (!kept.length) return
   const content = JSON.stringify(kept.map(entry))
   return {
