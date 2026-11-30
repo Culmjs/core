@@ -43,6 +43,10 @@ const JSON_UNSAFE: Record<string, string> = {
   '\u2029': '\\u2029',
 }
 
+/** The text a `json` raw is written as: what ships, and what its size is counted on. */
+export const jsonText = (content: string): string =>
+  content.replace(JSON_CHARS, c => JSON_UNSAFE[c]!)
+
 // Throws on input only Culm's own code can produce wrongly; documents never reach these checks.
 export function writeHtml(el: HtmlNode | string): string {
   if (typeof el === 'string') return escapeHtml(el)
@@ -65,10 +69,7 @@ export function writeHtml(el: HtmlNode | string): string {
   if (raw) {
     if (RAW_TAG[raw.kind] !== tag || children?.length)
       throw new Error(`Raw ${raw.kind} does not fit <${tag}>`)
-    const body =
-      raw.kind === 'json'
-        ? raw.content.replace(JSON_CHARS, c => JSON_UNSAFE[c]!)
-        : raw.content
+    const body = raw.kind === 'json' ? jsonText(raw.content) : raw.content
     if (raw.kind !== 'icon' && body.toLowerCase().includes(`</${tag}`))
       throw new Error(`Raw ${raw.kind} closes its <${tag}>`)
     return `${open}${body}</${tag}>`

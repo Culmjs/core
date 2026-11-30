@@ -1,7 +1,7 @@
 // The tool table of a page and the marks that point it at the page's elements. Experimental.
 import type { ToolPlan } from '../validate/index.ts'
 import { byteLength } from './budgets.ts'
-import type { HtmlNode } from './html.ts'
+import { jsonText, type HtmlNode } from './html.ts'
 
 const CLASS = { read: 'r', page: 'p', send: 's' }
 const KIND = { click: 'c', form: 'f', trigger: 't', act: 'a' }
@@ -48,7 +48,7 @@ const entry = (p: ToolPlan) => ({
   ...(p.state === undefined ? {} : { s: p.state }),
 })
 
-/** The inert table element for the tools whose elements were drawn, and the bytes of its JSON; undefined when none were. */
+/** The inert table element for the tools whose elements were drawn, and the bytes of its JSON as written; undefined when none were. */
 export function lowerTools(
   root: HtmlNode,
   plans: ToolPlan[],
@@ -67,6 +67,6 @@ export function lowerTools(
       attrs: { type: 'application/json', id: 'culm-tools' },
       raw: { kind: 'json', content },
     },
-    bytes: byteLength(content),
+    bytes: byteLength(jsonText(content)),
   }
 }

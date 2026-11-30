@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
-import { writeHtml, type HtmlNode } from '../../src/compile/html.ts'
+import { jsonText, writeHtml, type HtmlNode } from '../../src/compile/html.ts'
+import { prepare } from '../../src/compile/page.ts'
 import { lowerTools, toolMarks } from '../../src/compile/tools.ts'
 import { toolPlans, type ToolPlan } from '../../src/validate/index.ts'
 import type { Node } from '../../src/index.ts'
@@ -220,17 +221,78 @@ test('table_cannot_break_out', () => {
   assert.equal(entry.i.properties.q.description, label)
 })
 
-test('bytes is the UTF-8 length of the JSON text', () => {
+test('bytes is the UTF-8 length of the JSON text as written', () => {
   const out = lowerTools(tree(marked('a')), [
     plan('a', { description: 'Café <b> — 東京' }),
   ])!
-  assert.equal(out.bytes, Buffer.byteLength(out.node.raw!.content, 'utf8'))
-  assert.notEqual(out.bytes, out.node.raw!.content.length)
+  const text = jsonText(out.node.raw!.content)
+  assert.ok(writeHtml(out.node).includes(`>${text}</script>`))
+  assert.equal(out.bytes, Buffer.byteLength(text, 'utf8'))
+  assert.notEqual(out.bytes, Buffer.byteLength(out.node.raw!.content, 'utf8'))
+})
+
+test('component_part_id', () => {
+  const registry = registryWith(counter())
+  const part = kinded('part', 'button', {
+    props: { label: 'Go' },
+    tool: { name: 'go', description: 'Go.' },
+    on: [{ on: 'click', do: { scrollTo: 'part' } }],
+  })
+  const doc = siteWith(
+    [kinded('u1', 'instance' as Node['kind'], { component: 'card' })],
+    {
+      components: [
+        {
+          id: 'card',
+          name: 'Card',
+          root: node('root', 'column', [part]),
+          props: [],
+          variants: [],
+        },
+      ],
+    },
+  )
+  const plans = toolPlans(doc, registry, 'home')
+  assert.deepEqual(
+    plans.map(p => p.node),
+    ['u1.part'],
+  )
+  const p = prepare(doc, [doc.pages[0]!.root], {
+    registry,
+    links: { page: s => s, file: s => s },
+  })
+  const root = toElements(p.trees[0]!, ctx({ ...toolMarks(plans), ids: true }))!
+  assert.match(
+    writeHtml(root),
+    /<button[^>]* data-id="u1\.part"[^>]* data-t="go"/,
+  )
+  assert.deepEqual(
+    read(lowerTools(root, plans)).map(e => e.n),
+    ['go'],
+  )
 })
 
 test('with no marks given, an element is drawn as before', () => {
+  const islands = new Map(
+    registryWith(counter())
+      .islands()
+      .map(i => [i.name, i]),
+  )
+  const cell = kinded('c', 'table-cell')
   const root = node('r', 'column', [
     kinded('go', 'button', { props: { label: 'Go' } }),
+    kinded('f', 'form', { children: [] }),
+    island('chart'),
+    kinded('l', 'list', { children: [node('row', 'column', [])] }),
+    kinded('tb', 'table', {
+      children: [kinded('tr', 'table-row', { children: [cell] })],
+    }),
   ])
-  assert.equal(writeHtml(toElements(root, ctx())!), '<div><a>Go</a></div>')
+  const html = (extra: Partial<ElementCtx>) =>
+    writeHtml(toElements(root, ctx({ islands, ...extra }))!)
+  const before = html({})
+  for (const tag of ['<a>', '<form', 'data-i="counter"', '<ul', '<table'])
+    assert.ok(before.includes(tag), `${tag} in ${before}`)
+  assert.ok(!/data-tf?=/.test(before))
+  assert.equal(html(toolMarks([])), before)
 })
