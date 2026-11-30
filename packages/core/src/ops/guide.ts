@@ -22,7 +22,7 @@ export const LIVE_GUIDE: readonly string[] = [
 
 /** The row for declared tools; `catalogue guide` adds it only for a site that has `agents` or a tool, before the last row. */
 export const TOOLS_GUIDE: readonly string[] = [
-  'setAgents {agents:{tools:true}|null} turns tools on or off; a person turns them on. setTool {tree,id,tool:{name,description,confirm?:"visitor"}|null} declares a tool on a submit form, static form, trigger-loaded live node or click-trigger node; name unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; null clears; a field takes props.description. setActs {tree,id,acts:[name]|null} offers an island\'s declared acts.',
+  'setAgents {agents:{tools:true}|null} turns tools on or off; a person turns them on. setTool {tree,id,tool:{name,description,confirm?:"visitor"}|null} declares a tool on a submit form, static form, trigger-loaded live node or click-trigger node; name unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >; null clears; a field takes props.description. setActs {tree,id,acts:[name]|null} offers an island\'s declared acts.',
 ]
 
 /** The row for GPU effects; `catalogue guide` adds it only when the registry has the GPU capability, before the last row. */
