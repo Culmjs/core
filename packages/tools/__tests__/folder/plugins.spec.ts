@@ -170,6 +170,29 @@ test('a package whose default export is not a plug-in is a problem, and nothing 
   }
 })
 
+test('a plug-in built for API version 1 is refused, and the reason says what it declared', async () => {
+  const dir = project({
+    old: 'export default { name: "o", version: 1, api: [1], runs: [], trust: "declarative" }',
+  })
+  try {
+    const r = await loadPlugins(
+      dir,
+      files({ 'culm.json': '{ "plugins": ["old"] }' }),
+    )
+    assert.deepEqual(
+      r.problems.map(p => [p.code, p.message]),
+      [
+        [
+          'INVALID_DOCUMENT',
+          'Plug-in "old" was refused: Plug-in refused: Plug-in was not built for API version 2; it declares [1].',
+        ],
+      ],
+    )
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
 test('a package whose import throws is a problem at its line', async () => {
   const dir = project({ boom: 'throw new Error("boom")' })
   try {
@@ -820,4 +843,34 @@ test('a data package with the declared name of a tool-script plug-in gets the pl
     ['culm-tool-fixture'],
   )
   assert.match(r.plugins.refused[0]!.reason, /named like a package/)
+})
+
+test('only the plug-in that supplied the tool script is marked; a second script is refused', async () => {
+  const dir = project({
+    second: `export default { name: "s", version: 1, api: [${API_VERSION}], runs: ["browser"], trust: "in-page", toolScript: { code: "1" } }`,
+  })
+  try {
+    symlinkSync(toolFixture, join(dir, 'node_modules/culm-tool-fixture'), 'dir')
+    const r = await loadPlugins(
+      dir,
+      files({
+        'culm.json':
+          '{ "plugins": ["plugin-pkg", "culm-tool-fixture", "second"] }',
+      }),
+    )
+    assert.deepEqual(
+      r.plugins.loaded.map(p => [p.name, p.toolScript]),
+      [
+        ['plugin-pkg', undefined],
+        ['culm-tool-fixture', true],
+      ],
+    )
+    assert.deepEqual(
+      r.plugins.refused.map(p => p.name),
+      ['second'],
+    )
+    assert.match(r.plugins.refused[0]!.reason, /already supplies/)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
 })

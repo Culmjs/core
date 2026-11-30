@@ -223,6 +223,8 @@ export type ShippedTools = {
   largestTable: number
   /** The site's tools are on and no listed plug-in supplies the script. */
   unshipped: boolean
+  /** The tools are on, a script is registered and no page shipped a table. */
+  noPage?: true
 }
 
 function shippedTools(
@@ -243,6 +245,9 @@ function shippedTools(
     ...(script && plugin && { script: { plugin, bytes: script.bytes } }),
     largestTable: Math.max(0, ...toolPages.map(p => p.tableBytes)),
     unshipped: doc.agents?.tools === true && !script,
+    ...(doc.agents?.tools === true &&
+      script &&
+      !toolPages.length && { noPage: true }),
   }
 }
 

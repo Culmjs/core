@@ -876,6 +876,24 @@ test('build says what ships: pages loaded in full on a `swap` site, the script a
   assert.doesNotMatch(swap.out, /tool-script-pkg/)
 })
 
+test('build says so when tools are on and no page ships a table', async () => {
+  const dir = await toolSite()
+  await edit(dir, 'site.json', ['agents'], { tools: true })
+  const none = await run(['build'], dir)
+  assert.equal(none.code, 0, none.err)
+  assert.deepEqual(shipLines(none.out), [NO_PAGE])
+
+  // declared, but hidden by data: `check` sees the tool and does not build; the build draws nothing of it
+  await edit(dir, 'pages/about.json', ['root', 'children', -1], {
+    ...toolButton('jump', 'abouttitle'),
+    showIf: { from: 'site', field: 'show' },
+  })
+  assert.deepEqual(await checked(dir), [SUPPLIES])
+  const hidden = await run(['build'], dir)
+  assert.equal(hidden.code, 0, hidden.err)
+  assert.deepEqual(shipLines(hidden.out), [NO_PAGE])
+})
+
 test('with tools off, a listed tool script adds no line to check or build', async () => {
   const dir = await toolSite()
   await edit(dir, 'site.json', ['navigation'], 'swap')

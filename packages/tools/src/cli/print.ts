@@ -65,6 +65,7 @@ export function toolsText(doc: SiteDocument, registry: Registry): string {
 
 const UNSHIPPED =
   'Tools are on, and no listed plugin ships them to the browser.'
+const NO_PAGE = 'Tools are on, and no page has one.'
 
 /** For a site with tools on: who supplies the tool script, and at most one thing to know about it. It does not build. */
 export function toolNotices(
@@ -78,7 +79,7 @@ export function toolNotices(
   const supplies = `plugin ${line(by.name, 214)} supplies a tool script`
   const on = doc.pages.filter(p => p.on)
   const having = on.filter(p => toolsOf(doc, registry, p.id).length).length
-  if (!having) return [supplies, 'Tools are on, and no page has one.']
+  if (!having) return [supplies, NO_PAGE]
   return having === on.length && doc.navigation === 'swap'
     ? [supplies, 'Every page has a tool, so every page loads in full.']
     : [supplies]
@@ -90,8 +91,10 @@ export function shippedText({
   script,
   largestTable,
   unshipped,
+  noPage,
 }: ShippedTools): string {
   if (unshipped) return `${UNSHIPPED}\n`
+  if (noPage) return `${NO_PAGE}\n`
   // a table has bytes, so none means no page shipped one
   if (!script || !largestTable) return ''
   const full = pages.filter(p => p.fullLoad).map(p => text(p.id))

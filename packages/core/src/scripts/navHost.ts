@@ -5,8 +5,8 @@ type J = any
  * The shared script for in-place navigation. It ships as `(hostNav)(document, window)` minified by `npm run gen:scripts`, as a file of
  * its own (`_culm/nav.js`, with an integrity hash), on every page of a site with `navigation: 'swap'`. A click on a link to another page
  * of the site fetches that page and puts its `.s-site`, `<title>` and `<style>` in place of this page's, then runs the page's own inline
- * script text again (its hash is already in the one site policy). A page marked `data-n` other than `1` (a timeline, a GPU effect)
- * is never taken over, and a fetched page that is marked so, fails, is not 200 HTML, or needs a `_culm/` script this page did not
+ * script text again (its hash is already in the one site policy). A page marked `data-n` other than `1` (a timeline, a GPU effect,
+ * a tool table) is never taken over, and a fetched page that is marked so, fails, is not 200 HTML, or needs a `_culm/` script this page did not
  * load is loaded in full with `location.assign`. A swap never adds a script. An element with `data-n-keep` and an `id` that the fetched
  * page also has is moved into the new page, not replaced.
  * The inline text is one string the compiler hashed, so it cannot be cut: the email listeners on `document` that it adds (which cannot be
@@ -128,7 +128,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     const u = new URL(a.getAttribute('href'), L.href)
     if (u.origin != L.origin || u.pathname + u.search == cur) return
     e.preventDefault()
-    // a page that is not marked 1 (a timeline, a GPU effect) is loaded in full
+    // a page that is not marked 1 (a timeline, a GPU effect, a tool table) is loaded in full
     if (d.documentElement.getAttribute('data-n') == '1') go(u.href, 1)
     else L.assign(u.href)
   })

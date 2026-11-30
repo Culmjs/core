@@ -94,7 +94,10 @@ test('a plug-in kind may not take a core kind name or repeat a plug-in kind', ()
 })
 
 test('a plug-in built for another API version is refused', () => {
-  assert.throws(() => createRegistry().use(plug({ api: [API_VERSION + 1] })))
+  assert.throws(
+    () => createRegistry().use(plug({ api: [API_VERSION + 1] })),
+    /was not built for API version 2; it declares \[3\]/,
+  )
 })
 
 test('lookups', () => {

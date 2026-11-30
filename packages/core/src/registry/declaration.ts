@@ -19,6 +19,13 @@ const bad = (message: string, path: string): Problem => ({
   path,
 })
 
+// what a plug-in wrote is not turned into text unless it is a number, and the list is cut
+const declared = (api: unknown[]) =>
+  [
+    ...api.slice(0, 8).map(v => (typeof v === 'number' ? v : '?')),
+    ...(api.length > 8 ? ['...'] : []),
+  ].join(', ')
+
 export function checkDeclaration(d: Declaration): Problem[] {
   const x = (d ?? {}) as Partial<Declaration>
   const out: Problem[] = []
@@ -31,7 +38,7 @@ export function checkDeclaration(d: Declaration): Problem[] {
   else if (!x.api.includes(API_VERSION))
     out.push({
       code: 'POLICY_VIOLATION',
-      message: `Plug-in was not built for API version ${API_VERSION}.`,
+      message: `Plug-in was not built for API version ${API_VERSION}; it declares [${declared(x.api)}].`,
       path: 'api',
     })
   return out

@@ -9,7 +9,7 @@ Every built site carries one Content-Security-Policy. This page says what it hol
 One text, written by the compiler for the whole site. It starts from nothing allowed and opens each kind of resource to the site itself and to the origins the site declares:
 
 - `default-src 'none'`.
-- `script-src`: only the hashes of the scripts the site runs, and `'wasm-unsafe-eval'` when a page of the site runs a WebAssembly effect. No `'self'`, no `'unsafe-inline'`, no `'strict-dynamic'`. Every inline script, every `_culm/` file (live, navigation, islands, the GPU host), every island module and every frame document's script is listed by hash, and each `_culm/` tag carries an `integrity` that matches.
+- `script-src`: only the hashes of the scripts the site runs, and `'wasm-unsafe-eval'` when a page of the site runs a WebAssembly effect. No `'self'`, no `'unsafe-inline'`, no `'strict-dynamic'`. Every inline script, every `_culm/` file (live, navigation, islands, the GPU host, the tool script `_culm/agent.js`), every island module and every frame document's script is listed by hash, and each `_culm/` tag carries an `integrity` that matches.
 - `style-src 'unsafe-inline'`. See "Styles" below.
 - `img-src`: `'self'`, `data:`, either `https:` (see "Images") or the origins in `origins.img`, and the asset origin when a host serves the site's files from elsewhere.
 - `font-src` and `media-src`: `'self'`, and that asset origin.

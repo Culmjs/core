@@ -85,7 +85,7 @@ With `navigation: "swap"`, a click on a link to another page of the site fetches
 It is taken over only when all of these hold; otherwise the browser does an ordinary load:
 
 - The link is on the same origin, no modifier key is down, the button is the main one, `target` is not another window, and it is not a download.
-- The fetched page answers 200 as HTML, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline or a GPU effect is not.
+- The fetched page answers 200 as HTML, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline, a GPU effect or a tool table ([actions.md](actions.md)) is not.
 - **Every `_culm/` script of the fetched page is already loaded on this page.** A swap never adds a script. So to move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
 - **The fetched page carries the same policy text.** A page of another build, after a redeploy, has other hashes; the visitor gets a full load ([policy.md](policy.md)).
 

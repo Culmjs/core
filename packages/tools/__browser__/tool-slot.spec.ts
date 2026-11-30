@@ -144,6 +144,11 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
     const b = await text(plain.out, f)
     tables[f] = tableOf(a)
     assert.ok(META.exec(a)![0].includes(`&#39;${hash}&#39; `), f)
+    assert.equal(
+      META.exec(a)![0].replace(`&#39;${hash}&#39; `, ''),
+      META.exec(b)![0],
+      f,
+    )
     assert.equal(strip(a), strip(b), f)
     if (f === 'index.html') {
       // a page with no tool on a site where another page has one differs only in its policy tag

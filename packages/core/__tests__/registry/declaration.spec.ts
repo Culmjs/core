@@ -18,6 +18,24 @@ test('a plug-in built for another API version is refused', () => {
   assert.deepEqual(checkDeclaration(decl()), [])
 })
 
+test('the refusal says what was declared, bounded for a hostile list', () => {
+  const said = (api: unknown) =>
+    checkDeclaration(decl({ api: api as number[] }))[0]?.message
+  const start = 'Plug-in was not built for API version 2; it declares '
+  assert.equal(said([1]), `${start}[1].`)
+  assert.equal(said([]), `${start}[].`)
+  const hostile = {
+    toString() {
+      throw new Error('read')
+    },
+  }
+  assert.equal(
+    said([Symbol('s'), 10n, hostile, 'x'.repeat(10_000)]),
+    `${start}[?, ?, ?, ?].`,
+  )
+  assert.equal(said(Array(10_000).fill(7)), `${start}[${'7, '.repeat(8)}...].`)
+})
+
 test('the API version is 2', () => {
   assert.equal(API_VERSION, 2)
 })
