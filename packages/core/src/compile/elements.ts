@@ -278,6 +278,8 @@ function draw(
     id: ctx.targets?.has(w.id) && SAFE_ID.test(w.id) ? domId(w.id) : undefined,
     ...dataAttrs(w, ctx),
     ...ctx.tabs?.get(w.id),
+    'data-t': ctx.tools?.get(w.id),
+    'data-tf': ctx.fires?.get(w.id),
     // a tooltip (CSS only) and the words a screen reader reads as the node's description
     'data-tip': tip,
     'aria-description': tip,

@@ -30,6 +30,10 @@ export type ElementCtx = {
   ids?: boolean
   /** Actual output elements for the live motion pass, including nested SVG parts. */
   rendered?: Map<Node, HtmlNode>
+  /** Node id to the tool names written as its element's `data-t`. */
+  tools?: ReadonlyMap<string, string>
+  /** Node id to the tool names written as its element's `data-tf`: what it fires. */
+  fires?: ReadonlyMap<string, string>
   /** The kinds plug-ins add. */
   kinds?: ReadonlyMap<string, KindSpec>
   /** The islands the registry holds, by name. */
