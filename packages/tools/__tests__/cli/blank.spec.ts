@@ -1,0 +1,111 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { parse } from 'jsonc-parser'
+import { Ajv2020 } from 'ajv/dist/2020.js'
+import { checkLook, checkSiteStyles, compilePage } from '@culmjs/core'
+import { BLANK_SITE, LOOK, STYLES } from '../../src/cli/blank.ts'
+import { init } from '../../src/cli/init.ts'
+import { openProject } from '../../src/folder/project.ts'
+import { authoringSchema } from '../../src/schema/authoring.ts'
+
+const made: string[] = []
+after(async () => {
+  for (const d of made) await rm(d, { recursive: true, force: true })
+})
+const tmp = async () => {
+  const d = await mkdtemp(join(tmpdir(), 'culm-blank-spec-'))
+  made.push(d)
+  return d
+}
+
+test('STYLES passes checkSiteStyles and LOOK passes checkLook', () => {
+  assert.deepEqual(checkSiteStyles(STYLES).problems, [])
+  assert.deepEqual(checkLook(LOOK), [])
+})
+
+test('LOOK and STYLES hold their values', () => {
+  assert.equal(LOOK.id, 'default')
+  assert.equal(LOOK.name, 'Default')
+  assert.equal(LOOK.family, 'Minimal')
+  assert.equal(LOOK.brand, '#b45309')
+  assert.equal(LOOK.ink, '#1c1917')
+  assert.equal(LOOK.bg, '#fafaf9')
+  assert.equal(LOOK.headingFont, 'sys:sans')
+  assert.equal(LOOK.bodyFont, 'sys:sans')
+  assert.equal(LOOK.corners, 6)
+  assert.equal(LOOK.dark, 'auto')
+  assert.deepEqual(
+    Object.fromEntries(STYLES.colors.map(c => [c.id, c.value])),
+    {
+      ink: '#1c1917',
+      canvas: '#fafaf9',
+      brand: '#b45309',
+      muted: '#57534e',
+      line: '#e7e5e4',
+    },
+  )
+  assert.deepEqual(
+    Object.fromEntries(STYLES.text.map(t => [t.id, t.decl.size])),
+    { eyebrow: 11, body: 17, lead: 20, h3: 24, h2: 32, h1: 48 },
+  )
+  assert.deepEqual(STYLES.space, {
+    xs: 4,
+    s: 8,
+    m: 16,
+    l: 24,
+    xl: 40,
+    '2xl': 64,
+  })
+  assert.deepEqual(
+    STYLES.shadows.map(s => s.id),
+    ['card'],
+  )
+  assert.deepEqual(STYLES.textRange, { min: 11, max: 96, displayMax: 240 })
+  const { min, max } = STYLES.textRange!
+  for (const t of STYLES.text)
+    assert.ok(t.decl.size! >= min && t.decl.size! <= max, t.id)
+})
+
+test('the three files of BLANK_SITE load, compile and pass the schema with no problem', async () => {
+  assert.deepEqual(Object.keys(BLANK_SITE), [
+    'culm.json',
+    'site.json',
+    'pages/home.json',
+  ])
+  assert.deepEqual(parse(BLANK_SITE['culm.json']!).plugins, [])
+  const dir = await tmp()
+  for (const [file, text] of Object.entries(BLANK_SITE)) {
+    await mkdir(dirname(join(dir, file)), { recursive: true })
+    await writeFile(join(dir, file), text)
+  }
+  const p = await openProject(dir)
+  assert.deepEqual(p.loaded.problems, [])
+  assert.deepEqual(p.loaded.notices, [])
+  const r = compilePage(p.loaded.doc!, 'home', {
+    registry: p.registry,
+    data: p.loaded.data,
+    links: p.links,
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(r.problems, [])
+  const check = new Ajv2020({ allErrors: true }).compile(
+    JSON.parse(JSON.stringify(authoringSchema(p.registry))),
+  )
+  for (const [file, text] of Object.entries(BLANK_SITE))
+    assert.ok(check(parse(text)), `${file}: ${JSON.stringify(check.errors)}`)
+})
+
+test('BLANK_SITE is what init --blank writes, but for the id and name of the look', async () => {
+  const dir = join(await tmp(), 'site')
+  const r = await init(dir, { blank: true })
+  assert.ok(r.ok, JSON.stringify(r))
+  const written = (f: string) => readFile(join(dir, f), 'utf8')
+  assert.equal(BLANK_SITE['pages/home.json'], await written('pages/home.json'))
+  const site = JSON.parse(await written('site.json'))
+  site.look.id = 'default'
+  site.look.name = 'Default'
+  assert.equal(BLANK_SITE['site.json'], `${JSON.stringify(site, null, 2)}\n`)
+})
