@@ -264,7 +264,7 @@ Measured on the built code (characters; tokens are characters divided by 4, roun
 
 ## Agent text by feature and profile
 
-Characters, then tokens (characters divided by 4, rounded up, taken once on each total). One session: the `instructions`, every tool description and schema, one `describe` reply and, on the full profile, one `catalogue guide` reply. The test site is empty, with no tools and no live data; `add_package` is offered. Each profile is measured on a server without the GPU capability and on one with it (`"features": { "gpu": true }`). Pinned by `feature_split` in `packages/tools/__tests__/mcp/served.spec.ts`, which lists the exact text counted for each feature. A feature's cost is what leaves the served text when its list is removed. Tools and motion are the same on both servers.
+Characters, then tokens (characters divided by 4, rounded up, taken once on each total). One session: the `instructions`, every tool description and schema, one `describe` reply and, on the full profile, one `catalogue guide` reply. The test site is empty, with no tools and no live data; `add_package` is offered in the default and full profiles (the sections profile does not list it). Each profile is measured on a server without the GPU capability and on one with it (`"features": { "gpu": true }`). Pinned by `feature_split` in `packages/tools/__tests__/mcp/served.spec.ts`, which lists the exact text counted for each feature. A feature's cost is what leaves the served text when its list is removed. Tools and motion are the same on both servers.
 
 | Profile  | All served, no GPU | All served, GPU | Tools    | Motion    | GPU text, no GPU | GPU text, GPU |
 | -------- | ------------------ | --------------- | -------- | --------- | ---------------- | ------------- |
@@ -339,7 +339,7 @@ Characters unless a row says otherwise. The registry behind the first two rows c
 | All served, default (characters / tokens)            | 9,818 / 2,455                 | 9,790 / 2,448                 |
 | All served, full (characters / tokens)               | 22,424 / 5,606                | 22,214 / 5,554                |
 | All served, sections (characters / tokens)           | 9,992 / 2,498                 | 9,822 / 2,456                 |
-| Full profile hash (`served.spec`)                    | `3e0a3df8…593a`               | `a4bfaa34…2225`               |
+| Full profile hash (`served.spec`)                    | `3e0a3df8…593a`               | `a4bfaa54…2225`               |
 | Sections profile hash (`served.spec`)                | `7efcd42e…5cfc`               | `411e022a…8832`               |
 | Home page digest (`build/policy.spec`)               | `c6d76dd9…1eadd`              | `e7ebe7ce…2c1d`               |
 | Built pages (`build/policy`, `cuj4`, browser policy) | 4                             | 3                             |

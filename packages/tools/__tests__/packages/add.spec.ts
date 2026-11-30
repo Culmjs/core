@@ -417,6 +417,36 @@ test('install_code_nested: a package.json below the root is refused whatever it 
     }
 })
 
+// npm reads a folder of that name as the file and its install fails with EISDIR
+test('install_code_folder: a folder named package.json, at the root or below, is refused', async () => {
+  const files = await fixtureFiles()
+  // an archive cannot hold a file and a folder of one name
+  files.delete('package.json')
+  for (const path of [
+    'package.json/a.txt',
+    'sub/package.json/a.txt',
+    'Package.JSON/a.txt',
+  ]) {
+    const dir = await project()
+    const r = refused(
+      await addTarball(dir, await tgz(new Map(files).set(path, 'a')), {
+        from: 'shop@1.0.0',
+      }),
+    )
+    assert.deepEqual(
+      r.map(p => [p.code, p.message, p.file]),
+      [
+        [
+          'UNSUPPORTED_CAPABILITY',
+          `A data package runs nothing: remove ${path}.`,
+          path,
+        ],
+      ],
+    )
+    assert.deepEqual(await listing(dir), ['culm.json'])
+  }
+})
+
 test('npm_file_not_written: the root package.json, in any case, is judged and then left out of the folder and the lock', async () => {
   for (const name of ['package.json', 'Package.json', 'PACKAGE.JSON']) {
     const files = await fixtureFiles()
@@ -497,6 +527,61 @@ test('a copy added earlier, with its package.json, still matches its lock and lo
   )
   assert.equal(await exists(join(dir, 'packages/shop/package.json')), false)
   assert.equal((await readPackages(dir)).states.get('shop')!.status, 'changed')
+})
+
+test('a copy added earlier whose package.json is now refused loads again once that file is deleted and a person approves', async () => {
+  for (const [path, extra] of [
+    ['package.json', { scripts: { test: 'x' } }],
+    ['package.json', { devDependencies: {} }],
+    ['package.json', { bin: 'cli.js' }],
+    ['package.json', { directories: { bin: 'x' } }],
+    ['package.json', { gypfile: false }],
+    ['package.json', { dependencies: { left: '1.0.0' } }],
+    ['package.json', { optionalDependencies: { left: '1.0.0' } }],
+    ['package.json', { peerDependencies: { left: '1.0.0' } }],
+    ['sub/package.json', {}],
+  ] as const) {
+    const dir = await project()
+    added(
+      await addTarball(dir, await tgz(await fixtureFiles()), {
+        from: 'shop@1.0.0',
+      }),
+    )
+    const copy = join(dir, 'packages/shop', path)
+    await mkdir(dirname(copy), { recursive: true })
+    await writeFile(copy, JSON.stringify(extra))
+    // as an earlier Culm left it: added and approved with the file, which `approve` now refuses
+    const old = await readPackageFiles(dir, 'shop')
+    assert.ok('files' in old)
+    const lock = await readLock(dir)
+    const print = fingerprint(old.files)
+    const hashes = fileHashes(old.files)
+    await writeLock(dir, {
+      ...lock,
+      packages: {
+        shop: {
+          ...lock.packages.shop!,
+          files: hashes,
+          fingerprint: print,
+          approved: {
+            fingerprint: print,
+            at: new Date().toISOString(),
+            files: hashes,
+          },
+        },
+      },
+    })
+    const status = async () =>
+      (await readPackages(dir)).states.get('shop')!.status
+    const what = `${path} ${JSON.stringify(extra)}`
+    assert.equal(await status(), 'invalid', what)
+    assert.equal((await approvePackage(dir, 'shop', yes)).ok, false, what)
+    await rm(copy)
+    assert.equal(await status(), 'changed', what)
+    const r = await approvePackage(dir, 'shop', yes)
+    assert.ok(r.ok, `${what}: ${JSON.stringify(r)}`)
+    assert.equal(await status(), 'approved', what)
+  }
 })
 
 test('no_shadowing: under a packages/* workspace, npm does not link a data package named like a dependency', async () => {

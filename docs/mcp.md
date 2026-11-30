@@ -284,7 +284,9 @@ In `--full` mode, send `{"op":"setMotion","tree":{"page":"home"},"id":"title","m
 
 ### `describe`
 
-Returns `framework`, `schema` (document version), `pluginApi`, `measureProfile`, `site`, `name`, `revision`, `ceilings` (the page budgets, 2,000 nodes, 12 levels of nesting, 200 operations per batch, 1,000,000 characters per request), `readCap`, `required` (how many nodes are required), `textRange` (or null), `folder` (true for a folder site) and `out`. Call it first.
+Returns `framework`, `schema` (document version), `pluginApi`, `measureProfile`, `site`, `name`, `revision`, `ceilings` (the page budgets, 2,000 nodes, 12 levels of nesting, 200 operations per batch, 1,000,000 characters per request), `readCap`, `required` (how many nodes are required), `textRange` (or null), `folder` (true for a folder site), `plugins: [{name, npmVersion}]` and `out`. Call it first.
+
+`plugins` lists the code plug-ins of `culm.json` that loaded, each by name and installed version (`"unknown"` when its `package.json` holds no plain one); it is empty when there are none. The default profile's `describe {}` reply has it too, and `describe {example}` does not. No path, refused plug-in or refusal reason is served.
 
 ### `read`
 

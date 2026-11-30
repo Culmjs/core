@@ -105,7 +105,7 @@ export function checkCustomEffects(
   if (input.length && !registry.gpu?.enabled)
     bad(
       'customEffects',
-      'Custom effects require GPU support.',
+      'Custom effects require GPU support: a person sets "features": {"gpu": true} in culm.json.',
       'UNSUPPORTED_CAPABILITY',
     )
   const seen = new Set(existing.map(e => e.name))

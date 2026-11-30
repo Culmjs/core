@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
+import { pluginLines } from '../../src/cli/print.ts'
 
 const fixtureEsm = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -672,6 +673,24 @@ test('installed_loads: a real folder in node_modules loads', async () => {
   try {
     pkg(join(dir, 'node_modules/x'))
     await loads(dir, join(dir, 'node_modules/x'))
+  } finally {
+    rmSync(base, { recursive: true })
+  }
+})
+
+test('plugin_refusal_not_cut: the end of a long reason reaches the record and the printed line', async () => {
+  const { base, dir } = ground()
+  try {
+    const root = join(dir, 'node_modules/x')
+    pkg(root)
+    writeFileSync(
+      join(root, 'index.js'),
+      `throw new Error('a'.repeat(3000) + ' the end')`,
+    )
+    writeFileSync(join(dir, 'culm.json'), '{ "plugins": ["x"] }')
+    const { plugins } = await openProject(dir)
+    assert.ok(plugins.refused[0]!.reason.endsWith(' the end'))
+    assert.ok(pluginLines(plugins)[0]!.endsWith(' the end'))
   } finally {
     rmSync(base, { recursive: true })
   }

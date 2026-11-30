@@ -152,7 +152,7 @@ async function journey(t: Target) {
   if (t.files) {
     const written = (await t.files())['pages/home.json']!
     // the form is nodes: `hero1` has a kind, and `block` is left only under its origin
-    assert.ok(!/"id": "hero1",\s*"block"/.test(written))
+    assert.ok(!/"block": "hero",\s*"id": "hero1"/.test(written))
     assert.ok(/"id": "hero1",\s*"kind"/.test(written))
     assert.ok(written.includes(`"id": "${title}"`))
   }

@@ -205,8 +205,8 @@ export async function validatePackage(
   for (const file of files.keys()) {
     const parts = file.toLowerCase().split('/')
     if (parts.includes('node_modules')) runs('node_modules', file)
-    // below the root it is refused whatever it holds: a wider glob would link its folder
-    else if (parts.length > 1 && parts.at(-1) === NPM_FILE) runs(file, file)
+    // below the root, or as a folder, refused whatever it holds: a wider glob links it, and npm fails on a folder (EISDIR)
+    else if (parts.length > 1 && parts.includes(NPM_FILE)) runs(file, file)
   }
   for (const s of facts.sources)
     if (!nameOk(s))

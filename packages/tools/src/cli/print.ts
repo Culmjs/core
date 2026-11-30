@@ -29,7 +29,7 @@ export const pluginLines = ({ loaded, refused }: PluginRecord): string[] => [
     p => `plugin ${line(p.name, 214)} ${p.npmVersion} ${line(p.root, 4096)}`,
   ),
   ...refused.map(
-    p => `plugin ${line(p.name, 214)} refused: ${line(p.reason, 1000)}`,
+    p => `plugin ${line(p.name, 214)} refused: ${line(p.reason, 5000)}`,
   ),
 ]
 

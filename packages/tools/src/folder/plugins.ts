@@ -543,7 +543,7 @@ export async function loadPlugins(
           config.plugins.push(name)
           const refuse = (code: Problem['code'], why: string) => {
             // the name and what plug-in code throws are author text: one line, nothing that moves a terminal
-            const reason = short(why, 1000)
+            const reason = short(why, 5000)
             bad(code, reason, ['plugins', i])
             record.refused.push({ name, reason })
           }

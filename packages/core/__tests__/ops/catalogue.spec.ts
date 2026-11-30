@@ -512,6 +512,13 @@ test('an unknown what and an unknown id are refused with allowed', () => {
     o.allowed,
     OP_NAMES.filter(n => n !== 'addCustomEffect'),
   )
+  const g = refused(
+    catalogue(kitRegistry({ gpu: { enabled: true } }), {
+      what: 'operations',
+      id: 'zzz',
+    }),
+  )
+  assert.deepEqual(g.allowed, OP_NAMES)
 })
 
 test('id narrows to one entry', () => {
@@ -854,7 +861,8 @@ test('operations list: 37 strings and a legend, at most 2,500 characters; rows[0
 })
 
 test('every type in an operation line is at most 24 characters or a legend key, and optional fields end in "?"', () => {
-  const r = whole('operations')
+  const r = whole('operations', kitRegistry({ gpu: { enabled: true } }))
+  assert.ok((r.rows as string[]).some(x => x.startsWith('addCustomEffect(')))
   const keys = Object.keys(r.legend)
   for (const row of r.rows as string[]) {
     const m = /^(\w+)\((.*)\)$/.exec(row)
