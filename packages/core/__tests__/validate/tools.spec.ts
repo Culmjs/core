@@ -10,6 +10,10 @@ const reg = registryWith(
     acts: [{ name: 'total', description: 'Read the total.', class: 'read' }],
   }),
 )
+/** Knows the `projects` source: with an unknown one the tool checks never run. */
+const known = registryWith(counter(), 'in-page', {
+  sources: DEMO_PLUGIN.sources,
+})
 const site = (kids: Node[], extra: Partial<SiteDocument> = {}) =>
   siteWith(kids, {
     backends: [{ name: 'api', url: 'https://api.example.com' }],
@@ -171,13 +175,23 @@ test('a password in any enclosing form refuses the tool, through nested forms', 
 })
 
 test('a tool in a repeat, in a component used twice, or hidden on every layout is refused', () => {
+  // the source must be known and the button in a row, or the tool checks never run
   const repeated = site([
     x,
-    { ...node('rep', 'list', [press('b')]), repeat: { source: 'projects' } },
+    {
+      ...node('rep', 'list', [node('row', 'column', [press('b')])]),
+      repeat: { source: 'projects' },
+    },
   ])
   assert.deepEqual(
-    found(repeated).filter(p => p[1] === 'b'),
-    [bad('b')],
+    validateSite(repeated, known).map(p => [p.code, p.nodeId, p.message]),
+    [
+      [
+        'INVALID_NODE',
+        'b',
+        'It is inside a repeating node, so its name would repeat.',
+      ],
+    ],
   )
   const twice = site([x, use('u1'), use('u2')], card(press('part')))
   assert.deepEqual(found(twice), [bad('u1'), bad('u2')])
@@ -197,10 +211,6 @@ test('a firing node that repeats or is never shown refuses the tool', () => {
     card(node('root', 'column', [lazy(), g(x)]))
   const none: Partial<Node> = { style: { base: { hidden: true } } }
   const repeat: Partial<Node> = { repeat: { source: 'projects' } }
-  // the repeat's source must be known, or the tool checks never run
-  const known = registryWith(counter(), 'in-page', {
-    sources: DEMO_PLUGIN.sources,
-  })
   const judged = (kids: Node[], extra: Partial<SiteDocument> = {}) => {
     const doc = site([x, ...kids], extra)
     return {
@@ -237,11 +247,26 @@ test('a firing node that repeats or is never shown refuses the tool', () => {
     offered: ['refresh'],
   })
   assert.deepEqual(judged([use('u1')], part(none)), never)
+  // the live node repeats or is hidden too: the message is about it
+  // it still has an origin, so `toolsOf` lists it as it does any misplaced declaration
+  const own = (why: string) => ({ ...refused(why), offered: ['refresh'] })
+  const itRepeats = own(
+    'It is inside a repeating node, so its name would repeat.',
+  )
+  const itHides = own('It is hidden on every layout, so it offers nothing.')
+  assert.deepEqual(
+    judged([list(node('both', 'column', [lazy(), g()]))]),
+    itRepeats,
+  )
+  assert.deepEqual(
+    judged([around(none, node('both', 'column', [lazy(), g()]))]),
+    itHides,
+  )
   // what is around the use is around its parts
   const gone = use('u1', { hide: { desktop: true, phone: true } })
-  assert.deepEqual(judged([gone], part()), never)
-  assert.deepEqual(judged([around(none, use('u1'))], part()), never)
-  assert.deepEqual(judged([list(use('u1'))], part()), inRepeat)
+  assert.deepEqual(judged([gone], part()), itHides)
+  assert.deepEqual(judged([around(none, use('u1'))], part()), itHides)
+  assert.deepEqual(judged([list(use('u1'))], part()), itRepeats)
   // a page node in a use's slot keeps its id but sits inside the component
   const slotted = (x: Partial<Node> = {}, hole: Partial<Node> = {}) =>
     judged([lazy(), use('u1', { children: [g()], ...x })], {

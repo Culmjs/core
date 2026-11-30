@@ -284,8 +284,10 @@ function originOf(
       alsoActs(fire, load.do)
     )
       return { reason: 'fireSecondTrigger' }
-    if (repeated(fires[0]!)) return { reason: 'fireInRepeat' }
-    if (hidden(fires[0]!)) return { reason: 'fireHidden' }
+    // the node's own placement is the nearer cause, and `placedBad` names it
+    if (repeated(fires[0]!) && !repeated(spot))
+      return { reason: 'fireInRepeat' }
+    if (hidden(fires[0]!) && !hidden(spot)) return { reason: 'fireHidden' }
     const source = doc.liveSources?.find(s => s.name === node.live!.source)
     const quiet = ![
       ...(node.live!.then ?? []),
