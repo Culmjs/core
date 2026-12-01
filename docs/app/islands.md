@@ -54,12 +54,12 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 
 `name` follows the [tool name grammar](actions.md), `description` is plain text, names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`.
 
-**The event an island answers.** The contract is below. **Nothing in Culm sends it yet**; a page's own code or a test can.
+**The event an island answers.** The contract is below. The tool script of [`@culmjs/webmcp`](../../packages/webmcp/README.md) sends it when an offered act is called; a page's own code or a test can send it too.
 
 - `new CustomEvent('culm-act', { cancelable: true, detail: { name, input, reply } })`, dispatched on the island's element (the `el` of `mount`). It does not bubble.
-- The island acknowledges by calling `preventDefault()` during the dispatch. An act nobody acknowledged is to be reported as not ready.
+- The island acknowledges by calling `preventDefault()` during the dispatch. The tool script returns `not-ready` for an act nobody acknowledged: the island has not mounted (its `load` timing has not come, or its mount failed), or does not listen for it.
 - The first `reply` call wins.
-- The reply is JSON data, and the sender copies it.
+- The reply is JSON data. The tool script copies it through JSON, and returns `null` for one that cannot be copied.
 - An island adds its listener only once it can act, so a mount that fails acknowledges nothing. The sample `chart` adds it after the bars are drawn.
 
 ## In-page islands

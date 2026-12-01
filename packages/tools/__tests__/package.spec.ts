@@ -81,3 +81,25 @@ test('the boundary also refuses ./../.. paths and dynamic imports, and allows an
     ),
   )
 })
+
+test('webmcp src imports only @culmjs/core and its own files', () => {
+  const bad = (code: string) =>
+    lint(code, 'packages/webmcp/src/probe.ts').some(
+      r => r === 'no-restricted-imports' || r === 'no-restricted-syntax',
+    )
+  for (const from of [
+    '@culmjs/core/scripts',
+    '@culmjs/tools',
+    'node:fs',
+    'esbuild',
+    '../x.ts',
+    './a/../../x.ts',
+  ])
+    assert.ok(bad(`import { x } from '${from}'\nexport { x }\n`), from)
+  assert.ok(bad(`export const m = import('./x.ts')\n`))
+  assert.ok(
+    !bad(
+      `import type { Plugin } from '@culmjs/core'\nimport { x } from './x.ts'\nexport { x }\nexport type { Plugin }\n`,
+    ),
+  )
+})

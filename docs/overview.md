@@ -2,7 +2,7 @@
 
 Culm is a JavaScript framework that builds websites from data. This page says exactly what exists in the repository today. The package is `@culmjs/core`. It has no runtime dependencies and runs in Node 22+, edge workers and the browser.
 
-This page describes the site document, validation, compilation and checked operations in `@culmjs/core`. `@culmjs/tools` provides folder sites, the CLI and [agent authoring over MCP](mcp.md#ordered-json-edits).
+This page describes the site document, validation, compilation and checked operations in `@culmjs/core`. `@culmjs/tools` provides folder sites, the CLI and [agent authoring over MCP](mcp.md#ordered-json-edits). `@culmjs/webmcp`, experimental, is a plug-in that supplies the tool script for [declared tools](app/actions.md) ([README](../packages/webmcp/README.md)).
 
 ## The idea in three sentences
 
@@ -35,7 +35,7 @@ A page is a tree of nodes. A node has:
 - optional `state` and `on`: declared states and the triggers that change them
 - optional `motion`: a trigger and either checked steps or a registered effect (including Stage 4 GPU/WASM effects such as `contours`, `ripple_field` or custom shaders when `gpu` is enabled). An entrance can run once on entering view; a scroll track can seek in either direction. [Motion docs](motion/replay.md) · [GPU exit summary](gpu/exit.md)
 - optional `repeat`, `bind`, `showIf`: data binding and conditional display
-- optional `tool` and `acts`: a declared tool, or the acts an in-page island offers ([app/actions.md](app/actions.md)). Nothing of them reaches a built page, unless tools are on and a listed plug-in supplies a tool script
+- optional `tool` and `acts`: a declared tool, or the acts an in-page island offers ([app/actions.md](app/actions.md)). They are written to a built page only when tools are on and a listed plug-in supplies a tool script
 - optional `slot` and `placement`: how it sits in its parent
 
 There are 23 core kinds, all layout or content: `free`, `box`, `row`, `column`, `grid`, `list`, `table`, `table-row`, `table-cell`, `text`, `image`, `icon`, `button`, `divider`, `embed`, `video`, `menu`, `form`, `field`, `details`, `instance`, `shape` and `island` (a place a module draws into, see [app/islands.md](app/islands.md)). A `shape` is a vector drawing (rect, ellipse, polygon, star, line, blob, path or a group of up to 32 parts) painted with site colours, a gradient or a stroke; a button may hold up to 4 shapes behind its label, and any container may hold shapes placed `behind` or `front`. A shape is decoration unless it has a `label`, and it never counts as text. A plug-in can add more.
@@ -80,6 +80,7 @@ A plug-in is a plain object. It declares its `name`, `version`, the Culm API ver
 | `rules`      | Extra validation. A rule is a named function from a document to a list of problems |
 | `kinds`      | Extra node kinds                                                                   |
 | `settingFns` | Named functions for the rare block setting that cannot be declared as data         |
+| `toolScript` | The script of a site's [declared tools](app/actions.md): one per site, `in-page`   |
 
 Registering two things under one name is an error.
 
@@ -286,6 +287,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | Live script                                                                       | 6,000 bytes                 |
 | Navigation script                                                                 | 2,500 bytes                 |
 | Islands script                                                                    | 3,500 bytes                 |
+| Tool script (`toolScript`), checked when its plug-in registers                    | 3,000 bytes                 |
 
 Sizes are raw minified bytes. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem and returns its real figures in `stats`.
 
@@ -337,7 +339,7 @@ npx culm dev     # serve the site; reloads on save
 npx culm build   # write the site to dist/
 ```
 
-Nothing is on npm yet, so until a release the steps above do not work. From a checkout of this repository, run `npm run pack:all` (it writes two tarballs to `.pack/`), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
+Nothing is on npm yet, so until a release the steps above do not work. From a checkout of this repository, run `npm run pack:all` (it writes three tarballs to `.pack/`; `init` uses the core and tools ones), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
 
 `culm init <folder> [--from folder]` writes the blank site into a new or empty folder. A folder that holds anything, hidden files included, is refused, and the message lists up to five of the names found. It also writes a `package.json`, a `culm.schema.json` and a `.gitignore` (which excludes `node_modules`, `dist` and `.culm/`).
 
@@ -379,4 +381,4 @@ What it does not do:
 
 Inside, the code is layered in this order: `scripts`, `document`, `style`, `layout`, `registry`, `validate`, `data`, `compile`, `ops`, `measure`. A script fails the build when a layer imports from a later one.
 
-`@culmjs/tools` is a separate package. Its source imports `@culmjs/core` by its public sub-paths only, never by a relative path into another package, and the lint rules hold that boundary. `npm test` needs no browser and no network; the tests that open Chrome are in `packages/tools/__browser__` and run with `npm run test:browser`.
+`@culmjs/tools` is a separate package. Its source imports `@culmjs/core` by its public sub-paths only, never by a relative path into another package, and the lint rules hold that boundary. `@culmjs/webmcp` is a third package, a plug-in; its source imports only the root of `@culmjs/core` and its own files, and the lint rules hold that too. `npm test` needs no browser and no network; the tests that open Chrome are in each package's `__browser__` folder and run with `npm run test:browser`.

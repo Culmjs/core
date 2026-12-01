@@ -131,6 +131,7 @@ A site can also read from a web service in the browser, sign a visitor in, chang
 
 - [`@culmjs/core`](docs/overview.md): document model, validation, operations and deterministic static compilation.
 - [`@culmjs/tools`](docs/folder-sites.md): CLI, folder storage, dev server, browser measurement and [MCP authoring reference](docs/mcp.md).
+- [`@culmjs/webmcp`](packages/webmcp/README.md): experimental; offers a page's [declared tools](docs/app/actions.md) to the browser. Proved only in Chromium launched with `--enable-features=WebMCPTesting`.
 
 ## Development
 

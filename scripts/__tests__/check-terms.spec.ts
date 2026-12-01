@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { termHits } from '../check-terms.ts'
+import { ROOTS, termHits } from '../check-terms.ts'
 
 test('product terms are found as whole words, any case', () => {
   assert.equal(
@@ -135,4 +135,11 @@ test("the MCP SDK's package name and the protocol's name are not hits", () => {
   const source =
     "import { Server } from '@modelcontextprotocol/sdk/server/index.js' // ModelContextProtocol, Model Context Protocol, MCP"
   assert.deepEqual(termHits([{ path: 'a.ts', source }]), [])
+})
+
+test('the webmcp package, which names the browser API, is not a checked root', () => {
+  assert.deepEqual(
+    ROOTS.filter(r => r.startsWith('packages/webmcp')),
+    [],
+  )
 })

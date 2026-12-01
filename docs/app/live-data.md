@@ -105,3 +105,5 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 | a frame's runtime |   714 |       - |
 
 The three scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,777 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,698 by the build's own page figures (5,026 + 2,318 + 2,719 + 921 for the two modules + 714), 302 under the ceiling; the items and account pages are 10,714.
+
+A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,000 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.

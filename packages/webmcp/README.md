@@ -1,3 +1,71 @@
 # @culmjs/webmcp
 
-Experimental: offers a Culm page's declared tools to the browser.
+Experimental. A Culm plug-in whose one content is a script that registers a page's [declared tools](../../docs/app/actions.md) with the browser's `document.modelContext`. A browser without `document.modelContext` gets no tools: the script returns at once.
+
+The tools are proved only in Chromium launched with `--enable-features=WebMCPTesting` (HeadlessChrome 156). No trial token has been tried. Safari and Firefox were not run.
+
+## Set up
+
+Nothing is on npm yet. In a checkout of this repository run `npm run pack:all`, which writes the tarballs to `.pack/` ([first run](../../docs/overview.md#first-run) makes a site from them). Then, in the site folder:
+
+1. `npm install <checkout>/.pack/culmjs-webmcp-0.0.0.tgz`. `culm init` does not add this package.
+2. In `culm.json`, add the package to `plugins`: `"plugins": ["@culmjs/webmcp"]`.
+3. Run `culm agents on` and type the site's name. It needs a terminal.
+
+The script is on a built page only when that page has a tool that is drawn. `culm check` lists each page's declared tools.
+
+## What is listed
+
+The script registers a tool when the element a visitor would press has a layout box. For a trigger-loaded tool that is the firing element; for an island's act it is the island's element. It registers again on a window `resize`, if the set of such elements has changed.
+
+A class `read` tool carries the read-only hint and a class `send` tool the consequential hint. An island's act also carries the untrusted-content hint.
+
+## What a call does
+
+| Tool                | What the script does                                                                       | Result                     |
+| ------------------- | ------------------------------------------------------------------------------------------ | -------------------------- |
+| Click               | Clicks the element                                                                         | `{ "state": … }` or `{}`   |
+| Live form           | Sets the fields, checks the form's validity, calls `requestSubmit()`                       | `{ "state": … }`           |
+| Static form         | The same                                                                                   | None: the page navigates   |
+| Form that waits     | Sets the fields and focuses the form's first `[type=submit]` button. Sends nothing         | `{ "pending": "visitor" }` |
+| Trigger-loaded node | Sets the fields of the form on or around the node, if any, then presses the firing element | `{ "state": … }`           |
+| Act of an island    | Dispatches [`culm-act`](../../docs/app/islands.md#acts) on the island's element            | The island's reply         |
+
+- A click on a tool that changes a state returns `{ "state": … }`, the state's new value (`null` if no element around the button holds it). Any other click returns `{}`.
+- A live result's state is `ready`, `empty` or `error`, written by the live script when the request settles. A click, form or trigger result holds no text the backend sent. An act's result is whatever the island replies.
+- An island's reply is copied through JSON. A reply that cannot be copied is `null`.
+- A form that waits (`confirm: "visitor"`) is not checked for validity by the script.
+
+### Fields
+
+- Setting a field writes its `value` and dispatches `input` and `change`. A number is written as its text. In a textarea, CRLF and CR become LF.
+- An optional parameter the agent leaves out keeps whatever its field already holds, including text the visitor typed, and that is sent.
+- In a live form or a trigger-loaded tool, the first control with the field's `data-key` is set. In a static form, whether it waits or not, where several controls share a name: the first that is not `type="hidden"` and has a layout box, else the first that is not hidden.
+
+## Failures
+
+A refused call returns `{ "ok": false, "reason": … }`.
+
+| `reason`      | When                                                                                                                                                                                                                                                                                                                                                      |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid`     | The input does not fit the tool's schema (a missing required name, an unknown name, a wrong type). A parameter has no matching field, or a tool with parameters has no form. A field would change the value (a text input strips line breaks, an email field trims spaces) or the value is longer than the field allows. The form fails `checkValidity()` |
+| `not-started` | A live gesture started no request, for example because the form's trap field is filled                                                                                                                                                                                                                                                                    |
+| `not-ready`   | The element has lost its layout box since it was listed, or an island did not acknowledge the act                                                                                                                                                                                                                                                         |
+| `timeout`     | Nothing settled in 10 seconds, including an island that never replies                                                                                                                                                                                                                                                                                     |
+
+Nothing is sent after `invalid`. A missing field is found before any field is written. After the other `invalid` cases that follow writing, fields may be left holding the agent's text: when a field changes the value or finds it too long, that field and the ones filled before it; when the form fails its validity check, every field set.
+
+An unforeseen error rejects the call instead of returning a reason; an island that replies with a promise that rejects is one.
+
+## Limits
+
+- Inside a popover or dialog that is closed when the page loads, an element has no layout box, so its tool is not listed. It is listed only after a window resize that happens while the layer is open.
+- Inside a closed `details`, Chromium 156 still reports a layout box, so such a tool is listed and a call acts on an element the visitor does not see. The same holds for an element hidden with `visibility: hidden`.
+- A tool whose element loses its layout box stays listed until a window resize; a call returns `not-ready`.
+- An act is listed before its island has mounted, and returns `not-ready` until it has: an island that loads when `visible` until it is within 200 pixels of the screen, `interact` until the visitor points at, presses or focuses it, `idle` until the browser is idle. An island that fails to mount stays `not-ready`.
+- `input` and `change` fire once per field, not once per keystroke.
+- A static form, and a live reply that navigates, promise no result: the document that would answer is gone.
+- After a `timeout`, or a navigation during a call, the outcome is unknown: a send may or may not have gone out.
+- A second call to the same live node while one is in flight replaces its request; both calls return the second request's state. The first request may already have reached the backend.
+- A scripted click does not move focus to the button as a pointer does. Only a form that waits sets focus; one with no `[type=submit]` button leaves focus where it is and still returns `{ "pending": "visitor" }`.
+- If the browser refuses to register a tool, the script says nothing and registers the rest.

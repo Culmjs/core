@@ -2,7 +2,7 @@
 
 A site can say which of its actions are **tools**: a form, a live load, a click, or something an in-page island does. A declaration is data in the site document. `toolsOf` turns a page's declarations into a list with a JSON Schema for each input.
 
-**Nothing here reaches a built page, unless tools are on and a listed plug-in supplies a tool script.** Without both, the compiler writes nothing of `agents`, `tool`, `acts` or a field's `description`, so every page, script, island module and header file of a built site is byte-identical with and without them (`packages/tools/__browser__/tools.spec.ts`); the one difference is the `build` identity in `culm-manifest.json`, which is a hash of the document. With both, a page whose tool is drawn carries the tool table, the marks and the script's tag, loads in full on a `swap` site; when at least one page carries a table, every page's policy names the script. Nothing offers the tools to a visitor's browser yet, and nothing sends an island its act.
+**Nothing here reaches a built page, unless tools are on and a listed plug-in supplies a tool script.** Without both, the compiler writes nothing of `agents`, `tool`, `acts` or a field's `description`, so every page, script, island module and header file of a built site is byte-identical with and without them (`packages/tools/__browser__/tools.spec.ts`); the one difference is the `build` identity in `culm-manifest.json`, which is a hash of the document. With both, a page whose tool is drawn carries the tool table, the marks and the script's tag, loads in full on a `swap` site; when at least one page carries a table, every page's policy names the script. The one plug-in in this repository that supplies a tool script is `@culmjs/webmcp`; its [README](../../packages/webmcp/README.md) says how to set it up and what each tool does when called.
 
 ## The data
 
@@ -59,6 +59,15 @@ A `tool` needs exactly one of these origins. An island node carries `acts` and n
 | `link`                                         | no row: it cannot be an act input |
 
 A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`.
+
+## What a built page carries
+
+A page carries something only when all of these hold: the build is of a published page (not an editing or measuring build), the site's tools are on, a listed plug-in supplies a tool script, and at least one of the page's tools has an element that was drawn.
+
+- **Marks.** `data-t="<name>"` on a tool's element (several acts of one island are separated by spaces) and `data-tf="<name>"` on the firing element of a trigger-loaded tool. A tool whose element is not drawn, or whose firing element is not, is left out.
+- **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `c` class (`r`, `p` or `s`), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to its field's `data-key` (live) or posted name (static); `s`, the state a click changes. The table and the marks are experimental.
+- **The script.** `<script defer src="/_culm/agent.js">` with an `integrity` hash, which the site policy lists ([policy.md](policy.md)).
+- **Full loads.** On a `swap` site a page with a table is loaded in full, not changed in place.
 
 ## `toolsOf`
 

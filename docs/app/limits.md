@@ -414,3 +414,7 @@ What the spike's rows say now, where they differ from 2026-11-29 (port numbers a
 - Q7 (trial token) is still not answered.
 
 **Owner item:** Safari and Firefox were not run.
+
+Counts after the package's boundary, packing and docs: `npm test` 2,880 pass / 2 skipped; `npm run test:browser` 343 pass / 4 skipped.
+
+Found while writing the package's README, with a one-off probe in HeadlessChrome/156.0.8078.4: an element inside a closed `details`, or with `visibility: hidden`, still has a layout box (`getClientRects()`), and one inside a closed popover or dialog has none. So the tool script lists a tool inside a closed `details`.
