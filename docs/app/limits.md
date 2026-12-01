@@ -409,6 +409,7 @@ What the spike's rows say now, where they differ from 2026-11-29 (port numbers a
 - Q3: the header and policy tag are the build's own, and the control's policy errors name `_culm/agent.js`. The outcome is the same: the five tools with the hash, none without it.
 - Q6: the sizes above. The tables are now the compiler's (2026-11-29: items 720 B, `about` 319 B, account 0 B; the sample's `saveAccount` tool is newer than that run).
 - Q6 and the last row still ask about a "spike script". There is none now: both observe the shipped `_culm/agent.js`.
+- The last row no longer compares `home`: it has no tools, so no script, and the page without the script is the page itself.
 - Every other row reports the same observations as on 2026-11-29. The three corrections under that table still apply.
 - Q7 (trial token) is still not answered.
 

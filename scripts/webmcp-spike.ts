@@ -1,6 +1,7 @@
 // WebMCP spike: runs the browser API and the shipped tool script in the repository's Chromium. Production code never imports this file.
 //   node --conditions=@culmjs/source --import tsx scripts/webmcp-spike.ts
 // Kept and rerun whenever the test browser is updated. A row it could not observe prints `not answered: <reason>`.
+// The `node:test` summary printed last comes from the reused test helpers and is not part of the output.
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -696,6 +697,9 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
         PAGES,
       )
         .map(id => {
+          // without a tool script, `bare` is the page itself
+          if (!tables[id]!.text)
+            return `${id}: no tool script on this page, not compared`
           const a = runs[`true|${id}`]
           const z = runs[`false|${id}`]
           return `${id}: API gone ${a.gone && z.gone}; DOM ${a.html === z.html ? 'same' : 'DIFFERS'}; backend calls ${short(a.calls) === short(z.calls) ? `same ${short(a.calls)}` : `DIFFER ${short(a.calls)} vs ${short(z.calls)}`}; console ${short(a.errors) === short(z.errors) ? `same (${a.errors.length})` : `DIFFERS ${short(a.errors)} vs ${short(z.errors)}`}`
