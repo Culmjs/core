@@ -1,6 +1,7 @@
 // Runtime surfaces spike (stage 8, phase 0): a throwaway measurement run in the repository's Chromium. Production code never imports this file.
 //   node --conditions=@culmjs/source --import tsx scripts/surface-spike.ts
 // A row it could not observe prints `not answered: <reason>` and is never a pass.
+import { readFile } from 'node:fs/promises'
 import { arch, cpus, release, totalmem, type } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -88,6 +89,60 @@ export function row(o: Outcome): string {
   return `| ${cell(o.question)} | ${cell(verdict)} | ${cell(detail)} |`
 }
 
+const WIDTHS = { desktop: 1200, tablet: 800, phone: 390 } as const
+type Layout = keyof typeof WIDTHS
+
+/** The top-level `head{body}` blocks of a sheet, braces in quoted strings skipped (as `compile/subtree.ts`, which does not export it). */
+function blocks(css: string): { head: string; body: string }[] {
+  const out: { head: string; body: string }[] = []
+  let [start, open, depth, quote] = [0, 0, 0, '']
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i]
+    if (quote) {
+      if (ch === '\\') i++
+      else if (ch === quote) quote = ''
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === '{') {
+      if (depth++ === 0) open = i
+    } else if (ch === '}' && --depth === 0) {
+      out.push({ head: css.slice(start, open), body: css.slice(open + 1, i) })
+      start = i + 1
+    }
+  }
+  if (start !== css.length) throw new Error('the css does not end with a block')
+  return out
+}
+
+/** The sheet with its width queries already answered for one layout. */
+export function forLayout(css: string, layout: Layout): string {
+  const width = WIDTHS[layout]
+  return blocks(css)
+    .map(({ head, body }) => {
+      if (head.startsWith('@supports'))
+        return `${head}{${forLayout(body, layout)}}`
+      if (!head.startsWith('@media')) return `${head}{${body}}`
+      const inner = forLayout(body, layout)
+      const query = head.slice('@media'.length).trim()
+      if (!/(min|max)-width/.test(query)) return `${head}{${inner}}`
+      // `core` writes query lists, but none with a width term
+      if (query.includes(',') || /\bnot\b/.test(query))
+        throw new Error(`cannot rewrite "${head}"`)
+      const rest: string[] = []
+      for (const term of query.split(/\s+and\s+/)) {
+        if (!/(min|max)-width/.test(term)) {
+          rest.push(term)
+          continue
+        }
+        const m = /^\((min|max)-width:\s*(\d+)px\)$/.exec(term)
+        if (!m) throw new Error(`cannot rewrite "${head}"`)
+        if (m[1] === 'max' ? width > Number(m[2]) : width < Number(m[2]))
+          return ''
+      }
+      return rest.length ? `@media ${rest.join(' and ')}{${inner}}` : inner
+    })
+    .join('')
+}
+
 // ---- fixture, compile and diff ----
 
 const node = (
@@ -137,6 +192,7 @@ export function fixture(elements?: number): {
       ],
     }),
     node('grid', 'grid', {
+      props: { cols: 3, tabletCols: 2, phoneCols: 1 },
       children: [text('cell1'), text('cell2'), text('cell3')],
     }),
     text('deskonly', undefined, { hide: { phone: true } }),
@@ -631,6 +687,246 @@ QUESTIONS.push([
         `on a host whose body sets inherited properties: ${Object.keys(wide.values).length} values compared, ${leaked.length} differ${byProperty.length ? `: ${byProperty.join(', ')}` : ''}`,
         `under style-src 'self': (a) the adopted sheet ${adopted ? 'applies' : 'does not apply'}, (b) a style attribute set by script ${inline ? 'takes effect' : 'is blocked'}`,
       ].join('; '),
+    }
+  },
+])
+
+QUESTIONS.push([
+  'fonts',
+  async ({ page, serve }) => {
+    const origin = await serve({
+      'fonts.html': { type: 'text/html', body: blank() },
+      'f.woff2': {
+        type: 'font/woff2',
+        body: await readFile(
+          fileURLToPath(
+            new URL(
+              '../../website/fonts/archivo/400-800.woff2',
+              import.meta.url,
+            ),
+          ),
+        ),
+      },
+    })
+    await goto(page, `${origin}/fonts.html`)
+    const r = await page.evaluate<{
+      before: number
+      after: number
+      serif: number
+      faces: string[]
+      requests: number
+    }>(`(async () => {
+      const root = document.getElementById('host').attachShadow({ mode: 'open' })
+      const width = family => {
+        const span = document.createElement('span')
+        span.style.cssText = 'white-space:nowrap;font-size:16px;font-family:' + family
+        span.textContent = 'The quick brown fox jumps over the lazy dog 0123456789'
+        root.append(span)
+        const w = span.getBoundingClientRect().width
+        span.remove()
+        return w
+      }
+      // the control: the same family name before the face is registered
+      const before = width('SpikeFace, serif')
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync('@font-face{font-family:"SpikeFace";src:url(${ORIGIN}/f.woff2) format("woff2")}')
+      document.adoptedStyleSheets = [sheet]
+      const faces = (await document.fonts.load('16px SpikeFace')).map(f => f.family + ' ' + f.status)
+      return {
+        before,
+        after: width('SpikeFace, serif'),
+        serif: width('serif'),
+        faces,
+        requests: performance.getEntriesByName('${ORIGIN}/f.woff2').length,
+      }
+    })()`)
+    if (!r.faces.length || !r.requests)
+      throw new Error(
+        `the font was not loaded: ${JSON.stringify({ faces: r.faces, requests: r.requests, errors: page.errors })}`,
+      )
+    if (r.before !== r.serif)
+      throw new Error(`before registration ${r.before} != serif ${r.serif}`)
+    return {
+      verdict: r.after !== r.serif ? 'pass' : 'fail',
+      detail: `SpikeFace ${r.after} px, serif ${r.serif} px; the file was requested ${r.requests} time(s), fonts.load returned ${r.faces.join(', ')}; control (before the face was registered): ${r.before} px, the same as serif`,
+    }
+  },
+])
+
+/** Around a 300x200 host at (100, 100) in 800x600, with a point in each that an escaper without containment covers. */
+const STRIPS = {
+  above: { x: 0, y: 0, w: 800, h: 100, point: [5, 5] },
+  left: { x: 0, y: 100, w: 100, h: 200, point: [5, 200] },
+  right: { x: 400, y: 100, w: 400, h: 200, point: [600, 200] },
+  below: { x: 0, y: 300, w: 800, h: 300, point: [250, 450] },
+}
+
+const ESCAPERS = {
+  fixed:
+    '<div style="position:fixed;width:100vw;height:100vh;background:red"></div>',
+  absolute:
+    '<div style="position:absolute;top:-90px;left:-90px;width:100px;height:400px;background:blue"></div>',
+  shadow:
+    '<div style="width:10px;height:10px;box-shadow:0 0 0 999px red"></div>',
+}
+
+QUESTIONS.push([
+  'containment',
+  async ({ page, serve }) => {
+    await page.setViewport(800, 600)
+    let files = 0
+    // a fresh page each time: the strips before and after the content, and what was hit
+    const shoot = async (contain: string, content: string) => {
+      const name = `containment${files++}.html`
+      const origin = await serve({
+        [name]: {
+          type: 'text/html',
+          body: `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}#host{display:block;width:300px;height:200px;margin:100px 0 0 100px;${contain}}</style></head><body><div id="host"></div></body></html>`,
+        },
+      })
+      await goto(page, `${origin}/${name}`)
+      const rect = await page.evaluate<number[]>(
+        `window.root = document.getElementById('host').attachShadow({ mode: 'open' }); (r => [r.x, r.y, r.width, r.height])(root.host.getBoundingClientRect())`,
+      )
+      if (rect.join() !== '100,100,300,200')
+        throw new Error(`the host is at ${rect.join()}`)
+      const strips = async () => {
+        const out: Uint8Array[] = []
+        for (const clip of Object.values(STRIPS))
+          out.push(await page.screenshot(clip))
+        return out
+      }
+      const inside = () => page.screenshot({ x: 100, y: 100, w: 300, h: 200 })
+      const [empty, blankHost] = [await strips(), await inside()]
+      await page.evaluate(`root.innerHTML = ${JSON.stringify(content)}`)
+      const full = await strips()
+      const painted = !Buffer.from(blankHost).equals(await inside())
+      const names = Object.keys(STRIPS)
+      const changed = names.filter(
+        (_, i) => !Buffer.from(empty[i]!).equals(full[i]!),
+      )
+      const hit = await page.evaluate<string[]>(
+        `Object.entries(${JSON.stringify(STRIPS)}).filter(([, s]) => document.elementFromPoint(...s.point) === root.host).map(([name]) => name)`,
+      )
+      return { changed, hit, painted }
+    }
+    const list = (v: string[]) => v.join('+') || 'none'
+    const all = Object.values(ESCAPERS).join('')
+    const contained = await shoot('contain:layout paint', all)
+    if (!contained.painted)
+      throw new Error('the content did not paint in the host')
+    const controls: string[] = []
+    for (const [name, content] of [...Object.entries(ESCAPERS), ['all', all]]) {
+      const c = await shoot('', content!)
+      if (!c.changed.length)
+        throw new Error(`without containment ${name} changes no strip`)
+      controls.push(
+        `${name}: strips ${list(c.changed)}, host hit in ${list(c.hit)}`,
+      )
+    }
+    return {
+      verdict:
+        !contained.changed.length && !contained.hit.length ? 'pass' : 'fail',
+      detail: `with contain: layout paint, strips changed: ${list(contained.changed)}, host hit in: ${list(contained.hit)}; control without containment (${controls.join('; ')})`,
+    }
+  },
+])
+
+/** Page source: the rounded box of every `[data-id]` under `scope`, relative to `.s-site`. */
+const boxes = (scope: string) => `(() => {
+  const site = ${scope}.querySelector('.s-site')
+  const o = site.getBoundingClientRect()
+  return Object.fromEntries([...site.querySelectorAll('[data-id]')].flatMap(el => {
+    const r = el.getBoundingClientRect()
+    const id = el.getAttribute('data-id')
+    return [['x', r.x - o.x], ['y', r.y - o.y], ['width', r.width], ['height', r.height]].map(([k, v]) => [id + ' ' + k, Math.round(v)])
+  }))
+})()`
+
+type Boxes = Record<string, number>
+
+/** The keys more than 1 px apart, or present on one side only. */
+const apart = (expected: Boxes, actual: Boxes) =>
+  sameValues(
+    expected,
+    Object.fromEntries(
+      Object.entries(actual).map(([k, v]) => {
+        const e = expected[k]
+        return [k, e !== undefined && Math.abs(v - e) <= 1 ? e : v]
+      }),
+    ),
+  )
+
+QUESTIONS.push([
+  'layout',
+  async ctx => {
+    const { page, serve } = ctx
+    const f = fixture()
+    const compiled = compilePage(f.doc, 'home', {
+      registry: f.registry,
+      data: f.data,
+      mode: 'measure',
+    })
+    if (!compiled.ok)
+      throw new Error(compiled.problems.map(p => p.message).join(' '))
+    const origin = await serve({
+      'reference.html': { type: 'text/html', body: compiled.html },
+    })
+    const layouts = Object.keys(WIDTHS) as Layout[]
+    const reference = {} as Record<Layout, Boxes>
+    for (const layout of layouts) {
+      await page.setViewport(WIDTHS[layout], 900)
+      await goto(page, `${origin}/reference.html`)
+      reference[layout] = await page.evaluate<Boxes>(boxes('document'))
+    }
+    // the grid's own box follows the viewport width even with one column, so count the columns
+    const columns = layouts.map(
+      l =>
+        new Set(['cell1', 'cell2', 'cell3'].map(c => reference[l][`${c} x`]))
+          .size,
+    )
+    if (columns.join() !== '3,2,1')
+      throw new Error(`the grid has ${columns.join()} columns, not 3,2,1`)
+    const errors = page.errors.splice(0)
+    const { tree, css } = compileFragment(f)
+    const nodes = toEntries(tree)
+    await page.setViewport(1400, 900)
+    const candidate = async (layout: Layout, sheet: string) => {
+      await mounted(ctx, `${sheet}.s-site{min-height:0}`, nodes)
+      await page.evaluate(
+        `document.getElementById('host').style.width = '${WIDTHS[layout]}px'`,
+      )
+      return page.evaluate<Boxes>(boxes('root'))
+    }
+    const found: string[] = []
+    const controls: string[] = []
+    let failed = false
+    for (const layout of layouts) {
+      const expected = reference[layout]
+      const actual = await candidate(layout, forLayout(css, layout))
+      const differ = apart(expected, actual)
+      failed ||= differ.length > 0
+      found.push(
+        `${layout} (${WIDTHS[layout]} px): ${Object.keys(expected).length} values, ${differ.length} differ${
+          differ.length
+            ? ` (${differ
+                .slice(0, 5)
+                .map(k => `${k}: ${expected[k]} != ${actual[k]}`)
+                .join(', ')})`
+            : ''
+        }`,
+      )
+      // the control: unrewritten, the queries answer for the 1400 px viewport
+      const raw = apart(expected, await candidate(layout, css)).length
+      if (layout !== 'desktop' && !raw)
+        throw new Error(`the unrewritten css already matches ${layout}`)
+      controls.push(`${layout} ${raw}`)
+    }
+    errors.push(...page.errors.splice(0))
+    if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`)
+    return {
+      verdict: failed ? 'fail' : 'pass',
+      detail: `${found.join('; ')}; grid columns ${columns.join('/')}; control (css not rewritten, values that differ): ${controls.join(', ')}`,
     }
   },
 ])

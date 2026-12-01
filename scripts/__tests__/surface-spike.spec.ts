@@ -5,6 +5,7 @@ import {
   compileFragment,
   diffEntries,
   fixture,
+  forLayout,
   percentile,
   row,
   sameValues,
@@ -56,4 +57,39 @@ test('a removed node leaves no reference behind', () => {
   assert.ok(Object.keys(changed).length > 0)
   const merged = { ...before, ...changed }
   assert.ok(!JSON.stringify(merged.homeroot.content).includes('"id":"title"'))
+})
+
+const css =
+  '.a{x:1}@media (max-width: 1024px){.a{x:2}}@media (max-width: 600px){.a{x:3}}'
+
+test('each layout keeps only the blocks true at its width, unwrapped', () => {
+  assert.equal(forLayout(css, 'desktop'), '.a{x:1}')
+  assert.equal(forLayout(css, 'tablet'), '.a{x:1}.a{x:2}')
+  assert.equal(forLayout(css, 'phone'), '.a{x:1}.a{x:2}.a{x:3}')
+})
+
+test('a term that is not a width survives', () => {
+  const mixed = '@media (min-width:601px) and (min-height:561px){.a{x:1}}'
+  assert.equal(
+    forLayout(mixed, 'desktop'),
+    '@media (min-height:561px){.a{x:1}}',
+  )
+  assert.equal(forLayout(mixed, 'phone'), '')
+  const dark = '@media (prefers-color-scheme: dark){.a{x:1}}'
+  assert.equal(forLayout(dark, 'phone'), dark)
+})
+
+test('a width block inside @supports is handled', () => {
+  const s = '@supports selector(a){@media (min-width:601px){.a{x:1}}}'
+  assert.equal(forLayout(s, 'desktop'), '@supports selector(a){.a{x:1}}')
+})
+
+test('a query list passes through unless it names a width', () => {
+  const list =
+    '@media (prefers-reduced-motion: reduce),(pointer: coarse){.a{x:1}}'
+  const quoted = '.a::after{content:"} @media (max-width: 1px){"}'
+  assert.equal(forLayout(list + quoted, 'phone'), list + quoted)
+  assert.throws(() =>
+    forLayout('@media (max-width:600px),(pointer: coarse){.a{x:1}}', 'phone'),
+  )
 })
