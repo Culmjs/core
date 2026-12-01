@@ -618,19 +618,32 @@ test('timeout: a request that never settles and an island that never replies, at
   assert.deepEqual(done, [timeout, timeout])
 })
 
-test('a second call while one is in flight settles both', async () => {
+test('a second call in flight: the first is a timeout at once, the second gets the state', async () => {
   const f = formPage('data-key')
   const settle = live(f.form)
   const page = boot([save({ l: 1 })], [f.form])
-  const first = page.call('save', { title: 'a' })
+  const done: unknown[] = []
+  page.call('save', { title: 'a' }).then(v => done.push(v))
   await flush()
   const second = page.call('save', { title: 'b' })
   await flush()
+  // no tick: not the 10 second timer
+  assert.deepEqual(done, [{ ok: false, reason: 'timeout' }])
   settle('ready')
-  assert.deepEqual(await Promise.all([first, second]), [
-    { state: 'ready' },
-    { state: 'ready' },
-  ])
+  assert.deepEqual(await second, { state: 'ready' })
+  assert.equal(f.form.watches.length, 0)
+})
+
+test("a visitor's press during a call makes it a timeout at once", async () => {
+  const f = formPage('data-key')
+  live(f.form)
+  const page = boot([save({ l: 1 })], [f.form])
+  const done: unknown[] = []
+  page.call('save', { title: 'a' }).then(v => done.push(v))
+  await flush()
+  f.form.requestSubmit()
+  await flush()
+  assert.deepEqual(done, [{ ok: false, reason: 'timeout' }])
   assert.equal(f.form.watches.length, 0)
 })
 

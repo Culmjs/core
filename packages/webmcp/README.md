@@ -51,7 +51,7 @@ A refused call returns `{ "ok": false, "reason": … }`.
 | `invalid`     | The input does not fit the tool's schema (a missing required name, an unknown name, a wrong type). A parameter has no matching field, or a tool with parameters has no form. A field would change the value (a text input strips line breaks, an email field trims spaces) or the value is longer than the field allows. The form fails `checkValidity()` |
 | `not-started` | A live gesture started no request, for example because the form's trap field is filled                                                                                                                                                                                                                                                                    |
 | `not-ready`   | The element is no longer visible, or an island did not acknowledge the act                                                                                                                                                                                                                                                                                |
-| `timeout`     | Nothing settled in 10 seconds, including an island that never replies                                                                                                                                                                                                                                                                                     |
+| `timeout`     | The outcome is unknown: nothing settled in 10 seconds (including an island that never replies), or a later request on the same live node replaced the call's own                                                                                                                                                                                          |
 
 Nothing is sent after `invalid`. A missing field is found before any field is written. After the other `invalid` cases that follow writing, fields may be left holding the agent's text: when a field changes the value or finds it too long, that field and the ones filled before it; when the form fails its validity check, every field set.
 
@@ -67,6 +67,6 @@ An unforeseen error rejects the call instead of returning a reason; an island th
 - `input` and `change` fire once per field, not once per keystroke.
 - A static form, and a live reply that navigates, promise no result: the document that would answer is gone.
 - After a `timeout`, or a navigation during a call, the outcome is unknown: a send may or may not have gone out.
-- A second call to the same live node while one is in flight replaces its request; both calls return the second request's state. The first request may already have reached the backend.
+- A later request on the same live node (a second call, the visitor's press, a re-run on a value change) replaces the one in flight: the earlier call returns `timeout` at once. Its request may already have reached the backend.
 - A scripted click does not move focus to the button as a pointer does. Only a form that waits sets focus; one with no `[type=submit]` button leaves focus where it is and still returns `{ "pending": "visitor" }`.
 - If the browser refuses to register a tool, the script says nothing and registers the rest.

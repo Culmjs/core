@@ -395,6 +395,30 @@ test('a resize while a call is in flight does not drop it (Review Focus 5)', asy
   })
 })
 
+test('a visitor’s press during a call makes it a timeout (the outcome is another request’s)', async t => {
+  const site = await serveSite(t, { delay: { '/items?q=a': 1500 } })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  await p.evaluate(
+    `window.result = null; ${calling('filterItems', { q: 'a' })}.then(r => window.result = r, e => window.result = JSON.stringify(String(e))); 0`,
+  )
+  await until(
+    () => site.backend.calls.some(c => c.path === '/items?q=a'),
+    'no request',
+  )
+  await p.evaluate(click('[data-t=filterItems] button'))
+  // `until` gives up after 3 seconds, so this is not the 10 second timer
+  await untilTrue(p, `window.result !== null`)
+  assert.deepEqual(
+    parse(await p.evaluate<string>(`window.result`)),
+    failed('timeout'),
+  )
+  await untilTrue(
+    p,
+    `${attr('[data-t=filterItems]', 'data-s-live')} === 'ready'`,
+  )
+})
+
 test('a tool inside a closed details is neither listed nor callable', async t => {
   const site = await serveSite(t, {
     prepare: dir =>

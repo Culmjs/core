@@ -73,15 +73,14 @@ export function hostAgent(d: Document, w: Window) {
     }
     return true
   }
-  // the live script writes data-s-live during the gesture, then once more when it settles
+  // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
+  // which aborted this one: the outcome is unknown
   function settle(node: Element, go: () => void) {
     return new Promise(res => {
       const o = new MutationObserver(() => {
         const v = node.getAttribute('data-s-live')
-        if (v != 'loading') {
-          o.disconnect()
-          res({ state: v })
-        }
+        o.disconnect()
+        res(v == 'loading' ? fail('timeout') : { state: v })
       })
       o.observe(node, { attributes: true, attributeFilter: ['data-s-live'] })
       go()
