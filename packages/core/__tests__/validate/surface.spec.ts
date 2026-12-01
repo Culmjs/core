@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Node, SiteDocument } from '../../src/document/index.ts'
+import { createRegistry } from '../../src/registry/index.ts'
+import type { Registry } from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
-import { found, n, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
+import { stylesOf } from '../../src/style/siteStyles.ts'
+import { surfaceProblems } from '../../src/validate/surface.ts'
+import { counter, registryWith } from '../islandKit.ts'
+import {
+  found,
+  n,
+  PROFILE,
+  surfaceDoc,
+  surfaceRegistry,
+} from '../surfaceKit.ts'
 
 const go = { name: 'save', description: 'Save the note.' }
 const form = () =>
@@ -45,4 +57,296 @@ test('a malformed tree is reported as it was, without a failure to check', () =>
     const codes = validateSite(doc, reg).map(x => x.code)
     assert.deepEqual(codes, ['INVALID_NODE'])
   }
+})
+
+type Row = [string, SiteDocument, string, string | undefined, Registry?]
+
+/** A surface whose document has `more` set on it. */
+const withDoc = (more: object, ...children: Node[]): SiteDocument =>
+  Object.assign(surfaceDoc(...children), more)
+const edited = (edit: (d: SiteDocument) => void): SiteDocument => {
+  const d = surfaceDoc()
+  edit(d)
+  return d
+}
+const one = (kind: string, more: object = {}) => surfaceDoc(n('x', kind, more))
+const button = (props: object) =>
+  one('button', { props: { label: 'x', ...props } })
+const clicked = (act: object, on = 'click') =>
+  one('button', { props: { label: 'x' }, on: [{ on, do: act }] })
+const styled = (style: object) => one('box', { style })
+
+const backend = { name: 'api', url: 'https://api.example.org' }
+const source = { name: 'feed', backend: 'api', path: '/feed' }
+const effect = {
+  name: 'mist',
+  source: 'vec4 shade(vec2 uv){return vec4(1.0);}',
+  settings: {},
+}
+const withIsland = registryWith(counter())
+
+const rows: Row[] = [
+  [
+    'second page',
+    edited(d => {
+      const p = structuredClone(d.pages[0])
+      d.pages.push({ ...p, id: 'two', slug: '/two', root: n('r2', 'column') })
+    }),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'renamed page',
+    edited(d => void (d.pages[0].id = 'start')),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'renamed root',
+    edited(d => void (d.pages[0].root.id = 'other')),
+    'surface.document',
+    'other',
+  ],
+  [
+    'component',
+    withDoc({
+      components: [
+        {
+          id: 'card',
+          name: 'Card',
+          root: n('croot', 'column'),
+          props: [],
+          variants: [],
+        },
+      ],
+    }),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'header child',
+    edited(d => void (d.header.children = [n('hc', 'divider')])),
+    'surface.document',
+    'header',
+  ],
+  [
+    'footer style',
+    edited(d => void (d.footer.style = { base: { gap: 4 } })),
+    'surface.document',
+    'footer',
+  ],
+  [
+    'node tool',
+    one('button', {
+      props: { label: 'x' },
+      tool: { name: 'go', description: 'Go.' },
+    }),
+    'surface.tool',
+    'x',
+  ],
+  ['node acts', one('box', { acts: ['go'] }), 'surface.tool', 'x'],
+  ['agents', withDoc({ agents: { tools: true } }), 'surface.tool', undefined],
+  ['live', one('box', { live: { source: 'feed' } }), 'surface.backend', 'x'],
+  ['backends', withDoc({ backends: [backend] }), 'surface.backend', undefined],
+  [
+    'origins',
+    withDoc({ origins: { img: ['https://x.org'] } }),
+    'surface.backend',
+    undefined,
+  ],
+  [
+    'live sources',
+    withDoc({ backends: [backend], liveSources: [source] }),
+    'surface.backend',
+    undefined,
+  ],
+  [
+    'grants',
+    withDoc({
+      backends: [backend],
+      liveSources: [source],
+      grants: [{ island: 'counter', source: 'feed' }],
+    }),
+    'surface.backend',
+    undefined,
+    withIsland,
+  ],
+  [
+    'values',
+    withDoc({
+      values: [{ name: 'a', type: 'text', initial: '', keep: 'view' }],
+    }),
+    'surface.value',
+    undefined,
+  ],
+  ['island', one('island'), 'surface.island', 'x'],
+  ['embed', one('embed'), 'surface.embed', 'x'],
+  [
+    'node motion',
+    one('box', { motion: { trigger: 'enter-view' } }),
+    'surface.motion',
+    'x',
+  ],
+  [
+    'custom effects',
+    withDoc({ customEffects: [effect] }),
+    'surface.motion',
+    undefined,
+    createRegistry({ gpu: { enabled: true } }),
+  ],
+  [
+    'password',
+    one('field', { props: { name: 'name', label: 'P', input: 'password' } }),
+    'surface.password',
+    'x',
+  ],
+  [
+    'math',
+    one('text', { props: { runs: [{ text: 'a' }, { math: '<math/>' }] } }),
+    'surface.math',
+    'x',
+  ],
+  ['hover', clicked({ toggle: 'm' }, 'hover'), 'surface.trigger', 'x'],
+  ['value', clicked({ value: 'x', from: 'y' }), 'surface.trigger', 'x'],
+  ['clear', clicked({ clear: 'x' }), 'surface.trigger', 'x'],
+  ['load', clicked({ load: 'x' }), 'surface.trigger', 'x'],
+  ['two causes', clicked({ clear: 'x' }, 'hover'), 'surface.trigger', 'x'],
+  [
+    'src',
+    one('image', { props: { src: 'https://x.org/a.png' } }),
+    'surface.src',
+    'x',
+  ],
+  [
+    'bound src',
+    one('image', { bind: { src: { from: 'site', field: 'a' } } }),
+    'surface.src',
+    'x',
+  ],
+  ['layer', one('box', { props: { layer: 'dialog' } }), 'surface.overlay', 'x'],
+  ['opens', button({ opens: 'y' }), 'surface.overlay', 'x'],
+  ['command', button({ command: 'close' }), 'surface.overlay', 'x'],
+  ['open action', clicked({ open: 'y' }), 'surface.overlay', 'x'],
+  ['close action', clicked({ close: 'y' }), 'surface.overlay', 'x'],
+  [
+    'hover fixed',
+    styled({ hover: { position: 'fixed' } }),
+    'surface.overlay',
+    'x',
+  ],
+  ['phone pin', styled({ phone: { pin: 'top' } }), 'surface.overlay', 'x'],
+  ['dark pin', styled({ dark: { pin: 'top' } }), 'surface.overlay', 'x'],
+  [
+    'when layer',
+    styled({ when: [{ state: 'm', is: 'on', decl: { pin: 'bottom' } }] }),
+    'surface.overlay',
+    'x',
+  ],
+  [
+    'pattern cursor',
+    one('box', {
+      props: {
+        pattern: { tile: 'dots', color: 'ink', strength: 10, cursor: 'glow' },
+      },
+    }),
+    'surface.cursor',
+    'x',
+  ],
+  ['kind', one('menu'), 'surface.kind', 'x'],
+]
+
+test('a surface refuses what a generated panel must not hold', () => {
+  for (const [label, doc, rule, nodeId, registry] of rows) {
+    const got = validateSite(doc, registry ?? surfaceRegistry(), PROFILE)
+    const hits = got.filter(p => p.rule === rule && p.nodeId === nodeId)
+    assert.deepEqual(
+      hits.map(p => p.code),
+      ['POLICY_VIOLATION'],
+      `${label}: ${JSON.stringify(got)}`,
+    )
+  }
+})
+
+// The site's own check refuses `pin` and `position` in a text style first, so validateSite never reaches this rule: it is asked directly.
+test('a pinned or fixed site text style is refused', () => {
+  for (const decl of [{ pin: 'top' }, { position: 'fixed' }]) {
+    const doc = surfaceDoc()
+    doc.styles = structuredClone(stylesOf({ look: doc.look }))
+    Object.assign(doc.styles.text[0], { decl })
+    assert.deepEqual(
+      surfaceProblems(doc, surfaceRegistry(), PROFILE).map(p => [
+        p.code,
+        p.rule,
+        p.nodeId,
+      ]),
+      [['POLICY_VIOLATION', 'surface.overlay', undefined]],
+    )
+    assert.ok(found(doc).some(x => x[0] === 'INVALID_DOCUMENT'))
+  }
+})
+
+test('island and embed keep their own rule when the profile lists them', () => {
+  const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'island', 'embed'] }
+  for (const kind of ['island', 'embed'])
+    for (const p of [PROFILE, profile]) {
+      const rules = found(one(kind), p).map(x => x[1])
+      assert.ok(rules.includes(`surface.${kind}`))
+      assert.ok(!rules.includes('surface.kind'))
+    }
+})
+
+test('allowed content stays allowed', () => {
+  assert.deepEqual(
+    found(
+      surfaceDoc(
+        n('b', 'button', {
+          props: { label: 'x' },
+          on: [{ on: 'click', do: { toggle: 'm' } }],
+          state: [{ name: 'm', values: 'on-off', initial: 'off' }],
+        }),
+        n('g', 'box', {
+          style: { base: { position: 'absolute' } },
+          children: [],
+        }),
+      ),
+    ),
+    [],
+  )
+  assert.deepEqual(
+    found(withDoc({ backends: [], values: [], origins: {}, grants: [] })),
+    [],
+  )
+})
+
+test('malformed shapes give problems, not a throw', () => {
+  for (const bad of [
+    { action: 'x' },
+    { children: {} },
+    { on: 5 },
+    { children: [null] },
+    { repeat: [] },
+  ]) {
+    const doc = surfaceDoc(
+      n('a', 'column', bad),
+      n('i', 'image', { props: { src: 'https://x.org/a.png' } }),
+    )
+    const got = found(doc)
+    assert.ok(
+      got.some(x => x[1] === 'surface.src'),
+      JSON.stringify([bad, got]),
+    )
+    // Nothing judges the shape of `action` in a surface until the action rules exist.
+    if (!('action' in bad))
+      assert.ok(got.length > 1, JSON.stringify([bad, got]))
+  }
+})
+
+test('a surface refusal and an ordinary site error are both reported', () => {
+  const doc = surfaceDoc(
+    n('i', 'image', { props: { src: 'https://x.org/a.png' } }),
+    n('z', 'column', { nonsense: 1 }),
+  )
+  const got = found(doc)
+  assert.ok(got.some(x => x[1] === 'surface.src'))
+  assert.ok(got.some(x => x[0] === 'INVALID_NODE' && x[2] === 'z'))
 })

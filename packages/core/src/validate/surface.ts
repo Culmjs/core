@@ -1,28 +1,16 @@
 /** What differs between a site and a runtime surface: `checkDocument` runs one of these two. */
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
-  Node,
   Problem,
   SiteDocument,
   SurfaceProfile,
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
-import { idOf } from './common.ts'
+import { idOf, type Obj } from './common.ts'
 
-/** The surface rules: none yet. */
-export function surfaceProblems(
-  doc: SiteDocument,
-  registry: Registry,
-  profile: SurfaceProfile,
-): Problem[] {
-  void [doc, registry, profile]
-  return []
-}
-
-/** `action` belongs to runtime surfaces. This may run on trees `checkTrees` has refused, so it assumes no shape and bounds its depth and the nodes it visits. */
-export function siteActionProblems(doc: SiteDocument): Problem[] {
-  const out: Problem[] = []
+/** Every node object of every tree. This may run on trees `checkTrees` has refused, so it assumes no shape and bounds its depth and the nodes it visits. */
+function eachNode(doc: SiteDocument, fn: (w: Obj) => void) {
   for (const root of [
     doc.header,
     doc.footer,
@@ -33,19 +21,134 @@ export function siteActionProblems(doc: SiteDocument): Problem[] {
     for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
       const [w, depth] = stack.pop()!
       if (!isObj(w) || depth > MAX_DEPTH) continue
-      const { action, children } = w as Partial<Node>
-      if (action !== undefined)
-        out.push({
-          code: 'POLICY_VIOLATION',
-          message: 'Only a runtime surface can have an action.',
-          rule: 'surface.action',
-          nodeId: idOf(w),
-          path: 'action',
-        })
+      fn(w)
+      const { children } = w
       if (Array.isArray(children) && children.length <= MAX_NODES)
         for (let i = children.length - 1; i >= 0; i--)
           stack.push([children[i], depth + 1])
     }
   }
+}
+
+/** Set, and not an empty list or object. */
+const present = (v: unknown) =>
+  v !== undefined &&
+  !(typeof v === 'object' && v !== null && !Object.keys(v).length)
+const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
+/** A declaration that takes its block out of the surface and fixes it to the window. */
+const pinned = (decl: unknown) =>
+  isObj(decl) && (decl.pin !== undefined || decl.position === 'fixed')
+
+const TOP_RULES: [keyof SiteDocument, string][] = [
+  ['agents', 'tool'],
+  ['backends', 'backend'],
+  ['origins', 'backend'],
+  ['liveSources', 'backend'],
+  ['grants', 'backend'],
+  ['values', 'value'],
+  ['customEffects', 'motion'],
+]
+
+/** What a generated panel inside another product's page must not hold. */
+export function surfaceProblems(
+  doc: SiteDocument,
+  registry: Registry,
+  profile: SurfaceProfile,
+): Problem[] {
+  void registry
+  const out: Problem[] = []
+  const seen = new Set<string>()
+  const refuse = (rule: string, message: string, nodeId?: string) => {
+    const key = `${rule} ${nodeId ?? ''}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({
+      code: 'POLICY_VIOLATION',
+      message,
+      rule: `surface.${rule}`,
+      ...(nodeId === undefined ? {} : { nodeId }),
+    })
+  }
+
+  const shape = 'A surface is one page, home, with the top block homeroot.'
+  const [page] = doc.pages
+  if (doc.pages.length !== 1 || page!.id !== 'home') refuse('document', shape)
+  else if (page!.root.id !== 'homeroot')
+    refuse('document', shape, idOf(page!.root))
+  if (doc.components.length)
+    refuse('document', 'A surface cannot have components.')
+  for (const part of [doc.header, doc.footer]) {
+    const { children, props, style, state, on } = part
+    if ([children, props, style, state, on].some(present))
+      refuse(
+        'document',
+        'A surface has an empty header and footer.',
+        idOf(part),
+      )
+  }
+  for (const [key, rule] of TOP_RULES)
+    if (present(doc[key])) refuse(rule, `A surface cannot have ${key}.`)
+  for (const t of objects(doc.styles?.text))
+    if (pinned(t.decl))
+      refuse('overlay', 'A surface text style cannot pin or fix a block.')
+
+  eachNode(doc, w => {
+    const id = idOf(w)
+    const no = (rule: string, what: string) =>
+      refuse(rule, `A surface cannot have ${what}.`, id)
+    const { kind } = w
+    if (kind === 'island') no('island', 'an island')
+    else if (kind === 'embed') no('embed', 'an embed')
+    else if (!profile.kinds.includes(kind as string))
+      no('kind', 'a kind its profile does not list')
+    if (w.tool !== undefined || w.acts !== undefined) no('tool', 'tools')
+    if (w.live !== undefined) no('backend', 'live data')
+    if (w.motion !== undefined) no('motion', 'motion')
+
+    const p = isObj(w.props) ? w.props : {}
+    if (kind === 'field' && p.input === 'password')
+      no('password', 'a password field')
+    if (objects(p.runs).some(r => r.math !== undefined)) no('math', 'math')
+    if (p.src !== undefined || (isObj(w.bind) && w.bind.src !== undefined))
+      no('src', 'an image or file address')
+    if (
+      p.layer !== undefined ||
+      p.opens !== undefined ||
+      p.command !== undefined
+    )
+      no('overlay', 'a layer or a command that opens one')
+    if (isObj(p.pattern) && p.pattern.cursor !== undefined)
+      no('cursor', 'a pattern that follows the pointer')
+
+    for (const t of objects(w.on)) {
+      if (t.on !== 'click') no('trigger', 'a trigger other than a click')
+      if (!isObj(t.do)) continue
+      if ('value' in t.do || 'clear' in t.do || 'load' in t.do)
+        no('trigger', 'an action on values or live data')
+      if ('open' in t.do || 'close' in t.do)
+        no('overlay', 'a trigger that opens or closes a layer')
+    }
+
+    if (isObj(w.style))
+      for (const [layer, v] of Object.entries(w.style))
+        if (layer === 'when' ? objects(v).some(x => pinned(x.decl)) : pinned(v))
+          no('overlay', 'a pinned or fixed block')
+  })
+  return out
+}
+
+/** `action` belongs to runtime surfaces. */
+export function siteActionProblems(doc: SiteDocument): Problem[] {
+  const out: Problem[] = []
+  eachNode(doc, w => {
+    if (w.action !== undefined)
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: 'Only a runtime surface can have an action.',
+        rule: 'surface.action',
+        nodeId: idOf(w),
+        path: 'action',
+      })
+  })
   return out
 }
