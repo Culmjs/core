@@ -4,12 +4,14 @@ import {
   ask,
   compileFragment,
   diffEntries,
+  FEATURES,
   fixture,
   forLayout,
   percentile,
   row,
   sameValues,
   toEntries,
+  withNode,
 } from '../surface-spike.ts'
 
 test('percentile is nearest rank', () => {
@@ -92,4 +94,11 @@ test('a query list passes through unless it names a width', () => {
   assert.throws(() =>
     forLayout('@media (max-width:600px),(pointer: coarse){.a{x:1}}', 'phone'),
   )
+})
+
+test('every layout feature is a valid document and core writes it', () => {
+  for (const { name, node, emits } of FEATURES) {
+    assert.ok(compileFragment(withNode(node)).css.includes(emits), name)
+    assert.ok(!compileFragment(fixture()).css.includes(emits), name)
+  }
 })

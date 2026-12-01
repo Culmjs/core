@@ -267,6 +267,67 @@ export function compileFragment(
   }
 }
 
+/** Content core writes that follows the window or a min-width query, with the CSS that shows it was written. */
+export const FEATURES: { name: string; node: Node; emits: string }[] = [
+  {
+    name: 'fluid type (default)',
+    node: text('fluid', undefined, {
+      style: { base: { fluidSize: { min: 16, max: 96 } } },
+    }),
+    emits: '(100vw - 390px)',
+  },
+  {
+    name: 'fluid type (vw)',
+    node: text('fluidvw', undefined, {
+      style: { base: { fluidSize: { min: 16, max: 96, vw: 5 } } },
+    }),
+    emits: '5vw',
+  },
+  {
+    name: 'width 50vw',
+    node: node('vwbox', 'column', {
+      style: { base: { width: { n: 50, unit: 'vw' } } },
+      children: [text('vwtext')],
+    }),
+    emits: 'width:50vw',
+  },
+  {
+    name: 'height 10vh',
+    node: node('vhbox', 'column', {
+      style: { base: { height: { n: 10, unit: 'vh' } } },
+      children: [text('vhtext')],
+    }),
+    emits: 'height:10vh',
+  },
+  {
+    name: 'fit width',
+    node: text('fitted', [{ text: 'Fit this line' }], {
+      style: { base: { fitWidth: true } },
+    }),
+    emits: '100cqw',
+  },
+  {
+    name: 'details foldOn phone',
+    node: node('fold', 'details', {
+      props: { summary: 'Fold', foldOn: 'phone' },
+      children: [text('foldtext')],
+    }),
+    emits: '(min-width:601px)',
+  },
+  {
+    name: 'menu foldOn phone',
+    node: node('navmenu', 'menu', { props: { foldOn: 'phone' } }),
+    emits: '(min-width:601px)',
+  },
+]
+
+/** The base fixture with one node added at the end of the page. */
+export function withNode(added: Node): ReturnType<typeof fixture> {
+  const f = fixture()
+  f.doc.pages[0]!.root.children!.push(structuredClone(added))
+  return f
+}
+
 export type Entry = {
   tag: string
   attrs: Record<string, string>
@@ -775,21 +836,34 @@ QUESTIONS.push([
   async ({ page, serve }) => {
     await page.setViewport(800, 600)
     let files = 0
-    // a fresh page each time: the strips before and after the content, and what was hit
-    const shoot = async (contain: string, content: string) => {
+    // a fresh page each time: the strips before and after the content, and what was hit. `mount` is set on the element itself, as the mount would; `rule` is the product page's own
+    const shoot = async (
+      mount: Record<string, string>,
+      priority: 'important' | '',
+      content: string,
+      { rule = '', open = '' } = {},
+    ) => {
       const name = `containment${files++}.html`
       const origin = await serve({
         [name]: {
           type: 'text/html',
-          body: `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}#host{display:block;width:300px;height:200px;margin:100px 0 0 100px;${contain}}</style></head><body><div id="host"></div></body></html>`,
+          body: `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}#host{width:300px;height:200px;margin:100px 0 0 100px}${rule}</style></head><body><div id="host"></div></body></html>`,
         },
       })
       await goto(page, `${origin}/${name}`)
-      const rect = await page.evaluate<number[]>(
-        `window.root = document.getElementById('host').attachShadow({ mode: 'open' }); (r => [r.x, r.y, r.width, r.height])(root.host.getBoundingClientRect())`,
+      const state = await page.evaluate<{ rect: string; style: string }>(
+        `(() => {
+          const host = document.getElementById('host')
+          for (const [k, v] of Object.entries(${JSON.stringify(mount)})) host.style.setProperty(k, v, '${priority}')
+          window.root = host.attachShadow({ mode: 'open' })
+          const r = host.getBoundingClientRect()
+          const s = getComputedStyle(host)
+          return { rect: [r.x, r.y, r.width, r.height].join(), style: 'display ' + s.display + ', contain ' + s.contain }
+        })()`,
       )
-      if (rect.join() !== '100,100,300,200')
-        throw new Error(`the host is at ${rect.join()}`)
+      // an unforced host under the page's own rule may be anywhere: that is the control
+      if ((!rule || priority) && state.rect !== '100,100,300,200')
+        throw new Error(`the host is at ${state.rect} (${state.style})`)
       const strips = async () => {
         const out: Uint8Array[] = []
         for (const clip of Object.values(STRIPS))
@@ -798,7 +872,9 @@ QUESTIONS.push([
       }
       const inside = () => page.screenshot({ x: 100, y: 100, w: 300, h: 200 })
       const [empty, blankHost] = [await strips(), await inside()]
-      await page.evaluate(`root.innerHTML = ${JSON.stringify(content)}`)
+      await page.evaluate(
+        `root.innerHTML = ${JSON.stringify(content)}; ${open}`,
+      )
       const full = await strips()
       const painted = !Buffer.from(blankHost).equals(await inside())
       const names = Object.keys(STRIPS)
@@ -808,26 +884,68 @@ QUESTIONS.push([
       const hit = await page.evaluate<string[]>(
         `Object.entries(${JSON.stringify(STRIPS)}).filter(([, s]) => document.elementFromPoint(...s.point) === root.host).map(([name]) => name)`,
       )
-      return { changed, hit, painted }
+      return { changed, hit, painted, style: state.style }
     }
     const list = (v: string[]) => v.join('+') || 'none'
     const all = Object.values(ESCAPERS).join('')
-    const contained = await shoot('contain:layout paint', all)
-    if (!contained.painted)
-      throw new Error('the content did not paint in the host')
+    const mount = { display: 'block', contain: 'layout paint' }
+    const normal = '#host{display:inline;contain:none}'
+    const forced = '#host{display:inline!important;contain:none!important}'
+    const held: string[] = []
+    let failed = false
+    for (const [name, rule] of [
+      ['no page rule', ''],
+      ['page rule', normal],
+      ['page rule with !important', forced],
+    ]) {
+      const c = await shoot(mount, 'important', all, { rule })
+      if (!c.painted) throw new Error('the content did not paint in the host')
+      failed ||= c.changed.length > 0 || c.hit.length > 0
+      held.push(
+        `${name}: ${c.style}, strips changed: ${list(c.changed)}, host hit in: ${list(c.hit)}`,
+      )
+    }
     const controls: string[] = []
     for (const [name, content] of [...Object.entries(ESCAPERS), ['all', all]]) {
-      const c = await shoot('', content!)
+      const c = await shoot({ display: 'block' }, '', content!)
       if (!c.changed.length)
         throw new Error(`without containment ${name} changes no strip`)
       controls.push(
         `${name}: strips ${list(c.changed)}, host hit in ${list(c.hit)}`,
       )
     }
+    const weak = await shoot(mount, '', all, { rule: forced })
+    if (!weak.changed.length)
+      throw new Error('the page rule does not beat a plain inline style')
+    // reported only: a surface refuses both, so neither is part of the verdict
+    const layer =
+      'margin:0;border:0;padding:0;width:100vw;height:100vh;max-width:none;max-height:none;background:red'
+    const top: string[] = []
+    for (const [name, content, open] of [
+      [
+        'popover=manual',
+        `<div popover="manual" style="${layer}"></div>`,
+        'root.firstChild.showPopover()',
+      ],
+      [
+        'showModal() dialog',
+        `<dialog style="${layer}"></dialog>`,
+        'root.firstChild.showModal()',
+      ],
+    ]) {
+      const c = await shoot(mount, 'important', content!, { open })
+      top.push(
+        `${name}: strips changed ${list(c.changed)}, host hit in ${list(c.hit)}`,
+      )
+    }
     return {
-      verdict:
-        !contained.changed.length && !contained.hit.length ? 'pass' : 'fail',
-      detail: `with contain: layout paint, strips changed: ${list(contained.changed)}, host hit in: ${list(contained.hit)}; control without containment (${controls.join('; ')})`,
+      verdict: failed ? 'fail' : 'pass',
+      detail: [
+        `display and contain set inline with !important; ${held.join('; ')}`,
+        `control without containment (${controls.join('; ')})`,
+        `control, the !important page rule against the same inline style without !important: ${weak.style}, strips changed ${list(weak.changed)}, host hit in ${list(weak.hit)}`,
+        `top layer, not part of the verdict (${top.join('; ')})`,
+      ].join('; '),
     }
   },
 ])
@@ -861,24 +979,61 @@ QUESTIONS.push([
   'layout',
   async ctx => {
     const { page, serve } = ctx
-    const f = fixture()
-    const compiled = compilePage(f.doc, 'home', {
-      registry: f.registry,
-      data: f.data,
-      mode: 'measure',
-    })
-    if (!compiled.ok)
-      throw new Error(compiled.problems.map(p => p.message).join(' '))
-    const origin = await serve({
-      'reference.html': { type: 'text/html', body: compiled.html },
-    })
     const layouts = Object.keys(WIDTHS) as Layout[]
-    const reference = {} as Record<Layout, Boxes>
-    for (const layout of layouts) {
-      await page.setViewport(WIDTHS[layout], 900)
-      await goto(page, `${origin}/reference.html`)
-      reference[layout] = await page.evaluate<Boxes>(boxes('document'))
+    let files = 0
+    // the compiled page's boxes at each layout's window width, 900 tall
+    const references = async (f: ReturnType<typeof fixture>) => {
+      const compiled = compilePage(f.doc, 'home', {
+        registry: f.registry,
+        data: f.data,
+        mode: 'measure',
+      })
+      if (!compiled.ok)
+        throw new Error(compiled.problems.map(p => p.message).join(' '))
+      const name = `reference${files++}.html`
+      const origin = await serve({
+        [name]: { type: 'text/html', body: compiled.html },
+      })
+      const out = {} as Record<Layout, Boxes>
+      for (const layout of layouts) {
+        await page.setViewport(WIDTHS[layout], 900)
+        await goto(page, `${origin}/${name}`)
+        out[layout] = await page.evaluate<Boxes>(boxes('document'))
+      }
+      return out
     }
+    const candidate = async (
+      layout: Layout,
+      sheet: string,
+      nodes: Record<string, Entry>,
+      height = 900,
+    ) => {
+      await page.setViewport(1400, height)
+      await mounted(ctx, sheet, nodes)
+      await page.evaluate(
+        `document.getElementById('host').style.width = '${WIDTHS[layout]}px'`,
+      )
+      return {
+        boxes: await page.evaluate<Boxes>(boxes('root')),
+        site: await page.evaluate<number>(
+          `root.querySelector('.s-site').getBoundingClientRect().height`,
+        ),
+      }
+    }
+    const rewritten = (css: string, layout: Layout) =>
+      `${forLayout(css, layout)}.s-site{min-height:0}`
+    const largest = (differ: string[], e: Boxes, a: Boxes) =>
+      Math.max(0, ...differ.map(k => Math.abs(e[k]! - a[k]!) || 0))
+    const shown = (differ: string[], e: Boxes, a: Boxes, count: number) =>
+      differ
+        .slice(0, count)
+        .map(k => `${k}: ${e[k]} != ${a[k]}`)
+        .join(', ')
+    let failed = false
+
+    // the base fixture
+    const f = fixture()
+    const reference = await references(f)
     // the grid's own box follows the viewport width even with one column, so count the columns
     const columns = layouts.map(
       l =>
@@ -887,46 +1042,115 @@ QUESTIONS.push([
     )
     if (columns.join() !== '3,2,1')
       throw new Error(`the grid has ${columns.join()} columns, not 3,2,1`)
-    const errors = page.errors.splice(0)
     const { tree, css } = compileFragment(f)
     const nodes = toEntries(tree)
-    await page.setViewport(1400, 900)
-    const candidate = async (layout: Layout, sheet: string) => {
-      await mounted(ctx, `${sheet}.s-site{min-height:0}`, nodes)
-      await page.evaluate(
-        `document.getElementById('host').style.width = '${WIDTHS[layout]}px'`,
-      )
-      return page.evaluate<Boxes>(boxes('root'))
-    }
     const found: string[] = []
     const controls: string[] = []
-    let failed = false
+    const heights: string[] = []
     for (const layout of layouts) {
       const expected = reference[layout]
-      const actual = await candidate(layout, forLayout(css, layout))
-      const differ = apart(expected, actual)
-      failed ||= differ.length > 0
+      const actual = await candidate(layout, rewritten(css, layout), nodes)
+      const differ = apart(expected, actual.boxes)
+      failed ||= differ.length > 0 || actual.site >= 900
       found.push(
-        `${layout} (${WIDTHS[layout]} px): ${Object.keys(expected).length} values, ${differ.length} differ${
-          differ.length
-            ? ` (${differ
-                .slice(0, 5)
-                .map(k => `${k}: ${expected[k]} != ${actual[k]}`)
-                .join(', ')})`
-            : ''
-        }`,
+        `${layout} (${WIDTHS[layout]} px): ${Object.keys(expected).length} values, ${differ.length} differ${differ.length ? ` (${shown(differ, expected, actual.boxes, 5)})` : ''}`,
       )
       // the control: unrewritten, the queries answer for the 1400 px viewport
-      const raw = apart(expected, await candidate(layout, css)).length
+      const raw = apart(
+        expected,
+        (await candidate(layout, `${css}.s-site{min-height:0}`, nodes)).boxes,
+      ).length
       if (layout !== 'desktop' && !raw)
         throw new Error(`the unrewritten css already matches ${layout}`)
       controls.push(`${layout} ${raw}`)
+      // the control: without the override the wrapper is at least the window's height
+      const tall = (await candidate(layout, forLayout(css, layout), nodes)).site
+      if (tall < 900)
+        throw new Error(`without the override .s-site is already ${tall} tall`)
+      heights.push(
+        `${layout} ${Math.round(actual.site)} (without the override ${Math.round(tall)})`,
+      )
     }
-    errors.push(...page.errors.splice(0))
-    if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`)
+
+    // one variant per feature, so what differs is that feature's
+    const features: string[] = []
+    for (const feature of FEATURES) {
+      const v = withNode(feature.node)
+      const expected = await references(v)
+      const compiled = compileFragment(v)
+      if (!compiled.css.includes(feature.emits))
+        throw new Error(`${feature.name}: core did not write ${feature.emits}`)
+      const entries = toEntries(compiled.tree)
+      const own = `${feature.node.id} `
+      const parts: string[] = []
+      for (const layout of layouts) {
+        const e = expected[layout]
+        if (!(`${own}height` in e))
+          throw new Error(`${feature.name} is not on the reference page`)
+        const a = (
+          await candidate(layout, rewritten(compiled.css, layout), entries)
+        ).boxes
+        const differ = apart(e, a)
+        failed ||= differ.length > 0
+        parts.push(
+          differ.length
+            ? `${layout} ${differ.length}/${Object.keys(e).length} differ, up to ${largest(differ, e, a)} px (${shown(differ, e, a, 3)})`
+            : `${layout} 0/${Object.keys(e).length}`,
+        )
+      }
+      // controls for a feature that can match: each must show the comparison sees it
+      if (feature.emits === '(min-width:601px)') {
+        const raw = (
+          await candidate(
+            'phone',
+            `${compiled.css}.s-site{min-height:0}`,
+            entries,
+          )
+        ).boxes
+        const seen = apart(expected.phone, raw).filter(k => k.startsWith(own))
+        if (!seen.length)
+          throw new Error(
+            `${feature.name}: its query changes no box of its own`,
+          )
+        parts.push(
+          `control, css not rewritten at phone: ${shown(seen, expected.phone, raw, 2)}`,
+        )
+      }
+      if (feature.emits === '100cqw') {
+        const own3 = layouts.map(l => expected[l][`${own}height`])
+        if (new Set(own3).size !== 3)
+          throw new Error(`the fitted line does not follow the width: ${own3}`)
+        parts.push(`control, its reference height by layout: ${own3.join('/')}`)
+      }
+      if (feature.emits === 'height:10vh') {
+        // both windows above are 900 tall, so a surface in a window of another height is shown apart
+        const a = (
+          await candidate(
+            'desktop',
+            rewritten(compiled.css, 'desktop'),
+            entries,
+            600,
+          )
+        ).boxes
+        const seen = apart(expected.desktop, a)
+        if (!seen.length) throw new Error('a 600 px window changes no 10vh box')
+        parts.push(
+          `matches only at equal window heights; not part of the verdict, candidate window 600 tall against the 900 tall reference: ${shown(seen, expected.desktop, a, 2)}`,
+        )
+      }
+      features.push(`[${feature.name}] ${parts.join(', ')}`)
+    }
+    if (page.errors.length)
+      throw new Error(`page errors: ${page.errors.join('; ')}`)
     return {
       verdict: failed ? 'fail' : 'pass',
-      detail: `${found.join('; ')}; grid columns ${columns.join('/')}; control (css not rewritten, values that differ): ${controls.join(', ')}`,
+      detail: [
+        `base fixture: ${found.join('; ')}`,
+        `grid columns ${columns.join('/')}`,
+        `.s-site height in the 900 px window: ${heights.join(', ')}`,
+        `control (css not rewritten, values that differ): ${controls.join(', ')}`,
+        `features, one variant each: ${features.join(' ')}`,
+      ].join('; '),
     }
   },
 ])
