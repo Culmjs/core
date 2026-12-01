@@ -67,6 +67,6 @@ An unforeseen error rejects the call instead of returning a reason; an island th
 - `input` and `change` fire once per field, not once per keystroke.
 - A static form, and a live reply that navigates, promise no result: the document that would answer is gone.
 - After a `timeout`, or a navigation during a call, the outcome is unknown: a send may or may not have gone out.
-- A later request on the same live node (a second call, the visitor's press, a re-run on a value change) replaces the one in flight: the earlier call returns `timeout` at once. Its request may already have reached the backend.
+- A later request on the same live node (a second call, the visitor's press, a re-run on a value change, an `every` reload) replaces the one in flight: the earlier call returns `timeout` at once. Its request may already have reached the backend.
 - A scripted click does not move focus to the button as a pointer does. Only a form that waits sets focus; one with no `[type=submit]` button leaves focus where it is and still returns `{ "pending": "visitor" }`.
 - If the browser refuses to register a tool, the script says nothing and registers the rest.
