@@ -37,7 +37,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'A tool cannot be on, inside or run through a form that holds a password',
 }
 
-const textBad = (v: unknown) =>
+export const textBad = (v: unknown) =>
   typeof v !== 'string' || !v.trim() || !isPlainText(v)
 
 /** The one thing wrong with a declaration that has an origin, or sits where it cannot be offered. */

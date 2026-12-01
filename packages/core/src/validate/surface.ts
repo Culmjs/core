@@ -1,34 +1,63 @@
 /** What differs between a site and a runtime surface: `checkDocument` runs one of these two. */
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
+  Code,
+  Node,
   Problem,
   SiteDocument,
   SurfaceProfile,
 } from '../document/index.ts'
+import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
+import { isToolName } from '../document/tools.ts'
+import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
+import { textBad } from './tools.ts'
 
-/** Every node object of every tree. The top-level site shape (`header`, `footer`, `pages`, `components`) must already have passed; below it this may run on trees `checkTrees` has refused, so it assumes nothing about a node and bounds its depth and the nodes it visits. */
-function eachNode(doc: SiteDocument, fn: (w: Obj) => void) {
+/** What is around a node. */
+type Around = { actionForm: boolean; repeat: boolean }
+
+/** A node object and everything below it. It may run on trees `checkTrees` has refused, so it assumes nothing about a node and bounds its depth and the nodes it visits. */
+function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
+  const stack: [unknown, number, Around][] = [
+    [root, 1, { actionForm: false, repeat: false }],
+  ]
+  for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
+    const [w, depth, around] = stack.pop()!
+    if (!isObj(w) || depth > MAX_DEPTH) continue
+    fn(w, around)
+    const { children } = w
+    if (!Array.isArray(children) || children.length > MAX_NODES) continue
+    const inner = {
+      actionForm:
+        around.actionForm || (w.kind === 'form' && w.action !== undefined),
+      repeat: around.repeat || w.repeat !== undefined,
+    }
+    for (let i = children.length - 1; i >= 0; i--)
+      stack.push([children[i], depth + 1, inner])
+  }
+}
+
+/** Every node of every tree. The top-level site shape (`header`, `footer`, `pages`, `components`) must already have passed. */
+function eachNode(doc: SiteDocument, fn: (w: Obj, around: Around) => void) {
   for (const root of [
     doc.header,
     doc.footer,
     ...doc.pages.map(p => p.root),
     ...doc.components.map(c => c.root),
-  ]) {
-    const stack: [unknown, number][] = [[root, 1]]
-    for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
-      const [w, depth] = stack.pop()!
-      if (!isObj(w) || depth > MAX_DEPTH) continue
-      fn(w)
-      const { children } = w
-      if (Array.isArray(children) && children.length <= MAX_NODES)
-        for (let i = children.length - 1; i >= 0; i--)
-          stack.push([children[i], depth + 1])
-    }
-  }
+  ])
+    visit(root, fn)
+}
+
+/** Whether the node or anything below it passes. */
+function holds(root: unknown, test: (w: Obj) => boolean) {
+  let hit = false
+  visit(root, w => {
+    hit ||= test(w)
+  })
+  return hit
 }
 
 /** Set, and not an empty list or object. */
@@ -47,6 +76,32 @@ const notAsset = (v: unknown) =>
   v !== undefined && !(typeof v === 'string' && ASSET_RE.test(v))
 const badFile = (link: unknown) => isObj(link) && notAsset(link.file)
 
+const linked = (w: Obj) =>
+  (isObj(w.props) && w.props.link !== undefined) ||
+  (isObj(w.bind) && w.bind.link !== undefined)
+const actionOk = (a: unknown) =>
+  isObj(a) &&
+  Object.keys(a).length === 2 &&
+  isToolName(a.name) &&
+  !textBad(a.description)
+const isField = (w: Obj) => w.kind === 'field'
+/** Presses the form: nothing else happens on it. */
+const submits = (w: Obj) =>
+  w.kind === 'button' && w.action === undefined && !present(w.on) && !linked(w)
+/** Holds something typed, opened, played or pressed, which a redraw must give back to the same row. */
+const interactive = (w: Obj) =>
+  isField(w) ||
+  w.kind === 'details' ||
+  w.kind === 'video' ||
+  w.action !== undefined ||
+  present(w.on) ||
+  present(w.state)
+/** What a repeating node copies for each row. */
+const templateOf = (w: Obj) =>
+  Array.isArray(w.children)
+    ? w.children[templateIndex(w as unknown as Node)]
+    : undefined
+
 const TOP_RULES: [keyof SiteDocument, string][] = [
   ['agents', 'tool'],
   ['backends', 'backend'],
@@ -63,15 +118,19 @@ export function surfaceProblems(
   registry: Registry,
   profile: SurfaceProfile,
 ): Problem[] {
-  void registry
   const out: Problem[] = []
   const seen = new Set<string>()
-  const refuse = (rule: string, message: string, nodeId?: string) => {
+  const refuse = (
+    rule: string,
+    message: string,
+    nodeId?: string,
+    code: Code = 'POLICY_VIOLATION',
+  ) => {
     const key = `${rule} ${nodeId ?? ''}`
     if (seen.has(key)) return
     seen.add(key)
     out.push({
-      code: 'POLICY_VIOLATION',
+      code,
       message,
       rule: `surface.${rule}`,
       ...(nodeId === undefined ? {} : { nodeId }),
@@ -105,7 +164,13 @@ export function surfaceProblems(
       refuse('trigger', 'A surface text style cannot react to scrolling.')
   }
 
-  eachNode(doc, w => {
+  const keyed = (repeat: unknown) =>
+    isObj(repeat) &&
+    typeof repeat.source === 'string' &&
+    repeat.group === undefined &&
+    !!registry.source(repeat.source)?.key
+
+  eachNode(doc, (w, around) => {
     const id = idOf(w)
     const no = (rule: string, what: string) =>
       refuse(rule, `A surface cannot have ${what}.`, id)
@@ -119,6 +184,50 @@ export function surfaceProblems(
     if (w.motion !== undefined) no('motion', 'motion')
 
     const p = isObj(w.props) ? w.props : {}
+    if (w.action !== undefined) {
+      if (!actionOk(w.action))
+        refuse(
+          'action',
+          'An action is a name and a plain-text description, and nothing else.',
+          id,
+          'INVALID_DOCUMENT',
+        )
+      else if (kind !== 'form' && kind !== 'button')
+        refuse('action', 'Only a form or a button can have an action.', id)
+    }
+    if (around.actionForm && isField(w) && !nameOk(p.key))
+      refuse('fieldKey', 'A field of a form with an action needs a key.', id)
+    if (kind === 'form' && w.action !== undefined && !holds(w, submits))
+      refuse(
+        'submit',
+        'A form with an action needs a button with no action, trigger or link.',
+        id,
+      )
+    if (
+      kind === 'button' &&
+      w.action !== undefined &&
+      (around.actionForm || linked(w))
+    )
+      refuse(
+        'buttonAction',
+        'A button in a form with an action, or with a link, cannot have its own action.',
+        id,
+      )
+    if (w.repeat !== undefined) {
+      const template = templateOf(w)
+      if (around.actionForm && holds(template, isField))
+        refuse(
+          'formRepeat',
+          'A form with an action cannot repeat its fields.',
+          id,
+        )
+      if (holds(template, interactive) && (around.repeat || !keyed(w.repeat)))
+        refuse(
+          'rowKey',
+          'Rows that can be used need a top-level, ungrouped repeat over a source with a key.',
+          id,
+        )
+    }
     const runs = objects(p.runs)
     if (kind === 'field' && p.input === 'password')
       no('password', 'a password field')

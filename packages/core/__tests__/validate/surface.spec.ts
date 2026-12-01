@@ -400,9 +400,7 @@ test('malformed shapes give problems, not a throw', () => {
       got.some(x => x[1] === 'surface.src'),
       JSON.stringify([bad, got]),
     )
-    // Nothing judges the shape of `action` in a surface until the action rules exist.
-    if (!('action' in bad))
-      assert.ok(got.length > 1, JSON.stringify([bad, got]))
+    assert.ok(got.length > 1, JSON.stringify([bad, got]))
   }
 })
 
@@ -424,4 +422,180 @@ test('a text style that appears on scroll is refused', () => {
     surfaceProblems(doc, surfaceRegistry(), PROFILE).map(p => p.rule),
     ['surface.trigger'],
   )
+})
+
+const IL = 'surface.rowKey'
+const list = (source: unknown, inner: Node[], more: object = {}) =>
+  n('l', 'list', {
+    repeat: { source, ...more },
+    children: [n('row', 'column', { children: inner })],
+  })
+const press = () => n('p', 'button', { action: go, props: { label: 'Pick' } })
+const title = () =>
+  n('t', 'text', {
+    props: { runs: [{ text: '', bind: { from: 'item', field: 'title' } }] },
+  })
+const rowKey = (doc: unknown) => found(doc).filter(x => x[1] === IL)
+
+test('interactive rows need a top-level, ungrouped, keyed source', () => {
+  assert.deepEqual(found(surfaceDoc(list('tasks', [title(), press()]))), [])
+  assert.deepEqual(found(surfaceDoc(list('loose', [title()]))), []) // display only
+  assert.deepEqual(rowKey(surfaceDoc(list('loose', [press()]))), [
+    ['POLICY_VIOLATION', IL, 'l'],
+  ])
+  assert.equal(
+    rowKey(surfaceDoc(list('tasks', [press()], { group: { field: 'title' } })))
+      .length,
+    1,
+  )
+  const nested = n('o', 'list', {
+    repeat: { source: 'tasks' },
+    children: [n('w', 'column', { children: [list('tasks', [press()])] })],
+  })
+  assert.deepEqual(rowKey(surfaceDoc(nested)), [['POLICY_VIOLATION', IL, 'l']])
+})
+
+test('interactivity buried in a repeated template counts', () => {
+  const state = [{ name: 'm', values: 'on-off', initial: 'off' }]
+  for (const inner of [
+    n('d', 'details', { props: { summary: 's' }, children: [] }),
+    n('v', 'video', { props: { assetId: 'clip' } }),
+    n('f', 'field', { props: { name: 'name', label: 'x' } }),
+    n('s', 'box', { state, children: [] }),
+    n('c', 'box', {
+      on: [{ on: 'click', do: { toggle: 'm' } }],
+      children: [],
+    }),
+  ])
+    assert.equal(
+      rowKey(
+        surfaceDoc(
+          list('loose', [
+            n('a', 'column', {
+              children: [n('b', 'column', { children: [inner] })],
+            }),
+          ]),
+        ),
+      ).length,
+      1,
+      inner.id,
+    )
+  // the template itself
+  const own = n('l', 'list', {
+    repeat: { source: 'loose' },
+    children: [n('row', 'box', { state, children: [] })],
+  })
+  assert.equal(rowKey(surfaceDoc(own)).length, 1)
+})
+
+test("a table's repeated last row is its template, not its header", () => {
+  const cell = (id: string, child: Node) =>
+    n(`${id}r`, 'table-row', {
+      children: [n(`${id}c`, 'table-cell', { children: [child] })],
+    })
+  const table = (head: Node, body: Node) =>
+    surfaceDoc(
+      n('tb', 'table', {
+        repeat: { source: 'loose' },
+        children: [cell('h', head), cell('b', body)],
+      }),
+    )
+  assert.deepEqual(rowKey(table(title(), press())), [
+    ['POLICY_VIOLATION', IL, 'tb'],
+  ])
+  const field = n('f', 'field', { props: { name: 'name', label: 'x' } })
+  assert.deepEqual(rowKey(table(field, title())), [])
+})
+
+const actionForm = (...children: Node[]) =>
+  surfaceDoc(n('fm', 'form', { action: go, children }))
+const plain = (id = 'send', more: object = {}, props: object = {}) =>
+  n(id, 'button', { props: { label: 'Save', ...props }, ...more })
+const keyed = (key?: string) =>
+  n('f1', 'field', {
+    props: { name: 'name', label: 'Note', ...(key && { key }) },
+  })
+const toggle = {
+  state: [{ name: 'm', values: 'on-off', initial: 'off' }],
+  on: [{ on: 'click', do: { toggle: 'm' } }],
+}
+
+test('a malformed action is an invalid document', () => {
+  for (const action of [
+    { name: 'a b', description: 'x' },
+    { name: 'a', description: '<b>' },
+    { name: 'a' },
+    { name: 'a', description: 'x', extra: 1 },
+    'x',
+  ])
+    assert.deepEqual(found(one('button', { props: { label: 'x' }, action })), [
+      ['INVALID_DOCUMENT', 'surface.action', 'x'],
+    ])
+})
+
+test('action belongs to a form or a button', () => {
+  assert.deepEqual(found(one('box', { action: go })), [
+    ['POLICY_VIOLATION', 'surface.action', 'x'],
+  ])
+})
+
+test('every field of an action form has a key', () => {
+  assert.deepEqual(
+    found(actionForm(n('r', 'row', { children: [keyed()] }), plain())),
+    [['POLICY_VIOLATION', 'surface.fieldKey', 'f1']],
+  )
+})
+
+test('an action form needs a plain button', () => {
+  const refused = [['POLICY_VIOLATION', 'surface.submit', 'fm']]
+  assert.deepEqual(found(actionForm(keyed('note'))), refused)
+  for (const b of [
+    plain('b', toggle),
+    plain('b', {}, { link: { url: 'https://x.org' } }),
+    plain('b', { bind: { link: { from: 'site', field: 'name' } } }),
+  ])
+    assert.ok(
+      found(actionForm(keyed('note'), b)).some(x => x[1] === 'surface.submit'),
+    )
+  assert.deepEqual(
+    found(actionForm(keyed('note'), plain('b', toggle), plain())),
+    [],
+  )
+})
+
+// a form holds a list only through a container
+const wrapped = (inner: Node) =>
+  n('w', 'column', { children: [list('tasks', [inner])] })
+
+test('a repeat inside an action form holds no field', () => {
+  const doc = actionForm(wrapped(keyed('note')), plain())
+  assert.deepEqual(found(doc), [
+    ['POLICY_VIOLATION', 'surface.formRepeat', 'l'],
+  ])
+  assert.deepEqual(found(actionForm(wrapped(title()), plain())), [])
+})
+
+test('a button action is refused in an action form or beside a link', () => {
+  const refused = (id: string) => [
+    ['POLICY_VIOLATION', 'surface.buttonAction', id],
+  ]
+  assert.deepEqual(
+    found(actionForm(plain('b', { action: go }), plain())),
+    refused('b'),
+  )
+  for (const doc of [
+    one('button', {
+      action: go,
+      props: { label: 'x', link: { url: 'https://x.org' } },
+    }),
+    one('button', {
+      action: go,
+      props: { label: 'x' },
+      bind: { link: { from: 'site', field: 'name' } },
+    }),
+  ])
+    assert.deepEqual(
+      found(doc).filter(x => x[1] !== undefined),
+      refused('x'),
+    )
 })
