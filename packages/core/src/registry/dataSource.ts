@@ -10,6 +10,8 @@ export type DataSource = {
   sample: readonly Row[]
   /** A short note on what the source holds; at most 500 characters (UTF-16 code units, as `String.length` counts them). */
   guide?: string
+  /** The `text` or `number` field whose value tells one row from another. */
+  key?: string
 }
 
 function checkRow(

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkRows } from '../../src/registry/index.ts'
+import {
+  API_VERSION,
+  checkRows,
+  createRegistry,
+} from '../../src/registry/index.ts'
 import type { DataSource } from '../../src/registry/index.ts'
 
 const src: DataSource = {
@@ -87,4 +91,27 @@ test('a nested rows that is not an object gives one problem at the field path', 
   const out = checkRows(bad, [{ links: [{ a: 1 }, { a: 2 }] }])
   assert.equal(out.length, 1)
   assert.equal(out[0].path, 'x.0.links')
+})
+
+test('a source key names a text or number field', () => {
+  const use = (key: string) =>
+    createRegistry().use({
+      name: 'k',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'in-page',
+      sources: [
+        {
+          name: 's',
+          fields: { id: 'text', n: 'number', on: 'boolean' },
+          sample: [],
+          key,
+        },
+      ],
+    })
+  use('id')
+  use('n')
+  for (const bad of ['on', 'missing', '', 'constructor'])
+    assert.throws(() => use(bad), /key/, bad)
 })

@@ -101,6 +101,8 @@ export const NODE_KEYS = fieldsOf<Node>({
   acts: true,
   // only lets the key through; Task 6 checks its value and the rules
   required: true,
+  // only lets the key through; validate/surface.ts judges it, and a site refuses it
+  action: true,
 })
 
 export const EMAIL_RE = /^[^\s?&#<>"']+@[^\s?&#<>"']+$/

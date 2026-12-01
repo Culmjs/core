@@ -8,6 +8,7 @@ import {
   type Problem,
   type SiteDocument,
   type SiteStyles,
+  type SurfaceProfile,
 } from '../document/index.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
@@ -18,6 +19,7 @@ import { diagnosticId, fieldsOf, isStr, oneOf } from './common.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
 import { checkShown } from './required.ts'
 import { checkTrees } from './tree.ts'
+import { siteActionProblems, surfaceProblems } from './surface.ts'
 import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
 
 export const TOP_KEYS = fieldsOf<SiteDocument>({
@@ -115,16 +117,24 @@ export const COMPONENT_KEYS = fieldsOf<Component>({
 export const MAX_COMPONENTS = 100
 export const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
 
-/** Checks a site document against the registry and returns every problem found. Never throws and never changes `doc`. */
-export function validateSite(doc: unknown, registry: Registry): Problem[] {
-  return checkedSite(doc, registry).problems
+/** Checks a site document against the registry and returns every problem found. Never throws and never changes `doc`. With `surface`, the document is judged as a runtime surface. */
+export function validateSite(
+  doc: unknown,
+  registry: Registry,
+  surface?: SurfaceProfile,
+): Problem[] {
+  return checkedSite(doc, registry, surface).problems
 }
 
 /** Build consumes this private projection instead of running a checked factory again after expansion. */
-export function checkedSite(doc: unknown, registry: Registry) {
+export function checkedSite(
+  doc: unknown,
+  registry: Registry,
+  surface?: SurfaceProfile,
+) {
   const out: Problem[] = []
   try {
-    return { ...checkDocument(doc, registry, out), problems: out }
+    return { ...checkDocument(doc, registry, out, surface), problems: out }
   } catch {
     out.push({
       code: 'INVALID_DOCUMENT',
@@ -138,6 +148,7 @@ export function checkDocument(
   doc: unknown,
   registry: Registry,
   out: Problem[],
+  surface?: SurfaceProfile,
 ) {
   const effects = checkedRegistrations(registry, out)
   const beforeDocument = out.length
@@ -346,6 +357,11 @@ export function checkDocument(
   )
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return
+  out.push(
+    ...(surface
+      ? surfaceProblems(doc as unknown as SiteDocument, registry, surface)
+      : siteActionProblems(doc as unknown as SiteDocument)),
+  )
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry))

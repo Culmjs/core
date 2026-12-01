@@ -720,6 +720,17 @@ export type Tool = {
 /** Absent from a site: tools are off. */
 export type Agents = { tools: true }
 
+/** What sending a runtime surface's form asks the host to do. A site refuses it. */
+export type SurfaceAction = { name: string; description: string }
+/** What a host lets a runtime surface hold and how it is laid out: given to validation, never stored in the document. */
+export type SurfaceProfile = {
+  kinds: string[]
+  blocks: string[]
+  layout: 'desktop' | 'tablet' | 'phone'
+  elements: number
+  depth: number
+}
+
 export type Node = {
   id: string
   kind: Kind
@@ -755,6 +766,8 @@ export type Node = {
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.
    */
   required?: boolean
+  /** Runtime surfaces only. */
+  action?: SurfaceAction
 }
 
 /** A change to one part of a component: used by looks, and by an instance for its own overrides. */

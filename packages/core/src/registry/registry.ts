@@ -4,6 +4,7 @@ import type { BlockDef, SettingFn } from './block.ts'
 import { checkDeclaration } from './declaration.ts'
 import type { Declaration } from './declaration.ts'
 import type { DataSource } from './dataSource.ts'
+import { isObj } from '../document/rules.ts'
 import type { Rule } from './rule.ts'
 import { checkedEffect, rise, type RegisteredEffect } from './effect.ts'
 import { gpuAuthority, type GpuCapability, type GpuOptions } from './gpu.ts'
@@ -189,6 +190,15 @@ export function createRegistry({
           throw new Error(
             `${what} "${name}" has a guide that is not a string of at most ${GUIDE_MAX} characters.`,
           )
+      for (const { name, fields, key } of p.sources ?? []) {
+        if (key === undefined) continue
+        const type =
+          isObj(fields) && Object.hasOwn(fields, key) ? fields[key] : undefined
+        if (type !== 'text' && type !== 'number')
+          throw new Error(
+            `Source "${name}" has a key that does not name a text or number field.`,
+          )
+      }
       const b = stage(
         'block',
         blocks,

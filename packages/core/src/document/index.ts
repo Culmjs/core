@@ -109,6 +109,8 @@ export type {
   StateDecl,
   Style,
   StyleLayer,
+  SurfaceAction,
+  SurfaceProfile,
   Tool,
   Track,
   Trigger,
