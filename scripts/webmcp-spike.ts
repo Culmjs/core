@@ -1,23 +1,17 @@
-// WebMCP first-task spike: runs the browser API in the repository's Chromium before any production code. Production code never imports this file.
+// WebMCP spike: runs the browser API and the shipped tool script in the repository's Chromium. Production code never imports this file.
 //   node --conditions=@culmjs/source --import tsx scripts/webmcp-spike.ts
 // Kept and rerun whenever the test browser is updated. A row it could not observe prints `not answered: <reason>`.
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
-  cpSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { transformSync } from 'esbuild'
+import type { TestContext } from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { version as esbuildVersion } from 'esbuild'
 import { byteLength } from '../packages/core/src/compile/budgets.ts'
-import { toolsOf } from '../packages/core/src/validate/origins.ts'
+import { sampleApp } from '../packages/tools/__browser__/fixtures/sample-app.ts'
+import { edit } from '../packages/tools/__tests__/cuj/kit.ts'
 import { buildSite } from '../packages/tools/src/build/bundle.ts'
 import { openProject } from '../packages/tools/src/folder/project.ts'
 import {
@@ -25,13 +19,12 @@ import {
   type OpenOptions,
   type Page,
 } from '../packages/tools/src/measure/browser.ts'
-import { addTarball } from '../packages/tools/src/packages/add.ts'
-import { approvePackage } from '../packages/tools/src/packages/approve.ts'
+import { AGENT_SOURCE } from '../packages/webmcp/src/agentSource.ts'
 
 // ---- pure parts ----
 
-/** The design's per-script ceiling (`BUDGETS.toolScript`, not yet in core). */
-export const LIMIT = 2500
+/** The tool script's ceiling in bytes (the owner's ruling of 2026-11-30). */
+export const LIMIT = 3000
 
 /** A script against a ceiling, in UTF-8 bytes. */
 export const priceScript = (code: string, limit: number) => ({
@@ -39,162 +32,7 @@ export const priceScript = (code: string, limit: number) => ({
   over: byteLength(code) > limit,
 })
 
-/** Entry 53a's transform (TypeScript to one call), then entry 44's (minify), copied because neither exists yet. */
-export function scriptText(source: string) {
-  const plain = transformSync(source, { loader: 'ts', target: 'es2017' })
-    .code.trim()
-    .replace(/^export function hostAgent/, 'function')
-  const wrapped = `(${plain})(document,window)`
-  const minified = transformSync(wrapped, {
-    minify: true,
-    target: 'es2017',
-  }).code.trimEnd()
-  return { wrapped, minified }
-}
-
-// ---- the spike tool script: every path of Component 7 ----
-
-export const AGENT_SOURCE = `export function hostAgent(d: Document, w: Window) {
-  const mc = (d as any).modelContext
-  const el = d.getElementById('culm-tools')
-  if (!mc || !el) return
-  let list: any[]
-  try {
-    list = JSON.parse(el.textContent || '')
-  } catch (e) {
-    return
-  }
-  if (!Array.isArray(list)) return
-  let ctl: AbortController | undefined
-  let last = ''
-  const q = (s: string) => d.querySelector(s) as HTMLElement | null
-  const fail = (reason: string) => ({ ok: false, reason })
-  function shown(e: any) {
-    const x = q('[data-t~="' + e.n + '"]')
-    return x && x.getClientRects().length ? x : null
-  }
-  function check(e: any, input: any) {
-    const s = e.i || {}
-    const p = s.properties || {}
-    if (!input || typeof input != 'object') return false
-    for (const r of s.required || []) if (!(r in input)) return false
-    for (const k in input) {
-      const t = p[k]
-      const v = input[k]
-      if (!t) return false
-      if (t.type == 'number' ? typeof v != 'number' : t.type == 'boolean' ? typeof v != 'boolean' : typeof v != 'string') return false
-    }
-    return true
-  }
-  function fill(form: Element, e: any, input: any) {
-    for (const k in e.p || {}) {
-      if (!(k in input)) continue
-      const f = form.querySelector(e.l ? '[data-key="' + e.p[k] + '"]' : '[name="' + e.p[k] + '"]') as HTMLInputElement | null
-      if (!f) continue
-      f.value = String(input[k])
-      f.dispatchEvent(new Event('input', { bubbles: true }))
-      f.dispatchEvent(new Event('change', { bubbles: true }))
-    }
-  }
-  function settle(node: Element, go: () => void) {
-    return new Promise<any>(res => {
-      let wrote = false
-      const o = new MutationObserver(() => {
-        wrote = true
-        const v = node.getAttribute('data-s-live')
-        if (v != 'loading') {
-          o.disconnect()
-          res({ state: v })
-        }
-      })
-      o.observe(node, { attributes: true, attributeFilter: ['data-s-live'] })
-      go()
-      o.takeRecords().length && (wrote = true)
-      if (!wrote) {
-        o.disconnect()
-        res(fail('not-started'))
-      }
-    })
-  }
-  function count(e: any, x: Element, r: any) {
-    const t = x.querySelector('template')
-    if (e.m && t && t.parentElement && r && r.state) r.count = t.parentElement.childElementCount - e.m
-    return r
-  }
-  async function act(e: any, input: any): Promise<any> {
-    const x = shown(e)
-    if (!x) return fail('not-ready')
-    if (!check(e, input)) return fail('invalid')
-    if (e.k == 'c') {
-      x.click()
-      if (!e.s) return {}
-      const h = x.closest('[data-s-' + e.s + ']')
-      return { state: h && h.getAttribute('data-s-' + e.s) }
-    }
-    if (e.k == 'a') {
-      let reply: (v: any) => void = () => {}
-      const got = new Promise(r => (reply = r))
-      const ev = new CustomEvent('culm-act', { cancelable: true, detail: { name: e.n, input: input, reply: reply } })
-      x.dispatchEvent(ev)
-      if (!ev.defaultPrevented) return fail('not-ready')
-      return JSON.parse(JSON.stringify(await got))
-    }
-    const tf = e.k == 't' ? q('[data-tf~="' + e.n + '"]') : x
-    if (!tf) return fail('not-ready')
-    const form = (tf.tagName == 'FORM' ? tf : tf.closest('form')) as HTMLFormElement | null
-    if (!form) return fail('not-ready')
-    fill(form, e, input)
-    if (e.w) {
-      const b = form.querySelector('[type=submit]') as HTMLElement | null
-      b && b.focus()
-      return { pending: 'visitor' }
-    }
-    if (!form.checkValidity()) return fail('invalid')
-    if (!e.l) {
-      form.requestSubmit()
-      return undefined
-    }
-    return count(e, x, await settle(x, () => (e.k == 't' && tf.tagName != 'FORM' ? tf.click() : form.requestSubmit())))
-  }
-  function call(e: any, input: any) {
-    return Promise.race([act(e, input), new Promise(r => setTimeout(() => r(fail('timeout')), 10000))])
-  }
-  function register() {
-    if (ctl) ctl.abort()
-    ctl = new AbortController()
-    const names: string[] = []
-    for (const e of list) {
-      if (!shown(e)) continue
-      names.push(e.n)
-      const a: any = {}
-      if (e.c == 'r') a.readOnlyHint = true
-      if (e.c == 's') a.consequentialHint = true
-      if (e.k == 'a') a.untrustedContentHint = true
-      try {
-        const p = mc.registerTool({ name: e.n, description: e.d, inputSchema: e.i, annotations: a, execute: (input: any) => call(e, input) }, { signal: ctl.signal })
-        p && p.catch && p.catch(() => {})
-      } catch (x) {}
-    }
-    last = names.join(' ')
-  }
-  register()
-  w.addEventListener('resize', () => {
-    const n = list.filter(shown).map(e => e.n).join(' ')
-    if (n != last) register()
-  })
-}
-`
-
-// ---- the sample, copied, tools on, with a framed probe island ----
-
-const APP = 'packages/tools/__browser__/fixtures/app'
-const SHOP = 'packages/tools/__tests__/fixtures/shop-pkg'
-const made: string[] = []
-const scratch = () => {
-  const d = mkdtempSync(join(tmpdir(), 'culm-webmcp-spike-'))
-  made.push(d)
-  return d
-}
+// ---- the sample, tools on with the plug-in, with a framed probe island ----
 
 /** Runs in a `sandbox="allow-scripts"` `srcdoc` frame. It always reports, so silence means it did not run, not that it found nothing. */
 const PROBE = `const r = { alive: true, has: 'modelContext' in document, reg: 'not tried', tools: 'not tried' }
@@ -209,106 +47,67 @@ go().finally(() => setInterval(() => parent.postMessage({ spikeFrame: r }, '*'),
 export default function () {}
 `
 
-/** Where the compiler draws each tool node of the sample. shortcut: the compiler writes no `data-t` yet, so the spike finds the sample's elements by their own attributes; replaced by the real marks in Phase 5. */
-const MARKS: Record<string, RegExp> = {
-  filterform: /<form[^>]*id="w-filterform"/,
-  saveform: /<form[^>]*data-s-saved="off"/,
-  togglebtn: /<button[^>]*data-s-on="click:toggle:menu"/,
-  detailsbtn: /<button[^>]*commandfor="w-details"/,
-  sortbtn: /<button[^>]*data-s-on="click:step:order[^"]*"/,
-  itemschart: /<div[^>]*data-i="chart"/,
-  contact: /<form[^>]*method="post"/,
-  filterbtn: /<button[^>]*data-l-on="click:load:w-filterform"/,
+type Json = any // eslint-disable-line @typescript-eslint/no-explicit-any -- tables and protocol replies are read by name
+
+const PLUGINS = [
+  {
+    name: '@culmjs/webmcp',
+    entry: fileURLToPath(
+      new URL('../packages/webmcp/src/index.ts', import.meta.url),
+    ),
+  },
+]
+const cleanups: (() => unknown)[] = []
+/** `sampleApp` asks its test context only to clean up afterwards. */
+const context = {
+  after: (f: () => unknown) => cleanups.push(f),
+} as unknown as TestContext
+
+async function build(dir: string) {
+  // netlify: its `_headers` carries the policy
+  await edit(dir, 'culm.json', ['host'], 'netlify')
+  const project = await openProject(dir)
+  if (project.loaded.problems.length)
+    throw new Error(JSON.stringify(project.loaded.problems))
+  const built = await buildSite(project)
+  if (!built.ok) throw new Error(JSON.stringify(built.problems))
+  return built
 }
 
-type Json = any // eslint-disable-line @typescript-eslint/no-explicit-any -- documents and protocol replies are read by name
-
-function findNode(v: Json, id: string): Json {
-  if (!v || typeof v !== 'object') return undefined
-  if (!Array.isArray(v) && v.id === id && v.kind) return v
-  for (const x of Object.values(v)) {
-    const f = findNode(x, id)
-    if (f) return f
-  }
-  return undefined
-}
-
-/** One entry of Component 4's table, from `toolsOf` and the node. */
-function tableEntry(doc: Json, t: ReturnType<typeof toolsOf>[number]) {
-  const node = findNode(doc, t.node)
-  const k =
-    node.kind === 'island'
-      ? 'a'
-      : t.fire
-        ? 't'
-        : node.kind === 'form'
-          ? 'f'
-          : 'c'
-  const live = k === 't' || (k === 'f' && !!node.live)
-  const e: Json = {
-    n: t.name,
-    d: t.description,
-    i: t.input,
-    c: { read: 'r', page: 'p', send: 's' }[t.class],
-    k,
-  }
-  if (t.confirm === 'visitor') e.w = 1
-  if (live) e.l = 1
-  const names = Object.keys(t.input.properties ?? {})
-  if (names.length)
-    e.p = Object.fromEntries(
-      names.map(n => [
-        n,
-        live && node.live?.send?.[n]?.field ? node.live.send[n].field : n,
-      ]),
+/** Bytes of every file the unchanged sample's build writes, with tools shipped and with tools off. */
+async function totals() {
+  const out: string[] = []
+  for (const [name, options] of [
+    ['tools shipped', { tools: true, plugins: PLUGINS }],
+    ['tools off', {}],
+  ] satisfies [string, Parameters<typeof sampleApp>[1]][]) {
+    const built = await build(await sampleApp(context, options))
+    const size = (f: string) => statSync(join(built.out, f)).size
+    const all = built.files.reduce((n, f) => n + size(f), 0)
+    out.push(
+      `${name}: ${built.files.length} files, ${all} B (${all - size('culm-manifest.json')} B without culm-manifest.json)`,
     )
-  const d = (node.on ?? []).find((o: Json) => o.on === 'click')?.do ?? {}
-  const s = d.set ?? d.toggle ?? d.step
-  if (k === 'c' && typeof s === 'string') e.s = s
-  // `m` is left out: the sample's one trigger-loaded tool draws no rows
-  return e
+  }
+  return out.join('; ')
 }
 
+const PAGES: Record<string, string> = {
+  home: 'index.html',
+  items: 'items/index.html',
+  account: 'account/index.html',
+  about: 'about/index.html',
+}
+const TABLE =
+  /<script type="application\/json" id="culm-tools">([^<]*)<\/script>/
+
+/** The built sample: everything on its pages is the compiler's. */
 async function sample(origin: string) {
-  const pkg = scratch()
-  cpSync(SHOP, pkg, { recursive: true })
-  const packed = scratch()
-  const tgz = execFileSync(
-    'npm',
-    ['pack', pkg, '--ignore-scripts', '--pack-destination', packed],
-    {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, npm_config_cache: scratch() },
-    },
-  ).trim()
-  const dir = scratch()
-  cpSync(APP, dir, { recursive: true })
-  const added = await addTarball(dir, join(packed, tgz), { from: 'shop@1.0.0' })
-  if (!added.ok) throw new Error(JSON.stringify(added))
-  writeFileSync(
-    join(dir, 'culm.json'),
-    JSON.stringify({
-      plugins: [],
-      out: 'dist',
-      host: 'netlify',
-      packages: { shop: { sources: { products: 'products' } } },
-    }),
-  )
-  const approved = await approvePackage(dir, 'shop', async () => true)
-  if (!approved.ok) throw new Error(JSON.stringify(approved))
-  const site = readFileSync(join(dir, 'site.json'), 'utf8')
-  writeFileSync(
-    join(dir, 'site.json'),
-    site
-      .replace(
-        '"navigation": "swap",',
-        '"navigation": "swap", "agents": { "tools": true },',
-      )
-      .replace(
-        '"url": "http://localhost:4000"',
-        `"url": "${origin.replace('127.0.0.1', 'localhost')}"`,
-      ),
+  const dir = await sampleApp(context, { tools: true, plugins: PLUGINS })
+  await edit(
+    dir,
+    'site.json',
+    ['backends', 0, 'url'],
+    origin.replace('127.0.0.1', 'localhost'),
   )
   writeFileSync(join(dir, 'islands/probe.js'), PROBE)
   writeFileSync(
@@ -316,82 +115,43 @@ async function sample(origin: string) {
     JSON.stringify({ budget: 2000, size: { h: 40 }, load: 'visible' }),
   )
   const about = join(dir, 'pages/about.json')
-  writeFileSync(
-    about,
-    readFileSync(about, 'utf8').replace(
-      '"children": [',
-      `"children": [{ "id": "probeisl", "kind": "island", "name": "Probe", "props": { "island": "probe", "settings": {}, "run": "framed" }, "children": [{ "id": "probefb", "kind": "text", "name": "Probe fallback", "props": { "level": "p", "runs": [{ "text": "Probe" }] } }] },`,
-    ),
+  const before = readFileSync(about, 'utf8')
+  const probed = before.replace(
+    '"children": [',
+    `"children": [{ "id": "probeisl", "kind": "island", "name": "Probe", "props": { "island": "probe", "settings": {}, "run": "framed" }, "children": [{ "id": "probefb", "kind": "text", "name": "Probe fallback", "props": { "level": "p", "runs": [{ "text": "Probe" }] } }] },`,
   )
-  const project = await openProject(dir)
-  if (!project.loaded.doc || project.loaded.problems.length)
-    throw new Error(JSON.stringify(project.loaded.problems))
-  const built = await buildSite(project)
-  if (!built.ok) throw new Error(JSON.stringify(built.problems))
-  const doc = project.loaded.doc as Json
-  const pages: Record<string, string> = {
-    home: 'index.html',
-    items: 'items/index.html',
-    account: 'account/index.html',
-    about: 'about/index.html',
+  if (probed === before) throw new Error('the probe island was not added')
+  writeFileSync(about, probed)
+  const built = await build(dir)
+  const html: Record<string, string> = {}
+  const tables: Record<string, { text: string; entries: Json[] }> = {}
+  for (const [id, file] of Object.entries(PAGES)) {
+    html[id] = readFileSync(join(built.out, file), 'utf8')
+    const text = TABLE.exec(html[id])?.[1] ?? ''
+    tables[id] = { text, entries: text ? JSON.parse(text) : [] }
   }
-  const tables: Record<string, Json[]> = {}
-  for (const id of Object.keys(pages))
-    tables[id] = toolsOf(project.loaded.doc, project.registry, id).map(t =>
-      tableEntry(doc, t),
-    )
   const headers = readFileSync(join(built.out, '_headers'), 'utf8')
   const policy = /Content-Security-Policy: (.*)/.exec(headers)![1]!
-  return { out: built.out, pages, tables, policy, doc }
+  return {
+    out: built.out,
+    html,
+    tables,
+    policy,
+    largestTable: built.tools.largestTable,
+  }
 }
 
-/** `tools`: what Component 5 would write, the script's hash in the policy. `control`: the same tag, its hash left out. `bare`: no tool script. */
+/** `tools`: as built. `control`: the script's hash removed from the header and the policy tag. `bare`: the built page without the script tag. */
 type Variant = 'tools' | 'control' | 'bare'
 
-/** The page as Component 5 would write it: marks, the table, the tool script tag after the nav tag, `data-n="0"`, and the hash in the policy tag. */
-function withTools(
-  html: string,
-  entries: Json[],
-  doc: Json,
-  page: string,
-  v: Variant,
-  integrity: string,
-) {
-  let out = html.replace(/ data-n="1"/, ' data-n="0"')
-  const mark = (nodeId: string, attr: string, name: string) => {
-    const re = MARKS[nodeId]
-    if (!re) throw new Error(`no mark for ${nodeId} on ${page}`)
-    const hits = out.match(new RegExp(re.source, 'g')) ?? []
-    if (hits.length !== 1)
-      throw new Error(`${nodeId} matched ${hits.length} elements on ${page}`)
-    out = out.replace(re, m => `${m} ${attr}="${name}"`)
-  }
-  for (const e of entries) {
-    const node = Object.keys(MARKS).find(
-      id =>
-        findNode(doc, id)?.tool?.name === e.n ||
-        (findNode(doc, id)?.acts ?? []).includes(e.n),
-    )
-    if (!node) throw new Error(`no node for ${e.n}`)
-    mark(node, 'data-t', e.n)
-    if (e.k === 't') mark('filterbtn', 'data-tf', e.n)
-  }
-  const nav = /<script defer src="\/_culm\/nav\.js"[^>]*><\/script>/
-  if (!nav.test(out)) throw new Error(`no nav tag on ${page}`)
-  // the page's own tag, not a frame's, which sits escaped inside a srcdoc
-  const meta =
-    '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;'
-  if (out.split(meta).length !== 2)
-    throw new Error(`no single policy tag on ${page}`)
-  if (v !== 'control') out = out.replace(meta, `${meta}${integrity}&#39; &#39;`)
-  const table = entries.length
-    ? `<script type="application/json" id="culm-tools">${JSON.stringify(entries).replace(/</g, '\\u003c')}</script>`
-    : ''
-  const tag =
-    v === 'bare'
-      ? ''
-      : `<script defer src="/_culm/agent-spike.js" integrity="${integrity}"></script>`
-  return out.replace(nav, m => m + table + tag)
+const SCRIPT_TAG =
+  /<script defer src="\/_culm\/agent\.js" integrity="[^"]*"><\/script>/
+
+/** `text` without `part`; an edit that changes nothing would make a variant prove nothing. */
+function without(text: string, part: string | RegExp) {
+  const out = text.replace(part, '')
+  if (out === text) throw new Error(`nothing to remove: ${part}`)
+  return out
 }
 
 // ---- serving, localhost only ----
@@ -555,31 +315,30 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
     }
   }
   const served = await serve()
-  const { out, pages, tables, policy, doc } = await sample(served.origin)
-  const { wrapped, minified } = scriptText(AGENT_SOURCE)
-  writeFileSync(join(out, '_culm/agent-spike.js'), minified)
-  const hash = `sha256-${createHash('sha256').update(minified).digest('base64')}`
+  const { out, html, tables, policy, largestTable } = await sample(
+    served.origin,
+  )
+  const onDisk = readFileSync(join(out, '_culm/agent.js'), 'utf8')
+  const hash = `sha256-${createHash('sha256').update(onDisk).digest('base64')}`
   served.root = out
-  for (const v of ['tools', 'control', 'bare'] as const) {
-    served.policies[v] =
-      v === 'control'
-        ? policy
-        : policy.replace('script-src ', `script-src '${hash}' `)
-    for (const [id, file] of Object.entries(pages))
-      served.pages[v].set(
-        file,
-        withTools(
-          readFileSync(join(out, file), 'utf8'),
-          tables[id]!,
-          doc,
-          id,
-          v,
-          hash,
-        ),
-      )
+  served.policies = {
+    tools: policy,
+    control: without(policy, `'${hash}' `),
+    bare: policy,
+  }
+  for (const [id, file] of Object.entries(PAGES)) {
+    const page = html[id]!
+    served.pages.tools.set(file, page)
+    // the policy tag's spelling; the script tag's own `integrity` stays
+    served.pages.control.set(file, without(page, `&#39;${hash}&#39; `))
+    // a page with no tool has no script tag to take out
+    served.pages.bare.set(
+      file,
+      tables[id]!.text ? without(page, SCRIPT_TAG) : page,
+    )
   }
   const url = (p: string) => `${served.origin}/${p}`
-  const expect = (id: string) => tables[id]!.map(e => e.n)
+  const expect = (id: string) => tables[id]!.entries.map(e => e.n)
 
   let version = 'unknown'
   const port = await freePort()
@@ -684,7 +443,7 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
           }
         }
         served.variant = 'tools'
-        return `header sent with the script (its hash first): ${served.policies.tools.slice(0, 80)}…<br>${got.join('<br>')}`
+        return `hash of the built _culm/agent.js: ${hash}; in the header as built: ${policy.includes(`'${hash}'`)}<br>${got.join('<br>')}`
       },
     )
 
@@ -720,18 +479,15 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
     await answer(
       'Q6, B: bytes of a spike script minified the way tools will minify it, and of the largest table on the sample',
       async () => {
-        const s = priceScript(minified, LIMIT)
-        const largest = Object.entries(tables)
-          .map(([id, t]) => ({
-            id,
-            bytes: t.length ? byteLength(JSON.stringify(t)) : 0,
-          }))
+        const s = priceScript(AGENT_SOURCE, LIMIT)
+        const sizes = Object.entries(tables)
+          .map(([id, t]) => ({ id, bytes: byteLength(t.text) }))
           .sort((a, b) => b.bytes - a.bytes)
         await visit(page, url('items/'))
         const ran = await page.evaluate<boolean>(
-          `[...document.scripts].some(s => s.src.endsWith('/_culm/agent-spike.js'))`,
+          `[...document.scripts].some(s => s.src.endsWith('/_culm/agent.js'))`,
         )
-        return `spike tool script: ${s.bytes} B minified (${s.over ? 'OVER' : 'within'} ${LIMIT}); ${byteLength(wrapped)} B after 53a's transform alone; the file served to the page is this minified text (tag present on items: ${ran})<br>the spike's own rendering of the table (the compiler writes none yet): ${largest.map(l => `${l.id} ${l.bytes} B`).join(', ')}; largest ${largest[0]!.id} ${largest[0]!.bytes} B`
+        return `tool script as the plug-in ships it (AGENT_SOURCE): ${s.bytes} B (${s.over ? 'OVER' : 'within'} ${LIMIT}); the built _culm/agent.js is this text: ${onDisk === AGENT_SOURCE} (tag present on items: ${ran})<br>tables as the compiler wrote them: ${sizes.map(l => `${l.id} ${l.bytes} B`).join(', ')}; largest ${sizes[0]!.id} ${sizes[0]!.bytes} B (the build reports ${largestTable} B)`
       },
     )
 
@@ -871,7 +627,7 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
             const r = t ? await m.executeTool(t, { email: 'a@b.c', message: 'hi' }) : 'not listed'
             return JSON.stringify({ hints: t && t.annotations, result: r, focused: document.activeElement && document.activeElement.outerHTML.slice(0, 40) })
           })()`)
-          return `desktop, getTools at the load event: ${short(atLoad)} (table ${short(expect('items'))})<br>after resize to 390 px: ${short(phone)}<br>calls through the spike script, still at 390 px: ${calls}<br>sendContact (confirm visitor, 390 px): ${about}`
+          return `desktop, getTools at the load event: ${short(atLoad)} (table ${short(expect('items'))})<br>after resize to 390 px: ${short(phone)}<br>calls through the tool script, still at 390 px: ${calls}<br>sendContact (confirm visitor, 390 px): ${about}`
         } finally {
           await p.close()
         }
@@ -909,7 +665,7 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
       try {
         for (const script of [true, false]) {
           served.variant = script ? 'tools' : 'bare'
-          for (const [id, file] of Object.entries(pages)) {
+          for (const [id, file] of Object.entries(PAGES)) {
             const p = await b.newPage()
             await p.unblock()
             await p.setViewport(1280, 800)
@@ -919,7 +675,7 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
               await sleep(1500)
               const dom = await p.evaluate<string>(`(() => {
                 const c = document.documentElement.cloneNode(true)
-                for (const s of c.querySelectorAll('script[src$="agent-spike.js"]')) s.remove()
+                for (const s of c.querySelectorAll('script[src$="agent.js"]')) s.remove()
                 return JSON.stringify({ gone: !('modelContext' in document), html: c.outerHTML })
               })()`)
               runs[`${script}|${id}`] = {
@@ -937,7 +693,7 @@ async function run(): Promise<{ version: string; rows: Row[] }> {
         served.variant = 'tools'
       }
       return `compared with the same page without the tool script, the API deleted in both (a run with the API present is not compared)<br>${Object.keys(
-        pages,
+        PAGES,
       )
         .map(id => {
           const a = runs[`true|${id}`]
@@ -956,6 +712,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
+    const bytes = await totals()
     const { version, rows } = await run()
     console.log(
       `Browser: ${version} (what openBrowser() picks with no executable). Date: ${new Date().toISOString().slice(0, 10)}.\n`,
@@ -965,7 +722,10 @@ if (
       console.log(
         `| ${r.q.replaceAll('|', '\\|')} | ${r.a.replaceAll('|', '\\|')} |`,
       )
+    console.log(
+      `\nBuilt files of the unchanged sample (netlify), ${bytes}.\nesbuild ${esbuildVersion}; Node ${process.versions.node}.`,
+    )
   } finally {
-    for (const d of made) rmSync(d, { recursive: true, force: true })
+    for (const f of cleanups) await f()
   }
 }

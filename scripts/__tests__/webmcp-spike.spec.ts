@@ -1,32 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { priceScript, scriptText } from '../webmcp-spike.ts'
+import { LIMIT, priceScript } from '../webmcp-spike.ts'
 
 test('a script is priced in UTF-8 bytes, not string length', () => {
-  const p = priceScript('a="é"', 2500)
+  const p = priceScript('a="é"', LIMIT)
   assert.equal('a="é"'.length, 5)
   assert.equal(p.bytes, 6)
 })
 
-test('2,500 bytes is within the limit and 2,501 is over', () => {
-  assert.deepEqual(priceScript('x'.repeat(2500), 2500), {
-    bytes: 2500,
+test('3,000 bytes is within the limit and 3,001 is over', () => {
+  assert.deepEqual(priceScript('x'.repeat(3000), LIMIT), {
+    bytes: 3000,
     over: false,
   })
-  assert.deepEqual(priceScript('x'.repeat(2501), 2500), {
-    bytes: 2501,
+  assert.deepEqual(priceScript('x'.repeat(3001), LIMIT), {
+    bytes: 3001,
     over: true,
   })
-  // one two-byte character takes 2,499 ASCII bytes over the line
-  assert.equal(priceScript('é' + 'x'.repeat(2499), 2500).over, true)
-})
-
-test('the readable source becomes one call, then is minified', () => {
-  const { wrapped, minified } = scriptText(
-    'export function hostAgent(d: Document, w: Window) {\n  const n: number = 1\n  w.name = String(n) + d.title\n}\n',
-  )
-  assert.match(wrapped, /^\(function\(d, w\) \{/)
-  assert.match(wrapped, /\}\)\(document,window\)$/)
-  assert.doesNotMatch(minified, /\s$/)
-  assert.doesNotMatch(minified, /: number/)
+  // one two-byte character takes 2,999 ASCII bytes over the line
+  assert.equal(priceScript('é' + 'x'.repeat(2999), LIMIT).over, true)
 })
