@@ -68,6 +68,29 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ['packages/surface/src/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              // the core root, its projection entry, or a ./ path that never climbs
+              regex:
+                '^(?!@culmjs/core(/internal/projection)?$|\\./(?!(.*/)?\\.\\.(/|$)))',
+              message: 'surface imports only @culmjs/core and its own files',
+            },
+          ],
+        },
+      ],
+      // no-restricted-imports does not see import()
+      'no-restricted-syntax': [
+        'error',
+        { selector: 'ImportExpression', message: 'surface does not import()' },
+      ],
+    },
+  },
   // tools src and bin may not import by a relative path that resolves outside
   // packages/tools/ (core is imported as @culmjs/core/<sub-path>). A file
   // `depth` folders under src/bin needs depth + 2 climbs to leave the package.

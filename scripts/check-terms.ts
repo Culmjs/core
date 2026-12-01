@@ -34,7 +34,11 @@ const PATTERNS = TERMS.map(
     ] as const,
 )
 
-export const ROOTS = ['packages/core/src', 'packages/tools/src']
+export const ROOTS = [
+  'packages/core/src',
+  'packages/tools/src',
+  'packages/surface/src',
+]
 
 // Browser API names: matched on the line as written, since the camelCase split below would break them apart. The second leaves the
 // MCP SDK's own `modelcontextprotocol` alone.

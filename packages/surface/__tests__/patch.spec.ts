@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  compileSurface,
+  plan,
+  type HtmlNode,
+  type SiteDocument,
+} from '@culmjs/core'
+import {
+  n,
+  PROFILE,
+  surfaceDoc,
+  surfaceRegistry,
+} from '../../core/__tests__/surfaceKit.ts'
+import { changed, entries } from '../src/patch.ts'
+
+const home = { page: 'home' }
+const tree = (doc = surfaceDoc()) => {
+  const c = compileSurface(doc, {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+  })
+  assert.ok(c.ok)
+  return c.tree
+}
+const after = (doc: SiteDocument, ...ops: unknown[]) => {
+  const p = plan(
+    doc,
+    surfaceRegistry(),
+    { site: 's', key: 'k', baseRevision: 0, ops: ops as never },
+    undefined,
+    PROFILE,
+  )
+  assert.ok(p.ok, JSON.stringify(!p.ok && p.problems))
+  return tree(p.doc)
+}
+const t = (id: string, runs: object[] = [{ text: id }]) =>
+  n(id, 'text', { props: { runs } })
+const base = () =>
+  surfaceDoc(
+    t('a'),
+    n('box', 'box', { children: [t('b')] }),
+    n('fm', 'form', {
+      children: [
+        n('f', 'field', { props: { name: 'message', label: 'L' } }),
+        n('go', 'button', { props: { label: 'Go' } }),
+      ],
+    }),
+  )
+const entry = (e: Map<string, string>, id: string) => JSON.parse(e.get(id)!)
+const sent = (...ops: unknown[]) =>
+  changed(entries(tree(base())), entries(after(base(), ...ops)))
+
+test('one entry per data-id, and the root', () => {
+  const e = entries(tree())
+  assert.deepEqual([...e.keys()], ['', 'homeroot'])
+  assert.deepEqual(entry(e, ''), {
+    tag: 'div',
+    attrs: { class: 's-site s-scheme-auto s-site--live' },
+    content: [{ tag: 'main', attrs: {}, content: [{ id: 'homeroot' }] }],
+  })
+})
+
+test('attributes are written as writeHtml writes them', () => {
+  const e = entries({
+    tag: 'input',
+    attrs: { required: true, disabled: false, name: undefined, rows: 3 },
+  })
+  assert.deepEqual(entry(e, '').attrs, { required: '', rows: '3' })
+})
+
+test('text beside an inner element stays in order and inline', () => {
+  const doc = base()
+  doc.pages[0].root.children!.push(
+    t('m', [
+      { text: 'a ' },
+      { text: 'link', link: { url: 'https://example.com' } },
+    ]),
+  )
+  assert.deepEqual(entry(entries(tree(doc)), 'm').content, [
+    'a ',
+    { tag: 'a', attrs: { href: 'https://example.com' }, content: ['link'] },
+  ])
+})
+
+test('a field keeps its inner elements inline, a form refers to its children', () => {
+  const e = entries(tree(base()))
+  const f = entry(e, 'f')
+  assert.equal(f.tag, 'label')
+  assert.equal(f.content[0], 'L')
+  assert.equal(f.content[1].tag, 'textarea')
+  const fm = entry(e, 'fm')
+  assert.equal(fm.tag, 'form')
+  assert.equal(fm.attrs.method, 'dialog')
+  assert.deepEqual(fm.content, [{ id: 'f' }, { id: 'go' }])
+})
+
+test('a text change sends one entry', () => {
+  assert.deepEqual(
+    Object.keys(sent({ op: 'setText', tree: home, id: 'a', text: 'z' })),
+    ['a'],
+  )
+})
+
+test('a move sends both parents', () => {
+  const ids = Object.keys(
+    sent({ op: 'move', tree: home, id: 'a', parent: 'box', index: 0 }),
+  )
+  assert.ok(ids.includes('homeroot') && ids.includes('box'), ids.join())
+})
+
+test('a removal sends the parent and not the removed entry', () => {
+  const ids = Object.keys(sent({ op: 'remove', tree: home, id: 'a' }))
+  assert.ok(ids.includes('homeroot') && !ids.includes('a'), ids.join())
+})
+
+test('a styled insert sends the parent, the new entry and renamed classes', () => {
+  const styled = (id: string, width: number) => ({
+    ...t(id),
+    style: { base: { width: { n: width, unit: 'px' as const } } },
+  })
+  const doc = surfaceDoc(styled('a', 100))
+  const prev = entries(tree(doc))
+  const next = changed(
+    prev,
+    entries(
+      after(doc, {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: styled('new', 200),
+      }),
+    ),
+  )
+  assert.ok(next.homeroot && next.new && next.a, Object.keys(next).join())
+  assert.notEqual(next.a.attrs.class, entry(prev, 'a').attrs.class)
+})
+
+test('nothing changed is nothing sent; everything is new to an empty map', () => {
+  const e = entries(tree(base()))
+  assert.deepEqual(changed(e, e), {})
+  assert.deepEqual(Object.keys(changed(new Map(), e)), [...e.keys()])
+})
+
+test('returned entries are fresh objects', () => {
+  const e = entries(tree(base()))
+  const first = changed(new Map(), e)
+  first.a.attrs.class = 'mutated'
+  first.a.content.push('mutated')
+  assert.deepEqual(changed(new Map(), e).a, entry(e, 'a'))
+})
+
+test('a repeated id or raw content is refused', () => {
+  const x = (...children: HtmlNode[]) => ({
+    tag: 'p',
+    attrs: { 'data-id': 'x' },
+    children,
+  })
+  assert.throws(() => entries({ tag: 'div', children: [x(), x()] }), /"x"/)
+  assert.throws(() => entries({ tag: 'div', children: [x(x())] }), /"x"/)
+  assert.throws(
+    () => entries({ tag: 'svg', raw: { kind: 'icon', content: '' } }),
+    /raw/,
+  )
+})

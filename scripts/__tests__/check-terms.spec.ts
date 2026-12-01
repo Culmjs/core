@@ -143,3 +143,7 @@ test('the webmcp package, which names the browser API, is not a checked root', (
     [],
   )
 })
+
+test('the surface package is checked for product terms', () => {
+  assert.ok(ROOTS.includes('packages/surface/src'))
+})
