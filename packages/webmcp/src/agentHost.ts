@@ -17,12 +17,13 @@ export function hostAgent(d: Document, w: Window) {
   let ctl: AbortController | undefined
   let last: string
   const fail = (reason: string) => ({ ok: false, reason: reason })
-  // the element the visitor presses, when it has a layout box
+  // the element the visitor presses, when it is visible: displayed, and not inside a closed `details`. No options:
+  // an entrance animation starts at `visibility: hidden`
   function shown(e: any) {
     const x = d.querySelector(
       '[data-t' + (e.k == 't' ? 'f' : '') + '~="' + e.n + '"]',
     ) as HTMLElement | null
-    return x && x.getClientRects().length ? x : null
+    return x && x.checkVisibility() ? x : null
   }
   const names = () =>
     list
@@ -55,7 +56,7 @@ export function hostAgent(d: Document, w: Window) {
       // a live script reads the first match; by name, a hidden control may come first
       const f = e.l
         ? all[0]
-        : all.find(x => x.type != 'hidden' && x.getClientRects().length) ||
+        : all.find(x => x.type != 'hidden' && x.checkVisibility()) ||
           all.find(x => x.type != 'hidden')
       if (!f) return false
       found.push([f, '' + input[k]])

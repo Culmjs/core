@@ -75,8 +75,8 @@ class El extends EventTarget {
   querySelector(sel: string) {
     return this.querySelectorAll(sel)[0] ?? null
   }
-  getClientRects() {
-    return this.shown ? [{}] : []
+  checkVisibility() {
+    return this.shown
   }
   did(what: string) {
     this.log.push(`${what} ${this.attrs.id ?? this.tag}`)
@@ -213,7 +213,7 @@ test('leaves at once without the API, without a table, or with an unreadable one
     assert.equal(boot(table, [button()]).tools.length, 0, `${table}`)
 })
 
-test('registers only the tools whose pressed element has a layout box', () => {
+test('registers only the tools whose pressed element is visible', () => {
   const hidden = h('button', { 'data-t': 'gone' })
   hidden.shown = false
   const node = h('div', { 'data-t': 'load' })
@@ -318,7 +318,7 @@ test('click: with `s` the state of the nearest holder, without it an empty resul
   assert.deepEqual(page.log, ['click menu', 'click menu'])
 })
 
-/** A form; a static one has a hidden control and a not-shown field of the same name before the one the visitor sees. */
+/** A form; a static one has a hidden control and a not-visible field of the same name before the one the visitor sees. */
 function formPage(attr: 'name' | 'data-key', key = 'title') {
   const hidden = h('input', { type: 'hidden', [attr]: key })
   const unseen = h('input', { [attr]: key })
@@ -377,7 +377,7 @@ test('static form: fields set by name, one requestSubmit, no result', async () =
   assert.deepEqual(page.log, ['requestSubmit form'])
 })
 
-test('a field with a layout box is preferred, one without is still filled', async () => {
+test('a visible field is preferred, one that is not is still filled', async () => {
   const f = formPage('name')
   f.field.shown = false
   const page = boot([save()], [f.form])
@@ -585,7 +585,7 @@ test('not-started: the gesture writes no data-s-live', async () => {
   assert.equal(f.form.watches.length, 0)
 })
 
-test('not-ready: a lost layout box, and an act nobody acknowledges', async () => {
+test('not-ready: an element no longer visible, and an act nobody acknowledges', async () => {
   const notReady = { ok: false, reason: 'not-ready' }
   const button = h('button', { 'data-t': 'a' })
   const island = h('div', { 'data-t': 'sort' })

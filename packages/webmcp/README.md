@@ -16,7 +16,7 @@ The script is on a built page only when that page has a tool that is drawn. `cul
 
 ## What is listed
 
-The script registers a tool when the element a visitor would press has a layout box. For a trigger-loaded tool that is the firing element; for an island's act it is the island's element. It registers again on a window `resize`, if the set of such elements has changed.
+The script registers a tool when the element a visitor would press is visible by `checkVisibility()`: it and everything around it is displayed, and it is not inside a closed `details`. For a trigger-loaded tool that is the firing element; for an island's act it is the island's element. It registers again on a window `resize`, if the set of such elements has changed.
 
 A class `read` tool carries the read-only hint and a class `send` tool the consequential hint. An island's act also carries the untrusted-content hint.
 
@@ -40,7 +40,7 @@ A class `read` tool carries the read-only hint and a class `send` tool the conse
 
 - Setting a field writes its `value` and dispatches `input` and `change`. A number is written as its text. In a textarea, CRLF and CR become LF.
 - An optional parameter the agent leaves out keeps whatever its field already holds, including text the visitor typed, and that is sent.
-- In a live form or a trigger-loaded tool, the first control with the field's `data-key` is set. In a static form, whether it waits or not, where several controls share a name: the first that is not `type="hidden"` and has a layout box, else the first that is not hidden.
+- In a live form or a trigger-loaded tool, the first control with the field's `data-key` is set. In a static form, whether it waits or not, where several controls share a name: the first that is not `type="hidden"` and is visible, else the first that is not hidden.
 
 ## Failures
 
@@ -50,7 +50,7 @@ A refused call returns `{ "ok": false, "reason": … }`.
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid`     | The input does not fit the tool's schema (a missing required name, an unknown name, a wrong type). A parameter has no matching field, or a tool with parameters has no form. A field would change the value (a text input strips line breaks, an email field trims spaces) or the value is longer than the field allows. The form fails `checkValidity()` |
 | `not-started` | A live gesture started no request, for example because the form's trap field is filled                                                                                                                                                                                                                                                                    |
-| `not-ready`   | The element has lost its layout box since it was listed, or an island did not acknowledge the act                                                                                                                                                                                                                                                         |
+| `not-ready`   | The element is no longer visible, or an island did not acknowledge the act                                                                                                                                                                                                                                                                                |
 | `timeout`     | Nothing settled in 10 seconds, including an island that never replies                                                                                                                                                                                                                                                                                     |
 
 Nothing is sent after `invalid`. A missing field is found before any field is written. After the other `invalid` cases that follow writing, fields may be left holding the agent's text: when a field changes the value or finds it too long, that field and the ones filled before it; when the form fails its validity check, every field set.
@@ -59,9 +59,10 @@ An unforeseen error rejects the call instead of returning a reason; an island th
 
 ## Limits
 
-- Inside a popover or dialog that is closed when the page loads, an element has no layout box, so its tool is not listed. It is listed only after a window resize that happens while the layer is open.
-- Inside a closed `details`, Chromium 156 still reports a layout box, so such a tool is listed and a call acts on an element the visitor does not see. The same holds for an element hidden with `visibility: hidden`.
-- A tool whose element loses its layout box stays listed until a window resize; a call returns `not-ready`.
+- A call sends more than the agent's parameters. It does what the visitor's press does, so a live request is the one the page declares, made as the visitor: the fields, stored values and fixed text its `send` names, the signed-in key as `Authorization` to its own backend, and cookies when the source has `cookies: true` (only to a backend on the page's own origin). This is so whatever the tool's class. A reply that stores a value makes each live node that sends it, has already asked and does not send on submit ask again. A static form posts all its fields, not only the parameters.
+- A tool inside a popover, dialog or `details` that is closed when the page loads is not listed. Opening one fires no resize: the tool is listed only after a window resize while it is open.
+- An element hidden with `visibility: hidden` or `opacity: 0` is still listed, and a call acts on it, because entrance animations start at `visibility: hidden`.
+- A tool whose element stops being visible stays listed until a window resize; a call returns `not-ready`.
 - An act is listed before its island has mounted, and returns `not-ready` until it has: an island that loads when `visible` until it is within 200 pixels of the screen, `interact` until the visitor points at, presses or focuses it, `idle` until the browser is idle. An island that fails to mount stays `not-ready`.
 - `input` and `change` fire once per field, not once per keystroke.
 - A static form, and a live reply that navigates, promise no result: the document that would answer is gone.

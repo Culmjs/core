@@ -418,3 +418,7 @@ What the spike's rows say now, where they differ from 2026-11-29 (port numbers a
 Counts after the package's boundary, packing and docs: `npm test` 2,880 pass / 2 skipped; `npm run test:browser` 343 pass / 4 skipped.
 
 Found while writing the package's README, with a one-off probe in HeadlessChrome/156.0.8078.4: an element inside a closed `details`, or with `visibility: hidden`, still has a layout box (`getClientRects()`), and one inside a closed popover or dialog has none. A second one-off run on a built page (the sample's `toggleMenu` button wrapped in a `details`): `checkVisibility()` false, the tool listed, and a call toggled the state. No kept test covers it.
+
+2026-12-01, the tool script changed: it lists and calls a tool only when the element a visitor would press passes `checkVisibility()` (no options), and uses the same test to choose among controls of one name, so a tool inside a closed `details` is no longer listed or callable (a case in `packages/webmcp/__browser__/webmcp.spec.ts`). An element with `visibility: hidden` or `opacity: 0` is still listed. Measured again with the spike: the script is 2,807 B (ceiling 3,000); every file of the sample's build with tools shipped is 11 files, 61,193 B, 59,303 B without `culm-manifest.json`; tools off is unchanged (56,087 B and 54,330 B), and so are the tool tables.
+
+Counts after that change: `npm test` 2,880 pass / 2 skipped; `npm run test:browser` 344 pass / 4 skipped.

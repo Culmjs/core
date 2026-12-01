@@ -394,3 +394,38 @@ test('a resize while a call is in flight does not drop it (Review Focus 5)', asy
     state: 'ready',
   })
 })
+
+test('a tool inside a closed details is neither listed nor callable', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      // the toggle button, inside a details
+      edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 0], {
+        id: 'wrap',
+        kind: 'details',
+        props: { summary: 'More' },
+        children: [
+          {
+            id: 'togglebtn',
+            kind: 'button',
+            props: { label: 'Menu' },
+            tool: { name: 'toggleMenu', description: 'Open or close.' },
+            on: [{ on: 'click', do: { toggle: 'menu' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const listed = async () => (await names(p)).includes('toggleMenu')
+  const open = (on: boolean) =>
+    p.evaluate(
+      `document.querySelector('[data-t=toggleMenu]').closest('details').open = ${on}`,
+    )
+  assert.equal(await listed(), false, 'listed while closed')
+  await open(true)
+  // opening fires no resize
+  await p.setViewport(1200, 900)
+  await until(listed, 'not listed once open')
+  await open(false)
+  assert.deepEqual(await run(p, 'toggleMenu'), failed('not-ready'))
+  assert.equal(await p.evaluate(attr('[data-s-menu]', 'data-s-menu')), 'off')
+})

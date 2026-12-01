@@ -32,7 +32,7 @@ test("the registry holds the script as the site's tool script", () => {
 
 test('the shipped script runs: it registers the tools of a page', () => {
   const names: string[] = []
-  const button = { getClientRects: () => [{}] }
+  const button = { checkVisibility: () => true }
   const table = [{ n: 'a', d: 'A.', i: {}, c: 'p', k: 'c' }]
   new Function('document', 'window', AGENT_SOURCE)(
     {
