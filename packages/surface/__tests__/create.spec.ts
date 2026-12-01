@@ -518,3 +518,182 @@ test('apply from inside a change is refused', () => {
   // nothing was recorded for the refused call
   accepted(surface, [text('in', 'In')], { key: 'in' })
 })
+
+const set = (surface: Surface, data: unknown) => {
+  const r = surface.setData(data as never)
+  assert.ok(r.ok, JSON.stringify(r))
+  return r
+}
+const refusedData = (surface: Surface, data: unknown) => {
+  const held = () => [surface.state(), surface.snapshot()]
+  const before = held()
+  const r = surface.setData(data as never)
+  assert.ok(!r.ok, 'expected a refusal')
+  assert.deepEqual(held(), before)
+  return r.problems[0]!
+}
+const listed = (more: object = {}) =>
+  make({ look: undefined, document: listDoc(), data: three(), ...more })
+const moved = () => rows(['b', ''], ['a', 'A'], ['c', 'C'])
+const untitled = () => rows(['b', ''], ['a', ''], ['c', ''])
+const nameOnly = {
+  op: 'setProps',
+  tree: home,
+  id: 'row',
+  props: {},
+  name: 'renamed',
+}
+
+test('setData answers with what changed and keeps the revision', () => {
+  const surface = listed()
+  const r = set(surface, moved())
+  assert.deepEqual([r.revision, r.patch.from, r.patch.v], [0, 1, 2])
+  assert.ok(r.patch.nodes.l)
+  assert.ok(r.patch.css)
+
+  const same = set(surface, moved())
+  assert.deepEqual(same.patch, { surface: 's1', from: 2, v: 2, nodes: {} })
+  assert.ok(set(surface, untitled()).patch.css)
+  assert.equal(surface.state().revision, 0)
+})
+
+test('refused rows leave the old rows', () => {
+  const surface = listed({ profile: { ...P, elements: 12 } })
+  const dup = refusedData(surface, rows(['a', 'A'], ['a', 'B']))
+  assert.deepEqual([dup.code, dup.rule], ['INVALID_DOCUMENT', 'surface.rowKey'])
+  const cycle: Record<string, unknown> = { rows: {} }
+  cycle.self = cycle
+  // `undefined` would replace every row with none
+  for (const data of [cycle, undefined, null, {}, { rows: [] }]) {
+    const p = refusedData(surface, data)
+    assert.deepEqual([p.code, p.path], ['INVALID_DOCUMENT', 'data'])
+  }
+  const big = refusedData(surface, { a: 'x'.repeat(999_993) })
+  assert.deepEqual([big.code, big.path], ['RESOURCE_LIMIT_EXCEEDED', 'data'])
+  const over = refusedData(surface, rows(['a', 'A'], ['b', 'B'], ['c', 'C']))
+  assert.deepEqual(
+    [over.code, over.path, over.measured],
+    ['RESOURCE_LIMIT_EXCEEDED', 'elements', 13],
+  )
+  accepted(surface, [nameOnly])
+  accepted(surface, [setText('plain', 'y')])
+  const { nodes } = surface.snapshot()
+  for (const id of ['row~k61', 'row~k62', 'row~k63']) assert.ok(nodes[id], id)
+  assert.ok(!nodes['tt~k62'])
+})
+
+test('patches with their css fold into the full state', () => {
+  const surface = listed()
+  let state = surface.snapshot()
+  const fold = (r: { patch: typeof state }) => {
+    state = merge(state, r.patch)
+    assert.deepEqual(state, surface.snapshot())
+  }
+  fold(
+    accepted(surface, [
+      add('row', {
+        id: 'st',
+        kind: 'text',
+        props: { runs: [{ text: 'S' }] },
+        style: { base: { color: 'brand' } },
+      }),
+    ]),
+  )
+  fold(set(surface, moved()))
+  fold(set(surface, untitled()))
+  fold(set(surface, three()))
+  fold(accepted(surface, [nameOnly]))
+})
+
+test('a surface restored from its state and rows draws the same', () => {
+  const a = listed()
+  accepted(a, [text('t', 'Hi')])
+  set(a, moved())
+  const { document, revision } = a.state()
+  const b = make({ look: undefined, document, revision, data: moved() })
+  assert.equal(a.snapshot().v, 3)
+  assert.deepEqual(b.snapshot(), { ...a.snapshot(), v: 1 })
+  assert.deepEqual(b.state(), a.state())
+})
+
+test('nothing a caller keeps reaches the surface', () => {
+  const document = listDoc()
+  const profile = structuredClone(P)
+  const first = three()
+  const surface = make({ look: undefined, document, profile, data: first })
+  const held = () => structuredClone([surface.state(), surface.snapshot()])
+  let before = held()
+  document.pages[0]!.root.children = []
+  profile.elements = 1
+  ;(first.rows.tasks as object[]).push({ id: 'a', title: 'again' })
+  surface.state().document.pages[0]!.root.children = []
+  assert.deepEqual(held(), before)
+  // a change draws again, from what the surface holds
+  const patch = accepted(surface, [setText('plain', 'y')]).patch
+  assert.ok(surface.snapshot().nodes['tt~k61'])
+
+  before = held()
+  patch.nodes = {}
+  patch.css = ''
+  const second = moved()
+  const r = set(surface, second)
+  ;(second.rows.tasks as object[]).push({ id: 'a', title: 'again' })
+  r.patch.nodes.l!.content.length = 0
+  r.patch.css = ''
+  accepted(surface, [setText('plain', 'z')])
+  assert.ok(surface.snapshot().nodes['tt~k61'])
+})
+
+test('a retry is answered as first sent, after the rows changed', () => {
+  const surface = listed()
+  const ops = [text('t', 'Hi')]
+  const k = { key: 'k', baseRevision: 0 }
+  const first = accepted(surface, ops, k)
+  accepted(surface, [text('u', 'U')])
+  set(surface, moved())
+  assert.deepEqual(accepted(surface, ops, k), first)
+})
+
+test('setData and apply refuse each other while one is being applied', () => {
+  let inside: (() => unknown) | undefined
+  let nested: unknown
+  const surface: Surface = make({
+    links: {
+      file: () => {
+        nested ??= inside?.()
+        return 'https://x.org/a.png'
+      },
+      page: s => s,
+    },
+  })
+  const refusedAs = (name: string) => ({
+    ok: false,
+    problems: [
+      {
+        code: 'INVALID_OPERATION',
+        message: `${name} cannot be called while a change is being applied.`,
+      },
+    ],
+  })
+  inside = () => surface.setData(rows())
+  accepted(surface, [
+    add('homeroot', {
+      id: 'im',
+      kind: 'image',
+      props: { assetId: 'abc', alt: 'x' },
+    }),
+  ])
+  assert.deepEqual(nested, refusedAs('setData'))
+
+  for (const [name, call] of [
+    ['apply', () => surface.apply([text('in', 'In')])],
+    ['setData', () => surface.setData(rows())],
+  ] as const) {
+    nested = undefined
+    inside = call
+    set(surface, rows())
+    assert.deepEqual(nested, refusedAs(name))
+  }
+  assert.equal(surface.state().revision, 1)
+  accepted(surface, [text('in', 'In')])
+})

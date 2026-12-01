@@ -87,7 +87,7 @@ test('packed core installs offline and every sub-path imports', () => {
   }
 })
 
-test('pack:all installs core, tools and webmcp; packed CLI initializes a project and builds the GPU delivery files', async () => {
+test('pack:all installs core, tools, webmcp and surface; packed CLI initializes a project and builds the GPU delivery files', async () => {
   const root = join(import.meta.dirname, '../..')
   const tmp = mkdtempSync(join(tmpdir(), 'culm-packall-'))
   const packDir = join(tmp, 'pack')
@@ -95,21 +95,22 @@ test('pack:all installs core, tools and webmcp; packed CLI initializes a project
   mkdirSync(packDir)
   mkdirSync(app)
   try {
-    for (const ws of ['packages/core', 'packages/tools', 'packages/webmcp'])
+    for (const ws of ['core', 'tools', 'webmcp', 'surface'])
       run(
         'npm',
-        ['pack', '--workspace=' + ws, '--pack-destination', packDir],
+        ['pack', '--workspace=packages/' + ws, '--pack-destination', packDir],
         root,
       )
     const tars = readdirSync(packDir).filter(f => f.endsWith('.tgz'))
     const core = tars.find(f => f.startsWith('culmjs-core-'))
     const tools = tars.find(f => f.startsWith('culmjs-tools-'))
     const webmcp = tars.find(f => f.startsWith('culmjs-webmcp-'))
+    const surface = tars.find(f => f.startsWith('culmjs-surface-'))
     assert.ok(
-      core && tools && webmcp,
+      core && tools && webmcp && surface,
       `missing tarballs in packDir: ${tars.join()}`,
     )
-    for (const tar of [core, tools, webmcp]) {
+    for (const tar of [core, tools, webmcp, surface]) {
       const files = run('tar', ['-tzf', join(packDir, tar)], tmp)
         .split('\n')
         .filter(Boolean)
@@ -124,6 +125,7 @@ test('pack:all installs core, tools and webmcp; packed CLI initializes a project
         join(packDir, core),
         join(packDir, tools),
         join(packDir, webmcp),
+        join(packDir, surface),
         '--prefer-offline',
         '--no-audit',
         '--no-fund',
@@ -143,6 +145,15 @@ test('pack:all installs core, tools and webmcp; packed CLI initializes a project
         '--input-type=module',
         '-e',
         "const m = await import('@culmjs/webmcp'); if (!(m.default.toolScript.code.length > 0)) process.exit(1)",
+      ],
+      app,
+    )
+    run(
+      'node',
+      [
+        '--input-type=module',
+        '-e',
+        "const m = await import('@culmjs/surface'); if (typeof m.createSurface !== 'function') process.exit(1)",
       ],
       app,
     )
@@ -196,7 +207,7 @@ test('pack:all installs core, tools and webmcp; packed CLI initializes a project
     )
   } finally {
     rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
-    for (const pkg of ['core', 'tools', 'webmcp'])
+    for (const pkg of ['core', 'tools', 'webmcp', 'surface'])
       rmSync(join(root, 'packages', pkg, 'dist'), {
         recursive: true,
         force: true,

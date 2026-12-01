@@ -140,9 +140,6 @@ const randomId = () =>
     b.toString(16).padStart(2, '0'),
   ).join('')
 
-const notBuilt = (): Changed =>
-  refused([{ code: 'INVALID_OPERATION', message: 'Not built yet.' }])
-
 export function createSurface(
   options: SurfaceOptions,
 ): { ok: true; surface: Surface } | { ok: false; problems: Problem[] } {
@@ -227,6 +224,22 @@ export function createSurface(
       }
     }
 
+    /** What takes the drawn state to `next`. */
+    const patchTo = (next: typeof drawn): Patch => {
+      const nodes = changed(held.drawn.nodes, next.nodes)
+      const css = next.css !== held.drawn.css
+      const fonts = next.fonts !== held.drawn.fonts
+      const moved = css || fonts || Object.keys(nodes).length
+      return {
+        surface: surfaceId,
+        from: held.v,
+        v: moved ? held.v + 1 : held.v,
+        ...(css && { css: next.css }),
+        ...(fonts && { fonts: next.fonts }),
+        nodes,
+      }
+    }
+
     const apply: Surface['apply'] = (ops, options = {}) =>
       alone('apply', () => {
         let key: string | undefined
@@ -297,22 +310,11 @@ export function createSurface(
         const next = draw(planned.doc, held.rows)
         if (!next.ok) return next
 
-        const nodes = changed(held.drawn.nodes, next.nodes)
-        const css = next.css !== held.drawn.css
-        const fonts = next.fonts !== held.drawn.fonts
-        const v =
-          css || fonts || Object.keys(nodes).length ? held.v + 1 : held.v
+        const patch = patchTo(next)
         const result: Changed = {
           ok: true,
           revision: held.revision + 1,
-          patch: {
-            surface: surfaceId,
-            from: held.v,
-            v,
-            ...(css && { css: next.css }),
-            ...(fonts && { fonts: next.fonts }),
-            nodes,
-          },
+          patch,
         }
         const record =
           key === undefined
@@ -323,17 +325,29 @@ export function createSurface(
           document: planned.doc,
           revision: result.revision,
           drawn: next,
-          v,
+          v: patch.v,
         })
         latest = record
         return result
+      })
+
+    const setData: Surface['setData'] = data =>
+      alone('setData', () => {
+        // `readData` lets `undefined` through for creation; here it would drop every row
+        const read = readData(data ?? null)
+        if (!read.ok) return read
+        const next = draw(held.document, read.data)
+        if (!next.ok) return next
+        const patch = patchTo(next)
+        Object.assign(held, { rows: read.data, drawn: next, v: patch.v })
+        return { ok: true, revision: held.revision, patch }
       })
     return {
       ok: true,
       surface: {
         page: { tree: { page: 'home' }, root: 'homeroot' },
         apply,
-        setData: notBuilt,
+        setData,
         snapshot: () => ({
           surface: surfaceId,
           from: 0,
