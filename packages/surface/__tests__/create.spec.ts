@@ -632,14 +632,19 @@ test('nothing a caller keeps reaches the surface', () => {
   const patch = accepted(surface, [setText('plain', 'y')]).patch
   assert.ok(surface.snapshot().nodes['tt~k61'])
 
-  before = held()
-  patch.nodes = {}
-  patch.css = ''
   const second = moved()
   const r = set(surface, second)
+  before = held()
+  for (const p of [patch, r.patch]) {
+    for (const entry of Object.values(p.nodes)) {
+      entry.content.length = 0
+      entry.attrs.class = 'changed'
+    }
+    p.nodes = {}
+    p.css = ''
+  }
   ;(second.rows.tasks as object[]).push({ id: 'a', title: 'again' })
-  r.patch.nodes.l!.content.length = 0
-  r.patch.css = ''
+  assert.deepEqual(held(), before)
   accepted(surface, [setText('plain', 'z')])
   assert.ok(surface.snapshot().nodes['tt~k61'])
 })
