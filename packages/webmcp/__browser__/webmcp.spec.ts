@@ -1,0 +1,396 @@
+// CUJ 1 and 2: the plugin's tools on the sample application, listed and called in Chromium as an agent in the page would.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import nodeTest, { type TestContext } from 'node:test'
+import { edit } from '../../tools/__tests__/cuj/kit.ts'
+import type { Page } from '../../tools/src/measure/browser.ts'
+import {
+  call,
+  calling,
+  chromium,
+  go,
+  loaded,
+  names,
+  openPage,
+  parse,
+  serveSite,
+  signIn,
+  sleep,
+  snapshot,
+  until,
+} from './fixtures/site.ts'
+
+/** Why the file is skipped: only a browser with no `document.modelContext`. A browser that does not start is a failure. */
+async function noApi() {
+  const server = createServer((_, res) =>
+    res.setHeader('content-type', 'text/html').end('<!doctype html>'),
+  )
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  const b = await chromium()
+  assert.ok(b.ok, JSON.stringify(b))
+  try {
+    const p = await b.browser.newPage()
+    await p.unblock()
+    const { port } = server.address() as AddressInfo
+    assert.ok((await p.goto(`http://127.0.0.1:${port}/`, 10000)).ok)
+    return (await p.evaluate<boolean>(`!!document.modelContext`))
+      ? false
+      : `${b.browser.version} has no document.modelContext`
+  } finally {
+    await b.browser.close()
+    server.closeAllConnections()
+    server.close()
+  }
+}
+const skip = await noApi()
+const test = (name: string, fn: (t: TestContext) => Promise<void>) =>
+  nodeTest(name, { skip }, fn)
+
+type Site = Awaited<ReturnType<typeof serveSite>>
+const failed = (reason: string) => ({ ok: false, reason })
+
+/** `call`, and no result may carry what the backend sent: a row title or the key. */
+async function run(p: Page, name: string, input: unknown = {}) {
+  const result = await call(p, name, input)
+  assert.doesNotMatch(JSON.stringify(result) ?? '', /item |t-1/, name)
+  return result
+}
+
+const set = (selector: string, value: string) =>
+  `{const f = document.querySelector('${selector}'); f.value = ${JSON.stringify(value)}; for (const e of ['input', 'change']) f.dispatchEvent(new Event(e, {bubbles: true}))}`
+const click = (selector: string) =>
+  `document.querySelector('${selector}').click()`
+const attr = (selector: string, name: string) =>
+  `document.querySelector('${selector}').getAttribute('${name}')`
+const FOCUS = `document.activeElement.outerHTML`
+const BARS = `[...document.querySelectorAll('[data-i=chart] > div')]`
+
+const untilTrue = (p: Page, expression: string) =>
+  until(() => p.evaluate<boolean>(expression), expression)
+
+/** Signed in, on `/items/`, once the list and the chart have both had their rows. */
+async function items(p: Page, site: Site) {
+  await signIn(p, site.origin)
+  await go(p, site.origin + '/items/')
+  await untilTrue(p, `${attr('ul[data-l]', 'data-s-live')} === 'ready'`)
+  await p.evaluate(
+    `document.querySelector('[data-i=chart]').scrollIntoView({block: 'center'})`,
+  )
+  await untilTrue(p, `${BARS}.length === 3`)
+  await sleep(300)
+}
+
+/**
+ * Does `act` on one load of a page and the visitor's `gesture` on another, each left to settle, and asserts that both changed
+ * the page and left it equal, with equal backend calls. Returns the calls.
+ */
+async function sameAsVisitor(
+  site: Site,
+  p: Page,
+  q: Page,
+  act: () => Promise<void>,
+  gesture: () => Promise<void>,
+  settled: string,
+) {
+  const after = async (page: Page, does: () => Promise<void>) => {
+    const before = await snapshot(page)
+    const from = site.backend.calls.length
+    await does()
+    await untilTrue(page, settled)
+    await sleep(300)
+    const now = await snapshot(page)
+    assert.notDeepEqual(now, before, 'the page did not change')
+    return { now, calls: site.backend.calls.slice(from) }
+  }
+  const tool = await after(p, act)
+  const visitor = await after(q, gesture)
+  assert.deepEqual(tool.now, visitor.now)
+  assert.deepEqual(tool.calls, visitor.calls)
+  return tool.calls
+}
+
+test('CUJ 1: saveAccount saves as the visitor’s press does', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/account/')
+  const q = await openPage(t, site.origin + '/account/')
+  await sleep(300)
+  const calls = await sameAsVisitor(
+    site,
+    p,
+    q,
+    async () =>
+      assert.deepEqual(await run(p, 'saveAccount', { title: 'Hello' }), {
+        state: 'ready',
+      }),
+    async () => {
+      await q.evaluate(set('[data-key=title]', 'Hello'))
+      await q.evaluate(click('[data-t=saveAccount] [type=submit]'))
+    },
+    `${attr('[data-t=saveAccount]', 'data-s-saved')} === 'on'`,
+  )
+  assert.deepEqual(calls, [{ path: '/save', body: { title: 'Hello', n: 3 } }])
+})
+
+test('CUJ 2: sendContact fills the form, focuses its button and waits for the visitor', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/about/')
+  const q = await openPage(t, site.origin + '/about/')
+  // a textarea holds every line break as LF, so `\r\n` is not "another value"
+  const input = { email: 'a@b.test', message: 'one\r\ntwo' }
+  const calls = await sameAsVisitor(
+    site,
+    p,
+    q,
+    async () =>
+      assert.deepEqual(await run(p, 'sendContact', input), {
+        pending: 'visitor',
+      }),
+    async () => {
+      await q.evaluate(set('[name=email]', input.email))
+      await q.evaluate(set('[name=message]', 'one\ntwo'))
+      await q.evaluate(`document.querySelector('[name=message]').focus()`)
+      await q.tab()
+    },
+    `document.querySelector('[name=message]').value !== ''`,
+  )
+  assert.deepEqual(calls, [])
+  assert.deepEqual(
+    await p.evaluate(
+      `[...document.querySelectorAll('[name=email], [name=message]')].map(f => f.value)`,
+    ),
+    ['a@b.test', 'one\ntwo'],
+  )
+  assert.equal(await p.evaluate(FOCUS), await q.evaluate(FOCUS))
+  assert.ok(await p.evaluate(`document.activeElement.matches('[type=submit]')`))
+  assert.deepEqual(site.posts, [])
+})
+
+for (const [name, button, result, settled] of [
+  [
+    'toggleMenu',
+    '[data-t=toggleMenu]',
+    { state: 'on' },
+    `${attr('[data-s-menu]', 'data-s-menu')} === 'on'`,
+  ],
+  [
+    'sortItems',
+    '[data-t=sortItems]',
+    { state: 'desc' },
+    `${attr('[data-s-order]', 'data-s-order')} === 'desc'`,
+  ],
+  [
+    'openDetails',
+    '[data-t=openDetails]',
+    {},
+    `document.querySelector('[popover]').matches(':popover-open')`,
+  ],
+] as const)
+  test(`${name} does what the visitor’s press does`, async t => {
+    const site = await serveSite(t)
+    const p = await openPage(t, site.origin + '/items/')
+    const q = await openPage(t, site.origin + '/items/')
+    await sleep(300)
+    const calls = await sameAsVisitor(
+      site,
+      p,
+      q,
+      async () => assert.deepEqual(await run(p, name), result),
+      () => q.evaluate(click(button)),
+      settled,
+    )
+    assert.deepEqual(calls, [])
+  })
+
+test('filterItems, signed in, reads as the visitor’s press does', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/')
+  const q = await openPage(t, site.origin + '/')
+  await items(p, site)
+  await items(q, site)
+  const form = '[data-t=filterItems]'
+  const calls = await sameAsVisitor(
+    site,
+    p,
+    q,
+    async () =>
+      assert.deepEqual(await run(p, 'filterItems', { q: 'a' }), {
+        state: 'ready',
+      }),
+    async () => {
+      await q.evaluate(set('[data-key=fq]', 'a'))
+      await q.evaluate(click(`${form} button`))
+    },
+    `document.querySelector('[data-key=fq]').value === 'a' && ${attr(form, 'data-s-live')} === 'ready'`,
+  )
+  assert.deepEqual(calls, [{ path: '/items?q=a', auth: 'Bearer t-1' }])
+})
+
+// an act has no gesture of the visitor's to compare with
+test('highlight returns the island’s reply', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const bar = `${BARS}[0].style.background`
+  const before = await p.evaluate<string>(bar)
+  assert.deepEqual(await run(p, 'highlight', { row: 0 }), { found: true })
+  assert.notEqual(await p.evaluate(bar), before)
+  assert.deepEqual(await run(p, 'highlight', { row: '0' }), failed('invalid'))
+})
+
+for (const [what, reason, title, before] of [
+  ['a number for a text', 'invalid', 5, ''],
+  // an input drops line breaks, so the form would send another value
+  ['a line break in a text', 'invalid', 'a\nb', ''],
+  [
+    'the trap field filled',
+    'not-started',
+    'Hello',
+    set('[data-t=saveAccount] [name=website]', 'x'),
+  ],
+  [
+    // no resize: that would take the tool off the list
+    'the form hidden',
+    'not-ready',
+    'Hello',
+    `document.querySelector('[data-t=saveAccount]').style.display = 'none'`,
+  ],
+] as const)
+  test(`saveAccount with ${what} is ${reason} and sends nothing`, async t => {
+    const site = await serveSite(t)
+    const p = await openPage(t, site.origin + '/account/')
+    if (before) await p.evaluate(before)
+    assert.deepEqual(await run(p, 'saveAccount', { title }), failed(reason))
+    await sleep(500)
+    assert.deepEqual(
+      site.backend.calls.filter(c => c.path === '/save'),
+      [],
+    )
+  })
+
+/** The sample with `sendContact` sending at once: its tool no longer waits for the visitor. */
+const unconfirmed = (t: TestContext) =>
+  serveSite(t, {
+    prepare: dir =>
+      edit(
+        dir,
+        'pages/about.json',
+        ['root', 'children', 2, 'tool', 'confirm'],
+        undefined,
+      ),
+  })
+
+test('a static form without confirm posts once, as the visitor’s press does', async t => {
+  const site = await unconfirmed(t)
+  const p = await openPage(t, site.origin + '/about/')
+  const q = await openPage(t, site.origin + '/about/')
+  const input = { email: 'a@b.test', message: 'one\r\ntwo' }
+  assert.equal(await run(p, 'sendContact', input), undefined)
+  await until(() => site.posts.length, 'no post')
+  await sleep(500)
+  assert.equal(site.posts.length, 1)
+  await q.evaluate(set('[name=email]', input.email))
+  await q.evaluate(set('[name=message]', input.message))
+  await q.evaluate(click('[data-t=sendContact] [type=submit]'))
+  await until(() => site.posts.length > 1, 'no post from the press')
+  await sleep(300)
+  assert.deepEqual(await snapshot(p), await snapshot(q))
+  assert.equal(site.posts.length, 2)
+  assert.deepEqual(site.posts[0], site.posts[1])
+  assert.equal(
+    new URLSearchParams(site.posts[0]!.body).get('message'),
+    'one\r\ntwo',
+  )
+})
+
+for (const [what, email] of [
+  ['a bad email', 'nope'],
+  // the control strips the spaces, so the form would send another value
+  ['spaces around the email', ' a@b.test '],
+] as const)
+  test(`a static form with ${what} is invalid and posts nothing`, async t => {
+    const site = await unconfirmed(t)
+    const p = await openPage(t, site.origin + '/about/')
+    assert.deepEqual(
+      await run(p, 'sendContact', { email, message: 'hi' }),
+      failed('invalid'),
+    )
+    await sleep(500)
+    assert.deepEqual(site.posts, [])
+  })
+
+test('sortItems is listed at desktop width and not at phone width, changing on resize', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/items/')
+  const listed = async () => (await names(p)).includes('sortItems')
+  assert.ok(await listed())
+  await p.evaluate(`window.same = 1`)
+  await p.setViewport(390, 900)
+  await until(async () => !(await listed()), 'still listed at 390')
+  assert.ok((await names(p)).includes('toggleMenu'))
+  await p.setViewport(1280, 900)
+  await until(listed, 'not listed again at 1280')
+  assert.equal(await p.evaluate(`window.same`), 1, 'the page was reloaded')
+})
+
+test('the browser lists the hints', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/items/')
+  // read-only, consequential, untrusted content
+  const hints = () =>
+    p.evaluate<Record<string, boolean[]>>(
+      `document.modelContext.getTools().then(all => Object.fromEntries(all.map(t => [t.name, [!!t.annotations.readOnlyHint, !!t.annotations.consequentialHint, !!t.annotations.untrustedContentHint]])))`,
+    )
+  const onItems = await hints()
+  assert.deepEqual(onItems.filterItems, [true, false, false])
+  assert.deepEqual(onItems.highlight, [false, false, true])
+  await go(p, site.origin + '/account/')
+  assert.deepEqual((await hints()).saveAccount, [false, true, false])
+})
+
+test('a menu link to a page with tools loads it in full (Review Focus 3)', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/')
+  await p.evaluate(`window.same = 1`)
+  await p.evaluate(click('nav a[href="/items"]'))
+  await until(
+    // the document the evaluation ran in may go away under it
+    () =>
+      p
+        .evaluate<boolean>(`!window.same && location.pathname === '/items'`)
+        .catch(() => false),
+    'no full load',
+  )
+  await loaded(p)
+  assert.ok((await names(p)).includes('toggleMenu'))
+})
+
+test('signed out, filterItems answers error (Review Focus 4)', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/items/')
+  assert.deepEqual(await run(p, 'filterItems', { q: 'a' }), { state: 'error' })
+})
+
+test('a resize while a call is in flight does not drop it (Review Focus 5)', async t => {
+  // the filter form sends only `q`
+  const site = await serveSite(t, { delay: { '/items?q=a': 1500 } })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  await p.evaluate(
+    `window.result = null; ${calling('filterItems', { q: 'a' })}.then(r => window.result = r, e => window.result = JSON.stringify(String(e))); 0`,
+  )
+  await until(
+    () => site.backend.calls.some(c => c.path === '/items?q=a'),
+    'no request',
+  )
+  await p.setViewport(390, 900)
+  await until(
+    async () => !(await names(p)).includes('sortItems'),
+    'the tools were not registered again',
+  )
+  assert.equal(await p.evaluate(`window.result`), null, 'not in flight')
+  await untilTrue(p, `window.result !== null`)
+  assert.deepEqual(parse(await p.evaluate<string>(`window.result`)), {
+    state: 'ready',
+  })
+})
