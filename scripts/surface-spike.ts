@@ -367,18 +367,24 @@ async function goto(page: Page, url: string): Promise<void> {
   if (!r.ok) throw new Error(`${url} did not load: ${r.problem}`)
 }
 
-const BLANK =
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}</style></head><body><div id="host" style="width:1200px"></div></body></html>'
+const blank = (body = '') =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;${body}}</style></head><body><div id="host" style="width:1200px"></div></body></html>`
 
 /** A blank page with the fixture drawn in a shadow root, as `window.root`. */
 async function mounted(
   { page, serve }: Ctx,
   css: string,
   nodes: Record<string, Entry>,
-  file: { name: string; policy?: string } = { name: 'blank.html' },
+  file: { name: string; policy?: string; body?: string } = {
+    name: 'blank.html',
+  },
 ): Promise<void> {
   const origin = await serve({
-    [file.name]: { type: 'text/html', body: BLANK, policy: file.policy },
+    [file.name]: {
+      type: 'text/html',
+      body: blank(file.body),
+      policy: file.policy,
+    },
   })
   await goto(page, `${origin}/${file.name}`)
   await page.evaluate(mountScript)
@@ -452,6 +458,18 @@ QUESTIONS.push([
       key: 'states',
       ops: [
         { op: 'setText', tree: { page: 'home' }, id: 'title', text: 'Renamed' },
+        // a new child changes the holder's own entry, so `box` is applied again
+        {
+          op: 'add',
+          tree: { page: 'home' },
+          parent: 'box',
+          index: 1,
+          node: {
+            id: 'inbox',
+            kind: 'text',
+            props: { level: 'p', runs: [{ text: 'Inside' }] },
+          },
+        },
       ],
     })
     if (!planned.ok)
@@ -460,20 +478,34 @@ QUESTIONS.push([
       before,
       toEntries(compileFragment(f, planned.doc).tree),
     )
-    const patched = await page.evaluate<{ title: string; menu: string }>(
-      `apply(root, ${JSON.stringify(changed)}); last.abort(); last = run(); ({ title: q('title').textContent, menu: menu() })`,
+    const patched = await page.evaluate<{
+      title: string
+      inside: string | undefined
+      menu: string
+    }>(
+      `apply(root, ${JSON.stringify(changed)}); last.abort(); last = run(); ({ title: q('title').textContent, inside: q('box').querySelector('[data-id="inbox"]')?.textContent, menu: menu() })`,
     )
-    if (!changed.title || patched.title !== 'Renamed')
-      throw new Error(`the patch did not land: title is "${patched.title}"`)
+    if (
+      !changed.title ||
+      !changed.box ||
+      patched.title !== 'Renamed' ||
+      patched.inside !== 'Inside'
+    )
+      throw new Error(
+        `the patch did not land: ${JSON.stringify({ changed: Object.keys(changed), ...patched })}`,
+      )
     // the control: with one run left in place and a second added, a click toggles twice
     const doubled = await page.evaluate<Click>('run(); click()')
-    if (doubled.writes !== 2 || doubled.menu !== patched.menu)
-      throw new Error(
-        `a doubled listener was not seen: ${JSON.stringify(doubled)}`,
-      )
     return {
-      verdict: clicked.menu === 'on' && patched.menu === 'on' ? 'pass' : 'fail',
-      detail: `after 3 runs one click: data-s-menu ${clicked.menu}, written ${clicked.writes} time(s), aria-expanded ${clicked.expanded}; after patching ${JSON.stringify(Object.keys(changed))} and a re-run: ${patched.menu}; control (a second run without abort): written ${doubled.writes} times, stays ${doubled.menu}`,
+      verdict:
+        clicked.menu === 'on' &&
+        clicked.writes === 1 &&
+        patched.menu === 'on' &&
+        doubled.writes === 2 &&
+        doubled.menu === patched.menu
+          ? 'pass'
+          : 'fail',
+      detail: `after 3 runs one click: data-s-menu ${clicked.menu}, written ${clicked.writes} time(s), aria-expanded ${clicked.expanded}; after patching ${JSON.stringify(Object.keys(changed))} and a re-run: ${patched.menu}; control (a second run without abort): written ${doubled.writes} time(s), then ${doubled.menu}`,
     }
   },
 ])
@@ -492,11 +524,25 @@ const PROPERTIES = [
   'border-top-width',
 ]
 
+/** Inherited properties a host page may set; each is also read in the second comparison. */
+const INHERITED = [
+  'letter-spacing',
+  'word-spacing',
+  'text-align',
+  'text-transform',
+  'font-weight',
+  'font-style',
+  'visibility',
+  'white-space',
+]
+const HOSTILE =
+  'letter-spacing:3px;word-spacing:5px;text-align:center;text-transform:uppercase;font:italic 700 24px monospace;line-height:3;color:rgb(200,0,0);visibility:hidden;white-space:pre'
+
 /** Page source: the computed values of every `[data-id]` under `scope`, and the site's markup without what the states script adds. */
-const read = (scope: string) => `({
+const read = (scope: string, properties = PROPERTIES) => `({
   values: Object.fromEntries([...${scope}.querySelectorAll('[data-id]')].flatMap(el => {
     const s = getComputedStyle(el)
-    return ${JSON.stringify(PROPERTIES)}.map(p => [el.getAttribute('data-id') + ' ' + p, s.getPropertyValue(p)])
+    return ${JSON.stringify(properties)}.map(p => [el.getAttribute('data-id') + ' ' + p, s.getPropertyValue(p)])
   })),
   markup: ${scope}.querySelector('.s-site').outerHTML.replaceAll(/ aria-expanded="[^"]*"/g, ''),
 })`
@@ -520,6 +566,8 @@ QUESTIONS.push([
     await goto(page, `${origin}/reference.html`)
     type Read = { values: Record<string, string>; markup: string }
     const expected = await page.evaluate<Read>(read('document'))
+    const all = [...PROPERTIES, ...INHERITED]
+    const wide = await page.evaluate<Read>(read('document', all))
     const errors = page.errors.splice(0)
     const { tree, css } = compileFragment(f)
     const nodes = toEntries(tree)
@@ -528,6 +576,25 @@ QUESTIONS.push([
     errors.push(...page.errors.splice(0))
     if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`)
     const differ = sameValues(expected.values, actual.values)
+
+    await mounted(ctx, css, nodes, { name: 'hostile.html', body: HOSTILE })
+    const spacing = await page.evaluate<string>(
+      'getComputedStyle(document.body).letterSpacing',
+    )
+    if (spacing !== '3px')
+      throw new Error(`the host page's body styles were not in force`)
+    const hosted = await page.evaluate<Read>(read('root', all))
+    const leaked = sameValues(wide.values, hosted.values)
+    // per property: how many elements differ, and the first
+    const byProperty = all.flatMap(p => {
+      const keys = leaked.filter(k => k.endsWith(` ${p}`))
+      const k = keys[0]
+      return k
+        ? [
+            `${p} x${keys.length} (${k.split(' ')[0]}: ${wide.values[k]} != ${hosted.values[k]})`,
+          ]
+        : []
+    })
 
     await mounted(ctx, css, nodes, {
       name: 'strict.html',
@@ -561,6 +628,7 @@ QUESTIONS.push([
           .slice(0, 10)
           .map(k => `${k}: ${expected.values[k]} != ${actual.values[k]}`),
         `same markup as the compiled page: ${expected.markup === actual.markup ? 'yes' : 'no'}`,
+        `on a host whose body sets inherited properties: ${Object.keys(wide.values).length} values compared, ${leaked.length} differ${byProperty.length ? `: ${byProperty.join(', ')}` : ''}`,
         `under style-src 'self': (a) the adopted sheet ${adopted ? 'applies' : 'does not apply'}, (b) a style attribute set by script ${inline ? 'takes effect' : 'is blocked'}`,
       ].join('; '),
     }
