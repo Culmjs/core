@@ -43,19 +43,30 @@ export function hostAgent(d: Document, w: Window) {
     return true
   }
   function fill(form: Element, e: any, input: any) {
+    const found: [HTMLInputElement, string][] = []
+    // every field is found before one is written
     for (const k in e.p) {
       if (!Object.hasOwn(input, k)) continue
-      // a hidden control of the same name may come first
       const all = [
         ...form.querySelectorAll(
           '[' + (e.l ? 'data-key' : 'name') + '="' + e.p[k] + '"]',
         ),
       ] as HTMLInputElement[]
-      const f =
-        all.find(x => x.type != 'hidden' && x.getClientRects().length) ||
-        all.find(x => x.type != 'hidden')
+      // a live script reads the first match; by name, a hidden control may come first
+      const f = e.l
+        ? all[0]
+        : all.find(x => x.type != 'hidden' && x.getClientRects().length) ||
+          all.find(x => x.type != 'hidden')
       if (!f) return false
-      f.value = '' + input[k]
+      found.push([f, '' + input[k]])
+    }
+    for (const [f, given] of found) {
+      // a textarea holds every line break as LF
+      const v = f.type == 'textarea' ? given.replace(/\r\n?/g, '\n') : given
+      f.value = v
+      // never send other than what was given: a control may change it, and does not cap a script's write
+      if (f.value != v || (f.maxLength >= 0 && v.length > f.maxLength))
+        return false
       for (const t of ['input', 'change'])
         f.dispatchEvent(new Event(t, { bubbles: true }))
     }
@@ -121,7 +132,7 @@ export function hostAgent(d: Document, w: Window) {
         return { pending: 'visitor' }
       }
       if (!form.checkValidity()) return fail('invalid')
-    }
+    } else if (e.p) return fail('invalid')
     const go = () =>
       press.tagName == 'FORM' ? press.requestSubmit() : press.click()
     return e.l ? settle(x, go) : go()

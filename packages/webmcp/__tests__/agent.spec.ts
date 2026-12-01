@@ -13,7 +13,7 @@ class El extends EventTarget {
   parent: El | null = null
   shown = true
   valid = true
-  value = ''
+  held = ''
   textContent = ''
   watches: Watch[] = []
   /** What was done to the element, shared by the whole document. */
@@ -25,6 +25,21 @@ class El extends EventTarget {
     this.attrs = attrs
     this.kids = kids
     for (const k of kids) k.parent = this
+  }
+  // a control cleans what a script writes: line breaks, and spaces around an email
+  get value() {
+    return this.held
+  }
+  set value(v: string) {
+    if (this.tag === 'textarea') this.held = v.replace(/\r\n?/g, '\n')
+    else {
+      const line = v.replace(/[\r\n]/g, '')
+      this.held = this.type === 'email' ? line.trim() : line
+    }
+  }
+  /** Not enforced on a script's write, as in the browser. */
+  get maxLength() {
+    return Number(this.attrs.maxlength ?? -1)
   }
   get tagName() {
     return this.tag.toUpperCase()
@@ -303,7 +318,7 @@ test('click: with `s` the state of the nearest holder, without it an empty resul
   assert.deepEqual(page.log, ['click menu', 'click menu'])
 })
 
-/** A form with a hidden control and a not-shown field of the same name before the one the visitor sees. */
+/** A form; a static one has a hidden control and a not-shown field of the same name before the one the visitor sees. */
 function formPage(attr: 'name' | 'data-key', key = 'title') {
   const hidden = h('input', { type: 'hidden', [attr]: key })
   const unseen = h('input', { [attr]: key })
@@ -314,8 +329,7 @@ function formPage(attr: 'name' | 'data-key', key = 'title') {
   const form = h(
     'form',
     { id: 'form', 'data-t': 'save', 'data-s-live': 'loading' },
-    hidden,
-    unseen,
+    ...(attr === 'name' ? [hidden, unseen] : []),
     field,
     count,
     submit,
@@ -347,8 +361,6 @@ test('live form: fields set, input then change, one requestSubmit, the settled s
   await flush()
   assert.equal(f.field.value, 'Hello')
   assert.equal(f.count.value, '3')
-  assert.equal(f.hidden.value, '')
-  assert.equal(f.unseen.value, '')
   assert.deepEqual(f.events, ['input true Hello', 'change true Hello'])
   assert.deepEqual(page.log, ['requestSubmit form'])
   settle('ready')
@@ -636,5 +648,103 @@ test("no result holds a string the page's rows hold", async () => {
   settle('ready')
   const result = await got
   assert.deepEqual(result, { state: 'ready' })
+  assert.ok(!JSON.stringify(result).includes('SECRET'))
+})
+
+test('live form: the first data-key match is filled, the one the live script reads', async () => {
+  const first = h('input', { 'data-key': 'title' })
+  first.shown = false
+  const second = h('input', { 'data-key': 'title' })
+  const form = h('form', { 'data-t': 'save' }, first, second)
+  const settle = live(form)
+  const page = boot([save({ l: 1 })], [form])
+  const got = page.call('save', { title: 'a' })
+  await flush()
+  assert.equal(first.value, 'a')
+  assert.equal(second.value, '')
+  settle('ready')
+  assert.deepEqual(await got, { state: 'ready' })
+})
+
+test('invalid: a value the control would change or that is too long is not sent', async () => {
+  const invalid = { ok: false, reason: 'invalid' }
+  for (const [attrs, title] of [
+    [{}, 'a\nb'],
+    [{ type: 'email' }, ' a@b.c '],
+    [{ maxlength: '3' }, 'abcd'],
+    [{ maxlength: '0' }, 'a'],
+  ] as const)
+    for (const w of [undefined, 1]) {
+      const field = h('input', { name: 'title', ...attrs })
+      const submit = h('button', { type: 'submit' })
+      const form = h('form', { 'data-t': 'save' }, field, submit)
+      const page = boot([save({ w })], [form])
+      assert.deepEqual(await page.call('save', { title }), invalid, title)
+      assert.deepEqual(page.log, [])
+      assert.equal(submit.focused, false)
+    }
+  const field = h('input', { name: 'title', maxlength: '3' })
+  const page = boot([save()], [h('form', { 'data-t': 'save' }, field)])
+  assert.equal(await page.call('save', { title: 'abc' }), undefined)
+  assert.equal(page.log.length, 1)
+})
+
+test('a textarea takes CRLF and CR as LF', async () => {
+  const field = h('textarea', { name: 'title' })
+  const page = boot([save()], [h('form', { id: 'f', 'data-t': 'save' }, field)])
+  assert.equal(await page.call('save', { title: 'a\r\nb\rc' }), undefined)
+  assert.equal(field.value, 'a\nb\nc')
+  assert.deepEqual(page.log, ['requestSubmit f'])
+})
+
+test('invalid: a missing field leaves every field as it was', async () => {
+  const field = h('input', { name: 'title' })
+  field.value = 'before'
+  const page = boot([save()], [h('form', { 'data-t': 'save' }, field)])
+  assert.deepEqual(await page.call('save', { title: 'a', count: 1 }), {
+    ok: false,
+    reason: 'invalid',
+  })
+  assert.equal(field.value, 'before')
+  assert.deepEqual(page.log, [])
+})
+
+test('an omitted optional parameter keeps what its field holds', async () => {
+  const f = formPage('name')
+  f.count.value = '7'
+  const page = boot([save()], [f.form])
+  await page.call('save', { title: 'a' })
+  assert.equal(f.count.value, '7')
+  assert.deepEqual(page.log, ['requestSubmit form'])
+})
+
+test('invalid: a trigger-loaded tool with parameters and no form is not pressed', async () => {
+  const node = h('div', { 'data-t': 'find' })
+  const fire = h('button', { id: 'go', 'data-tf': 'find' })
+  const { page } = trigger(node, fire, [node, fire])
+  const got = page.call('find', { q: 'oak' })
+  await flush()
+  // a call that did press would wait for the live script: let it time out, not hang
+  mock.timers.tick(10_000)
+  assert.deepEqual(await got, {
+    ok: false,
+    reason: 'invalid',
+  })
+  assert.deepEqual(page.log, [])
+})
+
+test('a click result holds only the state, not what the page shows', async () => {
+  const row = h('li')
+  const button = h('button', { 'data-t': 'open' })
+  const holder = h('div', { 'data-s-panel': 'shut' }, button, row)
+  button.addEventListener('click', () => {
+    row.textContent = 'SECRET'
+    row.setAttribute('data-note', 'SECRET')
+    holder.textContent = 'SECRET'
+    holder.setAttribute('data-s-panel', 'open')
+  })
+  const page = boot([entry('open', 'c', { s: 'panel' })], [holder])
+  const result = await page.call('open')
+  assert.deepEqual(result, { state: 'open' })
   assert.ok(!JSON.stringify(result).includes('SECRET'))
 })
