@@ -2,7 +2,7 @@
 //   node --conditions=@culmjs/source --import tsx scripts/surface-spike.ts
 // A row it could not observe prints `not answered: <reason>` and is never a pass.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { arch, cpus, release, tmpdir, totalmem, type } from 'node:os'
+import { arch, cpus, loadavg, release, tmpdir, totalmem, type } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -248,14 +248,17 @@ export function fixture(elements?: number): {
 export function compileFragment(
   f: ReturnType<typeof fixture>,
   doc: SiteDocument = f.doc,
-  o: { splitMail?: boolean } = {},
+  o: { splitMail?: boolean; validated?: boolean } = {},
 ): { tree: HtmlNode; css: string; elements: number } {
   const options = {
     registry: f.registry,
     data: f.data,
     mode: 'measure' as const,
   }
-  const checked = checkedInput(doc, options)
+  // `validated`: the caller's `plan` already validated `doc`; neither it nor the rows are checked again
+  const checked = o.validated
+    ? { doc, problems: [] }
+    : checkedInput(doc, options)
   const bad = (problems: { message: string }[]) =>
     new Error(problems.map(p => p.message).join(' '))
   if (checked.problems.length) throw bad(checked.problems)
@@ -1433,8 +1436,17 @@ QUESTIONS.push([
     const times: string[] = []
     const sizes: string[] = []
     let full: number[] = []
+    const once: string[] = []
     let resolution = 0
-    for (const n of SIZES) {
+    const load = () =>
+      loadavg()
+        .map(v => v.toFixed(2))
+        .join('/')
+    let loaded = ''
+    // the first round is a discarded warm-up
+    for (const [round, n] of [SIZES.at(-1)!, ...SIZES].entries()) {
+      const warmUp = round === 0
+      if (round === 1) loaded = load()
       const f = fixture(n)
       const base = compileFragment(f)
       const before = toEntries(base.tree)
@@ -1458,6 +1470,22 @@ QUESTIONS.push([
       const fulls: number[] = []
       const byOp = { setText: [] as number[], add: [] as number[] }
       const patches: Record<string, string> = {}
+      const ops: Op[] = []
+      const diffs: [Record<string, Entry>, string | null][] = []
+      // plan to diff, the Node part of a batch
+      const batch = (i: number, validated: boolean) => {
+        const planned = plan(f.doc, f.registry, {
+          site: 'surface',
+          baseRevision: 0,
+          key: `k${i}`,
+          ops: [ops[i]!],
+        })
+        if (!planned.ok)
+          throw new Error(planned.problems.map(p => p.message).join(' '))
+        const next = compileFragment(f, planned.doc, { validated })
+        const changed = diffEntries(before, toEntries(next.tree))
+        return { next, changed }
+      }
       for (let i = 0; i < BATCHES; i++) {
         const kind = i % 2 ? 'add' : 'setText'
         const op: Op =
@@ -1474,17 +1502,9 @@ QUESTIONS.push([
                   props: { level: 'p', runs: [{ text: `Added ${i}` }] },
                 },
               }
+        ops.push(op)
         const t = performance.now()
-        const planned = plan(f.doc, f.registry, {
-          site: 'surface',
-          baseRevision: 0,
-          key: `k${i}`,
-          ops: [op],
-        })
-        if (!planned.ok)
-          throw new Error(planned.problems.map(p => p.message).join(' '))
-        const next = compileFragment(f, planned.doc)
-        const changed = diffEntries(before, toEntries(next.tree))
+        const { next, changed } = batch(i, false)
         const inNode = performance.now() - t
 
         const [id, written] =
@@ -1533,6 +1553,7 @@ QUESTIONS.push([
           throw new Error(
             `${kind} did not land: ${JSON.stringify({ text: r.text, elements: r.elements, expected: elements })}`,
           )
+        diffs.push([changed, css])
         node.push(inNode)
         paged.push(r.patch)
         sum.push(inNode + r.patch)
@@ -1542,7 +1563,19 @@ QUESTIONS.push([
           JSON.stringify({ nodes: changed, ...(css === null ? {} : { css }) }),
         )} B (css ${css === null ? 'not sent' : `${bytes(css)} B`}, ${Object.keys(changed).length} entries)`
       }
+      // apart from the loop above, so the main figure carries none of this work
+      const sumOnce = diffs.map((main, i) => {
+        const t = performance.now()
+        const { next, changed } = batch(i, true)
+        const inNode = performance.now() - t
+        const css = next.css === base.css ? null : next.css
+        if (!isDeepStrictEqual([changed, css], main))
+          throw new Error(`batch ${i}: validating once changes the patch`)
+        return inNode + paged[i]!
+      })
+      if (warmUp) continue
       if (n === 300) full = fulls
+      once.push(`${n}: ${both(sumOnce)}`)
       p95.push([n, percentile(sum, 95)])
       times.push(
         `${n}: sum ${both(sum)} (Node ${both(node)}, page ${both(paged)}; setText sum ${both(byOp.setText)}, add sum ${both(byOp.add)})`,
@@ -1580,7 +1613,10 @@ QUESTIONS.push([
       detail: [
         `figures from throwaway code; largest element count whose p95 sum is at most 8 ms: ${within(p95)}`,
         `ms as median/p95 of ${BATCHES} batches (half setText, half add), each over a freshly mounted base state; sum is per batch plan to applied patch with forced layout, no transport, parsing of the patch or paint; the p95 of the parts do not add up to the p95 of the sum`,
+        `one discarded warm-up round of ${BATCHES} batches at ${SIZES.at(-1)} before the first size`,
+        `load average (1/5/15 min, ${cpus().length} CPUs) ${loaded} after the warm-up, ${load()} after the last size`,
         ...times,
+        `estimate only, not the figure above: what a design that validates once could reach, sum as median/p95 with the planned document compiled through prepare and siteElement without checkedInput (document and row checks skipped, same patch; Node timed in a second pass, page times reused): ${once.join(', ')}`,
         `page timer step ${ms(resolution)} ms`,
         `bytes of JSON.stringify, uncompressed: ${sizes.join('; ')}`,
         `full state into an empty root at 300 (new sheet, apply, forced layout): ${both(full)} ms over ${full.length} runs`,
