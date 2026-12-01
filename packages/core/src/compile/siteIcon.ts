@@ -1,3 +1,5 @@
+import type { HtmlNode } from './html.ts'
+
 /** A fetched icon: 'set:name' -> the text of its .svg file in the site's folder. */
 export type SiteIcons = Record<string, string>
 
@@ -118,4 +120,41 @@ export function siteIcon(
   body = body.replace(/<(?!g\b)([a-z]+)((?: [^<>]*)?)><\/\1>/g, '<$1$2/>')
   if (open.length || !body) return undefined
   return { viewBox: head[1]!, body }
+}
+
+// not `TAG` and `ATTR`: built-in icons write `x1`, and widening those would change which site files pass
+const BODY_TAG = /^\s*<(\/?)([a-z]+)((?:\s+[a-z0-9-]+="[^"]*")*)\s*(\/?)>/
+const BODY_ATTR = /\s+([a-z0-9-]+)="([^"]*)"/g
+
+/** An icon body (built in, or from `siteIcon`) as elements, for a renderer that takes no markup. Throws on anything outside the lists. */
+export function iconElements(body: string): HtmlNode[] {
+  const top: HtmlNode[] = []
+  const open: HtmlNode[] = []
+  const bad = () => new Error(`not an icon body: ${body.slice(0, 80)}`)
+  let rest = body
+  while (rest.trim()) {
+    const m = BODY_TAG.exec(rest)
+    if (!m || !ELEMENTS.has(m[2]!)) throw bad()
+    rest = rest.slice(m[0].length)
+    const [, closing, tag, attrText, self] = m as unknown as string[]
+    if (closing) {
+      if (attrText || self || open.pop()?.tag !== tag) throw bad()
+      continue
+    }
+    const attrs: Record<string, string> = {}
+    for (const [, k, v] of attrText!.matchAll(BODY_ATTR)) {
+      if (!ATTRS.has(k!) || Object.hasOwn(attrs, k!)) throw bad()
+      if (!VALUE.test(v!) || /url\s*\(/i.test(v!)) throw bad()
+      attrs[k!] = v!
+    }
+    const el: HtmlNode = { tag: tag!, attrs }
+    const parent = open.at(-1)
+    // as `siteIcon`: only a `g` holds other elements
+    if (parent && parent.tag !== 'g') throw bad()
+    if (parent) (parent.children ??= []).push(el)
+    else top.push(el)
+    if (!self) open.push(el)
+  }
+  if (open.length) throw bad()
+  return top
 }

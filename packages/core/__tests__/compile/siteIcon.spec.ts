@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { HtmlNode } from '../../src/compile/html.ts'
+import { ICONS } from '../../src/compile/icons.ts'
 import {
   ICON_LICENCES,
   ICON_NAME_RE,
+  iconElements,
   siteIcon,
 } from '../../src/compile/siteIcon.ts'
 
@@ -73,4 +76,45 @@ test('names and licences', () => {
     'CC-BY-3.0',
     'CC-BY-4.0',
   ])
+})
+
+test('every built-in icon body reads back as elements with every attribute', () => {
+  for (const [name, body] of Object.entries(ICONS)) {
+    const els = iconElements(body)
+    const tags = body.match(/<[a-z]+/g)!.length
+    const count = (e: HtmlNode): number =>
+      1 + (e.children ?? []).reduce((n, c) => n + count(c as HtmlNode), 0)
+    assert.equal(
+      els.reduce((n, e) => n + count(e), 0),
+      tags,
+      name,
+    )
+    const attrs = [...body.matchAll(/ ([a-z0-9-]+)="/g)].length
+    const got = (e: HtmlNode): number =>
+      Object.keys(e.attrs ?? {}).length +
+      (e.children ?? []).reduce((n, c) => n + got(c as HtmlNode), 0)
+    assert.equal(
+      els.reduce((n, e) => n + got(e), 0),
+      attrs,
+      name,
+    )
+  }
+  assert.deepEqual(iconElements('<g fill="none"><path d="M0 0"/></g>'), [
+    {
+      tag: 'g',
+      attrs: { fill: 'none' },
+      children: [{ tag: 'path', attrs: { d: 'M0 0' } }],
+    },
+  ])
+  for (const bad of [
+    '<script></script>',
+    '<path onload="x" d="M0 0"/>',
+    '<path d="M0 0"/>text',
+    '<g><path d="M0 0"/>',
+    '</g>',
+    '<path d="M0 0"><path d="M1 1"/></path>',
+    '<path d="M0 0" fill="url(#a)"/>',
+    '<path d="M0 0" d="M1 1"/>',
+  ])
+    assert.throws(() => iconElements(bad), bad)
 })

@@ -33,7 +33,7 @@ function classesOf(e: HtmlNode | string, into = new Set<string>()) {
 }
 
 /** Splits the top-level rules of a stylesheet, reading through quoted strings; an at-rule with a block keeps its inner rules apart. */
-function ruleList(css: string): { head: string; body: string }[] {
+export function ruleList(css: string): { head: string; body: string }[] {
   const out: { head: string; body: string }[] = []
   let depth = 0
   let start = 0
