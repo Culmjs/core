@@ -11,7 +11,7 @@ import type {
   SurfaceOp,
   SurfaceProfile,
 } from '@culmjs/core'
-import { canonicalJson } from '@culmjs/core/internal/projection'
+import { canonicalJson, MAX_OPS } from '@culmjs/core/internal/projection'
 import { changed, entries } from './patch.ts'
 import type { Patch } from './types.ts'
 
@@ -129,7 +129,14 @@ function readData(
         },
       ])
     const parsed: unknown = JSON.parse(text)
-    return isData(parsed) ? { ok: true, data: parsed } : bad
+    return isData(parsed)
+      ? { ok: true, data: parsed }
+      : refused([
+          invalid(
+            'The data must be { rows: { <source>: [ ... ] } }, with values, if given, an object.',
+            'data',
+          ),
+        ])
   } catch {
     return bad
   }
@@ -268,6 +275,13 @@ export function createSurface(
             'baseRevision',
             'baseRevision must be a whole number.',
           )
+        // plan's own cap, asked first so a longer list is never written out
+        if (Array.isArray(ops) && ops.length > MAX_OPS)
+          return rejected(
+            'RESOURCE_LIMIT_EXCEEDED',
+            'ops',
+            `At most ${MAX_OPS} operations in one batch.`,
+          )
         let request: string
         try {
           request = canonicalJson({ baseRevision, ops })
@@ -292,6 +306,13 @@ export function createSurface(
             'REVISION_CONFLICT',
             'baseRevision',
             `The surface is at revision ${held.revision}, not ${baseRevision}.`,
+          )
+        // `createSurface` would refuse to restore an unsafe revision
+        if (!Number.isSafeInteger(held.revision + 1))
+          return rejected(
+            'RESOURCE_LIMIT_EXCEEDED',
+            'revision',
+            'The surface is at the highest revision it can have.',
           )
         // parsed from the request, so what is planned and kept shares nothing with the caller
         const planned = plan(

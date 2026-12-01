@@ -8,6 +8,7 @@ import {
   PROFILE,
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
+import { plan } from '../../core/src/index.ts'
 import { createSurface } from '../src/index.ts'
 import type { Surface } from '../src/index.ts'
 import { home, listDoc, make, merge, P, registry, rows, text } from './kit.ts'
@@ -586,6 +587,7 @@ test('patches with their css fold into the full state', () => {
   const surface = listed()
   let state = surface.snapshot()
   const fold = (r: { patch: typeof state }) => {
+    assert.equal(r.patch.from, state.v)
     state = merge(state, r.patch)
     assert.deepEqual(state, surface.snapshot())
   }
@@ -701,4 +703,75 @@ test('setData and apply refuse each other while one is being applied', () => {
   }
   assert.equal(surface.state().revision, 1)
   accepted(surface, [text('in', 'In')])
+})
+
+test('state() can always be restored: a revision never passes the safe integers', () => {
+  const max = Number.MAX_SAFE_INTEGER
+  const surface = make({
+    look: undefined,
+    document: surfaceDoc(),
+    revision: max - 1,
+  })
+  const k = { key: 'k' }
+  const last = accepted(surface, [text('t', 'Hi')], k)
+  assert.equal(last.revision, max)
+  const p = refusal(surface, [text('u', 'U')])
+  assert.deepEqual([p.code, p.path], ['RESOURCE_LIMIT_EXCEEDED', 'revision'])
+  assert.deepEqual(accepted(surface, [text('t', 'Hi')], k), last)
+  const { document, revision } = surface.state()
+  assert.ok(stored(document, { revision }).ok)
+})
+
+test('too many ops are refused before they are written as JSON', () => {
+  const surface = make()
+  const planned = plan(
+    surface.state().document,
+    registry(),
+    {
+      site: 'surface',
+      key: 'surface',
+      baseRevision: 0,
+      ops: Array.from({ length: 201 }, () => remove('x')) as never,
+    },
+    undefined,
+    P,
+  )
+  assert.ok(!planned.ok)
+  let written = 0
+  const ops = Array.from({ length: 201 }, () => ({
+    toJSON: () => ++written,
+  }))
+  assert.deepEqual(refusal(surface, ops), planned.problems[0])
+  assert.equal(written, 0)
+})
+
+test('data of the wrong shape is told the shape', () => {
+  const shape =
+    'The data must be { rows: { <source>: [ ... ] } }, with values, if given, an object.'
+  const surface = make()
+  for (const data of [{}, null, 'x', { rows: [] }]) {
+    assert.equal(problems(create({ data }))[0]!.message, shape)
+    assert.equal(refusedData(surface, data).message, shape)
+  }
+  const cycle: Record<string, unknown> = { rows: {} }
+  cycle.self = cycle
+  for (const data of [cycle, () => 1])
+    assert.equal(
+      refusedData(surface, data).message,
+      'The data must be plain JSON.',
+    )
+})
+
+test('a patch carries the font CSS when it changes', () => {
+  const document = surfaceDoc()
+  document.fonts.push('cat:inter')
+  const surface = make({ look: undefined, document, fontBase: '/f' })
+  assert.equal(surface.snapshot().fonts, '')
+  const used = accepted(surface, [
+    text('t', 'Hi', { style: { base: { font: 'cat:inter' } } }),
+  ])
+  assert.match(used.patch.fonts!, /@font-face\{font-family:"Inter"/)
+  assert.equal(used.patch.fonts, surface.snapshot().fonts)
+  assert.ok(!('fonts' in accepted(surface, [setText('t', 'Ho')]).patch))
+  assert.equal(accepted(surface, [remove('t')]).patch.fonts, '')
 })
