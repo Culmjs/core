@@ -4,6 +4,7 @@ import {
   reasonOf,
   textSizes,
   textRangeFor,
+  trees,
   walkWithAncestors,
 } from '../document/required.ts'
 import type {
@@ -329,21 +330,41 @@ export function droppedRequired(
   return undefined
 }
 
+/** Every form node of every tree, with its name there: `<tree>|<id>`. */
+function eachForm(doc: SiteDocument, fn: (n: Node, source: string) => void) {
+  for (const [tree, root] of trees(doc))
+    walkWithAncestors(root, n => {
+      if (n.kind === 'form') fn(n, `${JSON.stringify(tree)}|${n.id}`)
+    })
+}
+const sourcesOf = (doc: SiteDocument) => {
+  const out = new Set<string>()
+  eachForm(doc, (_, source) => out.add(source))
+  return out
+}
+
 /** Every form of the trees the page is built from, in document order, and whether it or an ancestor can leave it out: repeated rows or a show condition. */
 function formsOf(doc: SiteDocument, registry: Registry) {
   const out: {
     key: string
+    source: string
     l: Loc
     required: boolean
     conditional: boolean
   }[] = []
-  for (const v of views(doc, registry, false)) {
+  // each form of a copy carries its name, which the unroll copies along: every use of a component's form says which it is
+  const copy = structuredClone(doc)
+  eachForm(copy, (n, source) => {
+    ;(n as Node & { $source?: string }).$source = source
+  })
+  for (const v of views(copy, registry, false)) {
     // a cut tree is refused by `checkShown` when it holds required content
     if (v.over) continue
     walkWithAncestors(v.tree, (n, up) => {
       if (n.kind !== 'form') return
       out.push({
         key: `${v.where}|${n.id}`,
+        source: (n as Node & { $source: string }).$source,
         l: v.locate(n.id),
         required: v.required(n, up),
         conditional: [n, ...up].some(
@@ -358,33 +379,76 @@ function formsOf(doc: SiteDocument, registry: Registry) {
   return out
 }
 
+type Forms = ReturnType<typeof formsOf>
+
+/** An operation of the batch, with the documents around it. */
+export type FormStep = { op: string; from: SiteDocument; to: SiteDocument }
+
 /**
- * The first form that was under no condition in `before` and, required in `after`, is under one: a required form can be neither
- * removed nor hidden, and a condition would hide it. A check on the change, so a document that already has one stays valid.
- * `renames` are the documents before and after each operation that only renames forms (`makeComponent`, `detach`): their forms
- * match by position.
+ * A required form under a condition in `after` that the batch put there: one at a place that held an unconditioned form in
+ * `before`, or a use of a form that had an unconditioned use and is left with no required one (a use added under the
+ * condition does not stand for the one removed). A required form can be neither removed nor hidden, and a condition would
+ * hide it. A check on the change, so a document that already has one stays valid. `steps`, one per operation, carry the forms
+ * through the batch: `makeComponent` and `detach` rename them (matched by position), and a name no form has after an operation
+ * is forgotten, so a new form that takes it is a new form.
  */
 export function conditionedRequired(
   before: SiteDocument,
   after: SiteDocument,
   registry: Registry,
-  renames: readonly (readonly [SiteDocument, SiteDocument])[],
+  steps: readonly FormStep[],
 ): Problem | undefined {
   try {
-    let free = formsOf(before, registry)
-      .filter(f => !f.conditional)
-      .map(f => f.key)
-    for (const [from, to] of renames) {
-      const next = formsOf(to, registry)
-      const renamed = new Map(
-        formsOf(from, registry).map((f, i) => [f.key, next[i]?.key]),
+    // which form of `before` each name stands for now; a name with no entry is a new form
+    const ids = new Map([...sourcesOf(before)].map(s => [s, s]))
+    const unconditioned = (forms: Forms) =>
+      new Set(
+        forms
+          .filter(f => f.required && !f.conditional)
+          .map(f => ids.get(f.source)),
       )
-      free = free.map(k => renamed.get(k) ?? k)
-    }
-    const was = new Set(free)
-    const hit = formsOf(after, registry).find(
-      f => f.required && f.conditional && was.has(f.key),
+    const was = formsOf(before, registry)
+    const kept = unconditioned(was)
+    const already = new Set(
+      was
+        .filter(f => f.required && f.conditional && !kept.has(f.source))
+        .map(f => f.source),
     )
+    let free = was
+      .filter(f => !f.conditional)
+      .map(f => ({ key: f.key, origin: f.source }))
+    for (const { op, from, to } of steps) {
+      if (op === 'makeComponent' || op === 'detach') {
+        const next = formsOf(to, registry)
+        const keys = new Map<string, string>()
+        formsOf(from, registry).forEach((f, i) => {
+          const g = next[i]
+          if (!g) return
+          keys.set(f.key, g.key)
+          const origin = ids.get(f.source)
+          if (g.source !== f.source && origin !== undefined)
+            ids.set(g.source, origin)
+        })
+        free = free.map(f => ({ ...f, key: keys.get(f.key) ?? f.key }))
+      }
+      const left = sourcesOf(to)
+      for (const s of ids.keys()) if (!left.has(s)) ids.delete(s)
+      const alive = new Set(ids.values())
+      free = free.filter(f => alive.has(f.origin))
+    }
+    const places = new Set(free.map(f => f.key))
+    const had = new Set(free.map(f => f.origin))
+    const now = formsOf(after, registry)
+    const still = unconditioned(now)
+    const hit = now.find(f => {
+      const o = ids.get(f.source)
+      return (
+        f.required &&
+        f.conditional &&
+        (places.has(f.key) ||
+          (o !== undefined && had.has(o) && !still.has(o) && !already.has(o)))
+      )
+    })
     if (!hit) return undefined
     const id = hit.key.slice(hit.key.indexOf('|') + 1)
     return policy(

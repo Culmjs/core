@@ -243,3 +243,206 @@ test('opting out, a new form, and a form already under a condition are allowed',
   // a field is not held, only a form
   allowed(d, [bind('fmf', { showIf: show })])
 })
+
+const add = (
+  parent: string,
+  id: string,
+  component: string,
+  tree: unknown = T,
+) => ({
+  op: 'add',
+  tree,
+  parent,
+  index: 0,
+  node: { id, kind: 'instance', component },
+})
+const remove = (id: string, tree: unknown = T) => ({ op: 'remove', tree, id })
+const make = (id: string, component: string) => ({
+  op: 'makeComponent',
+  tree: T,
+  id,
+  component,
+  name: component,
+})
+const gated = () => box('gated', [], { showIf: show })
+const repeated = () => node('list', 'list', [box('item')])
+/** `use` of the component `cmp` (a box holding the form), and the boxes that condition. */
+const used = (...more: Node[]): SiteDocument => {
+  const d = withComponent(box('cr', [form()]))
+  d.pages[0].root.children!.push(gated(), ...more)
+  return d
+}
+
+test('another use under a condition cannot take over from the one removed', () => {
+  const list = { ...repeated(), repeat }
+  for (const parent of ['gated', 'item']) {
+    refused(
+      doc(box('wrap', [form()]), gated(), list),
+      [make('wrap', 'c'), add(parent, 'u9', 'c'), remove('wrap')],
+      'u9',
+    )
+    refused(used(list), [add(parent, 'u9', 'cmp'), remove('use')], 'u9')
+  }
+  // the same id again, under the condition
+  refused(
+    used(),
+    [add('gated', 'u9', 'cmp'), remove('use'), add('gated', 'use', 'cmp')],
+    'use',
+  )
+  // the form itself as the component
+  refused(
+    doc(form(), gated()),
+    [make('fm', 'c'), add('gated', 'u9', 'c'), remove('fm')],
+    'u9',
+  )
+  // detached, wrapped in a new component, and that one swapped under the condition
+  refused(
+    used(),
+    [
+      { op: 'detach', tree: T, id: 'use' },
+      make('use', 'c2'),
+      add('gated', 'u9', 'c2'),
+      remove('use'),
+    ],
+    'u9',
+  )
+  // a component around the component
+  refused(
+    doc(box('wrap', [form()]), gated()),
+    [
+      make('wrap', 'c'),
+      {
+        op: 'add',
+        tree: T,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'outer',
+          kind: 'column',
+          children: [{ id: 'in', kind: 'instance', component: 'c' }],
+        },
+      },
+      make('outer', 'o'),
+      add('gated', 'u9', 'o'),
+      remove('wrap'),
+      remove('outer'),
+    ],
+    'u9',
+  )
+})
+
+test('a use that stays unconditioned keeps the form protected', () => {
+  allowed(used(), [add('gated', 'u9', 'cmp')])
+  // moved: a use in the header stands for the one removed
+  allowed(used(), [
+    add(used().header.id, 'u8', 'cmp', 'header'),
+    add('gated', 'u9', 'cmp'),
+    remove('use'),
+  ])
+  allowed(used(), [
+    add('homeroot', 'u8', 'cmp'),
+    add('gated', 'u9', 'cmp'),
+    remove('use'),
+  ])
+  const both = used()
+  both.pages[0].root.children![1].children = [
+    { ...node('u9', 'instance'), component: 'cmp' },
+  ]
+  allowed(both, [
+    { op: 'setProps', tree: T, id: 'gated', props: {}, name: 'G' },
+  ])
+  allowed(both, [remove('u9')])
+  refused(both, [remove('use')], 'u9')
+  allowed(both, [
+    {
+      op: 'setRequired',
+      tree: { component: 'cmp' },
+      id: 'fm',
+      required: false,
+    },
+    remove('use'),
+  ])
+  // already only under a condition
+  const only = withComponent(box('cr', [form('fm', { showIf: show })]))
+  only.pages[0].root.children!.push(gated())
+  allowed(only, [add('gated', 'u9', 'cmp'), remove('use')])
+})
+
+test('a new form may take the id of an opted-out form that was removed', () => {
+  const again = {
+    op: 'add',
+    tree: T,
+    parent: 'gated',
+    index: 0,
+    node: {
+      id: 'fm',
+      kind: 'form',
+      children: [
+        { id: 'new', kind: 'field', props: { name: 'name', label: 'N' } },
+      ],
+    },
+  }
+  allowed(doc(form('fm', { required: false }), gated()), [remove('fm'), again])
+  allowed(doc(box('wrap', [form('fm', { required: false })]), gated()), [
+    remove('wrap'),
+    again,
+  ])
+  allowed(doc(form(), gated()), [optOut, remove('fm'), again])
+})
+
+test('removing a master left unused does not forget the form detached from it', () => {
+  const detach = { op: 'detach', tree: T, id: 'use' }
+  const d = withComponent(box('cr', [form()]))
+  const { id } = allowed(d, [detach]).pages[0].root.children![0].children![0]
+  refused(
+    d,
+    [detach, remove('fm', { component: 'cmp' }), bind(id, { showIf: show })],
+    id,
+  )
+})
+
+/** A form that only reuses an id: it must not stand for the one that had it. */
+const stub = (parent: string, tree: unknown = T) => ({
+  op: 'add',
+  tree,
+  parent,
+  index: 0,
+  node: {
+    id: 'fm',
+    kind: 'form',
+    children: [
+      { id: 'stubf', kind: 'field', props: { name: 'name', label: 'N' } },
+    ],
+  },
+})
+
+test('a new form under a freed id does not stand for the old one', () => {
+  refused(
+    doc(box('wrap', [form()]), gated()),
+    [
+      make('wrap', 'c'),
+      stub('homeroot'),
+      add('gated', 'u9', 'c'),
+      remove('wrap'),
+    ],
+    'u9',
+  )
+  // the same with a part id freed in a master that detach left unused
+  const d = withComponent(box('cr', [form()]))
+  d.pages[0].root.children!.push(gated())
+  const detach = { op: 'detach', tree: T, id: 'use' }
+  const copy = allowed(d, [detach]).pages[0].root.children![0]
+  refused(
+    d,
+    [
+      detach,
+      remove('fm', { component: 'cmp' }),
+      stub('cr', { component: 'cmp' }),
+      add('homeroot', 'u8', 'cmp'),
+      make(copy.id, 'c2'),
+      add('gated', 'u9', 'c2'),
+      remove(copy.id),
+    ],
+    'u9',
+  )
+})
