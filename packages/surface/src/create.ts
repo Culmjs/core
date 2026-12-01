@@ -1,0 +1,212 @@
+import { compileSurface, emptySite, walk } from '@culmjs/core'
+import type {
+  Data,
+  Links,
+  Look,
+  Problem,
+  Registry,
+  SiteDocument,
+  SiteFonts,
+  SiteIcons,
+  SurfaceOp,
+  SurfaceProfile,
+} from '@culmjs/core'
+import { changed, entries } from './patch.ts'
+import type { Patch } from './types.ts'
+
+export type SurfaceOptions = {
+  registry: Registry
+  profile: SurfaceProfile
+  data?: Data
+  links?: Links
+  icons?: SiteIcons
+  fonts?: SiteFonts
+  fontBase?: string
+  /** For tests only. */
+  id?: string
+} & (
+  | { look: Look; document?: never; revision?: never }
+  | { document: SiteDocument; revision?: number; look?: never }
+)
+
+export type Changed =
+  | { ok: true; revision: number; patch: Patch }
+  | { ok: false; problems: Problem[] }
+
+export type Surface = {
+  readonly page: { tree: { page: 'home' }; root: 'homeroot' }
+  apply(
+    ops: SurfaceOp[],
+    options?: { baseRevision?: number; key?: string },
+  ): Changed
+  setData(data: Data): Changed
+  snapshot(): Patch
+  state(): { document: SiteDocument; revision: number }
+}
+
+const MAX_DATA_CHARS = 1_000_000
+
+const refused = (problems: Problem[]) => ({ ok: false as const, problems })
+const invalid = (message: string, path?: string): Problem => ({
+  code: 'INVALID_DOCUMENT',
+  message,
+  ...(path !== undefined && { path }),
+})
+
+const thrown = (e: unknown) => {
+  let why = 'unknown error'
+  try {
+    // a thrown value can itself throw when read or printed
+    why = `${e instanceof Error ? e.message : String(e)}`
+  } catch {}
+  return refused([invalid(`The surface could not be compiled: ${why}`)])
+}
+
+/** What `compileSurface` does not check: the lists of strings and the layout are its own. */
+function profileProblems(p: unknown): Problem[] {
+  const { kinds, elements, depth } = (p ?? {}) as Partial<SurfaceProfile>
+  const upTo = (v: unknown, max: number) =>
+    Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max
+  return Array.isArray(kinds) &&
+    kinds.includes('column') &&
+    upTo(elements, 200) &&
+    upTo(depth, 8)
+    ? []
+    : [
+        invalid(
+          'A surface profile lists the kind column and has whole numbers elements (1 to 200) and depth (1 to 8).',
+          'profile',
+        ),
+      ]
+}
+
+function blockProblems(doc: SiteDocument, profile: SurfaceProfile): Problem[] {
+  const out: Problem[] = []
+  walk(doc.pages[0]!.root, w => {
+    if (w.origin && !profile.blocks.includes(w.origin.block))
+      out.push({
+        code: 'POLICY_VIOLATION',
+        rule: 'surface.block',
+        nodeId: w.id,
+        message: 'A surface cannot have a block its profile does not list.',
+      })
+  })
+  return out
+}
+
+/** Rows as the plain JSON they are, so no later change or getter of the caller's reaches a compile. */
+function readData(
+  data: unknown,
+): { ok: true; data: Data | undefined } | ReturnType<typeof refused> {
+  if (data === undefined) return { ok: true, data }
+  const bad = refused([invalid('The data must be plain JSON.', 'data')])
+  try {
+    const text: string | undefined = JSON.stringify(data)
+    if (text === undefined) return bad
+    if (text.length > MAX_DATA_CHARS)
+      return refused([
+        {
+          code: 'RESOURCE_LIMIT_EXCEEDED',
+          path: 'data',
+          message: `The data is longer than ${MAX_DATA_CHARS} characters of JSON.`,
+        },
+      ])
+    return { ok: true, data: JSON.parse(text) as Data }
+  } catch {
+    return bad
+  }
+}
+
+const randomId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(8)), b =>
+    b.toString(16).padStart(2, '0'),
+  ).join('')
+
+const notBuilt = (): Changed =>
+  refused([{ code: 'INVALID_OPERATION', message: 'Not built yet.' }])
+
+export function createSurface(
+  options: SurfaceOptions,
+): { ok: true; surface: Surface } | { ok: false; problems: Problem[] } {
+  try {
+    const { registry, links, icons, fonts, fontBase, look, id } = options
+    const profile = structuredClone(options.profile)
+    const wrongProfile = profileProblems(profile)
+    if (wrongProfile.length) return refused(wrongProfile)
+
+    const given = options.document
+    if ((look === undefined) === (given === undefined))
+      return refused([invalid('Give a look or a document, not both.', 'look')])
+    const revision = given === undefined ? 0 : (options.revision ?? 0)
+    if (!Number.isSafeInteger(revision) || revision < 0)
+      return refused([
+        invalid('A revision is a whole number, 0 or more.', 'revision'),
+      ])
+    const document =
+      given === undefined
+        ? emptySite('surface', structuredClone(look!))
+        : structuredClone(given)
+
+    const read = readData(options.data)
+    if (!read.ok) return read
+
+    /** A document compiled and held to the profile: nothing is kept unless this passes. */
+    const draw = (doc: SiteDocument, rows: Data | undefined) => {
+      // first: it refuses a `blocks` that is not a list of texts before anything reads it
+      const compiled = compileSurface(doc, {
+        registry,
+        profile,
+        data: rows,
+        links,
+        icons,
+        fonts,
+        fontBase,
+      })
+      if (!compiled.ok) return compiled
+      const unlisted = blockProblems(doc, profile)
+      if (unlisted.length) return refused(unlisted)
+      const over = (['elements', 'depth'] as const)
+        .filter(k => compiled[k] > profile[k])
+        .map((k): Problem => ({
+          code: 'RESOURCE_LIMIT_EXCEEDED',
+          path: k,
+          measured: compiled[k],
+          message: `${k} is ${compiled[k]}, the profile's ceiling is ${profile[k]}`,
+        }))
+      if (over.length) return refused(over)
+      return {
+        ok: true as const,
+        nodes: entries(compiled.tree),
+        css: compiled.css,
+        fonts: compiled.fonts,
+      }
+    }
+
+    const drawn = draw(document, read.data)
+    if (!drawn.ok) return drawn
+    const surfaceId = id ?? randomId()
+    const held = { document, revision, drawn, v: 1 }
+    return {
+      ok: true,
+      surface: {
+        page: { tree: { page: 'home' }, root: 'homeroot' },
+        apply: notBuilt,
+        setData: notBuilt,
+        snapshot: () => ({
+          surface: surfaceId,
+          from: 0,
+          v: held.v,
+          css: held.drawn.css,
+          fonts: held.drawn.fonts,
+          nodes: changed(new Map(), held.drawn.nodes),
+        }),
+        state: () => ({
+          document: structuredClone(held.document),
+          revision: held.revision,
+        }),
+      },
+    }
+  } catch (e) {
+    return thrown(e)
+  }
+}

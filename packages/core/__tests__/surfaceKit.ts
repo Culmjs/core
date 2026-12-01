@@ -104,3 +104,74 @@ export const found = (
     p.rule,
     p.nodeId,
   ])
+
+/** `surfaceRegistry` with a block `marker`, whose setting `mark` writes its value as the form's `required`. */
+export function markerRegistry() {
+  const r = surfaceRegistry()
+  r.use({
+    name: 'marks',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    settingFns: {
+      unmark: {
+        read: () => undefined,
+        apply: root => ({
+          ...root,
+          children: root.children!.map(c => {
+            const out = { ...c }
+            delete out.required
+            return out
+          }),
+        }),
+      },
+      mark: {
+        read: () => undefined,
+        apply: (root, value) => ({
+          ...root,
+          children: root.children!.map(c => ({ ...c, required: !!value })),
+        }),
+      },
+    },
+    blocks: [
+      {
+        id: 'marker',
+        version: 1,
+        name: 'Marker',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: n('root', 'column', {
+              children: [n('fm', 'form', { children: [] })],
+            }),
+          },
+        ],
+        settings: [
+          { key: 'mark', label: 'Mark', type: 'switch', fn: 'mark' },
+          { key: 'unmark', label: 'Unmark', type: 'switch', fn: 'unmark' },
+        ],
+      },
+    ],
+  })
+  return r
+}
+export const marker = (required?: boolean) =>
+  n('m', 'column', {
+    origin: { block: 'marker', version: 1, look: 'default' },
+    children: [
+      n('m.fm', 'form', {
+        ...(required !== undefined && { required }),
+        children: [],
+      }),
+    ],
+  })
+export const mark = (id: string, value: boolean) => ({
+  op: 'setBlockSetting',
+  tree: { page: 'home' },
+  id,
+  key: 'mark',
+  value,
+})

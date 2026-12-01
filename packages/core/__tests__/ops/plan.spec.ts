@@ -27,6 +27,9 @@ import {
 import { examplesFixture } from '../islandKit.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
 import {
+  mark,
+  marker,
+  markerRegistry,
   n as surfaceNode,
   PROFILE,
   surfaceDoc,
@@ -1076,77 +1079,6 @@ test('no batch may create a node that carries required, by add or from a block',
       },
     ]),
   )
-})
-
-/** `surfaceRegistry` with a block `marker`, whose setting `mark` writes its value as the form's `required`. */
-function markerRegistry() {
-  const r = surfaceRegistry()
-  r.use({
-    name: 'marks',
-    version: 1,
-    api: [API_VERSION],
-    runs: ['build'],
-    trust: 'declarative',
-    settingFns: {
-      unmark: {
-        read: () => undefined,
-        apply: root => ({
-          ...root,
-          children: root.children!.map(c => {
-            const out = { ...c }
-            delete out.required
-            return out
-          }),
-        }),
-      },
-      mark: {
-        read: () => undefined,
-        apply: (root, value) => ({
-          ...root,
-          children: root.children!.map(c => ({ ...c, required: !!value })),
-        }),
-      },
-    },
-    blocks: [
-      {
-        id: 'marker',
-        version: 1,
-        name: 'Marker',
-        category: 'utility',
-        looks: [
-          {
-            id: 'default',
-            name: 'Default',
-            tree: surfaceNode('root', 'column', {
-              children: [surfaceNode('fm', 'form', { children: [] })],
-            }),
-          },
-        ],
-        settings: [
-          { key: 'mark', label: 'Mark', type: 'switch', fn: 'mark' },
-          { key: 'unmark', label: 'Unmark', type: 'switch', fn: 'unmark' },
-        ],
-      },
-    ],
-  })
-  return r
-}
-const marker = (required?: boolean) =>
-  surfaceNode('m', 'column', {
-    origin: { block: 'marker', version: 1, look: 'default' },
-    children: [
-      surfaceNode('m.fm', 'form', {
-        ...(required !== undefined && { required }),
-        children: [],
-      }),
-    ],
-  })
-const mark = (id: string, value: boolean) => ({
-  op: 'setBlockSetting',
-  tree,
-  id,
-  key: 'mark',
-  value,
 })
 
 test('no batch may add or change a required value, by a block setting either', () => {
