@@ -207,9 +207,39 @@ export function createSurface(
     /** The latest accepted caller's key; the result as text, so each replay is a fresh copy. */
     let latest: { key: string; request: string; result: string } | undefined
 
-    const apply: Surface['apply'] = (ops, options = {}) => {
+    // `draw` calls the product's code: a change made from inside another would be overwritten by it
+    let busy = false
+    const alone = (name: string, change: () => Changed): Changed => {
+      if (busy)
+        return refused([
+          {
+            code: 'INVALID_OPERATION',
+            message: `${name} cannot be called while a change is being applied.`,
+          },
+        ])
+      busy = true
       try {
-        const { key, baseRevision } = options
+        return change()
+      } catch (e) {
+        return thrown(e)
+      } finally {
+        busy = false
+      }
+    }
+
+    const apply: Surface['apply'] = (ops, options = {}) =>
+      alone('apply', () => {
+        let key: string | undefined
+        let baseRevision: number | undefined
+        try {
+          ;({ key, baseRevision } = options)
+        } catch {
+          return rejected(
+            'INVALID_OPERATION',
+            'options',
+            'The options cannot be read.',
+          )
+        }
         if (
           key !== undefined &&
           (typeof key !== 'string' || !key || key.length > 200)
@@ -297,10 +327,7 @@ export function createSurface(
         })
         latest = record
         return result
-      } catch (e) {
-        return thrown(e)
-      }
-    }
+      })
     return {
       ok: true,
       surface: {

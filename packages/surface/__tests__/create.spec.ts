@@ -235,22 +235,29 @@ const remove = (id: string) => ({ op: 'remove', tree: home, id })
 
 test('a batch is answered with what changed', () => {
   const surface = make()
-  const first = accepted(surface, [text('t', 'Hi')])
+  let state = surface.snapshot()
+  const step = (ops: unknown) => {
+    const r = accepted(surface, ops)
+    state = merge(state, r.patch)
+    assert.deepEqual(state, { ...surface.snapshot(), from: 0 })
+    return r
+  }
+  const first = step([text('t', 'Hi')])
   assert.deepEqual([first.revision, first.patch.from, first.patch.v], [1, 1, 2])
   assert.deepEqual(ids(first), ['homeroot', 't'])
   assert.ok(first.patch.css)
 
-  const words = accepted(surface, [setText('t', 'Ho')])
+  const words = step([setText('t', 'Ho')])
   assert.deepEqual(ids(words), ['t'])
   assert.ok(!('css' in words.patch))
 
-  const styled = accepted(surface, [
+  const styled = step([
     text('st', 'Styled', { style: { base: { color: 'brand' } } }),
   ])
   assert.deepEqual(ids(styled), ['homeroot', 'st', 't'])
   assert.ok(styled.patch.css)
 
-  const renamed = accepted(surface, [
+  const renamed = step([
     { op: 'setProps', tree: home, id: 't', props: {}, name: 'renamed' },
   ])
   assert.equal(renamed.revision, 4)
@@ -266,18 +273,21 @@ test('a batch is applied whole or not at all', () => {
   assert.equal(accepted(surface, [text('a', 'A')]).patch.from, 1)
 })
 
-test('what a caller hands to apply is not what the surface holds', () => {
+test('what is planned is the request as it was written, not the ops as they read later', () => {
   const surface = make()
-  const op = add('homeroot', {
-    id: 't',
-    kind: 'text',
-    props: { runs: [{ text: 'Hi' }] },
-  })
-  accepted(surface, [op])
-  const copy = structuredClone([surface.state(), surface.snapshot()])
-  ;(op.node as { props: { runs: { text: string }[] } }).props.runs[0]!.text =
-    'changed'
-  assert.deepEqual([surface.state(), surface.snapshot()], copy)
+  let reads = 0
+  const node = {
+    id: 'x',
+    // writing the request reads it twice; anything that reads it again sees another kind
+    get kind() {
+      return ++reads > 2 ? 'tool' : 'box'
+    },
+  }
+  accepted(surface, [add('homeroot', node)])
+  assert.equal(
+    surface.state().document.pages[0]!.root.children![0]!.kind,
+    'box',
+  )
 })
 
 test('a block is inserted and set in one batch, if the profile lists it', () => {
@@ -344,7 +354,15 @@ test('ops outside the surface are refused', () => {
     [unwritable.code, unwritable.path, unwritable.message],
     ['INVALID_OPERATION', 'ops', 'The request cannot be written as JSON.'],
   )
-  assert.ok(refusal(surface, [text('t', 'x')], null as never))
+  const unreadable = {
+    get key(): never {
+      throw Object.create(null)
+    },
+  }
+  for (const options of [null, unreadable]) {
+    const p = refusal(surface, [text('t', 'x')], options as never)
+    assert.deepEqual([p.code, p.path], ['INVALID_OPERATION', 'options'])
+  }
 })
 
 test('a batch cannot set or lose the required mark', () => {
@@ -461,4 +479,42 @@ test('apply never throws', () => {
     }),
   ])
   assert.equal(p.code, 'INVALID_DOCUMENT')
+  // a failed change does not leave the surface busy
+  accepted(surface, [text('t', 'Hi')])
+})
+
+test('apply from inside a change is refused', () => {
+  let nested: ReturnType<Surface['apply']> | undefined
+  const surface: Surface = make({
+    links: {
+      file: () => {
+        nested ??= surface.apply([text('in', 'In')], { key: 'in' })
+        return 'https://x.org/a.png'
+      },
+      page: s => s,
+    },
+  })
+  const image = { assetId: 'abc', alt: 'x' }
+  accepted(
+    surface,
+    [add('homeroot', { id: 'im', kind: 'image', props: image })],
+    { baseRevision: 0 },
+  )
+  assert.deepEqual(nested, {
+    ok: false,
+    problems: [
+      {
+        code: 'INVALID_OPERATION',
+        message: 'apply cannot be called while a change is being applied.',
+      },
+    ],
+  })
+  assert.equal(surface.state().revision, 1)
+  assert.deepEqual(Object.keys(surface.snapshot().nodes), [
+    '',
+    'homeroot',
+    'im',
+  ])
+  // nothing was recorded for the refused call
+  accepted(surface, [text('in', 'In')], { key: 'in' })
 })
