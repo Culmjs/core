@@ -9,9 +9,13 @@ import type {
   NodeRef,
   Note,
   Op,
+  OpContext,
   PlanResult,
+  SetActionOp,
   SiteDiff,
   SiteStore,
+  SurfaceOp,
+  SurfaceRequest,
   TreeRef,
 } from '../../src/index.ts'
 
@@ -45,10 +49,14 @@ export type PublicTypes = [
   Allow,
   SiteStore,
   SiteDiff,
+  SetActionOp,
+  SurfaceOp,
+  SurfaceRequest,
+  OpContext,
 ]
 
 // The type-level list above cannot fail on a type that is exported and not listed. The entry's own text can.
-test('the ops entry exports exactly the ten public types', () => {
+test('the ops entry exports exactly the fourteen public types', () => {
   const text = readFileSync(
     new URL('../../src/ops/index.ts', import.meta.url),
     'utf8',
@@ -65,9 +73,13 @@ test('the ops entry exports exactly the ten public types', () => {
     'NodeRef',
     'Note',
     'Op',
+    'OpContext',
     'PlanResult',
+    'SetActionOp',
     'SiteDiff',
     'SiteStore',
+    'SurfaceOp',
+    'SurfaceRequest',
     'TreeRef',
   ])
   assert.equal(

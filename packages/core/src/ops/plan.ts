@@ -1,5 +1,9 @@
 import { canonicalJson } from '../document/hash.ts'
-import type { Problem, SiteDocument } from '../document/index.ts'
+import type {
+  Problem,
+  SiteDocument,
+  SurfaceProfile,
+} from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { find, walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
@@ -11,16 +15,18 @@ import * as components from './components.ts'
 import { affected, diffAll } from './diff.ts'
 import * as nodes from './nodes.ts'
 import * as site from './site.ts'
-import { trees } from './trees.ts'
+import { rootOf, trees } from './trees.ts'
 import {
   refuse,
   why,
   type Allow,
   type ChangeRequest,
   type Note,
+  type NodeRef,
   type Op,
   type OpFn,
   type PlanResult,
+  type SurfaceRequest,
   type TreeRef,
 } from './types.ts'
 
@@ -103,6 +109,8 @@ const TABLE: { [K in Op['op']]: OpFn<K> } = {
   setTool: nodes.setTool,
   setActs: nodes.setActs,
 }
+/** Operations `plan` accepts only with a surface profile, so that the site's table and names stay as they are. */
+const SURFACE_TABLE = { setAction: nodes.setAction }
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [
   'add', 'remove', 'move', 'setProps', 'setText', 'setStyle', 'setHidden', 'setSlot', 'setRequired',
@@ -178,14 +186,40 @@ function brokenLinks(before: SiteDocument, after: SiteDocument): Note[] {
 const refKey = (tree: TreeRef, id: string) =>
   `${typeof tree === 'string' ? tree : 'page' in tree ? `p:${tree.page}` : `c:${tree.component}`}:${id}`
 
+/** The refusal when a node the operation created, or one below it, has a `required` key: in a surface only the product marks. */
+function createdRequired(doc: SiteDocument, created: NodeRef[]) {
+  // one operation creates in one tree; skipping what a walk has covered keeps a large `add` from costing its size squared
+  const seen = new Set<string>()
+  for (const c of created) {
+    if (seen.has(c.id)) continue
+    const root = rootOf(doc, c.tree)
+    const made = root && find(root, c.id)
+    let id: string | undefined
+    if (made)
+      walk(made, n => {
+        seen.add(n.id)
+        if (Object.hasOwn(n, 'required')) id ??= n.id
+      })
+    if (id !== undefined)
+      return refuse(
+        'POLICY_VIOLATION',
+        `A surface batch cannot create "${id}" with a required mark.`,
+        { nodeId: id, rule: 'surface.required' },
+      ).problems
+  }
+  return undefined
+}
+
 /** Project edits for id allocation and subsequent lookups. Intermediate references
  * may still be unresolved. Only plan/apply check a publishable batch boundary. */
 function runOps(
   doc: SiteDocument,
   registry: Registry,
-  request: ChangeRequest,
+  request: ChangeRequest | SurfaceRequest,
   allow?: Allow,
+  surface?: SurfaceProfile,
 ) {
+  const ctx = surface && { surface: true }
   let i: number | undefined
   try {
     if (!isObj(request) || !Array.isArray(request.ops))
@@ -244,18 +278,28 @@ function runOps(
     const notes: Note[] = []
     for (i = 0; i < ops.length; i++) {
       const op: unknown = ops[i]
-      if (
-        !isObj(op) ||
-        typeof op.op !== 'string' ||
-        !Object.hasOwn(TABLE, op.op)
-      )
+      const fn = (
+        !isObj(op) || typeof op.op !== 'string'
+          ? undefined
+          : Object.hasOwn(TABLE, op.op)
+            ? TABLE[op.op as Op['op']]
+            : surface && Object.hasOwn(SURFACE_TABLE, op.op)
+              ? SURFACE_TABLE[op.op as keyof typeof SURFACE_TABLE]
+              : undefined
+      ) as OpFn<Op['op']> | undefined
+      if (!isObj(op) || !fn)
         return fail(
           refuse(
             'INVALID_OPERATION',
             isObj(op)
               ? `Unknown operation "${String(op.op)}".`
               : 'An operation must be an object.',
-            { path: 'op', allowed: OP_NAMES },
+            {
+              path: 'op',
+              allowed: surface
+                ? [...OP_NAMES, ...Object.keys(SURFACE_TABLE)]
+                : OP_NAMES,
+            },
           ).problems,
           i,
         )
@@ -270,13 +314,11 @@ function runOps(
         }
       }
       if (veto) return fail([vetoProblem(veto)], i)
-      const r = (TABLE[op.op as Op['op']] as OpFn<Op['op']>)(
-        work,
-        registry,
-        op as Op,
-      )
+      const r = fn(work, registry, op as Op, ctx)
       if (!r.ok) return fail(r.problems, i)
       work = r.doc
+      const marked = surface && createdRequired(work, r.created)
+      if (marked) return fail(marked, i)
       for (const c of [...r.created, ...r.changed]) {
         last.set(refKey(c.tree, c.id), i)
         lastById.set(c.id, i)
@@ -320,15 +362,16 @@ export function projectOps(
   return r.ok ? { ok: true, doc: r.doc } : r
 }
 
-/** Validate the actual final projection, then diff it. Touches no store. */
+/** Validate the actual final projection, then diff it. Touches no store. With `surface`, the batch is for a runtime surface. */
 export function plan(
   doc: SiteDocument,
   registry: Registry,
-  request: ChangeRequest,
+  request: ChangeRequest | SurfaceRequest,
   allow?: Allow,
+  surface?: SurfaceProfile,
 ): PlanResult {
   try {
-    const r = runOps(doc, registry, request, allow)
+    const r = runOps(doc, registry, request, allow, surface)
     if (!r.ok) return r
     const { last, lastById, motion, motionById, notes } = r
     const work = aliasStyles(r.doc)
@@ -361,7 +404,7 @@ export function plan(
     }
     const dropped0 = site.droppedValue(doc, work)
     if (dropped0) return { ok: false, problems: [dropped0] }
-    const problems = validateSite(work, registry)
+    const problems = validateSite(work, registry, surface)
     if (problems.length)
       return {
         ok: false,
@@ -372,7 +415,7 @@ export function plan(
       }
 
     // Checked once per batch: what the live page leaves out as samples depends on the whole tree, and the end state is what is published.
-    const dropped = droppedRequired(doc, work, registry)
+    const dropped = droppedRequired(doc, work, registry, surface !== undefined)
     if (dropped) {
       const op = blameOp(dropped)
       return {

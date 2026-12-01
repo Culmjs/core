@@ -7,12 +7,16 @@ import {
   type Component,
   type Node,
   type SiteDocument,
+  type SurfaceProfile,
 } from '../../src/document/index.ts'
 import * as ops from '../../src/ops/nodes.ts'
+import { setAction } from '../../src/ops/nodes.ts'
+import { plan } from '../../src/ops/plan.ts'
 import { rootOf } from '../../src/ops/trees.ts'
 import type { OpResult } from '../../src/ops/types.ts'
-import { insertBlock } from '../../src/registry/index.ts'
+import { API_VERSION, insertBlock } from '../../src/registry/index.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { PROFILE, n, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const reg = sampleRegistry()
 const T = { page: 'home' }
@@ -957,4 +961,112 @@ test('setTool and setActs set and clear their key, and are refused on a missing 
     invalid(run(name, base(), { id: 't', [key]: 'x' }), { path: key })
     invalid(run(name, base(), { id: 't' }))
   }
+})
+
+test('a form is removable in a surface unless marked; a site is unchanged', () => {
+  const doc = (required?: boolean) =>
+    surfaceDoc(n('fm', 'form', { required, children: [] }))
+  const remove = (d: SiteDocument, profile?: SurfaceProfile) =>
+    plan(
+      d,
+      surfaceRegistry(),
+      {
+        site: 's',
+        baseRevision: 0,
+        key: 'k',
+        ops: [{ op: 'remove', tree: { page: 'home' }, id: 'fm' }],
+      },
+      undefined,
+      profile,
+    )
+  assert.equal(remove(doc(), PROFILE).ok, true)
+  assert.equal(remove(doc(true), PROFILE).ok, false)
+  assert.equal(remove(doc()).ok, false)
+})
+
+test('setAction sets and clears, and is refused on a missing node', () => {
+  const d = surfaceDoc(n('b', 'button', { props: { label: 'x' } }))
+  const op = (action: unknown, id = 'b') => ({
+    op: 'setAction' as const,
+    tree: { page: 'home' },
+    id,
+    action: action as never,
+  })
+  const set = setAction(
+    d,
+    surfaceRegistry(),
+    op({ name: 'go', description: 'Go.' }),
+  )
+  assert.ok(set.ok)
+  const cleared = setAction(set.doc, surfaceRegistry(), op(null))
+  assert.ok(cleared.ok)
+  assert.equal('action' in cleared.doc.pages[0].root.children![0], false)
+  assert.equal(setAction(d, surfaceRegistry(), op(null, 'nope')).ok, false)
+})
+
+test('a block setting may drop an unmarked form in a surface, not a marked one; a site is unchanged', () => {
+  const registry = surfaceRegistry()
+  registry.use({
+    name: 'drops',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    settingFns: {
+      drop: {
+        read: () => undefined,
+        apply: root => ({ ...root, children: [] }),
+      },
+    },
+    blocks: [
+      {
+        id: 'dropper',
+        version: 1,
+        name: 'Dropper',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: n('root', 'column', {
+              children: [n('fm', 'form', { children: [] })],
+            }),
+          },
+        ],
+        settings: [{ key: 'bare', label: 'Bare', type: 'switch', fn: 'drop' }],
+      },
+    ],
+  })
+  const doc = (required?: boolean) =>
+    surfaceDoc(
+      n('d', 'column', {
+        origin: { block: 'dropper', version: 1, look: 'default' },
+        children: [n('d.fm', 'form', { required, children: [] })],
+      }),
+    )
+  const drop = (d: SiteDocument, profile?: SurfaceProfile) =>
+    plan(
+      d,
+      registry,
+      {
+        site: 's',
+        baseRevision: 0,
+        key: 'k',
+        ops: [
+          {
+            op: 'setBlockSetting',
+            tree: { page: 'home' },
+            id: 'd',
+            key: 'bare',
+            value: true,
+          },
+        ],
+      },
+      undefined,
+      profile,
+    )
+  const done = drop(doc(), PROFILE)
+  assert.ok(done.ok, JSON.stringify(done))
+  for (const r of [drop(doc(true), PROFILE), drop(doc())])
+    assert.equal(!r.ok && r.problems[0].rule, 'required')
 })

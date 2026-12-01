@@ -14,10 +14,11 @@ import {
   walk,
 } from '../document/tree.ts'
 import type { Layout, Node, SiteDocument } from '../document/index.ts'
+import type { Registry } from '../registry/index.ts'
 import { nextIds } from './ids.ts'
 import { rootOf, trees, withRoot } from './trees.ts'
 import { refuse } from './types.ts'
-import type { NodeRef, OpFn, OpResult, TreeRef } from './types.ts'
+import type { NodeRef, OpFn, OpResult, SetActionOp, TreeRef } from './types.ts'
 
 type Refusal = Extract<OpResult, { ok: false }>
 type Target = { tree: TreeRef; root: Node; node: Node }
@@ -264,10 +265,11 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
 export function lostRequired(
   before: SiteDocument,
   after: SiteDocument,
+  explicitOnly?: boolean,
 ): NodeRef | undefined {
   const key = (r: NodeRef) => `${JSON.stringify(r.tree)}|${r.id}`
-  const kept = new Set(requiredRefs(after).map(key))
-  return requiredRefs(before).find(r => !kept.has(key(r)))
+  const kept = new Set(requiredRefs(after, explicitOnly).map(key))
+  return requiredRefs(before, explicitOnly).find(r => !kept.has(key(r)))
 }
 
 /** The refusal for a change that would lose a node that was required. */
@@ -281,14 +283,14 @@ export const requiredRefusal = (lost: NodeRef) =>
 /** Provenance marks: only inserting a block writes them. */
 export const MARKS = ['sample', 'chrome'] as const
 
-export const remove: OpFn<'remove'> = (doc, _registry, op) => {
+export const remove: OpFn<'remove'> = (doc, _registry, op, ctx) => {
   const t = at(doc, op as unknown as Fields)
   if (isRefusal(t)) return t
   if (t.root.id === t.node.id)
     return bad('The root of a tree cannot be removed.', { nodeId: t.node.id })
   const parent = parentOf(t.root, t.node.id)!
   const result = withRoot(doc, t.tree, removeNode(t.root, t.node.id))
-  const lost = lostRequired(doc, result)
+  const lost = lostRequired(doc, result, ctx?.surface)
   if (lost) return requiredRefusal(lost)
   return {
     ok: true,
@@ -526,3 +528,9 @@ export const setTool: OpFn<'setTool'> = (doc, _registry, op) =>
 
 export const setActs: OpFn<'setActs'> = (doc, _registry, op) =>
   edit(doc, op, setFields({ acts: list }))
+
+export const setAction = (
+  doc: SiteDocument,
+  _registry: Registry,
+  op: SetActionOp,
+): OpResult => edit(doc, op, setFields({ action: isObj }))

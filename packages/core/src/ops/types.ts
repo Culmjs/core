@@ -27,6 +27,7 @@ import type {
   StyleLayer,
   Tool,
   Trigger,
+  SurfaceAction,
 } from '../document/index.ts'
 import type { TreeAt } from '../document/required.ts'
 import type { Registry } from '../registry/index.ts'
@@ -238,7 +239,35 @@ export type OpFn<K extends Op['op']> = (
   doc: SiteDocument,
   registry: Registry,
   op: Extract<Op, { op: K }>,
+  ctx?: OpContext,
 ) => OpResult
+/** What `plan` tells an operation: whether the batch is for a runtime surface. */
+export type OpContext = { surface: boolean }
+/** Not in `Op`: `plan` accepts it only with a surface profile. */
+export type SetActionOp = {
+  op: 'setAction'
+  tree: TreeRef
+  id: string
+  action: SurfaceAction | null
+}
+/** The operations meant for a runtime surface. */
+export type SurfaceOp =
+  | Extract<
+      Op,
+      {
+        op:
+          | 'add'
+          | 'setProps'
+          | 'setText'
+          | 'setStyle'
+          | 'move'
+          | 'remove'
+          | 'insertBlock'
+          | 'setBlockSetting'
+      }
+    >
+  | SetActionOp
+export type SurfaceRequest = Omit<ChangeRequest, 'ops'> & { ops: SurfaceOp[] }
 
 export const refuse = (
   code: Code,

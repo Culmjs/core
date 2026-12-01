@@ -17,4 +17,8 @@ export type {
   ApplyResult,
   Allow,
   SiteStore,
+  SetActionOp,
+  SurfaceOp,
+  SurfaceRequest,
+  OpContext,
 } from './types.ts'

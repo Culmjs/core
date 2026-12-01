@@ -26,6 +26,7 @@ import {
 } from '../kit.ts'
 import { examplesFixture } from '../islandKit.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
+import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const reg = sampleRegistry()
 const T = { page: 'home' }
@@ -980,4 +981,94 @@ test('setTool is held to the tool name grammar', () => {
     )
   ok(named('go.now'))
   assert.match(refused(named('go now'))[0].message, /^A tool name is 1 to 128/)
+})
+
+const tree = { page: 'home' }
+const act = { name: 'go', description: 'Go.' }
+const surf = (ops: unknown[], doc = surfaceDoc()) =>
+  plan(doc, surfaceRegistry(), req(ops), undefined, PROFILE)
+const addButton = {
+  op: 'add',
+  tree,
+  parent: 'homeroot',
+  index: 0,
+  node: { id: 'b', kind: 'button', props: { label: 'x' } },
+}
+
+test('setAction works with a profile and is unknown without one', () => {
+  const r = ok(
+    surf([addButton, { op: 'setAction', tree, id: 'b', action: act }]),
+  )
+  assert.deepEqual(r.doc.pages[0].root.children![0].action, act)
+  const plain = refused(
+    plan(
+      surfaceDoc(),
+      surfaceRegistry(),
+      req([{ op: 'setAction', tree, id: 'b', action: act }]),
+    ),
+  )
+  assert.equal(plain[0].code, 'INVALID_OPERATION')
+  assert.deepEqual(plain[0].allowed, OP_NAMES)
+  assert.equal(OP_NAMES.includes('setAction' as never), false)
+})
+
+test('a surface batch is judged by the surface rules, and blames its op', () => {
+  const p = refused(
+    surf([
+      addButton,
+      { op: 'setProps', tree, id: 'b', props: { command: 'close' } },
+    ]),
+  )
+  assert.ok(
+    p.some(x => x.rule === 'surface.overlay' && x.nodeId === 'b' && x.op === 1),
+  )
+})
+
+test('no batch may create a node that carries required, by add or from a block', () => {
+  for (const op of [
+    {
+      op: 'add',
+      tree,
+      parent: 'homeroot',
+      index: 0,
+      node: { id: 'fm', kind: 'form', required: true },
+    },
+    {
+      op: 'add',
+      tree,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'c',
+        kind: 'column',
+        children: [{ id: 'fm', kind: 'form', required: false }],
+      },
+    },
+    {
+      op: 'insertBlock',
+      tree,
+      parent: 'homeroot',
+      index: 0,
+      block: 'locked',
+      look: 'default',
+    },
+  ]) {
+    const p = refused(surf([op]))
+    assert.deepEqual(
+      [p[0].code, p[0].rule, p[0].op],
+      ['POLICY_VIOLATION', 'surface.required', 0],
+    )
+  }
+  ok(
+    surf([
+      {
+        op: 'insertBlock',
+        tree,
+        parent: 'homeroot',
+        index: 0,
+        block: 'plainform',
+        look: 'default',
+      },
+    ]),
+  )
 })
