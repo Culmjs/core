@@ -94,6 +94,20 @@ function blockProblems(doc: SiteDocument, profile: SurfaceProfile): Problem[] {
   return out
 }
 
+const isPlain = (v: unknown): v is object =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The shape of `Data`, asked of parsed JSON. */
+const isData = (v: unknown): v is Data => {
+  if (!isPlain(v)) return false
+  const { rows, values } = v as Partial<Data>
+  return (
+    isPlain(rows) &&
+    Object.values(rows).every(Array.isArray) &&
+    (values === undefined || isPlain(values))
+  )
+}
+
 /** Rows as the plain JSON they are, so no later change or getter of the caller's reaches a compile. */
 function readData(
   data: unknown,
@@ -111,7 +125,8 @@ function readData(
           message: `The data is longer than ${MAX_DATA_CHARS} characters of JSON.`,
         },
       ])
-    return { ok: true, data: JSON.parse(text) as Data }
+    const parsed: unknown = JSON.parse(text)
+    return isData(parsed) ? { ok: true, data: parsed } : bad
   } catch {
     return bad
   }

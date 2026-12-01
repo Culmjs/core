@@ -49,12 +49,13 @@ test('what a caller is handed or hands over is not what the surface holds', () =
   const document = listDoc()
   const surface = make({ look: undefined, document })
   const before = surface.snapshot()
+  const copy = structuredClone(before)
   document.name = 'changed'
   surface.state().document.pages[0]!.root.children = []
   surface.snapshot().nodes[''].tag = 'p'
   assert.equal(surface.state().document.name, 'surface')
   assert.equal(surface.state().document.pages[0]!.root.children!.length, 1)
-  assert.deepEqual(surface.snapshot(), before)
+  assert.deepEqual(surface.snapshot(), copy)
 })
 
 test('a surface from a document keeps its revision and draws the rows', () => {
@@ -102,6 +103,13 @@ test('bad options are problems, not throws', () => {
     ['null profile', 'profile', { profile: null }],
     ['cycle', 'data', { data: cycle }],
     ['data function', 'data', { data: () => 1 }],
+    ['data null', 'data', { data: null }],
+    ['data text', 'data', { data: 'x' }],
+    ['data without rows', 'data', { data: {} }],
+    ['rows text', 'data', { data: { rows: 'x' } }],
+    ['rows list', 'data', { data: { rows: [] } }],
+    ['rows not lists', 'data', { data: { rows: { tasks: 1 } } }],
+    ['values list', 'data', { data: { rows: {}, values: [] } }],
     ['link', undefined, { look: undefined, document: image, links: thrower }],
   ]
   for (const [name, path, more] of cases) {
