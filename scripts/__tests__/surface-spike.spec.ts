@@ -12,6 +12,7 @@ import {
   sameValues,
   toEntries,
   withNode,
+  within,
 } from '../surface-spike.ts'
 
 test('percentile is nearest rank', () => {
@@ -101,4 +102,22 @@ test('every layout feature is a valid document and core writes it', () => {
     assert.ok(compileFragment(withNode(node)).css.includes(emits), name)
     assert.ok(!compileFragment(fixture()).css.includes(emits), name)
   }
+})
+
+test('the ceiling names the largest size within it', () => {
+  assert.equal(
+    within([
+      [100, 3],
+      [200, 8],
+      [300, 8.1],
+    ]),
+    '200',
+  )
+  assert.equal(
+    within([
+      [100, 9],
+      [200, 20],
+    ]),
+    'none at 100',
+  )
 })

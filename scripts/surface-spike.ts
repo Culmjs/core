@@ -1,10 +1,12 @@
 // Runtime surfaces spike (stage 8, phase 0): a throwaway measurement run in the repository's Chromium. Production code never imports this file.
 //   node --conditions=@culmjs/source --import tsx scripts/surface-spike.ts
 // A row it could not observe prints `not answered: <reason>` and is never a pass.
-import { readFile } from 'node:fs/promises'
-import { arch, cpus, release, totalmem, type } from 'node:os'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { arch, cpus, release, tmpdir, totalmem, type } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
+import { brotliCompressSync } from 'node:zlib'
 import { build } from 'esbuild'
 import {
   openBrowser,
@@ -142,6 +144,12 @@ export function forLayout(css: string, layout: Layout): string {
       return rest.length ? `@media ${rest.join(' and ')}{${inner}}` : inner
     })
     .join('')
+}
+
+/** The largest element count whose p95 is within the ceiling. */
+export function within(p95: [number, number][], ms = 8): string {
+  const ok = p95.filter(([, t]) => t <= ms).map(([n]) => n)
+  return ok.length ? String(Math.max(...ok)) : `none at ${p95[0]![0]}`
 }
 
 // ---- fixture, compile and diff ----
@@ -1405,6 +1413,180 @@ QUESTIONS.push([
     return {
       verdict: failing.length ? 'fail' : 'pass',
       detail: `${failing.length ? `failing: ${failing.join(', ')}; ` : `all ${PATCHES.length} equal; `}${found.join('; ')}`,
+    }
+  },
+])
+
+const SIZES = [100, 200, 300]
+const BATCHES = 100
+
+QUESTIONS.push([
+  'time and size',
+  async ctx => {
+    const { page } = ctx
+    await page.setViewport(1200, 900)
+    const ms = (v: number) => v.toFixed(2)
+    const both = (v: number[]) =>
+      `${ms(percentile(v, 50))}/${ms(percentile(v, 95))}`
+    const bytes = (v: string) => Buffer.byteLength(v)
+    const p95: [number, number][] = []
+    const times: string[] = []
+    const sizes: string[] = []
+    let full: number[] = []
+    let resolution = 0
+    for (const n of SIZES) {
+      const f = fixture(n)
+      const base = compileFragment(f)
+      const before = toEntries(base.tree)
+      await mounted(ctx, base.css, before)
+      resolution ||= await page.evaluate<number>(`(() => {
+        let min = Infinity
+        for (let i = 0; i < 100; i++) {
+          const t = performance.now()
+          let u
+          while ((u = performance.now()) === t);
+          min = Math.min(min, u - t)
+        }
+        return min
+      })()`)
+      await page.evaluate(
+        `window.base = ${JSON.stringify({ css: base.css, nodes: before })}`,
+      )
+      const sum: number[] = []
+      const node: number[] = []
+      const paged: number[] = []
+      const fulls: number[] = []
+      const byOp = { setText: [] as number[], add: [] as number[] }
+      const patches: Record<string, string> = {}
+      for (let i = 0; i < BATCHES; i++) {
+        const kind = i % 2 ? 'add' : 'setText'
+        const op: Op =
+          kind === 'setText'
+            ? { op: 'setText', tree: home, id: 'title', text: `Renamed ${i}` }
+            : {
+                op: 'add',
+                tree: home,
+                parent: 'homeroot',
+                index: 0,
+                node: {
+                  id: 'added',
+                  kind: 'text',
+                  props: { level: 'p', runs: [{ text: `Added ${i}` }] },
+                },
+              }
+        const t = performance.now()
+        const planned = plan(f.doc, f.registry, {
+          site: 'surface',
+          baseRevision: 0,
+          key: `k${i}`,
+          ops: [op],
+        })
+        if (!planned.ok)
+          throw new Error(planned.problems.map(p => p.message).join(' '))
+        const next = compileFragment(f, planned.doc)
+        const changed = diffEntries(before, toEntries(next.tree))
+        const inNode = performance.now() - t
+
+        const [id, written] =
+          kind === 'setText'
+            ? ['title', `Renamed ${i}`]
+            : ['added', `Added ${i}`]
+        if (!changed[id])
+          throw new Error(`${kind}: the diff does not name ${id}`)
+        const css = next.css === base.css ? null : next.css
+        if (kind === 'add' && css === null)
+          throw new Error('the added node left the css unchanged')
+        // a fresh host each time: `apply` keeps elements by id, so a restored one would make the next add cheaper
+        const r = await page.evaluate<{
+          full: number
+          patch: number
+          text: string | undefined
+          elements: number
+        }>(`(() => {
+          const old = document.getElementById('host')
+          const host = old.cloneNode(false)
+          old.replaceWith(host)
+          host.offsetHeight
+          let t = performance.now()
+          const root = mount(host, base.css)
+          apply(root, base.nodes)
+          host.offsetHeight
+          const full = performance.now() - t
+          const nodes = ${JSON.stringify(changed)}
+          const css = ${JSON.stringify(css)}
+          t = performance.now()
+          if (css !== null) root.adoptedStyleSheets[0].replaceSync(css)
+          apply(root, nodes)
+          host.offsetHeight
+          const patch = performance.now() - t
+          return {
+            full,
+            patch,
+            text: root.querySelector('[data-id="${id}"]')?.textContent,
+            elements: root.querySelectorAll('[data-id]').length,
+          }
+        })()`)
+        // `''` is the root, which has no `data-id`
+        const elements =
+          Object.keys(before).length - 1 + (kind === 'add' ? 1 : 0)
+        if (r.text !== written || r.elements !== elements)
+          throw new Error(
+            `${kind} did not land: ${JSON.stringify({ text: r.text, elements: r.elements, expected: elements })}`,
+          )
+        node.push(inNode)
+        paged.push(r.patch)
+        sum.push(inNode + r.patch)
+        byOp[kind].push(inNode + r.patch)
+        fulls.push(r.full)
+        patches[kind] ??= `${bytes(
+          JSON.stringify({ nodes: changed, ...(css === null ? {} : { css }) }),
+        )} B (css ${css === null ? 'not sent' : `${bytes(css)} B`}, ${Object.keys(changed).length} entries)`
+      }
+      if (n === 300) full = fulls
+      p95.push([n, percentile(sum, 95)])
+      times.push(
+        `${n}: sum ${both(sum)} (Node ${both(node)}, page ${both(paged)}; setText sum ${both(byOp.setText)}, add sum ${both(byOp.add)})`,
+      )
+      sizes.push(
+        `${n}: full state ${bytes(JSON.stringify({ css: base.css, nodes: before }))} B (css ${bytes(base.css)} B), setText patch ${patches.setText}, add patch ${patches.add}`,
+      )
+    }
+    if (page.errors.length)
+      throw new Error(`page errors: ${page.errors.join('; ')}`)
+
+    const source = (path: string) =>
+      fileURLToPath(new URL(`../packages/core/src/${path}`, import.meta.url))
+    const states = await bundleFor(source('scripts/statesHost.ts'), 'esm')
+    // re-exports, so nothing named is shaken away; written outside the repository for `bundleFor`
+    const dir = await mkdtemp(join(tmpdir(), 'surface-spike-'))
+    let surface: string
+    try {
+      const entry = join(dir, 'entry.ts')
+      const from = (names: string, path: string) =>
+        `export { ${names} } from ${JSON.stringify(source(path))}\n`
+      await writeFile(
+        entry,
+        from('plan', 'ops/plan.ts') +
+          from('checkedInput, prepare, siteElement', 'compile/page.ts') +
+          from('BASE_CSS', 'style/baseCss.ts'),
+      )
+      surface = await bundleFor(entry, 'esm')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+
+    return {
+      verdict: 'figures',
+      detail: [
+        `figures from throwaway code; largest element count whose p95 sum is at most 8 ms: ${within(p95)}`,
+        `ms as median/p95 of ${BATCHES} batches (half setText, half add), each over a freshly mounted base state; sum is per batch plan to applied patch with forced layout, no transport, parsing of the patch or paint; the p95 of the parts do not add up to the p95 of the sum`,
+        ...times,
+        `page timer step ${ms(resolution)} ms`,
+        `bytes of JSON.stringify, uncompressed: ${sizes.join('; ')}`,
+        `full state into an empty root at 300 (new sheet, apply, forced layout): ${both(full)} ms over ${full.length} runs`,
+        `states bundle (esm, minified): ${bytes(states)} B`,
+        `plan, checkedInput, prepare, siteElement and BASE_CSS (esm, minified): ${brotliCompressSync(surface).length} B Brotli, ${bytes(surface)} B before; a lower bound (no createSurface yet); the mount does not exist, so its size is not measured`,
+      ].join('; '),
     }
   },
 ])
