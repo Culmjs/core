@@ -1,0 +1,148 @@
+import type {
+  Problem,
+  SiteDocument,
+  SurfaceProfile,
+} from '../document/index.ts'
+import { isObj } from '../document/rules.ts'
+import type { Data } from '../data/index.ts'
+import type { Registry } from '../registry/index.ts'
+import { BASE_CSS } from '../style/baseCss.ts'
+import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
+import type { HtmlNode } from './html.ts'
+import type { Links } from './links.ts'
+import { countElements } from './live.ts'
+import {
+  checkedInput,
+  cutProblems,
+  failed,
+  fontsOf,
+  prepare,
+  siteElement,
+  type CompileOptions,
+} from './page.ts'
+import { iconElements, type SiteIcons } from './siteIcon.ts'
+import { forLayout, LAYOUT_WIDTH, surfaceReset, vwToPx } from './surfaceCss.ts'
+
+export type SurfaceCompileOptions = {
+  registry: Registry
+  profile: SurfaceProfile
+  data?: Data
+  /** `file` is the only source of a file address; `form` is never asked for. */
+  links?: Links
+  icons?: SiteIcons
+  fonts?: SiteFonts
+  /** Where the font files are served; without it `fonts` is empty. */
+  fontBase?: string
+}
+
+export type CompiledSurface =
+  | {
+      ok: true
+      tree: HtmlNode
+      css: string
+      /** The `@font-face` rules, apart from `css`. */
+      fonts: string
+      elements: number
+      depth: number
+    }
+  | { ok: false; problems: Problem[] }
+
+const refused = (problems: Problem[]) => ({ ok: false as const, problems })
+
+// Checked here because without a profile the document would be judged as a site, which allows addresses a surface refuses.
+const profileOk = (p: unknown) =>
+  isObj(p) &&
+  [p.kinds, p.blocks].every(
+    l => Array.isArray(l) && l.every(x => typeof x === 'string'),
+  ) &&
+  typeof p.layout === 'string' &&
+  Object.hasOwn(LAYOUT_WIDTH, p.layout) &&
+  Number.isInteger(p.elements) &&
+  Number.isInteger(p.depth)
+
+/** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels. Gathers the style attributes. */
+function finish(e: HtmlNode, width: number, styles: string[]) {
+  if (e.raw) {
+    if (e.raw.kind !== 'icon')
+      throw new Error(`A surface cannot hold raw ${e.raw.kind}.`)
+    e.children = iconElements(e.raw.content)
+    delete e.raw
+  }
+  const style = e.attrs?.style
+  if (typeof style === 'string')
+    styles.push((e.attrs!.style = vwToPx(style, width)))
+  for (const c of e.children ?? [])
+    if (typeof c !== 'string') finish(c, width, styles)
+}
+
+/**
+ * A runtime surface as an element tree and its CSS, for one layout, to be drawn inside another product's page. The profile's
+ * `elements` and `depth` ceilings are the caller's to hold against the ones returned.
+ */
+export function compileSurface(
+  doc: SiteDocument,
+  options: SurfaceCompileOptions,
+): CompiledSurface {
+  try {
+    const { registry, profile, data, links, icons, fonts, fontBase } = options
+    if (!profileOk(profile))
+      return refused([
+        {
+          code: 'INVALID_DOCUMENT',
+          path: 'profile',
+          message:
+            'A surface profile has the lists kinds and blocks, a layout of desktop, tablet or phone, and the whole numbers elements and depth.',
+        },
+      ])
+    // built field by field: no `mode`, `lang` or `links.form` of the caller's gets through
+    const given: CompileOptions = {
+      registry,
+      data,
+      icons,
+      fonts,
+      fontBase,
+      mode: 'measure',
+      ...(links && {
+        links: {
+          page: slug => links.page(slug),
+          file: id => links.file(id),
+        },
+      }),
+    }
+    const checked = checkedInput(doc, given, profile)
+    if (checked.problems.length) return refused(checked.problems)
+    const site = checked.doc
+    const page = site.pages[0]!
+    const p = prepare(
+      site,
+      [page.root, site.header, site.footer],
+      given,
+      undefined,
+      // what makes the elements a surface's: keyed row ids, and no addresses or names on forms
+      { sources: new Map(registry.sources().map(s => [s.name, s])) },
+    )
+    if (p.over) return refused(cutProblems(p.over))
+    const tree = siteElement(site, page, p, { used: false })
+    const width = LAYOUT_WIDTH[profile.layout]
+    const styles: string[] = []
+    finish(tree, width, styles)
+    const css = vwToPx(
+      forLayout(BASE_CSS + p.sheet().css, profile.layout),
+      width,
+    )
+    return {
+      ok: true,
+      tree,
+      // the reset first: the surface's own rules, some of no more weight, follow it
+      css: `${surfaceReset([css, ...styles], p.rtl)}${css}.s-site{min-height:0}`,
+      fonts:
+        fontBase === undefined
+          ? ''
+          : fontFaceCss(fontsOf(site, p.shell), fontBase, fonts),
+      elements: countElements(tree),
+      depth: p.depth,
+    }
+  } catch (e) {
+    return refused(failed('home', e))
+  }
+}

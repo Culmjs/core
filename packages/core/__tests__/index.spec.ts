@@ -53,6 +53,7 @@ const PUBLIC_NAMES = [
   'compilePage',
   'compileSite',
   'compileSubtree',
+  'compileSurface',
   'count',
   'createRegistry',
   'createdRoots',

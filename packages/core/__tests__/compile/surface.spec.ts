@@ -2,9 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkedInput, prepare, siteElement } from '../../src/compile/page.ts'
 import { writeHtml } from '../../src/compile/html.ts'
-import { compilePage } from '../../src/compile/index.ts'
+import { ICONS } from '../../src/compile/icons.ts'
+import {
+  compilePage,
+  compileSurface,
+  type CompiledSurface,
+  type HtmlNode,
+} from '../../src/compile/index.ts'
+import { countElements } from '../../src/compile/live.ts'
 import type { Data } from '../../src/data/index.ts'
 import { find, type Node, type SiteDocument } from '../../src/document/index.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
 import { n, PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const prepared = (doc: SiteDocument, data?: Data, form?: () => string) => {
@@ -217,4 +225,265 @@ test('a site form still posts, with its trap', () => {
   assert.match(out.html, /<textarea [^>]*name="message"/)
   assert.match(out.html, /type="submit"/)
   assert.doesNotMatch(out.html, /data-a=/)
+})
+
+const links = {
+  page: (s: string) => s,
+  file: (id: string) => `/f/${id}`,
+  form: () => {
+    throw new Error('links.form was called')
+  },
+}
+const compile = (doc: SiteDocument, more: object = {}) =>
+  compileSurface(doc, {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+    links,
+    ...more,
+  })
+const okay = (r: CompiledSurface) => {
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r
+}
+const elements = (e: HtmlNode | string): HtmlNode[] =>
+  typeof e === 'string' ? [] : [e, ...(e.children ?? []).flatMap(elements)]
+const noRaw = (tree: HtmlNode) =>
+  assert.deepEqual(
+    elements(tree).filter(e => 'raw' in e),
+    [],
+  )
+const text = (id: string, words = id, more: object = {}) =>
+  n(id, 'text', { props: { runs: [{ text: words }] }, ...more })
+
+test('a surface compiles to a wrapper around one main, and its CSS', () => {
+  const doc = surfaceDoc(text('t'))
+  const r = okay(compile(doc))
+  assert.equal(r.tree.tag, 'div')
+  assert.ok(String(r.tree.attrs?.class).split(' ').includes('s-site'))
+  assert.deepEqual(
+    r.tree.children?.map(c => typeof c !== 'string' && c.tag),
+    ['main'],
+  )
+  assert.ok(r.css.startsWith(':where(.s-site){all:initial'))
+  assert.ok(r.css.includes('box-sizing:border-box'))
+  assert.ok(r.css.endsWith('.s-site{min-height:0}'))
+  noRaw(r.tree)
+  assert.equal(r.fonts, '')
+
+  doc.look.bodyFont = 'cat:inter'
+  const f = okay(compile(doc, { fontBase: '/x' }))
+  assert.ok(f.fonts.includes('@font-face') && f.fonts.includes('url(/x/'))
+  assert.ok(!f.css.includes('@font-face'))
+  assert.equal(okay(compile(doc)).fonts, '')
+})
+
+// without the sources `prepare` would draw all of this as a site, with no error
+test('the elements are drawn the surface way', () => {
+  const doc = surfaceDoc(
+    actionForm(field('note'), button('send')),
+    n('rows', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        n('item', 'box', { children: [button('open', { action: save })] }),
+      ],
+    }),
+  )
+  const r = okay(compile(doc, { data: ROWS }))
+  const html = writeHtml(r.tree)
+  assert.match(tag(html, 'fm'), /method="dialog"/)
+  assert.match(tag(html, 'fm'), /data-a="save"/)
+  assert.match(tag(html, 'send'), /type="submit"/)
+  assert.match(tags(html, 'open')[0]!, /data-id="open~k61"/)
+  assert.doesNotMatch(html, /action=|formaction| name=|s-trap|type="hidden"/)
+})
+
+test('a surface is drawn for one layout, in pixels', () => {
+  const doc = surfaceDoc(
+    n('g', 'grid', { children: [text('a'), text('b'), text('c')] }),
+    text('away', 'away', { hide: { phone: true } }),
+    n('half', 'box', {
+      style: { base: { width: { n: 50, unit: 'vw' } } },
+      children: [text('d')],
+    }),
+  )
+  const widths = {
+    desktop: 'width:600px',
+    tablet: 'width:400px',
+    phone: 'width:195px',
+  }
+  for (const [layout, width] of Object.entries(widths)) {
+    const r = okay(compile(doc, { profile: { ...PROFILE, layout } }))
+    assert.doesNotMatch(r.css, /@media[^{]*width/, layout)
+    assert.ok(r.css.includes(width), `${layout}: ${r.css}`)
+    assert.doesNotMatch(r.css, /\dvw/, layout)
+  }
+})
+
+test('words are never rewritten', () => {
+  const r = okay(compile(surfaceDoc(text('t', '50vw'))))
+  assert.ok(writeHtml(r.tree).includes('>50vw<'))
+})
+
+test('a language written right to left sets the direction of the reset', () => {
+  const doc = surfaceDoc(text('t'))
+  assert.ok(okay(compile(doc)).css.includes('direction:ltr'))
+  doc.languages = [{ code: 'ar', dir: 'rtl' }]
+  assert.ok(okay(compile(doc)).css.includes('direction:rtl'))
+})
+
+test('every icon becomes elements', () => {
+  const names = [...Object.keys(ICONS), 'set:name']
+  const doc = surfaceDoc(
+    ...names.map((name, i) => n(`i${i}`, 'icon', { props: { name } })),
+  )
+  const r = okay(
+    compile(doc, {
+      profile: { ...PROFILE, kinds: [...PROFILE.kinds, 'icon'] },
+      icons: {
+        'set:name':
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g><path d="M1 1h2"/></g></svg>',
+      },
+    }),
+  )
+  noRaw(r.tree)
+  const drawn = elements(r.tree).filter(e => e.tag === 'svg')
+  assert.equal(drawn.length, names.length)
+  for (const svg of drawn) assert.ok(svg.children?.length)
+  assert.equal(r.elements, countElements(r.tree))
+})
+
+test('what a surface cannot hold gives problems and no output', () => {
+  const image = (props: object) => surfaceDoc(n('p', 'image', { props }))
+  const bad: CompiledSurface[] = [
+    compile(image({ src: 'https://example.com/a.png' })),
+    compile(image({ assetId: '../../x' })),
+    compile(surfaceDoc(), {
+      data: { rows: { tasks: [{ id: 'a' }, { id: 'a' }] } },
+    }),
+    compileSurface(null as never, {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+    }),
+    compileSurface(surfaceDoc(), null as never),
+    compile(surfaceDoc(), { registry: undefined }),
+    compile(surfaceDoc(), { fontBase: 'x){}' }),
+  ]
+  // without a profile the document would be judged as a site, where an image address is allowed
+  for (const profile of [
+    undefined,
+    null,
+    {},
+    { kinds: PROFILE.kinds },
+    { ...PROFILE, kinds: PROFILE.kinds.join(' ') },
+    { ...PROFILE, blocks: undefined },
+    { ...PROFILE, layout: 'watch' },
+    { ...PROFILE, layout: 'constructor' },
+    { ...PROFILE, elements: '9' },
+    { ...PROFILE, depth: undefined },
+  ])
+    bad.push(compile(image({ src: 'https://example.com/a.png' }), { profile }))
+  for (const [i, r] of bad.entries()) {
+    assert.equal(r.ok, false, `${i}`)
+    assert.ok(!r.ok && r.problems.length, `${i}`)
+    assert.deepEqual(Object.keys(r), ['ok', 'problems'], `${i}`)
+  }
+})
+
+test('the only file addresses are the ones links.file gave', () => {
+  const registry = surfaceRegistry()
+  registry.use({
+    name: 'plug',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    kinds: {
+      badge: {
+        role: 'leaf',
+        parents: 'any',
+        tag: () => 'span',
+        display: () => 'inline-block',
+        props: {},
+        styles: ['bgImage'],
+        states: [],
+        bindable: [],
+        repeatable: true,
+        label: 'Badge',
+        icon: 'tag',
+      },
+    },
+  })
+  const bg = { style: { base: { bgImage: 'hero' } } }
+  const doc = surfaceDoc(
+    n('pic', 'image', { props: { assetId: 'pic', alt: 'a' }, ...bg }),
+    n('film', 'video', { props: { assetId: 'film', poster: 'still' } }),
+    n('back', 'box', {
+      style: { base: { bgImage: 'hero', grain: 0.5 } },
+      props: { pattern: { tile: 'circuit', color: 'ink', strength: 20 } },
+      children: [text('t')],
+    }),
+    n('s', 'shape', {
+      props: {
+        geometry: { type: 'ellipse' },
+        fill: { from: 'brand', to: 'ink' },
+        grain: 0.5,
+        blur: 2,
+      },
+    }),
+    n('plug', 'badge', bg),
+  )
+  doc.look.texture = 'grain'
+  const r = okay(
+    compile(doc, {
+      registry,
+      profile: { ...PROFILE, kinds: [...PROFILE.kinds, 'badge'] },
+    }),
+  )
+  const attrs = elements(r.tree).flatMap(e => Object.entries(e.attrs ?? {}))
+  const named = attrs.filter(([k]) => /^(src|srcset|poster)$/.test(k))
+  assert.equal(named.length, 3)
+  for (const [k, v] of named) assert.match(String(v), /^\/f\//, k)
+  // a url() inside a data: address is part of that address, so a quoted one is read to its closing quote
+  const urls = [r.css, ...attrs.map(([, v]) => String(v))].flatMap(s =>
+    [...s.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))/g)].map(
+      m => m[1] ?? m[2] ?? m[3]!,
+    ),
+  )
+  for (const start of ['/f/hero', 'data:', '#'])
+    assert.ok(
+      urls.some(u => u.startsWith(start)),
+      start,
+    )
+  for (const u of urls) assert.match(u, /^(\/f\/|data:|#)/)
+  assert.doesNotMatch(r.css, /@import|image-set/)
+  noRaw(r.tree)
+
+  // an address links.file gives that is not safe is dropped
+  const unsafe = okay(
+    compile(surfaceDoc(n('pic', 'image', { props: { assetId: 'pic' } })), {
+      links: { ...links, file: () => '//example.com/a.png' },
+    }),
+  )
+  assert.doesNotMatch(writeHtml(unsafe.tree) + unsafe.css, /example\.com/)
+})
+
+test('the counts are of what was drawn, and a cut tree is a problem', () => {
+  const r = okay(compile(surfaceDoc(n('b', 'box', { children: [text('t')] }))))
+  assert.equal(r.elements, countElements(r.tree))
+  assert.equal(r.depth, 3)
+
+  // rows inside rows: a repeat takes at most 200, so one level cannot reach the limit
+  const list = (id: string, child: Node) =>
+    n(id, 'list', {
+      repeat: { source: 'tasks', max: 200 },
+      children: [n(`${id}item`, 'box', { children: [child] })],
+    })
+  const rows = Array.from({ length: 200 }, (_, i) => ({ id: `${i}` }))
+  const cut = compile(surfaceDoc(list('out', list('in', text('t')))), {
+    data: { rows: { tasks: rows } },
+  })
+  assert.equal(cut.ok, false)
+  assert.deepEqual(!cut.ok && cut.problems.map(p => p.code), [
+    'RESOURCE_LIMIT_EXCEEDED',
+  ])
 })
