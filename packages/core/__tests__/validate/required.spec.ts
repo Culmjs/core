@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { migrate, type Node } from '../../src/document/index.ts'
+import {
+  isRequired,
+  migrate,
+  type Node,
+  type SurfaceProfile,
+} from '../../src/document/index.ts'
 import { unrollInstances } from '../../src/data/bind.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
 import { dv, fs, n, put, reg, text as t0 } from './helpers.ts'
 import { aliasStyles } from '../../src/ops/aliases.ts'
 import { bigPage, node as kn, siteWith, text as kt } from '../kit.ts'
+import { droppedRequired } from '../../src/validate/required.ts'
+import { PROFILE, n as sn, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const text0 = (id: string) => t0(id, { slot: fs() })
 
@@ -95,6 +102,52 @@ test('a form hidden on phone is refused; the same form with required: false is a
     validateSite(put(form({ hide: { phone: true }, required: false })), reg),
     [],
   )
+})
+
+test('explicitOnly: a form and its field are required only when marked true', () => {
+  const field = sn('f', 'field', { props: { name: 'name' } })
+  const fm = sn('fm', 'form', { children: [field] })
+  assert.equal(isRequired(fm), true)
+  assert.equal(isRequired(fm, undefined, true), false)
+  assert.equal(isRequired(field, fm, true), false)
+  assert.equal(isRequired({ ...fm, required: true }, undefined, true), true)
+})
+
+test('a hidden form is refused on a site and allowed in a surface, unless marked', () => {
+  const hidden = (required?: boolean) =>
+    surfaceDoc(
+      sn('fm', 'form', {
+        hide: { desktop: true, tablet: true, phone: true },
+        required,
+        children: [sn('send', 'button', { props: { label: 'x' } })],
+      }),
+    )
+  const shown = (d: unknown, surface?: SurfaceProfile) =>
+    validateSite(d, surfaceRegistry(), surface).filter(p => p.nodeId === 'fm')
+      .length
+  assert.ok(shown(hidden()) > 0)
+  assert.equal(shown(hidden(), PROFILE), 0)
+  assert.ok(shown(hidden(true), PROFILE) > 0)
+})
+
+test('droppedRequired: a form dropped with its sample box is a problem by default, not with explicitOnly', () => {
+  const doc = (sample: boolean) =>
+    put(
+      n({
+        id: 'box',
+        kind: 'box',
+        name: 'box',
+        slot: {},
+        children: [
+          text('o', {
+            props: { level: 'p', runs: [{ text: 'Words' }], sample },
+          }),
+          form({ hide: { desktop: true, tablet: true, phone: true } }),
+        ],
+      }),
+    )
+  assert.equal(droppedRequired(doc(false), doc(true), reg)?.rule, 'required')
+  assert.equal(droppedRequired(doc(false), doc(true), reg, true), undefined)
 })
 
 test('no textRange: no size is refused', () => {

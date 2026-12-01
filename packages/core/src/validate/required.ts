@@ -71,9 +71,9 @@ const place = (l: Loc, rel?: string) => {
 /**
  * The header, the footer and each page, unrolled as compile unrolls them (no data): `over` when the unroll stopped at
  * `MAX_NODES`, `own` the source tree's nodes by id, and `required(n, up)` for an unrolled node and its ancestors: `isRequired`
- * with the enclosing form, or the instance's own `required: true` (an unrolled root keeps the instance's id but not its mark).
+ * with the enclosing form and `explicitOnly`, or the instance's own `required: true` (an unrolled root keeps the instance's id but not its mark).
  */
-function* views(doc: SiteDocument, registry: Registry) {
+function* views(doc: SiteDocument, registry: Registry, explicitOnly: boolean) {
   const env = unrollEnv(doc, registry.kinds())
   const byId = new Map<string, Component>(doc.components.map(c => [c.id, c]))
   const roots: [string, Node][] = [
@@ -109,7 +109,7 @@ function* views(doc: SiteDocument, registry: Registry) {
       let form: Node | undefined
       for (let i = up.length - 1; i >= 0 && !form; i--)
         if (up[i].kind === 'form') form = up[i]
-      return isRequired(n, form) || marked(n.id)
+      return isRequired(n, form, explicitOnly) || marked(n.id)
     }
     yield { where, root, tree, over: state.over, own, required, locate }
   }
@@ -126,7 +126,11 @@ function* views(doc: SiteDocument, registry: Registry) {
  * instance, with the path `parts.<the rest of the id>`. A `path` is always on the node named: it ends in the field only when
  * the value sits on the node itself; for a hiding on an ancestor the message names the ancestor.
  */
-export function checkShown(doc: SiteDocument, registry: Registry): Problem[] {
+export function checkShown(
+  doc: SiteDocument,
+  registry: Registry,
+  explicitOnly = false,
+): Problem[] {
   const required: Problem[] = []
   const sizes: Problem[] = []
   const seen = new Set<string>()
@@ -148,7 +152,7 @@ export function checkShown(doc: SiteDocument, registry: Registry): Problem[] {
     walkWithAncestors(root, (n, up) => {
       if (found) return
       const form = [...up].reverse().find(a => a.kind === 'form')
-      if (isRequired(n, form)) found = true
+      if (isRequired(n, form, explicitOnly)) found = true
       else if (n.kind === 'instance' && typeof n.component === 'string') {
         const c = byId.get(n.component)
         if (!c || stack.includes(c.id)) return
@@ -161,6 +165,7 @@ export function checkShown(doc: SiteDocument, registry: Registry): Problem[] {
   for (const { where, root, tree, over, own, required: isReq, locate } of views(
     doc,
     registry,
+    explicitOnly,
   )) {
     // Past `MAX_NODES` the unroll stops adding, and compile builds the page cut. A cut tree is not judged as if it were whole:
     // one problem when it holds required content, which the cut may leave out; none otherwise (stage 1 keeps it valid).
@@ -263,10 +268,14 @@ export function checkShown(doc: SiteDocument, registry: Registry): Problem[] {
 }
 
 /** The required nodes of each uncut tree, and those of them the live page keeps (`dropSamples`), as `<tree>|<unrolled id>`. */
-function liveRequired(doc: SiteDocument, registry: Registry) {
+function liveRequired(
+  doc: SiteDocument,
+  registry: Registry,
+  explicitOnly: boolean,
+) {
   const required = new Map<string, { l: Loc; text: boolean }>()
   const kept = new Set<string>()
-  for (const v of views(doc, registry)) {
+  for (const v of views(doc, registry, explicitOnly)) {
     // a cut tree is refused by `checkShown` when it holds required content
     if (v.over) continue
     const mine = new Set<string>()
@@ -294,12 +303,13 @@ export function droppedRequired(
   before: SiteDocument,
   after: SiteDocument,
   registry: Registry,
+  explicitOnly = false,
 ): Problem | undefined {
   let was: Set<string>
   let now: ReturnType<typeof liveRequired>
   try {
-    was = liveRequired(before, registry).kept
-    now = liveRequired(after, registry)
+    was = liveRequired(before, registry, explicitOnly).kept
+    now = liveRequired(after, registry, explicitOnly)
   } catch {
     // a document that cannot be unrolled is not the expected shape: validation reports it, and there is nothing to compare
     return undefined

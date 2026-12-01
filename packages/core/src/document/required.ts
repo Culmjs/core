@@ -10,8 +10,13 @@ import type {
   StyleLayer,
 } from './types.ts'
 
-/** Whether the node must stay in the site: marked `true`, or a form or field not marked `false` (a field also needs its form not marked `false`). */
-export function isRequired(node: Node, enclosingForm?: Node): boolean {
+/** Whether the node must stay in the site: marked `true`, or a form or field not marked `false` (a field also needs its form not marked `false`). With `explicitOnly`, only marked `true`. */
+export function isRequired(
+  node: Node,
+  enclosingForm?: Node,
+  explicitOnly = false,
+): boolean {
+  if (explicitOnly) return node.required === true
   if (node.required !== undefined) return node.required
   if (node.kind === 'form') return true
   return node.kind === 'field' && enclosingForm?.required !== false
@@ -225,6 +230,7 @@ export function* textSizes(
 /** Every required node of every tree; a node inside a component counts only when the component is used (an instance of it is reachable from a page, the header or the footer). */
 export function requiredRefs(
   doc: SiteDocument,
+  explicitOnly = false,
 ): { tree: TreeAt; id: string }[] {
   const used = indexOf(doc).uses
   const out: { tree: TreeAt; id: string }[] = []
@@ -237,7 +243,7 @@ export function requiredRefs(
       continue
     walkWithAncestors(root, (n, up) => {
       const form = [...up].reverse().find(a => a.kind === 'form')
-      if (isRequired(n, form)) out.push({ tree, id: n.id })
+      if (isRequired(n, form, explicitOnly)) out.push({ tree, id: n.id })
     })
   }
   return out
