@@ -131,6 +131,13 @@ const TOP_RULES: [keyof SiteDocument, string][] = [
   ['customEffects', 'motion'],
 ]
 
+/** A length written in `vh`, at any depth: every authored size is an object with a `unit`, and no field takes CSS as text. */
+const usesVh = (v: unknown, depth = 0): boolean =>
+  typeof v === 'object' &&
+  v !== null &&
+  depth <= MAX_DEPTH &&
+  ((v as Obj).unit === 'vh' || Object.values(v).some(x => usesVh(x, depth + 1)))
+
 /** What a generated panel inside another product's page must not hold. */
 export function surfaceProblems(
   doc: SiteDocument,
@@ -183,6 +190,10 @@ export function surfaceProblems(
       refuse('trigger', 'A surface text style cannot react to scrolling.')
   }
 
+  // `vh` would size against the product's window
+  const noHeight =
+    'A surface has no set height, so nothing in it is sized in vh.'
+
   const keyed = (repeat: unknown) =>
     isObj(repeat) &&
     typeof repeat.source === 'string' &&
@@ -200,6 +211,8 @@ export function surfaceProblems(
       no('kind', 'a kind its profile does not list')
     if (w.tool !== undefined || w.acts !== undefined) no('tool', 'tools')
     if (w.live !== undefined) no('backend', 'live data')
+    // the children are visited on their own
+    if (usesVh({ ...w, children: undefined })) refuse('height', noHeight, id)
     if (w.motion !== undefined) no('motion', 'motion')
     if (
       w.required === true &&
