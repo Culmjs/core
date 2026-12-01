@@ -1,4 +1,4 @@
-import { compileSurface, emptySite, walk } from '@culmjs/core'
+import { compileSurface, emptySite, plan, walk } from '@culmjs/core'
 import type {
   Data,
   Links,
@@ -11,6 +11,7 @@ import type {
   SurfaceOp,
   SurfaceProfile,
 } from '@culmjs/core'
+import { canonicalJson } from '@culmjs/core/internal/projection'
 import { changed, entries } from './patch.ts'
 import type { Patch } from './types.ts'
 
@@ -52,6 +53,8 @@ const invalid = (message: string, path?: string): Problem => ({
   message,
   ...(path !== undefined && { path }),
 })
+const rejected = (code: Problem['code'], path: string, message: string) =>
+  refused([{ code, path, message }])
 
 const thrown = (e: unknown) => {
   let why = 'unknown error'
@@ -200,12 +203,109 @@ export function createSurface(
     const drawn = draw(document, read.data)
     if (!drawn.ok) return drawn
     const surfaceId = id ?? randomId()
-    const held = { document, revision, drawn, v: 1 }
+    const held = { document, revision, rows: read.data, drawn, v: 1 }
+    /** The latest accepted caller's key; the result as text, so each replay is a fresh copy. */
+    let latest: { key: string; request: string; result: string } | undefined
+
+    const apply: Surface['apply'] = (ops, options = {}) => {
+      try {
+        const { key, baseRevision } = options
+        if (
+          key !== undefined &&
+          (typeof key !== 'string' || !key || key.length > 200)
+        )
+          return rejected(
+            'INVALID_OPERATION',
+            'key',
+            'key must be a text of 1 to 200 characters.',
+          )
+        if (baseRevision !== undefined && !Number.isInteger(baseRevision))
+          return rejected(
+            'INVALID_OPERATION',
+            'baseRevision',
+            'baseRevision must be a whole number.',
+          )
+        let request: string
+        try {
+          request = canonicalJson({ baseRevision, ops })
+        } catch {
+          return rejected(
+            'INVALID_OPERATION',
+            'ops',
+            'The request cannot be written as JSON.',
+          )
+        }
+        // before the revision: a retry of an accepted batch is not stale
+        if (key !== undefined && key === latest?.key)
+          return request === latest.request
+            ? (JSON.parse(latest.result) as Changed)
+            : rejected(
+                'KEY_CONFLICT',
+                'key',
+                'This key was used for other content.',
+              )
+        if (baseRevision !== undefined && baseRevision !== held.revision)
+          return rejected(
+            'REVISION_CONFLICT',
+            'baseRevision',
+            `The surface is at revision ${held.revision}, not ${baseRevision}.`,
+          )
+        // parsed from the request, so what is planned and kept shares nothing with the caller
+        const planned = plan(
+          held.document,
+          registry,
+          {
+            site: 'surface',
+            key: 'surface',
+            baseRevision: held.revision,
+            ops: (JSON.parse(request) as { ops: SurfaceOp[] }).ops,
+          },
+          undefined,
+          profile,
+        )
+        if (!planned.ok) return refused(planned.problems)
+        const next = draw(planned.doc, held.rows)
+        if (!next.ok) return next
+
+        const nodes = changed(held.drawn.nodes, next.nodes)
+        const css = next.css !== held.drawn.css
+        const fonts = next.fonts !== held.drawn.fonts
+        const v =
+          css || fonts || Object.keys(nodes).length ? held.v + 1 : held.v
+        const result: Changed = {
+          ok: true,
+          revision: held.revision + 1,
+          patch: {
+            surface: surfaceId,
+            from: held.v,
+            v,
+            ...(css && { css: next.css }),
+            ...(fonts && { fonts: next.fonts }),
+            nodes,
+          },
+        }
+        const record =
+          key === undefined
+            ? latest
+            : { key, request, result: JSON.stringify(result) }
+        // every check passed: keep it
+        Object.assign(held, {
+          document: planned.doc,
+          revision: result.revision,
+          drawn: next,
+          v,
+        })
+        latest = record
+        return result
+      } catch (e) {
+        return thrown(e)
+      }
+    }
     return {
       ok: true,
       surface: {
         page: { tree: { page: 'home' }, root: 'homeroot' },
-        apply: notBuilt,
+        apply,
         setData: notBuilt,
         snapshot: () => ({
           surface: surfaceId,

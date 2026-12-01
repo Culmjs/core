@@ -2,13 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LOOK } from '../../core/__tests__/kit.ts'
 import {
+  mark,
   marker,
   n,
   PROFILE,
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
 import { createSurface } from '../src/index.ts'
-import { home, listDoc, make, merge, P, registry, rows } from './kit.ts'
+import type { Surface } from '../src/index.ts'
+import { home, listDoc, make, merge, P, registry, rows, text } from './kit.ts'
 
 const create = (more: object = {}) =>
   createSurface({
@@ -198,4 +200,265 @@ test('merging a patch replaces entries and drops what nothing reaches', () => {
     nodes: empty.nodes,
   })
   assert.deepEqual(merged, { ...empty, v: 2, css: state.css })
+})
+
+const accepted = (surface: Surface, ops: unknown, options?: object) => {
+  const r = surface.apply(ops as never, options)
+  assert.ok(r.ok, JSON.stringify(r))
+  return r
+}
+const refusal = (surface: Surface, ops: unknown, options?: object) => {
+  const held = () => [surface.state(), surface.snapshot()]
+  const before = held()
+  const r = surface.apply(ops as never, options)
+  assert.ok(!r.ok, 'expected a refusal')
+  assert.ok(r.problems.length)
+  assert.deepEqual(held(), before)
+  return r.problems[0]!
+}
+const ids = (r: ReturnType<typeof accepted>) =>
+  Object.keys(r.patch.nodes).sort()
+const setText = (id: string, words: string) => ({
+  op: 'setText',
+  tree: home,
+  id,
+  text: words,
+})
+const add = (parent: string, node: object, tree: unknown = home) => ({
+  op: 'add',
+  tree,
+  parent,
+  index: 0,
+  node,
+})
+const remove = (id: string) => ({ op: 'remove', tree: home, id })
+
+test('a batch is answered with what changed', () => {
+  const surface = make()
+  const first = accepted(surface, [text('t', 'Hi')])
+  assert.deepEqual([first.revision, first.patch.from, first.patch.v], [1, 1, 2])
+  assert.deepEqual(ids(first), ['homeroot', 't'])
+  assert.ok(first.patch.css)
+
+  const words = accepted(surface, [setText('t', 'Ho')])
+  assert.deepEqual(ids(words), ['t'])
+  assert.ok(!('css' in words.patch))
+
+  const styled = accepted(surface, [
+    text('st', 'Styled', { style: { base: { color: 'brand' } } }),
+  ])
+  assert.deepEqual(ids(styled), ['homeroot', 'st', 't'])
+  assert.ok(styled.patch.css)
+
+  const renamed = accepted(surface, [
+    { op: 'setProps', tree: home, id: 't', props: {}, name: 'renamed' },
+  ])
+  assert.equal(renamed.revision, 4)
+  assert.deepEqual(renamed.patch, { surface: 's1', from: 4, v: 4, nodes: {} })
+  assert.equal(surface.state().revision, 4)
+  assert.equal(surface.snapshot().v, 4)
+})
+
+test('a batch is applied whole or not at all', () => {
+  const surface = make()
+  const p = refusal(surface, [text('a', 'A'), setText('nope', 'x')])
+  assert.equal(p.op, 1)
+  assert.equal(accepted(surface, [text('a', 'A')]).patch.from, 1)
+})
+
+test('what a caller hands to apply is not what the surface holds', () => {
+  const surface = make()
+  const op = add('homeroot', {
+    id: 't',
+    kind: 'text',
+    props: { runs: [{ text: 'Hi' }] },
+  })
+  accepted(surface, [op])
+  const copy = structuredClone([surface.state(), surface.snapshot()])
+  ;(op.node as { props: { runs: { text: string }[] } }).props.runs[0]!.text =
+    'changed'
+  assert.deepEqual([surface.state(), surface.snapshot()], copy)
+})
+
+test('a block is inserted and set in one batch, if the profile lists it', () => {
+  const ops = [
+    {
+      op: 'insertBlock',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      block: 'note',
+      look: 'default',
+      id: 'b',
+    },
+    {
+      op: 'setBlockSetting',
+      tree: home,
+      id: 'b',
+      key: 'heading',
+      value: 'Hello',
+    },
+  ]
+  const r = accepted(make(), ops)
+  assert.ok(r.patch.nodes.b)
+  assert.match(JSON.stringify(r.patch.nodes['b.h']), /Hello/)
+  assert.doesNotMatch(JSON.stringify(r.patch), /Write something here\./)
+
+  const p = refusal(make({ profile: { ...P, blocks: [] } }), ops)
+  assert.deepEqual(
+    [p.code, p.rule, p.nodeId],
+    ['POLICY_VIOLATION', 'surface.block', 'b'],
+  )
+})
+
+test('ops outside the surface are refused', () => {
+  const surface = make()
+  const op = refusal(surface, [
+    { op: 'setRequired', tree: home, id: 'homeroot', required: true },
+  ])
+  assert.equal(op.code, 'INVALID_OPERATION')
+  assert.deepEqual(op.allowed, [
+    'add',
+    'setProps',
+    'setText',
+    'setStyle',
+    'move',
+    'remove',
+    'setAction',
+    'insertBlock',
+    'setBlockSetting',
+  ])
+  const node = { id: 'x', kind: 'box' }
+  const page = refusal(surface, [add('homeroot', node, { page: 'x' })])
+  assert.deepEqual([page.code, page.path], ['INVALID_OPERATION', 'tree'])
+  const header = refusal(surface, [add('header', node, 'header')])
+  assert.deepEqual(
+    [header.code, header.rule],
+    ['POLICY_VIOLATION', 'surface.document'],
+  )
+  assert.equal(refusal(surface, null).code, 'INVALID_OPERATION')
+  const cycle: Record<string, unknown> = { op: 'add' }
+  cycle.self = cycle
+  const unwritable = refusal(surface, [cycle])
+  assert.deepEqual(
+    [unwritable.code, unwritable.path, unwritable.message],
+    ['INVALID_OPERATION', 'ops', 'The request cannot be written as JSON.'],
+  )
+  assert.ok(refusal(surface, [text('t', 'x')], null as never))
+})
+
+test('a batch cannot set or lose the required mark', () => {
+  const blocked = make({ look: undefined, document: surfaceDoc(marker()) })
+  const set = refusal(blocked, [mark('m', true)])
+  assert.deepEqual(
+    [set.code, set.rule, set.nodeId],
+    ['POLICY_VIOLATION', 'surface.required', 'm.fm'],
+  )
+
+  const button = n('go', 'button', { props: { label: 'Go' } })
+  const surface = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('fm', 'form', { required: true, children: [button] }),
+      n('f2', 'form', { children: [] }),
+    ),
+  })
+  const lost = refusal(surface, [remove('fm')])
+  assert.deepEqual([lost.code, lost.rule], ['POLICY_VIOLATION', 'required'])
+  accepted(surface, [remove('f2')])
+})
+
+test('the ceilings hold after rows are repeated', () => {
+  const list = make({
+    look: undefined,
+    document: listDoc(),
+    data: three(),
+    profile: { ...P, elements: 12 },
+  })
+  const over = refusal(list, [
+    add('row', { id: 'more', kind: 'text', props: { runs: [{ text: 'm' }] } }),
+  ])
+  assert.deepEqual(
+    [over.code, over.path, over.measured],
+    ['RESOURCE_LIMIT_EXCEEDED', 'elements', 15],
+  )
+
+  const surface = make()
+  const box = (i: number) =>
+    add(i === 1 ? 'homeroot' : `d${i - 1}`, { id: `d${i}`, kind: 'box' })
+  accepted(surface, [1, 2, 3, 4, 5, 6, 7].map(box))
+  const deep = refusal(surface, [box(8)])
+  assert.deepEqual([deep.code, deep.path], ['RESOURCE_LIMIT_EXCEEDED', 'depth'])
+})
+
+test('a retry of the latest key returns the first result', () => {
+  const surface = make()
+  const ops = [text('t', 'Hi')]
+  const k = { key: 'k', baseRevision: 0 }
+  const first = accepted(surface, ops, k)
+  assert.equal(first.revision, 1)
+  const kept = structuredClone(first)
+  first.patch.nodes = {}
+  const again = accepted(surface, ops, k)
+  assert.deepEqual(again, kept)
+  again.patch.nodes = {}
+  assert.deepEqual(accepted(surface, ops, k), kept)
+
+  const other = refusal(surface, [text('u', 'U')], k)
+  assert.deepEqual([other.code, other.path], ['KEY_CONFLICT', 'key'])
+  assert.equal(
+    refusal(surface, ops, { key: 'k', baseRevision: 1 }).code,
+    'KEY_CONFLICT',
+  )
+  const stale = refusal(surface, ops, { key: 'j', baseRevision: 0 })
+  assert.deepEqual(
+    [stale.code, stale.path, stale.message],
+    [
+      'REVISION_CONFLICT',
+      'baseRevision',
+      'The surface is at revision 1, not 0.',
+    ],
+  )
+
+  accepted(surface, [text('v', 'V')])
+  assert.deepEqual(accepted(surface, ops, k), kept)
+
+  accepted(surface, [text('w', 'W')], { key: 'j' })
+  assert.equal(refusal(surface, ops, k).code, 'REVISION_CONFLICT')
+
+  const bad = [setText('nope', 'x')]
+  const refused = refusal(surface, bad, { key: 'x' })
+  assert.deepEqual(refusal(surface, bad, { key: 'x' }), refused)
+  accepted(surface, [text('y', 'Y')], { key: 'x' })
+
+  for (const [path, options] of [
+    ['key', { key: '' }],
+    ['key', { key: 'a'.repeat(201) }],
+    ['key', { key: 1 }],
+    ['baseRevision', { baseRevision: 1.5 }],
+    // the options before the ops, the key before the revision
+    ['key', { key: '', baseRevision: 1.5 }],
+  ] as const) {
+    const p = refusal(surface, ops, options)
+    assert.deepEqual([p.code, p.path], ['INVALID_OPERATION', path])
+  }
+})
+
+test('apply never throws', () => {
+  const surface = make({
+    links: {
+      file: () => {
+        throw Object.create(null)
+      },
+      page: s => s,
+    },
+  })
+  const p = refusal(surface, [
+    add('homeroot', {
+      id: 'im',
+      kind: 'image',
+      props: { assetId: 'abc', alt: 'x' },
+    }),
+  ])
+  assert.equal(p.code, 'INVALID_DOCUMENT')
 })
