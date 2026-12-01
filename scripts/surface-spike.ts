@@ -18,7 +18,7 @@ import {
   prepare,
   siteElement,
 } from '../packages/core/src/compile/page.ts'
-import type { HtmlNode } from '../packages/core/src/compile/html.ts'
+import { writeHtml, type HtmlNode } from '../packages/core/src/compile/html.ts'
 import type { Data } from '../packages/core/src/data/index.ts'
 import {
   emptySite,
@@ -26,6 +26,7 @@ import {
   type SiteDocument,
 } from '../packages/core/src/document/index.ts'
 import { plan } from '../packages/core/src/ops/plan.ts'
+import type { Op } from '../packages/core/src/ops/types.ts'
 import {
   API_VERSION,
   createRegistry,
@@ -1151,6 +1152,259 @@ QUESTIONS.push([
         `control (css not rewritten, values that differ): ${controls.join(', ')}`,
         `features, one variant each: ${features.join(' ')}`,
       ].join('; '),
+    }
+  },
+])
+
+/** Every element of a tree, the tree's own included. */
+const all = (e: HtmlNode): HtmlNode[] => [
+  e,
+  ...(e.children ?? []).flatMap(c => (typeof c === 'string' ? [] : all(c))),
+]
+
+QUESTIONS.push([
+  'base script',
+  async () => {
+    // the three things the base script's parts query (`scripts/base.ts`)
+    const count = (tree: HtmlNode) => {
+      const es = all(tree).map(e => e.attrs ?? {})
+      const has = (a: Record<string, unknown>, k: string) =>
+        a[k] !== undefined && a[k] !== false
+      return {
+        '[data-s-pattern]': es.filter(a => has(a, 'data-s-pattern')).length,
+        '[popover][data-s-open]': es.filter(
+          a => has(a, 'popover') && has(a, 'data-s-open'),
+        ).length,
+        '[data-u]': es.filter(a => has(a, 'data-u')).length,
+      }
+    }
+    const shown = (tree: HtmlNode) =>
+      Object.entries(count(tree))
+        .filter(([, n]) => n)
+        .map(([k, n]) => `${k} x${n}`)
+        .join(', ') || 'none of the three'
+    const pattern = (cursor?: 'glow') =>
+      withNode(
+        node('patterned', 'column', {
+          props: {
+            pattern: { tile: 'dots', color: 'brand', strength: 40, cursor },
+          } as Node['props'],
+          children: [text('patterntext')],
+        }),
+      )
+    const mail = withNode(
+      text('mail', [
+        { text: 'a@example.com', link: { url: 'mailto:a@example.com' } },
+      ]),
+    )
+    // the pattern layer is the one `aria-hidden` child; without it the prop was ignored
+    const layer = (tree: HtmlNode) => {
+      const box = all(tree).find(e => e.attrs?.['data-id'] === 'patterned')
+      if (!box || !all(box).some(e => e.attrs?.['aria-hidden'] === 'true'))
+        throw new Error('the pattern layer was not drawn')
+      return tree
+    }
+    const link = (tree: HtmlNode, href: string) => {
+      if (!all(tree).some(e => e.tag === 'a' && e.attrs?.href === href))
+        throw new Error(`no link with href ${href}`)
+      return tree
+    }
+    const bare = fixture()
+    const variants: [string, HtmlNode][] = [
+      ['the bare fixture', compileFragment(bare).tree],
+    ]
+    for (const [name, cursor] of [
+      ['pattern with cursor', 'glow'],
+      ['pattern without cursor', undefined],
+    ] as const) {
+      const f = pattern(cursor)
+      variants.push([name, layer(compileFragment(f).tree)])
+    }
+    variants.push(
+      [
+        'mailto link, splitMail true (href "#")',
+        link(compileFragment(mail, mail.doc, { splitMail: true }).tree, '#'),
+      ],
+      [
+        'mailto link, splitMail false (href whole)',
+        link(
+          compileFragment(mail, mail.doc, { splitMail: false }).tree,
+          'mailto:a@example.com',
+        ),
+      ],
+    )
+    return {
+      verdict: 'figures',
+      detail: `${variants.map(([name, tree]) => `${name}: ${shown(tree)}`).join('; ')}; no variant has a layer, so this does not test the refusal of popovers in a surface`,
+    }
+  },
+])
+
+/** Page source: the child nodes of `parent` as plain data; adjacent text is merged and empty text dropped, as the HTML parser does. */
+const serialise = (parent: string) => `(() => {
+  const list = nodes => {
+    const out = []
+    for (const n of nodes) {
+      if (n.nodeType === 1)
+        out.push([n.namespaceURI, n.localName, [...n.attributes].map(a => [a.name, a.value]).sort(), list(n.childNodes)])
+      else if (n.nodeType !== 3) out.push(['node type', n.nodeType])
+      else if (n.data && typeof out.at(-1) === 'string') out[out.length - 1] += n.data
+      else if (n.data) out.push(n.data)
+    }
+    return out
+  }
+  return JSON.stringify(list(${parent}.childNodes))
+})()`
+
+/** Page source: `writeHtml` output parsed into a detached template. */
+const parsed = (tree: HtmlNode) =>
+  serialise(
+    `Object.assign(document.createElement('template'), { innerHTML: ${JSON.stringify(writeHtml(tree))} }).content`,
+  )
+
+const home = { page: 'home' }
+const PATCHES: {
+  name: string
+  op: Op
+  /** An entry the diff must name. */
+  names: string
+}[] = [
+  {
+    name: 'move title into box',
+    op: {
+      op: 'move',
+      tree: home,
+      id: 'title',
+      parent: 'box',
+      index: 1,
+    },
+    names: 'box',
+  },
+  {
+    name: 'insert a styled text at index 0',
+    op: {
+      op: 'add',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'styled',
+        kind: 'text',
+        props: { level: 'p', runs: [{ text: 'Styled' }] },
+        style: { base: { color: 'brand' } },
+      },
+    },
+    names: 'styled',
+  },
+  {
+    name: "change mixed's link run text",
+    op: {
+      op: 'setProps',
+      tree: home,
+      id: 'mixed',
+      props: {
+        runs: [
+          { text: 'a ' },
+          { text: 'changed', link: { url: 'https://example.com' } },
+        ],
+      },
+    },
+    names: 'mixed',
+  },
+  {
+    // the visitor-input setting in props, not the `setRequired` removal mark
+    name: "change the field's label and set required",
+    op: {
+      op: 'setProps',
+      tree: home,
+      id: 'note',
+      props: { label: 'Subject', required: true },
+    },
+    names: 'note',
+  },
+  {
+    name: 'remove title',
+    op: { op: 'remove', tree: home, id: 'title' },
+    names: 'homeroot',
+  },
+]
+
+QUESTIONS.push([
+  'patch format',
+  async ctx => {
+    const { page } = ctx
+    const f = fixture()
+    const prev = compileFragment(f)
+    const before = toEntries(prev.tree)
+    const failing: string[] = []
+    const found: string[] = []
+    for (const patch of PATCHES) {
+      const planned = plan(f.doc, f.registry, {
+        site: 'spike',
+        baseRevision: 0,
+        key: 'patch',
+        ops: [patch.op],
+      })
+      if (!planned.ok)
+        throw new Error(
+          `${patch.name}: ${planned.problems.map(p => p.message).join(' ')}`,
+        )
+      const next = compileFragment(f, planned.doc)
+      const after = toEntries(next.tree)
+      const changed = diffEntries(before, after)
+      if (!changed[patch.names])
+        throw new Error(`${patch.name}: the diff does not name ${patch.names}`)
+      if (
+        patch.names === 'note' &&
+        !all(next.tree).some(
+          e => e.tag === 'input' && e.attrs?.required !== undefined,
+        )
+      )
+        throw new Error('no input is required in the next tree')
+      await mounted(ctx, prev.css, before)
+      const start = await page.evaluate<string>(serialise('root'))
+      // the controls: the mount is the previous tree, and that is not already the next one
+      if (start !== (await page.evaluate<string>(parsed(prev.tree))))
+        throw new Error(`${patch.name}: the mount is not the previous tree`)
+      const expected = await page.evaluate<string>(parsed(next.tree))
+      if (start === expected)
+        throw new Error(`${patch.name}: the two trees are the same`)
+      await page.evaluate(
+        `root.adoptedStyleSheets[0].replaceSync(${JSON.stringify(next.css)}); apply(root, ${JSON.stringify(changed)})`,
+      )
+      const equal =
+        (await page.evaluate<string>(serialise('root'))) === expected
+      let fresh = ''
+      if (!equal) {
+        // which side is wrong: a mount of the whole next state, with no patch
+        await mounted(ctx, next.css, after)
+        fresh = `, a fresh mount of the next state is ${(await page.evaluate<string>(serialise('root'))) === expected ? 'equal' : 'also unequal'}`
+        failing.push(patch.name)
+      }
+      // entries the previous state already had, other than the one the case is about
+      const others = Object.keys(changed).filter(
+        id => id in before && id !== patch.names,
+      )
+      if (patch.names === 'styled') {
+        if (
+          next.css === prev.css ||
+          !others.some(
+            id =>
+              id !== 'homeroot' &&
+              before[id]!.attrs.class !== after[id]!.attrs.class,
+          )
+        )
+          throw new Error('the styled insert renamed no class')
+      }
+      found.push(
+        `${patch.name}: ${equal ? 'equal' : 'differs'}${fresh}, ${Object.keys(changed).length} of ${Object.keys(after).length} entries sent (${Object.keys(changed).join(' ')}), css ${next.css === prev.css ? 'unchanged' : 'changed'}`,
+      )
+    }
+    if (page.errors.length)
+      throw new Error(`page errors: ${page.errors.join('; ')}`)
+    return {
+      verdict: failing.length ? 'fail' : 'pass',
+      detail: `${failing.length ? `failing: ${failing.join(', ')}; ` : `all ${PATCHES.length} equal; `}${found.join('; ')}`,
     }
   },
 ])
