@@ -108,12 +108,19 @@ export type CompiledPage =
   | { ok: false; problems: Problem[] }
 
 /** The problem for a compile step that threw: the layout and style code can throw on a value that passed the checks. */
-export const failed = (pageId: string, e: unknown): Problem[] => [
-  {
-    code: 'INVALID_DOCUMENT',
-    message: `Page "${pageId}" could not be compiled: ${e instanceof Error ? e.message : String(e)}`,
-  },
-]
+export const failed = (pageId: string, e: unknown): Problem[] => {
+  let why = 'unknown error'
+  try {
+    // a thrown value can itself throw when read or printed
+    why = `${e instanceof Error ? e.message : String(e)}`
+  } catch {}
+  return [
+    {
+      code: 'INVALID_DOCUMENT',
+      message: `Page "${pageId}" could not be compiled: ${why}`,
+    },
+  ]
+}
 
 /** Problems with the options, the document, or the rows supplied for a registered source; empty when the compile may go on. Every entry point checks through here. With `surface`, the document is judged as a runtime surface and each row of a keyed source needs its own key. */
 export function checkedInput(

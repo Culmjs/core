@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LOOK } from '../kit.ts'
-import type { Op } from '../../src/ops/types.ts'
+import type { Allow, Op } from '../../src/ops/types.ts'
 
 const t = { page: 'home' }
 // One literal per row of the spec's table. Adding or removing a union member breaks the exhaustive record below.
@@ -130,6 +130,11 @@ const ops: { [K in Op['op']]: Extract<Op, { op: K }> } = {
   },
   setFonts: { op: 'setFonts', fonts: ['sys:sans'] },
 }
+
+// with a profile, `plan` gives `allow` a setAction too
+const seesSetAction: Allow = op =>
+  op.op === 'setAction' ? undefined : undefined
+void seesSetAction
 
 test('the 37 operations', () => {
   const names = Object.values(ops).map(o => o.op)

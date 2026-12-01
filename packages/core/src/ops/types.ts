@@ -179,9 +179,9 @@ export type ApplyResult =
       notes: Note[]
     }
   | { ok: false; problems: Problem[] }
-/** `doc` is the document the operation works on (for a `restore`, the revision it restores). `head` is the document it replaces, given for a `restore`. */
+/** `doc` is the document the operation works on (for a `restore`, the revision it restores). `head` is the document it replaces, given for a `restore`. A surface batch also passes `setAction`. */
 export type Allow = (
-  op: Op | { op: 'restore'; to: number },
+  op: Op | SetActionOp | { op: 'restore'; to: number },
   doc: SiteDocument,
   head?: SiteDocument,
 ) => Problem | undefined

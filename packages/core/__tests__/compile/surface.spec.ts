@@ -389,6 +389,27 @@ test('what a surface cannot hold gives problems and no output', () => {
   }
 })
 
+test('a throw that cannot be printed is still a problem', () => {
+  const r = compileSurface(
+    surfaceDoc(n('im', 'image', { props: { assetId: 'abc', alt: 'x' } })),
+    {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+      links: {
+        page: (s: string) => s,
+        file: () => {
+          throw Object.create(null)
+        },
+      },
+    },
+  )
+  assert.equal(r.ok, false)
+  assert.equal(
+    !r.ok && r.problems[0].message,
+    'Page "home" could not be compiled: unknown error',
+  )
+})
+
 test('the only file addresses are the ones links.file gave', () => {
   const registry = surfaceRegistry()
   registry.use({
