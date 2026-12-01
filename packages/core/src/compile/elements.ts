@@ -278,6 +278,8 @@ function draw(
     id: ctx.targets?.has(w.id) && SAFE_ID.test(w.id) ? domId(w.id) : undefined,
     ...dataAttrs(w, ctx),
     ...ctx.tabs?.get(w.id),
+    // a surface host reads which action was pressed here; only validated surfaces have one
+    'data-a': ctx.surface ? w.action?.name : undefined,
     'data-t': ctx.tools?.get(w.id),
     'data-tf': ctx.fires?.get(w.id),
     // a tooltip (CSS only) and the words a screen reader reads as the node's description
@@ -336,6 +338,8 @@ function draw(
     ...ctx,
     holds: undefined,
     inForm: w.kind === 'form' || ctx.inForm,
+    inActionForm:
+      (w.kind === 'form' && w.action !== undefined) || ctx.inActionForm,
   }
   // A live list keeps its row as a template (the last child); the live script copies it for each row of the answer.
   const rowTemplate =

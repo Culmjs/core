@@ -100,8 +100,8 @@ const actionOk = (a: unknown) =>
   isToolName(a.name) &&
   !textBad(a.description)
 const isField = (w: Obj) => w.kind === 'field'
-/** Presses the form: nothing else happens on it. */
-const submits = (w: Obj) =>
+/** Presses the form: nothing else happens on it. The compiler writes `type="submit"` by this too. */
+export const submits = (w: Obj) =>
   w.kind === 'button' && w.action === undefined && !present(w.on) && !linked(w)
 /** Holds something typed, opened, played or pressed, which a redraw must give back to the same row. */
 const interactive = (w: Obj) =>

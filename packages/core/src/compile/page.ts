@@ -3,12 +3,13 @@ import {
   type Node,
   type Problem,
   type SiteDocument,
+  type SurfaceProfile,
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import { isObj, originOk, urlOk } from '../document/rules.ts'
 import { expand, type Data } from '../data/index.ts'
-import { checkRows, type Registry } from '../registry/index.ts'
+import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { BASE_CSS } from '../style/baseCss.ts'
 import { STATES } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
@@ -114,11 +115,15 @@ export const failed = (pageId: string, e: unknown): Problem[] => [
   },
 ]
 
-/** Problems with the options, the document, or the rows supplied for a registered source; empty when the compile may go on. Every entry point checks through here. */
-export function checkedInput(doc: SiteDocument, options: CompileOptions) {
+/** Problems with the options, the document, or the rows supplied for a registered source; empty when the compile may go on. Every entry point checks through here. With `surface`, the document is judged as a runtime surface and each row of a keyed source needs its own key. */
+export function checkedInput(
+  doc: SiteDocument,
+  options: CompileOptions,
+  surface?: SurfaceProfile,
+) {
   const { registry, data } = options
   const bad = optionProblems(options)
-  const checked = checkedSite(doc, registry)
+  const checked = checkedSite(doc, registry, surface)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
   const rows =
@@ -131,7 +136,9 @@ export function checkedInput(doc: SiteDocument, options: CompileOptions) {
     problems: registry
       .sources()
       .flatMap(s =>
-        Object.hasOwn(rows, s.name) ? checkRows(s, rows[s.name]) : [],
+        Object.hasOwn(rows, s.name)
+          ? checkRows(s, rows[s.name], !!surface)
+          : [],
       ),
   }
 }
@@ -217,6 +224,7 @@ export function prepare(
   roots: Node[],
   o: CompileOptions,
   prefix?: string,
+  surface?: { sources: ReadonlyMap<string, DataSource> },
 ) {
   const r = resolve(doc, o)
   const styles = stylesOf(doc)
@@ -230,6 +238,7 @@ export function prepare(
       values: doc.values,
       // a published page keeps one template for a live list; the editor draws sample rows
       lower: r.mode === 'live',
+      sources: surface?.sources,
     }),
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
@@ -257,6 +266,7 @@ export function prepare(
   stylesForPage.classOf.delete(SHELL)
   return {
     ...r,
+    surface: !!surface,
     shell,
     trees: done.map(d => d.tree),
     ...stylesForPage,
@@ -337,8 +347,9 @@ export function siteElement(
     kinds: p.kinds,
     islands: p.islands,
     look: doc.look,
-    // the editor shows the address as written; its page has no script to join it
-    ...(mode === 'live' ? { mail } : {}),
+    ...(p.surface ? { surface: true } : {}),
+    // the editor shows the address as written; its page has no script to join it, and nor has a surface
+    ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
     targets: triggerTargets(header, root, footer),
     ...marks,

@@ -160,6 +160,12 @@ function menu(b: Build): HtmlNode | null {
 }
 
 function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
+  // A surface sends nothing: no address (`links.form` is not asked), no form id or trap, no names.
+  if (ctx.surface) {
+    const inner = kids()
+    unname(inner, 'details')
+    return el('form', { ...attrs, method: 'dialog' }, inner)
+  }
   const to = ctx.links.form?.()
   const live = isObj(w.live)
   // A live form is sent by the live script. Without the script its native submit must do nothing: no address, `method="dialog"` (a no-op outside a dialog), no static form id, and no `name` on its fields (the script reads `data-key`). The honeypot stays: the script reads it.
@@ -188,12 +194,12 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
   ])
 }
 
-/** Takes the `name` off every control below, so a native submit would carry nothing. */
-function unname(nodes: (HtmlNode | string)[]): void {
+/** Takes the `name` off every control below, so a native submit would carry nothing. An element with the tag `keep` is no control and keeps its own. */
+function unname(nodes: (HtmlNode | string)[], keep?: string): void {
   for (const n of nodes)
     if (typeof n !== 'string') {
-      if (n.attrs) delete n.attrs.name
-      if (n.children) unname(n.children)
+      if (n.attrs && n.tag !== keep) delete n.attrs.name
+      if (n.children) unname(n.children, keep)
     }
 }
 

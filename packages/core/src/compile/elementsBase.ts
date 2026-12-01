@@ -41,6 +41,10 @@ export type ElementCtx = {
   /** The site's look, which a framed island's document is drawn with. Without it a framed island is its fallback. */
   look?: Look
   mail?: { used: boolean }
+  /** A runtime surface: nothing posts, and a button carries its action's name. */
+  surface?: boolean
+  /** Below a form that has an `action`. */
+  inActionForm?: boolean
   /** The id of the page being shown, so its menu link gets aria-current. */
   current?: string
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */

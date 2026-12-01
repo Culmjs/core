@@ -1,6 +1,7 @@
 import { kindSpec, type Link, type Run } from '../document/index.ts'
 import { COMMANDS } from '../document/kinds.ts'
 import { isObj, urlOk } from '../document/rules.ts'
+import { submits } from '../validate/surface.ts'
 import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
 import {
   SAFE_ID,
@@ -275,6 +276,17 @@ function button(b: Build): HtmlNode {
       ? invoker(domId(p.opens), p.command)
       : nativeCommand(w, ctx)
   if (cmd) return real(cmd)
+  // On a surface only the button validation counts as a submit presses its form; every other one with no link does nothing by itself.
+  if (ctx.surface && !p.link)
+    return el(
+      'button',
+      {
+        ...attrs,
+        type: ctx.inActionForm && submits(w) ? 'submit' : 'button',
+        disabled,
+      },
+      label,
+    )
   // A button that changes a state or scrolls is a real button, so the keyboard reaches it and a screen reader announces it.
   if (
     !p.link &&
