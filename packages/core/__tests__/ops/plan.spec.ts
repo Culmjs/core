@@ -1088,6 +1088,17 @@ function markerRegistry() {
     runs: ['build'],
     trust: 'declarative',
     settingFns: {
+      unmark: {
+        read: () => undefined,
+        apply: root => ({
+          ...root,
+          children: root.children!.map(c => {
+            const out = { ...c }
+            delete out.required
+            return out
+          }),
+        }),
+      },
       mark: {
         read: () => undefined,
         apply: (root, value) => ({
@@ -1111,7 +1122,10 @@ function markerRegistry() {
             }),
           },
         ],
-        settings: [{ key: 'mark', label: 'Mark', type: 'switch', fn: 'mark' }],
+        settings: [
+          { key: 'mark', label: 'Mark', type: 'switch', fn: 'mark' },
+          { key: 'unmark', label: 'Unmark', type: 'switch', fn: 'unmark' },
+        ],
       },
     ],
   })
@@ -1160,6 +1174,16 @@ test('no batch may add or change a required value, by a block setting either', (
       ['POLICY_VIOLATION', 'surface.required', 'm.fm', op],
     )
   }
+  // taking a value away is a change too; a lost `true` is refused first, by the removal rule
+  const unmark = { ...mark('m', true), key: 'unmark' }
+  for (const [required, rule] of [
+    [false, 'surface.required'],
+    [true, 'required'],
+  ] as const) {
+    const p = refused(run([unmark], surfaceDoc(marker(required))))
+    assert.deepEqual([p[0].rule, p[0].nodeId, p[0].op], [rule, 'm.fm', 0])
+  }
+  ok(run([unmark], surfaceDoc(marker())))
   // a document's own marks, untouched or written again with the same value, stay accepted
   ok(run([mark('m', true)], surfaceDoc(marker(true))))
   ok(run([addButton], surfaceDoc(marker(true))))

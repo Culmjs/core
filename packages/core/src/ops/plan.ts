@@ -196,14 +196,11 @@ function brokenLinks(before: SiteDocument, after: SiteDocument): Note[] {
 const refKey = (tree: TreeRef, id: string) =>
   `${typeof tree === 'string' ? tree : 'page' in tree ? `p:${tree.page}` : `c:${tree.component}`}:${id}`
 
-/** Every node that has a `required` value: tree and id, the id alone, and the value. */
+/** Every node: tree and id, the id alone, and its `required` value (undefined when it has none). */
 function requiredValues(doc: SiteDocument) {
   const out: [key: string, id: string, value: unknown][] = []
   for (const { tree, root } of trees(doc))
-    walk(root, n => {
-      if (n.required !== undefined)
-        out.push([refKey(tree, n.id), n.id, n.required])
-    })
+    walk(root, n => void out.push([refKey(tree, n.id), n.id, n.required]))
   return out
 }
 
