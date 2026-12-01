@@ -84,24 +84,30 @@ test('bad options are problems, not throws', () => {
   const image = surfaceDoc(
     n('im', 'image', { props: { assetId: 'abc', alt: 'x' } }),
   )
-  const cases: [string, object][] = [
-    ['both', { document: surfaceDoc() }],
-    ['neither', { look: undefined }],
-    ['revision', { look: undefined, document: surfaceDoc(), revision: -1 }],
-    ['elements 201', profile({ elements: 201 })],
-    ['elements 0', profile({ elements: 0 })],
-    ['depth 9', profile({ depth: 9 })],
-    ['no column', profile({ kinds: ['text'] })],
-    ['kinds text', profile({ kinds: 'column' })],
-    ['blocks', profile({ blocks: [1] })],
-    ['layout', profile({ layout: 'wide' })],
-    ['null profile', { profile: null }],
-    ['cycle', { data: cycle }],
-    ['data function', { data: () => 1 }],
-    ['link', { look: undefined, document: image, links: thrower }],
+  const cases: [string, string | undefined, object][] = [
+    ['both', 'look', { document: surfaceDoc() }],
+    ['neither', 'look', { look: undefined }],
+    [
+      'revision',
+      'revision',
+      { look: undefined, document: surfaceDoc(), revision: -1 },
+    ],
+    ['elements 201', 'profile', profile({ elements: 201 })],
+    ['elements 0', 'profile', profile({ elements: 0 })],
+    ['depth 9', 'profile', profile({ depth: 9 })],
+    ['no column', 'profile', profile({ kinds: ['text'] })],
+    ['kinds text', 'profile', profile({ kinds: 'column' })],
+    ['blocks', 'profile', profile({ blocks: [1] })],
+    ['layout', 'profile', profile({ layout: 'wide' })],
+    ['null profile', 'profile', { profile: null }],
+    ['cycle', 'data', { data: cycle }],
+    ['data function', 'data', { data: () => 1 }],
+    ['link', undefined, { look: undefined, document: image, links: thrower }],
   ]
-  for (const [name, more] of cases)
-    assert.equal(problems(create(more))[0]!.code, 'INVALID_DOCUMENT', name)
+  for (const [name, path, more] of cases) {
+    const p = problems(create(more))[0]!
+    assert.deepEqual([p.code, p.path], ['INVALID_DOCUMENT', path], name)
+  }
 
   // '{"a":""}' is 8 characters
   const big = problems(create({ data: { a: 'x'.repeat(999_993) } }))[0]!
