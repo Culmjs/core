@@ -12,7 +12,8 @@ import {
 } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
-import type { Row } from '../registry/index.ts'
+import { keyHex } from '../registry/dataSource.ts'
+import type { DataSource, Row } from '../registry/index.ts'
 import {
   DEPTH_GUARD,
   unrollInstances,
@@ -36,17 +37,17 @@ const empty = (v: unknown) =>
 const hidden = (r: Ref, v: unknown) =>
   empty(v) || (r.from === 'site' && (v === false || v === 0))
 
-function suffix(w: Node, n: number) {
+function suffix(w: Node, token: string) {
   const inside = new Set<string>()
   walk(w, x => void inside.add(x.id))
   // A button that opens a layer in the same copy follows it to the copy's new id.
   walk(w, x => {
     const o = x.props?.opens
-    if (typeof o === 'string' && inside.has(o)) x.props!.opens = `${o}~${n}`
+    if (typeof o === 'string' && inside.has(o)) x.props!.opens = `${o}~${token}`
   })
-  const renamed = new Map([...inside].map(id => [id, `${id}~${n}`]))
+  const renamed = new Map([...inside].map(id => [id, `${id}~${token}`]))
   walk(w, x => retarget(x, renamed))
-  walk(w, x => void (x.id = `${x.id}~${n}`))
+  walk(w, x => void (x.id = `${x.id}~${token}`))
   return w
 }
 
@@ -61,6 +62,8 @@ type Pass = {
   row: boolean
   /** The enclosing rows, innermost first. */
   items: readonly Row[]
+  /** The registry's sources by name: one that declares a key names its copies by it. */
+  sources?: ReadonlyMap<string, DataSource>
   seen: Budget
 }
 
@@ -158,6 +161,14 @@ function node(w: Node, c: Pass, depth: number): Node | null {
           : []
         : readRef(repeat.source, scope)
     const rows = rowsOf(source as unknown[], repeat, scope)
+    // Only a top-level, ungrouped repeat over a keyed source: elsewhere a row has no key of its own.
+    const key =
+      !c.row &&
+      !c.items.length &&
+      !repeat.group &&
+      typeof repeat.source === 'string'
+        ? c.sources?.get(repeat.source)?.key
+        : undefined
     // One bounded copy at a time; the multiplied template list is never built.
     for (let n = 0; n < rows.length && !c.seen.over; n++) {
       if (c.seen.n >= MAX_NODES) {
@@ -165,7 +176,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
         break
       }
       const copy = node(tpl, { ...c, items: [rows[n], ...c.items] }, depth + 1)
-      if (copy) out.children.push(suffix(copy, n))
+      if (!copy) continue
+      const row = rows[n]
+      const hex = key && Object.hasOwn(row, key) ? keyHex(row[key]) : undefined
+      // a missing or unusable key keeps its position; distinct keys are `checkRows(…, true)`'s to ensure, before this
+      out.children.push(suffix(copy, hex === undefined ? String(n) : `k${hex}`))
     }
   }
   return out
@@ -177,7 +192,8 @@ function node(w: Node, c: Pass, depth: number): Node | null {
  * `DEPTH_GUARD` stops with `over: true`. `ctx.kinds` are the registry's plug-in kinds.
  *
  * Unrolls instances, drops nodes whose `showIf` fields are empty, writes bound values into props and runs, and repeats list and table
- * templates over the caller's rows (ids of copies take `~n`). Stops adding nodes at `MAX_NODES` and says so in `over`.
+ * templates over the caller's rows (ids of copies take `~n`, or `~k` and the row key in hex for a top-level, ungrouped repeat over a
+ * source in `ctx.sources` that declares a key). Stops adding nodes at `MAX_NODES` and says so in `over`.
  * Rows come from `data.rows`, and a `site` reference reads `data.values` by its whole dotted name.
  */
 export function expand(
@@ -192,6 +208,8 @@ export function expand(
     values?: readonly SiteValue[]
     /** Published pages: a live list keeps a row template in place of rows. */
     lower?: boolean
+    /** A surface passes the registry's sources; without them every copy is named by position. */
+    sources?: ReadonlyMap<string, DataSource>
   },
 ): { tree: Node; count: number; depth: number; over: boolean } {
   const seen: Budget = { n: 0, over: false }
@@ -218,6 +236,7 @@ export function expand(
       lower: ctx.lower === true,
       row: false,
       items: [],
+      sources: ctx.sources,
       seen,
     },
     1,

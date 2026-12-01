@@ -71,7 +71,23 @@ function checkRow(
   }
 }
 
-export function checkRows(source: DataSource, rows: unknown): Problem[] {
+const enc = new TextEncoder()
+const KEY_BYTES = 128
+
+/** A row key as an id part: the lower-case hex of its text's UTF-8 bytes. `undefined` for a value that cannot be one: it must be a non-empty text or a finite number of at most 128 bytes. */
+export function keyHex(v: unknown): string | undefined {
+  if (!(typeof v === 'string' ? v : Number.isFinite(v))) return undefined
+  const bytes = enc.encode(String(v))
+  if (bytes.length > KEY_BYTES) return undefined
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Rows against the source's declared fields. With `keys` (a surface), each row also needs its own key when the source names one. */
+export function checkRows(
+  source: DataSource,
+  rows: unknown,
+  keys = false,
+): Problem[] {
   const out: Problem[] = []
   const name = isObj(source) ? source.name : undefined
   if (!isObj(source) || !isObj(source.fields as unknown))
@@ -93,5 +109,23 @@ export function checkRows(source: DataSource, rows: unknown): Problem[] {
   rows.forEach((row, i) =>
     checkRow(source.fields, row, `${source.name}.${i}`, out),
   )
+  const key = source.key
+  if (!keys || !key) return out
+  const seen = new Set<string>()
+  rows.forEach((row, i) => {
+    if (!isObj(row)) return
+    const hex = keyHex(Object.hasOwn(row, key) ? row[key] : undefined)
+    if (hex === undefined || seen.has(hex))
+      out.push({
+        code: 'INVALID_DOCUMENT',
+        rule: 'surface.rowKey',
+        message:
+          hex === undefined
+            ? `A row key must be a non-empty text or a number of at most ${KEY_BYTES} bytes.`
+            : 'Another row has the same key.',
+        path: `${source.name}.${i}.${key}`,
+      })
+    else seen.add(hex)
+  })
   return out
 }

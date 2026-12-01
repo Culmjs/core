@@ -1323,3 +1323,59 @@ test('an override on a part of a plug-in kind is applied when the kinds are give
   assert.deepEqual(doc(reg.kinds()), { phone: true })
   assert.equal(doc(), undefined)
 })
+
+const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+const keyedBy = (key?: string) =>
+  new Map([
+    ['projects', { name: 'projects', fields: {}, sample: [], key } as never],
+  ])
+const sources = keyedBy('id')
+const idsOf = (w: Node) => w.children!.map(c => c.id)
+
+test('a keyed top-level repeat names its copies by key, whatever their order', () => {
+  const tree = expand(list(), { ...ctx(), sources }).tree
+  assert.deepEqual(idsOf(tree), [`it~k${hex('2')}`, `it~k${hex('1')}`])
+  const turned = list({ sort: { field: 'years', dir: 'asc' } })
+  assert.deepEqual(idsOf(expand(turned, { ...ctx(), sources }).tree), [
+    `it~k${hex('1')}`,
+    `it~k${hex('2')}`,
+  ])
+  assert.deepEqual(idsOf(expand(list(), ctx()).tree), ['it~0', 'it~1'])
+})
+
+test('grouped, nested and unkeyed repeats keep positions', () => {
+  const grouped = expand(list({ group: { field: 'selected' } }), {
+    ...ctx(),
+    sources,
+  }).tree
+  assert.ok(idsOf(grouped).every(id => /~\d+$/.test(id)))
+  assert.deepEqual(
+    idsOf(expand(list(), { ...ctx(), sources: keyedBy() }).tree),
+    ['it~0', 'it~1'],
+  )
+  const inner: Node = {
+    id: 'in',
+    kind: 'list',
+    name: 'In',
+    slot: {},
+    repeat: { source: { from: 'item', field: 'links' } },
+    children: [box('lk')],
+  }
+  const { tree } = expand(list({ max: 1 }, [box('it', [inner])]), {
+    ...ctx(),
+    sources,
+  })
+  assert.deepEqual(idsOf(tree.children![0].children![0]), [
+    `lk~0~k${hex('2')}`,
+    `lk~1~k${hex('2')}`,
+  ])
+})
+
+test('a key is written as the hex of its UTF-8 bytes; a row without one keeps its position', () => {
+  const rows = [{ id: 'é\n' }, { id: 7 }, {}]
+  const tree = expand(listOver('projects', 1), {
+    ...ctx({ projects: rows }),
+    sources,
+  }).tree
+  assert.deepEqual(idsOf(tree), ['it~kc3a90a', 'it~k37', 'it~2'])
+})

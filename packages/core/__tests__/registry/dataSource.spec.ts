@@ -116,3 +116,30 @@ test('a source key names a text or number field', () => {
     assert.throws(() => use(bad), /key/, bad)
   assert.throws(() => use(['id'] as unknown as string), /key/)
 })
+
+const keyed = {
+  name: 's',
+  fields: { id: 'text', n: 'number' },
+  sample: [],
+  key: 'id',
+} as const
+const bad = (rows: object[], source: DataSource = keyed as never) =>
+  checkRows(source, rows, true).filter(p => p.rule === 'surface.rowKey')
+
+test('row keys are present, unique as text and short, and only a surface checks them', () => {
+  assert.deepEqual(bad([{ id: 'a' }, { id: 'b' }]), [])
+  for (const rows of [
+    [{}],
+    [{ id: '' }],
+    [{ id: null }],
+    [{ id: 'a' }, { id: 'a' }],
+    [{ id: 'é'.repeat(65) }],
+  ])
+    assert.equal(bad(rows).length, 1, JSON.stringify(rows))
+  assert.deepEqual(bad([{ id: 'é'.repeat(64) }]), [])
+  const byNumber = { ...keyed, key: 'n' } as never
+  assert.equal(bad([{ n: 1 }, { n: 1 }], byNumber).length, 1)
+  assert.equal(bad([{ n: Infinity }], byNumber).length, 1)
+  assert.equal(bad([{ id: 'a' }, { id: 'a' }])[0].code, 'INVALID_DOCUMENT')
+  assert.deepEqual(checkRows(keyed as never, [{ id: 'a' }, { id: 'a' }]), [])
+})
