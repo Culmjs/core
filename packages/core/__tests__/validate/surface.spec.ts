@@ -554,8 +554,10 @@ test('an action form needs a plain button', () => {
     plain('b', {}, { link: { url: 'https://x.org' } }),
     plain('b', { bind: { link: { from: 'site', field: 'name' } } }),
   ])
-    assert.ok(
-      found(actionForm(keyed('note'), b)).some(x => x[1] === 'surface.submit'),
+    // the bound link also names a field the site does not have
+    assert.deepEqual(
+      found(actionForm(keyed('note'), b)).filter(x => x[1] !== undefined),
+      refused,
     )
   assert.deepEqual(
     found(actionForm(keyed('note'), plain('b', toggle), plain())),
@@ -598,4 +600,54 @@ test('a button action is refused in an action form or beside a link', () => {
       found(doc).filter(x => x[1] !== undefined),
       refused('x'),
     )
+})
+
+const column = (id: string, ...children: Node[]) =>
+  n(id, 'column', { children })
+const inner = (more: object, ...children: Node[]) =>
+  column('w', n('in', 'form', { ...more, children }))
+
+test('a form inside a form is refused, and its button does not count', () => {
+  const nested = ['POLICY_VIOLATION', 'surface.nestedForm', 'in']
+  for (const more of [{}, { action: go }])
+    assert.deepEqual(
+      found(
+        actionForm(
+          keyed('note'),
+          plain(),
+          column('d', inner(more, plain('b'))),
+        ),
+      ),
+      [nested],
+    )
+  assert.deepEqual(found(actionForm(keyed('note'), inner({}, plain('b')))), [
+    ['POLICY_VIOLATION', 'surface.submit', 'fm'],
+    nested,
+  ])
+  // with no action anywhere
+  assert.deepEqual(
+    found(surfaceDoc(n('fm', 'form', { children: [inner({}, plain())] }))),
+    [nested],
+  )
+})
+
+test('a submit button in a repeat is refused and does not count', () => {
+  const repeated = ['POLICY_VIOLATION', 'surface.formRepeat', 'l']
+  assert.deepEqual(
+    found(actionForm(keyed('note'), wrapped(plain('b')), plain())),
+    [repeated],
+  )
+  assert.deepEqual(found(actionForm(keyed('note'), wrapped(plain('b')))), [
+    ['POLICY_VIOLATION', 'surface.submit', 'fm'],
+    repeated,
+  ])
+})
+
+test('a menu in a row needs a row key', () => {
+  const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'menu'] }
+  const menu = n('m', 'menu', { props: { as: 'dropdown' } })
+  assert.deepEqual(found(surfaceDoc(list('loose', [menu])), profile), [
+    ['POLICY_VIOLATION', IL, 'l'],
+  ])
+  assert.deepEqual(found(surfaceDoc(list('tasks', [menu])), profile), [])
 })

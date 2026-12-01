@@ -17,12 +17,12 @@ import { idOf, type Obj } from './common.ts'
 import { textBad } from './tools.ts'
 
 /** What is around a node. */
-type Around = { actionForm: boolean; repeat: boolean }
+type Around = { actionForm: boolean; forms: number; repeat: boolean }
 
 /** A node object and everything below it. It may run on trees `checkTrees` has refused, so it assumes nothing about a node and bounds its depth and the nodes it visits. */
 function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
   const stack: [unknown, number, Around][] = [
-    [root, 1, { actionForm: false, repeat: false }],
+    [root, 1, { actionForm: false, forms: 0, repeat: false }],
   ]
   for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
     const [w, depth, around] = stack.pop()!
@@ -33,6 +33,7 @@ function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
     const inner = {
       actionForm:
         around.actionForm || (w.kind === 'form' && w.action !== undefined),
+      forms: around.forms + (w.kind === 'form' ? 1 : 0),
       repeat: around.repeat || w.repeat !== undefined,
     }
     for (let i = children.length - 1; i >= 0; i--)
@@ -52,10 +53,10 @@ function eachNode(doc: SiteDocument, fn: (w: Obj, around: Around) => void) {
 }
 
 /** Whether the node or anything below it passes. */
-function holds(root: unknown, test: (w: Obj) => boolean) {
+function holds(root: unknown, test: (w: Obj, around: Around) => boolean) {
   let hit = false
-  visit(root, w => {
-    hit ||= test(w)
+  visit(root, (w, around) => {
+    hit ||= test(w, around)
   })
   return hit
 }
@@ -92,10 +93,14 @@ const submits = (w: Obj) =>
 const interactive = (w: Obj) =>
   isField(w) ||
   w.kind === 'details' ||
+  w.kind === 'menu' ||
   w.kind === 'video' ||
   w.action !== undefined ||
   present(w.on) ||
   present(w.state)
+/** A button the form itself draws once: not one of a form inside it, nor of repeated rows. */
+const hasSubmit = (form: Obj) =>
+  holds(form, (w, a) => submits(w) && a.forms === 1 && !a.repeat)
 /** What a repeating node copies for each row. */
 const templateOf = (w: Obj) =>
   Array.isArray(w.children)
@@ -197,7 +202,9 @@ export function surfaceProblems(
     }
     if (around.actionForm && isField(w) && !nameOk(p.key))
       refuse('fieldKey', 'A field of a form with an action needs a key.', id)
-    if (kind === 'form' && w.action !== undefined && !holds(w, submits))
+    if (kind === 'form' && around.forms)
+      refuse('nestedForm', 'A form cannot be inside another form.', id)
+    if (kind === 'form' && w.action !== undefined && !hasSubmit(w))
       refuse(
         'submit',
         'A form with an action needs a button with no action, trigger or link.',
@@ -215,10 +222,10 @@ export function surfaceProblems(
       )
     if (w.repeat !== undefined) {
       const template = templateOf(w)
-      if (around.actionForm && holds(template, isField))
+      if (around.actionForm && holds(template, x => isField(x) || submits(x)))
         refuse(
           'formRepeat',
-          'A form with an action cannot repeat its fields.',
+          'A form with an action cannot repeat its fields or submit buttons.',
           id,
         )
       if (holds(template, interactive) && (around.repeat || !keyed(w.repeat)))
