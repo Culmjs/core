@@ -253,6 +253,56 @@ const rows: Row[] = [
     'x',
   ],
   ['kind', one('menu'), 'surface.kind', 'x'],
+  [
+    'navigation',
+    withDoc({ navigation: 'swap' }),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'asset path',
+    one('image', { props: { assetId: '../../api/logout' } }),
+    'surface.src',
+    'x',
+  ],
+  [
+    'video asset',
+    one('video', { props: { assetId: '/api/logout' } }),
+    'surface.src',
+    'x',
+  ],
+  [
+    'poster',
+    one('video', { props: { poster: 'https://x.org/a.png' } }),
+    'surface.src',
+    'x',
+  ],
+  ['link file', button({ link: { file: '../a' } }), 'surface.src', 'x'],
+  [
+    'run link file',
+    one('text', { props: { runs: [{ text: 'a', link: { file: '../a' } }] } }),
+    'surface.src',
+    'x',
+  ],
+  [
+    'view all file',
+    one('menu', { props: { viewAll: { file: '../a' } } }),
+    'surface.src',
+    'x',
+  ],
+  ['goTo file', clicked({ goTo: { file: '../a' } }), 'surface.src', 'x'],
+  [
+    'appear after',
+    styled({ base: { appearAfter: 50 } }),
+    'surface.trigger',
+    'x',
+  ],
+  [
+    'appear after in a state layer',
+    styled({ when: [{ state: 'm', is: 'on', decl: { appearAfter: 50 } }] }),
+    'surface.trigger',
+    'x',
+  ],
 ]
 
 test('a surface refuses what a generated panel must not hold', () => {
@@ -265,6 +315,21 @@ test('a surface refuses what a generated panel must not hold', () => {
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('plain asset ids stay allowed', () => {
+  assert.deepEqual(
+    found(
+      surfaceDoc(
+        n('i', 'image', { props: { assetId: 'hero_1', alt: 'a' } }),
+        n('v', 'video', {
+          props: { assetId: 'gen/clip.webp', poster: 'still-2' },
+        }),
+        n('b', 'button', { props: { label: 'x', link: { file: 'menu' } } }),
+      ),
+    ),
+    [],
+  )
 })
 
 // The site's own check refuses `pin` and `position` in a text style first, so validateSite never reaches this rule: it is asked directly.
@@ -349,4 +414,14 @@ test('a surface refusal and an ordinary site error are both reported', () => {
   const got = found(doc)
   assert.ok(got.some(x => x[1] === 'surface.src'))
   assert.ok(got.some(x => x[0] === 'INVALID_NODE' && x[2] === 'z'))
+})
+
+test('a text style that appears on scroll is refused', () => {
+  const doc = surfaceDoc()
+  doc.styles = structuredClone(stylesOf({ look: doc.look }))
+  Object.assign(doc.styles.text[0], { decl: { appearAfter: 50 } })
+  assert.deepEqual(
+    surfaceProblems(doc, surfaceRegistry(), PROFILE).map(p => p.rule),
+    ['surface.trigger'],
+  )
 })

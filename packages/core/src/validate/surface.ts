@@ -6,10 +6,11 @@ import type {
   SurfaceProfile,
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
+import { ASSET_RE } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
 
-/** Every node object of every tree. This may run on trees `checkTrees` has refused, so it assumes no shape and bounds its depth and the nodes it visits. */
+/** Every node object of every tree. The top-level site shape (`header`, `footer`, `pages`, `components`) must already have passed; below it this may run on trees `checkTrees` has refused, so it assumes nothing about a node and bounds its depth and the nodes it visits. */
 function eachNode(doc: SiteDocument, fn: (w: Obj) => void) {
   for (const root of [
     doc.header,
@@ -38,6 +39,13 @@ const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
 /** A declaration that takes its block out of the surface and fixes it to the window. */
 const pinned = (decl: unknown) =>
   isObj(decl) && (decl.pin !== undefined || decl.position === 'fixed')
+
+/** A decl driven by the page's scroll. */
+const scrolls = (decl: unknown) => isObj(decl) && decl.appearAfter !== undefined
+/** A file named by anything but a plain asset id could reach the host as an address. */
+const notAsset = (v: unknown) =>
+  v !== undefined && !(typeof v === 'string' && ASSET_RE.test(v))
+const badFile = (link: unknown) => isObj(link) && notAsset(link.file)
 
 const TOP_RULES: [keyof SiteDocument, string][] = [
   ['agents', 'tool'],
@@ -75,6 +83,8 @@ export function surfaceProblems(
   if (doc.pages.length !== 1 || page!.id !== 'home') refuse('document', shape)
   else if (page!.root.id !== 'homeroot')
     refuse('document', shape, idOf(page!.root))
+  if (doc.navigation !== undefined)
+    refuse('document', 'A surface cannot set navigation.')
   if (doc.components.length)
     refuse('document', 'A surface cannot have components.')
   for (const part of [doc.header, doc.footer]) {
@@ -88,9 +98,12 @@ export function surfaceProblems(
   }
   for (const [key, rule] of TOP_RULES)
     if (present(doc[key])) refuse(rule, `A surface cannot have ${key}.`)
-  for (const t of objects(doc.styles?.text))
+  for (const t of objects(doc.styles?.text)) {
     if (pinned(t.decl))
       refuse('overlay', 'A surface text style cannot pin or fix a block.')
+    if (scrolls(t.decl))
+      refuse('trigger', 'A surface text style cannot react to scrolling.')
+  }
 
   eachNode(doc, w => {
     const id = idOf(w)
@@ -106,10 +119,17 @@ export function surfaceProblems(
     if (w.motion !== undefined) no('motion', 'motion')
 
     const p = isObj(w.props) ? w.props : {}
+    const runs = objects(p.runs)
     if (kind === 'field' && p.input === 'password')
       no('password', 'a password field')
-    if (objects(p.runs).some(r => r.math !== undefined)) no('math', 'math')
-    if (p.src !== undefined || (isObj(w.bind) && w.bind.src !== undefined))
+    if (runs.some(r => r.math !== undefined)) no('math', 'math')
+    if (
+      p.src !== undefined ||
+      (isObj(w.bind) && w.bind.src !== undefined) ||
+      notAsset(p.assetId) ||
+      notAsset(p.poster) ||
+      [p.link, p.viewAll, ...runs.map(r => r.link)].some(badFile)
+    )
       no('src', 'an image or file address')
     if (
       p.layer !== undefined ||
@@ -125,14 +145,19 @@ export function surfaceProblems(
       if (!isObj(t.do)) continue
       if ('value' in t.do || 'clear' in t.do || 'load' in t.do)
         no('trigger', 'an action on values or live data')
+      if (badFile(t.do.goTo)) no('src', 'an image or file address')
       if ('open' in t.do || 'close' in t.do)
         no('overlay', 'a trigger that opens or closes a layer')
     }
 
     if (isObj(w.style))
       for (const [layer, v] of Object.entries(w.style))
-        if (layer === 'when' ? objects(v).some(x => pinned(x.decl)) : pinned(v))
-          no('overlay', 'a pinned or fixed block')
+        for (const decl of layer === 'when'
+          ? objects(v).map(x => x.decl)
+          : [v]) {
+          if (pinned(decl)) no('overlay', 'a pinned or fixed block')
+          if (scrolls(decl)) no('trigger', 'a style that reacts to scrolling')
+        }
   })
   return out
 }

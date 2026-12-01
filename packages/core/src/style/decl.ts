@@ -349,7 +349,7 @@ export const dropShadowText = (v: ShadowV) =>
     ? shadowText(v)
     : `${pxs(v.x, v.y, v.blur)} ${colorCss(v.color)}`
 const FONT_RE = /^(sys:(sans|serif|mono)|(cat|up):[A-Za-z0-9_-]{1,64})$/
-const ASSET_RE =
+export const ASSET_RE =
   /^(?:[A-Za-z0-9_-]{1,64}|gen\/[A-Za-z0-9_-]{1,64}\.(?:png|webp|jpg))$/
 
 // Key order here is the order declarations are written in.
