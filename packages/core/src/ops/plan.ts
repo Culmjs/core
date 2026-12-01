@@ -15,17 +15,17 @@ import * as components from './components.ts'
 import { affected, diffAll } from './diff.ts'
 import * as nodes from './nodes.ts'
 import * as site from './site.ts'
-import { rootOf, trees } from './trees.ts'
+import { trees } from './trees.ts'
 import {
   refuse,
   why,
   type Allow,
   type ChangeRequest,
   type Note,
-  type NodeRef,
   type Op,
   type OpFn,
   type PlanResult,
+  type SurfaceOp,
   type SurfaceRequest,
   type TreeRef,
 } from './types.ts'
@@ -109,8 +109,18 @@ const TABLE: { [K in Op['op']]: OpFn<K> } = {
   setTool: nodes.setTool,
   setActs: nodes.setActs,
 }
-/** Operations `plan` accepts only with a surface profile, so that the site's table and names stay as they are. */
-const SURFACE_TABLE = { setAction: nodes.setAction }
+/** The only operations `plan` accepts with a surface profile. `setAction` is held here, so the site's table and names stay as they are. */
+const SURFACE_TABLE = {
+  add: nodes.add,
+  setProps: nodes.setProps,
+  setText: nodes.setText,
+  setStyle: nodes.setStyle,
+  move: nodes.move,
+  remove: nodes.remove,
+  setAction: nodes.setAction,
+  insertBlock: blocks.insertBlock,
+  setBlockSetting: blocks.setBlockSetting,
+} satisfies Record<SurfaceOp['op'], unknown>
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [
   'add', 'remove', 'move', 'setProps', 'setText', 'setStyle', 'setHidden', 'setSlot', 'setRequired',
@@ -186,28 +196,15 @@ function brokenLinks(before: SiteDocument, after: SiteDocument): Note[] {
 const refKey = (tree: TreeRef, id: string) =>
   `${typeof tree === 'string' ? tree : 'page' in tree ? `p:${tree.page}` : `c:${tree.component}`}:${id}`
 
-/** The refusal when a node the operation created, or one below it, has a `required` key: in a surface only the product marks. */
-function createdRequired(doc: SiteDocument, created: NodeRef[]) {
-  // one operation creates in one tree; skipping what a walk has covered keeps a large `add` from costing its size squared
-  const seen = new Set<string>()
-  for (const c of created) {
-    if (seen.has(c.id)) continue
-    const root = rootOf(doc, c.tree)
-    const made = root && find(root, c.id)
-    let id: string | undefined
-    if (made)
-      walk(made, n => {
-        seen.add(n.id)
-        if (Object.hasOwn(n, 'required')) id ??= n.id
-      })
-    if (id !== undefined)
-      return refuse(
-        'POLICY_VIOLATION',
-        `A surface batch cannot create "${id}" with a required mark.`,
-        { nodeId: id, rule: 'surface.required' },
-      ).problems
-  }
-  return undefined
+/** Every node that has a `required` value: tree and id, the id alone, and the value. */
+function requiredValues(doc: SiteDocument) {
+  const out: [key: string, id: string, value: unknown][] = []
+  for (const { tree, root } of trees(doc))
+    walk(root, n => {
+      if (n.required !== undefined)
+        out.push([refKey(tree, n.id), n.id, n.required])
+    })
+  return out
 }
 
 /** Project edits for id allocation and subsequent lookups. Intermediate references
@@ -219,7 +216,11 @@ function runOps(
   allow?: Allow,
   surface?: SurfaceProfile,
 ) {
-  const ctx = surface && { surface: true }
+  const ctx = surface ? { surface: true } : undefined
+  const table = (surface ? SURFACE_TABLE : TABLE) as unknown as Record<
+    string,
+    OpFn<Op['op']>
+  >
   let i: number | undefined
   try {
     if (!isObj(request) || !Array.isArray(request.ops))
@@ -276,17 +277,15 @@ function runOps(
     const motion = new Map<string, number>()
     const motionById = new Map<string, number>()
     const notes: Note[] = []
+    const given = surface
+      ? new Map(requiredValues(doc).map(([k, , v]) => [k, v]))
+      : undefined
     for (i = 0; i < ops.length; i++) {
       const op: unknown = ops[i]
-      const fn = (
-        !isObj(op) || typeof op.op !== 'string'
-          ? undefined
-          : Object.hasOwn(TABLE, op.op)
-            ? TABLE[op.op as Op['op']]
-            : surface && Object.hasOwn(SURFACE_TABLE, op.op)
-              ? SURFACE_TABLE[op.op as keyof typeof SURFACE_TABLE]
-              : undefined
-      ) as OpFn<Op['op']> | undefined
+      const fn =
+        isObj(op) && typeof op.op === 'string' && Object.hasOwn(table, op.op)
+          ? table[op.op]
+          : undefined
       if (!isObj(op) || !fn)
         return fail(
           refuse(
@@ -296,9 +295,7 @@ function runOps(
               : 'An operation must be an object.',
             {
               path: 'op',
-              allowed: surface
-                ? [...OP_NAMES, ...Object.keys(SURFACE_TABLE)]
-                : OP_NAMES,
+              allowed: surface ? Object.keys(SURFACE_TABLE) : OP_NAMES,
             },
           ).problems,
           i,
@@ -317,8 +314,18 @@ function runOps(
       const r = fn(work, registry, op as Op, ctx)
       if (!r.ok) return fail(r.problems, i)
       work = r.doc
-      const marked = surface && createdRequired(work, r.created)
-      if (marked) return fail(marked, i)
+      // In a surface only the product marks: no value may differ from the input document's. A node that is gone is `lostRequired`'s.
+      const marked =
+        given && requiredValues(work).find(([k, , v]) => given.get(k) !== v)
+      if (marked)
+        return fail(
+          refuse(
+            'POLICY_VIOLATION',
+            `A surface batch cannot set "required" on "${marked[1]}".`,
+            { nodeId: marked[1], rule: 'surface.required' },
+          ).problems,
+          i,
+        )
       for (const c of [...r.created, ...r.changed]) {
         last.set(refKey(c.tree, c.id), i)
         lastById.set(c.id, i)
@@ -415,7 +422,7 @@ export function plan(
       }
 
     // Checked once per batch: what the live page leaves out as samples depends on the whole tree, and the end state is what is published.
-    const dropped = droppedRequired(doc, work, registry, surface !== undefined)
+    const dropped = droppedRequired(doc, work, registry, !!surface)
     if (dropped) {
       const op = blameOp(dropped)
       return {

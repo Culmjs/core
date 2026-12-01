@@ -364,13 +364,7 @@ export function checkDocument(
   )
   // The two checks below assume a well-formed tree.
   if (!out.length) {
-    out.push(
-      ...checkShown(
-        doc as unknown as SiteDocument,
-        registry,
-        surface !== undefined,
-      ),
-    )
+    out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))
     out.push(...imageOriginProblems(doc as unknown as SiteDocument))
   }
   runRules(doc as unknown as SiteDocument, registry, out)

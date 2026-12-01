@@ -26,7 +26,12 @@ import {
 } from '../kit.ts'
 import { examplesFixture } from '../islandKit.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
-import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
+import {
+  n as surfaceNode,
+  PROFILE,
+  surfaceDoc,
+  surfaceRegistry,
+} from '../surfaceKit.ts'
 
 const reg = sampleRegistry()
 const T = { page: 'home' }
@@ -1071,4 +1076,175 @@ test('no batch may create a node that carries required, by add or from a block',
       },
     ]),
   )
+})
+
+/** `surfaceRegistry` with a block `marker`, whose setting `mark` writes its value as the form's `required`. */
+function markerRegistry() {
+  const r = surfaceRegistry()
+  r.use({
+    name: 'marks',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    settingFns: {
+      mark: {
+        read: () => undefined,
+        apply: (root, value) => ({
+          ...root,
+          children: root.children!.map(c => ({ ...c, required: !!value })),
+        }),
+      },
+    },
+    blocks: [
+      {
+        id: 'marker',
+        version: 1,
+        name: 'Marker',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: surfaceNode('root', 'column', {
+              children: [surfaceNode('fm', 'form', { children: [] })],
+            }),
+          },
+        ],
+        settings: [{ key: 'mark', label: 'Mark', type: 'switch', fn: 'mark' }],
+      },
+    ],
+  })
+  return r
+}
+const marker = (required?: boolean) =>
+  surfaceNode('m', 'column', {
+    origin: { block: 'marker', version: 1, look: 'default' },
+    children: [
+      surfaceNode('m.fm', 'form', {
+        ...(required !== undefined && { required }),
+        children: [],
+      }),
+    ],
+  })
+const mark = (id: string, value: boolean) => ({
+  op: 'setBlockSetting',
+  tree,
+  id,
+  key: 'mark',
+  value,
+})
+
+test('no batch may add or change a required value, by a block setting either', () => {
+  const run = (ops: unknown[], doc = surfaceDoc()) =>
+    plan(doc, markerRegistry(), req(ops), undefined, PROFILE)
+  const insert = {
+    op: 'insertBlock',
+    tree,
+    parent: 'homeroot',
+    index: 0,
+    block: 'marker',
+    look: 'default',
+    id: 'm',
+  }
+  const cases: [unknown[], SiteDocument, number][] = [
+    [[insert, mark('m', true)], surfaceDoc(), 1],
+    [[mark('m', true)], surfaceDoc(marker()), 0],
+    [[mark('m', false)], surfaceDoc(marker()), 0],
+    [[mark('m', true)], surfaceDoc(marker(false)), 0],
+  ]
+  for (const [ops, doc, op] of cases) {
+    const p = refused(run(ops, doc))
+    assert.deepEqual(
+      [p[0].code, p[0].rule, p[0].nodeId, p[0].op],
+      ['POLICY_VIOLATION', 'surface.required', 'm.fm', op],
+    )
+  }
+  // a document's own marks, untouched or written again with the same value, stay accepted
+  ok(run([mark('m', true)], surfaceDoc(marker(true))))
+  ok(run([addButton], surfaceDoc(marker(true))))
+  ok(run([addButton], surfaceDoc(marker(false))))
+})
+
+const SURFACE_OPS = [
+  'add',
+  'setProps',
+  'setText',
+  'setStyle',
+  'move',
+  'remove',
+  'setAction',
+  'insertBlock',
+  'setBlockSetting',
+]
+
+test('with a profile only the surface operations exist', () => {
+  const doc = surfaceDoc(surfaceNode('fm', 'form', { required: true }))
+  for (const ops of [
+    [
+      { op: 'setRequired', tree, id: 'fm', required: false },
+      { op: 'remove', tree, id: 'fm' },
+    ],
+    [{ op: 'updateBlock', tree, id: 'fm' }],
+    [{ op: 'setSite', name: 'Other' }],
+  ]) {
+    const p = refused(surf(ops, doc))
+    assert.deepEqual([p[0].code, p[0].op], ['INVALID_OPERATION', 0])
+    assert.deepEqual(p[0].allowed, SURFACE_OPS)
+  }
+})
+
+test('a marked form cannot be moved where it may not be drawn', () => {
+  const form = surfaceNode('fm', 'form', { required: true, children: [] })
+  const list = surfaceNode('l', 'list', {
+    repeat: { source: 'tasks' },
+    children: [surfaceNode('row', 'column', { children: [] })],
+  })
+  const column = surfaceNode('c', 'column', {
+    showIf: { from: 'site', field: 'open' },
+    children: [],
+  })
+  for (const [target, parent] of [
+    [list, 'row'],
+    [column, 'c'],
+  ] as const) {
+    const doc = surfaceDoc(target, form)
+    assert.deepEqual(validateSite(doc, surfaceRegistry(), PROFILE), [])
+    const p = refused(
+      surf([{ op: 'move', tree, id: 'fm', parent, index: 0 }], doc),
+    )
+    assert.deepEqual(
+      p.map(x => [x.code, x.rule, x.nodeId, x.op]),
+      [['POLICY_VIOLATION', 'surface.required', 'fm', 0]],
+    )
+  }
+})
+
+test('a null profile is no profile', () => {
+  const run = (ops: unknown[], doc = base()) =>
+    plan(doc, reg, req(ops), undefined, null as never)
+  ok(run([{ op: 'setRequired', tree: T, id: 't1', required: true }]))
+  assert.deepEqual(
+    refused(run([{ op: 'setAction', tree: T, id: 't1', action: act }]))[0]
+      .allowed,
+    OP_NAMES,
+  )
+  const site = surfaceDoc(surfaceNode('fm', 'form', { children: [] }))
+  const gone = refused(
+    plan(
+      site,
+      surfaceRegistry(),
+      req([{ op: 'remove', tree, id: 'fm' }]),
+      undefined,
+      null as never,
+    ),
+  )
+  assert.equal(gone[0].rule, 'required')
+  // validation, too: a form hidden on a site stays a problem
+  const hidden = surfaceDoc(
+    surfaceNode('fm', 'form', { hide: { phone: true }, children: [] }),
+  )
+  const as = validateSite(hidden, surfaceRegistry())
+  assert.equal(as[0]?.rule, 'required')
+  assert.deepEqual(validateSite(hidden, surfaceRegistry(), null as never), as)
 })

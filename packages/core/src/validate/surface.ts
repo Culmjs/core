@@ -17,12 +17,25 @@ import { idOf, type Obj } from './common.ts'
 import { textBad } from './tools.ts'
 
 /** What is around a node. */
-type Around = { actionForm: boolean; forms: number; repeat: boolean }
+type Around = {
+  actionForm: boolean
+  forms: number
+  repeat: boolean
+  conditional: boolean
+}
+
+/** Drawn only when a show condition holds. */
+const conditional = (w: Obj) =>
+  w.showIf !== undefined || w.showIfAny !== undefined
 
 /** A node object and everything below it. It may run on trees `checkTrees` has refused, so it assumes nothing about a node and bounds its depth and the nodes it visits. */
 function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
   const stack: [unknown, number, Around][] = [
-    [root, 1, { actionForm: false, forms: 0, repeat: false }],
+    [
+      root,
+      1,
+      { actionForm: false, forms: 0, repeat: false, conditional: false },
+    ],
   ]
   for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
     const [w, depth, around] = stack.pop()!
@@ -35,6 +48,7 @@ function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
         around.actionForm || (w.kind === 'form' && w.action !== undefined),
       forms: around.forms + (w.kind === 'form' ? 1 : 0),
       repeat: around.repeat || w.repeat !== undefined,
+      conditional: around.conditional || conditional(w),
     }
     for (let i = children.length - 1; i >= 0; i--)
       stack.push([children[i], depth + 1, inner])
@@ -187,6 +201,15 @@ export function surfaceProblems(
     if (w.tool !== undefined || w.acts !== undefined) no('tool', 'tools')
     if (w.live !== undefined) no('backend', 'live data')
     if (w.motion !== undefined) no('motion', 'motion')
+    if (
+      w.required === true &&
+      (around.repeat || around.conditional || conditional(w))
+    )
+      refuse(
+        'required',
+        'A required node cannot be in repeated rows or under a show condition.',
+        id,
+      )
 
     const p = isObj(w.props) ? w.props : {}
     if (w.action !== undefined) {

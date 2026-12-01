@@ -651,3 +651,26 @@ test('a menu in a row needs a row key', () => {
   ])
   assert.deepEqual(found(surfaceDoc(list('tasks', [menu])), profile), [])
 })
+
+test('a marked node may not sit where it may not be drawn', () => {
+  const open = { from: 'site', field: 'open' }
+  const form = (required?: boolean, more: object = {}) =>
+    n('fm', 'form', { required, children: [], ...more })
+  const under = (more: object, child: Node) =>
+    surfaceDoc(
+      n('c', 'column', {
+        ...more,
+        children: [n('w', 'column', { children: [child] })],
+      }),
+    )
+  const refusedOne = [['POLICY_VIOLATION', 'surface.required', 'fm']]
+  for (const more of [{ showIf: open }, { showIfAny: [open] }]) {
+    assert.deepEqual(found(under(more, form(true))), refusedOne)
+    assert.deepEqual(found(surfaceDoc(form(true, more))), refusedOne)
+    assert.deepEqual(found(under(more, form())), [])
+    assert.deepEqual(found(under(more, form(false))), [])
+  }
+  assert.deepEqual(found(surfaceDoc(list('tasks', [form(true)]))), refusedOne)
+  assert.deepEqual(found(surfaceDoc(list('tasks', [form()]))), [])
+  assert.deepEqual(found(under({}, form(true))), [])
+})
