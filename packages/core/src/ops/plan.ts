@@ -8,7 +8,7 @@ import { isObj } from '../document/rules.ts'
 import { find, walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import { validateSite } from '../validate/index.ts'
-import { droppedRequired } from '../validate/required.ts'
+import { conditionedRequired, droppedRequired } from '../validate/required.ts'
 import { aliasStyles } from './aliases.ts'
 import * as blocks from './blocks.ts'
 import * as components from './components.ts'
@@ -274,6 +274,7 @@ function runOps(
     const motion = new Map<string, number>()
     const motionById = new Map<string, number>()
     const notes: Note[] = []
+    const renames: [SiteDocument, SiteDocument][] = []
     const given = surface
       ? new Map(requiredValues(doc).map(([k, , v]) => [k, v]))
       : undefined
@@ -310,6 +311,8 @@ function runOps(
       if (veto) return fail([vetoProblem(veto)], i)
       const r = fn(work, registry, op as Op, ctx)
       if (!r.ok) return fail(r.problems, i)
+      if (op.op === 'makeComponent' || op.op === 'detach')
+        renames.push([work, r.doc])
       work = r.doc
       // In a surface only the product marks: no value may differ from the input document's. A node that is gone is `lostRequired`'s.
       const marked =
@@ -351,6 +354,7 @@ function runOps(
       motion,
       motionById,
       notes,
+      renames,
     }
   } catch (e) {
     return fail(refuse('INVALID_OPERATION', why(e)).problems, i)
@@ -377,7 +381,7 @@ export function plan(
   try {
     const r = runOps(doc, registry, request, allow, surface)
     if (!r.ok) return r
-    const { last, lastById, motion, motionById, notes } = r
+    const { last, lastById, motion, motionById, notes, renames } = r
     const work = aliasStyles(r.doc)
     const workTrees = trees(work)
     const blameOp = (p: Problem): number | undefined => {
@@ -419,7 +423,10 @@ export function plan(
       }
 
     // Checked once per batch: what the live page leaves out as samples depends on the whole tree, and the end state is what is published.
-    const dropped = droppedRequired(doc, work, registry, !!surface)
+    // A surface refuses a required node under a condition in the document itself (`surfaceProblems`).
+    const dropped =
+      droppedRequired(doc, work, registry, !!surface) ??
+      (surface ? undefined : conditionedRequired(doc, work, registry, renames))
     if (dropped) {
       const op = blameOp(dropped)
       return {

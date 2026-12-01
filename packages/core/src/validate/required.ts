@@ -328,3 +328,72 @@ export function droppedRequired(
     }
   return undefined
 }
+
+/** Every form of the trees the page is built from, in document order, and whether it or an ancestor can leave it out: repeated rows or a show condition. */
+function formsOf(doc: SiteDocument, registry: Registry) {
+  const out: {
+    key: string
+    l: Loc
+    required: boolean
+    conditional: boolean
+  }[] = []
+  for (const v of views(doc, registry, false)) {
+    // a cut tree is refused by `checkShown` when it holds required content
+    if (v.over) continue
+    walkWithAncestors(v.tree, (n, up) => {
+      if (n.kind !== 'form') return
+      out.push({
+        key: `${v.where}|${n.id}`,
+        l: v.locate(n.id),
+        required: v.required(n, up),
+        conditional: [n, ...up].some(
+          a =>
+            a.repeat !== undefined ||
+            a.showIf !== undefined ||
+            a.showIfAny !== undefined,
+        ),
+      })
+    })
+  }
+  return out
+}
+
+/**
+ * The first form that was under no condition in `before` and, required in `after`, is under one: a required form can be neither
+ * removed nor hidden, and a condition would hide it. A check on the change, so a document that already has one stays valid.
+ * `renames` are the documents before and after each operation that only renames forms (`makeComponent`, `detach`): their forms
+ * match by position.
+ */
+export function conditionedRequired(
+  before: SiteDocument,
+  after: SiteDocument,
+  registry: Registry,
+  renames: readonly (readonly [SiteDocument, SiteDocument])[],
+): Problem | undefined {
+  try {
+    let free = formsOf(before, registry)
+      .filter(f => !f.conditional)
+      .map(f => f.key)
+    for (const [from, to] of renames) {
+      const next = formsOf(to, registry)
+      const renamed = new Map(
+        formsOf(from, registry).map((f, i) => [f.key, next[i]?.key]),
+      )
+      free = free.map(k => renamed.get(k) ?? k)
+    }
+    const was = new Set(free)
+    const hit = formsOf(after, registry).find(
+      f => f.required && f.conditional && was.has(f.key),
+    )
+    if (!hit) return undefined
+    const id = hit.key.slice(hit.key.indexOf('|') + 1)
+    return policy(
+      'required',
+      `"${id}" must stay on the page, but this change puts it in repeated rows or under a show condition, which can leave it out. Keep it outside them, or a person can opt the form out with setRequired false.`,
+      place(hit.l),
+    )
+  } catch {
+    // as in `droppedRequired`: validation reports a document that cannot be unrolled
+    return undefined
+  }
+}
