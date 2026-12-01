@@ -20,7 +20,7 @@ export function surfaceProblems(
   return []
 }
 
-/** `action` belongs to runtime surfaces. This may run on trees `checkTrees` has refused, so it assumes no shape and stops at the same limits. */
+/** `action` belongs to runtime surfaces. This may run on trees `checkTrees` has refused, so it assumes no shape and bounds its depth and the nodes it visits. */
 export function siteActionProblems(doc: SiteDocument): Problem[] {
   const out: Problem[] = []
   for (const root of [

@@ -114,4 +114,5 @@ test('a source key names a text or number field', () => {
   use('n')
   for (const bad of ['on', 'missing', '', 'constructor'])
     assert.throws(() => use(bad), /key/, bad)
+  assert.throws(() => use(['id'] as unknown as string), /key/)
 })

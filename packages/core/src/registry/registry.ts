@@ -193,7 +193,9 @@ export function createRegistry({
       for (const { name, fields, key } of p.sources ?? []) {
         if (key === undefined) continue
         const type =
-          isObj(fields) && Object.hasOwn(fields, key) ? fields[key] : undefined
+          typeof key === 'string' && isObj(fields) && Object.hasOwn(fields, key)
+            ? fields[key]
+            : undefined
         if (type !== 'text' && type !== 'number')
           throw new Error(
             `Source "${name}" has a key that does not name a text or number field.`,
