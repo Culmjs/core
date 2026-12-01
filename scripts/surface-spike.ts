@@ -2,8 +2,9 @@
 //   node --conditions=@culmjs/source --import tsx scripts/surface-spike.ts
 // A row it could not observe prints `not answered: <reason>` and is never a pass.
 import { arch, cpus, release, totalmem, type } from 'node:os'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
+import { build } from 'esbuild'
 import {
   openBrowser,
   type Answer,
@@ -12,6 +13,7 @@ import {
 import { countElements } from '../packages/core/src/compile/live.ts'
 import {
   checkedInput,
+  compilePage,
   prepare,
   siteElement,
 } from '../packages/core/src/compile/page.ts'
@@ -22,6 +24,7 @@ import {
   type Node,
   type SiteDocument,
 } from '../packages/core/src/document/index.ts'
+import { plan } from '../packages/core/src/ops/plan.ts'
 import {
   API_VERSION,
   createRegistry,
@@ -257,6 +260,94 @@ export function diffEntries(
   )
 }
 
+// ---- the browser side ----
+
+/** A source file and what it imports, as one script; the `iife` form defines `window.S`. */
+export async function bundleFor(
+  entry: string,
+  format: 'iife' | 'esm' = 'iife',
+): Promise<string> {
+  const out = await build({
+    entryPoints: [entry],
+    bundle: true,
+    minify: true,
+    write: false,
+    format,
+    globalName: 'S',
+    target: 'es2022',
+    conditions: ['@culmjs/source'],
+  })
+  return out.outputFiles[0]!.text
+}
+
+// shortcut: a spike prototype with no checks and no focus handling; raw content (an icon's SVG markup) is drawn as text. The real renderer is the design's.
+export const mountScript = `
+window.mount = (host, css) => {
+  const root = host.attachShadow({ mode: 'open' })
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(css)
+  root.adoptedStyleSheets = [sheet]
+  return root
+}
+window.apply = (root, nodes) => {
+  const SVG = 'http://www.w3.org/2000/svg'
+  const els = (root._els ??= {})
+  const done = new Set()
+  const make = (tag, svg) =>
+    svg || tag === 'svg' ? document.createElementNS(SVG, tag) : document.createElement(tag)
+  const element = (id, svg) => {
+    const entry = nodes[id]
+    let el = els[id]
+    if (entry && el?.localName !== entry.tag) {
+      const next = make(entry.tag, svg)
+      next._id = id
+      el?.replaceWith(next)
+      el = els[id] = next
+    }
+    if (!el) throw new Error('no entry for "' + id + '"')
+    if (entry && !done.has(id)) {
+      done.add(id)
+      update(el, entry)
+    }
+    return el
+  }
+  const update = (el, entry) => {
+    // against the last applied entry, not the DOM: what a script set on the element stays
+    const prev = el._entry?.attrs ?? {}
+    for (const name in prev) if (!(name in entry.attrs)) el.removeAttribute(name)
+    for (const [name, v] of Object.entries(entry.attrs))
+      if (prev[name] !== v) el.setAttribute(name, v)
+    const old = [...el.childNodes]
+    const svg = el.namespaceURI === SVG && el.localName !== 'foreignObject'
+    const want = entry.content.map((c, i) => {
+      let n = old[i]
+      if (typeof c === 'string') {
+        if (n?.nodeType !== 3) return document.createTextNode(c)
+        if (n.data !== c) n.data = c
+        return n
+      }
+      if (!('tag' in c)) return element(c.id, svg)
+      if (n?.nodeType !== 1 || n._id !== undefined || n.localName !== c.tag) n = make(c.tag, svg)
+      update(n, c)
+      return n
+    })
+    want.forEach((n, i) => {
+      if (el.childNodes[i] !== n) el.insertBefore(n, el.childNodes[i] ?? null)
+    })
+    while (el.childNodes.length > want.length) el.lastChild.remove()
+    el._entry = entry
+  }
+  if ('' in nodes) {
+    const top = element('', false)
+    if (!top.parentNode) root.append(top)
+  }
+  for (const id in nodes)
+    if (els[id]) element(id, els[id].parentNode?.namespaceURI === SVG)
+  for (const id in nodes)
+    if (!done.has(id)) throw new Error('"' + id + '" was not drawn')
+}
+void 0`
+
 // ---- the questions ----
 
 const ORIGIN = 'http://spike.test'
@@ -269,6 +360,212 @@ export type Ctx = {
 
 const QUESTIONS: [string, (ctx: Ctx) => Promise<Omit<Outcome, 'question'>>][] =
   []
+
+/** An unobserved page must never produce a verdict. */
+async function goto(page: Page, url: string): Promise<void> {
+  const r = await page.goto(url, 15_000)
+  if (!r.ok) throw new Error(`${url} did not load: ${r.problem}`)
+}
+
+const BLANK =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}</style></head><body><div id="host" style="width:1200px"></div></body></html>'
+
+/** A blank page with the fixture drawn in a shadow root, as `window.root`. */
+async function mounted(
+  { page, serve }: Ctx,
+  css: string,
+  nodes: Record<string, Entry>,
+  file: { name: string; policy?: string } = { name: 'blank.html' },
+): Promise<void> {
+  const origin = await serve({
+    [file.name]: { type: 'text/html', body: BLANK, policy: file.policy },
+  })
+  await goto(page, `${origin}/${file.name}`)
+  await page.evaluate(mountScript)
+  await page.evaluate(
+    `window.root = mount(document.getElementById('host'), ${JSON.stringify(css)}); apply(root, ${JSON.stringify(nodes)})`,
+  )
+}
+
+QUESTIONS.push([
+  'states',
+  async ctx => {
+    const { page } = ctx
+    const f = fixture()
+    const { tree, css } = compileFragment(f)
+    const before = toEntries(tree)
+    await mounted(ctx, css, before)
+    await page.evaluate(
+      await bundleFor(
+        fileURLToPath(
+          new URL(
+            '../packages/core/src/scripts/statesHost.ts',
+            import.meta.url,
+          ),
+        ),
+      ),
+    )
+    await page.evaluate(`
+      window.q = id => root.querySelector('[data-id="' + id + '"]')
+      window.run = () => {
+        const c = new AbortController()
+        S.hostStates(
+          { querySelectorAll: s => root.querySelectorAll(s), getElementById: id => root.getElementById(id) },
+          { matchMedia: s => window.matchMedia(s), location: { href: location.href } },
+          c.signal,
+        )
+        return c
+      }
+      window.menu = () => q('box').getAttribute('data-s-menu')
+      // one click, with the clicks the button got and the times the state was written
+      window.click = () => {
+        let clicks = 0
+        const count = () => clicks++
+        const seen = new MutationObserver(() => {})
+        seen.observe(q('box'), { attributes: true, attributeFilter: ['data-s-menu'] })
+        q('flip').addEventListener('click', count)
+        q('flip').click()
+        q('flip').removeEventListener('click', count)
+        const writes = seen.takeRecords().length
+        seen.disconnect()
+        return { clicks, writes, menu: menu(), expanded: q('flip').getAttribute('aria-expanded') }
+      }
+      for (let i = 0; i < 3; i++) {
+        window.last?.abort()
+        window.last = run()
+      }
+    `)
+    const start = await page.evaluate<string>('menu()')
+    if (start !== 'off') throw new Error(`the state starts as ${start}`)
+    type Click = {
+      clicks: number
+      writes: number
+      menu: string
+      expanded: string
+    }
+    const clicked = await page.evaluate<Click>('click()')
+    if (clicked.clicks !== 1) throw new Error('the click did not reach `flip`')
+
+    const planned = plan(f.doc, f.registry, {
+      site: 'spike',
+      baseRevision: 0,
+      key: 'states',
+      ops: [
+        { op: 'setText', tree: { page: 'home' }, id: 'title', text: 'Renamed' },
+      ],
+    })
+    if (!planned.ok)
+      throw new Error(planned.problems.map(p => p.message).join(' '))
+    const changed = diffEntries(
+      before,
+      toEntries(compileFragment(f, planned.doc).tree),
+    )
+    const patched = await page.evaluate<{ title: string; menu: string }>(
+      `apply(root, ${JSON.stringify(changed)}); last.abort(); last = run(); ({ title: q('title').textContent, menu: menu() })`,
+    )
+    if (!changed.title || patched.title !== 'Renamed')
+      throw new Error(`the patch did not land: title is "${patched.title}"`)
+    // the control: with one run left in place and a second added, a click toggles twice
+    const doubled = await page.evaluate<Click>('run(); click()')
+    if (doubled.writes !== 2 || doubled.menu !== patched.menu)
+      throw new Error(
+        `a doubled listener was not seen: ${JSON.stringify(doubled)}`,
+      )
+    return {
+      verdict: clicked.menu === 'on' && patched.menu === 'on' ? 'pass' : 'fail',
+      detail: `after 3 runs one click: data-s-menu ${clicked.menu}, written ${clicked.writes} time(s), aria-expanded ${clicked.expanded}; after patching ${JSON.stringify(Object.keys(changed))} and a re-run: ${patched.menu}; control (a second run without abort): written ${doubled.writes} times, stays ${doubled.menu}`,
+    }
+  },
+])
+
+const PROPERTIES = [
+  'color',
+  'background-color',
+  'font-family',
+  'font-size',
+  'line-height',
+  'display',
+  'width',
+  'height',
+  'margin-top',
+  'padding-top',
+  'border-top-width',
+]
+
+/** Page source: the computed values of every `[data-id]` under `scope`, and the site's markup without what the states script adds. */
+const read = (scope: string) => `({
+  values: Object.fromEntries([...${scope}.querySelectorAll('[data-id]')].flatMap(el => {
+    const s = getComputedStyle(el)
+    return ${JSON.stringify(PROPERTIES)}.map(p => [el.getAttribute('data-id') + ' ' + p, s.getPropertyValue(p)])
+  })),
+  markup: ${scope}.querySelector('.s-site').outerHTML.replaceAll(/ aria-expanded="[^"]*"/g, ''),
+})`
+
+QUESTIONS.push([
+  'styles',
+  async ctx => {
+    const { page, serve } = ctx
+    const f = fixture()
+    const compiled = compilePage(f.doc, 'home', {
+      registry: f.registry,
+      data: f.data,
+      mode: 'measure',
+    })
+    if (!compiled.ok)
+      throw new Error(compiled.problems.map(p => p.message).join(' '))
+    await page.setViewport(1200, 900)
+    const origin = await serve({
+      'reference.html': { type: 'text/html', body: compiled.html },
+    })
+    await goto(page, `${origin}/reference.html`)
+    type Read = { values: Record<string, string>; markup: string }
+    const expected = await page.evaluate<Read>(read('document'))
+    const errors = page.errors.splice(0)
+    const { tree, css } = compileFragment(f)
+    const nodes = toEntries(tree)
+    await mounted(ctx, css, nodes)
+    const actual = await page.evaluate<Read>(read('root'))
+    errors.push(...page.errors.splice(0))
+    if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`)
+    const differ = sameValues(expected.values, actual.values)
+
+    await mounted(ctx, css, nodes, {
+      name: 'strict.html',
+      policy: "default-src 'none'; style-src 'self'",
+    })
+    const strict = await page.evaluate<{
+      margin: string
+      display: string
+      color: string
+    }>(`(() => {
+      const probe = document.createElement('div')
+      root.append(probe)
+      probe.setAttribute('style', 'color: rgb(1, 2, 3)')
+      return {
+        margin: getComputedStyle(document.body).marginTop,
+        display: getComputedStyle(root.querySelector('[data-id="homeroot"]')).display,
+        color: getComputedStyle(probe).color,
+      }
+    })()`)
+    // the control: the blank page's own <style> is blocked, so the browser's 8px margin shows
+    if (strict.margin !== '8px')
+      throw new Error(`the strict policy was not in force: ${strict.margin}`)
+    // only the compiled sheet makes this `div` a flex box
+    const adopted = strict.display === 'flex'
+    const inline = strict.color === 'rgb(1, 2, 3)'
+    return {
+      verdict: !differ.length && adopted ? 'pass' : 'fail',
+      detail: [
+        `${Object.keys(expected.values).length} values compared, ${differ.length} differ`,
+        ...differ
+          .slice(0, 10)
+          .map(k => `${k}: ${expected.values[k]} != ${actual.values[k]}`),
+        `same markup as the compiled page: ${expected.markup === actual.markup ? 'yes' : 'no'}`,
+        `under style-src 'self': (a) the adopted sheet ${adopted ? 'applies' : 'does not apply'}, (b) a style attribute set by script ${inline ? 'takes effect' : 'is blocked'}`,
+      ].join('; '),
+    }
+  },
+])
 
 function context(page: Page): Ctx {
   const served = new Map<string, Answer>()
