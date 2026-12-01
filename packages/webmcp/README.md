@@ -22,14 +22,14 @@ A class `read` tool carries the read-only hint and a class `send` tool the conse
 
 ## What a call does
 
-| Tool                | What the script does                                                                       | Result                     |
-| ------------------- | ------------------------------------------------------------------------------------------ | -------------------------- |
-| Click               | Clicks the element                                                                         | `{ "state": … }` or `{}`   |
-| Live form           | Sets the fields, checks the form's validity, calls `requestSubmit()`                       | `{ "state": … }`           |
-| Static form         | The same                                                                                   | None: the page navigates   |
-| Form that waits     | Sets the fields and focuses the form's first `[type=submit]` button. Sends nothing         | `{ "pending": "visitor" }` |
-| Trigger-loaded node | Sets the fields of the form on or around the node, if any, then presses the firing element | `{ "state": … }`           |
-| Act of an island    | Dispatches [`culm-act`](../../docs/app/islands.md#acts) on the island's element            | The island's reply         |
+| Tool                | What the script does                                                                    | Result                     |
+| ------------------- | --------------------------------------------------------------------------------------- | -------------------------- |
+| Click               | Clicks the element                                                                      | `{ "state": … }` or `{}`   |
+| Live form           | Sets the fields, checks the form's validity, calls `requestSubmit()`                    | `{ "state": … }`           |
+| Static form         | The same                                                                                | None: the page navigates   |
+| Form that waits     | Sets the fields and focuses the form's first `[type=submit]` button. Sends nothing      | `{ "pending": "visitor" }` |
+| Trigger-loaded node | Sets and checks the form on or around the node, if any, then presses the firing element | `{ "state": … }`           |
+| Act of an island    | Dispatches [`culm-act`](../../docs/app/islands.md#acts) on the island's element         | The island's reply         |
 
 - A click on a tool that changes a state returns `{ "state": … }`, the state's new value (`null` if no element around the button holds it). Any other click returns `{}`.
 - A live result's state is `ready`, `empty` or `error`, written by the live script when the request settles. A click, form or trigger result holds no text the backend sent. An act's result is whatever the island replies.
