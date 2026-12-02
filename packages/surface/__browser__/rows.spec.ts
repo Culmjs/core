@@ -83,6 +83,18 @@ test('CUJ 9a: text, caret and focus stay on B for every arrangement that keeps i
     })()`)
     const want = [name, 'typed for B', true, 3, 0]
     if (JSON.stringify(seen) !== JSON.stringify(want)) failures.push(name)
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id="b~k62"]').click()`,
+    )
+    const last = JSON.stringify((await p.events()).at(-1))
+    const press = {
+      host: 'host',
+      kind: 'press',
+      node: 'b',
+      row: 'b',
+      action: 'done',
+    }
+    if (last !== JSON.stringify(press)) failures.push(`${name}: press`)
   }
   assert.deepEqual(failures, [])
 })

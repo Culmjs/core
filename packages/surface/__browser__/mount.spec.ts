@@ -551,3 +551,305 @@ test('destroy on a host with no inline display or contain removes them', async (
     ['', '', '1200px'],
   )
 })
+
+const act = (name: string) => ({ name, description: name })
+const formNode = (children: object[], action?: string) => ({
+  op: 'add',
+  tree: home,
+  parent: 'homeroot',
+  index: 0,
+  node: {
+    id: 'fm',
+    kind: 'form',
+    ...(action && { action: act(action) }),
+    children,
+  },
+})
+const field = (id: string, key: string, props: object = {}, more = {}) => ({
+  id,
+  kind: 'field',
+  props: { name: 'name', label: id, key, ...props },
+  ...more,
+})
+const send = { id: 'send', kind: 'button', props: { label: 'Send' } }
+const click = (id: string) =>
+  p.page.evaluate(
+    `window.root.querySelector('[data-id=${JSON.stringify(id)}]').click()`,
+  )
+const setValue = (id: string, v: string) =>
+  p.page.evaluate(
+    `window.root.querySelector('[data-id=${JSON.stringify(id)}] [data-key]').value = ${JSON.stringify(v)}`,
+  )
+/** Records, a task after each dispatch, whether each event of `type` was cancelled (a microtask would run between the listeners of a trusted event). */
+const watch = (...types: string[]) =>
+  p.page.evaluate(`{
+    window.unwatch?.()
+    window.cancelled = []
+    const off = []
+    for (const t of ${JSON.stringify(types)}) {
+      const f = e => setTimeout(() => window.cancelled.push([t, e.defaultPrevented]))
+      window.root.addEventListener(t, f)
+      off.push(() => window.root.removeEventListener(t, f))
+    }
+    window.unwatch = () => off.forEach(f => f())
+  }`)
+const cancelled = async () => {
+  await p.page.evaluate('new Promise(r => setTimeout(r, 20))')
+  return p.page.evaluate<[string, boolean][]>('window.cancelled')
+}
+const href = () => p.page.evaluate<string>('location.href')
+const sees = (...a: object[]) => ({ host: 'host', ...Object.assign({}, ...a) })
+const pressInto = async (id: string) => {
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id=${JSON.stringify(id)}] [data-key]').focus()`,
+  )
+  await p.page.key('Enter', true)
+  await p.page.key('Enter', false)
+}
+
+test('a submission reports the visible keyed inputs, typed', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode(
+        [
+          field('note', 'note'),
+          field('count', 'count', { name: 'subject', input: 'number' }),
+          field('body', 'body', { name: 'message' }),
+          field(
+            'later',
+            'later',
+            { name: 'name' },
+            { hide: { desktop: true } },
+          ),
+          field('req', 'req', { name: 'subject', required: true }),
+          send,
+        ],
+        'save',
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  // the required field is empty: no submission yet
+  await setValue('note', 'n')
+  await setValue('body', 'b')
+  await setValue('later', 'l')
+  await click('send')
+  assert.deepEqual(await p.events(), [])
+  await setValue('req', 'r')
+  await click('send')
+  assert.deepEqual(await p.events(), [
+    sees({
+      kind: 'submit',
+      node: 'fm',
+      action: 'save',
+      input: { note: 'n', body: 'b', req: 'r' },
+    }),
+  ])
+  await setValue('count', '5')
+  await pressInto('note')
+  const last = (await p.events()).at(-1) as { input: Record<string, unknown> }
+  assert.equal(last.input.count, 5)
+  assert.equal('later' in last.input, false)
+})
+
+test('every submit is cancelled; a form with no action reports nothing', async () => {
+  const s = make()
+  ok(s.apply([formNode([field('note', 'note'), send], 'save')] as never))
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await watch('submit')
+  const where = await href()
+  const asked = p.requests.length
+  await click('send')
+  assert.deepEqual(await cancelled(), [['submit', true]])
+  const plain = make()
+  ok(plain.apply([formNode([field('note', 'note')])] as never))
+  await p.mount()
+  await p.send(plain.snapshot())
+  await watch('submit')
+  await pressInto('note')
+  assert.deepEqual(await cancelled(), [['submit', true]])
+  assert.equal((await p.events()).length, 1)
+  assert.equal(await href(), where)
+  assert.equal(p.requests.length, asked)
+})
+
+test('a press names the node and its row', async () => {
+  const go = (parent: string) => ({
+    op: 'add',
+    tree: home,
+    parent,
+    index: 0,
+    node: {
+      id: 'go',
+      kind: 'button',
+      props: { label: 'Go' },
+      action: act('done'),
+    },
+  })
+  const s = make({
+    look: undefined,
+    document: listDoc(),
+    data: rows(['a', 'A'], ['b', 'B']),
+  })
+  ok(
+    s.apply([
+      go('row'),
+      { ...go('homeroot'), node: { ...go('').node, id: 'lone' } },
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await click('go~k62')
+  await click('lone')
+  assert.deepEqual(await p.events(), [
+    sees({ kind: 'press', node: 'go', row: 'b', action: 'done' }),
+    sees({ kind: 'press', node: 'lone', action: 'done' }),
+  ])
+})
+
+const links = () => {
+  const s = make()
+  ok(
+    s.apply([
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'lk',
+          kind: 'text',
+          props: {
+            runs: [
+              { text: 'one', link: { url: '/next' } },
+              { text: ' two', link: { url: 'https://example.com/' } },
+            ],
+          },
+        },
+      },
+    ] as never),
+  )
+  return s.snapshot()
+}
+
+test('a link click is cancelled and reported once, with the absolute address', async () => {
+  await p.load()
+  await p.mount()
+  await p.send(links())
+  await watch('click')
+  const where = await href()
+  const asked = p.requests.length
+  const a = (i: number) => `window.root.querySelectorAll('a[href]')[${i}]`
+  await p.page.evaluate(`${a(0)}.click(); ${a(1)}.click()`)
+  await p.page.tab()
+  await p.page.tab()
+  assert.equal(
+    await p.page.evaluate(`window.root.activeElement === ${a(1)}`),
+    true,
+  )
+  await p.page.key('Enter', true)
+  await p.page.key('Enter', false)
+  const goTo = (href: string) => sees({ kind: 'goTo', href })
+  assert.deepEqual(await p.events(), [
+    goTo('https://product.culm.invalid/next'),
+    goTo('https://example.com/'),
+    goTo('https://example.com/'),
+  ])
+  assert.ok((await cancelled()).every(([, c]) => c))
+  assert.equal(await href(), where)
+  assert.equal(p.requests.length, asked)
+})
+
+test('a middle click is cancelled and reported once', async () => {
+  await p.load()
+  await p.mount()
+  await p.send(links())
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('a[href]').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true, composed: true }))`,
+    ),
+    false,
+  )
+  assert.deepEqual(await p.events(), [
+    sees({ kind: 'goTo', href: 'https://product.culm.invalid/next' }),
+  ])
+})
+
+test('onAction that throws does not let a submit or a link through', async () => {
+  const s = make()
+  ok(s.apply([formNode([field('note', 'note'), send], 'save')] as never))
+  const l = links()
+  await p.load()
+  await p.page.evaluate(
+    `window.addEventListener('error', e => { window.thrown = (window.thrown ?? 0) + 1; e.preventDefault() })`,
+  )
+  await p.page.evaluate(`{
+    const el = document.querySelector('[data-host]')
+    window.views.host = window.mountSurface(el, { onAction() { throw new Error('x') } })
+    window.root = el.shadowRoot
+  }`)
+  await p.send(l)
+  await watch('click')
+  const where = await href()
+  const asked = p.requests.length
+  await p.page.evaluate(`window.root.querySelector('a[href]').click()`)
+  await p.send(s.snapshot())
+  await watch('submit')
+  await click('send')
+  assert.deepEqual(await cancelled(), [['submit', true]])
+  assert.equal(await href(), where)
+  assert.equal(p.requests.length, asked)
+  // the product sees the error, after the cancel
+  assert.equal(await p.page.evaluate('window.thrown'), 2)
+})
+
+test('onAction may patch the view while it is called', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      { ...text('t', 'one') },
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'go',
+          kind: 'button',
+          props: { label: 'Go' },
+          action: act('go'),
+        },
+      },
+    ] as never),
+  )
+  const first = s.snapshot()
+  const next = ok(s.apply([text('t2', 'NEXT')])).patch
+  await p.load()
+  await p.page.evaluate(`window.next = ${lit(next)}`)
+  await p.page.evaluate(`{
+    const el = document.querySelector('[data-host]')
+    window.returned = []
+    window.views.host = window.mountSurface(el, { onAction(e) {
+      window.events.push(e)
+      window.returned.push(window.views.host.patch(window.next))
+    } })
+    window.root = el.shadowRoot
+  }`)
+  await p.send(first)
+  await click('go')
+  assert.equal((await p.events()).length, 1)
+  assert.deepEqual(await p.page.evaluate('window.returned'), [true])
+  assert.equal(
+    await p.page.evaluate(`window.root.textContent.includes('NEXT')`),
+    true,
+  )
+  await click('go')
+  assert.equal((await p.events()).length, 2)
+})
+const lit = (v: unknown) => `JSON.parse(${JSON.stringify(JSON.stringify(v))})`

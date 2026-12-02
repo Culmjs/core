@@ -1,5 +1,5 @@
 import type { MountOptions, SurfaceView } from './mount.js'
-import type { Content, Patch, PatchElement } from './types.ts'
+import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
 const views = new WeakMap<Element, SurfaceView>()
 const SVG = 'http://www.w3.org/2000/svg'
@@ -10,7 +10,6 @@ const HOST_STYLE = [
 
 export function mountSurface(
   el: HTMLElement,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `options.onAction` is read by the listeners (Task 5)
   options: MountOptions,
 ): SurfaceView {
   views.get(el)?.destroy() // a second mount takes the element over
@@ -28,7 +27,7 @@ export function mountSurface(
   const css = new CSSStyleSheet()
   const fontSheet = new CSSStyleSheet()
   root.adoptedStyleSheets = [css]
-  const abort = new AbortController() // listeners (Task 5) use `abort.signal` and `options.onAction`
+  const abort = new AbortController()
   let live = true
   let shown: { surface: string; v: number } | undefined
   let held = new Map<string, PatchElement>()
@@ -219,6 +218,65 @@ export function mountSurface(
       root.replaceChildren()
     },
   }
+  // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
+  const report = (e: SurfaceEvent) => {
+    try {
+      options.onAction(e)
+    } catch (err) {
+      queueMicrotask(() => {
+        throw err
+      })
+    }
+  }
+  const on = (type: string, fn: (e: Event, t: Element) => void) =>
+    root.addEventListener(
+      type,
+      e => e.target instanceof Element && fn(e, e.target),
+      { signal: abort.signal },
+    )
+  const link = (e: Event, t: Element) => {
+    const a = t.closest('a[href]')
+    if (!a) return false
+    e.preventDefault()
+    // absolute, and read from the attribute so an SVG `a` works too
+    const href = new URL(a.getAttribute('href')!, document.baseURI).href
+    if (urlOk(href)) report({ kind: 'goTo', href })
+    return true
+  }
+  on('submit', (e, form) => {
+    e.preventDefault()
+    const action = form.getAttribute('data-a')
+    if (!action) return
+    const input: Record<string, string | number> = {}
+    for (const i of form.querySelectorAll('[data-key]'))
+      if (
+        (i instanceof HTMLInputElement || i instanceof HTMLTextAreaElement) &&
+        i.checkVisibility()
+      ) {
+        const v = typedValue(i.getAttribute('type'), i.value)
+        if (v !== undefined) input[i.getAttribute('data-key')!] = v
+      }
+    report({
+      kind: 'submit',
+      ...nodeOf(form.getAttribute('data-id') ?? ''),
+      action,
+      input,
+    })
+  })
+  on('click', (e, t) => {
+    link(e, t)
+    const b = t.closest('button[data-a]')
+    if (b)
+      report({
+        kind: 'press',
+        ...nodeOf(b.getAttribute('data-id') ?? ''),
+        action: b.getAttribute('data-a')!,
+      })
+  })
+  on('auxclick', (e, t) => {
+    if ((e as MouseEvent).button === 1) link(e, t)
+    else if (t.closest('a[href]')) e.preventDefault()
+  })
   views.set(el, view)
   return view
 }
