@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Component, Node, SiteDocument } from '../../src/document/index.ts'
+import { apply, restore } from '../../src/ops/apply.ts'
+import { memoryStore } from '../../src/ops/memoryStore.ts'
 import { plan } from '../../src/ops/plan.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import type { Registry } from '../../src/registry/index.ts'
@@ -470,5 +472,65 @@ test('a required form cannot be left on a page that is off', () => {
       { op: 'remove', tree: T, id: 'use' },
     ],
     'u2',
+  )
+})
+
+test('a restore cannot put a required form back under a condition', async () => {
+  const gatedForm = doc(box('gated', [form()], { showIf: show }))
+  const out = (id: string) => move(id, 'homeroot')
+  const req = (ops: unknown[], key: string, baseRevision: number) =>
+    ({ site: 's', baseRevision, key, ops }) as never
+  const store = memoryStore({ s: gatedForm })
+  assert.ok((await apply(store, reg, req([out('fm')], 'a', 0))).ok)
+  const r = await restore(store, reg, {
+    site: 's',
+    to: 0,
+    baseRevision: 1,
+    key: 'r',
+  })
+  assert.ok(!r.ok)
+  assert.deepEqual(
+    [
+      r.problems.length,
+      r.problems[0].code,
+      r.problems[0].rule,
+      r.problems[0].nodeId,
+    ],
+    [1, 'POLICY_VIOLATION', 'required', 'fm'],
+  )
+  assert.match(r.problems[0].message, /setRequired false/)
+  const h = await store.head('s')
+  assert.ok('revision' in h && h.revision === 1, 'nothing committed')
+  // the key was not recorded: the same key with another request is a fresh restore, not a KEY_CONFLICT
+  const again = await restore(store, reg, {
+    site: 's',
+    to: 1,
+    baseRevision: 1,
+    key: 'r',
+  })
+  assert.ok(again.ok)
+
+  // allowed: a head that still holds it under a condition, and a restore to the head itself
+  const kept = memoryStore({ s: gatedForm })
+  assert.ok(
+    (
+      await apply(
+        kept,
+        reg,
+        req(
+          [{ op: 'setProps', tree: T, id: 'fmf', props: { label: 'Name' } }],
+          'a',
+          0,
+        ),
+      )
+    ).ok,
+  )
+  assert.ok(
+    (await restore(kept, reg, { site: 's', to: 0, baseRevision: 1, key: 'r' }))
+      .ok,
+  )
+  assert.ok(
+    (await restore(kept, reg, { site: 's', to: 2, baseRevision: 2, key: 'q' }))
+      .ok,
   )
 })

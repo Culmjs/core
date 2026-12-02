@@ -81,7 +81,7 @@ function required(root: Node, id: string): boolean {
 /**
  * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, the site's text size range cannot be
  * removed or widened, no backend or allowed origin can be declared or changed, no value can be marked a secret, unmarked or sent elsewhere,
- * and no grant (what a framed island may read) can be set, nor a source it is granted redefined. Everything else, `restore` included, is allowed; core already refuses removing or hiding a required node.
+ * and no grant (what a framed island may read) can be set, nor a source it is granted redefined. Everything else, `restore` included, is allowed. Core refuses hiding a required node; in a batch it also refuses removing one or putting it under a condition, and a restore is refused only for the condition.
  */
 export const protect: Allow = (op, doc, head) => {
   // The addresses a page may call and the origins it may load from are a person's change to the project.
