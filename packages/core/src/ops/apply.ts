@@ -125,7 +125,7 @@ export async function apply(
 
 /**
  * Commits the document at revision `to` as a new revision, under the same contract as `apply` (replay, head, then: get, migrate,
- * validate against the current registry and the required-form rule, `allow` once with `{ op: 'restore', to }`, commit). `to` equal to the head is allowed; `to`
+ * validate against the current registry and the required rule (forms and fields), `allow` once with `{ op: 'restore', to }`, commit). `to` equal to the head is allowed; `to`
  * that the store does not hold is UNSUPPORTED_CAPABILITY. A bad request is returned as INVALID_OPERATION before the store is called.
  * An exception thrown by the STORE is not caught: the returned promise rejects with it.
  */
@@ -180,7 +180,7 @@ export async function restore(
     restored = d as SiteDocument
     const problems = validateSite(restored, registry)
     if (problems.length) return { ok: false, problems }
-    // The head is migrated as `apply` does: `conditionedRequired` swallows a throw, so an old head would pass unchecked.
+    // The head is migrated like `apply` does it, and the stored head is kept if migration fails.
     let from = b.doc
     if (from.schemaVersion < SCHEMA_VERSION) {
       const m = migrate(from)

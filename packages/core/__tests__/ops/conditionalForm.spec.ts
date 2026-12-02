@@ -572,3 +572,34 @@ test('a restore cannot put a required form back under a condition', async () => 
       .ok,
   )
 })
+
+test('a restore cannot put a required field back under a condition', async () => {
+  // revision 0 holds the field under a show condition; the head has it out
+  const gatedField = doc({
+    ...node('fm', 'form', [box('fw', [field()], { showIf: show })]),
+  })
+  const store = memoryStore({ s: gatedField })
+  const out = { op: 'move', tree: T, id: 'fmf', parent: 'fm', index: 0 }
+  assert.ok(
+    (
+      await apply(store, reg, {
+        site: 's',
+        baseRevision: 0,
+        key: 'a',
+        ops: [out],
+      } as never)
+    ).ok,
+  )
+  const r = await restore(store, reg, {
+    site: 's',
+    to: 0,
+    baseRevision: 1,
+    key: 'r',
+  })
+  assert.ok(!r.ok)
+  assert.deepEqual(
+    [r.problems.length, r.problems[0].rule, r.problems[0].nodeId],
+    [1, 'required', 'fmf'],
+  )
+  assert.equal(r.problems[0].message, FIELD_MESSAGE)
+})

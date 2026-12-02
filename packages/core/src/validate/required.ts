@@ -356,7 +356,7 @@ function heldOf(doc: SiteDocument, registry: Registry) {
     conditional: boolean
     field: boolean
   }[] = []
-  // each form of a copy carries its name, which the unroll copies along: every use of a component's form says which it is
+  // each form or field of a copy carries its name, which the unroll copies along: every use of a component's form says which it is
   const copy = structuredClone(doc)
   eachHeld(copy, (n, source) => {
     ;(n as Node & { $source?: string }).$source = source
@@ -394,9 +394,9 @@ export type FormStep = { op: string; from: SiteDocument; to: SiteDocument }
 /**
  * A required form or field under a condition in `after` that the batch put there: one at a place that held an unconditioned form in
  * `before`, or a use of a form that had an unconditioned use and is left with no required one (a use added under the
- * condition does not stand for the one removed). A required form can be neither removed nor hidden, and a condition would
+ * condition does not stand for the one removed). A required form or field can be neither removed nor hidden, and a condition would
  * hide it. A check on the change, so a document that already has one stays valid. `steps`, one per operation, carry the forms
- * through the batch: `makeComponent` and `detach` rename them (matched by position), and a name no form has after an operation
+ * and fields through the batch (or a restore, which is one change): `makeComponent` and `detach` rename them (matched by position), and a name no form has after an operation
  * is forgotten, so a new form that takes it is a new form.
  */
 export function conditionedRequired(
@@ -406,7 +406,7 @@ export function conditionedRequired(
   steps: readonly FormStep[],
 ): Problem | undefined {
   try {
-    // which form of `before` each name stands for now; a name with no entry is a new form
+    // which form or field of `before` each name stands for now; a name with no entry is a new one
     const ids = new Map([...sourcesOf(before)].map(s => [s, s]))
     const unconditioned = (forms: Held) =>
       new Set(
