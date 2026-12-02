@@ -112,7 +112,7 @@ export const failed = (pageId: string, e: unknown): Problem[] => {
   let why = 'unknown error'
   try {
     // a thrown value can itself throw when read or printed
-    why = `${e instanceof Error ? e.message : String(e)}`
+    why = `${e instanceof Error ? e.message : String(e)}`.slice(0, 300)
   } catch {}
   return [
     {

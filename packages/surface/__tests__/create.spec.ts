@@ -96,6 +96,8 @@ test('bad options are problems, not throws', () => {
       'revision',
       { look: undefined, document: surfaceDoc(), revision: -1 },
     ],
+    ['id number', 'id', { id: 5 }],
+    ['id empty', 'id', { id: '' }],
     [
       'revision null',
       'revision',

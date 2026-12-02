@@ -60,7 +60,7 @@ const thrown = (e: unknown) => {
   let why = 'unknown error'
   try {
     // a thrown value can itself throw when read or printed
-    why = `${e instanceof Error ? e.message : String(e)}`
+    why = `${e instanceof Error ? e.message : String(e)}`.slice(0, 300)
   } catch {}
   return refused([invalid(`The surface could not be compiled: ${why}`)])
 }
@@ -156,6 +156,8 @@ export function createSurface(
     const wrongProfile = profileProblems(profile)
     if (wrongProfile.length) return refused(wrongProfile)
 
+    if (id !== undefined && (typeof id !== 'string' || !id))
+      return refused([invalid('An id is a non-empty text.', 'id')])
     const given = options.document
     if ((look === undefined) === (given === undefined))
       return refused([invalid('Give a look or a document, not both.', 'look')])
