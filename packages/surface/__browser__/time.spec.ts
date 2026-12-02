@@ -41,12 +41,11 @@ async function run(count: number) {
   const batch: number[] = []
   const node: number[] = []
   const page: number[] = []
-  let patched = true
+  await p.load()
   for (let i = 0; i < BATCHES; i++) {
     const s = make({ look: undefined, document: structuredClone(doc), profile })
-    await p.load()
     await p.mount()
-    await p.send(s.snapshot())
+    assert.equal(await p.send(s.snapshot()), true, 'snapshot ' + i)
     const op: SurfaceOp =
       i % 2 === 0
         ? ({
@@ -69,13 +68,12 @@ async function run(count: number) {
         return [performance.now() - t0, ok]
       })()`,
     )
-    patched &&= ok
+    assert.equal(ok, true, 'batch ' + i)
     if (i < DISCARD) continue
     node.push(a)
     page.push(b)
     batch.push(a + b)
   }
-  assert.ok(patched, 'every patch returns true')
   return {
     median: percentile(batch, 0.5),
     p95: percentile(batch, 0.95),
