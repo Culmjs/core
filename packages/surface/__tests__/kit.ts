@@ -4,6 +4,7 @@ import type {
   CompiledSurface,
   Data,
   Node,
+  Plugin,
   Registry,
   SiteDocument,
   SurfaceCompileOptions,
@@ -34,49 +35,51 @@ export const P: SurfaceProfile = {
   blocks: ['locked', 'plainform', 'marker', 'note'],
 }
 
+export const NOTES_PLUGIN: Plugin = {
+  name: 'notes',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  blocks: [
+    {
+      id: 'note',
+      version: 1,
+      name: 'Note',
+      category: 'utility',
+      looks: [
+        {
+          id: 'default',
+          name: 'Default',
+          tree: n('root', 'column', {
+            children: [
+              n('h', 'text', { props: { runs: [{ text: 'Heading' }] } }),
+              n('s', 'text', {
+                props: {
+                  runs: [{ text: 'Write something here.' }],
+                  sample: true,
+                },
+              }),
+            ],
+          }),
+        },
+      ],
+      settings: [
+        {
+          key: 'heading',
+          label: 'Heading',
+          type: 'text',
+          actions: [{ do: 'set', path: 'h.props.runs.0.text' }],
+        },
+      ],
+    },
+  ],
+}
+
 /** `markerRegistry` plus block `note`: a heading `h` with the setting `heading`, and a sample text `s`. */
 export function registry(): Registry {
   const r = markerRegistry()
-  r.use({
-    name: 'notes',
-    version: 1,
-    api: [API_VERSION],
-    runs: ['build'],
-    trust: 'declarative',
-    blocks: [
-      {
-        id: 'note',
-        version: 1,
-        name: 'Note',
-        category: 'utility',
-        looks: [
-          {
-            id: 'default',
-            name: 'Default',
-            tree: n('root', 'column', {
-              children: [
-                n('h', 'text', { props: { runs: [{ text: 'Heading' }] } }),
-                n('s', 'text', {
-                  props: {
-                    runs: [{ text: 'Write something here.' }],
-                    sample: true,
-                  },
-                }),
-              ],
-            }),
-          },
-        ],
-        settings: [
-          {
-            key: 'heading',
-            label: 'Heading',
-            type: 'text',
-            actions: [{ do: 'set', path: 'h.props.runs.0.text' }],
-          },
-        ],
-      },
-    ],
-  })
+  r.use(NOTES_PLUGIN)
   return r
 }
 

@@ -5,7 +5,7 @@ import type {
   SurfaceProfile,
 } from '../src/document/index.ts'
 import { API_VERSION, createRegistry } from '../src/registry/index.ts'
-import type { BlockDef, Registry } from '../src/registry/index.ts'
+import type { BlockDef, Plugin, Registry } from '../src/registry/index.ts'
 import { validateSite } from '../src/validate/index.ts'
 import { LOOK } from './kit.ts'
 
@@ -63,29 +63,29 @@ const formBlock = (id: string, more: object): BlockDef => ({
   settings: [],
 })
 
+/** The plug-in `surfaceRegistry` uses. */
+export const SURFACE_PLUGIN: Plugin = {
+  name: 'surface',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  sources: [
+    {
+      name: 'tasks',
+      fields: { id: 'text', title: 'text' },
+      sample: [],
+      key: 'id',
+    },
+    { name: 'loose', fields: { title: 'text' }, sample: [] },
+  ],
+  blocks: [formBlock('locked', { required: true }), formBlock('plainform', {})],
+}
+
 /** Sources `tasks` (keyed) and `loose` (not), blocks `locked` (a form marked required) and `plainform` (the same, unmarked). */
 export function surfaceRegistry(): Registry {
   const r = createRegistry()
-  r.use({
-    name: 'surface',
-    version: 1,
-    api: [API_VERSION],
-    runs: ['build'],
-    trust: 'declarative',
-    sources: [
-      {
-        name: 'tasks',
-        fields: { id: 'text', title: 'text' },
-        sample: [],
-        key: 'id',
-      },
-      { name: 'loose', fields: { title: 'text' }, sample: [] },
-    ],
-    blocks: [
-      formBlock('locked', { required: true }),
-      formBlock('plainform', {}),
-    ],
-  })
+  r.use(SURFACE_PLUGIN)
   return r
 }
 

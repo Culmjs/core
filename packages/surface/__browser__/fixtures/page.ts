@@ -6,8 +6,11 @@ import {
   type Browser,
   type Page,
 } from '../../../tools/src/measure/browser.ts'
+import { renderClient } from '../../../../scripts/build-client.ts'
 import type { Patch, SurfaceEvent } from '../../src/index.ts'
 
+// built on the first request, then kept
+let client: string | undefined
 export const ORIGIN = 'https://product.culm.invalid'
 export type ProductPage = {
   rules?: string
@@ -70,6 +73,8 @@ export async function openProduct(): Promise<Product> {
     if (path.startsWith('/page'))
       return { type: 'text/html', body, ...(policy && { policy }) }
     if (path === '/mount.js') return { type: 'text/javascript', body: mountJs }
+    if (path === '/client.js')
+      return { type: 'text/javascript', body: (client ??= renderClient()) }
     if (path.startsWith('/f/')) return { type: 'image/png', body: PNG }
     if (path.startsWith('/fonts/'))
       return { type: 'font/woff2', body: new Uint8Array([119, 79, 70, 50]) }
