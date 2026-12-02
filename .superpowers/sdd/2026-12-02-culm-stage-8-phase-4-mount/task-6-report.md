@@ -31,3 +31,27 @@ Nothing removed: same tag, attribute and address lists (same membership), same c
 
 ## Gate
 npm test 3024 tests, 3022 pass, 0 fail, 2 skipped; typecheck, lint, check:layers, check:terms, format-check clean; mount.spec 32, rows.spec, size test pass. mount.js 9,984 bytes.
+
+## Fix report (review of Task 6)
+Changes in `mountHost.ts`:
+1. Important 1: the stand-in `closest` lets only `^\[data-s-[a-z0-9-]+\]$` through (null otherwise), so `CSS.supports` is gone. `held` and `shown` are set before `hostStates`, which now runs inside `run()` (throw rethrown on a microtask, as `onAction` errors already were), so the view stays consistent even if the states run fails.
+2. Important 2: every element given the override is recorded and the own `closest` is deleted right after `hostStates` returns. Evidence it needs no override later: the click, toggle and goTo tests pass after the delete, and the test asserts no element in the root has an own `closest`.
+3. Minor 3: the `/data-s-on/` assertion is dropped; `scrollIntoView` stays as the proof.
+4. Minor 4: the mark is set by assignment in the capture listener on every click and also cleared by `setTimeout` (a task after the dispatch). A microtask was NOT used: for a real (trusted) click Chrome runs microtasks between listeners (Task 5 finding), so a microtask reset would clear the mark before the goTo trigger at the target runs. The bubble-phase reset was dropped (the timer covers it).
+
+Tests (mount.spec.ts, 34 now): `a crafted trigger neither throws after the draw nor stops a later trigger` (the exact value from the review, then a partial patch applies, then the later `toggle:m` works); `a link whose click is stopped inside the root leaves no mark behind` (a hover goTo trigger afterwards reports); the first states test also asserts no own `closest` remains.
+Red (old mountHost.ts and mount.js): 3 failed (click trigger own-closest check, crafted trigger, stale mark). Green after.
+
+Command: `node --conditions=@culmjs/source --import tsx --test packages/surface/__browser__/mount.spec.ts packages/surface/__browser__/rows.spec.ts scripts/__tests__/gen-scripts.spec.ts packages/surface/__tests__/*.spec.ts`: tests 99, pass 99, fail 0, `mount.js: 9909 bytes`. typecheck, lint, check:layers, check:terms, format-check clean. Full npm test not re-run (only packages/surface and gen-scripts.spec touched).
+
+Byte table (mount.js, limit 10,000; start 9,984):
+| Step | bytes |
+|---|---|
+| fixes as first written (regex closest, try/finally, delete, timer) | 10,117 |
+| one `run()` for onAction and states, `hooked.push(...l)` | 10,097 |
+| drop bubble reset, `link` returns nothing | 10,076 |
+| `verdict` with one `same`, css/fonts check via `.some` | 10,032 |
+| one regex in `runtime`, `for in was` | 10,005 |
+| one loop saves and sets host style | 10,002 |
+| `own = Object.hasOwn`, `doc = document` aliases | 9,909 |
+Nothing removed: same lists, checks and features.

@@ -371,8 +371,7 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 10
   assert.ok(bytes <= 10_000, `${bytes} bytes`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
   assert.match(text, /export\s*\{[^}]*\bmountSurface\s*\}/)
-  assert.match(text, /data-s-on/) // the states script is in the bundle
-  assert.match(text, /scrollIntoView/)
+  assert.match(text, /scrollIntoView/) // the states script is in the bundle
   assert.doesNotMatch(
     text,
     /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,

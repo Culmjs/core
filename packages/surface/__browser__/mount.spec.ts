@@ -910,6 +910,13 @@ test('a click trigger changes a state once, after patches', async () => {
   // two listeners would toggle twice and leave it off
   assert.equal(await attr('host', 'st', 'data-s-menu'), 'on')
   assert.equal(await attr('host', 'tg', 'aria-expanded'), 'true')
+  // no override stays on an element the page can see
+  assert.equal(
+    await p.page.evaluate(
+      `[...window.root.querySelectorAll('*')].some(e => Object.hasOwn(e, 'closest'))`,
+    ),
+    false,
+  )
 })
 
 test('a state survives a patch to its holder and follows its row', async () => {
@@ -975,6 +982,58 @@ test('a goTo trigger reaches onAction and the page stays', async () => {
     p.requests.some(u => u.endsWith('/next')),
     false,
   )
+})
+
+test('a crafted trigger neither throws after the draw nor stops a later trigger', async () => {
+  const crafted =
+    'click:toggle:x])\tor\tselector(a)\tor\tselector([y click:toggle:m'
+  await p.load()
+  await p.mount()
+  const first = hand(mk('button', { 'data-s-on': crafted }, ['x']))
+  first.nodes[''] = mk('div', { 'data-s-m': 'off' }, [{ id: 'a' }]) as never
+  assert.equal(await p.throws(first), undefined)
+  // held is consistent: a partial patch applies on top
+  const next = {
+    surface: 'h',
+    from: 1,
+    v: 2,
+    nodes: { a: mk('button', { 'data-s-on': crafted, class: 'k' }, ['x']) },
+  } as unknown as Patch
+  assert.equal(await p.send(next), true)
+  assert.equal(
+    await p.page.evaluate(`window.root.querySelector('button').className`),
+    'k',
+  )
+  await p.page.evaluate(`window.root.querySelector('button').click()`)
+  assert.equal(
+    await p.page.evaluate(`window.root.firstChild.getAttribute('data-s-m')`),
+    'on',
+  )
+})
+
+test('a link whose click is stopped inside the root leaves no mark behind', async () => {
+  await p.load()
+  await p.mount()
+  await p.send(
+    hand(mk('a', { href: 'https://example.com/' }, [{ id: 'b' }]), {
+      b: mk('button', { 'data-s-on': 'hover:goTo:%2Fnext', type: 'button' }, [
+        'x',
+      ]),
+    }),
+  )
+  await p.page.evaluate(`{
+    const a = window.root.querySelector('a')
+    a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation() })
+    a.click()
+  }`)
+  assert.deepEqual(await p.events(), [])
+  await settle(50)
+  await p.page.evaluate(
+    `window.root.querySelector('button').dispatchEvent(new MouseEvent('mouseenter'))`,
+  )
+  assert.deepEqual(await p.events(), [
+    sees({ kind: 'goTo', href: 'https://product.culm.invalid/next' }),
+  ])
 })
 
 test("a link that also has a goTo trigger reports once, the link's address", async () => {

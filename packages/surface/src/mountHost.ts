@@ -2,6 +2,7 @@ import { hostStates } from '@culmjs/core/scripts'
 import type { MountOptions, SurfaceView } from './mount.js'
 import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
+const own = Object.hasOwn
 const views = new WeakMap<Element, SurfaceView>()
 const SVG = 'http://www.w3.org/2000/svg'
 const HOST_STYLE = [
@@ -9,22 +10,34 @@ const HOST_STYLE = [
   ['contain', 'layout paint'],
 ] as const
 
+/** Runs `f`; a throw is rethrown on a microtask, so the product sees it and the mount goes on. */
+const run = (f: () => void) => {
+  try {
+    f()
+  } catch (e) {
+    queueMicrotask(() => {
+      throw e
+    })
+  }
+}
+
 export function mountSurface(
   el: HTMLElement,
   options: MountOptions,
 ): SurfaceView {
+  const doc = document
   views.get(el)?.destroy() // a second mount takes the element over
   const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' })
   root.replaceChildren()
-  const saved = HOST_STYLE.map(
-    ([n]) =>
-      [
-        n,
-        el.style.getPropertyValue(n),
-        el.style.getPropertyPriority(n),
-      ] as const,
-  )
-  for (const [n, v] of HOST_STYLE) el.style.setProperty(n, v, 'important')
+  const saved = HOST_STYLE.map(([n, v]) => {
+    const was = [
+      n,
+      el.style.getPropertyValue(n),
+      el.style.getPropertyPriority(n),
+    ] as const
+    el.style.setProperty(n, v, 'important')
+    return was
+  })
   const css = new CSSStyleSheet()
   const fontSheet = new CSSStyleSheet()
   root.adoptedStyleSheets = [css]
@@ -40,11 +53,9 @@ export function mountSurface(
   const els = new Map<string, Element>()
 
   const nm = (tag: string, svg: boolean) =>
-    svg && Object.hasOwn(SVG_CASE, tag) ? SVG_CASE[tag]! : tag
+    svg && own(SVG_CASE, tag) ? SVG_CASE[tag]! : tag
   const create = (tag: string, svg: boolean) =>
-    svg
-      ? document.createElementNS(SVG, nm(tag, svg))
-      : document.createElement(tag)
+    svg ? doc.createElementNS(SVG, nm(tag, svg)) : doc.createElement(tag)
   const applied = new WeakMap<Element, Record<string, string>>() // the attributes last written
   const inline = new WeakSet<Element>() // elements without an id of their own
   // a runtime-state attribute (not `data-s-on`, `data-s-pattern`, `data-s-open`, which the script does not own) keeps the value the runtime gave it
@@ -52,9 +63,9 @@ export function mountSurface(
     const v = x.getAttribute(n)
     return (
       (STATE_ATTR.test(n)
-        ? n !== 'data-s-on' && !/^data-s-(pattern|open)$/.test(n)
+        ? !/^data-s-(on|pattern|open)$/.test(n)
         : /^aria-(expanded|selected)$/.test(n)) &&
-      Object.hasOwn(was, n) &&
+      own(was, n) &&
       v !== null &&
       v !== was[n]
     )
@@ -65,11 +76,10 @@ export function mountSurface(
     was: Record<string, string>,
     now: Record<string, string>,
   ) => {
-    for (const n of Object.keys(was))
-      if (!Object.hasOwn(now, n) && !runtime(x, n, was))
-        x.removeAttribute(nm(n, svg))
+    for (const n in was)
+      if (!own(now, n) && !runtime(x, n, was)) x.removeAttribute(nm(n, svg))
     for (const [n, v] of Object.entries(now))
-      if ((!Object.hasOwn(was, n) || was[n] !== v) && !runtime(x, n, was))
+      if ((!own(was, n) || was[n] !== v) && !runtime(x, n, was))
         x.setAttribute(nm(n, svg), v)
     applied.set(x, now)
   }
@@ -97,7 +107,7 @@ export function mountSurface(
     const kids = want.map((c, i): Node => {
       const cur = old[i]
       if (typeof c === 'string') {
-        if (cur?.nodeType !== 3) return document.createTextNode(c)
+        if (cur?.nodeType !== 3) return doc.createTextNode(c)
         if ((cur as Text).data !== c) (cur as Text).data = c
         return cur
       }
@@ -199,46 +209,51 @@ export function mountSurface(
       if (c !== cssText) css.replaceSync((cssText = c))
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
       if (f !== fontText) fontSheet.replaceSync((fontText = f))
-      const on = document.adoptedStyleSheets.includes(fontSheet)
+      const on = doc.adoptedStyleSheets.includes(fontSheet)
       if (!!fontText !== on)
-        document.adoptedStyleSheets = fontText
-          ? [...document.adoptedStyleSheets, fontSheet]
-          : document.adoptedStyleSheets.filter(s => s !== fontSheet)
+        doc.adoptedStyleSheets = fontText
+          ? [...doc.adoptedStyleSheets, fontSheet]
+          : doc.adoptedStyleSheets.filter(s => s !== fontSheet)
       draw(next)
-      states?.abort()
-      states = new AbortController()
-      // ids are found only inside the shadow root; a goTo is reported, never followed
-      hostStates(
-        {
-          querySelectorAll: q => {
-            const l = root.querySelectorAll(q)
-            // the script asks for `[data-s-<address>]`, which is no selector for a goTo
-            l.forEach(
-              e =>
-                (e.closest = (c: string) =>
-                  CSS.supports(`selector(${c})`)
-                    ? Element.prototype.closest.call(e, c)
-                    : null),
-            )
-            return l
-          },
-          getElementById: id => root.getElementById(id),
-        },
-        {
-          matchMedia: q => matchMedia(q),
-          location: {
-            get href() {
-              return location.href
-            },
-            set href(v) {
-              if (!linking && urlOk(v)) report({ kind: 'goTo', href: v })
-            },
-          },
-        },
-        states.signal,
-      )
       held = next
       shown = { surface: p.surface, v: p.v }
+      states?.abort()
+      const ac = (states = new AbortController())
+      const hooked: Element[] = []
+      run(() =>
+        // ids are found only inside the shadow root; a goTo is reported, never followed
+        hostStates(
+          {
+            querySelectorAll: q => {
+              const l = root.querySelectorAll(q)
+              hooked.push(...l)
+              // the script asks `closest` for `[data-s-<arg>]`, no selector for a goTo's address: only a state name is let through
+              l.forEach(e => {
+                e.closest = (c: string) =>
+                  /^\[data-s-[a-z0-9-]+\]$/.test(c)
+                    ? Element.prototype.closest.call(e, c)
+                    : null
+              })
+              return l
+            },
+            getElementById: id => root.getElementById(id),
+          },
+          {
+            matchMedia: q => matchMedia(q),
+            location: {
+              get href() {
+                return location.href
+              },
+              set href(v) {
+                if (!linking && urlOk(v)) report({ kind: 'goTo', href: v })
+              },
+            },
+          },
+          ac.signal,
+        ),
+      )
+      // the script asks `closest` only while it sets up; no override stays on an element the page can see
+      for (const e of hooked) delete (e as { closest?: unknown }).closest
       return true
     },
     destroy() {
@@ -246,7 +261,7 @@ export function mountSurface(
       live = false
       views.delete(el)
       for (const [n, v, pr] of saved) el.style.setProperty(n, v, pr) // an empty value removes it
-      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+      doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(
         s => s !== fontSheet,
       )
       root.adoptedStyleSheets = []
@@ -256,15 +271,7 @@ export function mountSurface(
     },
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
-  const report = (e: SurfaceEvent) => {
-    try {
-      options.onAction(e)
-    } catch (err) {
-      queueMicrotask(() => {
-        throw err
-      })
-    }
-  }
+  const report = (e: SurfaceEvent) => run(() => options.onAction(e))
   const on = (
     type: string,
     fn: (e: Event, t: Element) => void,
@@ -277,16 +284,15 @@ export function mountSurface(
     )
   const link = (e: Event, t: Element, say = true) => {
     const a = t.closest('a[href]')
-    if (!a) return false
+    if (!a) return
     e.preventDefault()
     try {
       // absolute, and read from the attribute so an SVG `a` works too
-      const href = new URL(a.getAttribute('href')!, document.baseURI).href
+      const href = new URL(a.getAttribute('href')!, doc.baseURI).href
       if (say && urlOk(href)) report({ kind: 'goTo', href })
     } catch {
       // an address URL refuses is cancelled and not reported
     }
-    return true
   }
   const node = (x: Element) => nodeOf(x.getAttribute('data-id') ?? '')
   on('submit', (e, form) => {
@@ -310,10 +316,17 @@ export function mountSurface(
     })
   })
   // capture phase: the states script runs at the target, before the bubble listener below
-  on('click', (_, t) => (linking = !!t.closest('a[href]')), true)
+  on(
+    'click',
+    (_, t) => {
+      // a task after the dispatch: a microtask would run between the listeners of a real click
+      if ((linking = !!t.closest('a[href]')))
+        setTimeout(() => (linking = false))
+    },
+    true,
+  )
   on('click', (e, t) => {
     link(e, t)
-    linking = false
     const b = t.closest('button[data-a]')
     if (b)
       report({
@@ -416,8 +429,7 @@ export function checkPatch(p: unknown): asserts p is Patch {
     !int(p.v) ||
     (p.from as number) < 0 ||
     (p.from as number) > (p.v as number) ||
-    (p.css !== undefined && typeof p.css !== 'string') ||
-    (p.fonts !== undefined && typeof p.fonts !== 'string') ||
+    [p.css, p.fonts].some(v => v !== undefined && typeof v !== 'string') ||
     !plain(p.nodes)
   )
     bad('is malformed')
@@ -434,7 +446,7 @@ export function mergeEntries(
   held: ReadonlyMap<string, PatchElement>,
 ): Map<string, PatchElement> {
   const find = (id: string) =>
-    Object.hasOwn(patch.nodes, id)
+    own(patch.nodes, id)
       ? patch.nodes[id]
       : patch.from === 0
         ? undefined
@@ -470,13 +482,10 @@ export function verdict(
   patch: Patch,
   shown: { surface: string; v: number } | undefined,
 ): 'apply' | 'ignore' | 'missed' {
-  if (patch.from === 0)
-    return !shown || patch.surface !== shown.surface || patch.v >= shown.v
-      ? 'apply'
-      : 'ignore'
-  if (!shown || patch.surface !== shown.surface || patch.from > shown.v)
-    return 'missed'
-  return patch.from < shown.v ? 'ignore' : 'apply'
+  const same = shown?.surface === patch.surface
+  if (patch.from === 0) return !same || patch.v >= shown!.v ? 'apply' : 'ignore'
+  if (!same || patch.from > shown!.v) return 'missed'
+  return patch.from < shown!.v ? 'ignore' : 'apply'
 }
 
 /** `node` is the `data-id` before the first `~`; `row` the UTF-8 text of the `k<hex>` segment, if any. */
