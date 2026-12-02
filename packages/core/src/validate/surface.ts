@@ -112,9 +112,17 @@ const interactive = (w: Obj) =>
   w.action !== undefined ||
   present(w.on) ||
   present(w.state)
-/** A button the form itself draws once: not one of a form inside it, nor of repeated rows. */
+/** A button the form itself always draws once: not one of a form inside it, of repeated rows, or under a show condition inside the form. */
 const hasSubmit = (form: Obj) =>
-  holds(form, (w, a) => submits(w) && a.forms === 1 && !a.repeat)
+  holds(
+    { ...form, showIf: undefined, showIfAny: undefined },
+    (w, a) =>
+      submits(w) &&
+      a.forms === 1 &&
+      !a.repeat &&
+      !a.conditional &&
+      !conditional(w),
+  )
 /** What a repeating node copies for each row. */
 const templateOf = (w: Obj) =>
   Array.isArray(w.children)
@@ -243,7 +251,7 @@ export function surfaceProblems(
     if (kind === 'form' && w.action !== undefined && !hasSubmit(w))
       refuse(
         'submit',
-        'A form with an action needs a button with no action, trigger or link.',
+        'A form with an action needs a button with no action, trigger or link, outside repeated rows and show conditions.',
         id,
       )
     if (

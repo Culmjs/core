@@ -332,39 +332,42 @@ export function droppedRequired(
   return undefined
 }
 
-/** Every form node of every tree, with its name there: `<tree>|<id>`. */
-function eachForm(doc: SiteDocument, fn: (n: Node, source: string) => void) {
+/** Every form and field node of every tree, with its name there: `<tree>|<id>`. */
+function eachHeld(doc: SiteDocument, fn: (n: Node, source: string) => void) {
   for (const [tree, root] of trees(doc))
     walkWithAncestors(root, n => {
-      if (n.kind === 'form') fn(n, `${JSON.stringify(tree)}|${n.id}`)
+      if (n.kind === 'form' || n.kind === 'field')
+        fn(n, `${JSON.stringify(tree)}|${n.id}`)
     })
 }
 const sourcesOf = (doc: SiteDocument) => {
   const out = new Set<string>()
-  eachForm(doc, (_, source) => out.add(source))
+  eachHeld(doc, (_, source) => out.add(source))
   return out
 }
 
-/** Every form of the trees the page is built from, in document order, and whether it can be left out: repeated rows or a show condition on it or an ancestor, or a page that is off. */
-function formsOf(doc: SiteDocument, registry: Registry) {
+/** Every form and every field of the trees the page is built from, in document order, and whether it can be left out: repeated rows or a show condition on it or an ancestor, or a page that is off. */
+function heldOf(doc: SiteDocument, registry: Registry) {
   const out: {
     key: string
     source: string
     l: Loc
     required: boolean
     conditional: boolean
+    field: boolean
   }[] = []
   // each form of a copy carries its name, which the unroll copies along: every use of a component's form says which it is
   const copy = structuredClone(doc)
-  eachForm(copy, (n, source) => {
+  eachHeld(copy, (n, source) => {
     ;(n as Node & { $source?: string }).$source = source
   })
   for (const v of views(copy, registry, false)) {
     // a cut tree is refused by `checkShown` when it holds required content
     if (v.over) continue
     walkWithAncestors(v.tree, (n, up) => {
-      if (n.kind !== 'form') return
+      if (n.kind !== 'form' && n.kind !== 'field') return
       out.push({
+        field: n.kind === 'field',
         key: `${v.where}|${n.id}`,
         source: (n as Node & { $source: string }).$source,
         l: v.locate(n.id),
@@ -383,13 +386,13 @@ function formsOf(doc: SiteDocument, registry: Registry) {
   return out
 }
 
-type Forms = ReturnType<typeof formsOf>
+type Held = ReturnType<typeof heldOf>
 
 /** An operation of the batch, with the documents around it. */
 export type FormStep = { op: string; from: SiteDocument; to: SiteDocument }
 
 /**
- * A required form under a condition in `after` that the batch put there: one at a place that held an unconditioned form in
+ * A required form or field under a condition in `after` that the batch put there: one at a place that held an unconditioned form in
  * `before`, or a use of a form that had an unconditioned use and is left with no required one (a use added under the
  * condition does not stand for the one removed). A required form can be neither removed nor hidden, and a condition would
  * hide it. A check on the change, so a document that already has one stays valid. `steps`, one per operation, carry the forms
@@ -405,13 +408,13 @@ export function conditionedRequired(
   try {
     // which form of `before` each name stands for now; a name with no entry is a new form
     const ids = new Map([...sourcesOf(before)].map(s => [s, s]))
-    const unconditioned = (forms: Forms) =>
+    const unconditioned = (forms: Held) =>
       new Set(
         forms
           .filter(f => f.required && !f.conditional)
           .map(f => ids.get(f.source)),
       )
-    const was = formsOf(before, registry)
+    const was = heldOf(before, registry)
     const kept = unconditioned(was)
     const already = new Set(
       was
@@ -423,9 +426,9 @@ export function conditionedRequired(
       .map(f => ({ key: f.key, origin: f.source }))
     for (const { op, from, to } of steps) {
       if (op === 'makeComponent' || op === 'detach') {
-        const next = formsOf(to, registry)
+        const next = heldOf(to, registry)
         const keys = new Map<string, string>()
-        formsOf(from, registry).forEach((f, i) => {
+        heldOf(from, registry).forEach((f, i) => {
           const g = next[i]
           if (!g) return
           keys.set(f.key, g.key)
@@ -442,7 +445,7 @@ export function conditionedRequired(
     }
     const places = new Set(free.map(f => f.key))
     const had = new Set(free.map(f => f.origin))
-    const now = formsOf(after, registry)
+    const now = heldOf(after, registry)
     const still = unconditioned(now)
     const hit = now.find(f => {
       const o = ids.get(f.source)
@@ -457,7 +460,7 @@ export function conditionedRequired(
     const id = hit.key.slice(hit.key.indexOf('|') + 1)
     return policy(
       'required',
-      `"${id}" must stay on the page, but this change puts it in repeated rows, under a show condition or on a page that is off, which can leave it out. Keep it outside them, or a person can opt the form out with setRequired false.`,
+      `"${id}" must stay on the page, but this change puts it in repeated rows, under a show condition or on a page that is off, which can leave it out. Keep it outside them, or a person can opt ${hit.field ? 'the field or its form' : 'the form'} out with setRequired false.`,
       place(hit.l),
     )
   } catch {

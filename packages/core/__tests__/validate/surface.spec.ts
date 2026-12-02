@@ -643,6 +643,52 @@ test('a submit button in a repeat is refused and does not count', () => {
   ])
 })
 
+test('a submit button under a show condition does not count', () => {
+  const open = { from: 'site', field: 'open' }
+  const refused = [['POLICY_VIOLATION', 'surface.submit', 'fm']]
+  for (const more of [{ showIf: open }, { showIfAny: [open] }]) {
+    assert.deepEqual(
+      found(actionForm(keyed('note'), plain('send', more))),
+      refused,
+    )
+    assert.deepEqual(
+      found(
+        actionForm(
+          keyed('note'),
+          n('g', 'column', { ...more, children: [plain()] }),
+        ),
+      ),
+      refused,
+    )
+    assert.deepEqual(
+      found(actionForm(keyed('note'), plain('b', more), plain())),
+      [],
+    )
+    // the form's own condition hides the whole form, so its button still counts
+    assert.deepEqual(
+      found(
+        surfaceDoc(
+          n('fm', 'form', {
+            action: go,
+            ...more,
+            children: [keyed('note'), plain()],
+          }),
+        ),
+      ),
+      [],
+    )
+  }
+  const p = validateSite(
+    actionForm(keyed('note'), plain('send', { showIf: open })),
+    surfaceRegistry(),
+    PROFILE,
+  )
+  assert.equal(
+    p[0].message,
+    'A form with an action needs a button with no action, trigger or link, outside repeated rows and show conditions.',
+  )
+})
+
 test('a menu in a row needs a row key', () => {
   const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'menu'] }
   const menu = n('m', 'menu', { props: { as: 'dropdown' } })

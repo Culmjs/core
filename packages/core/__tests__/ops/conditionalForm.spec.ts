@@ -242,8 +242,46 @@ test('opting out, a new form, and a form already under a condition are allowed',
       look: 'default',
     },
   ])
-  // a field is not held, only a form
-  allowed(d, [bind('fmf', { showIf: show })])
+})
+
+const FIELD_MESSAGE =
+  '"fmf" must stay on the page, but this change puts it in repeated rows, under a show condition or on a page that is off, which can leave it out. Keep it outside them, or a person can opt the field or its form out with setRequired false.'
+const field = () => ({
+  ...node('fmf', 'field'),
+  props: { name: 'name', label: 'Who' },
+})
+
+test('a required field of a form cannot be put under a condition', () => {
+  const boxed = doc({ ...node('fm', 'form', [box('fw', [field()])]) })
+  for (const more of [{ showIf: show }, { showIfAny: [show, show] }]) {
+    refused(doc(form()), [bind('fmf', more)], 'fmf')
+    refused(boxed, [bind('fw', more)], 'fmf')
+  }
+  const out = run(doc(form()), [bind('fmf', { showIf: show })])
+  assert.ok(!out.ok)
+  assert.equal(out.problems[0].message, FIELD_MESSAGE)
+  // a part of a component is reported at the use
+  refused(
+    withComponent(box('cr', [form()])),
+    [bind('fmf', { showIf: show }, { component: 'cmp' })],
+    'use',
+  )
+  // the form and its field together: one problem, at the form
+  const both = run(doc(box('wrap', [form()])), [bind('wrap', { showIf: show })])
+  assert.ok(!both.ok)
+  assert.deepEqual(
+    both.problems.map(p => p.nodeId),
+    ['fm'],
+  )
+})
+
+test('an opted-out field, a field of an opted-out form, and a field already under a condition are allowed', () => {
+  const fieldOut = { op: 'setRequired', tree: T, id: 'fmf', required: false }
+  allowed(doc(form()), [fieldOut, bind('fmf', { showIf: show })])
+  allowed(doc(form()), [optOut, bind('fmf', { showIf: show })])
+  allowed(doc(box('gated', [form()], { showIf: show })), [
+    bind('fmf', { showIfAny: [show, show] }),
+  ])
 })
 
 const add = (
