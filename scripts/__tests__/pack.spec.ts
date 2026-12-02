@@ -117,6 +117,15 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
       assert.ok(files.includes('package/LICENSE'), `${tar} missing LICENSE`)
       assert.ok(files.includes('package/README.md'), `${tar} missing README.md`)
     }
+    const surfaceFiles = run('tar', ['-tzf', join(packDir, surface)], tmp)
+      .split('\n')
+      .filter(Boolean)
+    for (const f of ['package/dist/mount.js', 'package/dist/mount.d.ts'])
+      assert.ok(surfaceFiles.includes(f), `surface missing ${f}`)
+    assert.ok(
+      !surfaceFiles.includes('package/dist/mountHost.js'),
+      'surface ships mountHost.js',
+    )
     writeFileSync(join(app, 'package.json'), '{"type":"module"}')
     run(
       'npm',
@@ -154,6 +163,15 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
         '--input-type=module',
         '-e',
         "const m = await import('@culmjs/surface'); if (typeof m.createSurface !== 'function') process.exit(1)",
+      ],
+      app,
+    )
+    run(
+      'node',
+      [
+        '--input-type=module',
+        '-e',
+        "const m = await import('@culmjs/surface/mount'); if (typeof m.mountSurface !== 'function') process.exit(1)",
       ],
       app,
     )

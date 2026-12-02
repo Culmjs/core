@@ -13,3 +13,4 @@ packages/webmcp/src/agentSource.ts
 __pycache__
 .git
 packages/tools/__browser__/fixtures/
+packages/surface/src/mount.js

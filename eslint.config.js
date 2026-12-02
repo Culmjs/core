@@ -8,6 +8,7 @@ export default tseslint.config(
       'packages-private',
       '**/dist',
       '.pack',
+      'packages/surface/src/mount.js',
     ],
   },
   ...tseslint.configs.recommended,
@@ -76,9 +77,9 @@ export default tseslint.config(
         {
           patterns: [
             {
-              // the core root, its projection entry, or a ./ path that never climbs
+              // the core root, its projection and scripts entries, or a ./ path that never climbs
               regex:
-                '^(?!@culmjs/core(/internal/projection)?$|\\./(?!(.*/)?\\.\\.(/|$)))',
+                '^(?!@culmjs/core(/internal/projection|/scripts)?$|\\./(?!(.*/)?\\.\\.(/|$)))',
               message: 'surface imports only @culmjs/core and its own files',
             },
           ],

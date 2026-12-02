@@ -10,6 +10,7 @@ import {
   renderAgentSource,
   renderProbe,
   renderGpuWorker,
+  renderMount,
 } from '../gen-scripts.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
@@ -358,3 +359,20 @@ test('probeMin.ts is current', () => {
 
 test('PROBE_SCRIPT is one function expression', () =>
   assert.equal(typeof new Function(`return (${PROBE_SCRIPT})`)(), 'function'))
+
+test('mount.js is up to date, self-contained, parses no markup and is at most 10,000 bytes', t => {
+  const text = readFileSync(
+    new URL('../../packages/surface/src/mount.js', import.meta.url),
+    'utf8',
+  )
+  assert.equal(text, renderMount(), 'run `npm run gen:scripts`')
+  const bytes = Buffer.byteLength(text)
+  t.diagnostic(`mount.js: ${bytes} bytes`)
+  assert.ok(bytes <= 10_000, `${bytes} bytes`)
+  assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
+  assert.match(text, /export\s*\{[^}]*\bmountSurface\s*\}/)
+  assert.doesNotMatch(
+    text,
+    /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,
+  )
+})

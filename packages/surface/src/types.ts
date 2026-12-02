@@ -14,3 +14,15 @@ export type Patch = {
   /** `''` is `div.s-site`. */
   nodes: Record<string, PatchElement>
 }
+
+/** What the mounted surface reports: a form submit, a button press, or a navigation. */
+export type SurfaceEvent =
+  | {
+      kind: 'submit'
+      node: string
+      row?: string
+      action: string
+      input: Record<string, string | number>
+    }
+  | { kind: 'press'; node: string; row?: string; action: string }
+  | { kind: 'goTo'; href: string }
