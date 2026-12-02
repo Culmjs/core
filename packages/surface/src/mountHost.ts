@@ -45,10 +45,15 @@ export function mountSurface(
       : document.createElement(tag)
   const applied = new WeakMap<Element, Record<string, string>>() // the attributes last written
   const inline = new WeakSet<Element>() // elements without an id of their own
-  // a state attribute the element already has keeps its value
-  const keeps = (n: string) =>
+  // a runtime-state attribute (not `data-s-on`, `data-s-pattern`, `data-s-open`, which the script does not own) keeps the value the runtime gave it
+  const runtime = (x: Element, n: string, was: Record<string, string>) =>
     n !== 'data-s-on' &&
-    (STATE_ATTR.test(n) || n === 'aria-expanded' || n === 'aria-selected')
+    n !== 'data-s-pattern' &&
+    n !== 'data-s-open' &&
+    (STATE_ATTR.test(n) || n === 'aria-expanded' || n === 'aria-selected') &&
+    Object.hasOwn(was, n) &&
+    x.getAttribute(n) !== null &&
+    x.getAttribute(n) !== was[n]
   const setAttrs = (
     x: Element,
     svg: boolean,
@@ -56,12 +61,10 @@ export function mountSurface(
     now: Record<string, string>,
   ) => {
     for (const n of Object.keys(was))
-      if (!Object.hasOwn(now, n)) x.removeAttribute(nm(n, svg))
+      if (!Object.hasOwn(now, n) && !runtime(x, n, was))
+        x.removeAttribute(nm(n, svg))
     for (const [n, v] of Object.entries(now))
-      if (
-        (!Object.hasOwn(was, n) || was[n] !== v) &&
-        !(keeps(n) && x.hasAttribute(nm(n, svg)))
-      )
+      if ((!Object.hasOwn(was, n) || was[n] !== v) && !runtime(x, n, was))
         x.setAttribute(nm(n, svg), v)
     applied.set(x, now)
   }

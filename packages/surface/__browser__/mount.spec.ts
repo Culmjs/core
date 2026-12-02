@@ -380,45 +380,55 @@ test('a node that changes parent, or a field whose type or key changes, loses it
   }
 })
 
-test('a state attribute keeps the value it has now', async () => {
-  const s = make()
-  ok(
-    s.apply([
-      {
-        op: 'add',
-        tree: home,
-        parent: 'homeroot',
-        index: 0,
-        node: {
-          id: 'bx',
-          kind: 'box',
-          state: [{ name: 'menu', values: 'on-off', initial: 'off' }],
-        },
-      },
-    ] as never),
-  )
-  await p.load()
+test('a state attribute keeps the value the runtime gave it, and only that', async () => {
+  const box = (attrs: object) =>
+    el('div', [], { 'data-id': 'bx', ...attrs }) as object
+  const at = (v: number, attrs: object) =>
+    state('s', v === 1 ? 0 : v - 1, v, {
+      '': el('div', [{ id: 'bx' }]),
+      bx: box(attrs),
+    })
+  const get = (name: string) =>
+    p.page.evaluate<string | null>(
+      `window.root.querySelector('[data-id="bx"]').getAttribute('${name}')`,
+    )
+  const off = { 'data-s-menu': 'off', 'aria-selected': 'false' }
+  await p.load({ hosts: ['host', 'other'] })
+  // (i) the runtime changed them; the entry then changes the values too (and the class): the runtime's stay
   await p.mount()
-  await p.send(s.snapshot())
-  const box = `window.root.querySelector('[data-id="bx"]')`
+  await p.send(at(1, { class: 'a', ...off }))
   await p.page.evaluate(`{
-    const b = ${box}
+    const b = window.root.querySelector('[data-id="bx"]')
     b.setAttribute('data-s-menu', 'on')
-    b.setAttribute('aria-expanded', 'true')
-    window.klass = b.className
+    b.setAttribute('aria-selected', 'true')
   }`)
   await p.send(
-    ok(
-      // the styled text before the box shifts the box's class
-      s.apply([text('st', 'S', { style: { base: { color: 'brand' } } })]),
-    ).patch,
+    at(2, { class: 'b', 'data-s-menu': 'other', 'aria-selected': 'mixed' }),
   )
   assert.deepEqual(
-    await p.page.evaluate(
-      `[${box}.className !== window.klass, ${box}.getAttribute('data-s-menu'), ${box}.getAttribute('aria-expanded')]`,
-    ),
-    [true, 'on', 'true'],
+    [await get('class'), await get('data-s-menu'), await get('aria-selected')],
+    ['b', 'on', 'true'],
   )
+  // (ii) the entry itself changes while the page still holds the old entry's value
+  await p.mount()
+  await p.send(at(1, { class: 'a', ...off }))
+  await p.send(
+    at(2, { class: 'a', 'data-s-menu': 'on', 'aria-selected': 'true' }),
+  )
+  assert.deepEqual(
+    [await get('data-s-menu'), await get('aria-selected')],
+    ['on', 'true'],
+  )
+  // the pattern and open marks are not the runtime's: a patch always wins
+  await p.mount()
+  await p.send(at(1, { 'data-s-pattern': 'glow', 'data-s-open': '' }))
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id="bx"]').setAttribute('data-s-pattern', 'x')`,
+  )
+  await p.send(at(2, { 'data-s-pattern': 'cells' }))
+  await p.mount('other')
+  await p.send(at(1, { 'data-s-pattern': 'cells' }), 'other')
+  assert.deepEqual(await p.dom('host'), await p.dom('other'))
 })
 
 test('an id no parent lists is forgotten', async () => {
