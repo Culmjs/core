@@ -118,7 +118,7 @@ A client-mode `state()` comes from the browser, so the person can change it. If 
 
 ## The page policy
 
-If your page's policy blocks `style` attributes, add `style-src-attr 'unsafe-inline'`. The compiled surface writes `style` attributes (background images, shapes), and the spike found a `style` attribute set by script blocked under `style-src 'self'`. This was not run under a page policy. Font loading under a restrictive `font-src`, and the host's own inline `display` and `contain`, were not run either.
+If your page's policy blocks `style` attributes, add `style-src-attr 'unsafe-inline'`. The compiled surface writes `style` attributes (background images, shapes), and the spike found a `style` attribute set by script blocked under `style-src 'self'`. The spike did not run under a policy that blocks `style` attributes. The client-mode browser tests ran under `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'`, which allows them. Those tests set `font-src 'self'` but did not assert that a font loads, so font loading under a restrictive `font-src` is not tested.
 
 Files load only from what `links.file` returns, and fonts only from `fontBase`, so the policy must allow those addresses.
 
