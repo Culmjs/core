@@ -761,7 +761,9 @@ test('a link click is cancelled and reported once, with the absolute address', a
     goTo('https://example.com/'),
     goTo('https://example.com/'),
   ])
-  assert.ok((await cancelled()).every(([, c]) => c))
+  const recorded = await cancelled()
+  assert.equal(recorded.length, 3)
+  assert.ok(recorded.every(([, c]) => c))
   assert.equal(await href(), where)
   assert.equal(p.requests.length, asked)
 })
@@ -799,6 +801,7 @@ test('onAction that throws does not let a submit or a link through', async () =>
   const where = await href()
   const asked = p.requests.length
   await p.page.evaluate(`window.root.querySelector('a[href]').click()`)
+  assert.deepEqual(await cancelled(), [['click', true]])
   await p.send(s.snapshot())
   await watch('submit')
   await click('send')
@@ -851,5 +854,300 @@ test('onAction may patch the view while it is called', async () => {
   )
   await click('go')
   assert.equal((await p.events()).length, 2)
+})
+
+const holder = (id: string, ...children: object[]) =>
+  n(id, 'box', {
+    state: [{ name: 'menu', values: 'on-off', initial: 'off' }],
+    children,
+  })
+const trigger = (id: string, what: object) =>
+  n(id, 'button', {
+    props: { label: id },
+    on: [{ on: 'click', do: what }],
+  })
+const stated = () =>
+  make({
+    look: undefined,
+    document: surfaceDoc(
+      holder(
+        'st',
+        trigger('tg', { toggle: 'menu' }),
+        trigger('go', { goTo: { url: '/next' } }),
+        trigger('sc', { scrollTo: 'end' }),
+        t('end'),
+      ),
+    ),
+  })
+const attr = (host: string, id: string, name: string) =>
+  p.page.evaluate<string | null>(
+    `document.querySelector('#${host}').shadowRoot.querySelector('[data-id=${JSON.stringify(id)}]').getAttribute(${JSON.stringify(name)})`,
+  )
+const settle = (ms = 400) =>
+  p.page.evaluate(`new Promise(r => setTimeout(r, ${ms}))`)
+const mk = (tag: string, attrs: object = {}, content: unknown[] = []) => ({
+  tag,
+  attrs,
+  content,
+})
+/** A hand-made full state: a div holding `a`; `more` are the entries `a` refers to. */
+const hand = (a: object, more: Record<string, unknown> = {}): Patch =>
+  ({
+    surface: 'h',
+    from: 0,
+    v: 1,
+    nodes: { '': mk('div', {}, [{ id: 'a' }]), a, ...more },
+  }) as unknown as Patch
+
+test('a click trigger changes a state once, after patches', async () => {
+  const s = stated()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  for (const w of ['x', 'y', 'z']) await p.send(ok(s.apply([text(w, w)])).patch)
+  assert.equal(await attr('host', 'st', 'data-s-menu'), 'off')
+  await click('tg')
+  // two listeners would toggle twice and leave it off
+  assert.equal(await attr('host', 'st', 'data-s-menu'), 'on')
+  assert.equal(await attr('host', 'tg', 'aria-expanded'), 'true')
+})
+
+test('a state survives a patch to its holder and follows its row', async () => {
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('l', 'list', {
+        repeat: { source: 'tasks' },
+        children: [
+          n('row', 'box', {
+            state: [{ name: 'pick', values: 'on-off', initial: 'off' }],
+            children: [trigger('tg', { toggle: 'pick' })],
+          }),
+        ],
+      }),
+    ),
+    data: rows(['a', 'A'], ['b', 'B'], ['c', 'C']),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const picks = () =>
+    p.page.evaluate<(string | null)[]>(
+      `['a', 'b', 'c'].map(k => window.root.querySelector('[data-id="row~k' + k.charCodeAt(0).toString(16) + '"]').getAttribute('data-s-pick'))`,
+    )
+  await click('tg~k62')
+  assert.deepEqual(await picks(), ['off', 'on', 'off'])
+  const r = s.setData(rows(['b', 'B'], ['a', 'A'], ['c', 'C']))
+  assert.ok(r.ok)
+  await p.send(r.patch)
+  assert.deepEqual(await picks(), ['off', 'on', 'off'])
+  const st = ok(
+    s.apply([
+      {
+        op: 'setStyle',
+        tree: home,
+        id: 'row',
+        layer: 'base',
+        decl: { opacity: 0.5 },
+      },
+    ] as never),
+  ).patch
+  assert.ok(st.css)
+  await p.send(st)
+  assert.deepEqual(await picks(), ['off', 'on', 'off'])
+})
+
+test('a goTo trigger reaches onAction and the page stays', async () => {
+  const s = stated()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const where = await href()
+  const asked = p.requests.length
+  await click('go')
+  await settle()
+  assert.deepEqual(await p.events(), [
+    sees({ kind: 'goTo', href: 'https://product.culm.invalid/next' }),
+  ])
+  assert.equal(await href(), where)
+  assert.equal(p.requests.length, asked)
+  assert.equal(
+    p.requests.some(u => u.endsWith('/next')),
+    false,
+  )
+})
+
+test("a link that also has a goTo trigger reports once, the link's address", async () => {
+  await p.load()
+  await p.mount()
+  await p.send(
+    hand(
+      mk(
+        'a',
+        {
+          href: 'https://example.com/a',
+          'data-s-on': 'click:goTo:https%3A%2F%2Fexample.com%2Fb',
+        },
+        ['x'],
+      ),
+    ),
+  )
+  await p.page.evaluate(`window.root.querySelector('a').click()`)
+  assert.deepEqual(await p.events(), [
+    sees({ kind: 'goTo', href: 'https://example.com/a' }),
+  ])
+})
+
+test('two surfaces keep separate state', async () => {
+  const s = stated()
+  await p.load({ hosts: ['one', 'two'] })
+  await p.mount('one')
+  await p.mount('two')
+  await p.send(s.snapshot(), 'one')
+  await p.send(s.snapshot(), 'two')
+  await p.page.evaluate(`{
+    window.scrolled = []
+    Element.prototype.scrollIntoView = function () { window.scrolled.push(this.getRootNode().host.id) }
+    document.querySelector('#one').shadowRoot.querySelector('[data-id=tg]').click()
+  }`)
+  assert.deepEqual(
+    [
+      await attr('one', 'st', 'data-s-menu'),
+      await attr('two', 'st', 'data-s-menu'),
+    ],
+    ['on', 'off'],
+  )
+  await p.page.evaluate(
+    `document.querySelector('#two').shadowRoot.querySelector('[data-id=sc]').click()`,
+  )
+  assert.deepEqual(await p.page.evaluate('window.scrolled'), ['two'])
+})
+
+test("scrollTo brings only the surface's own element into view", async () => {
+  const lines = Array.from({ length: 80 }, (_, i) => t(`l${i}`))
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      trigger('sc', { scrollTo: 'end' }),
+      ...lines,
+      t('end'),
+    ),
+  })
+  const prod = `document.body.append(Object.assign(document.createElement('p'), { id: 'w-prod' }))`
+  await p.load({ below: 3000 })
+  await p.page.setReducedMotion(true)
+  await p.page.evaluate(prod)
+  await p.mount()
+  await p.send(s.snapshot())
+  await click('sc')
+  assert.equal(await p.page.evaluate('window.scrollY > 0'), true)
+  assert.equal(
+    await p.page.evaluate(`(() => {
+      const r = window.root.querySelector('[data-id=end]').getBoundingClientRect()
+      return r.top >= 0 && r.bottom <= innerHeight
+    })()`),
+    true,
+  )
+  await p.load({ below: 3000 })
+  await p.page.evaluate(prod)
+  await p.mount()
+  await p.send(
+    hand(mk('button', { 'data-s-on': 'click:scrollTo:w-prod' }, ['x'])),
+  )
+  await p.page.evaluate(`window.root.querySelector('button').click()`)
+  assert.equal(await p.page.evaluate('window.scrollY'), 0)
+})
+
+test('a hostile data-key cannot be dropped or overwrite another key; the last duplicate wins', async () => {
+  await p.load()
+  await p.mount()
+  await p.send(
+    hand(
+      mk('form', { 'data-a': 'save', 'data-id': 'fm' }, [
+        { id: 'i1' },
+        { id: 'i2' },
+        { id: 'i3' },
+        { id: 'i4' },
+        { id: 'b' },
+      ]),
+      {
+        i1: mk('input', { 'data-key': '__proto__', type: 'text' }),
+        i2: mk('input', { 'data-key': 'x', type: 'text' }),
+        i3: mk('input', { 'data-key': 'x', type: 'text' }),
+        i4: mk('input', { 'data-key': 'constructor', type: 'text' }),
+        b: mk('button', { type: 'submit' }, ['go']),
+      },
+    ),
+  )
+  await p.page.evaluate(`{
+    const i = window.root.querySelectorAll('input')
+    i[0].value = 'p'; i[1].value = 'first'; i[2].value = 'last'; i[3].value = 'c'
+    window.root.querySelector('button').click()
+  }`)
+  assert.deepEqual(
+    await p.page.evaluate(`(() => {
+      const i = window.events[0].input
+      return [Object.keys(i), Object.getOwnPropertyDescriptor(i, '__proto__')?.value, i.x, Object.getPrototypeOf(i) === Object.prototype]
+    })()`),
+    [['__proto__', 'x', 'constructor'], 'p', 'last', true],
+  )
+})
+
+test('an address the check accepts but URL refuses is cancelled and not reported, and a press still reports', async () => {
+  await p.load()
+  await p.mount()
+  await p.send(
+    hand(mk('a', { href: 'https://[' }, [{ id: 'b' }]), {
+      b: mk('button', { 'data-a': 'done', 'data-id': 'b', type: 'button' }, [
+        'x',
+      ]),
+    }),
+  )
+  await watch('click')
+  await p.page.evaluate(`window.root.querySelector('button').click()`)
+  assert.deepEqual(await cancelled(), [['click', true]])
+  assert.deepEqual(await p.events(), [
+    sees({ kind: 'press', node: 'b', action: 'done' }),
+  ])
+})
+
+test('after destroy, or after a takeover, the old listeners report nothing', async () => {
+  const s = stated()
+  const poke = `{
+    const r = window.root
+    const b = Object.assign(document.createElement('button'), { type: 'button' })
+    b.setAttribute('data-a', 'x')
+    const a = Object.assign(document.createElement('a'), { href: '#x' })
+    const f = document.createElement('form')
+    f.setAttribute('data-a', 'y')
+    r.append(b, a, f)
+    b.click(); a.click(); f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  }`
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await p.page.evaluate(`window.tg = window.root.querySelector('[data-id=tg]')`)
+  await p.page.evaluate('window.views.host.destroy()')
+  await p.page.evaluate(poke)
+  await p.page.evaluate('window.tg.click()')
+  assert.deepEqual(await p.events(), [])
+  assert.equal(
+    await p.page.evaluate(
+      `window.tg.closest('[data-s-menu]').getAttribute('data-s-menu')`,
+    ),
+    'off',
+  )
+  // a second mount takes over: the first one's onAction is never called
+  await p.page.evaluate(`{
+    const el = document.querySelector('[data-host]')
+    window.old = []
+    window.mountSurface(el, { onAction: e => window.old.push(e) })
+    window.root = el.shadowRoot
+    window.second = []
+    window.views.host = window.mountSurface(el, { onAction: e => window.second.push(e) })
+  }`)
+  await p.page.evaluate(poke)
+  assert.deepEqual(await p.page.evaluate('window.old'), [])
+  assert.equal(await p.page.evaluate('window.second.length'), 3)
 })
 const lit = (v: unknown) => `JSON.parse(${JSON.stringify(JSON.stringify(v))})`

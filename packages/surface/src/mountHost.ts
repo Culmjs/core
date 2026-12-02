@@ -1,3 +1,4 @@
+import { hostStates } from '@culmjs/core/scripts'
 import type { MountOptions, SurfaceView } from './mount.js'
 import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
@@ -29,6 +30,8 @@ export function mountSurface(
   root.adoptedStyleSheets = [css]
   const abort = new AbortController()
   let live = true
+  let states: AbortController | undefined
+  let linking = false // a click on a link is being dispatched: the link reports, not a goTo trigger inside it
   let shown: { surface: string; v: number } | undefined
   let held = new Map<string, PatchElement>()
   let parents = new Map<string, string>()
@@ -45,14 +48,17 @@ export function mountSurface(
   const applied = new WeakMap<Element, Record<string, string>>() // the attributes last written
   const inline = new WeakSet<Element>() // elements without an id of their own
   // a runtime-state attribute (not `data-s-on`, `data-s-pattern`, `data-s-open`, which the script does not own) keeps the value the runtime gave it
-  const runtime = (x: Element, n: string, was: Record<string, string>) =>
-    n !== 'data-s-on' &&
-    n !== 'data-s-pattern' &&
-    n !== 'data-s-open' &&
-    (STATE_ATTR.test(n) || n === 'aria-expanded' || n === 'aria-selected') &&
-    Object.hasOwn(was, n) &&
-    x.getAttribute(n) !== null &&
-    x.getAttribute(n) !== was[n]
+  const runtime = (x: Element, n: string, was: Record<string, string>) => {
+    const v = x.getAttribute(n)
+    return (
+      (STATE_ATTR.test(n)
+        ? n !== 'data-s-on' && !/^data-s-(pattern|open)$/.test(n)
+        : /^aria-(expanded|selected)$/.test(n)) &&
+      Object.hasOwn(was, n) &&
+      v !== null &&
+      v !== was[n]
+    )
+  }
   const setAttrs = (
     x: Element,
     svg: boolean,
@@ -68,6 +74,8 @@ export function mountSurface(
     applied.set(x, now)
   }
   // the ids a content lists, with whether each is in the SVG namespace, through inline elements
+  const alike = (a: Record<string, string>, b: Record<string, string>) =>
+    a.type === b.type && a['data-key'] === b['data-key']
   const refs = (content: Content[], svg: boolean): [string, boolean][] =>
     content.flatMap(c =>
       typeof c === 'string'
@@ -101,8 +109,7 @@ export function mountSurface(
         inline.has(cur) &&
         was &&
         cur.localName === nm(c.tag, s) &&
-        was.type === c.attrs.type &&
-        was['data-key'] === c.attrs['data-key']
+        alike(was, c.attrs)
       ) {
         setAttrs(cur, s, was, c.attrs)
         fill(cur, s, c.content)
@@ -142,7 +149,7 @@ export function mountSurface(
     const parent = new Map<string, string>()
     const fresh = new Set<string>()
     for (const [id, e] of next) {
-      const svg = (svgOf.get(id) ?? false) || e.tag === 'svg'
+      const svg = svgOf.get(id) || e.tag === 'svg'
       svgOf.set(id, svg)
       for (const [c, s] of refs(e.content, svg)) {
         svgOf.set(c, s)
@@ -154,8 +161,7 @@ export function mountSurface(
         !old ||
         !els.has(id) ||
         old.tag !== e.tag ||
-        old.attrs.type !== e.attrs.type ||
-        old.attrs['data-key'] !== e.attrs['data-key'] ||
+        !alike(old.attrs, e.attrs) ||
         parents.get(id) !== parent.get(id)
       ) {
         els.set(id, create(e.tag, svg))
@@ -178,12 +184,12 @@ export function mountSurface(
 
   const view: SurfaceView = {
     patch(patch) {
-      if (!live) throw new Error('The view was destroyed.')
+      if (!live) throw new Error('View destroyed.')
       let p: Patch
       try {
         p = structuredClone(patch) // only checked data is drawn, and each getter is read once
       } catch {
-        return bad('is malformed: it cannot be copied')
+        return bad('is malformed: no copy')
       }
       checkPatch(p)
       const v = verdict(p, shown)
@@ -199,6 +205,38 @@ export function mountSurface(
           ? [...document.adoptedStyleSheets, fontSheet]
           : document.adoptedStyleSheets.filter(s => s !== fontSheet)
       draw(next)
+      states?.abort()
+      states = new AbortController()
+      // ids are found only inside the shadow root; a goTo is reported, never followed
+      hostStates(
+        {
+          querySelectorAll: q => {
+            const l = root.querySelectorAll(q)
+            // the script asks for `[data-s-<address>]`, which is no selector for a goTo
+            l.forEach(
+              e =>
+                (e.closest = (c: string) =>
+                  CSS.supports(`selector(${c})`)
+                    ? Element.prototype.closest.call(e, c)
+                    : null),
+            )
+            return l
+          },
+          getElementById: id => root.getElementById(id),
+        },
+        {
+          matchMedia: q => matchMedia(q),
+          location: {
+            get href() {
+              return location.href
+            },
+            set href(v) {
+              if (!linking && urlOk(v)) report({ kind: 'goTo', href: v })
+            },
+          },
+        },
+        states.signal,
+      )
       held = next
       shown = { surface: p.surface, v: p.v }
       return true
@@ -207,14 +245,13 @@ export function mountSurface(
       if (!live) return
       live = false
       views.delete(el)
-      for (const [n, v, pr] of saved)
-        if (v) el.style.setProperty(n, v, pr)
-        else el.style.removeProperty(n)
+      for (const [n, v, pr] of saved) el.style.setProperty(n, v, pr) // an empty value removes it
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
         s => s !== fontSheet,
       )
       root.adoptedStyleSheets = []
       abort.abort()
+      states?.abort()
       root.replaceChildren()
     },
   }
@@ -228,87 +265,91 @@ export function mountSurface(
       })
     }
   }
-  const on = (type: string, fn: (e: Event, t: Element) => void) =>
+  const on = (
+    type: string,
+    fn: (e: Event, t: Element) => void,
+    capture = false,
+  ) =>
     root.addEventListener(
       type,
       e => e.target instanceof Element && fn(e, e.target),
-      { signal: abort.signal },
+      { signal: abort.signal, capture },
     )
-  const link = (e: Event, t: Element) => {
+  const link = (e: Event, t: Element, say = true) => {
     const a = t.closest('a[href]')
     if (!a) return false
     e.preventDefault()
-    // absolute, and read from the attribute so an SVG `a` works too
-    const href = new URL(a.getAttribute('href')!, document.baseURI).href
-    if (urlOk(href)) report({ kind: 'goTo', href })
+    try {
+      // absolute, and read from the attribute so an SVG `a` works too
+      const href = new URL(a.getAttribute('href')!, document.baseURI).href
+      if (say && urlOk(href)) report({ kind: 'goTo', href })
+    } catch {
+      // an address URL refuses is cancelled and not reported
+    }
     return true
   }
+  const node = (x: Element) => nodeOf(x.getAttribute('data-id') ?? '')
   on('submit', (e, form) => {
     e.preventDefault()
     const action = form.getAttribute('data-a')
     if (!action) return
-    const input: Record<string, string | number> = {}
+    const input: [string, string | number][] = []
     for (const i of form.querySelectorAll('[data-key]'))
       if (
         (i instanceof HTMLInputElement || i instanceof HTMLTextAreaElement) &&
         i.checkVisibility()
       ) {
         const v = typedValue(i.getAttribute('type'), i.value)
-        if (v !== undefined) input[i.getAttribute('data-key')!] = v
+        if (v !== undefined) input.push([i.getAttribute('data-key')!, v])
       }
     report({
       kind: 'submit',
-      ...nodeOf(form.getAttribute('data-id') ?? ''),
+      ...node(form),
       action,
-      input,
+      input: Object.fromEntries(input), // own keys only, so `__proto__` is a key; the last duplicate wins
     })
   })
+  // capture phase: the states script runs at the target, before the bubble listener below
+  on('click', (_, t) => (linking = !!t.closest('a[href]')), true)
   on('click', (e, t) => {
     link(e, t)
+    linking = false
     const b = t.closest('button[data-a]')
     if (b)
       report({
         kind: 'press',
-        ...nodeOf(b.getAttribute('data-id') ?? ''),
+        ...node(b),
         action: b.getAttribute('data-a')!,
       })
   })
-  on('auxclick', (e, t) => {
-    if ((e as MouseEvent).button === 1) link(e, t)
-    else if (t.closest('a[href]')) e.preventDefault()
-  })
+  on('auxclick', (e, t) => link(e, t, (e as MouseEvent).button === 1))
   views.set(el, view)
   return view
 }
 
+const SVG_TAGS =
+  'linearGradient radialGradient textPath feGaussianBlur feTurbulence feColorMatrix feComposite feBlend'
+const SVG_ATTRS = 'stdDeviation baseFrequency numOctaves startOffset'
 // the lists are only for tests until the mount reads them; `@__PURE__` lets the bundle drop what mountSurface does not use
 const words = (s: string): ReadonlySet<string> => new Set(s.split(' '))
 
 /** The tags the compiler writes for a surface, lower case. */
 export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'a article aside br button circle code defs details div ellipse feblend fecolormatrix fecomposite fegaussianblur feturbulence filter form g h1 h2 h3 h4 h5 h6 hr img input label li line lineargradient main marker mask nav ol p path polygon pre radialgradient rect section span stop summary svg table tbody td text textarea textpath th tr ul video',
+  'a article aside br button circle code defs details div ellipse filter form g h1 h2 h3 h4 h5 h6 hr img input label li line main marker mask nav ol p path polygon pre rect section span stop summary svg table tbody td text textarea th tr ul video ' +
+    SVG_TAGS.toLowerCase(),
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-description aria-hidden aria-label aria-labelledby aria-selected basefrequency class colspan controls cx cy d data-a data-id data-key data-tip download fill height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name numoctaves offset open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src startoffset stddeviation stroke stroke-linecap stroke-linejoin stroke-width style text-anchor type values viewBox width x x1 x2 y y1 y2',
+  'alt aria-controls aria-current aria-description aria-hidden aria-label aria-labelledby aria-selected class colspan controls cx cy d data-a data-id data-key data-tip download fill height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src stroke stroke-linecap stroke-linejoin stroke-width style text-anchor type values viewBox width x x1 x2 y y1 y2 ' +
+    SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
 export const STATE_ATTR = /^data-s-[a-z0-9-]+$/
 /** What the compiler writes in lower case, and what the SVG parser names it. */
-export const SVG_CASE: Readonly<Record<string, string>> = {
-  lineargradient: 'linearGradient',
-  radialgradient: 'radialGradient',
-  textpath: 'textPath',
-  fegaussianblur: 'feGaussianBlur',
-  feturbulence: 'feTurbulence',
-  fecolormatrix: 'feColorMatrix',
-  fecomposite: 'feComposite',
-  feblend: 'feBlend',
-  stddeviation: 'stdDeviation',
-  basefrequency: 'baseFrequency',
-  numoctaves: 'numOctaves',
-  startoffset: 'startOffset',
-}
+export const SVG_CASE: Readonly<Record<string, string>> =
+  /* @__PURE__ */ Object.fromEntries(
+    `${SVG_TAGS} ${SVG_ATTRS}`.split(' ').map(w => [w.toLowerCase(), w]),
+  )
 /** The attributes that hold an address. */
 export const ADDRESS = ['href', 'src', 'poster'] as const
 
@@ -324,14 +365,16 @@ export function urlOk(v: string): boolean {
 const plain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' &&
   v !== null &&
-  (Object.getPrototypeOf(v) === Object.prototype ||
-    Object.getPrototypeOf(v) === null)
+  [Object.prototype, null].includes(Object.getPrototypeOf(v))
 /** A RangeError from very deep nesting becomes the patch's own error. */
 const deep = (e: unknown) =>
-  e instanceof RangeError ? new Error('The patch is nested too deeply.') : e
+  e instanceof RangeError ? new Error('The patch is too deep.') : e
 const bad = (why: string): never => {
   throw new Error(`The patch ${why}.`)
 }
+
+const no = (what: string, name: string) =>
+  bad(`holds ${what} that is not allowed: ${name}`)
 
 function checkElement(e: unknown): void {
   if (
@@ -340,23 +383,20 @@ function checkElement(e: unknown): void {
     !plain(e.attrs) ||
     !Array.isArray(e.content)
   )
-    return bad('is malformed: an element is not { tag, attrs, content }')
-  if (!TAGS.has(e.tag)) bad(`holds a tag that is not allowed: ${e.tag}`)
+    return bad('is malformed: an element')
+  if (!TAGS.has(e.tag)) no('a tag', e.tag)
   for (const [name, v] of Object.entries(e.attrs)) {
-    if (typeof v !== 'string')
-      bad(`is malformed: the value of ${name} is not text`)
-    if (!ATTRS.has(name) && !STATE_ATTR.test(name))
-      bad(`holds an attribute that is not allowed: ${name}`)
+    if (typeof v !== 'string') bad(`is malformed: ${name} is not text`)
+    if (!ATTRS.has(name) && !STATE_ATTR.test(name)) no('an attribute', name)
     // the compiler writes `name` only on `details`, every `id` with a dash (`w-...`) and `method` only as `dialog`; none may clobber a DOM property
-    if (name === 'name' && e.tag !== 'details')
-      bad(`holds an attribute that is not allowed: ${name}`)
+    if (name === 'name' && e.tag !== 'details') no('an attribute', name)
     if (
       (name === 'id' && !(v as string).includes('-')) ||
       (name === 'method' && v !== 'dialog')
     )
-      bad(`holds a value that is not allowed: ${name}`)
+      no('a value', name)
     if ((ADDRESS as readonly string[]).includes(name) && !urlOk(v as string))
-      bad(`holds an address that is not allowed: ${name}`)
+      no('an address', name)
   }
   for (const c of e.content) {
     if (typeof c === 'string') continue
@@ -402,11 +442,10 @@ export function mergeEntries(
   const out = new Map<string, PatchElement>()
   const path = new Set<string>()
   const visit = (id: string) => {
-    if (path.has(id)) bad(`has a circular reference at "${id}"`)
+    if (path.has(id)) bad(`is circular at "${id}"`)
     if (out.has(id)) bad(`lists "${id}" twice`)
     const e = find(id)
-    if (!e)
-      bad(id === '' ? 'has no root entry' : `is missing the entry "${id}"`)
+    if (!e) bad(id === '' ? 'has no root' : `is missing the entry "${id}"`)
     out.set(id, e!)
     path.add(id)
     const walk = (x: PatchElement) => {
