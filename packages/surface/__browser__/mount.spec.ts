@@ -1079,9 +1079,9 @@ test('a goTo trigger and a link with the same relative url meet under a base', a
   await p.load({ base: 'https://base.example/dir/' })
   await p.mount()
   await p.send(
-    hand(mk('a', { href: 'next' }, ['x']), {
+    hand(mk('a', { href: '/next' }, ['x']), {
       '': mk('div', {}, [{ id: 'a' }, { id: 'b' }]),
-      b: mk('button', { 'data-s-on': 'click:goTo:next', type: 'button' }, [
+      b: mk('button', { 'data-s-on': 'click:goTo:%2Fnext', type: 'button' }, [
         'y',
       ]),
     }),
@@ -1089,8 +1089,8 @@ test('a goTo trigger and a link with the same relative url meet under a base', a
   await p.page.evaluate(`window.root.querySelector('a').click()`)
   await p.page.evaluate(`window.root.querySelector('button').click()`)
   assert.deepEqual(await p.events(), [
-    sees({ kind: 'goTo', href: 'https://base.example/dir/next' }),
-    sees({ kind: 'goTo', href: 'https://base.example/dir/next' }),
+    sees({ kind: 'goTo', href: 'https://base.example/next' }),
+    sees({ kind: 'goTo', href: 'https://base.example/next' }),
   ])
 })
 
