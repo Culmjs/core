@@ -10,7 +10,10 @@ test('client.js is self-contained, deterministic and at most 135,000 bytes Brotl
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  assert.ok(brotli <= 135_000, `${brotli} B Brotli`)
+  assert.ok(
+    brotli <= 135_000,
+    `${brotli} B Brotli is over 135,000 B (ruling 11, raised by the owner on 2026-12-02): shrink core or ask the owner`,
+  )
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
   // the final statement only: the bundle's strings contain `export { name as default }`

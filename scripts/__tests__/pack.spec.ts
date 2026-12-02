@@ -193,7 +193,7 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
       [
         '--input-type=module',
         '-e',
-        "const m = await import('@culmjs/surface/client'); if (typeof m.createSurface !== 'function' || typeof m.createRegistry !== 'function') process.exit(1)",
+        "const m = await import('@culmjs/surface/client'); if (typeof m.createSurface !== 'function' || typeof m.createRegistry !== 'function' || typeof m.API_VERSION !== 'number') process.exit(1)",
       ],
       app,
     )

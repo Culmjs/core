@@ -189,7 +189,8 @@ test('client mode: CUJ 9 compiled in the page, drawn by the mount', async t => {
     const out = []
     for (let i = 0; i < 20; i++) {
       const t0 = performance.now()
-      x.apply([{ op: 'add', tree: { page: 'home' }, parent: 'homeroot', index: 0, node: { id: 't' + i, kind: 'text', props: { runs: [{ text: 'x' }] } } }])
+      const r = x.apply([{ op: 'add', tree: { page: 'home' }, parent: 'homeroot', index: 0, node: { id: 't' + i, kind: 'text', props: { runs: [{ text: 'x' }] } } }])
+      if (!r.ok) throw new Error('apply refused batch ' + i)
       out.push(performance.now() - t0)
     }
     return out`)
