@@ -8,15 +8,15 @@ This page is the behaviour reference. For setup, wiring and the page policy, see
 
 A profile is `{ kinds, blocks, layout, elements, depth }`.
 
-| Field      | Rule                                                                                                                   |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `kinds`    | A list of kind names. It must list `column`. A kind inside an allowed block must also be in `kinds`                    |
-| `blocks`   | A list of block names the surface may hold                                                                             |
-| `layout`   | `desktop`, `tablet` or `phone`, drawn 1200, 800 or 390 px wide. Every `vw` length is rewritten to pixels of that width |
-| `elements` | A whole number from 1 to 160                                                                                           |
-| `depth`    | A whole number from 1 to 8                                                                                             |
+| Field      | Rule                                                                                                                                                      |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kinds`    | A list of kind names. It must list `column`. A kind inside an allowed block must also be in `kinds`, or drawing that block is refused with `surface.kind` |
+| `blocks`   | A list of block names the surface may hold                                                                                                                |
+| `layout`   | `desktop`, `tablet` or `phone`, drawn 1200, 800 or 390 px wide. Every `vw` length is rewritten to pixels of that width                                    |
+| `elements` | A whole number from 1 to 160                                                                                                                              |
+| `depth`    | A whole number from 1 to 8                                                                                                                                |
 
-A profile that breaks these rules is refused with `INVALID_DOCUMENT`, path `profile`. The drawn result is then held to the profile's own numbers: more elements or more depth than the profile allows is `RESOURCE_LIMIT_EXCEEDED`, path `elements` or `depth`, and the batch is not kept.
+A profile that breaks the `column`, `layout`, `elements` and `depth` rules is refused with `INVALID_DOCUMENT`, path `profile`. The drawn result is then held to the profile's own numbers: more elements or more depth than the profile allows is `RESOURCE_LIMIT_EXCEEDED`, path `elements` or `depth`, and the batch is not kept.
 
 A batch holds at most 200 operations. `data` and `setData` hold at most 1,000,000 characters of JSON. Past either, the call is refused with `RESOURCE_LIMIT_EXCEEDED`. The measured figures are in [limits.md](limits.md#culmjssurface).
 
@@ -28,13 +28,13 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 
 ## Refusals
 
-| Case                                                                                                   | Code                                |
-| ------------------------------------------------------------------------------------------------------ | ----------------------------------- |
-| Anything the surface context refuses                                                                   | `POLICY_VIOLATION`                  |
-| A malformed `action`, or bad row key values. A repeat that may not be interactive is a surface refusal | `INVALID_DOCUMENT`                  |
-| A ceiling, or the row-data size cap                                                                    | `RESOURCE_LIMIT_EXCEEDED`           |
-| An operation outside the list                                                                          | `INVALID_OPERATION`                 |
-| Retries                                                                                                | `KEY_CONFLICT`, `REVISION_CONFLICT` |
+| Case                                                                                                                       | Code                                |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Anything the surface context refuses                                                                                       | `POLICY_VIOLATION`                  |
+| A malformed `action`, or bad row key values. A repeat that may not be interactive is `POLICY_VIOLATION` (`surface.rowKey`) | `INVALID_DOCUMENT`                  |
+| A ceiling, or the row-data size cap                                                                                        | `RESOURCE_LIMIT_EXCEEDED`           |
+| An operation outside the list                                                                                              | `INVALID_OPERATION`                 |
+| Retries                                                                                                                    | `KEY_CONFLICT`, `REVISION_CONFLICT` |
 
 Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at fault. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn.
 
@@ -59,7 +59,7 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at
 | `surface.password`     | A password field                                                                                                                                                                                                     |
 | `surface.required`     | Two cases, see [Required content](#required-content)                                                                                                                                                                 |
 | `surface.rowKey`       | Rows that can be used outside a top-level, ungrouped repeat over a source with a key; and bad row key values (`INVALID_DOCUMENT`), see [Rows](#rows)                                                                 |
-| `surface.src`          | An image or video `src`, a data binding to `src`, and any `assetId`, `poster` or link `file` that is not a plain asset id                                                                                            |
+| `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                    |
 | `surface.submit`       | A form with an action and no button that presses it: a button with no action, trigger or link, outside repeated rows and show conditions                                                                             |
 | `surface.tool`         | Tools, acts and `agents`                                                                                                                                                                                             |
 | `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, and a style that reacts to scrolling                                                                                                          |
@@ -145,7 +145,7 @@ A full state is reconciled with the elements already there, so typed text surviv
 - An element is kept while its tag, `type`, field key and parent stay the same. The rest lose typed text and focus, and the browser may fire `blur`.
 - The focused element is not moved within its parent, but it can still move across inline wrappers.
 - Every submit is cancelled. A form with an action reports `submit`.
-- A link click and a middle click are cancelled, and `goTo` is reported once with the absolute address. Links and `goTo` triggers resolve against `document.baseURI`.
+- A link click is cancelled and reports `goTo` once with the absolute address. Every middle-button click (`auxclick`) on a link is cancelled, and only button 1 reports `goTo`. Links and `goTo` triggers resolve against `document.baseURI`.
 - A second `mountSurface` on the same element takes it over.
 - `view.patch` returns `true` for a patch it applied or ignored, and `false` for a missed patch. It throws on a refused or malformed patch (the message starts "The patch ") and after `destroy`.
 
