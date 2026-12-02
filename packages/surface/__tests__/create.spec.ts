@@ -96,6 +96,17 @@ test('bad options are problems, not throws', () => {
       'revision',
       { look: undefined, document: surfaceDoc(), revision: -1 },
     ],
+    [
+      'revision null',
+      'revision',
+      { look: undefined, document: surfaceDoc(), revision: null },
+    ],
+    [
+      'revision -0',
+      'revision',
+      { look: undefined, document: surfaceDoc(), revision: -0 },
+    ],
+    ['revision with a look', 'revision', { revision: 3 }],
     ['elements 201', 'profile', profile({ elements: 201 })],
     ['elements 0', 'profile', profile({ elements: 0 })],
     ['depth 9', 'profile', profile({ depth: 9 })],

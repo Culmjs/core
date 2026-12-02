@@ -159,8 +159,16 @@ export function createSurface(
     const given = options.document
     if ((look === undefined) === (given === undefined))
       return refused([invalid('Give a look or a document, not both.', 'look')])
-    const revision = given === undefined ? 0 : (options.revision ?? 0)
-    if (!Number.isSafeInteger(revision) || revision < 0)
+    if (given === undefined && options.revision !== undefined)
+      return refused([
+        invalid('A revision goes with a document, not a look.', 'revision'),
+      ])
+    const revision = options.revision === undefined ? 0 : options.revision
+    if (
+      !Number.isSafeInteger(revision) ||
+      revision < 0 ||
+      Object.is(revision, -0)
+    )
       return refused([
         invalid('A revision is a whole number, 0 or more.', 'revision'),
       ])

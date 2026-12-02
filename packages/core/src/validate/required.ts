@@ -77,12 +77,14 @@ const place = (l: Loc, rel?: string) => {
 function* views(doc: SiteDocument, registry: Registry, explicitOnly: boolean) {
   const env = unrollEnv(doc, registry.kinds())
   const byId = new Map<string, Component>(doc.components.map(c => [c.id, c]))
-  const roots: [string, Node][] = [
-    ...doc.pages.map(p => [`pages.${p.id}`, p.root] as [string, Node]),
-    ['header', doc.header],
-    ['footer', doc.footer],
+  const roots: [string, Node, boolean][] = [
+    ...doc.pages.map(
+      p => [`pages.${p.id}`, p.root, p.on !== true] as [string, Node, boolean],
+    ),
+    ['header', doc.header, false],
+    ['footer', doc.footer, false],
   ]
-  for (const [where, root] of roots) {
+  for (const [where, root, off] of roots) {
     const own = new Map<string, Node>()
     walkWithAncestors(root, x => void own.set(x.id, x))
     const state = { n: 0, over: false }
@@ -112,7 +114,7 @@ function* views(doc: SiteDocument, registry: Registry, explicitOnly: boolean) {
         if (up[i].kind === 'form') form = up[i]
       return isRequired(n, form, explicitOnly) || marked(n.id)
     }
-    yield { where, root, tree, over: state.over, own, required, locate }
+    yield { where, root, off, tree, over: state.over, own, required, locate }
   }
 }
 
@@ -343,7 +345,7 @@ const sourcesOf = (doc: SiteDocument) => {
   return out
 }
 
-/** Every form of the trees the page is built from, in document order, and whether it or an ancestor can leave it out: repeated rows or a show condition. */
+/** Every form of the trees the page is built from, in document order, and whether it can be left out: repeated rows or a show condition on it or an ancestor, or a page that is off. */
 function formsOf(doc: SiteDocument, registry: Registry) {
   const out: {
     key: string
@@ -367,12 +369,14 @@ function formsOf(doc: SiteDocument, registry: Registry) {
         source: (n as Node & { $source: string }).$source,
         l: v.locate(n.id),
         required: v.required(n, up),
-        conditional: [n, ...up].some(
-          a =>
-            a.repeat !== undefined ||
-            a.showIf !== undefined ||
-            a.showIfAny !== undefined,
-        ),
+        conditional:
+          v.off ||
+          [n, ...up].some(
+            a =>
+              a.repeat !== undefined ||
+              a.showIf !== undefined ||
+              a.showIfAny !== undefined,
+          ),
       })
     })
   }
@@ -453,7 +457,7 @@ export function conditionedRequired(
     const id = hit.key.slice(hit.key.indexOf('|') + 1)
     return policy(
       'required',
-      `"${id}" must stay on the page, but this change puts it in repeated rows or under a show condition, which can leave it out. Keep it outside them, or a person can opt the form out with setRequired false.`,
+      `"${id}" must stay on the page, but this change puts it in repeated rows, under a show condition or on a page that is off, which can leave it out. Keep it outside them, or a person can opt the form out with setRequired false.`,
       place(hit.l),
     )
   } catch {

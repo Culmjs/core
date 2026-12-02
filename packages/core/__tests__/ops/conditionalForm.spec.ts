@@ -5,7 +5,7 @@ import { plan } from '../../src/ops/plan.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import type { Registry } from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
-import { node, PROJECTS, siteWith } from '../kit.ts'
+import { node, PROJECTS, siteWith, twoPages } from '../kit.ts'
 
 const T = { page: 'home' }
 const show = { from: 'site', field: 'open' }
@@ -444,5 +444,31 @@ test('a new form under a freed id does not stand for the old one', () => {
       remove(copy.id),
     ],
     'u9',
+  )
+})
+
+test('a required form cannot be left on a page that is off', () => {
+  const off = (page: string) => ({ op: 'setPage', page, on: false })
+  const d = twoPages([], [form()])
+  refused(d, [off('about')], 'fm')
+  // a page without the form can go off, and an opted-out form can
+  allowed(twoPages([], [form('fm', { required: false })]), [off('about')])
+  allowed(twoPages([form()], []), [off('about')])
+  // a use of the form's component put on the off page does not stand for the one removed
+  const c = withComponent(box('cr', [form()]))
+  c.pages.push({ ...twoPages([], []).pages[1], on: false })
+  refused(
+    c,
+    [
+      {
+        op: 'add',
+        tree: { page: 'about' },
+        parent: 'aboutroot',
+        index: 0,
+        node: { id: 'u2', kind: 'instance', component: 'cmp' },
+      },
+      { op: 'remove', tree: T, id: 'use' },
+    ],
+    'u2',
   )
 })
