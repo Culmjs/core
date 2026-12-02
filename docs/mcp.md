@@ -393,7 +393,7 @@ What a declaration is, where one may sit and who may turn tools on: [app/actions
 - taking the mark `required` off a node that has it (`setRequired` with `false` or `null`), rule `protected`;
 - removing the site's text size range or widening it, rule `textRange`.
 
-Core's own rules refuse the rest, with no hook needed: a node marked `required` cannot be removed, hidden on any layout, emptied or shrunk below the range, and the same holds for its parent, its page, and a part of a component that an instance overrides. Together these mean an agent cannot delete required content. It also cannot get around the rule in the same batch: a `setRequired` and a `remove` in one batch is refused when `protect` is on.
+Core's own rules refuse the rest, with no hook needed: a node marked `required` cannot be removed, hidden on any layout, emptied or shrunk below the range, and the same holds for its parent, its page, and a part of a component that an instance overrides. Together these mean an agent cannot delete required content. It also cannot get around the rule in the same batch: a `setRequired` and a `remove` in one batch is refused when `protect` is on. A batch or a `restore` also cannot put a required form or field into repeated rows, under a show condition or on a page that is off ([overview.md](overview.md#required-content-and-text-size)).
 
 So a repair cannot fix a clipped title by removing it, hiding it or shrinking it below the allowed size. It has to make the title fit.
 
