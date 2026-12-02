@@ -31,7 +31,7 @@ export const PROFILE: SurfaceProfile = {
   ],
   blocks: ['locked', 'plainform'],
   layout: 'desktop',
-  elements: 200,
+  elements: 160,
   depth: 8,
 }
 

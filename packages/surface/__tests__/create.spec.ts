@@ -75,6 +75,14 @@ test('a surface from a document keeps its revision and draws the rows', () => {
   assert.ok(!nodes['tt~k62'])
 })
 
+test('an elements ceiling of 160 is accepted', () => {
+  make({
+    look: undefined,
+    document: surfaceDoc(),
+    profile: { ...P, elements: 160 },
+  }) // throws on a problem
+})
+
 test('bad options are problems, not throws', () => {
   const cycle: Record<string, unknown> = { rows: {} }
   cycle.self = cycle
@@ -109,7 +117,7 @@ test('bad options are problems, not throws', () => {
       { look: undefined, document: surfaceDoc(), revision: -0 },
     ],
     ['revision with a look', 'revision', { revision: 3 }],
-    ['elements 201', 'profile', profile({ elements: 201 })],
+    ['elements 161', 'profile', profile({ elements: 161 })],
     ['elements 0', 'profile', profile({ elements: 0 })],
     ['depth 9', 'profile', profile({ depth: 9 })],
     ['no column', 'profile', profile({ kinds: ['text'] })],

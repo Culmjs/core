@@ -242,7 +242,7 @@ export function mountSurface(
             matchMedia: q => matchMedia(q),
             location: {
               get href() {
-                return location.href
+                return doc.baseURI // what links resolve against
               },
               set href(v) {
                 if (!linking && urlOk(v)) report({ kind: 'goTo', href: v })
@@ -343,7 +343,7 @@ export function mountSurface(
 const SVG_TAGS =
   'linearGradient radialGradient textPath feGaussianBlur feTurbulence feColorMatrix feComposite feBlend'
 const SVG_ATTRS = 'stdDeviation baseFrequency numOctaves startOffset'
-// the lists are only for tests until the mount reads them; `@__PURE__` lets the bundle drop what mountSurface does not use
+// the mount's checkPatch reads these lists; `@__PURE__` lets the bundle drop what mountSurface does not use
 const words = (s: string): ReadonlySet<string> => new Set(s.split(' '))
 
 /** The tags the compiler writes for a surface, lower case. */

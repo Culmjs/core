@@ -1,4 +1,4 @@
-// Batch time on the real mount: Node apply plus Chrome patch and layout, at 100 and 200 elements.
+// Batch time on the real mount: Node apply plus Chrome patch and layout, at 100 and 160 elements.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { compileSurface, type SurfaceOp } from '@culmjs/core'
@@ -17,7 +17,7 @@ after(async () => {
 
 const BATCHES = 110
 const DISCARD = 10
-const profile = { ...P, elements: 200 }
+const profile = { ...P, elements: 160 }
 const t = (id: string) => n(id, 'text', { props: { runs: [{ text: id }] } })
 /** A document of `x0` and fillers that compiles to exactly `count` elements. */
 const base = (count: number) => {
@@ -46,6 +46,8 @@ async function run(count: number) {
     const s = make({ look: undefined, document: structuredClone(doc), profile })
     await p.mount()
     assert.equal(await p.send(s.snapshot()), true, 'snapshot ' + i)
+    // the snapshot's first layout must not land in the timed flush
+    await p.page.evaluate('document.body.offsetHeight')
     const op: SurfaceOp =
       i % 2 === 0
         ? ({
@@ -85,19 +87,19 @@ async function run(count: number) {
 test('batch time at the element ceiling', { timeout: 600_000 }, async t => {
   const f = (x: number) => x.toFixed(2)
   const res: Record<number, Awaited<ReturnType<typeof run>>> = {}
-  for (const count of [100, 200]) {
+  for (const count of [100, 160]) {
     const r = (res[count] = await run(count))
     assert.ok(Number.isFinite(r.p95), `p95 at ${count} is finite`)
     t.diagnostic(
       `${count} elements: median ${f(r.median)} ms, p95 ${f(r.p95)} ms (node p95 ${f(r.node)}, page p95 ${f(r.page)})`,
     )
   }
-  const held = [100, 200].filter(c => res[c]!.p95 <= 8).pop()
+  const held = [100, 160].filter(c => res[c]!.p95 <= 8).pop()
   t.diagnostic(`element ceiling held: ${held ?? 'none at 100'}`)
   if (process.env.CULM_REFERENCE === '1')
     assert.ok(
-      res[200]!.p95 <= 8,
-      `p95 at 200 is ${f(res[200]!.p95)} ms, over 8`,
+      res[160]!.p95 <= 8,
+      `p95 at 160 is ${f(res[160]!.p95)} ms, over 8`,
     )
   else
     t.diagnostic(

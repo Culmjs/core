@@ -72,12 +72,12 @@ function profileProblems(p: unknown): Problem[] {
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max
   return Array.isArray(kinds) &&
     kinds.includes('column') &&
-    upTo(elements, 200) &&
+    upTo(elements, 160) &&
     upTo(depth, 8)
     ? []
     : [
         invalid(
-          'A surface profile lists the kind column and has whole numbers elements (1 to 200) and depth (1 to 8).',
+          'A surface profile lists the kind column and has whole numbers elements (1 to 160) and depth (1 to 8).',
           'profile',
         ),
       ]

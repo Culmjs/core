@@ -431,6 +431,24 @@ test('a state attribute keeps the value the runtime gave it, and only that', asy
   assert.deepEqual(await p.dom('host'), await p.dom('other'))
 })
 
+test('data-s-open is not kept: a patch removing it wins over the runtime', async () => {
+  const at = (v: number, attrs: object) =>
+    state('s', v === 1 ? 0 : v - 1, v, {
+      '': el('div', [{ id: 'bx' }]),
+      bx: el('div', [], { 'data-id': 'bx', ...attrs }) as object,
+    })
+  await p.load({ hosts: ['host', 'other'] })
+  await p.mount()
+  await p.send(at(1, { 'data-s-open': '' }))
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id="bx"]').setAttribute('data-s-open', 'x')`,
+  )
+  await p.send(at(2, {}))
+  await p.mount('other')
+  await p.send(at(1, {}), 'other')
+  assert.deepEqual(await p.dom('host'), await p.dom('other'))
+})
+
 test('an id no parent lists is forgotten', async () => {
   const s = make()
   ok(s.apply([text('t', 'T')]))
@@ -1054,6 +1072,25 @@ test("a link that also has a goTo trigger reports once, the link's address", asy
   await p.page.evaluate(`window.root.querySelector('a').click()`)
   assert.deepEqual(await p.events(), [
     sees({ kind: 'goTo', href: 'https://example.com/a' }),
+  ])
+})
+
+test('a goTo trigger and a link with the same relative url meet under a base', async () => {
+  await p.load({ base: 'https://base.example/dir/' })
+  await p.mount()
+  await p.send(
+    hand(mk('a', { href: 'next' }, ['x']), {
+      '': mk('div', {}, [{ id: 'a' }, { id: 'b' }]),
+      b: mk('button', { 'data-s-on': 'click:goTo:next', type: 'button' }, [
+        'y',
+      ]),
+    }),
+  )
+  await p.page.evaluate(`window.root.querySelector('a').click()`)
+  await p.page.evaluate(`window.root.querySelector('button').click()`)
+  assert.deepEqual(await p.events(), [
+    sees({ kind: 'goTo', href: 'https://base.example/dir/next' }),
+    sees({ kind: 'goTo', href: 'https://base.example/dir/next' }),
   ])
 })
 

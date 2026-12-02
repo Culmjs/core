@@ -17,6 +17,8 @@ export type ProductPage = {
   dir?: 'rtl'
   hosts?: string[]
   below?: number
+  /** A `<base href>` in the head. */
+  base?: string
 }
 export type Product = {
   page: Page
@@ -79,14 +81,14 @@ export async function openProduct(): Promise<Product> {
     async load(more = {}) {
       const hosts = more.hosts ?? ['host']
       policy = more.policy
-      body = `<!doctype html><html${more.dir ? ` dir="${more.dir}"` : ''}><head><meta charset="utf-8"><style>body{margin:0}${more.rules ?? ''}</style></head><body><${more.wrap ?? 'div'} id="parent"${more.wrap === 'dialog' ? ' open' : ''}>${hosts
+      body = `<!doctype html><html${more.dir ? ` dir="${more.dir}"` : ''}><head><meta charset="utf-8">${more.base ? `<base href="${more.base}">` : ''}<style>body{margin:0}${more.rules ?? ''}</style></head><body><${more.wrap ?? 'div'} id="parent"${more.wrap === 'dialog' ? ' open' : ''}>${hosts
         .map(
           h =>
             `<div id="${h}" data-host style="width:${more.width ?? 1200}px"></div>`,
         )
         .join(
           '',
-        )}</${more.wrap ?? 'div'}><div style="height:${more.below ?? 0}px"></div><script type="module">import { mountSurface } from '/mount.js'
+        )}</${more.wrap ?? 'div'}><div style="height:${more.below ?? 0}px"></div><script type="module">import { mountSurface } from '${ORIGIN}/mount.js'
 window.mountSurface = mountSurface
 window.events = []
 window.views = {}
