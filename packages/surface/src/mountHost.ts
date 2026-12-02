@@ -1,9 +1,150 @@
-import type { SurfaceView } from './mount.js'
-import type { Patch, PatchElement } from './types.ts'
+import type { MountOptions, SurfaceView } from './mount.js'
+import type { Content, Patch, PatchElement } from './types.ts'
 
-// stub: takes no parameters until the mount is written; assignable to the declared mountSurface
-export function mountSurface(): SurfaceView {
-  throw new Error('Not built yet.')
+const views = new WeakMap<Element, SurfaceView>()
+const SVG = 'http://www.w3.org/2000/svg'
+const HOST_STYLE = [
+  ['display', 'block'],
+  ['contain', 'layout paint'],
+] as const
+
+export function mountSurface(
+  el: HTMLElement,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `options.onAction` is read by the listeners (Task 5)
+  options: MountOptions,
+): SurfaceView {
+  views.get(el)?.destroy() // a second mount takes the element over
+  const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' })
+  root.replaceChildren()
+  const saved = HOST_STYLE.map(
+    ([n]) =>
+      [
+        n,
+        el.style.getPropertyValue(n),
+        el.style.getPropertyPriority(n),
+      ] as const,
+  )
+  for (const [n, v] of HOST_STYLE) el.style.setProperty(n, v, 'important')
+  const css = new CSSStyleSheet()
+  const fontSheet = new CSSStyleSheet()
+  root.adoptedStyleSheets = [css]
+  const abort = new AbortController() // listeners (Task 5) use `abort.signal` and `options.onAction`
+  let live = true
+  let shown: { surface: string; v: number } | undefined
+  let held = new Map<string, PatchElement>()
+  let cssText = ''
+  let fontText = ''
+  const els = new Map<string, Element>()
+
+  const create = (tag: string, svg: boolean) =>
+    svg
+      ? document.createElementNS(
+          SVG,
+          Object.hasOwn(SVG_CASE, tag) ? SVG_CASE[tag]! : tag,
+        )
+      : document.createElement(tag)
+  const setAttrs = (
+    x: Element,
+    svg: boolean,
+    was: Record<string, string>,
+    now: Record<string, string>,
+  ) => {
+    const name = (n: string) =>
+      svg && Object.hasOwn(SVG_CASE, n) ? SVG_CASE[n]! : n
+    for (const n of Object.keys(was))
+      if (!Object.hasOwn(now, n)) x.removeAttribute(name(n))
+    for (const [n, v] of Object.entries(now))
+      if (!Object.hasOwn(was, n) || was[n] !== v) x.setAttribute(name(n), v)
+  }
+  // children in `content` order; adjacent text is one node and empty text none, as the parser would make it
+  const fill = (x: Element, svg: boolean, content: Content[]) => {
+    const kids: (string | Element)[] = []
+    for (const c of content)
+      if (typeof c === 'string') {
+        if (typeof kids.at(-1) === 'string') kids.push(kids.pop() + c)
+        else if (c) kids.push(c)
+      } else kids.push('tag' in c ? build(c, svg) : els.get(c.id)!)
+    x.replaceChildren(...kids)
+  }
+  const build = (e: PatchElement, inSvg: boolean): Element => {
+    const svg = inSvg || e.tag === 'svg'
+    const x = create(e.tag, svg)
+    setAttrs(x, svg, {}, e.attrs)
+    fill(x, svg, e.content)
+    return x
+  }
+
+  const draw = (next: Map<string, PatchElement>) => {
+    for (const [id, x] of els)
+      if (!next.has(id)) {
+        x.remove()
+        els.delete(id)
+      }
+    const svgOf = new Map<string, boolean>() // whether an id's element is in the SVG namespace
+    const fresh = new Set<string>()
+    for (const [id, e] of next) {
+      const svg = (svgOf.get(id) ?? false) || e.tag === 'svg'
+      svgOf.set(id, svg)
+      for (const c of e.content)
+        if (typeof c !== 'string' && !('tag' in c)) svgOf.set(c.id, svg)
+      const old = held.get(id)
+      if (!old || old.tag !== e.tag || !els.has(id)) {
+        els.set(id, create(e.tag, svg))
+        fresh.add(id)
+      }
+      setAttrs(els.get(id)!, svg, fresh.has(id) ? {} : old!.attrs, e.attrs)
+    }
+    for (const [id, e] of next) {
+      const same =
+        JSON.stringify(held.get(id)?.content) === JSON.stringify(e.content)
+      const kids = e.content.some(
+        c => typeof c !== 'string' && !('tag' in c) && fresh.has(c.id),
+      )
+      if (!same || kids || fresh.has(id))
+        fill(els.get(id)!, svgOf.get(id)!, e.content)
+    }
+    root.replaceChildren(els.get('')!)
+  }
+
+  const view: SurfaceView = {
+    patch(p) {
+      if (!live) throw new Error('The view was destroyed.')
+      checkPatch(p)
+      const v = verdict(p, shown)
+      if (v !== 'apply') return v === 'ignore'
+      const next = mergeEntries(p, held)
+      if (p.from === 0) cssText = fontText = ''
+      if (p.css !== undefined && p.css !== cssText)
+        css.replaceSync((cssText = p.css))
+      if (p.fonts !== undefined) fontText = p.fonts
+      fontSheet.replaceSync(fontText)
+      const on = document.adoptedStyleSheets.includes(fontSheet)
+      if (!!fontText !== on)
+        document.adoptedStyleSheets = fontText
+          ? [...document.adoptedStyleSheets, fontSheet]
+          : document.adoptedStyleSheets.filter(s => s !== fontSheet)
+      draw(next)
+      held = next
+      shown = { surface: p.surface, v: p.v }
+      return true
+    },
+    destroy() {
+      if (!live) return
+      live = false
+      views.delete(el)
+      for (const [n, v, pr] of saved)
+        if (v) el.style.setProperty(n, v, pr)
+        else el.style.removeProperty(n)
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        s => s !== fontSheet,
+      )
+      root.adoptedStyleSheets = []
+      abort.abort()
+      root.replaceChildren()
+    },
+  }
+  views.set(el, view)
+  return view
 }
 
 // the lists are only for tests until the mount reads them; `@__PURE__` lets the bundle drop what mountSurface does not use
