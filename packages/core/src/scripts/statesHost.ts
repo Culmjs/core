@@ -50,7 +50,7 @@ export function hostStates(
       .forEach(s => {
         const [ev, v, a, x] = s.split(':'),
           k = O + a,
-          h = el.closest('[' + k + ']')
+          h = /^[\w-]+$/.test(a) ? el.closest('[' + k + ']') : null
         let u: (() => void) | undefined | 0
         const f = (): (() => void) | undefined => {
           if (v == 'set' || v == 'toggle' || v == 'step') {

@@ -33,6 +33,8 @@ class El {
     this.ls.set(t, [...(this.ls.get(t) ?? []), f])
   }
   closest(sel: string): El | null {
+    // a real browser throws on a selector that is not valid CSS
+    if (!/^\[[\w-]+\]$/.test(sel)) throw new SyntaxError(sel)
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- a DOM stub walks its own parent chain
     for (let e: El | undefined = this; e; e = e.parent)
       if (e.matches(sel)) return e
@@ -335,4 +337,13 @@ test('a toggle sets aria-expanded; Escape closes it and returns the focus to its
   assert.equal(holder.getAttribute('data-s-menu'), 'off')
   assert.equal(btn.getAttribute('aria-expanded'), 'false')
   assert.deepEqual(btn.calls, ['focus'])
+})
+
+test('a goTo trigger does not stop the triggers after it', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const link = new El(holder, { 'data-s-on': 'click:goTo:%2Fabout%3Fa%3D1' })
+  const btn = new El(holder, { 'data-s-on': 'click:set:tab:b' })
+  run([link, btn])
+  btn.fire('click')
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
 })
