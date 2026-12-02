@@ -1,5 +1,5 @@
 // Writes packages/core/src/scripts/scriptsMin.ts: the shipped page scripts, minified from their readable sources.
-// Run `npm run gen:scripts` after changing a script source. esbuild comes with tsx.
+// Run `npm run gen:scripts` after changing a script source. esbuild is a pinned devDependency of this repo.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
