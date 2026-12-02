@@ -1,3 +1,131 @@
 # @culmjs/surface
 
-Experimental. Server mode (`createSurface` in Node) and client mode (`@culmjs/surface/client`, the same `createSurface` loaded in the browser). The mount and full documentation follow.
+Experimental. Server mode: `createSurface` in Node. Client mode: the same `createSurface`, loaded in the browser from `@culmjs/surface/client`. Either way the browser runs `mountSurface`. Proved only in Chromium.
+
+A surface is a one-page Culm document that a product draws in part of its own page. [surfaces.md](../../docs/app/surfaces.md) is the behaviour reference: the profile, the operations, the refusals, the patch and the mount.
+
+## Set up
+
+Nothing is on npm yet. In a checkout of this repository run `npm run pack:all`, which writes the tarballs to `.pack/`. Install `.pack/culmjs-surface-0.0.0.tgz`. `@culmjs/core` is a peer dependency: install `.pack/culmjs-core-0.0.0.tgz` too. Node 22.18 or later.
+
+| Entry                    | Where   | What it holds                                                                                                                |
+| ------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `@culmjs/surface`        | Node    | `createSurface`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement` and `SurfaceEvent` |
+| `@culmjs/surface/mount`  | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                               |
+| `@culmjs/surface/client` | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                   |
+
+## Server mode
+
+```ts
+import { createRegistry } from '@culmjs/core'
+import { createSurface } from '@culmjs/surface'
+
+const registry = createRegistry()
+const profile = {
+  kinds: ['column', 'text'],
+  blocks: [],
+  layout: 'desktop' as const,
+  elements: 40,
+  depth: 6,
+}
+
+// `look` is a Culm site's `look`, from its site.json
+const made = createSurface({ registry, profile, look })
+if (!made.ok) throw new Error(made.problems[0].message)
+const { surface } = made
+
+const result = surface.apply([
+  {
+    op: 'add',
+    tree: surface.page.tree,
+    parent: surface.page.root,
+    index: 0,
+    node: { kind: 'text', props: { runs: [{ text: 'Hello' }] } },
+  },
+])
+if (result.ok) {
+  // send result.patch to the browser
+} else {
+  // result.problems says what was refused; nothing changed
+}
+```
+
+`createSurface`, `apply` and `setData` are synchronous and return problems. They never throw.
+
+Options of `createSurface`:
+
+- `registry`: the registry the document is checked and drawn with.
+- `profile`: `{ kinds, blocks, layout, elements, depth }`. See [the profile](../../docs/app/surfaces.md#profile-and-limits).
+- `look`: a Culm site's look. Give either `look` or `document`.
+- `document`: a saved `SiteDocument`, instead of `look`.
+- `revision`: the saved document's revision. Only with `document`.
+- `data`: the rows for lists and other sources.
+- `links`: the `Links` that turn a file id into an address.
+- `icons`: the site's icons.
+- `fonts`: the site's fonts.
+- `fontBase`: the address that font files load from.
+
+`apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
+
+- `baseRevision` makes the batch fail with `REVISION_CONFLICT` if the surface is at another revision.
+- `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered.
+
+`setData(data)` replaces all the rows. `setData({ rows: {} })` clears them. A call made while a change is being drawn (from code of yours that the drawing calls) is refused.
+
+## In the browser
+
+```ts
+import { mountSurface } from '@culmjs/surface/mount'
+
+const view = mountSurface(el, {
+  onAction: event => send(event), // your transport, to your server
+})
+```
+
+How a patch gets from the server to `view.patch` is the product's own transport. Send each `patch` from `apply` or `setData` to `view.patch`.
+
+- If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
+- `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it.
+- `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
+
+Behaviour of the patch and the mount: [the patch](../../docs/app/surfaces.md#the-patch), [the mount](../../docs/app/surfaces.md#the-mount).
+
+## Client mode
+
+Load the module when it is first needed:
+
+```ts
+const { createSurface, createRegistry } =
+  await import('<served path>/client.js')
+```
+
+Then make the surface with the same calls as in server mode, and send each patch to `view.patch` as above.
+
+- Use the `createRegistry` this module exports, not a second copy of `@culmjs/core`.
+- The module is large ([limits.md](../../docs/app/limits.md#culmjssurface)), so load it only when needed.
+- It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
+- Values from `onAction` must still be checked by your server.
+
+## Saving and restoring
+
+Save `surface.state()`, which is `{ document, revision }`. Rows are not in it.
+
+Restore with `createSurface({ ...sameOptions, document, revision, data })`. Leave `id` out. The restored surface takes a new id and its `v` starts again at 1. The mount applies a full state from a new id and keeps typed text.
+
+Only the latest request key is remembered, and none survives a restart. A retry across a restart needs `baseRevision`.
+
+A client-mode `state()` comes from the browser, so the person can change it. If a server restores it, a `required: true` node the person removed stays gone, because the check compares against the document you hand in. Keep the saved document on the server, or check it before restoring.
+
+## The page policy
+
+If your page's policy blocks `style` attributes, add `style-src-attr 'unsafe-inline'`. The compiled surface writes `style` attributes (background images, shapes), and the spike found a `style` attribute set by script blocked under `style-src 'self'`. This was not run under a page policy. Font loading under a restrictive `font-src`, and the host's own inline `display` and `contain`, were not run either.
+
+Files load only from what `links.file` returns, and fonts only from `fontBase`, so the policy must allow those addresses.
+
+## Limits
+
+- A plug-in kind whose `tag()` returns a tag outside the mount's lists makes `view.patch` throw on a patch `createSurface` accepted. Register only plug-in kinds whose tags and attributes are on those lists: `TAGS`, `ATTRS` and `data-s-*` in `packages/surface/src/mountHost.ts`.
+- Compiling is synchronous and blocks the server's event loop (in client mode, the page's main thread). Limit how many surfaces a server runs at once.
+- State lives in one process. Keep one instance per surface, or restore from `state()`.
+- Not built for a surface inside a Culm-built page or a frame.
+- Ceilings and measured figures: [limits.md](../../docs/app/limits.md#culmjssurface). What the browser cannot stop: [surfaces.md](../../docs/app/surfaces.md#not-prevented). What was not tested: [surfaces.md](../../docs/app/surfaces.md#not-tested).
