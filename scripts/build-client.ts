@@ -1,0 +1,31 @@
+// Bundles packages/surface/src/client.ts for the browser. Run by the surface
+// package's `prepack` and by tests; the output is never committed.
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { buildSync } from 'esbuild'
+
+export function renderClient(): string {
+  return buildSync({
+    entryPoints: [
+      fileURLToPath(
+        new URL('../packages/surface/src/client.ts', import.meta.url),
+      ),
+    ],
+    bundle: true,
+    format: 'esm',
+    target: 'es2022',
+    platform: 'browser',
+    minify: true,
+    conditions: ['@culmjs/source'],
+    legalComments: 'none',
+    write: false,
+  }).outputFiles[0].text
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  writeFileSync(resolve(process.argv[2]!), renderClient())
+}

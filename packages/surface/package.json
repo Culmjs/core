@@ -17,13 +17,18 @@
       "@culmjs/source": "./src/mount.js",
       "types": "./dist/mount.d.ts",
       "default": "./dist/mount.js"
+    },
+    "./client": {
+      "@culmjs/source": "./src/client.ts",
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "prepack": "tsc -p tsconfig.build.json && cp src/mount.js src/mount.d.ts dist/"
+    "prepack": "tsc -p tsconfig.build.json && cp src/mount.js src/mount.d.ts dist/ && node --import tsx ../../scripts/build-client.ts dist/client.js"
   },
   "peerDependencies": {
     "@culmjs/core": "0.0.0"

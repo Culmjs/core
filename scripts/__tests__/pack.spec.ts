@@ -120,7 +120,12 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
     const surfaceFiles = run('tar', ['-tzf', join(packDir, surface)], tmp)
       .split('\n')
       .filter(Boolean)
-    for (const f of ['package/dist/mount.js', 'package/dist/mount.d.ts'])
+    for (const f of [
+      'package/dist/mount.js',
+      'package/dist/mount.d.ts',
+      'package/dist/client.js',
+      'package/dist/client.d.ts',
+    ])
       assert.ok(surfaceFiles.includes(f), `surface missing ${f}`)
     assert.ok(
       !surfaceFiles.includes('package/dist/mountHost.js'),
@@ -172,6 +177,23 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
         '--input-type=module',
         '-e',
         "const m = await import('@culmjs/surface/mount'); if (typeof m.mountSurface !== 'function') process.exit(1)",
+      ],
+      app,
+    )
+    assert.doesNotMatch(
+      readFileSync(
+        join(app, 'node_modules/@culmjs/surface/dist/client.js'),
+        'utf8',
+      ),
+      /\bimport\s*[\s{("'*]/,
+      'client.js is not bundled',
+    )
+    run(
+      'node',
+      [
+        '--input-type=module',
+        '-e',
+        "const m = await import('@culmjs/surface/client'); if (typeof m.createSurface !== 'function' || typeof m.createRegistry !== 'function') process.exit(1)",
       ],
       app,
     )
