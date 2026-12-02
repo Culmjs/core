@@ -32,46 +32,102 @@ export function mountSurface(
   let live = true
   let shown: { surface: string; v: number } | undefined
   let held = new Map<string, PatchElement>()
+  let parents = new Map<string, string>()
   let cssText = ''
   let fontText = ''
   const els = new Map<string, Element>()
 
+  const nm = (tag: string, svg: boolean) =>
+    svg && Object.hasOwn(SVG_CASE, tag) ? SVG_CASE[tag]! : tag
   const create = (tag: string, svg: boolean) =>
     svg
-      ? document.createElementNS(
-          SVG,
-          Object.hasOwn(SVG_CASE, tag) ? SVG_CASE[tag]! : tag,
-        )
+      ? document.createElementNS(SVG, nm(tag, svg))
       : document.createElement(tag)
+  const applied = new WeakMap<Element, Record<string, string>>() // the attributes last written
+  const inline = new WeakSet<Element>() // elements without an id of their own
+  // a state attribute the element already has keeps its value
+  const keeps = (n: string) =>
+    n !== 'data-s-on' &&
+    (STATE_ATTR.test(n) || n === 'aria-expanded' || n === 'aria-selected')
   const setAttrs = (
     x: Element,
     svg: boolean,
     was: Record<string, string>,
     now: Record<string, string>,
   ) => {
-    const name = (n: string) =>
-      svg && Object.hasOwn(SVG_CASE, n) ? SVG_CASE[n]! : n
     for (const n of Object.keys(was))
-      if (!Object.hasOwn(now, n)) x.removeAttribute(name(n))
+      if (!Object.hasOwn(now, n)) x.removeAttribute(nm(n, svg))
     for (const [n, v] of Object.entries(now))
-      if (!Object.hasOwn(was, n) || was[n] !== v) x.setAttribute(name(n), v)
+      if (
+        (!Object.hasOwn(was, n) || was[n] !== v) &&
+        !(keeps(n) && x.hasAttribute(nm(n, svg)))
+      )
+        x.setAttribute(nm(n, svg), v)
+    applied.set(x, now)
   }
-  // children in `content` order; adjacent text is one node and empty text none, as the parser would make it
+  // the ids a content lists, with whether each is in the SVG namespace, through inline elements
+  const refs = (content: Content[], svg: boolean): [string, boolean][] =>
+    content.flatMap(c =>
+      typeof c === 'string'
+        ? []
+        : 'tag' in c
+          ? refs(c.content, svg || c.tag === 'svg')
+          : [[c.id, svg] as [string, boolean]],
+    )
+  // children in `content` order; adjacent text is one node and empty text none, as the parser would make it.
+  // Text and inline elements are reused by position and tag; an element that holds the focus is never moved.
   const fill = (x: Element, svg: boolean, content: Content[]) => {
-    const kids: (string | Element)[] = []
+    const want: Content[] = []
     for (const c of content)
       if (typeof c === 'string') {
-        if (typeof kids.at(-1) === 'string') kids.push(kids.pop() + c)
-        else if (c) kids.push(c)
-      } else kids.push('tag' in c ? build(c, svg) : els.get(c.id)!)
-    x.replaceChildren(...kids)
-  }
-  const build = (e: PatchElement, inSvg: boolean): Element => {
-    const svg = inSvg || e.tag === 'svg'
-    const x = create(e.tag, svg)
-    setAttrs(x, svg, {}, e.attrs)
-    fill(x, svg, e.content)
-    return x
+        if (typeof want.at(-1) === 'string') want.push(want.pop() + c)
+        else if (c) want.push(c)
+      } else want.push(c)
+    const old = [...x.childNodes]
+    const kids = want.map((c, i): Node => {
+      const cur = old[i]
+      if (typeof c === 'string') {
+        if (cur?.nodeType !== 3) return document.createTextNode(c)
+        if ((cur as Text).data !== c) (cur as Text).data = c
+        return cur
+      }
+      if (!('tag' in c)) return els.get(c.id)!
+      const s = svg || c.tag === 'svg'
+      const was = cur instanceof Element ? applied.get(cur) : undefined
+      if (
+        cur instanceof Element &&
+        inline.has(cur) &&
+        was &&
+        cur.localName === nm(c.tag, s) &&
+        was.type === c.attrs.type &&
+        was['data-key'] === c.attrs['data-key']
+      ) {
+        setAttrs(cur, s, was, c.attrs)
+        fill(cur, s, c.content)
+        return cur
+      }
+      const made = create(c.tag, s)
+      inline.add(made)
+      setAttrs(made, s, {}, c.attrs)
+      fill(made, s, c.content)
+      return made
+    })
+    const keep = new Set(kids)
+    for (const c of old) if (!keep.has(c)) c.remove()
+    const at = kids.findIndex(k => k.contains(root.activeElement))
+    const put = (k: Node, i: number) => {
+      if (x.childNodes[i] !== k) x.insertBefore(k, x.childNodes[i] ?? null)
+    }
+    if (at < 0) kids.forEach(put)
+    else {
+      kids.slice(0, at).forEach(put)
+      if (kids[at]!.parentNode !== x) put(kids[at]!, at)
+      let prev = kids[at]!
+      for (const k of kids.slice(at + 1)) {
+        if (prev.nextSibling !== k) x.insertBefore(k, prev.nextSibling)
+        prev = k
+      }
+    }
   }
 
   const draw = (next: Map<string, PatchElement>) => {
@@ -81,43 +137,60 @@ export function mountSurface(
         els.delete(id)
       }
     const svgOf = new Map<string, boolean>() // whether an id's element is in the SVG namespace
+    const parent = new Map<string, string>()
     const fresh = new Set<string>()
     for (const [id, e] of next) {
       const svg = (svgOf.get(id) ?? false) || e.tag === 'svg'
       svgOf.set(id, svg)
-      for (const c of e.content)
-        if (typeof c !== 'string' && !('tag' in c)) svgOf.set(c.id, svg)
+      for (const [c, s] of refs(e.content, svg)) {
+        svgOf.set(c, s)
+        parent.set(c, id)
+      }
       const old = held.get(id)
-      if (!old || old.tag !== e.tag || !els.has(id)) {
+      // kept only while its tag, type, field key and parent are the same
+      if (
+        !old ||
+        !els.has(id) ||
+        old.tag !== e.tag ||
+        old.attrs.type !== e.attrs.type ||
+        old.attrs['data-key'] !== e.attrs['data-key'] ||
+        parents.get(id) !== parent.get(id)
+      ) {
         els.set(id, create(e.tag, svg))
         fresh.add(id)
       }
       setAttrs(els.get(id)!, svg, fresh.has(id) ? {} : old!.attrs, e.attrs)
     }
-    for (const [id, e] of next) {
-      const same =
-        JSON.stringify(held.get(id)?.content) === JSON.stringify(e.content)
-      const kids = e.content.some(
-        c => typeof c !== 'string' && !('tag' in c) && fresh.has(c.id),
+    for (const [id, e] of next)
+      if (
+        fresh.has(id) ||
+        JSON.stringify(held.get(id)?.content) !== JSON.stringify(e.content) ||
+        refs(e.content, false).some(([c]) => fresh.has(c))
       )
-      if (!same || kids || fresh.has(id))
         fill(els.get(id)!, svgOf.get(id)!, e.content)
-    }
-    root.replaceChildren(els.get('')!)
+    parents = parent
+    const top = els.get('')!
+    if (root.firstChild !== top || root.childNodes.length !== 1)
+      root.replaceChildren(top)
   }
 
   const view: SurfaceView = {
-    patch(p) {
+    patch(patch) {
       if (!live) throw new Error('The view was destroyed.')
+      let p: Patch
+      try {
+        p = structuredClone(patch) // only checked data is drawn, and each getter is read once
+      } catch {
+        return bad('is malformed: it cannot be copied')
+      }
       checkPatch(p)
       const v = verdict(p, shown)
       if (v !== 'apply') return v === 'ignore'
       const next = mergeEntries(p, held)
-      if (p.from === 0) cssText = fontText = ''
-      if (p.css !== undefined && p.css !== cssText)
-        css.replaceSync((cssText = p.css))
-      if (p.fonts !== undefined) fontText = p.fonts
-      fontSheet.replaceSync(fontText)
+      const c = p.css ?? (p.from === 0 ? '' : cssText)
+      if (c !== cssText) css.replaceSync((cssText = c))
+      const f = p.fonts ?? (p.from === 0 ? '' : fontText)
+      if (f !== fontText) fontSheet.replaceSync((fontText = f))
       const on = document.adoptedStyleSheets.includes(fontSheet)
       if (!!fontText !== on)
         document.adoptedStyleSheets = fontText

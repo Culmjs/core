@@ -12,8 +12,11 @@ import type { Patch } from '../src/index.ts'
 import {
   everything,
   fullState,
+  home,
   HOSTILE_PATCHES,
+  listDoc,
   make,
+  rows,
   text,
 } from '../__tests__/kit.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
@@ -233,3 +236,308 @@ function font() {
   ok(s.apply([text('t', 'Hi', { style: { base: { font: 'cat:inter' } } })]))
   return s
 }
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+const el = (tag: string, content: unknown[] = [], attrs = {}) => ({
+  tag,
+  attrs,
+  content,
+})
+const state = (surface: string, from: number, v: number, nodes: object) =>
+  ({ surface, from, v, nodes }) as unknown as Patch
+
+test('patch after patch draws what a fresh mount of the snapshot draws', async () => {
+  const s = make({
+    look: undefined,
+    document: listDoc(),
+    data: rows(['a', 'A'], ['b', ''], ['c', 'C']),
+  })
+  const styled = {
+    op: 'add',
+    tree: home,
+    parent: 'row',
+    index: 0,
+    node: {
+      id: 'x',
+      kind: 'text',
+      props: { runs: [{ text: 'X' }] },
+      style: { base: { color: 'brand' } },
+    },
+  }
+  const steps = [
+    () => s.apply([styled] as never),
+    () => s.apply([{ op: 'setText', tree: home, id: 'plain', text: 'Z' }]),
+    () =>
+      s.apply([
+        { op: 'move', tree: home, id: 'plain', parent: 'homeroot', index: 0 },
+      ]),
+    () => s.apply([{ op: 'remove', tree: home, id: 'tt' }]),
+    () => s.setData(rows(['c', 'C'], ['a', 'A'], ['b', ''])),
+    () => s.setData(rows(['c', 'C'], ['a', 'A'])),
+    () =>
+      s.apply([
+        { op: 'setProps', tree: home, id: 'row', props: {}, name: 'renamed' },
+      ]),
+  ]
+  await p.load({ hosts: ['host', 'other'] })
+  await p.mount()
+  assert.equal(await p.send(s.snapshot()), true)
+  for (const [i, step] of steps.entries()) {
+    assert.equal(await p.send(ok(step()).patch), true, `step ${i}`)
+    await p.mount('other')
+    assert.equal(await p.send(s.snapshot(), 'other'), true)
+    assert.deepEqual(await p.dom('host'), await p.dom('other'), `step ${i}`)
+  }
+})
+
+/** Focus the input at `sel`, type, caret at 3, count blurs. */
+const typeInto = (sel: string) =>
+  p.page.evaluate(`(() => {
+    const i = window.root.querySelector(${JSON.stringify(sel)})
+    window.blurs = 0
+    i.addEventListener('blur', () => window.blurs++)
+    i.focus()
+    i.value = 'typed'
+    i.setSelectionRange(3, 3)
+    window.input = i
+  })()`)
+const typed = () =>
+  p.page.evaluate<[string, boolean, number | null, number]>(
+    `(() => { const i = window.input
+      return [i.value, window.root.activeElement === i, i.selectionStart, window.blurs] })()`,
+  )
+const formOf = (id: string, ...children: object[]) => ({
+  op: 'add',
+  tree: home,
+  parent: 'homeroot',
+  index: 0,
+  node: { id, kind: 'form', children },
+})
+const fieldNode = (props: object = {}) => ({
+  id: 'f',
+  kind: 'field',
+  props: { name: 'name', label: 'Note', key: 'note', ...props },
+})
+const INPUT = '[data-id="f"] input[data-key]'
+
+test('typed text and focus survive an unrelated insert, a re-sort and a full state', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formOf('fm', fieldNode()),
+      text('o', 'O'),
+      text('p', 'P'),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await typeInto(INPUT)
+  assert.deepEqual(await typed(), ['typed', true, 3, 0])
+  await p.send(ok(s.apply([text('z', 'Z')])).patch)
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'move', tree: home, id: 'o', parent: 'homeroot', index: 0 },
+      ]),
+    ).patch,
+  )
+  assert.deepEqual(await typed(), ['typed', true, 3, 0])
+  const restart = make({
+    look: undefined,
+    document: s.state().document,
+    id: undefined,
+  })
+  assert.equal(await p.send(restart.snapshot()), true)
+  assert.deepEqual(await typed(), ['typed', true, 3, 0])
+})
+
+test('a node that changes parent, or a field whose type or key changes, loses its text', async () => {
+  const cases: [string, object, string?][] = [
+    ['parent', { op: 'move', tree: home, id: 'f', parent: 'fm2', index: 0 }],
+    [
+      'type',
+      { op: 'setProps', tree: home, id: 'f', props: { input: 'number' } },
+      'number',
+    ],
+    ['key', { op: 'setProps', tree: home, id: 'f', props: { key: 'other' } }],
+  ]
+  for (const [name, op, type] of cases) {
+    const s = make()
+    ok(s.apply([formOf('fm', fieldNode()), formOf('fm2')] as never))
+    await p.load()
+    await p.mount()
+    await p.send(s.snapshot())
+    await typeInto(INPUT)
+    await p.send(ok(s.apply([op as never])).patch)
+    const now = await p.page.evaluate<[boolean, string, string | null]>(
+      `(() => { const i = window.root.querySelector('[data-id="f"] input[data-key]')
+        return [i !== window.input, i.value, i.getAttribute('type')] })()`,
+    )
+    assert.equal(now[0], true, name)
+    assert.equal(now[1], '', name)
+    if (type) assert.equal(now[2], type, name)
+  }
+})
+
+test('a state attribute keeps the value it has now', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'bx',
+          kind: 'box',
+          state: [{ name: 'menu', values: 'on-off', initial: 'off' }],
+        },
+      },
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const box = `window.root.querySelector('[data-id="bx"]')`
+  await p.page.evaluate(`{
+    const b = ${box}
+    b.setAttribute('data-s-menu', 'on')
+    b.setAttribute('aria-expanded', 'true')
+    window.klass = b.className
+  }`)
+  await p.send(
+    ok(
+      // the styled text before the box shifts the box's class
+      s.apply([text('st', 'S', { style: { base: { color: 'brand' } } })]),
+    ).patch,
+  )
+  assert.deepEqual(
+    await p.page.evaluate(
+      `[${box}.className !== window.klass, ${box}.getAttribute('data-s-menu'), ${box}.getAttribute('aria-expanded')]`,
+    ),
+    [true, 'on', 'true'],
+  )
+})
+
+test('an id no parent lists is forgotten', async () => {
+  const s = make()
+  ok(s.apply([text('t', 'T')]))
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await p.page.evaluate(`window.root.querySelector('[data-id="t"]').mark = 1`)
+  await p.send(ok(s.apply([{ op: 'remove', tree: home, id: 't' }])).patch)
+  await p.send(ok(s.apply([text('t', 'T')])).patch)
+  assert.equal(
+    await p.page.evaluate(`window.root.querySelector('[data-id="t"]').mark`),
+    undefined,
+  )
+})
+
+test('an id nested in an inline element is drawn like a top-level one', async () => {
+  const at = (tag: string, v: number, from = 1) =>
+    state('s', from, v, {
+      '': el('div', [el('div', [{ id: 'p1' }])], { 'data-id': '' }),
+      p1: el(tag, ['hi'], { 'data-id': 'p1' }),
+    })
+  await p.load({ hosts: ['host', 'other'] })
+  await p.mount()
+  await p.send(at('p', 1, 0))
+  await p.send(at('h2', 2))
+  await p.mount('other')
+  await p.send(at('h2', 2, 0), 'other')
+  assert.deepEqual(await p.dom('host'), await p.dom('other'))
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id="p1"]').localName`,
+    ),
+    'h2',
+  )
+  const svg = state('v', 0, 1, {
+    '': el('div', [el('svg', [el('g', [{ id: 'c' }])])]),
+    c: el('rect', [], { 'data-id': 'c' }),
+  })
+  await p.mount()
+  await p.send(svg)
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id="c"]').namespaceURI`,
+    ),
+    SVG_NS,
+  )
+})
+
+test('a snapshot without css clears the old css; unchanged fonts keep their sheet', async () => {
+  const nodes = { '': el('div') }
+  const face = '@font-face{font-family:a;src:url(/fonts/a.woff2)}'
+  await p.load()
+  await p.mount()
+  const rules = `window.root.adoptedStyleSheets[0].cssRules.length`
+  await p.send({ ...state('s', 0, 1, nodes), css: '.a{color:red}' })
+  assert.equal(await p.page.evaluate(rules), 1)
+  await p.send(state('t', 0, 1, nodes))
+  assert.equal(await p.page.evaluate(rules), 0)
+  await p.send({ ...state('t', 1, 2, nodes), fonts: face })
+  await p.page.evaluate(
+    `window.sheet = document.adoptedStyleSheets.at(-1); window.rule = window.sheet.cssRules[0]`,
+  )
+  await p.send({ ...state('t', 2, 3, nodes), fonts: face })
+  await p.send(state('t', 3, 4, nodes))
+  assert.equal(
+    await p.page.evaluate(
+      `document.adoptedStyleSheets.at(-1) === window.sheet && window.sheet.cssRules[0] === window.rule`,
+    ),
+    true,
+  )
+})
+
+test('a patch is copied before it is read', async () => {
+  await p.load()
+  await p.mount()
+  assert.equal(
+    await p.page.evaluate(`(() => {
+      let n = 0
+      const good = { '': { tag: 'div', attrs: {}, content: [] } }
+      const evil = { '': { tag: 'iframe', attrs: {}, content: [] } }
+      window.views.host.patch({ surface: 's', from: 0, v: 1, get nodes() { return n++ ? evil : good } })
+      return window.root.querySelector('iframe') === null && window.root.querySelector('div') !== null
+    })()`),
+    true,
+  )
+  for (const bad of ['new Proxy({}, {})', '{ nodes: {}, f() {} }'])
+    assert.match(
+      await p.page.evaluate<string>(
+        `(() => { try { window.views.host.patch(${bad}) } catch (e) { return e.message } })()`,
+      ),
+      /^The patch /,
+    )
+  // a held entry the caller changes afterwards cannot change a later draw
+  await p.mount()
+  assert.equal(
+    await p.page.evaluate(`(() => {
+      const e = (tag, content) => ({ tag, attrs: {}, content })
+      const top = e('div', [{ id: 'a' }])
+      window.views.host.patch({ surface: 's', from: 0, v: 1, nodes: { '': top, a: e('p', ['x']) } })
+      top.content.push(e('iframe', []))
+      window.views.host.patch({ surface: 's', from: 1, v: 2, nodes: { a: e('h2', ['x']) } })
+      return window.root.querySelector('iframe') === null && window.root.querySelector('h2') !== null
+    })()`),
+    true,
+  )
+})
+
+test('destroy on a host with no inline display or contain removes them', async () => {
+  await p.load()
+  await p.mount()
+  await p.send(make().snapshot())
+  await p.page.evaluate('window.views.host.destroy()')
+  assert.deepEqual(
+    await p.page.evaluate(`(() => {
+      const s = document.querySelector('[data-host]').style
+      return [s.getPropertyValue('display'), s.getPropertyValue('contain'), s.getPropertyValue('width')]
+    })()`),
+    ['', '', '1200px'],
+  )
+})
