@@ -51,6 +51,9 @@ const plain = (v: unknown): v is Record<string, unknown> =>
   v !== null &&
   (Object.getPrototypeOf(v) === Object.prototype ||
     Object.getPrototypeOf(v) === null)
+/** A RangeError from very deep nesting becomes the patch's own error. */
+const deep = (e: unknown) =>
+  e instanceof RangeError ? new Error('The patch is nested too deeply.') : e
 const bad = (why: string): never => {
   throw new Error(`The patch ${why}.`)
 }
@@ -69,6 +72,14 @@ function checkElement(e: unknown): void {
       bad(`is malformed: the value of ${name} is not text`)
     if (!ATTRS.has(name) && !STATE_ATTR.test(name))
       bad(`holds an attribute that is not allowed: ${name}`)
+    // the compiler writes `name` only on `details`, every `id` with a dash (`w-...`) and `method` only as `dialog`; none may clobber a DOM property
+    if (name === 'name' && e.tag !== 'details')
+      bad(`holds an attribute that is not allowed: ${name}`)
+    if (
+      (name === 'id' && !(v as string).includes('-')) ||
+      (name === 'method' && v !== 'dialog')
+    )
+      bad(`holds a value that is not allowed: ${name}`)
     if ((ADDRESS as readonly string[]).includes(name) && !urlOk(v as string))
       bad(`holds an address that is not allowed: ${name}`)
   }
@@ -95,7 +106,11 @@ export function checkPatch(p: unknown): asserts p is Patch {
     !plain(p.nodes)
   )
     bad('is malformed')
-  for (const e of Object.values((p as Patch).nodes)) checkElement(e)
+  try {
+    for (const e of Object.values((p as Patch).nodes)) checkElement(e)
+  } catch (e) {
+    throw deep(e)
+  }
 }
 
 /** The entries after `patch`, in tree order from '': a full state (`from` 0) replaces `held`; a partial one is laid over it. Ids are read with `Object.hasOwn`. Throws on a missing '' or a missing, repeated or circular reference. Ids nothing reaches are left out. */
@@ -128,7 +143,11 @@ export function mergeEntries(
     walk(e!)
     path.delete(id)
   }
-  visit('')
+  try {
+    visit('')
+  } catch (e) {
+    throw deep(e)
+  }
   return out
 }
 
@@ -152,11 +171,15 @@ export function nodeOf(dataId: string): { node: string; row?: string } {
   for (const s of rest) {
     const hex = /^k((?:[0-9a-f]{2})*)$/.exec(s)?.[1]
     if (hex !== undefined)
-      return {
-        node,
-        row: new TextDecoder().decode(
-          Uint8Array.from(hex.match(/../g) ?? [], h => parseInt(h, 16)),
-        ),
+      try {
+        return {
+          node,
+          row: new TextDecoder('utf-8', { fatal: true }).decode(
+            Uint8Array.from(hex.match(/../g) ?? [], h => parseInt(h, 16)),
+          ),
+        }
+      } catch {
+        return { node } // not UTF-8: no row
       }
   }
   return { node }

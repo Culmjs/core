@@ -142,4 +142,20 @@ test('node and row from an id', () => {
   assert.deepEqual(nodeOf('x~3'), { node: 'x' })
   assert.deepEqual(nodeOf('f~kc3a9'), { node: 'f', row: 'é' })
   assert.deepEqual(nodeOf('constructor~k31'), { node: 'constructor', row: '1' })
+  assert.deepEqual(nodeOf('x~kff'), { node: 'x' })
+})
+
+test('a very deep patch is refused as a patch', () => {
+  let inner: PatchElement = el('b')
+  for (let i = 0; i < 100000; i++) inner = el('b', [inner])
+  const p = patch({ nodes: { '': inner } })
+  assert.throws(() => checkPatch(p), /^Error: The patch /)
+  const nodes: Record<string, PatchElement> = { '': el('div', [{ id: '0' }]) }
+  for (let i = 0; i < 100000; i++)
+    nodes[String(i)] = el('p', [{ id: String(i + 1) }])
+  nodes['100000'] = el('p')
+  assert.throws(
+    () => mergeEntries(patch({ nodes }), new Map()),
+    /^Error: The patch /,
+  )
 })

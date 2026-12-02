@@ -565,6 +565,54 @@ export const HOSTILE_PATCHES: {
   })),
   ...(
     [
+      ['Href', 'javascript:alert(1)'],
+      ['ONCLICK', 'x'],
+      ['name', 'x'],
+    ] as const
+  ).map(([name, v]) => ({
+    name: `attribute ${name} (case or place)`,
+    patch: withAttr(name, v),
+    reason: new RegExp(`attribute that is not allowed: ${name}`),
+  })),
+  {
+    name: 'tag SCRIPT',
+    patch: holding({ a: el('SCRIPT') }),
+    reason: /tag that is not allowed: SCRIPT/,
+  },
+  {
+    name: 'img name getElementById',
+    patch: holding({ a: el('img', { name: 'getElementById', src: '/x' }) }),
+    reason: /attribute that is not allowed: name/,
+  },
+  {
+    name: 'form name cookie',
+    patch: holding({ a: el('form', { name: 'cookie' }) }),
+    reason: /attribute that is not allowed: name/,
+  },
+  {
+    name: 'id without a dash',
+    patch: withAttr('id', 'cookie'),
+    reason: /value that is not allowed: id/,
+  },
+  {
+    name: 'method get',
+    patch: holding({ a: el('form', { method: 'get' }) }),
+    reason: /value that is not allowed: method/,
+  },
+  {
+    name: '__proto__ as an attribute name',
+    patch: holding({
+      a: { tag: 'a', attrs: JSON.parse('{"__proto__":"x"}'), content: [] },
+    }),
+    reason: /attribute that is not allowed: __proto__/,
+  },
+  {
+    name: '__proto__ as an id reference',
+    patch: holding({ '': el('div', {}, [{ id: '__proto__' }]) }),
+    reason: /missing the entry "__proto__"/,
+  },
+  ...(
+    [
       ['href', 'javascript:alert(1)'],
       ['href', ' javascript:x'],
       ['href', 'java\tscript:x'],
@@ -578,7 +626,7 @@ export const HOSTILE_PATCHES: {
   ).map(([name, v]) => ({
     name: `${name} ${JSON.stringify(v)}`,
     patch: withAttr(name, v),
-    reason: new RegExp(`not allowed: ${name}`),
+    reason: new RegExp(`address that is not allowed: ${name}`),
   })),
   ...(
     [
