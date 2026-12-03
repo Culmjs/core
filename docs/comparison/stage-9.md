@@ -20,9 +20,15 @@ What was done, with no model call: the harness was built to that protocol, the s
    - which token count the 1.2× test uses: code tokens, or code plus reasoning tokens.
 5. **Choices the protocol leaves open, found while building the harness.** Each is a value in the harness's `config.json`, and the harness refuses `--paid` while any is unset:
    - **Repair turn:** `in-place` (the repair is applied to what the generation drew) or `regenerate` (the repair draws from empty). This changes the token totals. In-place counts the final turn's refusals plus the final state's problems.
-   - **Runs not completed** (crash, timeout, rate limit): `exclude` from the defect test, or `count-as-defect`. They are always left out of the token test, and are never retried, because records are written once.
+   - **Runs not completed** (a timeout, a rate limit, a provider error or a content filter, all from the model or the gateway): `exclude` from the defect test, or `count-as-defect`. They are always left out of the token test, and are never retried, because records are written once. A failure in the harness itself (the browser, a driver) is not a run that did not complete: it stops the series, prints the run and the cause, and writes no record, so that run can be made again.
    - **Upper 95% bound** of the bootstrap: the 95th percentile (one-sided) or the 97.5th (two-sided interval).
    - **Ruling 15 reading:** confirm the reading recorded under "Defects" in the protocol (harness-run checks are the defect measure for every arm). A paid run needs it confirmed.
+   - **Lines that are not ops (prose, code fences).** Culm's stream refuses every non-blank line that is not a JSON op, and gives it the code `INVALID_OPERATION`, the same code as a bad op. A model that writes "Here is the UI:" or fences its output therefore leaves refused lines, which the protocol counts as defects ("a refused stream line"). json-render's own stream compiler skips any line that does not start with `{`, and A2UI's parser treats text outside `<a2ui>` as text, so the same habit costs those arms nothing. Culm's format text says "one op per line" but not "no prose and no code fences". With in-place repair, a refused prose line in the generation costs a repair turn; one in the repair turn leaves a defect. The harness records, for every arm and turn, the count of lines that are not the arm's format, and reports a sensitivity row: the defect test again with Culm's refusals of such lines left out. That row is not part of the verdict. The owner chooses one of:
+     - (a) drop non-JSON lines in the Culm arm, as json-render's compiler does;
+     - (b) add one sentence to Culm's format text: no prose, no code fences. This changes `describeSurface`, so the Culm format text's sha256;
+     - (c) keep the rule as it stands and report the count.
+
+     **Recommendation: (b)**, with the non-op line count reported for every arm as the sensitivity row. It changes `describeSurface` in the product, so it is the owner's call; it is not implemented.
 6. **Confirmation of the packages the harness chose** (the protocol fixes only `@a2ui/react` 0.17.0). The freezing commit should list them:
 
 | Package               | Version | Why                                                                                                                                                                                                                        |
@@ -56,23 +62,24 @@ The harness is `packages-private/render-compare/`. It is git-ignored, so its fil
   - `tap-target`: an `a`, `button` or `input` drawn under 24 × 24 px, at 390 only.
   - The must-be-visible gate: each listed text drawn inside the root's box, and each listed button or field present with that name in the accessibility tree. It checks presence, not count: one "Done" button passes where four were asked.
   - Dropped or refused elements are counted per arm, each by its own behaviour:
-    - Culm: a refused stream line. A line of prose or a code fence is refused too, because the stream refuses it.
+    - Culm: a refused stream line. A line of prose or a code fence is refused too, with the code `INVALID_OPERATION` (see the open choice on lines that are not ops).
     - A2UI: a block the parser rejects, a message the renderer refuses, or a component the renderer holds but cannot draw (an unknown type, a missing child, a component not under the root). The renderer drew nothing for these in a test, and raised no error. The renderer-refusal path never fired in any fixture.
     - json-render: a line that starts like a patch but is not one, a spec the catalogue or `validateSpec` (errors and orphaned elements) refuses, or an unknown type. Other lines, such as prose or a code fence, are skipped, as json-render's own stream compiler skips them.
 - **Cross-check.** On the Culm arm, the probe's findings are set beside `measureNodes(..., within)`, read the same way at each width. They agreed on all seven hand-built Culm surfaces (no findings either way) and on a planted fixture: `overflow` at all three widths, and `off-screen` and `tap-target` at 390. `measureNodes` sees only `[data-id]` blocks, and records tap size for `a` and `button` only, not `input`. Planted defects also fired the probe (`off-screen` or `overflow`) and the refusal counts in the A2UI and json-render arms. `tap-target` has been seen firing only on the Culm arm; no hand output in the React arms drew a target under 24 px.
 - **Order and records.** Runs go in a shuffled order across arms and briefs, from a recorded seed, kept in `order.json` so that a resumed series keeps it. Each record is written once as `records/<brief>.<arm>.<n>.json` and an existing record is skipped. A record holds:
   - code and reasoning tokens apart, from the provider's usage, with the raw usage object kept;
-  - the brief's and the format text's sha256, the protocol commit and the repository HEAD;
+  - the brief's and the format text's sha256, the repository HEAD, and the protocol's identity: the last commit that changed the protocol file, read at run time;
   - the settings, with "temperature not sent";
   - the request the page blocked;
-  - each turn's output, refusals, findings and missing items;
+  - each turn's output, refusals, findings, missing items, and count of lines that are not the arm's format;
   - first paint and complete times.
-    A crash, timeout or rate limit is recorded as not completed, with the reason.
+    A timeout, rate limit, provider error or content filter is recorded as not completed, with the reason. Any other failure stops the series and writes no record.
 - **Analysis.**
   - Defects: one-sided exact conditional test of a common odds ratio over the brief strata, Culm against each other arm. Both tests must pass at alpha 0.05.
   - Tokens: a stratified bootstrap of Culm's mean over the leaner arm's mean, 10,000 resamples, with the seed recorded.
   - The pilot stop rule: every arm at most 2% defects.
   - The table per brief and arm. A self-test checks the exact test against Fisher's tea-tasting table (17/70).
+  - A sensitivity row, pre-registered here before any run: the same defect tests with Culm's refusals of lines that are not ops left out, and the count of such lines per arm and brief. It is reported beside the result and does not enter the verdict.
 
 ## Briefs
 
@@ -105,22 +112,24 @@ All 21 hand-written outputs (7 briefs × 3 arms) rendered with no refusal and no
 
 ## Dry run
 
-Two briefs (`form`, `list`), each arm, one run each, from hand-written output, with seed 20261203 and bootstrap seed 20261203. The `list` outputs carry planted faults:
+Two briefs (`form`, `list`), each arm, one run each, from hand-written output, with seed 20261203 and bootstrap seed 20261203. The recorded outputs carry planted faults:
 
-- Culm: a refused line, fixed in the repair turn.
-- json-render: a missing child, fixed in the repair turn.
-- A2UI: a rejected block, with no repair.
+- Culm `list`: a refused line, fixed in the repair turn.
+- json-render `list`: a missing child, fixed in the repair turn.
+- A2UI `list`: a rejected block, with no repair.
+- Prose and code-fence lines around the `list` output of every arm.
+- Culm `form`: a closing code fence after the ops, and a repair reply that is one sentence of prose and no op.
 
-This exercised the repair turn and both defect states. The A2UI count of 5 is one rejected block, then the two missing children counted after each turn: a problem the final state still holds is counted once per turn. The table's counts equal a recount over the six record files. Tokens here are `o200k_base` counts of hand-written text and say nothing about any arm.
+This exercised the repair turn, both defect states and the sensitivity row. The Culm `form` run is a defect only because of a refused prose line in its repair turn, so the sensitivity column shows 0 for it. In the Culm `list` run, the prose and fence lines were refused in the generation, which cost a repair turn, but the repair left no defect. The A2UI count of 5 is one rejected block, then the two missing children counted after each turn: a problem the final state still holds is counted once per turn. The table's counts equal a recount over the six record files. Tokens here are `o200k_base` counts of hand-written text and say nothing about any arm.
 
-| brief | arm        | runs | completed | runs with a defect left | refused or invalid renders |
-| ----- | ---------- | ---: | --------: | ----------------------: | -------------------------: |
-| form  | culm       |    1 |         1 |                       0 |                          0 |
-| form  | a2ui       |    1 |         1 |                       0 |                          0 |
-| form  | jsonrender |    1 |         1 |                       0 |                          0 |
-| list  | culm       |    1 |         1 |                       0 |                          2 |
-| list  | a2ui       |    1 |         1 |                       1 |                          5 |
-| list  | jsonrender |    1 |         1 |                       0 |                          1 |
+| brief | arm        | runs | completed | runs with a defect left | same, non-op line refusals left out | non-op lines | refused or invalid renders |
+| ----- | ---------- | ---: | --------: | ----------------------: | ----------------------------------: | -----------: | -------------------------: |
+| form  | culm       |    1 |         1 |                       1 |                                   0 |            2 |                          2 |
+| form  | a2ui       |    1 |         1 |                       0 |                                   0 |            0 |                          0 |
+| form  | jsonrender |    1 |         1 |                       0 |                                   0 |            0 |                          0 |
+| list  | culm       |    1 |         1 |                       0 |                                   0 |            3 |                          5 |
+| list  | a2ui       |    1 |         1 |                       1 |                                   1 |            1 |                          5 |
+| list  | jsonrender |    1 |         1 |                       0 |                                   0 |            3 |                          1 |
 
 The analysis script ran to its verdict line on these records. Its numbers come from hand-written text and test only the script.
 
@@ -129,8 +138,9 @@ No request left the machine:
 - The dry run replaces `fetch` with one that throws and counts its calls: 0 calls.
 - The browser page answers every request itself, and each record's list of blocked requests is empty.
 - The model-call function is reached only through `--paid`.
-- A self-check (`check.ts`) shows, with injected arguments and environment, that the harness refuses without `--paid`, refuses without the key, and refuses while any open value is unset.
-- `run.ts --phase pilot` without `--paid` exits 1 and names each reason, making no request.
+- A self-check (`check.ts`) shows, with injected arguments and environment, that the harness refuses without `--paid`, without the key, while any open value is unset, and while the protocol is a draft or has uncommitted changes.
+- A second self-check (`abort-check.ts`) plants a driver that throws on its second run: the series stops, and no record is written for that run.
+- `run.ts --phase pilot` without `--paid` exits 1 and names each reason, making no request. This held with the shipped `config.json` and again with every open value filled in.
 
 Not yet tested, because they need the gateway:
 
@@ -142,22 +152,23 @@ The pilot is the first test of all three. Read the pilot records before starting
 
 ## Commands, once authorised
 
-From the worktree root, after the owner's authorisation:
+From the worktree root, after the owner's authorisation. The freezing commit comes first: the harness reads the protocol's identity from git at run time, and refuses `--paid` while the protocol file has uncommitted changes, while its last commit is the draft `60d5435`, or while its status line still says DRAFT.
 
 1. Fill the open values in `packages-private/render-compare/config.json`.
-2. Write them and the package list above into the protocol, set its status to frozen, run `npm run format-check`, and commit `docs(comparison): freeze the stage 9 protocol`.
+2. Write them, the package list above and the rulings on the brief words and on lines that are not ops into the protocol. Set its status to frozen, run `npm run format-check`, and commit `docs(comparison): freeze the stage 9 protocol`. If the owner chose (b), the `describeSurface` change is committed first, and the Culm format text's new sha256 goes into the protocol.
 3. Then run:
 
 ```sh
-export AI_GATEWAY_API_KEY=...   # in the shell only, never in a file
-node --conditions=@culmjs/source --import tsx packages-private/render-compare/check.ts
+node --conditions=@culmjs/source --import tsx packages-private/render-compare/check.ts         # prints the protocol id and the unset values
+node --conditions=@culmjs/source --import tsx packages-private/render-compare/abort-check.ts
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/buildable.ts
+export AI_GATEWAY_API_KEY=...   # in the shell only, never in a file
 # pilot: the held-out brief x 3 arms x 5 runs = 15 runs
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/run.ts --phase pilot --paid --seed <seed>
 # read out/runs/pilot/records: provider pinning, reasoning effort and the reasoning usage field (turns[].usage.raw) must look right
 # main: 6 briefs x 3 arms x 15 runs = 270 runs
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/run.ts --phase main --paid --seed <seed>
-# table and pre-registered analysis, with the pilot's stop rule
+# table and pre-registered analysis, with the pilot's stop rule and the sensitivity row
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/analyze.ts packages-private/render-compare/out/runs/main --pilot packages-private/render-compare/out/runs/pilot --boot-seed <seed>
 ```
 
