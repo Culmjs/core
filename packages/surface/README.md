@@ -17,6 +17,7 @@ Nothing is on npm yet. In a checkout of this repository run `npm run pack:all`, 
 ## Server mode
 
 ```ts
+import { readFileSync } from 'node:fs'
 import { createRegistry } from '@culmjs/core'
 import { createSurface } from '@culmjs/surface'
 
@@ -30,6 +31,7 @@ const profile = {
 }
 
 // `look` is a Culm site's `look`, from its site.json
+const look = JSON.parse(readFileSync('site.json', 'utf8')).look
 const made = createSurface({ registry, profile, look })
 if (!made.ok) throw new Error(made.problems[0].message)
 const { surface } = made
@@ -92,11 +94,11 @@ Behaviour of the patch and the mount: [the patch](../../docs/app/surfaces.md#the
 
 ## Client mode
 
-Load the module when it is first needed:
+Load the module when it is first needed (the path is wherever your product serves `client.js`):
 
 ```ts
 const { createSurface, createRegistry } =
-  await import('<served path>/client.js')
+  await import('/assets/culm-surface/client.js')
 ```
 
 Then make the surface with the same calls as in server mode, and send each patch to `view.patch` as above.
