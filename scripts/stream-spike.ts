@@ -1,8 +1,8 @@
 // Generative UI spike (stage 9, part A): replays hand-written streams, one op per line, into a surface and prints every refusal.
 //   node --conditions=@culmjs/source --import tsx scripts/stream-spike.ts ['question name' ...]
 import { loadavg } from 'node:os'
-import { pathToFileURL } from 'node:url'
-import { transformSync } from 'esbuild'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { buildSync, transformSync } from 'esbuild'
 import {
   compileSurface,
   plan,
@@ -24,6 +24,7 @@ import {
 } from '../packages/surface/__tests__/kit.ts'
 import { openProduct } from '../packages/surface/__browser__/fixtures/page.ts'
 import { changed, entries } from '../packages/surface/src/patch.ts'
+import { renderMount } from './gen-scripts.ts'
 import { ask, percentile, type Outcome } from './surface-spike.ts'
 
 export type Replayed = { line: number; ok: boolean; problems?: Problem[] }
@@ -761,6 +762,118 @@ export async function probeBytes(): Promise<Omit<Outcome, 'question'>> {
   }
 }
 
+// ---- frame bytes ----
+
+/** A prototype MCP Apps view (SEP-1865, 2026-01-26): JSON-RPC over postMessage to the parent; the patch arrives as a tool result's `structuredContent`, and an action leaves as `tools/call` (a link as `ui/open-link`). */
+const FRAME_BRIDGE = `import { mountSurface } from './mountHost.ts'
+let id = 0
+const wait = new Map()
+const send = (method, params, reply) => {
+  const m = { jsonrpc: '2.0', method, params }
+  if (reply) wait.set((m.id = ++id), reply)
+  parent.postMessage(m, '*')
+}
+const draw = r => r && r.structuredContent && view.patch(r.structuredContent)
+const view = mountSurface(document.body.appendChild(document.createElement('div')), {
+  onAction: e =>
+    e.kind === 'goTo'
+      ? send('ui/open-link', { url: e.href }, () => {})
+      : send('tools/call', { name: e.action, arguments: e }, draw),
+})
+addEventListener('message', ({ source, data: m }) => {
+  if (source !== parent || !m || m.jsonrpc !== '2.0') return
+  const reply = wait.get(m.id)
+  if (reply) wait.delete(m.id), reply(m.result)
+  else if (m.method === 'ui/notifications/tool-result') draw(m.params)
+})
+send('ui/initialize', { protocolVersion: '2026-01-26', appCapabilities: {}, clientInfo: { name: 'culm-surface', version: '0' } }, () => {
+  send('ui/notifications/initialized', {})
+  const d = document.documentElement
+  new ResizeObserver(() => send('ui/notifications/size-changed', { width: d.scrollWidth, height: d.scrollHeight })).observe(d)
+})`
+
+/** The view as one HTML5 document, its script inline (the default CSP allows inline scripts only), built with `renderMount`'s settings. */
+export function frameDocument(): string {
+  const js = buildSync({
+    stdin: {
+      contents: FRAME_BRIDGE,
+      resolveDir: fileURLToPath(
+        new URL('../packages/surface/src/', import.meta.url),
+      ),
+      loader: 'ts',
+    },
+    bundle: true,
+    format: 'esm',
+    target: 'es2022',
+    platform: 'browser',
+    minify: true,
+    conditions: ['@culmjs/source'],
+    legalComments: 'none',
+    write: false,
+  }).outputFiles[0]!.text.trim()
+  if (/<\/script/i.test(js)) throw new Error('the bundle closes its own script')
+  return `<!doctype html><meta charset=utf-8><body><script type=module>${js}</script>`
+}
+
+export async function frameBytes(): Promise<Omit<Outcome, 'question'>> {
+  const doc = frameDocument()
+  const bytes = Buffer.byteLength(doc)
+  const probe = Buffer.byteLength(probeSurfaceMin())
+  const mount = Buffer.byteLength(renderMount())
+  // self-check: the document in a srcdoc frame (its script from a blob), this page playing host: handshake, one snapshot drawn, one press out
+  const s = make()
+  const c = s.apply([
+    {
+      op: 'add',
+      tree: HOME,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'go',
+        kind: 'button',
+        props: { label: 'Go' },
+        action: { name: 'save', description: 'Save it' },
+      },
+    },
+  ] as SurfaceOp[])
+  if (!c.ok) throw new Error(`fixture refused: ${JSON.stringify(c.problems)}`)
+  const p = await openProduct()
+  let ran: string
+  try {
+    await p.load()
+    ran = await p.page.evaluate<string>(`new Promise(done => {
+      const seen = []
+      const f = document.createElement('iframe')
+      // the measuring browser's policy allows 'self' and blob: scripts only, so the inline module moves to a blob here
+      const [head, js] = ${JSON.stringify(doc)}.split('<script type=module>')
+      const src = URL.createObjectURL(new Blob([js.slice(0, -'</script>'.length)], { type: 'text/javascript' }))
+      f.srcdoc = head + '<script type=module src=' + src + '></script>'
+      addEventListener('message', ({ data: m }) => {
+        seen.push(m.method)
+        if (m.method === 'ui/initialize') f.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, result: {} }, '*')
+        if (m.method === 'ui/notifications/initialized') {
+          f.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { content: [], structuredContent: ${JSON.stringify(s.snapshot())} } }, '*')
+          setTimeout(() => f.contentDocument.querySelector('div').shadowRoot.querySelector('[data-id=go]').click(), 50)
+        }
+        if (m.method === 'tools/call') done(seen.join(' ') + ' -> tools/call ' + JSON.stringify(m.params))
+      })
+      setTimeout(() => done('timed out after: ' + seen.join(' ')), 3000)
+      document.body.append(f)
+    })`)
+  } finally {
+    await p.close()
+  }
+  return {
+    verdict: bytes <= 11000 && bytes + probe <= 13000 ? 'pass' : 'fail',
+    detail: [
+      `frame document (mount + MCP Apps bridge, minified, inline module): ${bytes} B of 11,000 B; with the probe prototype (${probe} B): ${bytes + probe} B of 13,000 B`,
+      `mount.js alone, as renderMount builds it: ${mount} B`,
+      'bridge: ui/initialize -> ui/notifications/initialized; patch from ui/notifications/tool-result params.structuredContent and from tools/call results; press/submit -> tools/call { name: action, arguments: event }; goTo -> ui/open-link; ResizeObserver -> ui/notifications/size-changed. Not handled: host requests (ui/resource-teardown, ping), tool-input(-partial), host-context-changed.',
+      `run in a srcdoc frame, script from a blob: ${ran}`,
+    ].join('\n'),
+  }
+}
+
 const QUESTIONS: [string, () => Promise<Omit<Outcome, 'question'>>][] = [
   [
     'natural streams',
@@ -786,6 +899,7 @@ const QUESTIONS: [string, () => Promise<Omit<Outcome, 'question'>>][] = [
   ['checks in a surface', checksInSurface],
   ['pending content', pendingContent],
   ['probe bytes', probeBytes],
+  ['frame bytes', frameBytes],
 ]
 
 async function main() {
