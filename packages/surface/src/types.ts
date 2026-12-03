@@ -1,3 +1,4 @@
+import type { Problem, SurfaceOp } from '@culmjs/core'
 export type PatchElement = {
   tag: string
   attrs: Record<string, string>
@@ -26,3 +27,18 @@ export type SurfaceEvent =
     }
   | { kind: 'press'; node: string; row?: string; action: string }
   | { kind: 'goTo'; href: string }
+
+/** One counted line of a stream: the op as applied, or why it was refused. */
+export type LineResult =
+  | { line: number; ok: true; op: SurfaceOp }
+  | { line: number; ok: false; problems: Problem[] }
+/** `stopped` is set on every step from the one that hit the limit or followed `close`, and nothing more is applied. */
+export type StreamStep = {
+  lines: LineResult[]
+  patches: Patch[]
+  stopped?: Problem
+}
+export type SurfaceStream = {
+  write(chunk: string): StreamStep
+  close(): StreamStep & { applied: number; refused: number }
+}

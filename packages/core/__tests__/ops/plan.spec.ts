@@ -7,6 +7,7 @@ import {
   OP_NAMES,
   plan,
 } from '../../src/ops/plan.ts'
+import * as projection from '../../src/ops/projection.ts'
 import type {
   Allow,
   ChangeRequest,
@@ -155,6 +156,8 @@ test('201 operations: RESOURCE_LIMIT_EXCEEDED; 200 are planned', () => {
 
 test('a request over 1,000,000 characters: RESOURCE_LIMIT_EXCEEDED', () => {
   assert.equal(MAX_REQUEST_CHARS, 1_000_000)
+  // the surface's stream reads its line cap from the internal entry
+  assert.equal(projection.MAX_REQUEST_CHARS, MAX_REQUEST_CHARS)
   const ps = refused(run([setText('t1', 'x'.repeat(1_000_001))]))
   assert.equal(ps[0].code, 'RESOURCE_LIMIT_EXCEEDED')
   // a cycle cannot be measured: refused, not thrown

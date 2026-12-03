@@ -13,7 +13,8 @@ import type {
 } from '@culmjs/core'
 import { canonicalJson, MAX_OPS } from '@culmjs/core/internal/projection'
 import { changed, entries } from './patch.ts'
-import type { Patch } from './types.ts'
+import { openStream } from './stream.ts'
+import type { Patch, SurfaceStream } from './types.ts'
 
 export type SurfaceOptions = {
   registry: Registry
@@ -43,6 +44,8 @@ export type Surface = {
   setData(data: Data): Changed
   snapshot(): Patch
   state(): { document: SiteDocument; revision: number }
+  /** Ops as lines of text, each applied as it ends. */
+  stream(): SurfaceStream
 }
 
 const MAX_DATA_CHARS = 1_000_000
@@ -391,6 +394,7 @@ export function createSurface(
           document: structuredClone(held.document),
           revision: held.revision,
         }),
+        stream: () => openStream(apply),
       },
     }
   } catch (e) {
