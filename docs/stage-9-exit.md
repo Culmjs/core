@@ -64,6 +64,8 @@ The scan, re-run for this record on 2026-12-03:
 
 The counts agree. The brief's (c) looks for `call` and `functionCall`, which appear in no example: A2UI v1.0 writes a function call as `@call` (in 23 examples) and checks as `@checks` (in 2). Counted with `@call` and `@checks` instead, (c) is still 4: `markdown-text.json`, `scaffold-interactive-button.json`, `scaffold-row-layout.json`, `scaffold-simple-text.json`.
 
+The scan is static: nothing was drawn, so 4 is an upper bound. Read against the mapping's losses, `markdown-text.json` and `scaffold-simple-text.json` are Markdown text, which a Culm `text` shows as plain words; `scaffold-interactive-button.json` labels its button with a child `Text`, which becomes Culm's `label` string; `scaffold-row-layout.json` uses the `caption` variant, which has no level of its own (a style).
+
 What else the record holds about A2UI:
 
 - **No remove-component message.** A2UI's messages are `createSurface`, `updateComponents` (an upsert by id), `updateDataModel`, `deleteSurface` and two function messages (Part A, from `agent_to_renderer.json`). Part A marked "how a component leaves" as not confirmed; the later research, as the plan records it, reads it as the agent sending the parent again without the child.
@@ -84,7 +86,7 @@ Known limit, for that row's wording: a host must grant `allow-forms` to the view
 ## Changes outside the code
 
 - **The roadmap's wording (ruling 7).** In `docs/Culm agentic roadmap, revision 5.md` (outside git), line 604, "The mount applies patches in order and groups their DOM writes into one animation frame." became "The mount applies each patch synchronously. A product groups them by draining its queue in one requestAnimationFrame callback."
-- **The drain pattern** is in the [README](../packages/surface/README.md#streaming) and matches `fresh()` and `drain()` in `cuj10.spec.ts`.
+- **The drain pattern** is in the [README](../packages/surface/README.md#streaming) and follows `fresh()` and `drain()` in `cuj10.spec.ts`: one `requestAnimationFrame` callback splices the queue and calls `view.patch` on each. The test patches every queued item and asserts each is `true`; the README stops at the first `false` and asks for a snapshot.
 - **`check:terms`** now also reports `MCP Apps` and `A2UI` in the three `src` roots. The three MCP Apps files (`mcpApps.ts`, `frameHost.ts`, `frameSource.ts`) are exempt from `MCP Apps` only. `A2UI` is exempt nowhere.
 
 ## Later paths
@@ -174,7 +176,7 @@ Task 16:
 
 - The pass condition is p < 0.05 (state p < alpha in the freeze); a cross-check DISAGREE is not counted as failed; planted tap-target fixtures are on the Culm arm only; the report says "list" was removed but `briefs/list.json` starts "Build a task list"; `js-tiktoken ^1.0.21` is not exact; "no request left the machine" should say Node `fetch` and page requests; re-check the `@a2ui/agent` Express prompt hash before paid runs.
 - The timeout also covers drawing time; `REPO` is pinned to the sibling folder `core-stage9`; the freeze is refused if the status line holds the word DRAFT even as "no longer DRAFT"; `stage-9.md` does not define a non-op line per arm; the sensitivity row removes non-op refusals from the final turn only.
-- The gateway's `error.message` printed verbatim; `--limit` forms; smoke records stamped `pilot`; no test for the harness's own timeout branches; a malformed SSE line labelled "stream cut". All five closed in the hardening patch (`c75f987`).
+- The gateway's `error.message` printed verbatim; `--limit` forms; smoke records stamped `pilot`; no test for the harness's own timeout branches; a malformed SSE line labelled "stream cut". All five fixed in the git-ignored harness on disk; the hardening is recorded in the docs-only commit `c75f987`.
 
 ## Owner items
 
