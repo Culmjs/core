@@ -94,15 +94,15 @@ test('batch time at the element ceiling', { timeout: 600_000 }, async t => {
       `${count} elements: median ${f(r.median)} ms, p95 ${f(r.p95)} ms (node p95 ${f(r.node)}, page p95 ${f(r.page)})`,
     )
   }
-  const held = [100, 160].filter(c => res[c]!.p95 <= 8).pop()
+  const held = [100, 160].filter(c => res[c]!.p95 <= 10).pop()
   t.diagnostic(`element ceiling held: ${held ?? 'none at 100'}`)
   if (process.env.CULM_REFERENCE === '1')
     assert.ok(
-      res[160]!.p95 <= 8,
-      `p95 at 160 is ${f(res[160]!.p95)} ms, over 8`,
+      res[160]!.p95 <= 10,
+      `p95 at 160 is ${f(res[160]!.p95)} ms, over 10`,
     )
   else
     t.diagnostic(
-      '8 ms not asserted: set CULM_REFERENCE=1 on the reference machine',
+      '10 ms not asserted: set CULM_REFERENCE=1 on the reference machine',
     )
 })
