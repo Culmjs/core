@@ -1,0 +1,10 @@
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":0,"node":{"id":"h1","kind":"text","props":{"runs":[{"text":"Plans"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":1,"node":{"id":"g","kind":"grid","props":{"cols":4}}}
+{"op":"add","tree":{"page":"home"},"parent":"g","index":0,"node":{"id":"c0","kind":"box"}}
+{"op":"add","tree":{"page":"home"},"parent":"c0","index":0,"node":{"id":"c0t","kind":"text","props":{"runs":[{"text":"Free"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"g","index":1,"node":{"id":"c1","kind":"box"}}
+{"op":"add","tree":{"page":"home"},"parent":"c1","index":0,"node":{"id":"c1t","kind":"text","props":{"runs":[{"text":"Team"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"g","index":2,"node":{"id":"c2","kind":"box"}}
+{"op":"add","tree":{"page":"home"},"parent":"c2","index":0,"node":{"id":"c2t","kind":"text","props":{"runs":[{"text":"Business"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"g","index":3,"node":{"id":"c3","kind":"box"}}
+{"op":"add","tree":{"page":"home"},"parent":"c3","index":0,"node":{"id":"c3t","kind":"text","props":{"runs":[{"text":"Custom"}]}}}

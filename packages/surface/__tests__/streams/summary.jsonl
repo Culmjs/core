@@ -1,0 +1,8 @@
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":0,"node":{"id":"h1","kind":"text","props":{"runs":[{"text":"Quarter summary"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":1,"node":{"id":"p1","kind":"text","props":{"runs":[{"text":"Sales rose in every region."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":2,"node":{"id":"h2","kind":"text","props":{"runs":[{"text":"Risks"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":3,"node":{"id":"p2","kind":"text","props":{"runs":[{"text":"Two suppliers are late."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":4,"node":{"id":"p3","kind":"text","props":{"runs":[{"text":"Hiring is on plan."}]}}}
+{"op":"setText","tree":{"page":"home"},"id":"p1","text":"Sales rose in all four regions."}
+{"op":"setStyle","tree":{"page":"home"},"id":"h1","layer":"base","decl":{"color":"brand"}}
+{"op":"setText","tree":{"page":"home"},"id":"p3","text":"Hiring is ahead of plan."}

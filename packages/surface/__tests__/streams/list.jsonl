@@ -1,0 +1,8 @@
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":0,"node":{"id":"h1","kind":"text","props":{"runs":[{"text":"Tasks"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":1,"node":{"id":"intro","kind":"text","props":{"runs":[{"text":"Press a task to mark it done."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":2,"node":{"id":"l","kind":"list","repeat":{"source":"tasks"}}}
+{"op":"add","tree":{"page":"home"},"parent":"l","index":0,"node":{"id":"row","kind":"box"}}
+{"op":"add","tree":{"page":"home"},"parent":"row","index":0,"node":{"id":"tt","kind":"text","props":{"runs":[{"text":"","bind":{"from":"item","field":"title"}}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"row","index":1,"node":{"id":"done","kind":"button","props":{"label":"Done"},"action":{"name":"finish","description":"Mark this task done"}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":3,"node":{"id":"rule","kind":"divider"}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":4,"node":{"id":"foot","kind":"text","props":{"runs":[{"text":"Rows come from the tasks source."}]}}}

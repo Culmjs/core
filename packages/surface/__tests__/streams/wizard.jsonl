@@ -1,0 +1,9 @@
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":0,"node":{"id":"c1","kind":"column"}}
+{"op":"add","tree":{"page":"home"},"parent":"c1","index":0,"node":{"id":"c1h","kind":"text","props":{"runs":[{"text":"Step one"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"c1","index":1,"node":{"id":"c1p","kind":"text","props":{"runs":[{"text":"Choose a name."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":1,"node":{"id":"c2","kind":"column"}}
+{"op":"add","tree":{"page":"home"},"parent":"c2","index":0,"node":{"id":"c2h","kind":"text","props":{"runs":[{"text":"Step two"}]}}}
+{"op":"move","tree":{"page":"home"},"id":"c1p","parent":"c2","index":1}
+{"op":"remove","tree":{"page":"home"},"id":"c1"}
+{"op":"insertBlock","tree":{"page":"home"},"parent":"homeroot","index":1,"block":"note","look":"default","id":"n1"}
+{"op":"setBlockSetting","tree":{"page":"home"},"id":"n1","key":"heading","value":"Almost done"}

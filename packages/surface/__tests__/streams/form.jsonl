@@ -1,0 +1,8 @@
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":0,"node":{"id":"h1","kind":"text","props":{"runs":[{"text":"Contact us"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":1,"node":{"id":"intro","kind":"text","props":{"runs":[{"text":"Tell us what you need and we will write back."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":2,"node":{"id":"f","kind":"form","action":{"name":"contact","description":"Send a message to the team"}}}
+{"op":"add","tree":{"page":"home"},"parent":"f","index":0,"node":{"id":"fname","kind":"field","props":{"key":"name","name":"name","label":"Your name"}}}
+{"op":"add","tree":{"page":"home"},"parent":"f","index":1,"node":{"id":"femail","kind":"field","props":{"key":"email","name":"email","label":"Email","input":"email"}}}
+{"op":"add","tree":{"page":"home"},"parent":"f","index":2,"node":{"id":"fmsg","kind":"field","props":{"key":"message","name":"message","label":"Message"}}}
+{"op":"add","tree":{"page":"home"},"parent":"f","index":3,"node":{"id":"fsend","kind":"button","props":{"label":"Send"}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":3,"node":{"id":"after","kind":"text","props":{"runs":[{"text":"We answer within two days."}]}}}

@@ -1,0 +1,8 @@
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":0,"node":{"id":"h1","kind":"text","props":{"runs":[{"text":"Settings"}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":1,"node":{"id":"d0","kind":"details","props":{"summary":"Account"}}}
+{"op":"add","tree":{"page":"home"},"parent":"d0","index":0,"node":{"id":"d0t","kind":"text","props":{"runs":[{"text":"Change your name and email."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":2,"node":{"id":"d1","kind":"details","props":{"summary":"Alerts"}}}
+{"op":"add","tree":{"page":"home"},"parent":"d1","index":0,"node":{"id":"d1t","kind":"text","props":{"runs":[{"text":"Pick which events send a message."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":3,"node":{"id":"d2","kind":"details","props":{"summary":"Billing"}}}
+{"op":"add","tree":{"page":"home"},"parent":"d2","index":0,"node":{"id":"d2t","kind":"text","props":{"runs":[{"text":"See invoices and change the card."}]}}}
+{"op":"add","tree":{"page":"home"},"parent":"homeroot","index":4,"node":{"id":"foot","kind":"text","props":{"runs":[{"text":"Changes save when you leave this page."}]}}}

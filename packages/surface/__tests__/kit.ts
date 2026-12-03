@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { API_VERSION, KINDS, plan, validateSite } from '@culmjs/core'
 import type {
   CompiledSurface,
@@ -682,3 +683,23 @@ export const HOSTILE_PATCHES: {
     reason: /circular/,
   },
 ]
+
+/** The hand-written streams under `streams/`: one op per line, in the order a model would write them. */
+export const STREAMS: readonly string[] = [
+  'form',
+  'list',
+  'cards',
+  'settings',
+  'summary',
+  'wizard',
+]
+
+/** The non-blank lines of `streams/<name>.jsonl`. */
+export function readStream(name: string): string[] {
+  return readFileSync(
+    new URL(`./streams/${name}.jsonl`, import.meta.url),
+    'utf8',
+  )
+    .split('\n')
+    .filter(l => l.trim())
+}
