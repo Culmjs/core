@@ -6,12 +6,15 @@ export type Rect = [number, number, number, number]
  * Runs inside the page: the box and paint facts of every `[data-id]` block (the measure build writes them) at the window's width, in page
  * coordinates. A repeated row (`list~2`) rolls up to its list's id (`list`), merging boxes into their union. `wide` holds the elements that
  * reach past either edge of the window once every clip but .s-site's own is applied. The runner adds `layout`.
+ * With `within`, it measures the `[data-id]` blocks under `root` (a surface's shadow root) against the box from `left` to `left + width`,
+ * and `docWidth` is the `scrollWidth` of the root's `.s-site`.
  * Self-contained: it reads the page only through `doc` and `win` and uses no helper outside itself, because `npm run gen:scripts` ships its text as PROBE_SCRIPT.
  */
 export function measureNodes(
   doc: Document,
   win: Window,
   width: number,
+  within?: { root: ShadowRoot | Element; left: number },
 ): ProbeRaw {
   const TEXT = (win as unknown as { Node: { TEXT_NODE: number } }).Node
     .TEXT_NODE
@@ -43,10 +46,13 @@ export function measureNodes(
     )
   const range = doc.createRange()
   const round = (n: number) => Math.round(n * 10) / 10
+  const left = within ? within.left : 0
 
   const byId = new Map<string, NodeRaw>()
   const wideBy = new Map<string, number>()
-  for (const el of Array.from(doc.querySelectorAll('[data-id]'))) {
+  for (const el of Array.from(
+    (within ? within.root : doc).querySelectorAll('[data-id]'),
+  )) {
     const id = (el.getAttribute('data-id') || '').replace(/~[^.~]+/g, '')
     const cs = win.getComputedStyle(el)
     const shown =
@@ -197,13 +203,13 @@ export function measureNodes(
         !fixed &&
         x1 > x0 &&
         r.width > 0 &&
-        (x1 > width + 1 || (x0 < -1 && x1 > 1))
+        (x1 > left + width + 1 || (x0 < left - 1 && x1 > left + 1))
       ) {
         wideBy.set(
           id,
           Math.max(
             wideBy.get(id) ?? 0,
-            Math.ceil(x1 > width + 1 ? x1 - width : -x0),
+            Math.ceil(x1 > left + width + 1 ? x1 - left - width : left - x0),
           ),
         )
       }
@@ -248,7 +254,9 @@ export function measureNodes(
   }
   return {
     width,
-    docWidth: doc.documentElement.scrollWidth,
+    docWidth: within
+      ? within.root.querySelector('.s-site')!.scrollWidth
+      : doc.documentElement.scrollWidth,
     nodes: Array.from(byId.values()),
     wide: Array.from(wideBy, ([id, by]) => ({ id, by })),
   }

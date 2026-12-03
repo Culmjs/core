@@ -1,0 +1,168 @@
+{
+  "width": 1400,
+  "docWidth": 1400,
+  "nodes": [
+    {
+      "id": "bar",
+      "tag": "header",
+      "box": { "x": 0, "y": 0, "w": 1400, "h": 40 },
+      "visible": true,
+      "bg": "#123456",
+      "clip": false,
+      "fixedOrSticky": true
+    },
+    {
+      "id": "root",
+      "tag": "main",
+      "box": { "x": 0, "y": 0, "w": 1400, "h": 510.9 },
+      "visible": true,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false
+    },
+    {
+      "id": "title",
+      "tag": "h1",
+      "box": { "x": 20, "y": 81.4, "w": 1360, "h": 48 },
+      "visible": true,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false,
+      "text": {
+        "lines": 1,
+        "longest": 26,
+        "last": 26,
+        "broken": false,
+        "x0": 20,
+        "x1": 520.9,
+        "size": 32,
+        "weight": 700
+      }
+    },
+    {
+      "id": "intro",
+      "tag": "p",
+      "box": { "x": 20, "y": 150.9, "w": 300, "h": 72 },
+      "visible": true,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false,
+      "text": {
+        "lines": 3,
+        "longest": 30,
+        "last": 8,
+        "broken": false,
+        "x0": 20,
+        "x1": 309,
+        "size": 16,
+        "weight": 400
+      }
+    },
+    {
+      "id": "more",
+      "tag": "a",
+      "box": { "x": 20, "y": 176.9, "w": 298.6, "h": 43 },
+      "visible": true,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false,
+      "tap": { "w": 298.6, "h": 43 },
+      "text": {
+        "lines": 2,
+        "longest": 8,
+        "last": 7,
+        "broken": false,
+        "x0": 20,
+        "x1": 318.6,
+        "size": 16,
+        "weight": 400
+      }
+    },
+    {
+      "id": "go",
+      "tag": "button",
+      "box": { "x": 20, "y": 238.9, "w": 30, "h": 30 },
+      "visible": true,
+      "bg": "#efefef",
+      "clip": false,
+      "fixedOrSticky": false,
+      "tap": { "w": 30, "h": 30 },
+      "text": {
+        "lines": 1,
+        "longest": 2,
+        "last": 2,
+        "broken": false,
+        "x0": 26.1,
+        "x1": 43.9,
+        "size": 13.3333,
+        "weight": 400
+      }
+    },
+    {
+      "id": "list",
+      "tag": "ul",
+      "box": { "x": 20, "y": 284.9, "w": 340, "h": 48 },
+      "visible": true,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false,
+      "merged": true,
+      "text": {
+        "lines": 1,
+        "longest": 3,
+        "last": 3,
+        "broken": false,
+        "x0": 60,
+        "x1": 88.9,
+        "size": 16,
+        "weight": 400
+      }
+    },
+    {
+      "id": "clip",
+      "tag": "div",
+      "box": { "x": 20, "y": 348.9, "w": 200, "h": 10 },
+      "visible": true,
+      "bg": null,
+      "clip": true,
+      "fixedOrSticky": false
+    },
+    {
+      "id": "inner",
+      "tag": "div",
+      "box": { "x": 20, "y": 348.9, "w": 900, "h": 10 },
+      "visible": true,
+      "bg": "#eeeeee",
+      "clip": false,
+      "fixedOrSticky": false
+    },
+    {
+      "id": "past",
+      "tag": "div",
+      "box": { "x": 20, "y": 358.9, "w": 1602, "h": 12 },
+      "visible": true,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false
+    },
+    {
+      "id": "empty",
+      "tag": "div",
+      "box": { "x": 20, "y": 370.9, "w": 1360, "h": 80 },
+      "visible": false,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false
+    },
+    {
+      "id": "hidden",
+      "tag": "p",
+      "box": null,
+      "visible": false,
+      "bg": null,
+      "clip": false,
+      "fixedOrSticky": false
+    }
+  ],
+  "wide": [{ "id": "past", "by": 222 }]
+}
