@@ -782,9 +782,15 @@ const view = mountSurface(document.body.appendChild(document.createElement('div'
 })
 addEventListener('message', ({ source, data: m }) => {
   if (source !== parent || !m || m.jsonrpc !== '2.0') return
-  const reply = wait.get(m.id)
-  if (reply) wait.delete(m.id), reply(m.result)
-  else if (m.method === 'ui/notifications/tool-result') draw(m.params)
+  if (m.method === undefined) {
+    // a response: only these carry no method
+    const reply = wait.get(m.id)
+    if (reply) wait.delete(m.id), reply(m.result)
+  } else if (m.id !== undefined) {
+    // a host request (ping, ui/resource-teardown): answered with an empty result
+    if (m.method === 'ui/resource-teardown') view.destroy()
+    parent.postMessage({ jsonrpc: '2.0', id: m.id, result: {} }, '*')
+  } else if (m.method === 'ui/notifications/tool-result') draw(m.params)
 })
 send('ui/initialize', { protocolVersion: '2026-01-26', appCapabilities: {}, clientInfo: { name: 'culm-surface', version: '0' } }, () => {
   send('ui/notifications/initialized', {})
@@ -812,7 +818,7 @@ export function frameDocument(): string {
     write: false,
   }).outputFiles[0]!.text.trim()
   if (/<\/script/i.test(js)) throw new Error('the bundle closes its own script')
-  return `<!doctype html><meta charset=utf-8><body><script type=module>${js}</script>`
+  return `<!doctype html><meta charset=utf-8><title>Surface</title><body><script type=module>${js}</script>`
 }
 
 export async function frameBytes(): Promise<Omit<Outcome, 'question'>> {
@@ -855,7 +861,16 @@ export async function frameBytes(): Promise<Omit<Outcome, 'question'>> {
           f.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { content: [], structuredContent: ${JSON.stringify(s.snapshot())} } }, '*')
           setTimeout(() => f.contentDocument.querySelector('div').shadowRoot.querySelector('[data-id=go]').click(), 50)
         }
-        if (m.method === 'tools/call') done(seen.join(' ') + ' -> tools/call ' + JSON.stringify(m.params))
+        // a ping with the id of the view's pending tools/call must be answered, not taken as that call's reply; then a teardown
+        if (m.method === 'tools/call') {
+          seen.push(JSON.stringify(m.params))
+          f.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, method: 'ping' }, '*')
+        }
+        if (m.method === undefined && m.id !== 'down') {
+          seen.push('answered ping ' + JSON.stringify(m))
+          f.contentWindow.postMessage({ jsonrpc: '2.0', id: 'down', method: 'ui/resource-teardown', params: {} }, '*')
+        }
+        if (m.id === 'down') done(seen.join(' ') + ' answered teardown ' + JSON.stringify(m) + ', shadow root then has ' + f.contentDocument.querySelector('div').shadowRoot.childNodes.length + ' nodes')
       })
       setTimeout(() => done('timed out after: ' + seen.join(' ')), 3000)
       document.body.append(f)
@@ -866,9 +881,9 @@ export async function frameBytes(): Promise<Omit<Outcome, 'question'>> {
   return {
     verdict: bytes <= 11000 && bytes + probe <= 13000 ? 'pass' : 'fail',
     detail: [
-      `frame document (mount + MCP Apps bridge, minified, inline module): ${bytes} B of 11,000 B; with the probe prototype (${probe} B): ${bytes + probe} B of 13,000 B`,
+      `frame document (mount + MCP Apps bridge, minified, inline module, with a title): ${bytes} B of 11,000 B (${11000 - bytes} B left); with the probe prototype (${probe} B): ${bytes + probe} B of 13,000 B (${13000 - bytes - probe} B left)`,
       `mount.js alone, as renderMount builds it: ${mount} B`,
-      'bridge: ui/initialize -> ui/notifications/initialized; patch from ui/notifications/tool-result params.structuredContent and from tools/call results; press/submit -> tools/call { name: action, arguments: event }; goTo -> ui/open-link; ResizeObserver -> ui/notifications/size-changed. Not handled: host requests (ui/resource-teardown, ping), tool-input(-partial), host-context-changed.',
+      'bridge: ui/initialize -> ui/notifications/initialized; patch from ui/notifications/tool-result params.structuredContent and from tools/call results; press/submit -> tools/call { name: action, arguments: event }; goTo -> ui/open-link; ResizeObserver -> ui/notifications/size-changed; host requests (ping, ui/resource-teardown) answered with an empty result, teardown destroys the view; responses told from requests by having no method. NOT handled: ui/notifications/tool-input-partial, tool-input, tool-cancelled, host-context-changed (theme, display mode); handling them would very likely take the document over 11,000 B.',
       `run in a srcdoc frame, script from a blob: ${ran}`,
     ].join('\n'),
   }
