@@ -66,6 +66,15 @@ export function mcpAppsResource(o: { origin: string }): {
   text: string
   _meta: { ui: { csp: { resourceDomains: string[] } } }
 } {
+  // the host writes it into the view's policy, so anything but a bare https origin could widen that policy
+  if (
+    !URL.canParse(o.origin) ||
+    new URL(o.origin).origin !== o.origin ||
+    !o.origin.startsWith('https://')
+  )
+    throw new TypeError(
+      `The origin must be an https origin with no path, such as https://example.com, not ${JSON.stringify(o.origin)}.`,
+    )
   return {
     uri: 'ui://culm/surface',
     mimeType: 'text/html;profile=mcp-app',

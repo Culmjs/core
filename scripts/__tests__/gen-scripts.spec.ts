@@ -392,6 +392,10 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
     await import('../../packages/surface/src/frameSource.ts')
   const bytes = Buffer.byteLength(FRAME_SOURCE)
   t.diagnostic(`FRAME_SOURCE: ${bytes} bytes`)
+  // frameHost.ts writes the action tool's name by hand: it must be mcpApps.ts's
+  const { MCP_APPS_ACTION_TOOL } =
+    await import('../../packages/surface/src/mcpApps.ts')
+  assert.ok(FRAME_SOURCE.includes(`"${MCP_APPS_ACTION_TOOL}"`))
   assert.ok(bytes <= 11_000, `${bytes} bytes`)
   assert.match(FRAME_SOURCE, /^<!doctype html><meta charset=utf-8><title>/)
   // one inline module, no other script, nothing fetched

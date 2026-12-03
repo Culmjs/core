@@ -6,7 +6,7 @@ import {
   ORDER_RULES,
   describeSurface,
 } from '../src/describe.ts'
-import { make, P, registry } from './kit.ts'
+import { make, NOTES_PLUGIN, P, registry } from './kit.ts'
 
 const NINE = [
   'add',
@@ -115,4 +115,24 @@ test('the text holds each order rule; the first names the submit button', () => 
   for (const rule of ORDER_RULES) assert.ok(text.includes(rule), rule)
   for (const w of ['trigger', 'link', 'repeated rows', 'show conditions'])
     assert.ok(ORDER_RULES[0]!.includes(w), w)
+})
+
+test('a profile whose text passes 6,000 characters is refused with its true length', () => {
+  const reg = registry()
+  const ids = Array.from({ length: 200 }, (_, i) => `longnoteblock${i}`)
+  reg.use({
+    ...NOTES_PLUGIN,
+    name: 'many',
+    blocks: ids.map(id => ({ ...NOTES_PLUGIN.blocks![0]!, id })),
+  })
+  const r = describeSurface(reg, { ...P, blocks: [...P.blocks, ...ids] })
+  assert.ok(!r.ok, 'expected a refusal')
+  assert.equal(r.problems[0]!.code, 'RESOURCE_LIMIT_EXCEEDED')
+  assert.equal(r.problems[0]!.path, 'profile')
+  assert.equal(r.problems[0]!.limit, 6000)
+  // the true length: each block adds one line, so the text grows past 6,000
+  const measured = Number(r.problems[0]!.measured)
+  assert.ok(measured > 6000, String(measured))
+  const fewer = describeSurface(reg, P)
+  assert.ok(fewer.ok && fewer.text.length <= 6000)
 })

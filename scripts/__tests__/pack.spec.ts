@@ -126,6 +126,8 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
       'package/dist/client.js',
       'package/dist/client.d.ts',
       'package/dist/mcpApps.js',
+      'package/dist/mcpApps.d.ts',
+      'package/dist/frameSource.js',
     ])
       assert.ok(surfaceFiles.includes(f), `surface missing ${f}`)
     assert.ok(
@@ -195,6 +197,15 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
         '--input-type=module',
         '-e',
         "const m = await import('@culmjs/surface/client'); if (typeof m.createSurface !== 'function' || typeof m.createRegistry !== 'function' || typeof m.API_VERSION !== 'number') process.exit(1)",
+      ],
+      app,
+    )
+    run(
+      'node',
+      [
+        '--input-type=module',
+        '-e',
+        "const m = await import('@culmjs/surface/mcp-apps'); if (m.MCP_APPS_ACTION_TOOL !== 'culm_surface_event' || !m.mcpAppsResource({ origin: 'https://p.example' }).text.startsWith('<!doctype html>') || m.mcpAppsActionTool().name !== m.MCP_APPS_ACTION_TOOL) process.exit(1)",
       ],
       app,
     )

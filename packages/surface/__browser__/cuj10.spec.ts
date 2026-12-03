@@ -128,6 +128,12 @@ test('CUJ 10: each recorded stream, one line at a time, reaches the page before 
       if (r.ok && added[0]) assert.ok(dom.has(added[0]), `${name}: ${added[0]}`)
     }
     assert.ok(early > 0, `${name}: nothing applied before the last line`)
+    // the check above is not empty where a stream has refused adds
+    if (['form', 'list', 'refused'].includes(name))
+      assert.ok(
+        [...refused].some(id => !accepted.has(id)),
+        `${name}: no refused node to look for`,
+      )
   }
 })
 
