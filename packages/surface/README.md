@@ -8,11 +8,11 @@ A surface is a one-page Culm document that a product draws in part of its own pa
 
 Nothing is on npm yet. In a checkout of this repository run `npm run pack:all`, which writes the tarballs to `.pack/`. Install `.pack/culmjs-surface-0.0.0.tgz`. `@culmjs/core` is a peer dependency: install `.pack/culmjs-core-0.0.0.tgz` too. Node 22.18 or later.
 
-| Entry                    | Where   | What it holds                                                                                                                |
-| ------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `@culmjs/surface`        | Node    | `createSurface`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement` and `SurfaceEvent` |
-| `@culmjs/surface/mount`  | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                               |
-| `@culmjs/surface/client` | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                   |
+| Entry                    | Where   | What it holds                                                                                                                                                                                                                   |
+| ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@culmjs/surface`        | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
+| `@culmjs/surface/mount`  | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                  |
+| `@culmjs/surface/client` | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                                                                                                                      |
 
 ## Server mode
 
@@ -107,6 +107,53 @@ Then make the surface with the same calls as in server mode, and send each patch
 - The module is large ([limits.md](../../docs/app/limits.md#culmjssurface)), so load it only when needed.
 - It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
 - Values from `onAction` must still be checked by your server.
+
+## Streaming
+
+A model can write operations one per line. `surface.stream()` checks and applies each line as it arrives, in both modes. The rules are in [generative-ui.md](../../docs/app/generative-ui.md).
+
+```ts
+import { describeSurface } from '@culmjs/surface' // Node entry only
+
+const described = describeSurface(registry, profile)
+// give described.text to your model; its reply goes into the stream
+
+const stream = surface.stream()
+for await (const chunk of reply) {
+  const step = stream.write(chunk) // text only: decode bytes first
+  send(step.patches) // to the browser, in order
+  // step.lines: one entry per line, { line, ok, op } or { line, ok: false, problems }
+}
+stream.close()
+```
+
+In the browser, queue the patches and apply them in one animation frame. `view.patch` stays synchronous; the frame only groups the work:
+
+```ts
+const queue = []
+let waiting = false
+
+function receive(patches) {
+  queue.push(...patches)
+  if (waiting) return
+  waiting = true
+  requestAnimationFrame(() => {
+    waiting = false
+    for (const patch of queue.splice(0)) {
+      if (!view.patch(patch)) {
+        // the mount missed a patch: drop the rest and ask the server for surface.snapshot()
+        queue.length = 0
+        askForSnapshot()
+        return
+      }
+    }
+  })
+}
+```
+
+Every `view.patch` in the drain should return `true`. A `false` means a patch was missed: fetch `surface.snapshot()` and pass that. Browsers pause `requestAnimationFrame` in hidden tabs and frames, so a hidden view keeps its patches in the queue until it is shown.
+
+To restore a surface, use `surface.snapshot()` or `surface.state()`, not a replay of its stream.
 
 ## Saving and restoring
 

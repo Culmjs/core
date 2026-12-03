@@ -1,0 +1,139 @@
+# Generative UI
+
+A product's model can write surface operations one line at a time into a [surface](surfaces.md). The surface checks each line as it arrives, applies it or refuses it with a reason, and gives back a patch for the mount. Culm calls no model: the product calls its model and passes the text on.
+
+This page is the behaviour reference for the stream, for `describeSurface`, and for the MCP Apps view. Ceilings and measured figures are in [limits.md](limits.md#stage-9-generative-ui). Setup is in the [package README](../../packages/surface/README.md#streaming).
+
+## The stream
+
+`surface.stream()` returns a writer, `{ write(chunk), close() }`. It runs wherever `createSurface` runs, in Node and in client mode.
+
+```ts
+const stream = surface.stream()
+for await (const chunk of modelText) {
+  const step = stream.write(chunk) // { lines, patches, stopped? }
+  queue.push(...step.patches)
+  for (const l of step.lines) if (!l.ok) report(l.line, l.problems)
+}
+const last = stream.close() // also { applied, refused }
+```
+
+### Line rules
+
+- `write` takes text. A chunk may end anywhere, even inside a line: the writer keeps the part after the last newline until the next chunk. `close` takes that last part as a line.
+- A line ends at `\n`. A `\r` just before it is dropped.
+- A blank or whitespace-only line is skipped. It is not counted and changes nothing.
+- Every other line must be one op written as a JSON object: one of the nine operations in [surfaces.md](surfaces.md#operations). Each line is run through `apply` on its own, as a batch of one op.
+- `tree` may be left out. A line with no `tree` is for the home page (`{ "page": "home" }`), the only page a surface has.
+- A line may be at most 1,000,000 characters long (core's request cap, `MAX_REQUEST_CHARS`, counted as JavaScript string length). A longer line is refused once, the rest of it up to its newline is dropped, and the next line is read as usual.
+- A stream counts at most 500 lines. Refused lines count; skipped blank lines do not.
+- `write` with anything but a string (bytes, a list) throws a `TypeError`. Decode bytes first, for example with `TextDecoder`. This is a mistake in the product's code, not model output, so it is not a refusal.
+
+### What a step holds
+
+Each `write` returns a step: `{ lines, patches, stopped? }`.
+
+- `lines` has one entry per counted line that ended in this chunk: `{ line, ok: true, op }`, or `{ line, ok: false, problems }`. `line` is the line's number in the stream, from 1.
+- `patches` has one patch per applied line, in order. Pass each to `view.patch`.
+- `stopped` is set on the step that reached the limit and on every step after it, and after `close`. Nothing more is applied.
+
+`close()` returns the last step plus `applied` and `refused`, the counts for the whole stream.
+
+### Refusals
+
+A refused line changes nothing. Every other line goes on: one bad line does not stop the stream.
+
+| Case                                              | Code                      | `path`   |
+| ------------------------------------------------- | ------------------------- | -------- |
+| The line is not JSON, or not a JSON object        | `INVALID_OPERATION`       | `line`   |
+| The line is longer than 1,000,000 characters      | `RESOURCE_LIMIT_EXCEEDED` | `line`   |
+| The op is refused by `apply`                      | the code `apply` gives    | as given |
+| The 501st counted line (`stopped`; no line entry) | `RESOURCE_LIMIT_EXCEEDED` | `stream` |
+| A `write` after `close` (`stopped`)               | `INVALID_OPERATION`       | `stream` |
+
+A problem from `apply` is the same as for a batch: the codes and rules in [surfaces.md](surfaces.md#refusals), with `nodeId` where a node is at fault and `path` where core gives one. Some core problems carry no `path`; the stream does not invent one. Where a problem carries `op`, it is 0, because each line is a batch of one: use `line`.
+
+A node whose `add` was refused is not in the surface. Every later line that names it as a parent or target is refused too, and every later index in the same parent is one too high. The model has to send a form with an action together with its submit button, and a list together with its row, in one `add`. `describeSurface` tells the model these rules.
+
+The surface's element and depth ceilings hold per line: the line that would pass either is refused with `RESOURCE_LIMIT_EXCEEDED`, and the lines before and after it stand.
+
+### The guarantee
+
+Every applied line leaves a valid surface, so a refused op never reaches the screen. The CUJ 10 browser test checks this for each recorded stream after every frame (`packages/surface/__browser__/cuj10.spec.ts`).
+
+The same lines written into surfaces made with the same `id` give the same steps and the same patches.
+
+## Drawing the patches: one frame
+
+`view.patch` is synchronous: it applies one patch at once. To draw many patches in one frame, queue them and drain the queue in one `requestAnimationFrame` callback. The [README](../../packages/surface/README.md#streaming) has the code.
+
+- Every `view.patch` in the drain should return `true`. A `false` means the mount missed a patch: stop draining, fetch `surface.snapshot()` and pass that instead.
+- Browsers pause `requestAnimationFrame` in hidden tabs and hidden frames. A view in a tab the person is not looking at queues its patches until it is shown, then draws them in one frame. The queue grows by one patch per applied line, at most 500 per stream.
+
+## Replay and restore
+
+The 500-line ceiling comes with a time budget: replaying a 500-op stream (Node `apply` for each line, plus the mount patching all 500) should take at most 5,000 ms of compute on the reference machine. This is a compute budget, not a limit on how long a model may take to write. The measured times are in [limits.md](limits.md#stage-9-generative-ui).
+
+To restore a surface, do not replay its stream. Use `surface.snapshot()` for a new mount, or `surface.state()` to rebuild the surface (see the [README](../../packages/surface/README.md#saving-and-restoring)).
+
+## `describeSurface`
+
+`describeSurface(registry, profile)` (from `@culmjs/surface`, Node entry only; it is not in `client.js`) returns the text a product gives its model so that the model writes valid lines for a surface with that profile: `{ ok: true, text, version }`, or `{ ok: false, problems }`.
+
+The text holds, in order:
+
+1. `Culm surface description, version 1.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes).
+2. The grammar: one op per line, a JSON object, one of the nine, with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
+3. The id rule: 1 to 20 lower-case letters or digits.
+4. The order rules (`ORDER_RULES`, exported), as above.
+5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`.
+6. The ceilings: the profile's elements and depth, and 500 ops in one stream.
+
+Example lines for blocks and settings are chosen by trying them on a fresh surface with the profile, so each example is one the surface accepts.
+
+The text is at most 6,000 characters. Past that, `describeSurface` returns `RESOURCE_LIMIT_EXCEEDED`, path `profile`, with `measured` and `limit`: list fewer kinds or blocks.
+
+`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse.
+
+## MCP Apps view
+
+`@culmjs/surface/mcp-apps` serves a surface as a view under MCP Apps (SEP-1865, "Stable (2026-01-26)"). The view is minimal: it draws patches and reports what the person does, and nothing else.
+
+| Export                        | What it is                                                                                                                                                                                                                                                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcpAppsResource({ origin })` | The UI resource: `uri` `ui://culm/surface`, `mimeType` `text/html;profile=mcp-app`, the frame document as `text`, and `_meta.ui.csp.resourceDomains: [origin]`. `origin` is where the surface's images and fonts load from: without it the host's default policy allows images only from the frame itself and `data:` |
+| `mcpAppsActionTool()`         | The one tool the view calls, with an input schema of one `SurfaceEvent` and `_meta.ui.visibility: ['app']`, so the host keeps it out of the model's tool list                                                                                                                                                         |
+| `MCP_APPS_ACTION_TOOL`        | Its name, `culm_surface_event`                                                                                                                                                                                                                                                                                        |
+
+What the view does:
+
+- It opens with `ui/initialize` (with `appInfo`), then sends `ui/notifications/initialized`, then `ui/notifications/size-changed` whenever its size changes.
+- It draws the patch in `structuredContent` of a `ui/notifications/tool-result`, and of the result of its own `tools/call`.
+- Every press, submit and link leaves as `tools/call` of the action tool, `{ event }`. An action name is never a tool name, and a link is never `ui/open-link`. The product's server answers the call, and the patch in its result's `structuredContent` is drawn.
+- It answers `ping`, and `ui/resource-teardown`, which also empties the view. Any other host request gets the error `-32601`.
+
+What the view does not do:
+
+- No live streaming from the host's model. The spec sends one `tool-result` per completed tool call, and partial tool input is best-effort, which a view must not rely on. The view does not handle `tool-input`, `tool-input-partial` or `tool-cancelled`.
+- No theme or display mode: `host-context-changed` is not handled.
+- No snapshot on a missed patch. The view draws each patch on arrival and ignores the mount's `false`. Send a full state (`surface.snapshot()`) where a patch could be missed. A patch the mount refuses throws inside the view and is logged in the frame's console; the host is not told.
+- Forms need `allow-forms`. A host must grant `allow-forms` to the view frame and to the sandbox proxy frame for a form submit to reach the product: a nested frame keeps the restrictions of the frame around it. The reference host grants it to both. A press and a link do not need it.
+
+The view draws each patch as it arrives, with no frame drain. A browser does not paint a hidden frame, so a view the person cannot see shows its last state when it is shown.
+
+A later path, not built: the view could poll an app-only tool for the next patches, to follow a stream while the model is still writing.
+
+The view's exit test runs against the `AppBridge` of `@modelcontextprotocol/ext-apps` 2.0.4 in Chromium, with a test proxy frame: `packages/surface/__browser__/mcpApps.spec.ts`. No real host was tested.
+
+## Not built
+
+- Layout checks at run time (the owner's ruling 3). The comparison harness runs them through the browser instead.
+- A short spelling of the operations (ruling 10). Only `tree` was made optional.
+- A pending style for empty content (ruling 9): an empty column or text already matches `:empty`.
+- An A2UI adapter (ruling 4). The mapping is recorded in [the Stage 9 exit record](../stage-9-exit.md#the-a2ui-finding).
+
+## Not tested
+
+- Safari and Firefox. The browser tests drive Chromium only.
+- A real MCP Apps host, and a host's own proxy frame.
+- A model's output: the tests use recorded streams written by hand.

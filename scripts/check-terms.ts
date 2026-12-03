@@ -45,7 +45,16 @@ export const ROOTS = [
 const API_NAMES = [
   ['WebMCP', /webmcp/i],
   ['modelContext', /modelcontext(?!protocol)/i],
+  ['MCP Apps', /mcp[\s_-]?apps?\b/i],
+  ['A2UI', /a2ui/i],
 ] as const
+
+// The MCP Apps adapter names its protocol; it is exempt from that name only.
+const MCP_APPS_FILES = [
+  'packages/surface/src/mcpApps.ts',
+  'packages/surface/src/frameHost.ts',
+  'packages/surface/src/frameSource.ts',
+]
 
 export function termHits(files: { path: string; source: string }[]): string[] {
   const out: string[] = []
@@ -68,7 +77,11 @@ export function termHits(files: { path: string; source: string }[]): string[] {
         if (re.test(line) || compound?.test(line))
           out.push(`${path}:${i + 1} ${term}`)
       for (const [term, re] of API_NAMES)
-        if (re.test(words)) out.push(`${path}:${i + 1} ${term}`)
+        if (
+          re.test(words) &&
+          !(term === 'MCP Apps' && MCP_APPS_FILES.includes(path))
+        )
+          out.push(`${path}:${i + 1} ${term}`)
     })
   }
   return out

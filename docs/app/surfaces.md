@@ -2,7 +2,7 @@
 
 A surface is a one-page Culm document that a product (the program that embeds Culm) draws inside its own web page while that page runs. The product sets a profile (the limits for one surface), changes the surface with checked operations, and gets back a patch (the data that says how the drawn surface changes). The mount, a script in the product's page, applies each patch and reports what the person using the product does.
 
-This page is the behaviour reference. For setup, wiring and the page policy, see the [package README](../../packages/surface/README.md).
+This page is the behaviour reference. For setup, wiring and the page policy, see the [package README](../../packages/surface/README.md). For a model writing operations line by line, and for the MCP Apps view, see [generative-ui.md](generative-ui.md).
 
 ## Profile and limits
 

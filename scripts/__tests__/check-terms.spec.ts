@@ -147,3 +147,18 @@ test('the webmcp package, which names the browser API, is not a checked root', (
 test('the surface package is checked for product terms', () => {
   assert.ok(ROOTS.includes('packages/surface/src'))
 })
+
+test('MCP Apps is a hit outside the MCP Apps files and exempt inside them; A2UI is exempt nowhere', () => {
+  assert.deepEqual(
+    termHits([
+      { path: 'packages/surface/src/stream.ts', source: '// mcp apps' },
+    ]),
+    ['packages/surface/src/stream.ts:1 MCP Apps'],
+  )
+  const path = 'packages/surface/src/mcpApps.ts'
+  assert.deepEqual(termHits([{ path, source: '// mcp apps' }]), [])
+  assert.deepEqual(termHits([{ path, source: '// a2ui' }]), [`${path}:1 A2UI`])
+  assert.deepEqual(termHits([{ path, source: '// a paper' }]), [
+    `${path}:1 paper`,
+  ])
+})
