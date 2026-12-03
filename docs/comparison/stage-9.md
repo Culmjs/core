@@ -73,7 +73,20 @@ The harness is `packages-private/render-compare/`. It is git-ignored, so its fil
   - the request the page blocked;
   - each turn's output, refusals, findings, missing items, and count of lines that are not the arm's format;
   - first paint and complete times.
-    A timeout, rate limit, provider error or content filter is recorded as not completed, with the reason. Any other failure stops the series and writes no record.
+    Only an answer from the model's side is recorded as not completed, with the reason. A fault on the harness's side, its own or its request's, stops the series, prints the run and the cause (never the key, headers or request body), exits 1 and writes no record, so the run can be made again once the cause is fixed:
+
+| What happens                                                                       | Handling                                                                                     |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| HTTP 400, 401, 403, 404, 422, and any other 4xx except 408 and 429                 | stop, no record; prints the status and up to 200 characters of the gateway's `error.message` |
+| No HTTP response: DNS failure, connection refused or reset, TLS error, other abort | stop, no record                                                                              |
+| A failure in the browser, a driver or drawing                                      | stop, no record                                                                              |
+| The harness's own timeout while waiting for the model                              | record: `timeout`                                                                            |
+| HTTP 408                                                                           | record: `timeout`                                                                            |
+| HTTP 429                                                                           | record: `rate limit`                                                                         |
+| HTTP 5xx, or a reply with no usage                                                 | record: `provider error`                                                                     |
+| A content filter in a 200 reply                                                    | record: `content filter`                                                                     |
+| The stream breaks after the response began                                         | record: `provider error: stream cut`                                                         |
+
 - **Analysis.**
   - Defects: one-sided exact conditional test of a common odds ratio over the brief strata, Culm against each other arm. Both tests must pass at alpha 0.05.
   - Tokens: a stratified bootstrap of Culm's mean over the leaner arm's mean, 10,000 resamples, with the seed recorded.
@@ -140,6 +153,7 @@ No request left the machine:
 - The model-call function is reached only through `--paid`.
 - A self-check (`check.ts`) shows, with injected arguments and environment, that the harness refuses without `--paid`, without the key, while any open value is unset, and while the protocol is a draft or has uncommitted changes.
 - A second self-check (`abort-check.ts`) plants a driver that throws on its second run: the series stops, and no record is written for that run.
+- A third (`status-check.ts`) drives the real runner and model call with a fake `fetch` and no key. HTTP 400, 401, 403, 404, 422 and a refused connection each stop the series with no record. HTTP 429, 500, 503, 408, a content filter in a 200 and a stream cut each write one not-completed record with the reason in the table above, and the series goes on.
 - `run.ts --phase pilot` without `--paid` exits 1 and names each reason, making no request. This held with the shipped `config.json` and again with every open value filled in.
 
 Not yet tested, because they need the gateway:
@@ -152,7 +166,7 @@ The pilot is the first test of all three. Read the pilot records before starting
 
 ## Commands, once authorised
 
-From the worktree root, after the owner's authorisation. The freezing commit comes first: the harness reads the protocol's identity from git at run time, and refuses `--paid` while the protocol file has uncommitted changes, while its last commit is the draft `60d5435`, or while its status line still says DRAFT.
+From the worktree root, after the owner's authorisation. The first paid command is a single smoke run (`--limit 1`, its own folder), because the request fields are untested: a request the gateway refuses stops the series before any record is written, and the owner looks at that one record before the pilot. The freezing commit comes first: the harness reads the protocol's identity from git at run time, and refuses `--paid` while the protocol file has uncommitted changes, while its last commit is the draft `60d5435`, or while its status line still says DRAFT.
 
 1. Fill the open values in `packages-private/render-compare/config.json`.
 2. Write them, the package list above and the rulings on the brief words and on lines that are not ops into the protocol. Set its status to frozen, run `npm run format-check`, and commit `docs(comparison): freeze the stage 9 protocol`. If the owner chose (b), the `describeSurface` change is committed first, and the Culm format text's new sha256 goes into the protocol.
@@ -161,8 +175,11 @@ From the worktree root, after the owner's authorisation. The freezing commit com
 ```sh
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/check.ts         # prints the protocol id and the unset values
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/abort-check.ts
+node --conditions=@culmjs/source --import tsx packages-private/render-compare/status-check.ts
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/buildable.ts
 export AI_GATEWAY_API_KEY=...   # in the shell only, never in a file
+# smoke: ONE paid run, in its own folder, not counted anywhere; look at its record before the pilot
+node --conditions=@culmjs/source --import tsx packages-private/render-compare/run.ts --phase pilot --paid --limit 1 --out packages-private/render-compare/out/runs/smoke --seed <seed>
 # pilot: the held-out brief x 3 arms x 5 runs = 15 runs
 node --conditions=@culmjs/source --import tsx packages-private/render-compare/run.ts --phase pilot --paid --seed <seed>
 # read out/runs/pilot/records: provider pinning, reasoning effort and the reasoning usage field (turns[].usage.raw) must look right
