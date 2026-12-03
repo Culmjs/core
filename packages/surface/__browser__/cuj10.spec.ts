@@ -236,14 +236,22 @@ test('CUJ 10: a line past the element or depth ceiling is refused on that line, 
     { profile: { ...P, depth: 4 } },
   )
   const dl = deep.steps.flatMap(x => x.lines)
-  const first = dl.find(x => !x.ok)
-  assert.ok(first && !first.ok, JSON.stringify(dl))
-  assert.equal(first.problems[0]!.code, 'RESOURCE_LIMIT_EXCEEDED')
-  assert.ok(dl.at(-1)!.ok)
+  assert.deepEqual(
+    dl.map(x => [x.line, x.ok || x.problems[0]!.code]),
+    [
+      [1, true],
+      [2, true],
+      [3, true],
+      [4, 'RESOURCE_LIMIT_EXCEEDED'],
+      [5, true],
+    ],
+  )
   await fresh(deep.snapshot)
   await queue(deep.patches)
   assert.ok((await drain()).every(Boolean))
-  assert.ok((await shown()).has('after'))
+  const deepDom = await shown()
+  assert.ok(deepDom.has('after'))
+  assert.ok(!deepDom.has('d4'))
 })
 
 test('CUJ 10: whitespace-only lines change nothing; a line one past the cap is refused once and the next applies', async () => {
