@@ -1,11 +1,11 @@
 // The probe measures a surface inside its shadow root, against the host's own box; without a root it measures the page as before.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
 import { PROBE_SCRIPT, type SurfaceOp } from '@culmjs/core'
 import type { ProbeRaw } from '../../core/src/measure/types.ts'
 import { home, make } from '../__tests__/kit.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
+import { PROBE_BEFORE } from './fixtures/probe-before.ts'
 
 let p: Product
 before(async () => {
@@ -70,15 +70,13 @@ const PAGE = `<style>body{margin:0;font:16px/1.5 monospace}.s-site{overflow-x:cl
 <p data-id="hidden" style="display:none">Hidden</p>
 </main>
 </div>`
-const BEFORE = new URL('./fixtures/probe-before.json', import.meta.url)
-
 test('without a root the probe gives the same output as before on the measure fixture page', async () => {
   await p.load()
   await p.page.evaluate(`document.body.innerHTML = ${JSON.stringify(PAGE)}`)
-  const json = JSON.stringify(
-    await p.page.evaluate(`(${PROBE_SCRIPT})(document, window, 1400)`),
-  )
-  // RECORD=1 writes the fixture: run once on the probe before a change, then commit it; the file is pretty-printed, so it is compared as parsed and written again
-  if (process.env.RECORD) writeFileSync(BEFORE, json)
-  assert.equal(json, JSON.stringify(JSON.parse(readFileSync(BEFORE, 'utf8'))))
+  // the old and the new probe on the same page in the same browser, so fonts do not matter
+  const run = async (script: string) =>
+    JSON.stringify(await p.page.evaluate(`(${script})(document, window, 1400)`))
+  const before = await run(PROBE_BEFORE)
+  assert.ok(before.includes('"wide":[{"id":"past"'), before)
+  assert.equal(await run(PROBE_SCRIPT), before)
 })

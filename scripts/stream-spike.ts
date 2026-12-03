@@ -584,6 +584,8 @@ export async function checksInSurface(): Promise<Omit<Outcome, 'question'>> {
     '|---|---|---|---|---|---|',
   ]
   const proved = new Map<string, boolean>()
+  // a page-wide check stays alone if some defect fixture fires it without a check that names a block
+  const alone = new Map<string, boolean>()
   const p = await openProduct()
   try {
     for (const layout of ALL)
@@ -603,6 +605,9 @@ export async function checksInSurface(): Promise<Omit<Outcome, 'question'>> {
         const hit = hits.some(isDefect)
         const falsePositive = hits.some(x => !isDefect(x)) || hits.length > 1
         const cleared = mine(found(layout, good.raw, good.doc)).length === 0
+        for (const c of new Set(all.map(x => x.check)))
+          if (!all.some(x => x.check !== c && x.nodes.length))
+            alone.set(c, true)
         proved.set(
           d.check,
           (proved.get(d.check) ?? true) && hit && !falsePositive && cleared,
@@ -614,12 +619,21 @@ export async function checksInSurface(): Promise<Omit<Outcome, 'question'>> {
   } finally {
     await p.close()
   }
+  // .s-site clips sideways, so a page-wide finding that only ever comes with a block's finding adds nothing
+  const redundant = planted(0)
+    .filter(d => !d.node && proved.get(d.check) && !alone.get(d.check))
+    .map(d => d.check)
   PROVED.splice(
     0,
     PROVED.length,
-    ...[...proved].filter(x => x[1]).map(x => x[0]),
+    ...[...proved]
+      .filter(x => x[1] && !redundant.includes(x[0]))
+      .map(x => x[0]),
   )
   out.push(`PROVED: ${JSON.stringify(PROVED)}`)
+  out.push(
+    `REDUNDANT: ${JSON.stringify(redundant)} (fires only with off-screen; .s-site clips, so the surface never scrolls)`,
+  )
   return { verdict: 'figures', detail: out.join('\n') }
 }
 
