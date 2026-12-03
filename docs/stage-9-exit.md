@@ -75,18 +75,18 @@ What else the record holds about A2UI:
 
 ## MCP Apps: proposed positioning row
 
-The roadmap has no MCP Apps row. Owner ruling 5 reads "owner adds a positioning row or it is deferred". This row is proposed for the owner to add or decline; until the owner adds it, no public MCP Apps statement is made. If the owner declines, there is no MCP Apps claim, and the owner decides whether the `./mcp-apps` export ships or is withdrawn before the merge.
+The roadmap has no MCP Apps row. Owner ruling 5 reads "owner adds a positioning row or it is deferred". This row is proposed for the owner to add or decline; until the owner adds it, no positioning or site claim about MCP Apps is made. The export `./mcp-apps` is in the package and its docs; the owner may withdraw it before the merge, whether or not the row is added.
 
-| Row              | When                                                                               | The site may add                                                                                                                                           |
-| ---------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Render, MCP Apps | The MCP Apps adapter is built and its exit test against ext-apps' AppBridge passes | That a product can serve a Culm surface as an MCP Apps view (SEP-1865, 2026-01-26), naming what the view does not do: partial input, theme, live streaming |
+| Row              | When                                                                               | The site may add                                                                                                                                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Render, MCP Apps | The MCP Apps adapter is built and its exit test against ext-apps' AppBridge passes | That a product can serve a Culm surface as an MCP Apps view (SEP-1865, 2026-01-26), naming what the view does not do: partial input, theme, live streaming, no recovery from a missed patch: products send full state |
 
 Known limit, for that row's wording: a host must grant `allow-forms` to the view frame and to the sandbox proxy frame for a form submit to reach the product. A press and a link do not need it.
 
 ## Changes outside the code
 
 - **The roadmap's wording (ruling 7).** In `docs/Culm agentic roadmap, revision 5.md` (outside git), line 604, "The mount applies patches in order and groups their DOM writes into one animation frame." became "The mount applies each patch synchronously. A product groups them by draining its queue in one requestAnimationFrame callback."
-- **The drain pattern** is in the [README](../packages/surface/README.md#streaming) and follows `fresh()` and `drain()` in `cuj10.spec.ts`: one `requestAnimationFrame` callback splices the queue and calls `view.patch` on each. The test patches every queued item and asserts each is `true`; the README stops at the first `false` and asks for a snapshot.
+- **The drain pattern** is in the [README](../packages/surface/README.md#streaming) and follows `fresh()` and `drain()` in `cuj10.spec.ts`: one `requestAnimationFrame` callback splices the queue and calls `view.patch` on each. Both patch every queued item; the test asserts each is `true`, and the README, on a `false`, keeps draining and asks once for a snapshot.
 - **`check:terms`** now also reports `MCP Apps` and `A2UI` in the three `src` roots. The three MCP Apps files (`mcpApps.ts`, `frameHost.ts`, `frameSource.ts`) are exempt from `MCP Apps` only. `A2UI` is exempt nowhere.
 
 ## Later paths

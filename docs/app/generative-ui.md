@@ -67,7 +67,7 @@ The same lines written into surfaces made with the same `id` give the same steps
 
 `view.patch` is synchronous: it applies one patch at once. To draw many patches in one frame, queue them and drain the queue in one `requestAnimationFrame` callback. The [README](../../packages/surface/README.md#streaming) has the code.
 
-- Every `view.patch` in the drain should return `true`. A `false` means the mount missed a patch: stop draining, fetch `surface.snapshot()` and pass that instead.
+- Every `view.patch` in the drain should return `true`. A `false` means the mount missed a patch, and every later patch of the stream returns `false` too. Keep draining, and ask once for `surface.snapshot()`: a snapshot is a full state (`from: 0`), so the mount applies it when it arrives behind those patches.
 - Browsers pause `requestAnimationFrame` in hidden tabs and hidden frames. A view in a tab the person is not looking at queues its patches until it is shown, then draws them in one frame. The queue grows by one patch per applied line, at most 500 per stream.
 
 ## Replay and restore
@@ -109,14 +109,15 @@ What the view does:
 
 - It opens with `ui/initialize` (with `appInfo`), then sends `ui/notifications/initialized`, then `ui/notifications/size-changed` whenever its size changes.
 - It draws the patch in `structuredContent` of a `ui/notifications/tool-result`, and of the result of its own `tools/call`.
-- Every press, submit and link leaves as `tools/call` of the action tool, `{ event }`. An action name is never a tool name, and a link is never `ui/open-link`. The product's server answers the call, and the patch in its result's `structuredContent` is drawn.
+- Every press, submit and link leaves as `tools/call` of the action tool, `{ event }`. An action name is never a tool name, and a link is never `ui/open-link`. The product's server answers the call, and the patch in its result's `structuredContent` is drawn. The server must check the `event` argument itself, every value in it: a host may not enforce the tool's `inputSchema`, and the view reports what the person did and trusts none of it.
 - It answers `ping`, and `ui/resource-teardown`, which also empties the view. Any other host request gets the error `-32601`.
 
 What the view does not do:
 
 - No live streaming from the host's model. The spec sends one `tool-result` per completed tool call, and partial tool input is best-effort, which a view must not rely on. The view does not handle `tool-input`, `tool-input-partial` or `tool-cancelled`.
 - No theme or display mode: `host-context-changed` is not handled.
-- No snapshot on a missed patch. The view draws each patch on arrival and ignores the mount's `false`. Send a full state (`surface.snapshot()`) where a patch could be missed. A patch the mount refuses throws inside the view and is logged in the frame's console; the host is not told.
+- No recovery from a missed patch. The view draws each patch on arrival and ignores the mount's `false`, so the product sends full state: return `surface.snapshot()` as `structuredContent` of every result the view draws. A snapshot has `from: 0`, so the mount always applies it, and ignores an older one from the same surface. A patch the mount refuses throws inside the view and is logged in the frame's console; the host is not told.
+- A failed `tools/call` is silent: the view drops an error answer, and the person sees nothing change.
 - Forms need `allow-forms`. A host must grant `allow-forms` to the view frame and to the sandbox proxy frame for a form submit to reach the product: a nested frame keeps the restrictions of the frame around it. The reference host grants it to both. A press and a link do not need it.
 
 The view draws each patch as it arrives, with no frame drain. A browser does not paint a hidden frame, so a view the person cannot see shows its last state when it is shown.

@@ -8,11 +8,12 @@ A surface is a one-page Culm document that a product draws in part of its own pa
 
 Nothing is on npm yet. In a checkout of this repository run `npm run pack:all`, which writes the tarballs to `.pack/`. Install `.pack/culmjs-surface-0.0.0.tgz`. `@culmjs/core` is a peer dependency: install `.pack/culmjs-core-0.0.0.tgz` too. Node 22.18 or later.
 
-| Entry                    | Where   | What it holds                                                                                                                                                                                                                   |
-| ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@culmjs/surface`        | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
-| `@culmjs/surface/mount`  | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                  |
-| `@culmjs/surface/client` | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                                                                                                                      |
+| Entry                      | Where   | What it holds                                                                                                                                                                                                                   |
+| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
+| `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                  |
+| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                                                                                                                      |
+| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](../../docs/app/generative-ui.md#mcp-apps-view)                                                  |
 
 ## Server mode
 
@@ -116,6 +117,7 @@ A model can write operations one per line. `surface.stream()` checks and applies
 import { describeSurface } from '@culmjs/surface' // Node entry only
 
 const described = describeSurface(registry, profile)
+if (!described.ok) throw new Error(described.problems[0].message)
 // give described.text to your model; its reply goes into the stream
 
 const stream = surface.stream()
@@ -132,6 +134,7 @@ In the browser, queue the patches and apply them in one animation frame. `view.p
 ```ts
 const queue = []
 let waiting = false
+let asked = false
 
 function receive(patches) {
   queue.push(...patches)
@@ -139,19 +142,18 @@ function receive(patches) {
   waiting = true
   requestAnimationFrame(() => {
     waiting = false
-    for (const patch of queue.splice(0)) {
-      if (!view.patch(patch)) {
-        // the mount missed a patch: drop the rest and ask the server for surface.snapshot()
-        queue.length = 0
+    for (const patch of queue.splice(0))
+      if (view.patch(patch)) asked = false
+      else if (!asked) {
+        // the mount missed a patch: ask the server once for surface.snapshot(), and pass it to receive()
+        asked = true
         askForSnapshot()
-        return
       }
-    }
   })
 }
 ```
 
-Every `view.patch` in the drain should return `true`. A `false` means a patch was missed: fetch `surface.snapshot()` and pass that. Browsers pause `requestAnimationFrame` in hidden tabs and frames, so a hidden view keeps its patches in the queue until it is shown.
+Every `view.patch` in the drain should return `true`. A `false` means a patch was missed. Every later patch of the stream then returns `false` too, so keep draining and ask once for `surface.snapshot()`: a snapshot is a full state, which the mount applies, and it arrives in the queue behind those patches. Browsers pause `requestAnimationFrame` in hidden tabs and frames, so a hidden view keeps its patches in the queue until it is shown.
 
 To restore a surface, use `surface.snapshot()` or `surface.state()`, not a replay of its stream.
 
@@ -176,5 +178,5 @@ Files load only from what `links.file` returns, and fonts only from `fontBase`, 
 - A plug-in kind whose `tag()` returns a tag outside the mount's lists makes `view.patch` throw on a patch `createSurface` accepted. Register only plug-in kinds whose tags and attributes are on those lists: `TAGS`, `ATTRS` and `data-s-*` in `packages/surface/src/mountHost.ts`.
 - Compiling is synchronous and blocks the server's event loop (in client mode, the page's main thread). Limit how many surfaces a server runs at once.
 - State lives in one process. Keep one instance per surface, or restore from `state()`.
-- Not built for a surface inside a Culm-built page or a frame.
+- Not built for a surface inside a Culm-built page or a frame, except the MCP Apps view (`@culmjs/surface/mcp-apps`).
 - Ceilings and measured figures: [limits.md](../../docs/app/limits.md#culmjssurface). What the browser cannot stop: [surfaces.md](../../docs/app/surfaces.md#not-prevented). What was not tested: [surfaces.md](../../docs/app/surfaces.md#not-tested).
