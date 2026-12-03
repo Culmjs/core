@@ -1,0 +1,75 @@
+// A surface as an MCP Apps view (apps.mdx, 2026-01-26): the UI resource that holds the frame document, and the one tool the view calls.
+import { FRAME_SOURCE } from './frameSource.ts'
+
+/** The only tool the view calls: every press, submit and link, as `{ event }`. frameHost.ts holds the same name. */
+export const MCP_APPS_ACTION_TOOL = 'culm_surface_event'
+
+const text = { type: 'string' }
+
+/** The action tool's definition. App-only (apps.mdx l.394-401): the host keeps it out of the model's tool list. */
+export function mcpAppsActionTool() {
+  return {
+    name: MCP_APPS_ACTION_TOOL,
+    description: 'An event from the surface the view draws.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        // one SurfaceEvent (types.ts)
+        event: {
+          oneOf: [
+            {
+              type: 'object',
+              properties: {
+                kind: { const: 'submit' },
+                node: text,
+                row: text,
+                action: text,
+                input: {
+                  type: 'object',
+                  additionalProperties: { type: ['string', 'number'] },
+                },
+              },
+              required: ['kind', 'node', 'action', 'input'],
+              additionalProperties: false,
+            },
+            {
+              type: 'object',
+              properties: {
+                kind: { const: 'press' },
+                node: text,
+                row: text,
+                action: text,
+              },
+              required: ['kind', 'node', 'action'],
+              additionalProperties: false,
+            },
+            {
+              type: 'object',
+              properties: { kind: { const: 'goTo' }, href: text },
+              required: ['kind', 'href'],
+              additionalProperties: false,
+            },
+          ],
+        },
+      },
+      required: ['event'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] as ['app'] } },
+  }
+}
+
+/** The UI resource: the frame document, and a policy that lets images and fonts load from `origin` (apps.mdx l.240-284; the default allows `img-src 'self' data:` only). */
+export function mcpAppsResource(o: { origin: string }): {
+  uri: string
+  mimeType: 'text/html;profile=mcp-app'
+  text: string
+  _meta: { ui: { csp: { resourceDomains: string[] } } }
+} {
+  return {
+    uri: 'ui://culm/surface',
+    mimeType: 'text/html;profile=mcp-app',
+    text: FRAME_SOURCE,
+    _meta: { ui: { csp: { resourceDomains: [o.origin] } } },
+  }
+}

@@ -11,6 +11,7 @@ import {
   renderProbe,
   renderGpuWorker,
   renderMount,
+  renderFrame,
 } from '../gen-scripts.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
@@ -376,4 +377,36 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 10
     text,
     /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,
   )
+})
+
+test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 11,000 bytes', async t => {
+  assert.equal(
+    readFileSync(
+      new URL('../../packages/surface/src/frameSource.ts', import.meta.url),
+      'utf8',
+    ),
+    renderFrame(),
+    'run `npm run gen:scripts`',
+  )
+  const { FRAME_SOURCE } =
+    await import('../../packages/surface/src/frameSource.ts')
+  const bytes = Buffer.byteLength(FRAME_SOURCE)
+  t.diagnostic(`FRAME_SOURCE: ${bytes} bytes`)
+  assert.ok(bytes <= 11_000, `${bytes} bytes`)
+  assert.match(FRAME_SOURCE, /^<!doctype html><meta charset=utf-8><title>/)
+  // one inline module, no other script, nothing fetched
+  assert.equal(FRAME_SOURCE.match(/<script/gi)?.length, 1)
+  assert.equal(FRAME_SOURCE.match(/<\/script/gi)?.length, 1)
+  assert.match(FRAME_SOURCE, /<script type=module>[^]*<\/script>$/)
+  const js = FRAME_SOURCE.slice(
+    FRAME_SOURCE.indexOf('>', FRAME_SOURCE.indexOf('<script')) + 1,
+    -'</script>'.length,
+  )
+  assert.doesNotMatch(js, /\bimport\s*[\s{("'*]|\bexport\b|\bsrc=/)
+  assert.match(js, /scrollIntoView/) // the states script is in the bundle
+  assert.doesNotMatch(
+    js,
+    /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,
+  )
+  assert.doesNotMatch(js, /ui\/open-link|clientInfo/)
 })

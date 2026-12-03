@@ -22,6 +22,11 @@
       "@culmjs/source": "./src/client.ts",
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"
+    },
+    "./mcp-apps": {
+      "@culmjs/source": "./src/mcpApps.ts",
+      "types": "./dist/mcpApps.d.ts",
+      "default": "./dist/mcpApps.js"
     }
   },
   "files": [
@@ -32,5 +37,8 @@
   },
   "peerDependencies": {
     "@culmjs/core": "0.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.4"
   }
 }

@@ -9,5 +9,5 @@
     "customConditions": []
   },
   "include": ["src"],
-  "exclude": ["src/mountHost.ts"]
+  "exclude": ["src/mountHost.ts", "src/frameHost.ts"]
 }

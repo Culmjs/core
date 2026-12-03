@@ -125,6 +125,7 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
       'package/dist/mount.d.ts',
       'package/dist/client.js',
       'package/dist/client.d.ts',
+      'package/dist/mcpApps.js',
     ])
       assert.ok(surfaceFiles.includes(f), `surface missing ${f}`)
     assert.ok(
