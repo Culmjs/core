@@ -40,9 +40,21 @@ One brief per recorded surface from Task 1, six in all: `form`, `list`, `cards`,
 
 Each arm's format text:
 
-- **Culm:** the `describeSurface` output for the protocol's profile. The harness records its sha256 with every run. The text is capped at 6,000 characters (ruling 16).
+- **Culm:** the `describeSurface` output for the Culm arm profile (see "Components each arm may use"). The harness records its sha256 with every run. The text is capped at 6,000 characters (ruling 16).
 - **A2UI:** the text A2UI publishes for models, quoted with its source. The spike record (`docs/spikes/stage-9.md`) read the specification, the schemas and the basic catalog, but did not record a prompt or guide that A2UI publishes for models: **not confirmed**. The arm's prompt text is therefore an open input. Task 16 reads the project's own published guidance for model authors, quotes it with its source and commit, and writes that quotation into the run record. Nothing is invented in its place.
 - **json-render:** the text `catalog.prompt()` writes from the catalogue (`README.md` at commit `877b09d748b41ba6f4d6f34927e3ddf156cb3372`). The generated text for this comparison's catalogue is not yet produced: Task 16 generates it, quotes it with its source, and records its sha256. If the project also publishes fixed model-facing text, Task 16 quotes that too.
+
+## Components each arm may use (`OWNER TO CONFIRM`)
+
+These decide what each arm can build and what its prompt says, so they are fixed here as proposals:
+
+- **Culm:** the surface test kit's every-kind profile: the kinds and blocks of `registry()` in `packages/surface/__tests__/kit.ts`, as in Task 10's widest profile.
+- **json-render:** a catalogue whose components mirror the same kinds as closely as json-render's own component model allows. It is listed in the harness before any run and hashed with the protocol.
+- **A2UI:** the basic catalogue, 18 components.
+
+## Widths (`OWNER TO CONFIRM`)
+
+The widths a surface draws at, as in Task 4: desktop 1200, tablet 800, phone 390 px. They apply identically to all three arms. `off-screen`/`overflow` run at all three. `tap-target` runs at 390 only.
 
 ## Runs (`OWNER TO CONFIRM`)
 
@@ -72,8 +84,8 @@ One neutral definition for every arm. A defect is:
 
 `measureNodes` needs `[data-id]` and `runChecks` needs a Culm document, so neither can see the other arms. The generic probe covers every element under the renderer's root:
 
-- `off-screen`/`overflow`: an element past its container's box.
-- `tap-target`: an `a`, `button` or `input` under 44 × 44 px on `phone`.
+- `off-screen`/`overflow`: an element past its container's box, at 1200, 800 and 390 px.
+- `tap-target`: an `a`, `button` or `input` under 44 × 44 px at 390 px (phone).
 
 The probe runs on the Culm arm too, so all three arms are scored by one probe.
 
@@ -85,7 +97,14 @@ One turn. Each arm receives its own validator errors and the neutral findings. N
 
 ## Advantage
 
+Ruling 15's text, verbatim:
+
 Culm has fewer defects left after repair than both other arms, and uses at most 1.2 times the output tokens of the leaner one. If checks are not built, "defects" means refused or invalid renders for every arm.
+
+How the terms are read (`OWNER TO CONFIRM`; these are proposed readings of ruling 15, which the owner confirms at Task 7, and the ruling's text is unchanged):
+
+- Output tokens: generation plus repair, summed per run, then the mean over a surface's runs, then averaged over the six surfaces.
+- Fewer defects: a lower mean number of defects left per run after repair, averaged the same way. The share of runs with at least one defect is also reported.
 
 ## Open inputs
 
@@ -94,3 +113,6 @@ Culm has fewer defects left after repair than both other arms, and uses at most 
 - A2UI's published text for models: not confirmed; Task 16 supplies it.
 - json-render's generated prompt text: produced and recorded by Task 16.
 - A2UI's reference web renderer: not confirmed; Task 16 names it.
+- Components each arm may use (Culm profile, json-render catalogue, A2UI basic catalogue): `OWNER TO CONFIRM`.
+- Widths 1200, 800 and 390, and `tap-target` at 390 only: `OWNER TO CONFIRM`.
+- How ruling 15's "output tokens" and "fewer defects" are read: `OWNER TO CONFIRM`.
