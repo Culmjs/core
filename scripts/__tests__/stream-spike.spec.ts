@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  P,
   readStream,
   REFUSED_EXPECTED,
   STREAMS,
 } from '../../packages/surface/__tests__/kit.ts'
-import { expandOf, replay, shortOf, walkAdded } from '../stream-spike.ts'
+import {
+  expandOf,
+  longStream,
+  replay,
+  shortOf,
+  walkAdded,
+} from '../stream-spike.ts'
 
 test('every recorded stream parses, one op per line, and every node it adds has an id', () => {
   for (const name of STREAMS) {
@@ -99,4 +106,14 @@ test('the short spelling round-trips ops no recorded stream reaches', () => {
   ]
   for (const op of ops)
     assert.deepEqual(expandOf(shortOf(op as never)), op, JSON.stringify(op))
+})
+test('the long stream is 500 accepted ops that reach the element ceiling', () => {
+  const lines = longStream()
+  assert.equal(lines.length, 500)
+  assert.ok(
+    replay(lines, { profile: { ...P, elements: 160 } }).every(r => r.ok),
+  )
+})
+test('the committed limit-500 text is the long stream', () => {
+  assert.deepEqual(readStream('limit-500'), longStream())
 })

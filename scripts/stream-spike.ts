@@ -1,14 +1,26 @@
 // Generative UI spike (stage 9, part A): replays hand-written streams, one op per line, into a surface and prints every refusal.
 //   node --conditions=@culmjs/source --import tsx scripts/stream-spike.ts
+import { loadavg } from 'node:os'
 import { pathToFileURL } from 'node:url'
-import type { Problem, SurfaceOp, SurfaceProfile } from '@culmjs/core'
+import {
+  compileSurface,
+  plan,
+  type Problem,
+  type SiteDocument,
+  type SurfaceOp,
+  type SurfaceProfile,
+} from '@culmjs/core'
 import {
   make,
+  P,
   readStream,
+  registry,
   rows,
   STREAMS,
 } from '../packages/surface/__tests__/kit.ts'
-import { ask, type Outcome } from './surface-spike.ts'
+import { openProduct } from '../packages/surface/__browser__/fixtures/page.ts'
+import { changed, entries } from '../packages/surface/src/patch.ts'
+import { ask, percentile, type Outcome } from './surface-spike.ts'
 
 export type Replayed = { line: number; ok: boolean; problems?: Problem[] }
 
@@ -170,6 +182,281 @@ export function expandOf(short: unknown): SurfaceOp {
   return { op: 'setStyle', tree, id, layer: 'base', decl: style } as SurfaceOp
 }
 
+/** 500 accepted lines: 157 text adds take the surface to the 160-element ceiling (three elements are already there), then `setText` and `setStyle` cycle over those nodes. */
+export function longStream(): string[] {
+  const tree = HOME
+  const adds = 157
+  const lines: unknown[] = []
+  for (let i = 0; i < adds; i++)
+    lines.push({
+      op: 'add',
+      tree,
+      parent: 'homeroot',
+      index: i,
+      node: {
+        id: `t${i}`,
+        kind: 'text',
+        props: { runs: [{ text: `Line ${i}` }] },
+      },
+    })
+  const colors = ['brand', 'ink', 'muted']
+  for (let j = 0; lines.length < 500; j++) {
+    const id = `t${j % adds}`
+    lines.push(
+      j % 2 === 0
+        ? { op: 'setText', tree, id, text: `Edit ${j}` }
+        : {
+            op: 'setStyle',
+            tree,
+            id,
+            layer: 'base',
+            decl: { color: colors[j % 3] },
+          },
+    )
+  }
+  return lines.map(l => JSON.stringify(l))
+}
+
+// ---- stream cost ----
+const COST_PROFILE = { ...P, elements: 160 }
+const RUNS = 5
+const f = (x: number) => x.toFixed(2)
+
+type Cost = {
+  planMs: number
+  drawMs: number
+  patchMs: number
+  bytes: number
+  patches: unknown[]
+  chunks: number
+  drawRefused: number
+  fallbackNamed: number
+  planRefused: number
+}
+
+/** The spike's own copy of what `apply` does, in two steps so each can be timed: `plan` per op on a running document, one `draw` (compile and ceilings) per chunk, one patch per chunk. A refused chunk draw falls back to a draw per op to name the line. `blockProblems`, internal to the surface, is not run. */
+function costRun(lines: string[], k: number): Cost {
+  const reg = registry()
+  const data = rows(['a', 'Write the report'], ['b', 'Send the invoice'])
+  const s = make({ data, profile: COST_PROFILE })
+  const draw = (doc: SiteDocument) => {
+    const c = compileSurface(doc, {
+      registry: reg,
+      profile: COST_PROFILE,
+      data: data,
+    })
+    if (!c.ok) return { ok: false as const }
+    if (c.elements > COST_PROFILE.elements || c.depth > COST_PROFILE.depth)
+      return { ok: false as const }
+    return {
+      ok: true as const,
+      nodes: entries(c.tree),
+      css: c.css,
+      fonts: c.fonts,
+    }
+  }
+  const first = draw(s.state().document)
+  if (!first.ok) throw new Error('the start state does not draw')
+  let held = { doc: s.state().document, drawn: first, v: 1, rev: 0 }
+  const out: Cost = {
+    planMs: 0,
+    drawMs: 0,
+    patchMs: 0,
+    bytes: 0,
+    patches: [],
+    chunks: 0,
+    drawRefused: 0,
+    fallbackNamed: 0,
+    planRefused: 0,
+  }
+  for (let at = 0; at < lines.length; at += k) {
+    out.chunks++
+    let doc = held.doc
+    const steps: SiteDocument[] = []
+    let t0 = performance.now()
+    for (const text of lines.slice(at, at + k)) {
+      let op: unknown
+      try {
+        op = JSON.parse(text)
+      } catch {
+        out.planRefused++ // not JSON: named by its line before any plan
+        continue
+      }
+      const r = plan(
+        doc,
+        reg,
+        {
+          site: 'surface',
+          key: 'surface',
+          baseRevision: held.rev,
+          ops: [op as SurfaceOp],
+        },
+        undefined,
+        COST_PROFILE,
+      )
+      if (r.ok) {
+        doc = r.doc
+        steps.push(doc)
+      } else out.planRefused++
+    }
+    out.planMs += performance.now() - t0
+    t0 = performance.now()
+    const next = draw(doc)
+    out.drawMs += performance.now() - t0
+    if (!next.ok) {
+      out.drawRefused++
+      // the chunk is refused as a whole; a draw per op names the line
+      for (const d of steps) if (!draw(d).ok) break
+      out.fallbackNamed++
+      continue
+    }
+    t0 = performance.now()
+    const nodes = changed(held.drawn.nodes, next.nodes)
+    const css = next.css !== held.drawn.css
+    const fonts = next.fonts !== held.drawn.fonts
+    const moved = css || fonts || Object.keys(nodes).length
+    const patch = {
+      surface: 's1',
+      from: held.v,
+      v: moved ? held.v + 1 : held.v,
+      ...(css && { css: next.css }),
+      ...(fonts && { fonts: next.fonts }),
+      nodes,
+    }
+    out.patchMs += performance.now() - t0
+    out.bytes += Buffer.byteLength(JSON.stringify(patch))
+    out.patches.push(patch)
+    held = { doc, drawn: next, v: patch.v, rev: held.rev + steps.length }
+  }
+  return out
+}
+
+/** Real `apply([op])` per line: the surface's own total. */
+function applyRun(lines: string[]): number {
+  const s = make({
+    data: rows(['a', 'Write the report'], ['b', 'Send the invoice']),
+    profile: COST_PROFILE,
+  })
+  const ops = lines.map(l => JSON.parse(l))
+  const t0 = performance.now()
+  for (const op of ops) s.apply([op])
+  return performance.now() - t0
+}
+
+const stat = (xs: number[]) =>
+  `${f(percentile(xs, 50))} / ${f(Math.max(...xs))}`
+
+export async function streamCost(): Promise<Omit<Outcome, 'question'>> {
+  const lines = longStream()
+  const out: string[] = []
+  const load = () =>
+    loadavg()
+      .map(x => x.toFixed(2))
+      .join(' ')
+  out.push(`load average at start (1/5/15 min): ${load()}`)
+  out.push(`node ${process.version}, ${process.platform} ${process.arch}`)
+  out.push('median / worst total over 5 runs (after 1 warm-up run), ms')
+  const methods: [string, number][] = [
+    ['per op', 1],
+    ['k=4', 4],
+    ['k=16', 16],
+  ]
+  costRun(lines, 1)
+  applyRun(lines)
+  const apply = Array.from({ length: RUNS }, () => applyRun(lines))
+  out.push(`node  real apply([op]) per line: ${stat(apply)}`)
+  const runs = new Map<string, Cost[]>()
+  for (const [name, k] of methods)
+    runs.set(
+      name,
+      Array.from({ length: RUNS }, () => costRun(lines, k)),
+    )
+  for (const [name] of methods) {
+    const r = runs.get(name)!
+    const n = lines.length
+    out.push(
+      `node  ${name}: total ${stat(r.map(x => x.planMs + x.drawMs + x.patchMs))}; plan ${stat(r.map(x => x.planMs))} (${f(
+        percentile(
+          r.map(x => x.planMs),
+          50,
+        ) / n,
+      )} per op); draw ${stat(r.map(x => x.drawMs))} (${f(
+        percentile(
+          r.map(x => x.drawMs),
+          50,
+        ) / n,
+      )} per op); patch build ${stat(r.map(x => x.patchMs))}; patches ${r[0]!.patches.length}; patch bytes ${r[0]!.bytes}`,
+    )
+  }
+  // the browser: patch plus layout per patch, as time.spec.ts
+  const p = await openProduct()
+  try {
+    for (const [name] of methods) {
+      const totals: number[] = []
+      for (const cost of runs.get(name)!) {
+        await p.load()
+        await p.mount()
+        const s = make({
+          data: rows(['a', 'Write the report'], ['b', 'Send the invoice']),
+          profile: COST_PROFILE,
+        })
+        if (!(await p.send(s.snapshot()))) throw new Error('snapshot refused')
+        await p.page.evaluate('document.body.offsetHeight')
+        const [ms, okAll] = await p.page.evaluate<[number, boolean]>(
+          `(() => {
+            const patches = JSON.parse(${JSON.stringify(JSON.stringify(cost.patches))})
+            let ms = 0, ok = true
+            for (const patch of patches) {
+              const t0 = performance.now()
+              ok = window.views.host.patch(patch) && ok
+              document.body.offsetHeight
+              ms += performance.now() - t0
+            }
+            return [ms, ok]
+          })()`,
+        )
+        if (!okAll) throw new Error(`${name}: a patch was refused by the mount`)
+        totals.push(ms)
+      }
+      out.push(`chrome ${name}: patch + layout total ${stat(totals)}`)
+    }
+    out.push(`chrome: ${await p.page.evaluate('navigator.userAgent')}`)
+  } finally {
+    await p.close()
+  }
+  // how often a refused chunk draw needs the per-op fallback to name its line
+  const over = [
+    ...lines,
+    ...[0, 1, 2].map(i =>
+      JSON.stringify({
+        op: 'add',
+        tree: HOME,
+        parent: 'homeroot',
+        index: 0,
+        node: { id: `x${i}`, kind: 'text', props: { runs: [{ text: 'x' }] } },
+      }),
+    ),
+  ]
+  const streams: [string, string[]][] = [
+    ['limit-500', lines],
+    ['limit-500 + 3 adds over the ceiling', over],
+    ...STREAMS.map((n): [string, string[]] => [n, readStream(n)]),
+    ['refused', readStream('refused')],
+  ]
+  out.push(
+    'chunk refusals (chunks / plan-refused ops / chunk draws refused / per-op fallbacks run)',
+  )
+  for (const [name, ls] of streams)
+    for (const k of [4, 16]) {
+      const c = costRun(ls, k)
+      out.push(
+        `  ${name} k=${k}: ${c.chunks} / ${c.planRefused} / ${c.drawRefused} / ${c.fallbackNamed}`,
+      )
+    }
+  out.push(`load average at end: ${load()}`)
+  return { verdict: 'figures', detail: out.join('\n') }
+}
+
 const QUESTIONS: [string, () => Promise<Omit<Outcome, 'question'>>][] = [
   [
     'natural streams',
@@ -191,6 +478,7 @@ const QUESTIONS: [string, () => Promise<Omit<Outcome, 'question'>>][] = [
       return { verdict: 'figures', detail: out.join('\n') }
     },
   ],
+  ['stream cost', streamCost],
 ]
 
 async function main() {
