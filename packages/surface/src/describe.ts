@@ -1,5 +1,12 @@
 import { catalogue } from '@culmjs/core'
-import type { Problem, Registry, SurfaceProfile } from '@culmjs/core'
+import type {
+  Look,
+  Problem,
+  Registry,
+  SurfaceOp,
+  SurfaceProfile,
+} from '@culmjs/core'
+import { createSurface } from './create.ts'
 import { STREAM_OPS } from './stream.ts'
 
 /** Goes up whenever the structure of the text changes. */
@@ -39,21 +46,77 @@ type Block = { name: string; looks: string[]; settings: string[] }
 /** Why an op has no example line: the profile has nothing for it to name. */
 const none = (ops: string, why: string) => `${ops}: no example, ${why}.`
 
+/** Any look does: it decides no op's acceptance. */
+const TRIAL_LOOK: Look = {
+  id: 'plain',
+  name: 'Plain',
+  family: 'Minimal',
+  brand: '#2255aa',
+  ink: '#111111',
+  bg: '#ffffff',
+  headingFont: 'sys:serif',
+  bodyFont: 'sys:sans',
+  corners: 4,
+  dark: 'auto',
+}
+
+/**
+ * The first block, in profile order, whose insert (and, with `key`, setting) a throwaway surface for this registry and
+ * profile accepts; blocks with a text setting are tried first, so both lines can be shown.
+ */
+function trial(
+  registry: Registry,
+  profile: SurfaceProfile,
+  blocks: Block[],
+): { insert: SurfaceOp; set?: SurfaceOp } | undefined {
+  const insert = (b: Block): SurfaceOp => ({
+    op: 'insertBlock',
+    tree: { page: 'home' },
+    parent: 'homeroot',
+    index: 0,
+    block: b.name,
+    look: b.looks[0]!,
+    id: 'b1',
+  })
+  const accepts = (ops: SurfaceOp[]) => {
+    const made = createSurface({ registry, profile, look: TRIAL_LOOK })
+    return made.ok && ops.every(op => made.surface.apply([op]).ok)
+  }
+  const usable = blocks.filter(b => b.looks.length)
+  for (const b of usable)
+    for (const t of b.settings.filter(t => t.endsWith(':text'))) {
+      const set: SurfaceOp = {
+        op: 'setBlockSetting',
+        tree: { page: 'home' },
+        id: 'b1',
+        key: t.split(':')[0]!,
+        value: 'Hi',
+      }
+      if (accepts([insert(b), set])) return { insert: insert(b), set }
+    }
+  const only = usable.find(b => accepts([insert(b)]))
+  return only && { insert: insert(only) }
+}
+
+/** An op as one line: the `tree` every op of a trial carries is left off. */
+const line = (o: SurfaceOp) =>
+  JSON.stringify(o, (k, v: unknown) => (k === 'tree' ? undefined : v))
+
 /**
  * One example line per op, none with a `tree`, each only when the profile has what it names: an op whose kind or block the
- * profile lacks gets a plain sentence instead, so no line shown is one the surface refuses.
+ * profile lacks gets a plain sentence instead. The block lines are tried on a throwaway surface; the rest rely on the
+ * profile having `text`, or `form` and `button`.
  */
-function examples(profile: SurfaceProfile, blocks: Block[]): string[] {
+function examples(
+  registry: Registry,
+  profile: SurfaceProfile,
+  blocks: Block[],
+): string[] {
   const has = (k: string) => profile.kinds.includes(k)
   const json = (o: object) => JSON.stringify(o)
   const text = has('text')
   const form = has('form') && has('button')
-  // a block with a text setting, so setBlockSetting can show a value every such setting takes
-  // shortcut: a block is shown only when the profile has `text`, the kind most blocks hold; a block built of other kinds the profile lacks can still be refused, upgrade by trial-applying the line
-  const usable = text ? blocks : []
-  const keyed = usable.find(b => b.settings.some(t => t.endsWith(':text')))
-  const shown = keyed ?? usable.find(b => b.looks.length)
-  const key = keyed?.settings.find(t => t.endsWith(':text'))?.split(':')[0]
+  const block = trial(registry, profile, blocks)
   return [
     json({
       op: 'add',
@@ -72,24 +135,15 @@ function examples(profile: SurfaceProfile, blocks: Block[]): string[] {
     json({ op: 'setStyle', id: 'h1', layer: 'base', decl: { color: 'brand' } }),
     json({ op: 'move', id: 'h1', parent: 'homeroot', index: 0 }),
     json({ op: 'remove', id: 'h1' }),
-    ...(shown
-      ? [
-          json({
-            op: 'insertBlock',
-            parent: 'homeroot',
-            index: 0,
-            block: shown.name,
-            look: shown.looks[0],
-            id: 'b1',
-          }),
-        ]
+    ...(block
+      ? [line(block.insert)]
       : [none('insertBlock', 'this profile has no block you can insert')]),
-    ...(keyed && key
-      ? [json({ op: 'setBlockSetting', id: 'b1', key, value: 'Hi' })]
+    ...(block?.set
+      ? [line(block.set)]
       : [
           none(
             'setBlockSetting',
-            'this profile has no block with a text setting',
+            'this profile has no block with a text setting you can set',
           ),
         ]),
     ...(form
@@ -148,7 +202,7 @@ export function describeSurface(
     `Culm surface description, version ${DESCRIBE_VERSION}.`,
     '',
     'Write one op per line, each a JSON object, one of: add, setProps, setText, setStyle, move, remove, insertBlock, setBlockSetting, setAction. Examples:',
-    ...examples(profile, blocks),
+    ...examples(registry, profile, blocks),
     '',
     'Give every node you add an id of 1 to 20 lower-case letters or digits (`^[a-z0-9]{1,20}$`).',
     '',

@@ -48,6 +48,12 @@ const profiles: [string, typeof P][] = [
   ['no blocks', { ...P, blocks: [] }],
   ['blocks, none with a text setting', { ...P, blocks: NO_TEXT_SETTING }],
   ['no text kind', { ...P, kinds: P.kinds.filter(k => k !== 'text') }],
+  ['core PROFILE blocks', { ...P, blocks: ['locked', 'plainform'] }],
+  ['only locked', { ...P, blocks: ['locked'] }],
+  [
+    'plainform without field',
+    { ...P, blocks: ['plainform'], kinds: P.kinds.filter(k => k !== 'field') },
+  ],
   ['no form', { ...P, kinds: P.kinds.filter(k => k !== 'form') }],
 ]
 
@@ -56,7 +62,13 @@ for (const [name, profile] of profiles)
     const { text } = described(profile)
     const lines = exampleLines(text)
     for (const op of NINE) assert.ok(text.includes(op), op)
+    // every op has an example for P: nine ops and the add that creates the form
     if (name === 'P') assert.equal(lines.length, NINE.length + 1)
+    if (name === 'only locked' || name === 'plainform without field')
+      for (const op of ['insertBlock', 'setBlockSetting'])
+        assert.ok(text.includes(`${op}: no example`), op)
+    if (name === 'core PROFILE blocks')
+      assert.ok(!text.includes('"block":"locked"'))
     if (name !== 'P')
       for (const w of ['"block":"block"', '"key":"key"'])
         assert.ok(!text.includes(w), w)
