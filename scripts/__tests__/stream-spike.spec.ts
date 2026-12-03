@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readStream, STREAMS } from '../../packages/surface/__tests__/kit.ts'
+import {
+  readStream,
+  REFUSED_EXPECTED,
+  STREAMS,
+} from '../../packages/surface/__tests__/kit.ts'
 import { replay, walkAdded } from '../stream-spike.ts'
 
 test('every recorded stream parses, one op per line, and every node it adds has an id', () => {
@@ -29,4 +33,14 @@ test('replay reports each refusal with its line', () => {
     ],
     [1, false, 'INVALID_OPERATION', 'nope'],
   )
+})
+test('the refused stream plants exactly the expected refusals', () => {
+  const r = replay(readStream('refused'))
+  assert.deepEqual(
+    r.filter(x => !x.ok).map(x => [x.line, x.problems![0]!.code]),
+    REFUSED_EXPECTED,
+  )
+  const pw = r.find(x => x.line === 5)!
+  assert.ok(pw.problems!.some(p => p.rule === 'surface.password'))
+  assert.equal(r.at(-1)!.ok, true)
 })

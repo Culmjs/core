@@ -694,6 +694,13 @@ export const STREAMS: readonly string[] = [
   'wizard',
 ]
 
+/** What `streams/refused.jsonl` plants: [1-based line, code of the first problem]. The last line is accepted. */
+export const REFUSED_EXPECTED: readonly [number, string][] = [
+  [4, 'INVALID_OPERATION'],
+  [5, 'POLICY_VIOLATION'],
+  [6, 'INVALID_OPERATION'],
+]
+
 /** The non-blank lines of `streams/<name>.jsonl`. */
 export function readStream(name: string): string[] {
   return readFileSync(
