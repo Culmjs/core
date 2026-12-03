@@ -78,7 +78,7 @@ export function termHits(files: { path: string; source: string }[]): string[] {
           out.push(`${path}:${i + 1} ${term}`)
       for (const [term, re] of API_NAMES)
         if (
-          re.test(words) &&
+          (re.test(words) || re.test(line)) &&
           !(term === 'MCP Apps' && MCP_APPS_FILES.includes(path))
         )
           out.push(`${path}:${i + 1} ${term}`)

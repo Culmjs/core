@@ -162,3 +162,18 @@ test('MCP Apps is a hit outside the MCP Apps files and exempt inside them; A2UI 
     `${path}:1 paper`,
   ])
 })
+
+test('MCP Apps identifiers are hits outside the MCP Apps files and exempt inside them', () => {
+  for (const source of ['mcpAppsResource(o)', 'MCP_APPS_ACTION_TOOL']) {
+    assert.deepEqual(
+      termHits([{ path: 'packages/surface/src/stream.ts', source }]),
+      ['packages/surface/src/stream.ts:1 MCP Apps'],
+      source,
+    )
+    assert.deepEqual(
+      termHits([{ path: 'packages/surface/src/mcpApps.ts', source }]),
+      [],
+      source,
+    )
+  }
+})
