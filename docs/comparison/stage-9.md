@@ -75,17 +75,18 @@ The harness is `packages-private/render-compare/`. It is git-ignored, so its fil
   - first paint and complete times.
     Only an answer from the model's side is recorded as not completed, with the reason. A fault on the harness's side, its own or its request's, stops the series, prints the run and the cause (never the key, headers or request body), exits 1 and writes no record, so the run can be made again once the cause is fixed:
 
-| What happens                                                                       | Handling                                                                                     |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| HTTP 400, 401, 403, 404, 422, and any other 4xx except 408 and 429                 | stop, no record; prints the status and up to 200 characters of the gateway's `error.message` |
-| No HTTP response: DNS failure, connection refused or reset, TLS error, other abort | stop, no record                                                                              |
-| A failure in the browser, a driver or drawing                                      | stop, no record                                                                              |
-| The harness's own timeout while waiting for the model                              | record: `timeout`                                                                            |
-| HTTP 408                                                                           | record: `timeout`                                                                            |
-| HTTP 429                                                                           | record: `rate limit`                                                                         |
-| HTTP 5xx, or a reply with no usage                                                 | record: `provider error`                                                                     |
-| A content filter in a 200 reply                                                    | record: `content filter`                                                                     |
-| The stream breaks after the response began                                         | record: `provider error: stream cut`                                                         |
+| What happens                                                                       | Handling                                                                                                                                                             |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP 400, 401, 403, 404, 422, and any other 4xx except 408 and 429                 | stop, no record; prints the status and up to 200 characters of the gateway's `error.message`, with the key and any bearer or authorization value replaced by `[key]` |
+| No HTTP response: DNS failure, connection refused or reset, TLS error, other abort | stop, no record                                                                                                                                                      |
+| A failure in the browser, a driver or drawing                                      | stop, no record                                                                                                                                                      |
+| The harness's own timeout while waiting for the model                              | record: `timeout`                                                                                                                                                    |
+| HTTP 408                                                                           | record: `timeout`                                                                                                                                                    |
+| HTTP 429                                                                           | record: `rate limit`                                                                                                                                                 |
+| HTTP 5xx, or a reply with no usage                                                 | record: `provider error`                                                                                                                                             |
+| A content filter in a 200 reply                                                    | record: `content filter`                                                                                                                                             |
+| The stream breaks after the response began                                         | record: `provider error: stream cut`                                                                                                                                 |
+| A stream event that is not JSON                                                    | record: `provider error: malformed stream`                                                                                                                           |
 
 - **Analysis.**
   - Defects: one-sided exact conditional test of a common odds ratio over the brief strata, Culm against each other arm. Both tests must pass at alpha 0.05.
@@ -153,7 +154,7 @@ No request left the machine:
 - The model-call function is reached only through `--paid`.
 - A self-check (`check.ts`) shows, with injected arguments and environment, that the harness refuses without `--paid`, without the key, while any open value is unset, and while the protocol is a draft or has uncommitted changes.
 - A second self-check (`abort-check.ts`) plants a driver that throws on its second run: the series stops, and no record is written for that run.
-- A third (`status-check.ts`) drives the real runner and model call with a fake `fetch` and no key. HTTP 400, 401, 403, 404, 422 and a refused connection each stop the series with no record. HTTP 429, 500, 503, 408, a content filter in a 200 and a stream cut each write one not-completed record with the reason in the table above, and the series goes on.
+- A third (`status-check.ts`) drives the real runner and model call with a fake `fetch` and no key. HTTP 400, 401, 403, 404, 422, a 401 whose message repeats the key (printed as `[key]`) and a refused connection each stop the series with no record. HTTP 429, 500, 503, 408, a content filter in a 200, a stream cut, a malformed stream event, and the harness's own timeout before the response and mid-stream each write one not-completed record with the reason in the table above, and the series goes on. `check.ts` also refuses a malformed `--limit` (`x`, `0`, `-1`, `1.5`) and accepts `--limit 1` and `--limit=1`.
 - `run.ts --phase pilot` without `--paid` exits 1 and names each reason, making no request. This held with the shipped `config.json` and again with every open value filled in.
 
 Not yet tested, because they need the gateway:
@@ -166,7 +167,7 @@ The pilot is the first test of all three. Read the pilot records before starting
 
 ## Commands, once authorised
 
-From the worktree root, after the owner's authorisation. The first paid command is a single smoke run (`--limit 1`, its own folder), because the request fields are untested: a request the gateway refuses stops the series before any record is written, and the owner looks at that one record before the pilot. The freezing commit comes first: the harness reads the protocol's identity from git at run time, and refuses `--paid` while the protocol file has uncommitted changes, while its last commit is the draft `60d5435`, or while its status line still says DRAFT.
+From the worktree root, after the owner's authorisation. The first paid command is a single smoke run (`--limit 1` or `--limit=1`, a whole number from 1, in its own folder; its records are stamped `phase: "smoke"`, and `analyze.ts` refuses a folder that mixes them with pilot or main records), because the request fields are untested: a request the gateway refuses stops the series before any record is written, and the owner looks at that one record before the pilot. The freezing commit comes first: the harness reads the protocol's identity from git at run time, and refuses `--paid` while the protocol file has uncommitted changes, while its last commit is the draft `60d5435`, or while its status line still says DRAFT.
 
 1. Fill the open values in `packages-private/render-compare/config.json`.
 2. Write them, the package list above and the rulings on the brief words and on lines that are not ops into the protocol. Set its status to frozen, run `npm run format-check`, and commit `docs(comparison): freeze the stage 9 protocol`. If the owner chose (b), the `describeSurface` change is committed first, and the Culm format text's new sha256 goes into the protocol.
