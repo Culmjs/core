@@ -36,28 +36,85 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** One example line per op, none with a `tree`; the block lines use `block`'s first look and `key`. */
-const examples = (block: string, look: string, key: string): string[] =>
-  [
-    {
+/** Why an op has no example line: the profile has nothing for it to name. */
+const none = (ops: string, why: string) => `${ops}: no example, ${why}.`
+
+/**
+ * One example line per op, none with a `tree`, each only when the profile has what it names: an op whose kind or block the
+ * profile lacks gets a plain sentence instead, so no line shown is one the surface refuses.
+ */
+function examples(profile: SurfaceProfile, blocks: Block[]): string[] {
+  const has = (k: string) => profile.kinds.includes(k)
+  const json = (o: object) => JSON.stringify(o)
+  const text = has('text')
+  const form = has('form') && has('button')
+  // a block with a text setting, so setBlockSetting can show a value every such setting takes
+  // shortcut: a block is shown only when the profile has `text`, the kind most blocks hold; a block built of other kinds the profile lacks can still be refused, upgrade by trial-applying the line
+  const usable = text ? blocks : []
+  const keyed = usable.find(b => b.settings.some(t => t.endsWith(':text')))
+  const shown = keyed ?? usable.find(b => b.looks.length)
+  const key = keyed?.settings.find(t => t.endsWith(':text'))?.split(':')[0]
+  return [
+    json({
       op: 'add',
       parent: 'homeroot',
       index: 0,
-      node: { id: 'h1', kind: 'text', props: { runs: [{ text: 'Hello' }] } },
-    },
-    { op: 'setProps', id: 'h1', props: { level: 'h2' } },
-    { op: 'setText', id: 'h1', text: 'Welcome' },
-    { op: 'setStyle', id: 'h1', layer: 'base', decl: { color: 'brand' } },
-    { op: 'move', id: 'h1', parent: 'homeroot', index: 1 },
-    { op: 'remove', id: 'h1' },
-    { op: 'insertBlock', parent: 'homeroot', index: 0, block, look, id: 'b1' },
-    { op: 'setBlockSetting', id: 'b1', key, value: 'Hi' },
-    {
-      op: 'setAction',
-      id: 'f',
-      action: { name: 'contact', description: 'Send a message' },
-    },
-  ].map(o => JSON.stringify(o))
+      node: text
+        ? { id: 'h1', kind: 'text', props: { runs: [{ text: 'Hello' }] } }
+        : { id: 'h1', kind: 'column' },
+    }),
+    ...(text
+      ? [
+          json({ op: 'setProps', id: 'h1', props: { level: 'h2' } }),
+          json({ op: 'setText', id: 'h1', text: 'Welcome' }),
+        ]
+      : [none('setProps, setText', 'this profile has no text kind')]),
+    json({ op: 'setStyle', id: 'h1', layer: 'base', decl: { color: 'brand' } }),
+    json({ op: 'move', id: 'h1', parent: 'homeroot', index: 0 }),
+    json({ op: 'remove', id: 'h1' }),
+    ...(shown
+      ? [
+          json({
+            op: 'insertBlock',
+            parent: 'homeroot',
+            index: 0,
+            block: shown.name,
+            look: shown.looks[0],
+            id: 'b1',
+          }),
+        ]
+      : [none('insertBlock', 'this profile has no block you can insert')]),
+    ...(keyed && key
+      ? [json({ op: 'setBlockSetting', id: 'b1', key, value: 'Hi' })]
+      : [
+          none(
+            'setBlockSetting',
+            'this profile has no block with a text setting',
+          ),
+        ]),
+    ...(form
+      ? [
+          json({
+            op: 'add',
+            parent: 'homeroot',
+            index: 0,
+            node: {
+              id: 'f1',
+              kind: 'form',
+              children: [
+                { id: 'f1b', kind: 'button', props: { label: 'Send' } },
+              ],
+            },
+          }),
+          json({
+            op: 'setAction',
+            id: 'f1',
+            action: { name: 'contact', description: 'Send a message' },
+          }),
+        ]
+      : [none('setAction', 'this profile has no form and button')]),
+  ]
+}
 
 /** The text a product gives its model so that it writes valid op lines for a surface with this profile. */
 export function describeSurface(
@@ -87,19 +144,11 @@ export function describeSurface(
       ),
     })
   }
-  // the example sets a text setting, whose value 'Hi' every such setting takes
-  const shown =
-    blocks.find(b => b.settings.some(t => t.endsWith(':text'))) ?? blocks[0]
-  const key = shown?.settings.find(t => t.endsWith(':text'))?.split(':')[0]
   const lines = [
     `Culm surface description, version ${DESCRIBE_VERSION}.`,
     '',
-    'Write one op per line, each a JSON object, one of:',
-    ...examples(
-      shown?.name ?? 'block',
-      shown?.looks[0] ?? 'default',
-      key ?? 'key',
-    ),
+    'Write one op per line, each a JSON object, one of: add, setProps, setText, setStyle, move, remove, insertBlock, setBlockSetting, setAction. Examples:',
+    ...examples(profile, blocks),
     '',
     'Give every node you add an id of 1 to 20 lower-case letters or digits (`^[a-z0-9]{1,20}$`).',
     '',

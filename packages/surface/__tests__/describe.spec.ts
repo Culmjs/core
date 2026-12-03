@@ -42,27 +42,35 @@ test('the text for the profile names the nine ops and its kinds', () => {
   for (const l of exampleLines(text)) assert.ok(!l.includes('"tree"'), l)
 })
 
-test('each example line is accepted by a stream', () => {
-  const lines = exampleLines(described().text)
-  assert.equal(lines.length, NINE.length)
-  const stream = make().stream()
-  const prelude = {
-    op: 'add',
-    parent: 'homeroot',
-    index: 0,
-    node: {
-      id: 'f',
-      kind: 'form',
-      children: [{ id: 'fb', kind: 'button', props: { label: 'Go' } }],
-    },
-  }
-  const step = stream.write(
-    [JSON.stringify(prelude), ...lines].join('\n') + '\n',
-  )
-  const bad = step.lines.filter(l => !l.ok)
-  assert.deepEqual(bad, [])
-  assert.equal(step.lines.length, NINE.length + 1)
-})
+const NO_TEXT_SETTING = ['plainform', 'marker']
+const profiles: [string, typeof P][] = [
+  ['P', P],
+  ['no blocks', { ...P, blocks: [] }],
+  ['blocks, none with a text setting', { ...P, blocks: NO_TEXT_SETTING }],
+  ['no text kind', { ...P, kinds: P.kinds.filter(k => k !== 'text') }],
+  ['no form', { ...P, kinds: P.kinds.filter(k => k !== 'form') }],
+]
+
+for (const [name, profile] of profiles)
+  test(`each example line is accepted by a stream: ${name}`, () => {
+    const { text } = described(profile)
+    const lines = exampleLines(text)
+    for (const op of NINE) assert.ok(text.includes(op), op)
+    if (name === 'P') assert.equal(lines.length, NINE.length + 1)
+    if (name !== 'P')
+      for (const w of ['"block":"block"', '"key":"key"'])
+        assert.ok(!text.includes(w), w)
+    if (name === 'no blocks') assert.ok(!text.includes('"op":"insertBlock"'))
+    if (name === 'no text kind') assert.ok(!text.includes('"kind":"text"'))
+    const step = make({ profile })
+      .stream()
+      .write(lines.join('\n') + '\n')
+    assert.deepEqual(
+      step.lines.filter(l => !l.ok),
+      [],
+    )
+    assert.equal(step.lines.length, lines.length)
+  })
 
 test('the profile with every kind and block is ok within 6,000 or refused at 6,000', () => {
   const reg = registry()
