@@ -215,3 +215,24 @@ test('apply and setData between writes come in call order, and the next line pla
   assert.equal(r.patches[0]!.from, data.patch.v)
   assert.equal(surface.state().revision, 2)
 })
+
+test('a chunk that is not text throws, and the stream is unchanged', () => {
+  const s = make().stream()
+  s.write('{"op":"add","parent":"homeroot","index":0,')
+  for (const chunk of [
+    new TextEncoder().encode('{"op":"x"}\n'),
+    ['{"op":"x"}\n'],
+    42,
+  ])
+    assert.throws(
+      () => s.write(chunk as never),
+      (e: unknown) => e instanceof TypeError && /TextDecoder/.test(e.message),
+    )
+  const r = s.write(
+    '"node":{"id":"a","kind":"text","props":{"runs":[{"text":"a"}]}}}\n',
+  )
+  assert.deepEqual(
+    r.lines.map(x => [x.line, x.ok]),
+    [[1, true]],
+  )
+})

@@ -39,6 +39,7 @@ export type StreamStep = {
   stopped?: Problem
 }
 export type SurfaceStream = {
+  /** Text only: bytes are decoded first, for example with `TextDecoder`; anything else throws a `TypeError`. */
   write(chunk: string): StreamStep
   close(): StreamStep & { applied: number; refused: number }
 }

@@ -72,6 +72,11 @@ export function openStream(apply: Surface['apply']): SurfaceStream {
     stopped ? { ...step, stopped: { ...stopped } } : step
 
   const write = (chunk: string): StreamStep => {
+    // bytes or a list would never show a newline: a caller's mistake, not a line to refuse
+    if (typeof chunk !== 'string')
+      throw new TypeError(
+        `A stream takes text, not ${Object.prototype.toString.call(chunk).slice(8, -1)}: decode bytes first, for example with TextDecoder.`,
+      )
     const step = { lines: [] as LineResult[], patches: [] as Patch[] }
     if (stopped) return ended(step)
     let start = 0
