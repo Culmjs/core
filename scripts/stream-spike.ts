@@ -58,6 +58,118 @@ export const ORDER_RULES: string[] = [
   'A node whose add was refused is not in the page: every later line that names it as a parent or target is refused, and every later index in the same parent is one too high.',
 ]
 
+type Obj = Record<string, unknown>
+const HOME = { page: 'home' }
+const LAYER_KEYS = ['phone', 'tablet', 'hover', 'dark']
+
+/** A node in the authoring profile's flat style: `text` for one plain run, `level`, `style` for the base layer, `phone` and the other layers as keys. */
+function flatNode(n: Obj): Obj {
+  const { props, style, children, ...rest } = n as {
+    props?: Obj
+    style?: Obj
+    children?: Obj[]
+  } & Obj
+  const out: Obj = { ...rest }
+  if (props) {
+    const { runs, level, ...more } = props as {
+      runs?: Obj[]
+      level?: unknown
+    } & Obj
+    const plain =
+      Array.isArray(runs) &&
+      runs.length === 1 &&
+      Object.keys(runs[0]!).join() === 'text'
+    if (plain) out.text = runs[0]!.text
+    if (level !== undefined) out.level = level
+    const left = { ...more, ...(plain || runs === undefined ? {} : { runs }) }
+    if (Object.keys(left).length) out.props = left
+  }
+  if (style) {
+    const { base, ...layers } = style as { base?: Obj } & Obj
+    if (base) out.style = base
+    Object.assign(out, layers)
+  }
+  if (children) out.children = children.map(flatNode)
+  return out
+}
+function coreNode(n: Obj): Obj {
+  const { text, level, style, children, props, ...rest } = n as {
+    text?: unknown
+    level?: unknown
+    style?: Obj
+    children?: Obj[]
+    props?: Obj
+  } & Obj
+  const out: Obj = {}
+  const layers: Obj = {}
+  for (const k of Object.keys(rest))
+    if (LAYER_KEYS.includes(k)) layers[k] = rest[k]
+    else out[k] = rest[k]
+  const p: Obj = { ...props }
+  if (text !== undefined) p.runs = [{ text }]
+  if (level !== undefined) p.level = level
+  if (Object.keys(p).length) out.props = p
+  if (style || Object.keys(layers).length)
+    out.style = { ...(style && { base: style }), ...layers }
+  if (children) out.children = children.map(coreNode)
+  return out
+}
+
+/** The spike's short spelling of one op: the nine core ops as the authoring profile writes them (`insert` and `update`, no `tree`, a flat node). */
+export function shortOf(op: SurfaceOp): unknown {
+  const { tree, ...o } = op as Obj & { tree: unknown }
+  if (JSON.stringify(tree) !== JSON.stringify(HOME))
+    throw new Error('The short spelling covers the home page only.')
+  switch (o.op) {
+    case 'add': {
+      return { ...o, op: 'insert', node: flatNode(o.node as Obj) }
+    }
+    case 'setProps': {
+      const { props, ...rest } = o
+      return { ...rest, op: 'update', set: props }
+    }
+    case 'setText':
+    case 'setAction': {
+      return { ...o, op: 'update' }
+    }
+    case 'setStyle': {
+      const { id, layer, decl } = o as Obj & { layer: unknown }
+      const key = typeof layer === 'string' ? layer : ''
+      if (key === 'base') return { op: 'update', id, style: decl }
+      if (LAYER_KEYS.includes(key)) return { op: 'update', id, [key]: decl }
+      return { op: 'update', id, style: decl, layer }
+    }
+    default:
+      return o
+  }
+}
+
+/** The inverse of `shortOf`: proves the short spelling drops nothing. */
+export function expandOf(short: unknown): SurfaceOp {
+  const s = short as Obj
+  const tree = HOME
+  if (s.op === 'insert') {
+    const { node, ...rest } = s
+    return {
+      ...rest,
+      op: 'add',
+      tree,
+      node: coreNode(node as Obj),
+    } as SurfaceOp
+  }
+  if (s.op !== 'update') return { ...s, tree } as SurfaceOp
+  const { id, set, text, action, style, layer, ...rest } = s
+  if ('set' in s)
+    return { op: 'setProps', tree, id, props: set, ...rest } as SurfaceOp
+  if ('text' in s) return { op: 'setText', tree, id, text } as SurfaceOp
+  if ('action' in s) return { op: 'setAction', tree, id, action } as SurfaceOp
+  if (layer !== undefined)
+    return { op: 'setStyle', tree, id, layer, decl: style } as SurfaceOp
+  const k = LAYER_KEYS.find(k => k in s)
+  if (k) return { op: 'setStyle', tree, id, layer: k, decl: s[k] } as SurfaceOp
+  return { op: 'setStyle', tree, id, layer: 'base', decl: style } as SurfaceOp
+}
+
 const QUESTIONS: [string, () => Promise<Omit<Outcome, 'question'>>][] = [
   [
     'natural streams',

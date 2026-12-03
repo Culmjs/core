@@ -5,7 +5,7 @@ import {
   REFUSED_EXPECTED,
   STREAMS,
 } from '../../packages/surface/__tests__/kit.ts'
-import { replay, walkAdded } from '../stream-spike.ts'
+import { expandOf, replay, shortOf, walkAdded } from '../stream-spike.ts'
 
 test('every recorded stream parses, one op per line, and every node it adds has an id', () => {
   for (const name of STREAMS) {
@@ -43,4 +43,17 @@ test('the refused stream plants exactly the expected refusals', () => {
   const pw = r.find(x => x.line === 5)!
   assert.ok(pw.problems!.some(p => p.rule === 'surface.password'))
   assert.equal(r.at(-1)!.ok, true)
+})
+test('the short spelling round-trips every recorded op', () => {
+  for (const name of STREAMS)
+    for (const l of readStream(name)) {
+      // one recorded line is cut off on purpose; it is not an op
+      let op: unknown
+      try {
+        op = JSON.parse(l)
+      } catch {
+        continue
+      }
+      assert.deepEqual(expandOf(shortOf(op as never)), op, l)
+    }
 })
