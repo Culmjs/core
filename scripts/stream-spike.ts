@@ -1,15 +1,19 @@
 // Generative UI spike (stage 9, part A): replays hand-written streams, one op per line, into a surface and prints every refusal.
-//   node --conditions=@culmjs/source --import tsx scripts/stream-spike.ts
+//   node --conditions=@culmjs/source --import tsx scripts/stream-spike.ts ['question name' ...]
 import { loadavg } from 'node:os'
 import { pathToFileURL } from 'node:url'
+import { transformSync } from 'esbuild'
 import {
   compileSurface,
   plan,
+  PROBE_SCRIPT,
+  runChecks,
   type Problem,
   type SiteDocument,
   type SurfaceOp,
   type SurfaceProfile,
 } from '@culmjs/core'
+import type { ProbeRaw } from '../packages/core/src/measure/types.ts'
 import {
   make,
   P,
@@ -457,6 +461,292 @@ export async function streamCost(): Promise<Omit<Outcome, 'question'>> {
   return { verdict: 'figures', detail: out.join('\n') }
 }
 
+// ---- checks in a surface, pending content, probe bytes ----
+/** The widths a surface draws at (not `WIDTH_OF`'s 1280/834/390). */
+const SURFACE_WIDTH = { desktop: 1200, tablet: 800, phone: 390 } as const
+type SurfaceLayout = keyof typeof SURFACE_WIDTH
+const CANDIDATES = ['off-screen', 'overflow', 'h-scroll', 'tap-target']
+/** The host sits this far from the window's left edge; the window is the host's width plus twice this, so the layer's media query still matches. */
+const LEFT = 100
+/** Written by `checks in a surface`: each check that finds its defect, and only its defect, in every layout it applies to, and clears on the repair. */
+export const PROVED: string[] = []
+
+const px = (n: number) => ({ n, unit: 'px' })
+const addTo = (parent: string, index: number, node: object) =>
+  ({ op: 'add', tree: HOME, parent, index, node }) as SurfaceOp
+const words = (id: string, width: unknown) => ({
+  id,
+  kind: 'text',
+  props: { runs: [{ text: 'Some words' }] },
+  style: { base: { width } },
+})
+const button = (side: number) => ({
+  id: 'go',
+  kind: 'button',
+  props: { label: 'Go' },
+  style: {
+    base: { width: px(side), height: px(side), padding: [0, 0, 0, 0] },
+  },
+})
+type Planted = {
+  check: string
+  /** the block the finding names; '' for a page-wide finding */
+  node: string
+  layouts: readonly SurfaceLayout[]
+  bad: SurfaceOp[]
+  good: SurfaceOp[]
+}
+const ALL: readonly SurfaceLayout[] = ['desktop', 'tablet', 'phone']
+/** One fixture per candidate check with its defect, and the same fixture repaired. Only a block wider than the host makes the surface wider, so `h-scroll` is planted as a block past the edge. */
+const planted = (w: number): Planted[] => [
+  {
+    check: 'off-screen',
+    node: 'wide',
+    layouts: ALL,
+    bad: [addTo('homeroot', 0, words('wide', px(w + 200)))],
+    good: [addTo('homeroot', 0, words('wide', 'fill'))],
+  },
+  {
+    check: 'overflow',
+    node: 'kid',
+    layouts: ALL,
+    bad: [
+      addTo('homeroot', 0, {
+        id: 'box',
+        kind: 'column',
+        style: { base: { width: px(200) } },
+      }),
+      addTo('box', 0, words('kid', px(300))),
+    ],
+    good: [
+      addTo('homeroot', 0, {
+        id: 'box',
+        kind: 'column',
+        style: { base: { width: px(200) } },
+      }),
+      addTo('box', 0, words('kid', 'fill')),
+    ],
+  },
+  {
+    check: 'h-scroll',
+    node: '',
+    layouts: ALL,
+    bad: [addTo('homeroot', 0, words('wide', px(w + 200)))],
+    good: [addTo('homeroot', 0, words('wide', 'fill'))],
+  },
+  {
+    check: 'tap-target',
+    node: 'go',
+    layouts: ['phone'], // runChecks runs tap-target on phone only
+    bad: [addTo('homeroot', 0, button(30))],
+    good: [addTo('homeroot', 0, button(48))],
+  },
+]
+
+type Product = Awaited<ReturnType<typeof openProduct>>
+/** Draws `ops` on a fresh surface in a host of the layout's width, `LEFT` px in, and returns the probe's reading of its shadow root. */
+async function drawn(p: Product, layout: SurfaceLayout, ops: SurfaceOp[]) {
+  const s = make()
+  const c = s.apply(ops)
+  if (!c.ok) throw new Error(`fixture refused: ${JSON.stringify(c.problems)}`)
+  const w = SURFACE_WIDTH[layout]
+  await p.load({ width: w, rules: `#host{margin-left:${LEFT}px}` })
+  await p.page.setViewport(w + 2 * LEFT, 900)
+  await p.mount()
+  if (!(await p.send(s.snapshot()))) throw new Error('snapshot refused')
+  const raw = await p.page.evaluate<ProbeRaw>(
+    `(${PROBE_SCRIPT})(document, window, ${w}, { root: window.root, left: ${LEFT} })`,
+  )
+  return { raw, doc: s.state().document }
+}
+
+const found = (
+  layout: SurfaceLayout,
+  raw: ProbeRaw,
+  doc: SiteDocument,
+): { check: string; nodes: string[] }[] =>
+  runChecks({
+    revision: 0,
+    page: 'home',
+    dir: 'ltr',
+    layouts: [{ layout, ...raw }],
+    contrast: [],
+    doc,
+    registry: registry(),
+    loaded: { fonts: true, assets: true },
+  })
+    .filter(f => CANDIDATES.includes(f.check))
+    .map(f => ({ check: f.check, nodes: f.nodes }))
+
+export async function checksInSurface(): Promise<Omit<Outcome, 'question'>> {
+  const out: string[] = [
+    '| check | layout | found defect | false positive | cleared on repair | all candidate findings (defect fixture) |',
+    '|---|---|---|---|---|---|',
+  ]
+  const proved = new Map<string, boolean>()
+  const p = await openProduct()
+  try {
+    for (const layout of ALL)
+      for (const d of planted(SURFACE_WIDTH[layout])) {
+        if (!d.layouts.includes(layout)) {
+          out.push(`| ${d.check} | ${layout} | not run | - | - | - |`)
+          continue
+        }
+        const bad = await drawn(p, layout, d.bad)
+        const good = await drawn(p, layout, d.good)
+        const mine = (f: { check: string; nodes: string[] }[]) =>
+          f.filter(x => x.check === d.check)
+        const all = found(layout, bad.raw, bad.doc)
+        const hits = mine(all)
+        const isDefect = (x: { nodes: string[] }) =>
+          d.node ? x.nodes.length === 1 && x.nodes[0] === d.node : true
+        const hit = hits.some(isDefect)
+        const falsePositive = hits.some(x => !isDefect(x)) || hits.length > 1
+        const cleared = mine(found(layout, good.raw, good.doc)).length === 0
+        proved.set(
+          d.check,
+          (proved.get(d.check) ?? true) && hit && !falsePositive && cleared,
+        )
+        out.push(
+          `| ${d.check} | ${layout} ${SURFACE_WIDTH[layout]} | ${hit} | ${falsePositive} | ${cleared} | ${all.map(x => `${x.check}[${x.nodes.join(',')}]`).join(' ') || 'none'} |`,
+        )
+      }
+  } finally {
+    await p.close()
+  }
+  PROVED.splice(
+    0,
+    PROVED.length,
+    ...[...proved].filter(x => x[1]).map(x => x[0]),
+  )
+  out.push(`PROVED: ${JSON.stringify(PROVED)}`)
+  return { verdict: 'figures', detail: out.join('\n') }
+}
+
+export async function pendingContent(): Promise<Omit<Outcome, 'question'>> {
+  const s = make()
+  const c = s.apply([
+    addTo('homeroot', 0, { id: 'col', kind: 'column' }),
+    addTo('homeroot', 1, { id: 'txt', kind: 'text', props: { runs: [] } }),
+  ])
+  if (!c.ok) throw new Error(`fixture refused: ${JSON.stringify(c.problems)}`)
+  const p = await openProduct()
+  try {
+    await p.load()
+    await p.mount()
+    if (!(await p.send(s.snapshot()))) throw new Error('snapshot refused')
+    const read = await p.page.evaluate<Record<string, string | boolean>>(
+      `Object.fromEntries(['col', 'txt'].flatMap(id => {
+        const el = window.root.querySelector('[data-id="' + id + '"]')
+        return [[id + ' :empty', el.matches(':empty')], [id + ' html', el.outerHTML]]
+      }))`,
+    )
+    return {
+      verdict:
+        read['col :empty'] === true && read['txt :empty'] === true
+          ? 'pass'
+          : 'fail',
+      detail: Object.entries(read)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('\n'),
+    }
+  } finally {
+    await p.close()
+  }
+}
+
+/** A prototype of the cut-down probe for a surface: id, box, clip, fixedOrSticky, tap, wide and docWidth, against the host's own box; no text, colour or visibility. */
+const PROBE_SURFACE = `export function probeSurface(root: ShadowRoot, win: Window) {
+  const host = root.host.getBoundingClientRect()
+  const left = host.left, width = host.width
+  const round = (n: number) => Math.round(n * 10) / 10
+  const byId = new Map<string, any>()
+  const wideBy = new Map<string, number>()
+  for (const el of Array.from(root.querySelectorAll('[data-id]'))) {
+    const id = (el.getAttribute('data-id') || '').replace(/~[^.~]+/g, '')
+    const cs = win.getComputedStyle(el)
+    const shown = el.getClientRects().length > 0 && el.checkVisibility({ checkVisibilityCSS: true })
+    const r = el.getBoundingClientRect()
+    const box = shown ? { x: round(r.left + win.scrollX), y: round(r.top + win.scrollY), w: round(r.width), h: round(r.height) } : null
+    const node: any = {
+      id,
+      box,
+      clip: ['hidden', 'clip'].includes(cs.overflowX) || ['hidden', 'clip'].includes(cs.overflowY),
+      fixedOrSticky: cs.position === 'fixed' || cs.position === 'sticky',
+    }
+    if (box) {
+      if (el.tagName === 'A' || el.tagName === 'BUTTON') node.tap = { w: box.w, h: box.h }
+      let x0 = r.left, x1 = r.right, fixed = false
+      for (let a: Element | null = el; a; a = a.parentElement) {
+        const s = win.getComputedStyle(a)
+        if (s.position === 'fixed') { fixed = true; break }
+        if (a === el || s.overflowX === 'visible' || a.classList.contains('s-site')) continue
+        const b = a.getBoundingClientRect()
+        x0 = Math.max(x0, b.left)
+        x1 = Math.min(x1, b.right)
+      }
+      if (!fixed && x1 > x0 && r.width > 0 && (x1 > left + width + 1 || (x0 < left - 1 && x1 > left + 1)))
+        wideBy.set(id, Math.max(wideBy.get(id) ?? 0, Math.ceil(x1 > left + width + 1 ? x1 - left - width : left - x0)))
+    }
+    const prev = byId.get(id)
+    if (!prev) { byId.set(id, node); continue }
+    if (node.box) {
+      const a = prev.box, b = node.box
+      prev.box = a ? { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x), h: Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y) } : b
+    }
+    prev.clip = prev.clip || node.clip
+    prev.fixedOrSticky = prev.fixedOrSticky || node.fixedOrSticky
+    prev.tap = prev.tap ?? node.tap
+  }
+  return {
+    width,
+    docWidth: root.querySelector('.s-site')!.scrollWidth,
+    nodes: Array.from(byId.values()),
+    wide: Array.from(wideBy, ([id, by]) => ({ id, by })),
+  }
+}`
+/** Minified as `renderProbe` minifies `measureNodes`. */
+const probeSurfaceMin = () =>
+  `(${transformSync(PROBE_SURFACE, {
+    loader: 'ts',
+    minify: true,
+    target: 'es2018',
+  })
+    .code.trim()
+    .replace(/^export function probeSurface/, 'function')})`
+
+export async function probeBytes(): Promise<Omit<Outcome, 'question'>> {
+  const min = probeSurfaceMin()
+  const bytes = Buffer.byteLength(min)
+  // the prototype must agree with measureNodes(…, { root, left }) on wide, box and tap, or its size means nothing
+  const p = await openProduct()
+  let agree: string
+  try {
+    const w = SURFACE_WIDTH.phone
+    const ops = [...planted(w)[0]!.bad, ...planted(w)[3]!.bad]
+    const { raw } = await drawn(p, 'phone', ops)
+    const proto = await p.page.evaluate<ProbeRaw>(
+      `(${min})(window.root, window)`,
+    )
+    const pick = (r: ProbeRaw) =>
+      JSON.stringify({
+        wide: r.wide,
+        docWidth: r.docWidth,
+        nodes: r.nodes.map(n => [n.id, n.box, n.tap ?? null]),
+      })
+    agree =
+      pick(raw) === pick(proto)
+        ? 'agrees'
+        : `differs: ${pick(raw)} vs ${pick(proto)}`
+  } finally {
+    await p.close()
+  }
+  return {
+    verdict: bytes <= 2000 ? 'pass' : 'fail',
+    detail: `probeSurface prototype minified: ${bytes} B of the 2,000 B allowance (PROBE_SCRIPT is ${Buffer.byteLength(PROBE_SCRIPT)} B); with measureNodes(…, { root, left }) on the phone fixture: ${agree}`,
+  }
+}
+
 const QUESTIONS: [string, () => Promise<Omit<Outcome, 'question'>>][] = [
   [
     'natural streams',
@@ -479,12 +769,18 @@ const QUESTIONS: [string, () => Promise<Omit<Outcome, 'question'>>][] = [
     },
   ],
   ['stream cost', streamCost],
+  ['checks in a surface', checksInSurface],
+  ['pending content', pendingContent],
+  ['probe bytes', probeBytes],
 ]
 
 async function main() {
   const outcomes: Outcome[] = []
+  // names given on the command line run only those questions
+  const only = process.argv.slice(2)
   for (const [question, run] of QUESTIONS)
-    outcomes.push(await ask(question, run))
+    if (!only.length || only.includes(question))
+      outcomes.push(await ask(question, run))
   for (const o of outcomes) {
     console.log(`${o.question}: ${o.verdict}`)
     console.log(o.detail)
