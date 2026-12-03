@@ -4,7 +4,7 @@ import type { Surface } from './create.ts'
 import type { LineResult, Patch, StreamStep, SurfaceStream } from './types.ts'
 
 /** Counted lines in one stream, refused ones included. */
-const STREAM_OPS = 500
+export const STREAM_OPS = 500
 /** A line is a request of one op: it gets the cap a request has. */
 const MAX_LINE_CHARS = MAX_REQUEST_CHARS
 
