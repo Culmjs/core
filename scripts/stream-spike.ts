@@ -160,7 +160,7 @@ export function expandOf(short: unknown): SurfaceOp {
   if (s.op !== 'update') return { ...s, tree } as SurfaceOp
   const { id, set, text, action, style, layer, ...rest } = s
   if ('set' in s)
-    return { op: 'setProps', tree, id, props: set, ...rest } as SurfaceOp
+    return { ...rest, op: 'setProps', tree, id, props: set } as SurfaceOp
   if ('text' in s) return { op: 'setText', tree, id, text } as SurfaceOp
   if ('action' in s) return { op: 'setAction', tree, id, action } as SurfaceOp
   if (layer !== undefined)

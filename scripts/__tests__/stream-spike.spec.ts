@@ -57,3 +57,46 @@ test('the short spelling round-trips every recorded op', () => {
       assert.deepEqual(expandOf(shortOf(op as never)), op, l)
     }
 })
+test('the short spelling round-trips ops no recorded stream reaches', () => {
+  const tree = { page: 'home' }
+  const ops = [
+    { op: 'setProps', tree, id: 'a', props: { level: 'h2' }, name: 'Title' },
+    { op: 'setProps', tree, id: 'a', props: { level: null } },
+    {
+      op: 'setAction',
+      tree,
+      id: 'a',
+      action: { name: 'go', description: 'Go' },
+    },
+    { op: 'setAction', tree, id: 'a', action: null },
+    { op: 'setStyle', tree, id: 'a', layer: 'phone', decl: { size: 20 } },
+    {
+      op: 'setStyle',
+      tree,
+      id: 'a',
+      layer: { when: { state: 's', is: 'on' } },
+      decl: { bg: 'brand' },
+    },
+    {
+      op: 'add',
+      tree,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 't',
+        kind: 'text',
+        props: { level: 'h1', runs: [{ text: 'Hi' }] },
+        style: { base: { size: 40 }, phone: { size: 20 } },
+        children: [
+          {
+            id: 'u',
+            kind: 'text',
+            props: { runs: [{ text: 'a' }, { text: 'b', bold: true }] },
+          },
+        ],
+      },
+    },
+  ]
+  for (const op of ops)
+    assert.deepEqual(expandOf(shortOf(op as never)), op, JSON.stringify(op))
+})
