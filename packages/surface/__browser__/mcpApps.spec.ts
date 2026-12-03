@@ -5,6 +5,10 @@
 // (l.475). l.475 governs the proxy frame; the spec names no flags for the view's own frame (l.1253 lets the host override them, l.1698
 // says only "sandboxed iframes with restricted permissions"), so the view's frame gets the same two flags, the only set the spec states
 // and a subset of the reference host's (examples/basic-host/src/sandbox.ts l.46 adds `allow-forms`).
+// Known limit: without `allow-forms` Chrome fires no `submit`, so a form submit never reaches the host. A host must grant `allow-forms`
+// to the view frame for form submits to reach the product, and to the proxy frame too, since a nested frame keeps every restriction of
+// the frame around it (the reference host grants it to both: implementation.ts l.171, sandbox.ts l.46). The submit tests below pass it
+// to both frames (to the view as the l.1253 override) and pin the limit under the two l.475 flags alone.
 // The proxy loads the HTML the host sent from its own origin, under a policy built from the resource's `_meta.ui.csp` (l.478-483).
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { buildSync } from 'esbuild'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/ext-apps/app-bridge'
 import type { SurfaceOp } from '@culmjs/core'
-import { HOSTILE_PATCHES, make } from '../__tests__/kit.ts'
+import { HOSTILE_PATCHES, make, readStream } from '../__tests__/kit.ts'
 import {
   MCP_APPS_ACTION_TOOL,
   mcpAppsActionTool,
@@ -28,6 +32,7 @@ const HOST = 'https://host.culm.invalid'
 const SANDBOX = 'https://sandbox.culm-sandbox.invalid'
 const PRODUCT = 'https://product.culm.invalid'
 const FLAGS = 'allow-scripts allow-same-origin' // apps.mdx l.475
+const FORMS = FLAGS + ' allow-forms' // the reference host's proxy and view frames (implementation.ts l.171, sandbox.ts l.46)
 
 const resource = mcpAppsResource({ origin: PRODUCT })
 
@@ -52,7 +57,9 @@ const HOST_JS = `import { AppBridge, PostMessageTransport } from '/bridge.js'
 const res = await (await fetch('/res.json')).json()
 Object.assign(window, { seen: [], calls: [], links: [], sizes: [], errors: [], next: undefined })
 const f = document.createElement('iframe')
-f.setAttribute('sandbox', ${JSON.stringify(FLAGS)})
+// \`?sandbox=\` sets both frames' flags; the view's through sandbox-resource-ready (l.1253)
+const sandbox = new URLSearchParams(location.search).get('sandbox') ?? undefined
+f.setAttribute('sandbox', sandbox ?? ${JSON.stringify(FLAGS)})
 f.src = ${JSON.stringify(SANDBOX + '/proxy')}
 document.body.append(f)
 window.proxy = f
@@ -62,7 +69,7 @@ bridge.onerror = e => errors.push(String(e))
 bridge.oncalltool = async p => (calls.push(p), { content: [], ...(next && { structuredContent: next }) })
 bridge.onopenlink = async p => (links.push(p), {})
 bridge.onsizechange = p => sizes.push(p)
-bridge.onsandboxready = () => bridge.sendSandboxResourceReady({ html: res.text, csp: res._meta.ui.csp })
+bridge.onsandboxready = () => bridge.sendSandboxResourceReady({ html: res.text, csp: res._meta.ui.csp, sandbox })
 window.initialized = new Promise(r => (bridge.oninitialized = r))
 window.bridge = bridge
 await bridge.connect(new PostMessageTransport(f.contentWindow, f.contentWindow))`
@@ -83,9 +90,17 @@ addEventListener('message', e => {
     } else if (m.test === 'click') {
       root().querySelector(m.selector).click()
       parent.postMessage({ test: m.test }, '*')
-    } else if (m.method === 'ui/notifications/sandbox-resource-ready')
+    } else if (m.test === 'fill') {
+      root().querySelector(m.selector).value = m.value
+      parent.postMessage({ test: m.test }, '*')
+    } else if (m.test === 'frames') {
+      // two animation frames of the view, then answer
+      const w = inner.contentWindow
+      w.requestAnimationFrame(() => w.requestAnimationFrame(() => parent.postMessage({ test: m.test }, '*')))
+    } else if (m.method === 'ui/notifications/sandbox-resource-ready') {
+      if (typeof m.params.sandbox === 'string') inner.setAttribute('sandbox', m.params.sandbox)
       inner.src = '/view?' + new URLSearchParams({ html: m.params.html, csp: JSON.stringify(m.params.csp ?? {}) })
-    else inner.contentWindow.postMessage(m, '*')
+    } else inner.contentWindow.postMessage(m, '*')
   } else if (e.source === inner.contentWindow) parent.postMessage(m, '*')
 })
 parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: {} }, '*')
@@ -134,8 +149,11 @@ after(async () => {
 
 type Seen = { id?: unknown; method?: string; params?: Record<string, unknown> }
 
-const open = async () => {
-  const r = await page.goto(`${HOST}/host`, 15_000)
+const open = async (sandbox?: string) => {
+  const r = await page.goto(
+    `${HOST}/host${sandbox ? '?' + new URLSearchParams({ sandbox }) : ''}`,
+    15_000,
+  )
   assert.ok(r.ok, r.problem)
   // the host module awaits its fetch, so it may still be running at load
   const done = await page.evaluate<boolean>(
@@ -348,4 +366,90 @@ test('a host request the view does not know gets a JSON-RPC error, not an empty 
   }
   assert.equal(answer.error?.code, -32601)
   assert.equal(answer.result, undefined)
+})
+
+/** The contact form of `streams/refused.jsonl` (its first three lines, as in cuj10.spec.ts), plus a number field `fcount`. */
+function contactForm() {
+  const s = make()
+  const stream = s.stream()
+  for (const l of readStream('refused').slice(0, 3)) stream.write(l + '\n')
+  const c = s.apply([
+    {
+      op: 'add',
+      tree: { page: 'home' },
+      parent: 'f',
+      index: 3,
+      node: {
+        id: 'fcount',
+        kind: 'field',
+        props: {
+          key: 'count',
+
+          label: 'How many',
+          input: 'number',
+        },
+      },
+    },
+  ] as SurfaceOp[])
+  assert.ok(c.ok, JSON.stringify(c))
+  return s.snapshot()
+}
+const fillAndSend = async () => {
+  await page.evaluate(
+    `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(contactForm())} })`,
+  )
+  await drawn('fsend')
+  const values = {
+    fname: 'Ada',
+    femail: 'ada@example.com',
+    fmsg: 'Hello there',
+    fcount: '3',
+  }
+  for (const [id, value] of Object.entries(values))
+    await ask({
+      test: 'fill',
+      selector: `[data-id="${id}"] [data-key]`,
+      value,
+    })
+  await ask({ test: 'click', selector: '[data-id="fsend"]' })
+}
+
+test('with allow-forms on the proxy and view frames, a submit leaves as the one action tool with typed values', async () => {
+  await open(FORMS)
+  await fillAndSend()
+  await until(`calls.length === 1`, 'one tools/call expected')
+  const calls =
+    await page.evaluate<{ name: string; arguments: { event: unknown } }[]>(
+      'calls',
+    )
+  assert.equal(calls[0]!.name, MCP_APPS_ACTION_TOOL)
+  assert.deepEqual(calls[0]!.arguments.event, {
+    kind: 'submit',
+    node: 'f',
+    action: 'contact',
+    input: {
+      name: 'Ada',
+      email: 'ada@example.com',
+      message: 'Hello there',
+      count: 3,
+    },
+  })
+  const out = await seen()
+  assert.ok(!out.some(m => m.method === 'ui/open-link'))
+  assert.ok(
+    !out.some(m => m.method === 'tools/call' && m.params!.name === 'contact'),
+  )
+})
+
+test('the known limit: under the l.475 flags alone (no allow-forms), a submit does not reach the host', async () => {
+  await open()
+  await fillAndSend()
+  // two of the view's animation frames, then a ping round trip that queues behind anything the view sent
+  await ask({ test: 'frames' })
+  assert.deepEqual(
+    await page.evaluate(`bridge.request({ method: 'ping' })`),
+    {},
+  )
+  assert.equal(await page.evaluate('calls.length'), 0)
+  assert.ok(!(await seen()).some(m => m.method === 'tools/call'))
 })
