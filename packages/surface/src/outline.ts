@@ -67,7 +67,8 @@ function tokens(t: string): Tok[] {
   for (;;) {
     while (t[i] === ' ') i++
     if (i >= n) return out
-    if (/[A-Z0-9]/.test(t[i]!)) {
+    // `$` starts text too, unless it is a `$key=` node field
+    if (/^(?:[A-Z0-9]|\$(?![A-Za-z_][\w-]*=))/.test(t.slice(i))) {
       out.push({ text: t.slice(i).trimEnd() })
       return out
     }

@@ -638,3 +638,23 @@ test('an unnamed node counts every node line read before it, refused ones includ
   assert.equal(last.line, 4)
   assert.ok(last.ok && last.op.op === 'add' && last.op.node.id === 'n4')
 })
+
+test('bare text may start with $, on its own line and after a head', () => {
+  for (const line of ['text $5 a month', '$5 a month']) {
+    const r = run(line + '\n')
+    assert.ok(r.lines[0]!.ok, line)
+    assert.ok(
+      JSON.stringify(r.lines[0]!.ok && r.lines[0]!.op).includes(
+        '"runs":[{"text":"$5 a month"}]',
+      ),
+      line,
+    )
+  }
+  // a $key= after a head is still a node field
+  const f = run('list.l $repeat={"source":"tasks"}\n box\n')
+  assert.ok(
+    f.lines[0]!.ok &&
+      f.lines[0]!.op.op === 'add' &&
+      'repeat' in f.lines[0]!.op.node,
+  )
+})

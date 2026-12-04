@@ -318,7 +318,7 @@ export function describeSurface(
         'A node line is kind.id settings... Text.',
         '- .id is optional: give one only to a node a later line names, 1 to 20 lower-case letters or digits. A node without one is n1, n2, ..., counting every node and block written; never write an id of n and digits yourself.',
         '- A setting is key=value (a word, "text" or JSON) or a bare key for true; h1 to h6 on a text node is its level.',
-        '- The text is last on the line: the words of a text node, the label of a button or field, the summary of details, the alt of an image, the name of an icon. Write it bare when it starts with A to Z or a digit, else in "quotes".',
+        '- The text is last on the line: the words of a text node, the label of a button or field, the summary of details, the alt of an image, the name of an icon. Write it bare when it starts with A to Z, a digit or $, else in "quotes".',
         '- # Title to ###### Title is a heading; a line that is only text is a text node.',
         '- !name="description" gives the node an action; | key=value ... at the end styles it; ^parent or ^parent:index puts a top-level line elsewhere than the end of the page.',
         'Other lines: ~id key=value (settings), =id Text (text), *id key=value (style), >id parent index (move), -id (remove), &block.id look (insert a block), %id key=value (block setting), !id name="description" (action). A line that starts with { is one op as JSON.',
