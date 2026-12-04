@@ -1,6 +1,6 @@
 # Stage 9 comparison protocol
 
-**Status: DRAFT — not frozen.** Revised on 2026-12-03 after the owner's rulings on Part A. The protocol is frozen by a later commit, made in Task 16 only after the owner authorises the paid runs. That commit writes in the values still marked `OPEN` below: the reasoning effort, `max_tokens`, the provider, which token count the 1.2× test uses, and the hashes of the briefs and format texts. Its hash is the protocol's identity, and Task 16 records it.
+**Status: FROZEN on 2026-12-04**, after the owner authorised the paid runs and accepted the recommended values. This commit's hash is the protocol's identity. The values once marked `OPEN` are fixed in the section "Frozen values" at the end of this file.
 
 This page fixes how the stage 9 comparison is run. Nothing here changes after the freezing commit; a change would start a new comparison. Items marked "confirmed by the owner on 2026-12-03" were ruled on then (owner rulings 6, 14 and 15 of the Part A report).
 
@@ -12,7 +12,7 @@ Culm calls no model. The harness drives the model. The harness refuses to start 
 
 ## Freeze
 
-- This commit is a draft.
+- This commit froze the protocol.
 - The freezing commit is made in Task 16, after the owner's written authorisation. It fills every `OPEN` value and sets the status to frozen. That commit's hash is the protocol's identity.
 - Each arm's format text is bound by its sha256. Each brief's text is bound by its sha256 too. The freezing commit writes these hashes here, and the harness records them with every run.
 
@@ -120,3 +120,12 @@ Culm has fewer defects left after repair than both other arms, and uses at most 
 - The package names and versions for the A2UI generator, parser and renderer, and for the json-render catalogue and renderer.
 - The sha256 of the seven briefs and of each arm's format text.
 - The owner's confirmation or overturning of the ruling 15 reading under "Defects".
+
+## Frozen values (2026-12-04)
+
+- Reasoning effort: `low`. `max_tokens`: 8000. Provider: `openai`.
+- Token count for the 1.2× test: code tokens; reasoning tokens are reported beside it.
+- Repair: in place. Not-completed runs: count as defects. Upper bound: 97.5th percentile. Ruling 15 reading: confirmed.
+- A2UI: `@a2ui/agent` 0.3.0, `@a2ui/react` 0.17.0, `@a2ui/web_core` 0.17.0. json-render: `@json-render/core`, `react`, `shadcn` 0.23.2.
+- Format text sha256: Culm `dfef07f984ae95a1cff54289ceecac241e9bf6b1b2e450178c5e825c660597cd`; A2UI `28cb54f35ccdf62c90fdec9358fc2b071bd67ed98d16a13c38684f70946dfe6f`; json-render `665e03d0f8ea563e976cc008451a7531c4c8a304ed6d1d57aaddb84bcc44c999`.
+- Brief sha256 (file bytes): cards `4693461cee2f6c323792d8278743adf12b3c55535f7f80c327d98d021581bc72`; form `4ef82a2ab84a5f49662fb43ea52f401b6abf8e4c96a5d8cb46b7e598cc208463`; list `81cba072421eb252e61f176af6a8889c243fbc5a418595303005d4594581ea76`; pilot `d8997abaad45497b7a7b48a5ff8e71bf9aab331e48c078d503d4a1e15c491fc1`; settings `a5c57df81241d964a0775975911b4f7a1eb42d1811b37fbe6d1eb24a9de78d19`; summary `4bee3f51f4ef72bd1aba1da26903b71345c355a36983cf14e2c459b36b6a7b07`; wizard `0b8effe731fecbb7d970a253d5063b29228e6ae4cb1601588367b7e466683b78`.
