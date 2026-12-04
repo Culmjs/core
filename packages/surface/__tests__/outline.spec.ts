@@ -617,7 +617,7 @@ test('line and paragraph separators inside text stay text on op lines and headin
   )
 })
 
-test("the client entry's stream reads core lines only: an outline line is refused as not JSON", async () => {
+test("the client entry's stream throws a TypeError for the outline spelling", async () => {
   const { createSurface } = await import('../src/create.ts')
   const made = createSurface({
     registry: registry(),
@@ -625,10 +625,15 @@ test("the client entry's stream reads core lines only: an outline line is refuse
     look: structuredClone(LOOK),
   })
   assert.ok(made.ok)
-  const r = made.surface.stream({ spelling: 'outline' }).write('Hello\n')
-  assert.deepEqual(
-    r.lines.map(x => !x.ok && [x.problems[0]!.code, x.problems[0]!.path]),
-    [['INVALID_OPERATION', 'line']],
+  assert.throws(
+    () => made.surface.stream({ spelling: 'outline' }),
+    (e: unknown) =>
+      e instanceof TypeError &&
+      /client entry; use @culmjs\/surface/.test(e.message),
+  )
+  assert.equal(
+    made.surface.stream({ spelling: 'core' }).write('Hello\n').lines.length,
+    1,
   )
 })
 

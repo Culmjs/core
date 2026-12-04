@@ -44,7 +44,7 @@ export type Surface = {
   setData(data: Data): Changed
   snapshot(): Patch
   state(): { document: SiteDocument; revision: number }
-  /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only and ignores `options`. */
+  /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only: it throws for `outline`. */
   stream(options?: StreamOptions): SurfaceStream
 }
 
@@ -394,7 +394,14 @@ export function createSurface(
           document: structuredClone(held.document),
           revision: held.revision,
         }),
-        stream: () => openStream(apply),
+        stream: options => {
+          // the Node entry swaps this stream for one that reads outlines; client.js leaves the decoder out
+          if (options?.spelling === 'outline')
+            throw new TypeError(
+              'The outline spelling is not available in the client entry; use @culmjs/surface.',
+            )
+          return openStream(apply)
+        },
       },
     }
   } catch (e) {

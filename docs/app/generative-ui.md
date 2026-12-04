@@ -65,7 +65,7 @@ The same lines written into surfaces made with the same `id` give the same steps
 
 ## The outline spelling
 
-`surface.stream({ spelling: 'outline' })` reads an indented outline, one line per node, and turns it into the same nine operations, run through the same checks as JSON lines. The default, `{ spelling: 'core' }` or no option, is the JSON lines above, unchanged. The outline is in the Node entry only: `client.js` leaves the decoder out, and its `stream` ignores the option.
+`surface.stream({ spelling: 'outline' })` reads an indented outline, one line per node, and turns it into the same nine operations, run through the same checks as JSON lines. The default, `{ spelling: 'core' }` or no option, is the JSON lines above, unchanged. The outline is in the Node entry only: `client.js` leaves the decoder out, and its `stream({ spelling: 'outline' })` throws a `TypeError`.
 
 Use it when the model's output tokens are the cost that matters. The 102 recorded good outputs of the Stage 9 comparison take 106,659 characters as JSON lines and 33,168 as outlines, the same ops. Keep JSON lines when the product writes or stores ops as JSON, when each line must apply the moment it ends, or in client mode.
 
