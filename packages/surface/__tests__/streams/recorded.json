@@ -1,0 +1,126 @@
+[
+  {
+    "id": "cards.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"pricing\",\"kind\":\"box\",\"children\":[{\"id\":\"plansheading\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Plans\"}]}},{\"id\":\"plangrid\",\"kind\":\"grid\",\"props\":{\"cols\":4,\"tabletCols\":2,\"phoneCols\":1},\"children\":[{\"id\":\"freepanel\",\"kind\":\"box\",\"children\":[{\"id\":\"freename\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Free\"}]}},{\"id\":\"freeprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$0 a month\"}]}},{\"id\":\"freebutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"teampanel\",\"kind\":\"box\",\"children\":[{\"id\":\"teamname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Team\"}]}},{\"id\":\"teamprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$12 a month\"}]}},{\"id\":\"teambutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"businesspanel\",\"kind\":\"box\",\"children\":[{\"id\":\"businessname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Business\"}]}},{\"id\":\"businessprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$30 a month\"}]}},{\"id\":\"businessbutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"custompanel\",\"kind\":\"box\",\"children\":[{\"id\":\"customname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Custom\"}]}},{\"id\":\"customprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Ask us\"}]}},{\"id\":\"custombutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]}]}]}}"
+    ]
+  },
+  {
+    "id": "cards.culm.12",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"plansheading\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Plans\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"plansgrid\",\"kind\":\"grid\",\"props\":{\"cols\":4,\"tabletCols\":2,\"phoneCols\":1},\"children\":[{\"id\":\"freepanel\",\"kind\":\"box\",\"children\":[{\"id\":\"freename\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Free\"}]}},{\"id\":\"freeprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$0 a month\"}]}},{\"id\":\"freechoose\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"teampanel\",\"kind\":\"box\",\"children\":[{\"id\":\"teamname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Team\"}]}},{\"id\":\"teamprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$12 a month\"}]}},{\"id\":\"teamchoose\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"businesspanel\",\"kind\":\"box\",\"children\":[{\"id\":\"businessname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Business\"}]}},{\"id\":\"businessprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$30 a month\"}]}},{\"id\":\"businesschoose\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"custompanel\",\"kind\":\"box\",\"children\":[{\"id\":\"customname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Custom\"}]}},{\"id\":\"customprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Ask us\"}]}},{\"id\":\"customchoose\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]}]}}",
+      "{\"op\":\"setStyle\",\"id\":\"freepanel\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #ddd\",\"borderRadius\":\"8px\"}}",
+      "{\"op\":\"setStyle\",\"id\":\"teampanel\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #ddd\",\"borderRadius\":\"8px\"}}",
+      "{\"op\":\"setStyle\",\"id\":\"businesspanel\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #ddd\",\"borderRadius\":\"8px\"}}",
+      "{\"op\":\"setStyle\",\"id\":\"custompanel\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #ddd\",\"borderRadius\":\"8px\"}}"
+    ]
+  },
+  {
+    "id": "cards.culm.5",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"pricing\",\"kind\":\"box\",\"children\":[{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Plans\"}]}},{\"id\":\"plans\",\"kind\":\"grid\",\"props\":{\"cols\":4,\"tabletCols\":2,\"phoneCols\":1},\"children\":[{\"id\":\"free\",\"kind\":\"box\",\"children\":[{\"id\":\"freename\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Free\"}]}},{\"id\":\"freeprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$0 a month\"}]}},{\"id\":\"freebutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"team\",\"kind\":\"box\",\"children\":[{\"id\":\"teamname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Team\"}]}},{\"id\":\"teamprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$12 a month\"}]}},{\"id\":\"teambutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"business\",\"kind\":\"box\",\"children\":[{\"id\":\"businessname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Business\"}]}},{\"id\":\"businessprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"$30 a month\"}]}},{\"id\":\"businessbutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]},{\"id\":\"custom\",\"kind\":\"box\",\"children\":[{\"id\":\"customname\",\"kind\":\"text\",\"props\":{\"level\":\"h3\",\"runs\":[{\"text\":\"Custom\"}]}},{\"id\":\"customprice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Ask us\"}]}},{\"id\":\"custombutton\",\"kind\":\"button\",\"props\":{\"label\":\"Choose\"}}]}]}]}}",
+      "{\"op\":\"setStyle\",\"id\":\"plans\",\"layer\":\"base\",\"decl\":{\"gap\":\"24px\"}}",
+      "{\"op\":\"setStyle\",\"id\":\"free\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #dddddd\",\"borderRadius\":\"12px\"}}",
+      "{\"op\":\"setStyle\",\"id\":\"team\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #dddddd\",\"borderRadius\":\"12px\"}}",
+      "{\"op\":\"setStyle\",\"id\":\"business\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #dddddd\",\"borderRadius\":\"12px\"}}",
+      "{\"op\":\"setStyle\",\"id\":\"custom\",\"layer\":\"base\",\"decl\":{\"padding\":\"24px\",\"border\":\"1px solid #dddddd\",\"borderRadius\":\"12px\"}}"
+    ]
+  },
+  {
+    "id": "form.culm.10",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Contact us\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"intro\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Tell us what you need and we will write back.\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":2,\"node\":{\"id\":\"contactform\",\"kind\":\"form\",\"children\":[{\"id\":\"send\",\"kind\":\"button\",\"props\":{\"label\":\"Send\"}}]}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":0,\"node\":{\"id\":\"name\",\"kind\":\"field\",\"props\":{\"name\":\"name\",\"label\":\"Your name\",\"input\":\"text\",\"required\":true}}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":1,\"node\":{\"id\":\"email\",\"kind\":\"field\",\"props\":{\"name\":\"email\",\"label\":\"Email\",\"input\":\"email\",\"required\":true}}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":2,\"node\":{\"id\":\"message\",\"kind\":\"field\",\"props\":{\"name\":\"message\",\"label\":\"Message\",\"input\":\"textarea\",\"required\":true}}}",
+      "{\"op\":\"setAction\",\"id\":\"contactform\",\"action\":{\"name\":\"contact\",\"description\":\"Send the contact form submission\"}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":3,\"node\":{\"id\":\"response\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"We answer within two days.\"}]}}}"
+    ]
+  },
+  {
+    "id": "form.culm.11",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Contact us\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"intro\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Tell us what you need and we will write back.\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":2,\"node\":{\"id\":\"contactform\",\"kind\":\"form\",\"children\":[{\"id\":\"send\",\"kind\":\"button\",\"props\":{\"label\":\"Send\"}}]}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":0,\"node\":{\"id\":\"name\",\"kind\":\"field\",\"props\":{\"name\":\"name\",\"label\":\"Your name\",\"input\":\"text\"}}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":1,\"node\":{\"id\":\"email\",\"kind\":\"field\",\"props\":{\"name\":\"email\",\"label\":\"Email\",\"input\":\"email\"}}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":2,\"node\":{\"id\":\"message\",\"kind\":\"field\",\"props\":{\"name\":\"message\",\"label\":\"Message\",\"input\":\"text\"}}}",
+      "{\"op\":\"setAction\",\"id\":\"contactform\",\"action\":{\"name\":\"contact\",\"description\":\"Send the contact form submission\"}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":3,\"node\":{\"id\":\"response\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"We answer within two days.\"}]}}}"
+    ]
+  },
+  {
+    "id": "list.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Tasks\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"instructions\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Press Done when a task is finished.\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":2,\"node\":{\"id\":\"tasks\",\"kind\":\"list\",\"children\":[{\"id\":\"task1\",\"kind\":\"row\",\"children\":[{\"id\":\"title1\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Write the report\"}]}},{\"id\":\"done1\",\"kind\":\"button\",\"props\":{\"label\":\"Done\"}}]},{\"id\":\"task2\",\"kind\":\"row\",\"children\":[{\"id\":\"title2\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Book the venue\"}]}},{\"id\":\"done2\",\"kind\":\"button\",\"props\":{\"label\":\"Done\"}}]},{\"id\":\"task3\",\"kind\":\"row\",\"children\":[{\"id\":\"title3\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Email the speakers\"}]}},{\"id\":\"done3\",\"kind\":\"button\",\"props\":{\"label\":\"Done\"}}]},{\"id\":\"task4\",\"kind\":\"row\",\"children\":[{\"id\":\"title4\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Print the badges\"}]}},{\"id\":\"done4\",\"kind\":\"button\",\"props\":{\"label\":\"Done\"}}]}]}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":3,\"node\":{\"id\":\"remaining\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"4 left to do\"}]}}}"
+    ]
+  },
+  {
+    "id": "settings.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Settings\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"account\",\"kind\":\"box\",\"children\":[{\"id\":\"accounttitle\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Account\"}]}},{\"id\":\"accountdesc\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Change your name and email.\"}]}}]}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":2,\"node\":{\"id\":\"alerts\",\"kind\":\"box\",\"children\":[{\"id\":\"alertstitle\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Alerts\"}]}},{\"id\":\"alertsdesc\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Pick which events send a message.\"}]}}]}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":3,\"node\":{\"id\":\"billing\",\"kind\":\"box\",\"children\":[{\"id\":\"billingtitle\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Billing\"}]}},{\"id\":\"billingdesc\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"See invoices and change the card.\"}]}}]}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":4,\"node\":{\"id\":\"save\",\"kind\":\"button\",\"props\":{\"label\":\"Save changes\"}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":5,\"node\":{\"id\":\"notice\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Changes apply to every device.\"}]}}}"
+    ]
+  },
+  {
+    "id": "summary.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Quarter summary\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"summary\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Sales rose in all four regions.\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":2,\"node\":{\"id\":\"risks\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Risks\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":3,\"node\":{\"id\":\"riskone\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Two suppliers are late.\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":4,\"node\":{\"id\":\"risktwo\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Shipping costs went up.\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":5,\"node\":{\"id\":\"team\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Team\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":6,\"node\":{\"id\":\"hiring\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Hiring is ahead of plan.\"}]}}}"
+    ]
+  },
+  {
+    "id": "devagenda.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"agenda\",\"kind\":\"box\",\"children\":[{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Today\"}]}},{\"id\":\"row1\",\"kind\":\"row\",\"children\":[{\"id\":\"time1\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"09:00\"}]}},{\"id\":\"title1\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Stand-up\"}]}}]},{\"id\":\"row2\",\"kind\":\"row\",\"children\":[{\"id\":\"time2\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"11:30\"}]}},{\"id\":\"title2\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Design review\"}]}}]},{\"id\":\"row3\",\"kind\":\"row\",\"children\":[{\"id\":\"time3\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"15:00\"}]}},{\"id\":\"title3\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Planning\"}]}}]}]}}"
+    ]
+  },
+  {
+    "id": "devcontact.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"contactsection\",\"kind\":\"box\",\"children\":[{\"id\":\"contactheading\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"Get in touch\"}]}},{\"id\":\"contactform\",\"kind\":\"form\",\"children\":[{\"id\":\"sendbutton\",\"kind\":\"button\",\"props\":{\"label\":\"Send message\"}}]}]}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":0,\"node\":{\"id\":\"namefield\",\"kind\":\"field\",\"props\":{\"name\":\"name\",\"label\":\"Your name\",\"input\":\"text\"}}}",
+      "{\"op\":\"add\",\"parent\":\"contactform\",\"index\":1,\"node\":{\"id\":\"emailfield\",\"kind\":\"field\",\"props\":{\"name\":\"email\",\"label\":\"Your email\",\"input\":\"text\"}}}",
+      "{\"op\":\"setAction\",\"id\":\"contactform\",\"action\":{\"name\":\"contact\",\"description\":\"Send name and email\"}}"
+    ]
+  },
+  {
+    "id": "devstats.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"stats\",\"kind\":\"box\",\"children\":[{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h2\",\"runs\":[{\"text\":\"This week\"}]}},{\"id\":\"statsgrid\",\"kind\":\"grid\",\"props\":{\"cols\":3,\"phoneCols\":1},\"children\":[{\"id\":\"visits\",\"kind\":\"box\",\"children\":[{\"id\":\"visitslabel\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Visits\"}]}},{\"id\":\"visitsvalue\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"1,204\"}]}}]},{\"id\":\"signups\",\"kind\":\"box\",\"children\":[{\"id\":\"signupslabel\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Signups\"}]}},{\"id\":\"signupsvalue\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"87\"}]}}]},{\"id\":\"refunds\",\"kind\":\"box\",\"children\":[{\"id\":\"refundslabel\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Refunds\"}]}},{\"id\":\"refundsvalue\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"3\"}]}}]}]},{\"id\":\"reports\",\"kind\":\"button\",\"props\":{\"label\":\"See all reports\",\"link\":\"/reports\"}}]}}"
+    ]
+  },
+  {
+    "id": "devwelcome.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"header\",\"kind\":\"box\",\"children\":[{\"id\":\"step\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Step 2 of 3\"}]}},{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Choose a plan\"}]}}]}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"plans\",\"kind\":\"box\",\"children\":[{\"id\":\"monthly\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Monthly is 12 dollars.\"}]}},{\"id\":\"yearly\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Yearly is 100 dollars.\"}]}}]}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":2,\"node\":{\"id\":\"navigation\",\"kind\":\"row\",\"children\":[{\"id\":\"previous\",\"kind\":\"button\",\"props\":{\"label\":\"Previous\"}},{\"id\":\"continue\",\"kind\":\"button\",\"props\":{\"label\":\"Continue\"}}]}}"
+    ]
+  },
+  {
+    "id": "pilot.culm.1",
+    "lines": [
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":0,\"node\":{\"id\":\"heading\",\"kind\":\"text\",\"props\":{\"level\":\"h1\",\"runs\":[{\"text\":\"Order confirmed\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":1,\"node\":{\"id\":\"ordernumber\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Order number 10452\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":2,\"node\":{\"id\":\"shipping\",\"kind\":\"text\",\"props\":{\"runs\":[{\"text\":\"Two items ship on Friday.\"}]}}}",
+      "{\"op\":\"add\",\"parent\":\"homeroot\",\"index\":3,\"node\":{\"id\":\"actions\",\"kind\":\"row\",\"children\":[{\"id\":\"track\",\"kind\":\"button\",\"props\":{\"label\":\"Track order\"}},{\"id\":\"shop\",\"kind\":\"button\",\"props\":{\"label\":\"Back to shop\"}}]}}"
+    ]
+  }
+]
