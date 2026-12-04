@@ -42,8 +42,10 @@ As in v1, and fixed:
 ## Briefs
 
 - Seven briefs: six for the runs (`signup`, `menu`, `shelf`, `account`, `guide`, `event`) and a seventh, held out, for the pilot only (`pilot`). They are written in the neutral style of v1's briefs, name no arm's components, and ask for nothing a catalogue cannot draw (no checkboxes, choices, sliders, date inputs, dialogs, images, icons or data-bound lists).
-- Each needs a different mix of layout: a form with a submit (`signup`), a list of rows (`menu`), a grid of panels (`shelf`), a settings group (`account`), headings and links (`guide`), parts side by side (`event`); the pilot is a short notice with a button and a link.
-- Each brief has a **must-be-visible** list. A link is gated as a button or link of that name.
+- Each needs a different mix of layout: a form with a submit (`signup`), a list of rows (`menu`), a grid of panels (`shelf`), a settings group (`account`), headings and buttons side by side (`guide`), parts side by side (`event`); the pilot is a short notice with two buttons.
+- Each brief has a **must-be-visible** list. A pressable thing is gated as a button or link of that name.
+- **No brief asks for a link** (owner ruling). json-render's catalogue `Link` draws 20 px tall, so it fails `tap-target` at 390 px by its own styling, which would decide the comparison for a reason unrelated to the formats. Where a thing must be pressable, the briefs ask for a button.
+- **Edits before any model output.** The briefs were edited while the hand outputs were written, before any model output existed: links were replaced by buttons in `signup`, `shelf`, `account`, `guide` and `pilot` (in `signup` the link was replaced by a sentence), and the `account` group title was renamed from "Profile" to "About you", because the gate matches case-insensitive substrings and the "Edit profile" button would have satisfied it.
 - Before any run, each brief is shown buildable in all three catalogues: a hand-written output for each arm renders with no refusal and passes the gate at 1200, 800 and 390 px.
 - The brief text is the same for every arm. Each arm adds only its own format text.
 
@@ -84,7 +86,7 @@ As in v1. After the repair turn, a run has a defect if any of these holds: the r
 
 ## Repair round
 
-One turn, in place. Each arm receives its own validator or parser errors and the neutral findings. The Culm repair turn opens a new outline stream on the same surface.
+One turn, in place. Each arm receives its own validator or parser errors and the neutral findings. The Culm repair turn opens a new outline stream on the same surface; the outline adapter seeds its `n<k>` counter from the surface's existing `n` ids, so an unnamed node in the repair does not collide with the generation's.
 
 ## Advantage
 
@@ -106,13 +108,10 @@ As in v1 (brief, arm, run number, phase, protocol commit, HEAD, seed, order, mod
 ## Hashes
 
 - Format text sha256: Culm (outline) `e51f760a325ad168a29cb6bac3e2bc99e231aa1a1bf4fd6e9f8d0c09de686ed8`; A2UI `28cb54f35ccdf62c90fdec9358fc2b071bd67ed98d16a13c38684f70946dfe6f`; json-render `665e03d0f8ea563e976cc008451a7531c4c8a304ed6d1d57aaddb84bcc44c999`.
-- Brief sha256 (file bytes): account `d046688f8b204afe957f644aac31ffe7a93d00ade208376711a6d314a7156186`; event `75bbf4d703f608c98bfba52d6065061671154ea0b30209c5c1cae135220a2800`; guide `0155145643620063e16774d46b3ff77b067c7ad57d4f5905cba3ae4731ee5c97`; menu `81a89e5b68f8d32e57296fcf98116dc0c76aa2313710b299d16a76f12bce55b0`; pilot `22c8a8356694ab95fa624e9484f3d8be01b4a9bcadc0f12cce764627b1d1581e`; shelf `e01860976349e47402208deb0627f535cbe3a72a958c36c6d7340de82215d9d7`; signup `7f165a335e1d70aa0e40065dbd38217ca7b0d8a3d80f9035862b106b7df8032e`.
+- Brief sha256 (file bytes): account `882f606fb6368bad48d360e47067e7717086117fedce93d718cdad33c881c446`; event `75bbf4d703f608c98bfba52d6065061671154ea0b30209c5c1cae135220a2800`; guide `7fdec149390f09099aa3ca033d3910a492ba1ca71047fb322fec454e0fb96782`; menu `81a89e5b68f8d32e57296fcf98116dc0c76aa2313710b299d16a76f12bce55b0`; pilot `f0c6ef6e745a29ec9ebad0a3f77ed277c486317ef711133088a5ef1e9be4d3bd`; shelf `e01860976349e47402208deb0627f535cbe3a72a958c36c6d7340de82215d9d7`; signup `7f165a335e1d70aa0e40065dbd38217ca7b0d8a3d80f9035862b106b7df8032e`.
 
 ## Open before freezing (found in the dry run, for the owner)
 
-- **Unnamed ids in the repair turn.** The outline stream names a node written without an id `n<k>`, counting from 1 in each stream. The repair turn opens a new stream on the surface the generation drew, so an unnamed node in the repair collides with the generation's `n1`, `n2`, … and is refused ("The id "n1" is already used."). The format text does not warn the model. The harness is left as is; the owner decides whether this stands as part of the outline arm.
 - **Prose is drawn.** A bare capitalised prose line ("Here is the UI:") is read as a text node and drawn, so it is neither refused nor a non-op line, unlike v1. It is a defect only if it causes a layout finding.
-- **json-render's `Link` fails `tap-target`.** The catalogue's `Link` draws 20 px tall, so every use fails `tap-target` at 390 px. `account`, `guide` and `pilot` ask for links. A model that answers with `Link` in that arm leaves a defect, and in the pilot this alone can decide the stop rule. The hand outputs show the briefs buildable with a `Button` there.
 - **A2UI on `shelf`.** A2UI's basic catalog has no responsive grid. A hand output with three panels across was off-screen at 390 px, so the buildable hand output uses two per row. The brief still says "three across where there is room".
-- **Brief edits after hand outputs.** While the hand outputs were written, links were cut from `signup` and `shelf` after the json-render `Link` finding above. The `account` group title was renamed from "Profile" to "About you", because the gate matches case-insensitive substrings and "Edit profile" would have satisfied it. No brief was edited after seeing any model output.
-- **The outline format text is taken at Task A's HEAD (`3fc9693`).** That HEAD is under re-review. The Culm hash and character count above must be recomputed at the freeze.
+- **The outline format text is taken at Task A's HEAD (`3fc9693`).** That HEAD is under re-review, and the adapter's repair-turn id fix is still to land. The Culm hash and character count above, and the brief hashes, must be recomputed at the freeze.
