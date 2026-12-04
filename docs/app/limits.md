@@ -472,6 +472,8 @@ Counted with `o200k_base` (`js-tiktoken` 1.0.21), over the six recorded streams,
 
 The short spelling was not built (owner ruling 10). Only `tree` became optional: the spike names `tree`, `props.runs` and the op names as the source of the saving, and the ruling takes the constant `tree` field as most of it. The token count of the streams with only `tree` removed was not recorded. The model's own tokenizer was not checked. The short spelling is to be revisited when the comparison's pilot measures the model's own token counts.
 
+A different short spelling was built later: the outline spelling of [generative-ui.md](generative-ui.md#the-outline-spelling). It keeps every ceiling above; a section of an outline, sent as one op, is held to the same 1,000,000 characters as a line.
+
 ### The A2UI mapping
 
 Of the 18 components of A2UI v1.0's basic catalog, 12 map onto a Culm surface (10 by their props alone; `Image` and `Video` only if the host turns their URLs into asset ids). Only 3 of 18 map with no loss beyond style. No adapter was built (owner ruling 4). The scan of A2UI's published examples is in [the Stage 9 exit record](../stage-9-exit.md#the-a2ui-finding).

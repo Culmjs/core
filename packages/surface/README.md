@@ -129,6 +129,8 @@ for await (const chunk of reply) {
 stream.close()
 ```
 
+`surface.stream({ spelling: 'outline' })` reads an indented outline instead, one line per node, with the same checks and ceilings; give the model `describeSurface(registry, profile, { spelling: 'outline' }).text`. A section is applied one line late. The outline is in the Node entry only. See [the outline spelling](../../docs/app/generative-ui.md#the-outline-spelling).
+
 In the browser, queue the patches and apply them in one animation frame. `view.patch` stays synchronous; the frame only groups the work:
 
 ```ts

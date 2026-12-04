@@ -63,6 +63,56 @@ Every applied line leaves a valid surface, so a refused op never reaches the scr
 
 The same lines written into surfaces made with the same `id` give the same steps and the same patches.
 
+## The outline spelling
+
+`surface.stream({ spelling: 'outline' })` reads an indented outline, one line per node, and turns it into the same nine operations, run through the same checks as JSON lines. The default, `{ spelling: 'core' }` or no option, is the JSON lines above, unchanged. The outline is in the Node entry only: `client.js` leaves the decoder out, and its `stream` ignores the option.
+
+Use it when the model's output tokens are the cost that matters. The 102 recorded good outputs of the Stage 9 comparison take 106,659 characters as JSON lines and 33,168 as outlines, the same ops. Keep JSON lines when the product writes or stores ops as JSON, when each line must apply the moment it ends, or in client mode.
+
+```text
+# Contact us
+We answer within two days.
+form.f !contact="Send a message"
+ field key=email name=email input=email required Email
+ button Send
+column.card | color=brand
+ ## Team
+ button link={"url":"/pricing"} See plans
+=n2 Write to us
+```
+
+### Grammar
+
+- A node line is `kind.id settings... Text`. Its children are the lines below it, one space deeper per level.
+- `.id` is optional. A node without one is `n1`, `n2`, ...: `k` counts every node and block line read before it, plus one, whether or not the surface accepted it. A node or block line that gives an id of `n` and digits itself is refused, since it would collide.
+- A setting is `key=value`, the value a bare word, a `"quoted"` text or JSON, or a bare `key` for `true`. `h1` to `h6` on a text node is its level. `$key=json` sets a node field other than `props`, such as `repeat` or `action`.
+- The text is last on the line and fills the kind's main setting: a text node's words, a button's or field's label, a details summary, an image's alt, an icon's name. It is bare when it starts with a capital letter or a digit, and quoted otherwise.
+- `# Title` to `###### Title` is a heading. A line that is only text, bare or quoted, is a text node.
+- On a node line, `!name="description"` gives the node an action and `| key=value ...` at the end gives it a base style; both are sent as their own ops after the node's add. `^parent` or `^parent:index` on a top-level line puts it somewhere other than the end of the page.
+- Other lines: `~id key=value` (setProps), `=id Text` (setText), `*id [@layer] key=value` (setStyle), `>id parent index` (move), `-id` (remove), `&block.id look [^parent[:index]]` (insertBlock), `%id key=value` (setBlockSetting), `!id name="description"` (setAction).
+- A line that starts with `{` is one op as JSON and is passed on as written.
+- Where an add or a block has no index, it goes after the parent's children as the surface holds them now, so a refused add does not shift the lines after it.
+
+### One line late
+
+A top-level line and the lines below it are one section, sent as one `add` when the next top-level line, op line, unreadable line or `close` arrives. A section is therefore applied one line after its last line, and the last section at `close`. Op lines are applied as they end.
+
+### Results and refusals
+
+- `line` is the model's line, counted as for JSON lines: from 1, blank lines not counted.
+- A section's result names its first line. The ops from `!` and `|` name the line of their node. A problem that names a node on another line of the section ends with `(line N)`.
+- A line the decoder cannot read is passed to the surface as written, so it is refused with the surface's own code, usually `INVALID_OPERATION`, path `line`. So are prose and code fences, except a line that starts with a capital letter or digit: by the grammar that is a text node. The lines indented below an unreadable line are refused one by one.
+- An id of `n` and digits written by the model: `INVALID_OPERATION`, path `line`.
+- Nothing the model writes makes the stream throw. A non-string `write` throws a `TypeError`, as for JSON lines.
+
+### Ceilings
+
+The ceilings are the same numbers. The 500 counts the ops sent to the surface, applied or refused, so a section with a style and an action counts three. The 1,000,000-character cap holds for each line the model writes and for each op line sent; a section whose lines pass 1,000,000 characters in all is refused whole with `RESOURCE_LIMIT_EXCEEDED`, path `line`, and its lines are not held. The element and depth ceilings hold per section.
+
+### Description
+
+`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, 1; the default text and `DESCRIBE_VERSION` do not change.
+
 ## Drawing the patches: one frame
 
 `view.patch` is synchronous: it applies one patch at once. To draw many patches in one frame, queue them and drain the queue in one `requestAnimationFrame` callback. The [README](../../packages/surface/README.md#streaming) has the code.
@@ -129,7 +179,6 @@ The view's exit test runs against the `AppBridge` of `@modelcontextprotocol/ext-
 ## Not built
 
 - Layout checks at run time (the owner's ruling 3). The comparison harness runs them through the browser instead.
-- A short spelling of the operations (ruling 10). Only `tree` was made optional.
 - A pending style for empty content (ruling 9): an empty column or text already matches `:empty`.
 - An A2UI adapter (ruling 4). The mapping is recorded in [the Stage 9 exit record](../stage-9-exit.md#the-a2ui-finding).
 
@@ -138,3 +187,4 @@ The view's exit test runs against the `AppBridge` of `@modelcontextprotocol/ext-
 - Safari and Firefox. The browser tests drive Chromium only.
 - A real MCP Apps host, and a host's own proxy frame.
 - A model's output: the tests use recorded streams written by hand.
+- A model writing the outline spelling: its tests use outlines encoded from recorded JSON lines.
