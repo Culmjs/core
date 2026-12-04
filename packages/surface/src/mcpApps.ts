@@ -59,6 +59,9 @@ export function mcpAppsActionTool() {
   }
 }
 
+const ORIGIN =
+  /^https:\/\/(?:\*\.(?=[a-z0-9-]+\.[a-z0-9-]+))?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$/
+
 /** The UI resource: the frame document, and a policy that lets images and fonts load from `origin` (apps.mdx l.240-284; the default allows `img-src 'self' data:` only). */
 export function mcpAppsResource(o: { origin: string }): {
   uri: string
@@ -66,14 +69,11 @@ export function mcpAppsResource(o: { origin: string }): {
   text: string
   _meta: { ui: { csp: { resourceDomains: string[] } } }
 } {
-  // the host writes it into the view's policy, so anything but a bare https origin could widen that policy
-  if (
-    !URL.canParse(o.origin) ||
-    new URL(o.origin).origin !== o.origin ||
-    !o.origin.startsWith('https://')
-  )
+  // the host writes it into the view's policy, so anything but a bare https host could widen that policy:
+  // letters, digits, hyphens and dots, an optional port, and at most one leading `*.` in front of two or more labels
+  if (!ORIGIN.test(o.origin) || !URL.canParse(o.origin))
     throw new TypeError(
-      `The origin must be an https origin with no path, such as https://example.com, not ${JSON.stringify(o.origin)}.`,
+      `The origin must be an https origin with no path, such as https://example.com or https://*.example.com, not ${JSON.stringify(o.origin)}.`,
     )
   return {
     uri: 'ui://culm/surface',

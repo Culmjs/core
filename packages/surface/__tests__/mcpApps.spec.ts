@@ -9,6 +9,14 @@ test('the resource origin must be a bare https origin: it goes into the host pol
     'https://x; script-src *',
     'http://p.example',
     'https://p.example/a',
+    'https://*',
+    'https://*.com',
+    'https://x;script-src',
+    'https://a,b.example',
+    'https://x y.example',
+    'https://p.*.example',
+    'https://*.*.example',
+    'https://p.example:99999x',
   ])
     assert.throws(() => mcpAppsResource({ origin }), TypeError, origin)
   assert.deepEqual(
@@ -16,4 +24,13 @@ test('the resource origin must be a bare https origin: it goes into the host pol
       .resourceDomains,
     ['https://p.example'],
   )
+  // a host with a port, a single-label host and a wildcard subdomain of a real domain stay valid
+  for (const origin of [
+    'https://p.example:8443',
+    'https://localhost:3000',
+    'https://*.p.example',
+  ])
+    assert.deepEqual(mcpAppsResource({ origin })._meta.ui.csp.resourceDomains, [
+      origin,
+    ])
 })

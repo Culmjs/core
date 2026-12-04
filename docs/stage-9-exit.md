@@ -73,15 +73,15 @@ What else the record holds about A2UI:
 - **No fixed prompt text.** A2UI's `A2uiGenerator` writes the model's text; its default format is Express (the plan's research; the comparison harness uses it from `@a2ui/agent` 0.3.0, Task 16).
 - The full mapping table is in the Part A record (local). Six components have no mapping: AudioPlayer, Modal, CheckBox, ChoicePicker, Slider and DateTimeInput.
 
-## MCP Apps: proposed positioning row
+## MCP Apps: positioning row and shipping
 
-The roadmap has no MCP Apps row. Owner ruling 5 reads "owner adds a positioning row or it is deferred". This row is proposed for the owner to add or decline; until the owner adds it, no positioning or site claim about MCP Apps is made. The export `./mcp-apps` is in the package and its docs; the owner may withdraw it before the merge, whether or not the row is added.
+On 2026-12-04 the owner ruled that `./mcp-apps` ships and accepted its documented limits: a missed patch leaves the view stale with no signal (products send full state), and a form submit reaches the product only if the host grants `allow-forms` to both the view frame and the sandbox proxy frame. The roadmap (outside git) gained the row below. The adapter is tested against the SDK's `AppBridge`, not a named host, and the site may say only that.
 
 | Row              | When                                                                               | The site may add                                                                                                                                                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Render, MCP Apps | The MCP Apps adapter is built and its exit test against ext-apps' AppBridge passes | That a product can serve a Culm surface as an MCP Apps view (SEP-1865, 2026-01-26), naming what the view does not do: partial input, theme, live streaming, no recovery from a missed patch: products send full state |
 
-Known limit, for that row's wording: a host must grant `allow-forms` to the view frame and to the sandbox proxy frame for a form submit to reach the product. A press and a link do not need it.
+`mcpAppsResource({ origin })` accepts only an https host (letters, digits, hyphens, dots), an optional port, and at most one leading `*.` before two or more labels, such as `https://*.example.com`. `https://*`, `https://*.com` and values with `;`, `,` or spaces throw a `TypeError`, because the host writes the origin into the view's policy.
 
 ## Changes outside the code
 
@@ -177,8 +177,7 @@ Task 16:
 ## Owner items
 
 - Optionally rerun the v2 `shelf` brief with wording that does not need a responsive grid, so the defect test has something to measure.
-- Add or decline the MCP Apps positioning row, and decide whether `./mcp-apps` ships.
 - Confirm the ledger's two assumptions: ruling 15's reading, and `@modelcontextprotocol/ext-apps` 2.0.4 as a test-only devDependency of `packages/surface`.
-- Rerun the 5,000 ms replay ceiling (and Stage 8's batch ceiling) on a quiet reference machine with `CULM_REFERENCE=1`.
+- The 5,000 ms replay ceiling and Stage 8's 10 ms batch ceiling were rerun with `CULM_REFERENCE=1` on 2026-12-04, three times, on the development machine at a one-minute load of 5.3 to 6.4 (it was not idle, and it is not confirmed as the reference machine). All asserts passed. 500-op replay: 2,712, 2,551 and 2,640 ms (Node 2,508 to 2,670, page 42 to 43). Batch p95 at 100 elements: 4.68, 4.92, 4.82 ms; at 160 elements: 7.10, 7.08, 7.35 ms. A run on an idle machine is still open if the owner wants one.
 - Safari and Firefox were not run.
 - Stage 8 has no exit record and no tag yet.
