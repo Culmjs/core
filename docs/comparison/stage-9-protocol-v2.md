@@ -1,13 +1,13 @@
 # Stage 9 comparison protocol, v2 (outline spelling)
 
-**Status: DRAFT.** The owner's agent freezes it by a later commit that changes this line. Until then the harness refuses every paid run.
+**Status: FROZEN on 2026-12-04**, at the adapter commit `6006764` (HEAD of branch `stage-9-token-cut` when the Culm format text was hashed). This commit's hash is the protocol's identity.
 
 This page fixes how the second stage 9 comparison is run. It adapts the frozen v1 protocol (`docs/comparison/stage-9-protocol.md`, results in `docs/comparison/stage-9.md`). Everything not named under "What changed from v1" is as in v1. Nothing here changes after the freezing commit; a change starts a new comparison.
 
 ## What changed from v1
 
 - **The Culm arm is the outline spelling.** The model writes an indented outline, one line per node, into a surface through `surface.stream({ spelling: 'outline' })`. Its format text is `describeSurface(registry, CULM_PROFILE, { spelling: 'outline' })` for the same every-kind registry and profile as v1. The surface's own mount draws it. Records and tables name the arm `culm-outline`; the harness keeps the internal arm id `culm` so the analysis code and record file names keep v1's shape.
-- **New format text.** "Culm surface description, outline spelling, version 1": 5178 characters, sha256 `e51f760a325ad168a29cb6bac3e2bc99e231aa1a1bf4fd6e9f8d0c09de686ed8`. The A2UI and json-render format texts are unchanged; their sha256 equal v1's frozen values.
+- **New format text.** "Culm surface description, outline spelling, version 1": 5288 characters, sha256 `1977dc5383814dd1cef37af8a7ffa82fc109f514a55e88d4f79e93477952f36f`. The A2UI and json-render format texts are unchanged; their sha256 equal v1's frozen values.
 - **Fresh briefs.** Six new briefs and a new held-out pilot brief, written for v2 (see "Briefs"). None of v1's brief texts is reused.
 - **Not independent of v1.** The owner decided, and records here, that the outline spelling's text and the model text were revised after seeing v1's results. The outline text and `describeSurface` were tuned against v1's six briefs and four development briefs. The v2 briefs are fresh and no text was tuned against them, but the design is not independent of v1's briefs.
 - **Non-op lines for Culm.** A Culm line counts as "not an op" when the outline decoder refuses it as unreadable (the core stream's "A line is one op written as a JSON object" refusal), numbered as the outline stream numbers its lines. A bare line of prose that starts with a capital letter is read as a text node: it is drawn, not refused, and it is not counted. In v1 any line that was not JSON counted. The count is reported as in v1, and the sensitivity row uses it as in v1.
@@ -107,11 +107,11 @@ As in v1 (brief, arm, run number, phase, protocol commit, HEAD, seed, order, mod
 
 ## Hashes
 
-- Format text sha256: Culm (outline) `e51f760a325ad168a29cb6bac3e2bc99e231aa1a1bf4fd6e9f8d0c09de686ed8`; A2UI `28cb54f35ccdf62c90fdec9358fc2b071bd67ed98d16a13c38684f70946dfe6f`; json-render `665e03d0f8ea563e976cc008451a7531c4c8a304ed6d1d57aaddb84bcc44c999`.
+- Format text sha256: Culm (outline) `1977dc5383814dd1cef37af8a7ffa82fc109f514a55e88d4f79e93477952f36f`; A2UI `28cb54f35ccdf62c90fdec9358fc2b071bd67ed98d16a13c38684f70946dfe6f`; json-render `665e03d0f8ea563e976cc008451a7531c4c8a304ed6d1d57aaddb84bcc44c999`.
 - Brief sha256 (file bytes): account `882f606fb6368bad48d360e47067e7717086117fedce93d718cdad33c881c446`; event `75bbf4d703f608c98bfba52d6065061671154ea0b30209c5c1cae135220a2800`; guide `7fdec149390f09099aa3ca033d3910a492ba1ca71047fb322fec454e0fb96782`; menu `81a89e5b68f8d32e57296fcf98116dc0c76aa2313710b299d16a76f12bce55b0`; pilot `f0c6ef6e745a29ec9ebad0a3f77ed277c486317ef711133088a5ef1e9be4d3bd`; shelf `e01860976349e47402208deb0627f535cbe3a72a958c36c6d7340de82215d9d7`; signup `7f165a335e1d70aa0e40065dbd38217ca7b0d8a3d80f9035862b106b7df8032e`.
 
-## Open before freezing (found in the dry run, for the owner)
+## Known limits accepted at the freeze
 
 - **Prose is drawn.** A bare capitalised prose line ("Here is the UI:") is read as a text node and drawn, so it is neither refused nor a non-op line, unlike v1. It is a defect only if it causes a layout finding.
 - **A2UI on `shelf`.** A2UI's basic catalog has no responsive grid. A hand output with three panels across was off-screen at 390 px, so the buildable hand output uses two per row. The brief still says "three across where there is room".
-- **The outline format text is taken at Task A's HEAD (`3fc9693`).** That HEAD is under re-review, and the adapter's repair-turn id fix is still to land. The Culm hash and character count above, and the brief hashes, must be recomputed at the freeze.
+- **Hashes recomputed at the freeze** from the adapter at `6006764` (outline text 5,288 characters). The briefs are unchanged since their hashes above, so those stand.
