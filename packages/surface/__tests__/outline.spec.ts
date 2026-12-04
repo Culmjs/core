@@ -6,7 +6,7 @@ import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
 import { LOOK } from '../../core/__tests__/kit.ts'
-import { make, P, readStream, registry, STREAMS } from './kit.ts'
+import { make, P, readStream, registry, STREAMS, text } from './kit.ts'
 import { encode } from './outlineKit.ts'
 
 test('stream() and stream({ spelling: "core" }) give the same results', () => {
@@ -662,4 +662,31 @@ test('bare text may start with $, on its own line and after a head', () => {
       f.lines[0]!.op.op === 'add' &&
       'repeat' in f.lines[0]!.op.node,
   )
+})
+
+test('a second outline stream on the same surface goes on after the n<k> ids already on the page', () => {
+  const ids = (lines: Lines) =>
+    lines.map(x =>
+      x.ok && x.op.op === 'add' ? x.op.node.id : x.ok || x.problems[0]!.message,
+    )
+  const turns = () => {
+    const surface = make({ id: 's' })
+    const one = surface.stream({ spelling: 'outline' })
+    const a = [...one.write('Hello\nbox\n World\n').lines, ...one.close().lines]
+    const two = surface.stream({ spelling: 'outline' })
+    const b = [...two.write('Again\n').lines, ...two.close().lines]
+    return [ids(a), ids(b)]
+  }
+  assert.deepEqual(turns(), [['n1', 'n2'], ['n4']])
+  assert.deepEqual(turns(), turns())
+  // after core ops that use n7, the next unnamed node is n8; the model still may not write an n id itself
+  const surface = make()
+  assert.ok(surface.apply([text('n7', 'core')]).ok)
+  const s = surface.stream({ spelling: 'outline' })
+  const r = [...s.write('Next\ntext.n9 Mine\n').lines, ...s.close().lines]
+  assert.deepEqual(codes({ lines: r }), [
+    [1, true],
+    [2, 'INVALID_OPERATION'],
+  ])
+  assert.equal(ids(r)[0], 'n8')
 })

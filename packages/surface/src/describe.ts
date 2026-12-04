@@ -316,7 +316,7 @@ export function describeSurface(
         ...outlineExamples(registry, profile, blocks),
         '',
         'A node line is kind.id settings... Text.',
-        '- .id is optional: give one only to a node a later line names, 1 to 20 lower-case letters or digits. A node without one is n1, n2, ..., counting every node and block written; never write an id of n and digits yourself.',
+        '- .id is optional: give one only to a node a later line names, 1 to 20 lower-case letters or digits. A node without one is n<k>: k counts the n ids already on the page (the highest k there) plus every node and block line you wrote before it, plus one, so n1, n2, ... on an empty page; never write an id of n and digits yourself.',
         '- A setting is key=value (a word, "text" or JSON) or a bare key for true; h1 to h6 on a text node is its level.',
         '- The text is last on the line: the words of a text node, the label of a button or field, the summary of details, the alt of an image, the name of an icon. Write it bare when it starts with A to Z, a digit or $, else in "quotes".',
         '- # Title to ###### Title is a heading; a line that is only text is a text node.',

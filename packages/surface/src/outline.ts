@@ -1,6 +1,6 @@
 // The outline spelling of a stream: an indented outline, one line per node, decoded line by line into the nine core ops and run
 // through the core stream, which keeps its own checks, counts and ceilings. Grammar: docs/app/generative-ui.md.
-import { find } from '@culmjs/core'
+import { find, walk } from '@culmjs/core'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import type { LineResult, StreamStep, SurfaceStream } from './types.ts'
@@ -280,8 +280,12 @@ export function openOutline(
   let buffer = ''
   let dropping = false
   let line = 0
-  // nodes and blocks written so far: an unnamed one is n<written + 1>
+  // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
+  // so a second stream on the same surface never reuses an id
   let written = 0
+  walk(state().document.pages[0]!.root, w => {
+    if (AUTO_ID.test(w.id)) written = Math.max(written, Number(w.id.slice(1)))
+  })
   let group: Group | undefined
   let halted: Problem | undefined
   let closed = false
