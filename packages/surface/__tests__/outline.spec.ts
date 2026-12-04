@@ -98,3 +98,175 @@ test('every fixture and recorded output gives the same ops, patches, refusals an
   console.log(`outline fixtures: ${json} JSON lines of ${all}`)
   assert.ok(json / all < 0.05, `${json} of ${all}`)
 })
+
+const outline = (more: Parameters<typeof make>[0] = {}) =>
+  make(more).stream({ spelling: 'outline' })
+/** Writes `whole` cut at `cuts`, then closes; every step's results run together. */
+function run(whole: string, cuts: number[] = []) {
+  const s = outline({ id: 's' })
+  const at = [0, ...cuts, whole.length]
+  const steps = at.slice(1).map((end, i) => s.write(whole.slice(at[i], end)))
+  const last = s.close()
+  steps.push(last)
+  return {
+    lines: steps.flatMap(x => x.lines),
+    patches: steps.flatMap(x => x.patches),
+    stopped: steps.flatMap(x => (x.stopped ? [x.stopped] : [])),
+    counts: [last.applied, last.refused],
+  }
+}
+const codes = (r: { lines: Lines }) =>
+  r.lines.map(x => [x.line, x.ok || x.problems[0]!.code])
+
+const CONTACT = [
+  '# Contact us',
+  'We answer within two days.',
+  'form.f !contact="Send a message"',
+  ' field key=email name=email input=email required Email',
+  ' button Send',
+  'box.card | color=brand',
+  ' ## Team',
+  ' "12 dollars a month"',
+  '=n2 Write to us',
+]
+
+test('a section is one add of the node and the lines below it, sent when the next top-level or op line arrives', () => {
+  const s = outline()
+  const first = s.write(CONTACT.slice(0, 5).join('\n') + '\n')
+  // the form is still open: it may get more children
+  assert.deepEqual(codes(first), [
+    [1, true],
+    [2, true],
+  ])
+  const next = s.write(CONTACT.slice(5).join('\n') + '\n')
+  // the form's add, then its action; the card's add, then its style; then the setText
+  assert.deepEqual(codes(next), [
+    [3, true],
+    [3, true],
+    [6, true],
+    [6, true],
+    [9, true],
+  ])
+  const form = next.lines[0]!
+  assert.ok(form.ok && form.op.op === 'add')
+  assert.deepEqual(form.ok && form.op.op === 'add' && form.op.node, {
+    id: 'f',
+    kind: 'form',
+    children: [
+      {
+        id: 'n4',
+        kind: 'field',
+        props: {
+          key: 'email',
+          name: 'email',
+          input: 'email',
+          required: true,
+          label: 'Email',
+        },
+      },
+      { id: 'n5', kind: 'button', props: { label: 'Send' } },
+    ],
+  })
+  assert.deepEqual(next.lines[1]!.ok && next.lines[1]!.op, {
+    op: 'setAction',
+    tree: { page: 'home' },
+    id: 'f',
+    action: { name: 'contact', description: 'Send a message' },
+  })
+  const end = s.close()
+  assert.deepEqual([end.lines, end.applied, end.refused], [[], 7, 0])
+})
+
+test('unnamed nodes are n1, n2, ... counting every node and block written; an id of n and digits is refused', () => {
+  const r = run(
+    [
+      'Hello',
+      '&note default',
+      'box',
+      ' Inside',
+      'text.k9 Named',
+      'text.12 Digits',
+      '=n4 Changed',
+      '=12 Also',
+    ].join('\n'),
+  )
+  assert.ok(
+    r.lines.every(x => x.ok),
+    JSON.stringify(r.lines),
+  )
+  const ids = r.lines.flatMap(x =>
+    x.ok && 'id' in x.op
+      ? [x.op.id]
+      : x.ok && x.op.op === 'add'
+        ? [x.op.node.id]
+        : [],
+  )
+  assert.deepEqual(ids, ['n1', 'n2', 'n3', 'k9', '12', 'n4', '12'])
+  const own = run('text.n7 Mine\nbox.card\n&note.n9\n')
+  assert.deepEqual(codes(own), [
+    [1, 'INVALID_OPERATION'],
+    [2, true],
+    [3, 'INVALID_OPERATION'],
+  ])
+  assert.ok(
+    !own.lines[0]!.ok && /another id/.test(own.lines[0]!.problems[0]!.message),
+  )
+})
+
+test('default indexes follow what the surface accepted: a refused add does not shift the next one', () => {
+  const r = run(
+    [
+      'text.a A',
+      'nosuchkind.q',
+      'text.b B',
+      '{"op":"add","parent":"homeroot","index":2,"node":{"id":"j","kind":"text","props":{"runs":[{"text":"J"}]}}}',
+      'text.c C',
+      'box.x',
+      ' text.y Y',
+      '-a',
+      'text.d D',
+    ].join('\n'),
+  )
+  assert.deepEqual(codes(r), [
+    [1, true],
+    [2, 'UNKNOWN_KIND'],
+    [3, true],
+    [4, true],
+    [5, true],
+    [6, true],
+    [8, true],
+    [9, true],
+  ])
+  const index = (id: string) => {
+    const x = r.lines.find(
+      l => l.ok && l.op.op === 'add' && l.op.node.id === id,
+    )
+    return x?.ok && x.op.op === 'add' ? x.op.index : -1
+  }
+  // q was refused: b goes at 1, after the JSON add j at 2 comes c at 3; a removed, d at 4
+  assert.deepEqual(['b', 'c', 'x', 'd'].map(index), [1, 3, 4, 4])
+})
+
+test('results name the model line: blank lines are not counted, a section names its first line and a refusal inside it names the inner line', () => {
+  const r = run(
+    [
+      '',
+      'form.f !go="Go"',
+      '',
+      ' field key=a name=name A',
+      ' field key=b name=nope B',
+      ' button Go',
+      '',
+      '=f x',
+    ].join('\n'),
+  )
+  assert.deepEqual(
+    codes(r).map(x => x[0]),
+    [1, 1, 5],
+  )
+  assert.ok(!r.lines[0]!.ok)
+  const p = r.lines[0]!.ok ? undefined : r.lines[0]!.problems[0]!
+  assert.equal(p?.nodeId, 'n3')
+  // the blank lines are not counted: the field is the third line
+  assert.match(p!.message, /\(line 3\)$/)
+})
