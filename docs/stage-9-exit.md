@@ -1,10 +1,10 @@
 # Stage 9 exit record
 
-Stage 9 (generative UI) is on the branch `stage-9-generative-ui`, from `main` at `9913fcd`. Part A (the spike, Tasks 1 to 7) ended with the owner's rulings of 2026-12-03 ("ok go with the recommendations now"). Part B built Tasks 9, 10, 13, 14, 16 and 17. Nothing is pushed, merged or tagged; the owner decides.
+Stage 9 (generative UI) is on the branch `stage-9-generative-ui`, from `main` at `9913fcd`. Part A (the spike, Tasks 1 to 7) ended with the owner's rulings of 2026-12-03 ("ok go with the recommendations now"). Part B built Tasks 9, 10, 13, 14, 16 and 17. After the first comparison, the outline spelling of `surface.stream()` was added (the `stage-9-token-cut` work, merged into this branch). On 2026-12-04 the owner had the branch merged into `main`, locally. Nothing is pushed or tagged.
 
 The Part A record, `docs/spikes/stage-9.md`, is git-ignored ("kept on the machine, not published"), so it is not in git history. Its figures that the docs need are copied into [limits.md](app/limits.md#stage-9-generative-ui).
 
-**The comparison was not run.** The owner has not authorised the paid runs. See [The comparison](#the-comparison).
+**The comparison was run twice** (2026-12-04), with the owner's authorisation: v1 (Culm's JSON spelling) and v2 (the outline spelling). The Advantage is not shown in either. See [The comparison](#the-comparison).
 
 ## Gate
 
@@ -97,24 +97,20 @@ Known limit, for that row's wording: a host must grant `allow-forms` to the view
 
 ## The comparison
 
-**Not run.** Cause: the owner has not authorised the paid runs. The protocol stays the draft at `60d5435`; the harness is built, git-ignored, and was run dry with hand-written output and no request leaving the machine. The details are in `docs/comparison/stage-9.md`.
+**Run, twice.** Model `openai/gpt-6.1-terra`, reasoning `low`, `max_tokens` 8000, 15 runs per brief per arm, six briefs, no run failed to complete. The harnesses are git-ignored (`packages-private/render-compare` for v1, `render-compare-v2` for v2); the protocols and results are in git.
 
-Open before a paid run:
+|                                                            | Protocol                                                    | Result                          | Verdict                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1: Culm JSON spelling, A2UI, json-render                  | `docs/comparison/stage-9-protocol.md` (frozen `c0fb633`)    | `docs/comparison/stage-9.md`    | Advantage does not hold. Culm wrote 1.89× A2UI's code tokens (398 against 210) and had 17 defective runs of 90, 15 of them one brief (a button `command` the surface refuses, which the format text did not say).                                                                                                                                           |
+| v2: Culm outline spelling, A2UI, json-render, fresh briefs | `docs/comparison/stage-9-protocol-v2.md` (frozen `020ac0a`) | `docs/comparison/stage-9-v2.md` | Advantage not shown: the token half holds (Culm 0.31× A2UI's code tokens, 74 against 241, bound 0.312 against 1.2); the defect half is not measurable under the pilot's stop rule (0 defects in every arm in the pilot). In the main runs Culm had 0 defective runs of 90, json-render 0, A2UI 14, all on the one brief a responsive grid would have fixed. |
 
-- Written authorisation, the key in the shell, and the budget (about $15 to $20 for 285 runs).
-- Reasoning effort: `none` or `low`.
-- `max_tokens`: one number for every arm and turn.
-- The gateway provider the model is pinned to.
-- Which token count the 1.2× test uses: code tokens, or code plus reasoning tokens.
-- Repair mode: `in-place` or `regenerate`.
-- How runs that did not complete count in the defect test: `exclude` or `count-as-defect`.
-- The bootstrap's upper bound: the 95th percentile or the 97.5th.
-- Roadmap ruling 15's reading: the harness-run layout checks are the defect measure for every arm, and "if checks are not built" means product checks (a ledger assumption).
-- Brief words that are also component names: "button", "heading", "text field", "task list", "row".
-- Lines that are not ops (prose, code fences) in the Culm arm: (a) drop them as json-render's compiler does; (b) one sentence in Culm's format text, no prose and no code fences, which changes `describeSurface`; (c) keep the rule and report the count. Recommendation: (b), with the non-op line count reported for every arm.
-- Confirmation of the harness's package list (in `docs/comparison/stage-9.md`).
+Input, output and cost per run for v2: Culm 1,526 in, 81 out, $0.00049; A2UI 6,765 in, 250 out, $0.00169; json-render 6,277 in, 636 out, $0.00352. The whole comparison cost about $1.40 on the gateway account of another project.
 
-**Positioning row that applies: "Render, capability"** ("That a product can stream a Culm surface. No comparison with other formats."), because the comparison was not run, so the "Render" row cannot apply.
+Limits: the v2 design is not independent of v1 (the outline text was tuned on v1's briefs and four development briefs; the v2 briefs are fresh and nothing was tuned on them). One model and one prompt per arm. The v2 briefs ask for no links (json-render's link fails the tap-target check by its own styling).
+
+**Positioning row that applies: "Render, capability"** ("That a product can stream a Culm surface. No comparison with other formats."), because the "Render" row needs the Advantage, and it is not shown. The owner may word a row from the v2 token and cost figures; that is not drafted here.
+
+The outline spelling is an optional input of `surface.stream()` and `describeSurface`; see [generative-ui.md](app/generative-ui.md). The code is in `packages/surface/src/outline.ts`.
 
 ## Deferred minors
 
@@ -180,7 +176,7 @@ Task 16:
 
 ## Owner items
 
-- Authorise the paid comparison runs and supply the open values above, or leave the comparison not run.
+- Optionally rerun the v2 `shelf` brief with wording that does not need a responsive grid, so the defect test has something to measure.
 - Add or decline the MCP Apps positioning row, and decide whether `./mcp-apps` ships.
 - Confirm the ledger's two assumptions: ruling 15's reading, and `@modelcontextprotocol/ext-apps` 2.0.4 as a test-only devDependency of `packages/surface`.
 - Rerun the 5,000 ms replay ceiling (and Stage 8's batch ceiling) on a quiet reference machine with `CULM_REFERENCE=1`.
