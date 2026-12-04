@@ -138,6 +138,28 @@ test('the text holds each writing rule, and a surface refuses what the first one
   }
 })
 
+test('the text lists the values of a few-valued setting, and the link rule matches the surface', async () => {
+  const { text } = described()
+  assert.ok(text.includes('- field.name: name, email, subject, message'))
+  assert.ok(!text.includes('button.command'))
+  const accepts = async (link: unknown) => {
+    const step = await make()
+      .stream()
+      .write(
+        JSON.stringify({
+          op: 'add',
+          parent: 'homeroot',
+          index: 0,
+          node: { id: 'b', kind: 'button', props: { label: 'x', link } },
+        }) + '\n',
+      )
+    return step.lines[0]!.ok
+  }
+  assert.equal(await accepts({ url: '/reports' }), true)
+  assert.equal(await accepts('/reports'), false)
+  assert.equal(await accepts({ page: 'home' }), false)
+})
+
 test('a profile whose text passes 6,000 characters is refused with its true length', () => {
   const reg = registry()
   const ids = Array.from({ length: 200 }, (_, i) => `longnoteblock${i}`)

@@ -24,6 +24,7 @@ export const ORDER_RULES: readonly string[] = [
 /** Each a rule about the settings and the size of the output. A button's `command`, `opens` and `tabs` are refused on a surface (checked in describe.spec.ts). */
 export const WRITING_RULES: readonly string[] = [
   "A button takes no `command`, `opens` or `tabs` setting. Give it a `label`, and a `link` if it goes somewhere; a form sends it through the form's action.",
+  'A link setting is an object, never a bare string: {"url":"/reports"} or {"url":"https://example.com"}. {"page":…} is refused on a surface.',
   'Write a section as one add: give a container its `children`, so each child needs no op, parent or index of its own. Keep one add to one section, because a refused add loses its whole subtree.',
 ]
 
@@ -189,6 +190,22 @@ export function describeSurface(
     (r): r is string =>
       typeof r === 'string' && profile.kinds.includes(r.split('(')[0]!),
   )
+  // the settings that take one of a few values: a model cannot guess these (a field's name, a button's choices)
+  const choices: string[] = []
+  for (const k of kindLines.map(l => l.split('(')[0]!)) {
+    const d = catalogue(registry, { what: 'kinds', id: k }) as {
+      ok: boolean
+      rows?: { key: string; type: string; options?: string[] }[]
+    }
+    for (const r of d.ok ? (d.rows ?? []) : [])
+      if (
+        r.type === 'select' &&
+        r.options &&
+        r.options.length <= 6 &&
+        !(k === 'button' && (r.key === 'command' || r.key === 'tabs'))
+      )
+        choices.push(`- ${k}.${r.key}: ${r.options.join(', ')}`)
+  }
   const list = allRows(registry, { what: 'blocks' })
   if ('problems' in list) return { ok: false, problems: list.problems }
   const blocks: Block[] = []
@@ -221,6 +238,9 @@ export function describeSurface(
     'Kinds you may add, with their settings (props):',
     ...kindLines.map(k => `- ${k}`),
     '',
+    ...(choices.length
+      ? ['Settings that take one of a few values:', ...choices, '']
+      : []),
     'Blocks you may insert, with their looks and settings:',
     ...(blocks.length
       ? blocks.map(
