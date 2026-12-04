@@ -4,6 +4,7 @@ import { KINDS } from '@culmjs/core'
 import {
   DESCRIBE_VERSION,
   ORDER_RULES,
+  WRITING_RULES,
   describeSurface,
 } from '../src/describe.ts'
 import { make, NOTES_PLUGIN, P, registry } from './kit.ts'
@@ -115,6 +116,26 @@ test('the text holds each order rule; the first names the submit button', () => 
   for (const rule of ORDER_RULES) assert.ok(text.includes(rule), rule)
   for (const w of ['trigger', 'link', 'repeated rows', 'show conditions'])
     assert.ok(ORDER_RULES[0]!.includes(w), w)
+})
+
+test('the text holds each writing rule, and a surface refuses what the first one forbids', async () => {
+  const { text } = described()
+  for (const rule of WRITING_RULES) assert.ok(text.includes(rule), rule)
+  for (const setting of ['command', 'opens', 'tabs']) {
+    const w = make().stream()
+    const line = JSON.stringify({
+      op: 'add',
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'b',
+        kind: 'button',
+        props: { label: 'x', [setting]: 'back' },
+      },
+    })
+    const step = await w.write(line + '\n')
+    assert.equal(step.lines[0]!.ok, false, setting)
+  }
 })
 
 test('a profile whose text passes 6,000 characters is refused with its true length', () => {

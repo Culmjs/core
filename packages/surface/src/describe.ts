@@ -21,6 +21,12 @@ export const ORDER_RULES: readonly string[] = [
   'A node whose add was refused is not in the page: every later line that names it as a parent or target is refused, and every later index in the same parent is one too high.',
 ]
 
+/** Each a rule about the settings and the size of the output. A button's `command`, `opens` and `tabs` are refused on a surface (checked in describe.spec.ts). */
+export const WRITING_RULES: readonly string[] = [
+  "A button takes no `command`, `opens` or `tabs` setting. Give it a `label`, and a `link` if it goes somewhere; a form sends it through the form's action.",
+  'Write a section as one add: give a container its `children`, so each child needs no op, parent or index of its own. Keep one add to one section, because a refused add loses its whole subtree.',
+]
+
 type Rows = { ok: true; rows: unknown[]; cursor?: string }
 type Query = { what: 'kinds' | 'blocks'; id?: string }
 
@@ -208,6 +214,9 @@ export function describeSurface(
     '',
     'Order rules:',
     ...ORDER_RULES.map((r, i) => `${i + 1}. ${r}`),
+    '',
+    'Writing rules:',
+    ...WRITING_RULES.map((r, i) => `${i + 1}. ${r}`),
     '',
     'Kinds you may add, with their settings (props):',
     ...kindLines.map(k => `- ${k}`),

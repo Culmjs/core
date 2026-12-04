@@ -15,6 +15,20 @@
 
 So the finding for Culm is a format-text gap, not a rendering weakness: `describeSurface` does not tell the model that a surface button takes no command, and a refused parent costs the whole subtree. Without `wizard`, Culm has 2 defective runs of 75, against A2UI's 5 of 75. That is not a result of the pre-registered test and is not a claim; the protocol is frozen and the verdict stands as recorded. A fix to the text would change the format hash and start a new comparison.
 
+## Input, output and cost (main phase, 90 runs per arm)
+
+From the provider's usage and its reported `cost` for each turn, summed over every turn including repair turns. Output is code tokens; reasoning tokens are counted separately.
+
+| arm        | turns | input tokens | output (code) | reasoning | cost   | per run |
+| ---------- | ----: | -----------: | ------------: | --------: | ------ | ------- |
+| culm       |   123 |      138,554 |        35,798 |     4,511 | $0.348 | $0.0039 |
+| a2ui       |   105 |      604,426 |        18,901 |     1,356 | $0.138 | $0.0015 |
+| jsonrender |   110 |      686,282 |        49,843 |     4,890 | $0.321 | $0.0036 |
+
+- Culm sends 4.4× fewer input tokens than A2UI (a 3,057-character format text against 23,054), but writes 1.9× the output, and the cost follows the output: input is billed far below output. The cost field is the gateway's; I did not verify its per-token prices.
+- Per brief, Culm costs most on `wizard` ($0.0058 per run: the refused form and its repair turns) and `form` ($0.0049), and least on `summary` ($0.0024, against A2UI's $0.0009).
+- The whole comparison, smoke and pilot included, cost about $0.85.
+
 ## Sensitivity and limits
 
 - Prose and code-fence lines: no run in any arm had one (`non-op lines` is 0 for Culm; 1 json-render run in `cards`). Option (b) would not have changed the result.
