@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
 import { make, readStream, STREAMS } from './kit.ts'
@@ -269,4 +270,325 @@ test('results name the model line: blank lines are not counted, a section names 
   assert.equal(p?.nodeId, 'n3')
   // the blank lines are not counted: the field is the third line
   assert.match(p!.message, /\(line 3\)$/)
+})
+
+test('a line the decoder cannot read is refused by the surface with its own code, counted and numbered; prose and fences too', () => {
+  const r = run(
+    [
+      '```json',
+      'sure, here is the page',
+      'button pay now',
+      'Hello',
+      '  deep',
+      '```',
+      '{"op":"add"',
+    ].join('\n'),
+  )
+  assert.deepEqual(codes(r), [
+    [1, 'INVALID_OPERATION'],
+    [2, 'INVALID_OPERATION'],
+    // read as a button with the settings pay and now: the surface refuses them
+    [3, 'INVALID_NODE'],
+    // a capitalised line is a text node, by the grammar
+    [4, true],
+    [5, 'INVALID_OPERATION'],
+    [6, 'INVALID_OPERATION'],
+    [7, 'INVALID_OPERATION'],
+  ])
+  assert.deepEqual(r.counts, [1, 6])
+})
+
+test('a cut last line is read at close', () => {
+  const r = run('box.b\n button Sen')
+  assert.deepEqual(codes(r), [[1, true]])
+  const cut = run('Hello\n{"op":"setText","id":"n1"')
+  assert.deepEqual(codes(cut), [
+    [1, true],
+    [2, 'INVALID_OPERATION'],
+  ])
+})
+
+test('text with quotes, line breaks, unicode, braces and signs keeps its value', () => {
+  const weird = [
+    'He said "hi"',
+    'line1\nline2',
+    'ünï 日本語 🎉',
+    '{brace} [x]',
+    'a\\b',
+    '  lead',
+    'trail  ',
+    '',
+    '#hash',
+    '$5',
+    '|pipe',
+    '^up',
+    '!bang',
+    '=eq',
+    'k=v',
+    '123',
+    'true',
+    'null',
+    '"',
+    '\t tab',
+    'Capital "q" {x}',
+    '-1.5e3',
+  ]
+  const lines = weird.flatMap((w, i) => [
+    JSON.stringify({
+      op: 'add',
+      parent: 'homeroot',
+      index: 3 * i,
+      node: { id: `t${i}`, kind: 'text', props: { runs: [{ text: w }] } },
+    }),
+    JSON.stringify({
+      op: 'add',
+      parent: 'homeroot',
+      index: 3 * i + 1,
+      node: { id: `b${i}`, kind: 'button', props: { label: w || 'x' } },
+    }),
+    JSON.stringify({
+      op: 'add',
+      parent: 'homeroot',
+      index: 3 * i + 2,
+      node: {
+        id: `i${i}`,
+        kind: 'image',
+        props: { alt: w, src: 'https://example.com/a.png' },
+      },
+    }),
+    JSON.stringify({ op: 'setText', id: `t${i}`, text: w }),
+  ])
+  const out = encode(lines)
+  assert.ok(
+    !out.some(l => l.startsWith('{')),
+    out.find(l => l.startsWith('{')),
+  )
+  const r = both(lines, out.join('\n') + '\n')
+  assert.deepEqual(r.outline.did, r.core.did)
+  assert.deepEqual(r.outline.doc, r.core.doc)
+})
+
+test('an add with empty children or empty props stays a JSON line, and a node with no lines below has no children', () => {
+  const lines = [
+    '{"op":"add","parent":"homeroot","index":0,"node":{"id":"e","kind":"box","children":[]}}',
+    '{"op":"add","parent":"homeroot","index":1,"node":{"id":"p","kind":"box","props":{}}}',
+  ]
+  assert.deepEqual(encode(lines), lines)
+  const r = both(lines, encode(lines).join('\n') + '\n')
+  assert.deepEqual(r.outline.did, r.core.did)
+  const plain = run('box.b\n')
+  assert.ok(plain.lines[0]!.ok && plain.lines[0]!.op.op === 'add')
+  assert.deepEqual(
+    plain.lines[0]!.ok &&
+      plain.lines[0]!.op.op === 'add' &&
+      plain.lines[0]!.op.node,
+    { id: 'b', kind: 'box' },
+  )
+})
+
+test('a page at the ceilings is one section; one more element or level is refused', () => {
+  // the surface counts three elements and one level of its own: 157 nodes 7 deep measure 160 elements, 8 levels
+  const page = (nodes: number, levels: number) => {
+    const chain = Array.from(
+      { length: levels - 1 },
+      (_, d) => ' '.repeat(d) + 'box',
+    )
+    const rest = Array.from(
+      { length: nodes - levels + 1 },
+      (_, i) => ' '.repeat(levels - 1) + 'Item ' + i,
+    )
+    return [...chain, ...rest].join('\n')
+  }
+  assert.deepEqual(codes(run(page(157, 7))), [[1, true]])
+  const more = run(page(158, 7))
+  const deeper = run(page(157, 8))
+  assert.deepEqual(codes(more), [[1, 'RESOURCE_LIMIT_EXCEEDED']])
+  assert.deepEqual(codes(deeper), [[1, 'RESOURCE_LIMIT_EXCEEDED']])
+  assert.ok(!more.lines[0]!.ok && more.lines[0]!.problems[0]!.measured === 161)
+  assert.ok(
+    !deeper.lines[0]!.ok && deeper.lines[0]!.problems[0]!.measured === 9,
+  )
+})
+
+test('500 ops are applied and the 501st stops the stream, as in core; after close a write is stopped', () => {
+  const s = outline()
+  const lines =
+    [
+      'text.t A',
+      ...Array.from({ length: 499 }, (_, i) => `=t v${i}`),
+      '=t over',
+    ].join('\n') + '\n'
+  const out = s.write(lines)
+  assert.equal(out.lines.length, 500)
+  assert.ok(out.lines.every(x => x.ok))
+  assert.equal(out.stopped?.code, 'RESOURCE_LIMIT_EXCEEDED')
+  assert.equal(s.write('=t later\n').stopped?.code, 'RESOURCE_LIMIT_EXCEEDED')
+  const end = s.close()
+  assert.deepEqual([end.applied, end.refused], [500, 0])
+  assert.equal(s.write('=t closed\n').stopped?.code, 'INVALID_OPERATION')
+  const closed = outline()
+  closed.write('Hello')
+  assert.deepEqual(codes(closed.close()), [[1, true]])
+  assert.deepEqual(closed.write('Again\n').stopped?.path, 'stream')
+})
+
+test('a chunk that is not text throws a TypeError, and the stream is unchanged', () => {
+  const s = outline()
+  s.write('box.b\n Hel')
+  for (const chunk of [new TextEncoder().encode('x\n'), ['x\n'], 42])
+    assert.throws(
+      () => s.write(chunk as never),
+      (e: unknown) => e instanceof TypeError && /TextDecoder/.test(e.message),
+    )
+  s.write('lo\n')
+  const end = s.close()
+  assert.deepEqual(codes(end), [[1, true]])
+  assert.ok(
+    end.lines[0]!.ok && JSON.stringify(end.lines[0]!.op).includes('"Hello"'),
+  )
+})
+
+test('the per-line cap holds for each model line, each emitted line, and a section', () => {
+  const big = MAX_REQUEST_CHARS
+  // a model line past the cap, whole or endless, is refused once and the next line applies
+  for (const c of ['x', ' ']) {
+    const s = outline()
+    const a = s.write('box.b\n' + c.repeat(big + 1))
+    const b = s.write(c.repeat(big) + '\nHello\n')
+    const all = [...a.lines, ...b.lines, ...s.close().lines]
+    assert.deepEqual(codes({ lines: all }), [
+      [1, true],
+      [2, 'RESOURCE_LIMIT_EXCEEDED'],
+      [3, true],
+    ])
+  }
+  // each model line fits, the add they make does not
+  const third = Math.floor(big / 3)
+  const wide = run(
+    ['box', ...[0, 1, 2].map(() => ' "' + 'a'.repeat(third) + '"')].join('\n'),
+  )
+  assert.deepEqual(codes(wide), [[1, 'RESOURCE_LIMIT_EXCEEDED']])
+  assert.ok(!wide.lines[0]!.ok && wide.lines[0]!.problems[0]!.path === 'line')
+  // a section's lines are held only up to the cap
+  const long = run(
+    ['box', ...Array.from({ length: 1200 }, () => ' ' + 'A'.repeat(1000))].join(
+      '\n',
+    ) + '\nHello',
+  )
+  assert.deepEqual(codes(long), [
+    [1, 'RESOURCE_LIMIT_EXCEEDED'],
+    [1202, true],
+  ])
+})
+
+test('3000-deep indentation is refused, never thrown', () => {
+  const chain = Array.from(
+    { length: 3000 },
+    (_, d) => ' '.repeat(d) + 'box',
+  ).join('\n')
+  // one section, past the cap for a section: refused whole, and the next line applies
+  assert.deepEqual(codes(run(chain + '\nHello')), [
+    [1, 'RESOURCE_LIMIT_EXCEEDED'],
+    [3001, true],
+  ])
+  assert.deepEqual(codes(run(' '.repeat(3000) + 'box\n')), [
+    [1, 'INVALID_OPERATION'],
+  ])
+})
+
+test('random lines never throw, and every line written is a result or part of one', () => {
+  let seed = 7
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % n
+  const parts = [
+    'box',
+    'text',
+    '.a',
+    '.n1',
+    ' ',
+    '  ',
+    '"',
+    '"x"',
+    '{',
+    '}',
+    '[',
+    '=',
+    '~',
+    '*',
+    '>',
+    '-',
+    '%',
+    '!',
+    '&',
+    '^',
+    ':',
+    '|',
+    '#',
+    'Hello',
+    'x=1',
+    'k={"a":',
+    '$repeat=',
+    'h2',
+    '\r',
+    '\t',
+    '😀',
+    '\\',
+    'n3',
+    '0',
+  ]
+  for (let k = 0; k < 300; k++) {
+    const text = Array.from({ length: 1 + rnd(12) }, () =>
+      Array.from({ length: 1 + rnd(6) }, () => parts[rnd(parts.length)]).join(
+        '',
+      ),
+    ).join('\n')
+    const r = run(
+      text,
+      [rnd(text.length + 1)].sort((a, b) => a - b),
+    )
+    const written = text
+      .split('\n')
+      .filter(l => l.replace(/\r$/, '').trim()).length
+    assert.ok(
+      r.lines.every(x => x.line >= 1 && x.line <= written),
+      text,
+    )
+    assert.equal(r.counts[0]! + r.counts[1]!, r.lines.length, text)
+  }
+})
+
+test('a stream cut anywhere gives the same results as one write', () => {
+  const lines = encode(readStream('form'))
+  const crlf =
+    [...lines, '=h1 a😀b', 'box.c', ' Bye'].join('\r\n') + '\r\n=h1 last'
+  const ref = run(crlf)
+  assert.ok(ref.lines.length > 5)
+  for (let i = 1; i < crlf.length; i++)
+    assert.deepEqual(run(crlf, [i]), ref, `cut at ${i}`)
+  assert.deepEqual(
+    run(
+      crlf,
+      Array.from({ length: crlf.length - 1 }, (_, i) => i + 1),
+    ),
+    ref,
+  )
+  // every fixture, cut once in each kind of place: after and before a line break, between \r and \n, in an indent, in text, in JSON, in a pair
+  for (const [name, fixture] of FIXTURES) {
+    if (name === 'limit-500') continue
+    const whole = encode(fixture).join('\r\n') + '\r\n'
+    const want = run(whole)
+    const kinds = [
+      /\n./,
+      /.\r/,
+      /\r\n/,
+      /\n  /,
+      / [A-Z]/,
+      /"./,
+      /\{./,
+      /[\uD800-\uDBFF]/,
+    ]
+    for (const re of kinds) {
+      const m = re.exec(whole)
+      if (m) assert.deepEqual(run(whole, [m.index + 1]), want, `${name} ${re}`)
+    }
+  }
 })

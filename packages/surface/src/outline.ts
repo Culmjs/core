@@ -389,10 +389,11 @@ export function openOutline(
       }
       return
     }
-    if (!group || depth > group.stack.length || n.place)
+    // past the cap the section is refused whole: its lines are counted, not held or checked
+    const over = group !== undefined && group.size > MAX
+    if (!group || n.place || (!over && depth > group.stack.length))
       throw new Error('indented under nothing')
     n.node.id = named(n.node.id)
-    // past the cap the section is refused whole: stop holding its lines
     if ((group.size += text.length) > MAX) return
     group.stack.length = depth
     const parent = group.stack[depth - 1]!
