@@ -391,8 +391,11 @@ export function openOutline(
     }
     // past the cap the section is refused whole: its lines are counted, not held or checked
     const over = group !== undefined && group.size > MAX
-    if (!group || n.place || (!over && depth > group.stack.length))
+    if (!group || n.place || (!over && depth > group.stack.length)) {
+      // a node line read is counted, refused or not, so later unnamed ids stay as the model counts them
+      written++
       throw new Error('indented under nothing')
+    }
     n.node.id = named(n.node.id)
     if ((group.size += text.length) > MAX) return
     group.stack.length = depth

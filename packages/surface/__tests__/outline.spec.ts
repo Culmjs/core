@@ -631,3 +631,10 @@ test("the client entry's stream reads core lines only: an outline line is refuse
     [['INVALID_OPERATION', 'line']],
   )
 })
+
+test('an unnamed node counts every node line read before it, refused ones included', () => {
+  const r = run('column.n5\n text A\ntext.n9 X\ntext Y\n')
+  const last = r.lines.at(-1)!
+  assert.equal(last.line, 4)
+  assert.ok(last.ok && last.op.op === 'add' && last.op.node.id === 'n4')
+})
