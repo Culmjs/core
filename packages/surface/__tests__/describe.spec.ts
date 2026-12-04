@@ -290,3 +290,10 @@ test('the outline text for every kind and block is within 6,000 or refused with 
   assert.equal(over.problems[0]!.limit, 6000)
   assert.ok(Number(over.problems[0]!.measured) > 6000)
 })
+
+test('a spelling that is neither core nor outline throws a TypeError, as the stream does', () => {
+  assert.throws(
+    () => describeSurface(registry(), P, { spelling: 'xml' as never }),
+    (e: unknown) => e instanceof TypeError && /outline/.test(e.message),
+  )
+})

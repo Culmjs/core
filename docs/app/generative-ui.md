@@ -86,7 +86,7 @@ column.card | color=brand
 - A node line is `kind.id settings... Text`. Its children are the lines below it, one space deeper per level.
 - `.id` is optional. A node without one is `n1`, `n2`, ...: `k` counts every node and block line read before it, plus one, whether or not the surface accepted it. A node or block line that gives an id of `n` and digits itself is refused, since it would collide.
 - A setting is `key=value`, the value a bare word, a `"quoted"` text or JSON, or a bare `key` for `true`. `h1` to `h6` on a text node is its level. `$key=json` sets a node field other than `props`, such as `repeat` or `action`.
-- The text is last on the line and fills the kind's main setting: a text node's words, a button's or field's label, a details summary, an image's alt, an icon's name. It is bare when it starts with a capital letter or a digit, and quoted otherwise.
+- The text is last on the line and fills the kind's main setting: a text node's words, a button's or field's label, a details summary, an image's alt, an icon's name. It is bare when it starts with a letter from A to Z or a digit, and quoted otherwise (so `"Über uns"`).
 - `# Title` to `###### Title` is a heading. A line that is only text, bare or quoted, is a text node.
 - On a node line, `!name="description"` gives the node an action and `| key=value ...` at the end gives it a base style; both are sent as their own ops after the node's add. `^parent` or `^parent:index` on a top-level line puts it somewhere other than the end of the page.
 - Other lines: `~id key=value` (setProps), `=id Text` (setText), `*id [@layer] key=value` (setStyle), `>id parent index` (move), `-id` (remove), `&block.id look [^parent[:index]]` (insertBlock), `%id key=value` (setBlockSetting), `!id name="description"` (setAction).
@@ -101,7 +101,7 @@ A top-level line and the lines below it are one section, sent as one `add` when 
 
 - `line` is the model's line, counted as for JSON lines: from 1, blank lines not counted.
 - A section's result names its first line. The ops from `!` and `|` name the line of their node. A problem that names a node on another line of the section ends with `(line N)`.
-- A line the decoder cannot read is passed to the surface as written, so it is refused with the surface's own code, usually `INVALID_OPERATION`, path `line`. So are prose and code fences, except a line that starts with a capital letter or digit: by the grammar that is a text node. The lines indented below an unreadable line are refused one by one.
+- A line the decoder cannot read is passed to the surface as written, so it is refused with the surface's own code, usually `INVALID_OPERATION`, path `line`. So are prose and code fences, except a line that starts with A to Z, a digit or `$`: by the grammar that is a text node. An unreadable line inside a section ends the section there: the part above it is sent as it is, and every later line of the section, below it or beside it, is refused one by one, each counting toward the 500.
 - An id of `n` and digits written by the model: `INVALID_OPERATION`, path `line`.
 - Nothing the model writes makes the stream throw. A non-string `write` throws a `TypeError`, as for JSON lines.
 

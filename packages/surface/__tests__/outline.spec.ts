@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
-import { make, readStream, STREAMS } from './kit.ts'
+import { LOOK } from '../../core/__tests__/kit.ts'
+import { make, P, readStream, registry, STREAMS } from './kit.ts'
 import { encode } from './outlineKit.ts'
 
 test('stream() and stream({ spelling: "core" }) give the same results', () => {
@@ -332,6 +333,8 @@ test('text with quotes, line breaks, unicode, braces and signs keeps its value',
     '\t tab',
     'Capital "q" {x}',
     '-1.5e3',
+    'a\u2028b',
+    'Über',
   ]
   const lines = weird.flatMap((w, i) => [
     JSON.stringify({
@@ -534,6 +537,8 @@ test('random lines never throw, and every line written is a result or part of on
     '\\',
     'n3',
     '0',
+    '$__proto__={}',
+    '\u2028',
   ]
   for (let k = 0; k < 300; k++) {
     const text = Array.from({ length: 1 + rnd(12) }, () =>
@@ -591,4 +596,38 @@ test('a stream cut anywhere gives the same results as one write', () => {
       if (m) assert.deepEqual(run(whole, [m.index + 1]), want, `${name} ${re}`)
     }
   }
+})
+
+test('a $__proto__ setting is refused, never taken as the node prototype', () => {
+  assert.deepEqual(codes(run('box $__proto__={"children":[]}\n Hello\n')), [
+    [1, 'INVALID_OPERATION'],
+    [2, 'INVALID_OPERATION'],
+  ])
+})
+
+test('line and paragraph separators inside text stay text on op lines and headings', () => {
+  const r = run('text.t A\n=t a\u2028b\n# x\u2029y\n')
+  assert.deepEqual(codes(r), [
+    [1, true],
+    [2, true],
+    [3, true],
+  ])
+  assert.ok(
+    r.lines[1]!.ok && JSON.stringify(r.lines[1]!.op).includes('a\u2028b'),
+  )
+})
+
+test("the client entry's stream reads core lines only: an outline line is refused as not JSON", async () => {
+  const { createSurface } = await import('../src/create.ts')
+  const made = createSurface({
+    registry: registry(),
+    profile: P,
+    look: structuredClone(LOOK),
+  })
+  assert.ok(made.ok)
+  const r = made.surface.stream({ spelling: 'outline' }).write('Hello\n')
+  assert.deepEqual(
+    r.lines.map(x => !x.ok && [x.problems[0]!.code, x.problems[0]!.path]),
+    [['INVALID_OPERATION', 'line']],
+  )
 })

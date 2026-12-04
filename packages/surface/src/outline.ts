@@ -141,7 +141,7 @@ function nodeLine(t: string): NodeLine {
   let id: string | undefined
   let rest = t
   if (t[0] === '#') {
-    const m = /^(#{1,6}) (.*\S.*)$/.exec(t)
+    const m = /^(#{1,6}) (.*\S.*)$/s.exec(t)
     if (!m) throw new Error('bad heading')
     props.level = `h${m[1]!.length}`
     props.runs = [{ text: m[2]!.trim() }]
@@ -191,7 +191,7 @@ function nodeLine(t: string): NodeLine {
       else props[keyOf(name)] = true
     } else if (name[0] === '$') {
       const k = keyOf(name.slice(1))
-      if (['id', 'kind', 'props', 'children'].includes(k))
+      if (['id', 'kind', 'props', 'children', '__proto__'].includes(k))
         throw new Error('reserved key')
       extra[k] = tok.value
     } else props[keyOf(name)] = tok.value
@@ -211,7 +211,7 @@ function nodeLine(t: string): NodeLine {
 
 /** An op line, `~ = * > - % !` and an id, as its core op. */
 function opLine(t: string): Rec | undefined {
-  const m = new RegExp(`^([~=*>%!-])(${ID})(?: (.*))?$`).exec(t)
+  const m = new RegExp(`^([~=*>%!-])(${ID})(?: (.*))?$`, 's').exec(t)
   if (!m) return undefined
   const [, c, id, rest = ''] = m
   const toks = () => tokens(rest)
