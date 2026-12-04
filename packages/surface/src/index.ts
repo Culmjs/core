@@ -1,10 +1,30 @@
-export { createSurface } from './create.ts'
+import { createSurface as createCoreOnly } from './create.ts'
+import { openOutline } from './outline.ts'
+
+/** `createSurface` whose `stream` also takes the outline spelling; the client entry keeps `create.ts`'s, so the decoder stays out of its bundle. */
+export function createSurface(
+  options: Parameters<typeof createCoreOnly>[0],
+): ReturnType<typeof createCoreOnly> {
+  const made = createCoreOnly(options)
+  if (!made.ok) return made
+  const surface = made.surface
+  const core = surface.stream
+  surface.stream = (o = {}) => {
+    if (o.spelling === undefined || o.spelling === 'core') return core()
+    if (o.spelling === 'outline') return openOutline(core(), surface.state)
+    throw new TypeError(
+      `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(o.spelling)}.`,
+    )
+  }
+  return made
+}
 export type { Changed, Surface, SurfaceOptions } from './create.ts'
 export type {
   Content,
   LineResult,
   Patch,
   PatchElement,
+  StreamOptions,
   StreamStep,
   SurfaceEvent,
   SurfaceStream,

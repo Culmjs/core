@@ -14,7 +14,7 @@ import type {
 import { canonicalJson, MAX_OPS } from '@culmjs/core/internal/projection'
 import { changed, entries } from './patch.ts'
 import { openStream } from './stream.ts'
-import type { Patch, SurfaceStream } from './types.ts'
+import type { Patch, StreamOptions, SurfaceStream } from './types.ts'
 
 export type SurfaceOptions = {
   registry: Registry
@@ -44,8 +44,8 @@ export type Surface = {
   setData(data: Data): Changed
   snapshot(): Patch
   state(): { document: SiteDocument; revision: number }
-  /** Ops as lines of text, each applied as it ends. */
-  stream(): SurfaceStream
+  /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only and ignores `options`. */
+  stream(options?: StreamOptions): SurfaceStream
 }
 
 const MAX_DATA_CHARS = 1_000_000

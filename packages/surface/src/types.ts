@@ -38,6 +38,8 @@ export type StreamStep = {
   patches: Patch[]
   stopped?: Problem
 }
+/** How the model writes: `core` (the default) is one JSON op per line, `outline` an indented outline of nodes (`outline.ts`). */
+export type StreamOptions = { spelling?: 'core' | 'outline' }
 export type SurfaceStream = {
   /** Text only: bytes are decoded first, for example with `TextDecoder`; anything else throws a `TypeError`. */
   write(chunk: string): StreamStep
