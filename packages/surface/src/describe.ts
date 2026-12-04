@@ -7,10 +7,14 @@ import type {
   SurfaceProfile,
 } from '@culmjs/core'
 import { createSurface } from './create.ts'
+import { openOutline } from './outline.ts'
 import { STREAM_OPS } from './stream.ts'
+import type { StreamOptions } from './types.ts'
 
 /** Goes up whenever the structure of the text changes. */
 export const DESCRIBE_VERSION = 1
+/** The same for the outline text: each spelling's text has its own version, so a change to one leaves the other's alone. */
+export const OUTLINE_VERSION = 1
 const MAX_TEXT = 6000
 
 /** Each a rule about the order of lines, for the writer. */
@@ -26,6 +30,22 @@ export const WRITING_RULES: readonly string[] = [
   "A button takes no `command`, `opens` or `tabs` setting. Give it a `label`, and a `link` if it goes somewhere; a form sends it through the form's action.",
   'A link setting is an object, never a bare string: {"url":"/reports"} or {"url":"https://example.com"}. {"page":…} is refused on a surface.',
   'Write a section as one add: give a container its `children`, so each child needs no op, parent or index of its own. Keep one add to one section, because a refused add loses its whole subtree.',
+]
+
+/** ORDER_RULES for the outline spelling. */
+export const OUTLINE_ORDER_RULES: readonly string[] = [
+  "A form with an action must arrive with its submit button in the same section: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, on a line below the form. The form's !action is sent after its section, so it comes in time.",
+  'A list must arrive with its row, at least one line below it. An empty list is refused.',
+  'A field can only be added inside a form: on a line below the form, or with ^form on a form that is already there.',
+  'A top-level line and the lines below it are one section, sent when the next top-level line, op line or the end arrives: it is applied one line late. A node whose section was refused is not in the page: every later line that names it is refused.',
+]
+
+/** WRITING_RULES for the outline spelling. */
+export const OUTLINE_WRITING_RULES: readonly string[] = [
+  "A button takes no `command`, `opens` or `tabs` setting. Its text is its label; give it link= if it goes somewhere; a form sends it through the form's action.",
+  'A link setting is an object, never a bare string: link={"url":"/reports"} or link={"url":"https://example.com"}. {"page":…} is refused on a surface.',
+  'Write a section as one top-level line with its children on the lines below it, so no child needs a parent or index of its own. Keep a section small, because a refused section loses its whole subtree.',
+  'Write one visible string as one text node: "09:00 Stand-up" is one line, not two.',
 ]
 
 type Rows = { ok: true; rows: unknown[]; cursor?: string }
@@ -177,10 +197,71 @@ function examples(
   ]
 }
 
-/** The text a product gives its model so that it writes valid op lines for a surface with this profile. */
+/**
+ * Example sections in the outline spelling, each printed only when a throwaway surface accepts every op it makes; the
+ * kept ones are tried again until all pass, since a dropped one can change what a later one names.
+ */
+function outlineExamples(
+  registry: Registry,
+  profile: SurfaceProfile,
+  blocks: Block[],
+): string[] {
+  const has = (k: string) => profile.kinds.includes(k)
+  const tried = trial(registry, profile, blocks)
+  const block = tried?.insert as { block: string; look: string } | undefined
+  const set = tried?.set as { key: string } | undefined
+  const ifs = (ok: boolean, ...lines: string[][]) => (ok ? lines : [])
+  let sections: string[][] = [
+    ...ifs(has('text'), ['# Welcome'], ['text.title Hello']),
+    ...ifs(has('text'), ['~title level=h2'], ['=title Hello again']),
+    ['*title color=brand'],
+    ['>title homeroot 0'],
+    ['-title'],
+    ...ifs(
+      has('form') && has('button'),
+      [
+        'form.f !contact="Send a message"',
+        ...(has('field')
+          ? [' field key=email name=email input=email required Email']
+          : []),
+        ' button Send',
+      ],
+      ['!f contact="Send it"'],
+    ),
+    [
+      'column.card | color=brand',
+      ...(has('text') ? [' ## Team', ' "twelve dollars a month"'] : []),
+      ...(has('button') ? [' button link={"url":"/pricing"} See plans'] : []),
+    ],
+    ...ifs(block !== undefined, [`&${block?.block}.b1 ${block?.look}`]),
+    ...ifs(set !== undefined, [`%b1 ${set?.key}=Hi`]),
+  ]
+  for (;;) {
+    const made = createSurface({ registry, profile, look: TRIAL_LOOK })
+    if (!made.ok) return []
+    const s = openOutline(made.surface.stream(), made.surface.state)
+    const results = [
+      ...s.write(sections.flat().join('\n') + '\n').lines,
+      ...s.close().lines,
+    ]
+    let first = 1
+    const kept = sections.filter(lines => {
+      const mine = results.filter(
+        r => r.line >= first && r.line < first + lines.length,
+      )
+      first += lines.length
+      return mine.length > 0 && mine.every(r => r.ok)
+    })
+    if (kept.length === sections.length) return kept.flat()
+    sections = kept
+  }
+}
+
+/** The text a product gives its model so that it writes valid op lines for a surface with this profile, in the spelling its stream reads. */
 export function describeSurface(
   registry: Registry,
   profile: SurfaceProfile,
+  options: StreamOptions = {},
 ):
   | { ok: true; text: string; version: number }
   | { ok: false; problems: Problem[] } {
@@ -221,19 +302,45 @@ export function describeSurface(
       ),
     })
   }
+  const outline = options.spelling === 'outline'
+  const version = outline ? OUTLINE_VERSION : DESCRIBE_VERSION
+  const head = outline
+    ? [
+        `Culm surface description, outline spelling, version ${OUTLINE_VERSION}.`,
+        '',
+        'Write the page as an outline: one line per node, its children on the lines below it, one space deeper per level. Examples:',
+        ...outlineExamples(registry, profile, blocks),
+        '',
+        'A node line is kind.id settings... Text.',
+        '- .id is optional: give one only to a node a later line names, 1 to 20 lower-case letters or digits. A node without one is n1, n2, ..., counting every node and block written; never write an id of n and digits yourself.',
+        '- A setting is key=value (a word, "text" or JSON) or a bare key for true; h1 to h6 on a text node is its level.',
+        '- The text is last on the line: the words of a text node, the label of a button or field, the summary of details, the alt of an image, the name of an icon. Write it bare when it starts with a capital letter or digit, else in "quotes".',
+        '- # Title to ###### Title is a heading; a line that is only text is a text node.',
+        '- !name="description" gives the node an action; | key=value ... at the end styles it; ^parent or ^parent:index puts a top-level line elsewhere than the end of the page.',
+        'Other lines: ~id key=value (settings), =id Text (text), *id key=value (style), >id parent index (move), -id (remove), &block.id look (insert a block), %id key=value (block setting), !id name="description" (action). A line that starts with { is one op as JSON.',
+        '',
+        'Order rules:',
+        ...OUTLINE_ORDER_RULES.map((r, i) => `${i + 1}. ${r}`),
+        '',
+        'Writing rules:',
+        ...OUTLINE_WRITING_RULES.map((r, i) => `${i + 1}. ${r}`),
+      ]
+    : [
+        `Culm surface description, version ${DESCRIBE_VERSION}.`,
+        '',
+        'Write one op per line, each a JSON object, one of: add, setProps, setText, setStyle, move, remove, insertBlock, setBlockSetting, setAction. Examples:',
+        ...examples(registry, profile, blocks),
+        '',
+        'Give every node you add an id of 1 to 20 lower-case letters or digits (`^[a-z0-9]{1,20}$`).',
+        '',
+        'Order rules:',
+        ...ORDER_RULES.map((r, i) => `${i + 1}. ${r}`),
+        '',
+        'Writing rules:',
+        ...WRITING_RULES.map((r, i) => `${i + 1}. ${r}`),
+      ]
   const lines = [
-    `Culm surface description, version ${DESCRIBE_VERSION}.`,
-    '',
-    'Write one op per line, each a JSON object, one of: add, setProps, setText, setStyle, move, remove, insertBlock, setBlockSetting, setAction. Examples:',
-    ...examples(registry, profile, blocks),
-    '',
-    'Give every node you add an id of 1 to 20 lower-case letters or digits (`^[a-z0-9]{1,20}$`).',
-    '',
-    'Order rules:',
-    ...ORDER_RULES.map((r, i) => `${i + 1}. ${r}`),
-    '',
-    'Writing rules:',
-    ...WRITING_RULES.map((r, i) => `${i + 1}. ${r}`),
+    ...head,
     '',
     'Kinds you may add, with their settings (props):',
     ...kindLines.map(k => `- ${k}`),
@@ -265,5 +372,5 @@ export function describeSurface(
         },
       ],
     }
-  return { ok: true, text, version: DESCRIBE_VERSION }
+  return { ok: true, text, version }
 }

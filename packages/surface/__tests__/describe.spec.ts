@@ -179,3 +179,114 @@ test('a profile whose text passes 6,000 characters is refused with its true leng
   const fewer = describeSurface(reg, P)
   assert.ok(fewer.ok && fewer.text.length <= 6000)
 })
+
+const outlineText = (profile = P) => {
+  const r = describeSurface(registry(), profile, { spelling: 'outline' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r
+}
+/** The example lines of the outline text: those between "Examples:" and the first blank line. */
+const outlineExamples = (text: string) =>
+  text.split('Examples:\n')[1]!.split('\n\n')[0]!.split('\n')
+
+test('the default text is unchanged by the spelling option', () => {
+  assert.equal(
+    describeSurface(registry(), P, { spelling: 'core' }).ok &&
+      (describeSurface(registry(), P, { spelling: 'core' }) as { text: string })
+        .text,
+    described().text,
+  )
+  assert.deepEqual(describeSurface(registry(), P, {}), described())
+})
+
+test('the outline text teaches the grammar, with an example line for each op', () => {
+  const { text, version } = outlineText()
+  console.log(`describeSurface(P, outline): ${text.length} characters`)
+  assert.equal(version, 1)
+  assert.match(text, /outline/)
+  assert.ok(text.length <= 6000)
+  const lines = outlineExamples(text)
+  // add (a top-level line), then the op lines by their sign
+  for (const sign of ['~', '=', '*', '>', '-', '&', '%', '!'])
+    assert.ok(
+      lines.some(l => l.startsWith(sign)),
+      sign,
+    )
+  assert.ok(
+    lines.some(l => l.startsWith(' ')),
+    'a line below another',
+  )
+  assert.ok(
+    lines.some(l => l.startsWith('# ')),
+    'a heading',
+  )
+  for (const k of P.kinds) assert.ok(text.includes(k), k)
+  for (const b of P.blocks) assert.ok(text.includes(b), b)
+  assert.ok(text.includes('- field.name: name, email, subject, message'))
+  for (const w of ['n1', 'quotes', 'one line late', '^parent', '| '])
+    assert.ok(text.includes(w), w)
+  assert.ok(!text.includes('"op":'), 'no JSON op examples')
+})
+
+test('the outline text keeps the order and writing rules, adapted', () => {
+  const { text } = outlineText()
+  for (const w of [
+    'trigger',
+    'repeated rows',
+    'show conditions',
+    'An empty list is refused',
+    'command',
+    'opens',
+    'tabs',
+    'link={"url":"/reports"}',
+    'never a bare string',
+    'one visible string',
+    'refused section loses its whole subtree',
+  ])
+    assert.ok(text.includes(w), w)
+})
+
+for (const [name, profile] of profiles)
+  test(`each outline example is accepted by an outline stream: ${name}`, () => {
+    const { text } = outlineText(profile)
+    const lines = outlineExamples(text)
+    const s = make({ profile }).stream({ spelling: 'outline' })
+    const step = s.write(lines.join('\n') + '\n')
+    const end = s.close()
+    assert.deepEqual(
+      [...step.lines, ...end.lines].filter(l => !l.ok),
+      [],
+    )
+    assert.ok(end.applied >= lines.filter(l => !l.startsWith(' ')).length)
+    if (name === 'no text kind') assert.ok(!lines.some(l => l.startsWith('#')))
+    if (name === 'no blocks') assert.ok(!lines.some(l => l.startsWith('&')))
+    if (name === 'no form') assert.ok(!lines.some(l => l.startsWith('form')))
+  })
+
+test('the outline text for every kind and block is within 6,000 or refused with its true length', () => {
+  const reg = registry()
+  const all = {
+    ...P,
+    kinds: [...Object.keys(KINDS), ...[...reg.kinds()].map(k => k[0])],
+    blocks: reg.blocks().map(b => b.id),
+  }
+  const r = describeSurface(reg, all, { spelling: 'outline' })
+  console.log(
+    `describeSurface(every kind, outline): ${r.ok ? r.text.length : JSON.stringify(r.problems)}`,
+  )
+  if (!r.ok) assert.ok(Number(r.problems[0]!.measured) > 6000)
+  const ids = Array.from({ length: 200 }, (_, i) => `longnoteblock${i}`)
+  reg.use({
+    ...NOTES_PLUGIN,
+    name: 'many',
+    blocks: ids.map(id => ({ ...NOTES_PLUGIN.blocks![0]!, id })),
+  })
+  const over = describeSurface(
+    reg,
+    { ...P, blocks: [...P.blocks, ...ids] },
+    { spelling: 'outline' },
+  )
+  assert.ok(!over.ok)
+  assert.equal(over.problems[0]!.limit, 6000)
+  assert.ok(Number(over.problems[0]!.measured) > 6000)
+})
