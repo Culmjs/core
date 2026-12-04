@@ -101,7 +101,7 @@ A top-level line and the lines below it are one section, sent as one `add` when 
 
 - `line` is the model's line, counted as for JSON lines: from 1, blank lines not counted.
 - A section's result names its first line. The ops from `!` and `|` name the line of their node. A problem that names a node on another line of the section ends with `(line N)`.
-- A line the decoder cannot read is passed to the surface as written, so it is refused with the surface's own code, usually `INVALID_OPERATION`, path `line`. So are prose and code fences, except a line that starts with A to Z, a digit or `$`: by the grammar that is a text node. An unreadable line inside a section ends the section there: the part above it is sent as it is, and every later line of the section, below it or beside it, is refused one by one, each counting toward the 500.
+- A line the decoder cannot read is passed to the surface as written, so it is refused with the surface's own code, usually `INVALID_OPERATION`, path `line`. So are prose and code fences, except a line that starts with A to Z, a digit or `$`: by the grammar that is a text node, so a capitalised prose line such as `Here is the page:` lands on the page. The outline description tells the model to write no prose and no code fences for this reason. An unreadable line inside a section ends the section there: the part above it is sent as it is, and every later line of the section, below it or beside it, is refused one by one, each counting toward the 500.
 - An id of `n` and digits written by the model: `INVALID_OPERATION`, path `line`.
 - Nothing the model writes makes the stream throw. A non-string `write` throws a `TypeError`, as for JSON lines.
 
@@ -111,7 +111,7 @@ The ceilings are the same numbers. The 500 counts the ops sent to the surface, a
 
 ### Description
 
-`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, 1; the default text and `DESCRIBE_VERSION` do not change.
+`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, 1; the default text and `DESCRIBE_VERSION` do not change. A product that caches the text should key it on the spelling and the version together.
 
 ## Drawing the patches: one frame
 

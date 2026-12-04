@@ -312,7 +312,7 @@ export function describeSurface(
     ? [
         `Culm surface description, outline spelling, version ${OUTLINE_VERSION}.`,
         '',
-        'Write the page as an outline: one line per node, its children on the lines below it, one space deeper per level. Examples:',
+        'Write the page as an outline: one line per node, its children on the lines below it, one space deeper per level. Write only outline lines: no prose before or after them, and no code fences. Examples:',
         ...outlineExamples(registry, profile, blocks),
         '',
         'A node line is kind.id settings... Text.',

@@ -223,7 +223,16 @@ test('the outline text teaches the grammar, with an example line for each op', (
   for (const k of P.kinds) assert.ok(text.includes(k), k)
   for (const b of P.blocks) assert.ok(text.includes(b), b)
   assert.ok(text.includes('- field.name: name, email, subject, message'))
-  for (const w of ['n1', 'quotes', 'one line late', '^parent', '| '])
+  for (const w of [
+    'n1',
+    'quotes',
+    'one line late',
+    '^parent',
+    '| ',
+    'no prose',
+    'code fences',
+    'a digit or $',
+  ])
     assert.ok(text.includes(w), w)
   assert.ok(!text.includes('"op":'), 'no JSON op examples')
 })
