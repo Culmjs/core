@@ -399,7 +399,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         },
         features: {
           type: 'object',
-          properties: { gpu: { type: 'boolean' } },
+          properties: { gpu: { type: 'boolean' }, llms: { type: 'boolean' } },
           additionalProperties: false,
         },
         // a person's word on agents; `tools` is the key of the same name in site.json, never here

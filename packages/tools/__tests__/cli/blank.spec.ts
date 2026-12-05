@@ -8,6 +8,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js'
 import { checkLook, checkSiteStyles, compilePage } from '@culmjs/core'
 import { BLANK_SITE, LOOK, STYLES } from '../../src/cli/blank.ts'
 import { init } from '../../src/cli/init.ts'
+import { buildSite } from '../../src/build/bundle.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { authoringSchema } from '../../src/schema/authoring.ts'
 
@@ -76,6 +77,7 @@ test('the three files of BLANK_SITE load, compile and pass the schema with no pr
     'pages/home.json',
   ])
   assert.deepEqual(parse(BLANK_SITE['culm.json']!).plugins, [])
+  assert.equal(parse(BLANK_SITE['culm.json']!).features.llms, true)
   const dir = await tmp()
   for (const [file, text] of Object.entries(BLANK_SITE)) {
     await mkdir(dirname(join(dir, file)), { recursive: true })
@@ -124,4 +126,12 @@ test('init writes exactly the files of BLANK_SITE', async () => {
   )
   for (const [file, text] of Object.entries(BLANK_SITE))
     assert.equal(await readFile(join(dir, file), 'utf8'), text, file)
+})
+
+test('a built blank site has llms.txt', async () => {
+  const dir = join(await tmp(), 'site')
+  assert.ok((await init(dir)).ok)
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.files.includes('llms.txt'))
 })

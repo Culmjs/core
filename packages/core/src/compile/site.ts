@@ -1,4 +1,5 @@
 import type { Problem, SiteDocument } from '../document/index.ts'
+import { llmsIndex } from './llms.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
 import { byteLength, type PageStats } from './budgets.ts'
 import { withPolicy } from './gpuPolicy.ts'
@@ -52,8 +53,10 @@ export type CompiledSite = {
 export function compileSite(
   doc: SiteDocument,
   options: CompileOptions,
+  more?: { llms?: true },
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
+  const titled: { title: string; path: string }[] = []
   const manifest: Manifest = {
     schemaVersion: 1,
     pages: [],
@@ -122,6 +125,7 @@ export function compileSite(
     const path =
       page.slug === '/' ? 'index.html' : `${page.slug.slice(1)}/index.html`
     files.push({ path, content: r.html })
+    titled.push({ title: page.title, path })
     manifest.pages.push({ id: page.id, path })
     if (r.stats.toolTableBytes !== undefined)
       toolPages.push({ id: page.id, tableBytes: r.stats.toolTableBytes })
@@ -171,6 +175,11 @@ export function compileSite(
       path: '_headers',
       content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n`,
     })
+    if (more?.llms)
+      files.push({
+        path: 'llms.txt',
+        content: llmsIndex({ name: doc.name, pages: titled }),
+      })
   }
   if (!doc.pages.some(p => p.on && p.slug === '/'))
     problems.push({

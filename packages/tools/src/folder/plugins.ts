@@ -263,6 +263,8 @@ export type ProjectConfig = {
   packages?: Record<string, PackageConfig>
   /** A person's word that an agent may turn the site's declared tools on. */
   agents?: { mayTurnToolsOn?: boolean }
+  /** `llms`: write llms.txt. (`gpu` is read into the registry, not kept here.) */
+  features?: { llms?: boolean }
 }
 
 /**
@@ -395,8 +397,14 @@ export async function loadPlugins(
           bad('INVALID_DOCUMENT', 'features must be an object.', ['features'])
         else {
           for (const key of Object.keys(features))
-            if (key !== 'gpu')
+            if (key !== 'gpu' && key !== 'llms')
               bad('INVALID_DOCUMENT', 'Unknown feature.', ['features', key])
+          if (features.llms === true) config.features = { llms: true }
+          else if (features.llms !== undefined && features.llms !== false)
+            bad('INVALID_DOCUMENT', 'features.llms must be a boolean.', [
+              'features',
+              'llms',
+            ])
           if (features.gpu === true) gpu = true
           else if (features.gpu !== undefined && features.gpu !== false)
             bad('INVALID_DOCUMENT', 'features.gpu must be a boolean.', [

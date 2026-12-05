@@ -329,14 +329,18 @@ export async function buildSite(
 
   const { files: media_, refused, hashes } = await media(dir)
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
-  const site = compileSite(doc, {
-    registry,
-    data: loaded.data,
-    links,
-    availableMedia: mediaAddresses(hashes),
-    fonts: project.held.fonts,
-    icons: project.held.icons,
-  })
+  const site = compileSite(
+    doc,
+    {
+      registry,
+      data: loaded.data,
+      links,
+      availableMedia: mediaAddresses(hashes),
+      fonts: project.held.fonts,
+      icons: project.held.icons,
+    },
+    project.config.features?.llms === true ? { llms: true } : undefined,
+  )
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
   problems.push(...fontProblems(site.files, hashes, loaded))
   if (problems.length) return { ok: false, problems }
