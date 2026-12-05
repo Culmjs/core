@@ -145,7 +145,11 @@ function blocks(cs: Child[], src: string | undefined): string[] {
       const h = /^h([1-6])$/.exec(c.tag)
       if (sp !== undefined) out.push(sp)
       else if (h) {
-        const t = tidy(kids(c).map(line).join(''))
+        const t = tidy(
+          kids(c)
+            .map(k => line(k))
+            .join(''),
+        )
         if (t) out.push(`${'#'.repeat(Number(h[1]))} ${t}`)
       } else if (c.tag === 'ul' || c.tag === 'ol') list(c, out)
       else if (c.tag === 'table') {
@@ -155,7 +159,11 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         const s = source(c)
         if (s !== undefined) out.push(`Live content: ${escapeMarkdown(s)}`)
       } else if (c.tag === 'p' || c.tag === 'button' || c.tag === 'label') {
-        const t = tidy(kids(c).map(line).join(''))
+        const t = tidy(
+          kids(c)
+            .map(k => line(k))
+            .join(''),
+        )
         if (t) out.push(t)
       } else out.push(...blocks(kids(c), source(c)))
     }
