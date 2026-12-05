@@ -1,14 +1,14 @@
 # Stage 10a question protocol
 
-**Status: DRAFT, not frozen.** The values marked `OWNER TO CONFIRM` are the owner's to fix. This commit's hash is not yet the protocol's identity: the freezing commit is, and it is made only after the owner's written leave.
+**Status: FROZEN.** The owner gave written leave on 2026-12-05 (two models, 10 runs per page per arm; the rate rule below; a token-only claim allowed). The commit that froze this file is the protocol's identity.
 
 This page fixes how the stage 10a question run is made: whether a model answers questions about a page as well from its `.md` twin as from its HTML. Nothing here changes after the freezing commit; a change would start a new comparison.
 
 ## Rules
 
-No run before this file is committed. Paid runs need the owner's written authorisation. Without it, the comparison is recorded as not run, with what the owner must supply. No claim follows from a comparison that was not run.
+No run before this file is committed. Paid runs need the owner's written authorisation, given on 2026-12-05 for the runs below. Without it, the comparison is recorded as not run, with what the owner must supply. No claim follows from a comparison that was not run.
 
-Culm calls no model. The harness drives the model. The harness refuses to start without `--paid` and the key `AI_GATEWAY_API_KEY`, and without every `OWNER TO CONFIRM` value set in its `config.json`. A dry run (`--dry DIR`) reads hand-written answers, makes no request and imports no code that can reach the network.
+Culm calls no model. The harness drives the model. The harness refuses to start without `--paid` and the key `AI_GATEWAY_API_KEY`, and without every value of its `config.json` set. A dry run (`--dry DIR`) reads hand-written answers, makes no request and imports no code that can reach the network.
 
 ## Arms
 
@@ -23,16 +23,16 @@ Both come from one build of each site, with `features.llms` on. The sites are th
 
 ## Model, gateway and settings
 
-- Model: `OWNER TO CONFIRM`.
-- Gateway: `OWNER TO CONFIRM`.
+- Models, each its own comparison with its own records folder, judged separately: `anthropic/claude-sonnet-5.5` (the owner's "1", read as Claude Sonnet 5.5) and `openai/gpt-6.1-terra` (the owner's "gpt 6.1 tera"). Both ids are as the gateway lists them on 2026-12-05. A headline holds only for the model that earned it.
+- Gateway: `https://ai-gateway.vercel.sh/v1`.
 - Key: read from the environment variable `AI_GATEWAY_API_KEY`, never written to a file.
-- Reasoning effort, `max_tokens` and provider: `OWNER TO CONFIRM`.
+- Reasoning effort `low`, `max_tokens` 8000, copied from the stage 9 v2 settings. The provider is pinned to `anthropic` for Sonnet and `openai` for GPT.
 - Temperature: not sent, so the provider's default stands.
-- One model, the same gateway and settings for both arms and every run.
+- Within a comparison: one model, the same gateway and settings for both arms and every run.
 
 ## Run count
 
-`OWNER TO CONFIRM`. A run is one request: one page in one arm, with its five questions, and no memory of any other run. The number of runs is per page and per arm. The runs go in a randomised order across pages and arms; the seed is saved in `seed.txt` in the records folder.
+10 runs per page per arm per model (140 requests each). A run is one request: one page in one arm, with its five questions, and no memory of any other run. The number of runs is per page and per arm. The runs go in a randomised order across pages and arms; the seed is saved in `seed.txt` in the records folder.
 
 ## Questions
 
