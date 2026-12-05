@@ -420,6 +420,7 @@ export function build(
       pages: string[]
     }
   >,
+  keep?: { tree?: HtmlNode },
 ): CompiledPage {
   const p = prepare(doc, [page.root, doc.header, doc.footer], options)
   const { mode } = p
@@ -477,6 +478,7 @@ export function build(
         )
       : undefined
   const tools = plans && lowerTools(site, plans)
+  if (keep) keep.tree = site
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly
     ? PLAYBACK_TIMELINE_SCRIPT

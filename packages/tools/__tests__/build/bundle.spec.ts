@@ -1,6 +1,7 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import {
   lstat,
   mkdir,
@@ -535,4 +536,78 @@ test('the result says what tools ship: pages that are on, the script by npm name
     largestTable: 0,
     unshipped: true,
   })
+})
+
+// sha256 of every file the build lists, keys sorted: the method of fixtures/site-basic.hashes.json
+async function hashed(dir: string, files: string[]) {
+  const out: Record<string, string> = {}
+  for (const f of [...files].sort())
+    out[f] = createHash('sha256')
+      .update(await readFile(join(dir, ...f.split('/'))))
+      .digest('hex')
+  return out
+}
+async function built(culm?: string) {
+  const dir = await copyFixture('site-basic')
+  if (culm !== undefined) await writeFile(join(dir, 'culm.json'), culm)
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return { dir, r, hashes: await hashed(r.out, r.files) }
+}
+const BEFORE = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/site-basic.hashes.json', import.meta.url),
+    'utf8',
+  ),
+) as Record<string, string>
+
+test('llms off: the site-basic build is byte-equal to the build before the setting existed', async () => {
+  assert.deepEqual((await built()).hashes, BEFORE)
+  for (const features of [
+    '{ "llms": false }',
+    '{ "llms": false, "gpu": false }',
+  ])
+    assert.deepEqual(
+      (await built(`{ "plugins": [], "out": "dist", "features": ${features} }`))
+        .hashes,
+      BEFORE,
+      features,
+    )
+})
+
+test('llms on: every file as before, plus llms.txt and a twin per page, and the manifest byte-equal', async () => {
+  const { r, hashes, dir } = await built(
+    '{ "plugins": [], "out": "dist", "features": { "llms": true } }',
+  )
+  const { 'llms.txt': llms, ...withTwins } = hashes
+  assert.ok(llms)
+  const twins = Object.keys(withTwins).filter(f => f.endsWith('.html.md'))
+  assert.deepEqual(twins, [
+    'about/index.html.md',
+    'index.html.md',
+    'menu/index.html.md',
+  ])
+  const rest = Object.fromEntries(
+    Object.entries(withTwins).filter(([f]) => !twins.includes(f)),
+  )
+  assert.deepEqual(rest, BEFORE)
+  assert.equal(hashes['culm-manifest.json'], BEFORE['culm-manifest.json'])
+  const text = await readFile(join(r.out, 'llms.txt'), 'utf8')
+  assert.ok(
+    text.includes('## Pages') && text.includes('(/about/index.html.md)'),
+  )
+  assert.ok(dir)
+})
+
+test('"llms": "yes" is refused with a problem at features.llms', async () => {
+  const dir = await copyFixture('site-basic')
+  await writeFile(
+    join(dir, 'culm.json'),
+    '{\n  "features": { "llms": "yes" }\n}',
+  )
+  const p = await openProject(dir)
+  const hit = p.loaded.problems.find(x => x.file === 'culm.json')
+  assert.ok(hit, JSON.stringify(p.loaded.problems))
+  assert.equal(hit.line, 2)
+  assert.match(hit.message, /features\.llms/)
 })

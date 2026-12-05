@@ -61,6 +61,7 @@ const PUBLIC_NAMES = [
   'diffSites',
   'emptySite',
   'escapeHtml',
+  'escapeMarkdown',
   'expand',
   'fieldType',
   'find',
@@ -77,6 +78,7 @@ const PUBLIC_NAMES = [
   'isRequired',
   'islandProblems',
   'kindSpec',
+  'llmsIndex',
   'lowerMotion',
   'memoryStore',
   'migrate',
@@ -107,9 +109,11 @@ const PUBLIC_NAMES = [
   'toolPlans',
   'toolsOf',
   'treeKey',
+  'twinPath',
   'validateSite',
   'walk',
   'writeHtml',
+  'writeMarkdown',
 ]
 
 test('the package entry exports exactly the public names', () => {

@@ -1,0 +1,17 @@
+[
+  {
+    "measurement": "render",
+    "date": "2026-12-04",
+    "release": "0.0.0",
+    "favourable": false,
+    "report": "docs/comparison/stage-9-v2.md"
+  },
+  {
+    "measurement": "build",
+    "date": "2026-11-27",
+    "release": "0.0.0",
+    "favourable": false,
+    "report": "docs/comparison/stage-5.md",
+    "note": "not judged: ruling 24 was written after this run (Open question 8)"
+  }
+]

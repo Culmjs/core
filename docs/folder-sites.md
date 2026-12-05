@@ -44,7 +44,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
   // what a person says of each package: the sources it is bound to, and whether it may run in the page (see app/packages.md)
   // "packages": { "shop": { "sources": { "products": "products" } } },
   // optional Stage 4 GPU shader + WASM field support:
-  // "features": { "gpu": true },
+  // "features": { "gpu": true, "llms": true },
   // optional AI image generator for `image.generate` / `bgImage.generate` (cached in assets/gen/):
   // image generation is off until this key exists (an empty object `{}` is enough); a stray API key in the environment alone never starts it:
   // "images": { "provider": "gemini" | "openai" | "higgsfield" | "http", "model"?: "...", "endpoint"?: "..." }
@@ -55,6 +55,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 
 - `plugins` lists plug-in packages by bare name (`my-plugin`, `@scope/my-plugin`). Culm imports each from `<folder>/node_modules/<name>` and registers its default export. A path, an absolute path or a package that exists only in a parent folder is refused with a problem at that line. A project therefore has a `package.json` and installs `@culmjs/tools` and its plug-ins with npm.
 - `features.gpu`: enables `contours`, `ripple_field`, and site-local `effects/<name>.json` + `<name>.frag` shaders (`customEffects` in `site.json`). Built sites emit lazy `_culm/gpu.js` (`<= 9,513` B, loaded with SRI outside reduced motion / `Save-Data`), record `wasmModules` in `culm-manifest.json`, and grant `worker-src blob:` and `'wasm-unsafe-eval'` in `_headers` only when rendered pages require them.
+- `features.llms`: writes `llms.txt` at the site root and a Markdown twin of each page (`index.html.md`, `about/index.html.md`). New projects (`culm init`) have it on; an existing `culm.json` without it stays off, and then the build output is byte-equal to a build before the setting existed. See [app/reading.md](app/reading.md).
 - `host` says where the built site is served. It decides how the site policy is delivered: `_headers` for every host, plus `vercel.json` or `firebase.json` for those hosts, and `meta-only` for `github-pages`, which cannot send a header. See [app/policy.md](app/policy.md).
 - `packages` is a person's word about each package in `culm.lock.json`: `sources` binds each source the package asks for to a source of `site.json`, and `trusted: true` lets an island of the package run in the page when a node asks. It is written by hand; no operation writes it, and each key and value is judged and located. See [app/packages.md](app/packages.md).
 - `agents.mayTurnToolsOn` lets an agent talking to `culm mcp` turn the site's declared tools on. Off unless the literal `true`. It is written by hand, and it is not the switch itself: that is `agents` in `site.json`. See [app/actions.md](app/actions.md).

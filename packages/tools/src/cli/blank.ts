@@ -210,7 +210,8 @@ export const BLANK_SITE: Record<string, string> = {
 {
   "$schema": "./culm.schema.json",
   "plugins": [],
-  "out": "dist"
+  "out": "dist",
+  "features": { "llms": true }
 }
 `,
   'site.json': `// The site: its look, its text styles, the order of its pages, and its header and footer.
