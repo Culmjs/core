@@ -1,37 +1,22 @@
-# Stage 10a questions: not run
+# Stage 10a questions: run, 2026-12-05
 
-**Not run.** No claim follows from this page about whether a model answers as well from a `.md` twin as from HTML.
+**Run.** Protocol `docs/comparison/stage-10a-protocol.md`, frozen at `616c892`. The owner gave written leave on 2026-12-05. Each model is its own comparison, with 10 runs per page per arm (7 pages x 2 arms x 10 = 140 requests each), reasoning effort `low`, `max_tokens` 8000, through the Vercel AI Gateway (`https://ai-gateway.vercel.sh/v1`). The harness and records are in the git-ignored `packages-private/read-compare/` (`records-sonnet55`, `records-gpt61terra`).
 
-## Cause
+**Verdict, as the protocol defines it: favourable, for both models.** The `.md` files use 404 tokens against 21,787 for the HTML (0.019, under the half the rule asks), and the model answers no fewer correctly from `.md` than from HTML.
 
-The paid step needs the owner's written leave, and the owner has not given it. The owner has not chosen a model, a gateway setting or a run count either. The protocol, `docs/comparison/stage-10a-protocol.md`, is a draft: its `OWNER TO CONFIRM` fields are open, and the harness refuses `--paid` while the protocol is not frozen.
+| model                         | arm  | records | not completed | questions asked | correct | input tokens | output tokens |
+| ----------------------------- | ---- | ------: | ------------: | --------------: | ------: | -----------: | ------------: |
+| `anthropic/claude-sonnet-5.5` | md   |      70 |             0 |             350 |     350 |       15,510 |         2,800 |
+| `anthropic/claude-sonnet-5.5` | html |      70 |             0 |             350 |     350 |      332,860 |         2,800 |
+| `openai/gpt-6.1-terra`        | md   |      70 |             0 |             350 |     350 |       11,280 |         2,757 |
+| `openai/gpt-6.1-terra`        | html |      70 |             0 |             350 |     350 |      225,110 |         2,220 |
 
-## What is ready
+Input and output tokens are totals over the 70 records of each arm; per request that is 222 against 4,755 input tokens on Sonnet and 161 against 3,216 on GPT. Input tokens, md against html: 0.047 on Sonnet and 0.050 on GPT.
 
-- The protocol, committed, with the 35 questions (five for each of the seven pages) and the answer each must match.
-- The harness, in the git-ignored `packages-private/read-compare/` (`run.ts`, `model.ts`, `analyze.ts`, `questions.json`, `config.json`). A dry run on hand-written answers for two pages in both arms printed a table whose counts equal the counts over its records, with no request made. A dry run is a check of the harness and not a result.
-- The token half of "Favourable", which needs no model: the seven pages use 404 tokens as `.md` against 21787 as HTML (o200k_base, js-tiktoken 1.0.21, real build with `features.llms` on), 0.019 of the HTML, under the half the rule asks.
+## What it holds for
 
-## What the owner must supply
-
-1. Written leave for the paid run.
-2. The model.
-3. The gateway and settings: the gateway address, the reasoning effort, `max_tokens` and the provider.
-4. The run count: runs per page and arm.
-
-Proposal only, not a choice: the model, gateway, reasoning effort (`low`), `max_tokens` (8000) and provider (`openai`) frozen for stage 9, and 5 runs per page and arm. That is 7 pages x 2 arms x 5 runs = 70 requests, about 110,000 input tokens in all.
-
-## How to run it, once the owner has given the above
-
-1. Fill the `OWNER_TO_SET` values in `packages-private/read-compare/config.json`, and replace each `OWNER TO CONFIRM` in the protocol with them.
-2. Freeze the protocol: change its status line, and commit it. That commit's hash is the protocol's identity.
-3. From the main session, with `AI_GATEWAY_API_KEY` set in the environment:
-
-```
-cd packages-private/read-compare
-node --conditions=@culmjs/source --import tsx build-pages.ts
-node --conditions=@culmjs/source --import tsx run.ts --paid
-node --conditions=@culmjs/source --import tsx analyze.ts records-<frozen protocol hash>
-```
-
-Replace this page with the full table from `analyze.ts`, and commit it.
+- Seven pages: the sample application (`items`, `account`, `index`, `about`) and `site-basic` (`index`, `menu`, `about`), built with `features.llms` on. Five questions per page, 35 in all, each answerable from the `.md`.
+- The two models above, no others. A headline holds only for the model that earned it.
+- Tokens counted with js-tiktoken 1.0.21, `o200k_base`. The HTML is dominated by inline CSS and JS, which is why the ratio is so small; it is not a typical page's ratio.
+- Both arms scored 350 of 350, so the comparison shows no loss from `.md`, and cannot show a gain in answers.
+- Seeds 101 (Sonnet) and 202 (GPT). The model ids are as the gateway listed them on 2026-12-05; "tera" was read as `openai/gpt-6.1-terra` and "1" as `anthropic/claude-sonnet-5.5`.

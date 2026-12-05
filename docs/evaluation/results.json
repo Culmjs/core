@@ -13,5 +13,29 @@
     "favourable": false,
     "report": "docs/comparison/stage-5.md",
     "note": "not judged: ruling 24 was written after this run (Open question 8)"
+  },
+  {
+    "measurement": "read",
+    "date": "2026-12-05",
+    "release": "0.0.0",
+    "favourable": true,
+    "report": "docs/comparison/stage-10a.md",
+    "note": "anthropic/claude-sonnet-5.5 and openai/gpt-6.1-terra, each 350/350 from md and html; md 404 tokens against html 21,787"
+  },
+  {
+    "measurement": "render",
+    "date": "2026-12-05",
+    "release": "0.0.0",
+    "favourable": true,
+    "report": "docs/comparison/stage-10d-render.md",
+    "note": "owner ruling 2026-12-05 overrides the protocol's verdict (not shown, defects not measurable by the stop rule); defect advantage holds against A2UI only"
+  },
+  {
+    "measurement": "build",
+    "date": "2026-12-05",
+    "release": "0.0.0",
+    "favourable": false,
+    "report": "docs/comparison/stage-10d-build.md",
+    "note": "ruling 24: 3 of 4 criteria hold; 9 of 36 culm runs changed site.json centreMaxWidth outside the request (tool-written)"
   }
 ]

@@ -1,0 +1,27 @@
+# Build comparison rerun, 2026-12-05
+
+**Run.** Protocol `docs/comparison/stage-10d-build-protocol.md`, frozen at `79ddca0`. The owner gave written leave on 2026-12-05. 12 tasks (`build-01` to `build-06`, `edit-01` to `edit-06`), arms `culm` and `coding`, runs 1 to 3 each, 15 minutes per run: 72 counted runs. Driver `codex-cli 0.172.0`, model `openai/gpt-6.1-terra` through the Vercel AI Gateway. Code under test: `main` at `79ddca0`. Records, logs, screenshots and the report: `packages-private/agent-compare/out-10d/` (git-ignored). Every run completed.
+
+**Verdict, as ruling 24 defines it: not favourable.** Three of the four criteria hold. The criterion "zero changes outside the request" fails for Culm, for one reason, described below.
+
+| ruling 24 criterion               | culm      | coding    | holds? |
+| --------------------------------- | --------- | --------- | ------ |
+| accepted runs at least equal      | 36 of 36  | 36 of 36  | yes    |
+| runs with changes outside request | 9 of 36   | 0 of 36   | **no** |
+| total token cost, as billed       | $1.163    | $1.511    | yes    |
+| total wall time                   | 1,200.2 s | 2,185.0 s | yes    |
+
+- **Tokens.** Culm: 5,769,740 input (5,141,851 cached), 55,563 output. Coding: 3,395,275 input (2,810,658 cached), 157,204 output. Cost uses the rate card of `docs/comparison/README.md`: $1 per million fresh input, $0.05 cached, $5 output, cached tokens priced as billed. If every input token were priced as fresh, Culm would cost $6.05 and coding $4.18, so Culm's cost advantage depends on prompt caching.
+- **Wall time.** Culm 1,200.2 s against 2,185.0 s: 45% less.
+- **Output tokens.** Culm wrote 0.35 times the coding arm's.
+
+## The criterion that fails
+
+The 9 flagged runs are `edit-02`, `edit-03` and `edit-05`, runs 1 to 3 of each. All 9 report the same single change: `site.json :: centreMaxWidth`. The starting sites (`fixtures/culm/site-a|b`) do not set it, and the finished `site.json` has `"centreMaxWidth": true`. The setting appears nowhere in the agents' logs, so the agents did not write it; the Culm tool did, as a side effect of a write. The other three edit tasks (`edit-01`, `edit-04`, `edit-06`) and all six build tasks do not trigger it. Ruling 24 counts it as a change outside the request, and so does this record. Whether the tool should write it is a product question, not decided here.
+
+## Limits
+
+- One model, one driver version, 3 runs per task per arm, 12 tasks.
+- The Culm arm starts from `culm init`'s blank site; stage 5 started from the removed starter. The coding arm is a React 19, Vite, Tailwind and react-router project, not Astro.
+- Stage 5 (2026-11-27) used `codex-cli 0.171.0` and the starter. Its figures are not comparable run for run.
+- `deps.ts` of the harness was changed to stop packing the removed `@culmjs/starter`; nothing else in the harness or the checks changed (`checks.ts` is the same file, hashed in every record).
