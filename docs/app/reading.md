@@ -14,7 +14,7 @@ This page is the behaviour reference for the `features.llms` setting. It makes t
 - **Existing projects stay off.** A `culm.json` without the key is the same as `false`.
 - **With it off, the build output is byte-equal to a build before the setting existed.** `packages/tools/__tests__/build/bundle.spec.ts` checks every file of the `site-basic` build against a recorded set of hashes, for no `features`, `{ "llms": false }` and `{ "llms": false, "gpu": false }`.
 - With it on, the build adds files and changes none: `culm-manifest.json` and every other file are byte-equal to the off build (same test file, "llms on").
-- `culm dev` does not write them.
+- `culm dev` and `culm measure` do not write them (`measure/run.ts` compiles the site without them). This is a known gap.
 
 ## The files
 
@@ -36,7 +36,7 @@ For each page that builds, the twin has the page's html path with `.md` added:
 - [About](/about/index.html.md)
 ```
 
-Links are root-relative because no setting names the site's address. Characters that would end a link target (space, parentheses, `<`, `>`, backslash) are percent-encoded. There is no summary line. A page that fails to compile has no twin and no line in `llms.txt`.
+Links are root-relative because no setting names the site's address. Characters that would end a link target (whitespace, parentheses, `<`, `>`, backslash) are percent-encoded. There is no summary line. A page that fails to compile has no twin and no line in `llms.txt`.
 
 **The twin path rule is Culm's choice.** The llms.txt convention (llmstxt.org, read on 2026-12-05 through a web-fetch summary, not as raw text; the commit of the convention's repository was not confirmed) says a page's Markdown version is its address with `.md` added, or its extension replaced by `.md`. For an address with no file name it was not confirmed what the rule gives: the fetched text was garbled. Culm therefore does not claim to follow the convention there. It appends `.md` to the html path, so a twin is a file the build writes at a path nobody has to guess. The owner is to confirm this rule.
 
@@ -44,10 +44,10 @@ Links are root-relative because no setting names the site's address. Characters 
 
 A twin is the page's text and structure: headings, paragraphs, lists, tables, links and the text of buttons and labels. It leaves out:
 
-- **Live content.** A node that reads a live source (a list, a table, a form that sends) is written as a line `Live content: <source>`, naming the source and not showing any row. A published live page holds no rows anyway; they come from the backend when the page runs.
+- **Live content.** A node that reads a live source (a list or a table; a live form is written the same way in the code, but no test covers it) is written as a line `Live content: <source>`, naming the source and not showing any row. A published live page holds no rows anyway; they come from the backend when the page runs.
 - **Nodes hidden on every layout.** The page does not draw them, so the twin does not hold them. A node hidden on the phone only is still in the twin.
 - **Styling.** No colour, size, spacing or layout.
-- **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page; the twin does not write it either.
+- **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
 - **Images, as their alt text.** An image is written as `Image: <alt>`, and nothing if it has no alt text.
 - Inputs, selects, text areas, scripts, styles, SVG and anything marked `aria-hidden`.
 

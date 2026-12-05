@@ -482,7 +482,7 @@ Of the 18 components of A2UI v1.0's basic catalog, 12 map onto a Culm surface (1
 
 ## Stage 10a: Markdown twins
 
-Counted with `o200k_base` (`js-tiktoken` 1.0.21), Darwin 27.2.0 arm64, Node 26.13.1, on `cfa98ef` (the tables of the spike, `docs/spikes/stage-10a.md`, which is git-ignored). The behaviour is in [reading.md](reading.md).
+Counted with `o200k_base` (`js-tiktoken` 1.0.21), Darwin 27.2.0 arm64, Node 26.13.1, from the spike, `docs/spikes/stage-10a.md`, which is git-ignored. The text-only table was counted on `cfa98ef`. The twin table was counted in Task 4, on `stage-10a-markdown-twins` (`5f4c66d`, `c03356d`), with a real build and `llms` on; its HTML column equals the first table's because a build with `llms` off is byte-equal to `cfa98ef`'s. The behaviour is in [reading.md](reading.md).
 
 The sample application's live pages hold almost no server-rendered text, so these figures describe what a reader that does not run JavaScript gets, not what a person sees. Inline CSS and JS are most of each HTML file.
 
