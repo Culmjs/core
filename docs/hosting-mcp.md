@@ -7,13 +7,14 @@ Culm's MCP server is supported over a product's own transport and sign-in, by th
 `folderMcpOptions` builds from a site folder what `culm mcp` serves: the store, the registry, the guards and the package redaction. It is remote unless you say otherwise. This sample is the test's server, with the product's sign-in a bearer token:
 
 ```ts
+// `dir` is the site folder, `port` the product's own port, and `signedIn` the product's own check.
 import { createServer } from 'node:http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { createMcpServer, folderMcpOptions, openProject } from '@culmjs/tools'
 
 const options = {
   ...(await folderMcpOptions(dir, await openProject(dir))),
-  jsonOps: true, // the six-tool interface `culm mcp` has; omit for the full SDK interface
+  jsonOps: false, // the full interface, with `read`, `apply` and `restore`, as the test serves it (`true` is the compact profile `culm mcp` has, which has no `read`)
 }
 
 createServer(async (req, res) => {
@@ -72,4 +73,4 @@ A person's change is made by the product's own interface calling core directly, 
 
 - Identity, accounts, and audit of who called.
 - A transport: the product brings its own, and its own sign-in.
-- A remote caller can still reach `add_package` (it copies a package in but cannot approve it), `fetch`, `build`, `measure` and `render`. Whether remote mode should turn these off is open ([stage-10b-exit.md](stage-10b-exit.md)).
+- A remote caller can still reach `add_package` (it copies a package in but cannot approve it), network `fetch` of fonts, icons and images, `build`, `measure` and `render`. Whether remote mode should turn these off is open ([stage-10b-exit.md](stage-10b-exit.md)).
