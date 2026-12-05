@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { createMcpServer, folderMcpOptions, openProject } from '@culmjs/tools'
@@ -82,8 +83,6 @@ test('a remote caller is refused every person-only change, each with its rule', 
     })),
     jsonOps: false,
   })
-  const { InMemoryTransport } =
-    await import('@modelcontextprotocol/sdk/inMemory.js')
   const [a, b] = InMemoryTransport.createLinkedPair()
   const person = new Client({ name: 'person', version: '0' })
   await Promise.all([local.connect(b), person.connect(a)])
@@ -252,7 +251,8 @@ test('a remote caller sees the shop piece as a reference, with none of its own t
   const dir = await sampleApp(t)
   const piece = (await openProject(dir)).loaded.doc!.components[0]!.id
   const { call } = await product(dir)
-  // `find` shows a use as an instance and finds none of the piece's words, whichever way it asks
+  // `find` shows a use as an instance and finds none of the piece's words, whichever way it asks. That is scoping, not
+  // redaction: `find` does not reach a piece's tree at all. The redaction claim is the `read` assertion below.
   const page = await call('find', { tree: 'home', full: true })
   assert.match(page.text, /"id":"pt1"[^}]*"kind":"Instance"/)
   for (const q of [
@@ -261,7 +261,7 @@ test('a remote caller sees the shop piece as a reference, with none of its own t
     { id: 'plan' },
   ])
     assert.equal((await call('find', q)).json.total, 0, JSON.stringify(q))
-  // the piece's own tree is the reference `opaquePackages` makes: its name and settings, not its nodes
+  // redaction: `read` of the piece's own tree gives the reference `opaquePackages` makes (its name and settings, not its nodes)
   const tree = await call('read', { what: 'page', tree: { component: piece } })
   assert.deepEqual(tree.json.rows, [
     { id: 'table', kind: 'column', depth: 0, name: 'shop/price-table' },
