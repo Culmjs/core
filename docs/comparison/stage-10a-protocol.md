@@ -17,6 +17,8 @@ Two arms, the same seven pages, the same questions and the same model:
 1. **`.md`:** the page's Markdown twin, `<html path>.md`, written by the build when `features.llms` is on.
 2. **HTML:** the built page file, from the same build.
 
+The HTML arm is fed the whole built file as written, including inline `<script>`, `<style>`, JSON and `srcdoc` iframes, with nothing stripped. The `.md` arm is fed the twin file as written.
+
 Both come from one build of each site, with `features.llms` on. The sites are the sample application (`items`, `account`, `index`, `about`) and `site-basic` (`index`, `menu`, `about`).
 
 ## Model, gateway and settings
@@ -30,7 +32,7 @@ Both come from one build of each site, with `features.llms` on. The sites are th
 
 ## Run count
 
-`OWNER TO CONFIRM`. A run is one request: one page in one arm, with its five questions, and no memory of any other run. The number of runs is per page and per arm. The runs go in a randomised order across pages and arms; the seed is recorded.
+`OWNER TO CONFIRM`. A run is one request: one page in one arm, with its five questions, and no memory of any other run. The number of runs is per page and per arm. The runs go in a randomised order across pages and arms; the seed is saved in `seed.txt` in the records folder.
 
 ## Questions
 
@@ -38,13 +40,13 @@ Five per page, 35 in all, written from the page source (the document's content) 
 
 ### app.about
 
-| #   | Question                                                                 | Match  | Answer                      |
-| --- | ------------------------------------------------------------------------ | ------ | --------------------------- |
-| 1   | What is the page's heading?                                              | string | `About`                     |
-| 2   | Which sentence on the page describes the site?                           | regex  | `^A sample application\.?$` |
-| 3   | What label does the form's button have?                                  | string | `Send`                      |
-| 4   | How many input fields does the form have?                                | regex  | `^(2\|two)$`                |
-| 5   | What are the labels of the form's fields, in order, separated by commas? | regex  | `^Email,\s*Message$`        |
+| #   | Question                                                                             | Match  | Answer                      |
+| --- | ------------------------------------------------------------------------------------ | ------ | --------------------------- |
+| 1   | What is the page's heading?                                                          | string | `About`                     |
+| 2   | Which sentence on the page describes the site?                                       | regex  | `^A sample application\.?$` |
+| 3   | What label does the form's button have?                                              | string | `Send`                      |
+| 4   | How many fields does the form ask a visitor to fill in?                              | regex  | `^(2\|two)$`                |
+| 5   | What are the labels of the fields a visitor fills in, in order, separated by commas? | regex  | `^Email,\s*Message$`        |
 
 ### app.account
 
@@ -52,19 +54,19 @@ Five per page, 35 in all, written from the page source (the document's content) 
 | --- | ------------------------------------------------------------------------- | ------ | -------------------- |
 | 1   | What is the page's heading?                                               | string | `Account`            |
 | 2   | What are the labels of the page's buttons, in order, separated by commas? | regex  | `^Save,\s*Sign out$` |
-| 3   | What label does the form's field have?                                    | string | `Title`              |
+| 3   | What label does the field a visitor fills in have?                        | string | `Title`              |
 | 4   | Which link comes right after "Items" in the site menu?                    | string | `Account`            |
 | 5   | What single word is shown in place of the chart?                          | string | `Chart`              |
 
 ### app.index
 
-| #   | Question                                         | Match  | Answer                        |
-| --- | ------------------------------------------------ | ------ | ----------------------------- |
-| 1   | What is the page's heading?                      | string | `Sign in`                     |
-| 2   | What label does the form's field have?           | string | `Password`                    |
-| 3   | Which plan does the price table name?            | string | `Pro`                         |
-| 4   | Where does the Buy link point? Give the address. | regex  | `^https://shop\.example/buy$` |
-| 5   | How many links does the site menu have?          | regex  | `^(4\|four)$`                 |
+| #   | Question                                           | Match  | Answer                        |
+| --- | -------------------------------------------------- | ------ | ----------------------------- |
+| 1   | What is the page's heading?                        | string | `Sign in`                     |
+| 2   | What label does the field a visitor fills in have? | string | `Password`                    |
+| 3   | Which plan does the price table name?              | string | `Pro`                         |
+| 4   | Where does the Buy link point? Give the address.   | regex  | `^https://shop\.example/buy$` |
+| 5   | How many links does the site menu have?            | regex  | `^(4\|four)$`                 |
 
 ### app.items
 
@@ -108,17 +110,17 @@ Five per page, 35 in all, written from the page source (the document's content) 
 
 ## Scoring
 
-An answer is correct when it matches. A fixed string matches when it is equal, ignoring case, surrounding space and quotes. A regular expression matches when it matches the whole answer line, ignoring case. A missing answer is wrong. A run that did not complete (a crash, a timeout, a refusal, a cut stream) is recorded with its reason, has no correct answers, and is counted apart.
+An answer is correct when it matches. A fixed string matches when it is equal, ignoring case, surrounding space and quotes. A regular expression matches when it matches the whole answer line, ignoring case. Before matching, a backslash before ASCII punctuation is removed from the answer, so a verbatim copy of the `.md`'s escaped text is correct. A missing answer is wrong. A run that did not complete (a crash, a timeout, a refusal, a cut stream) is recorded with its reason and counted apart: it is left out of both arms' totals of questions asked and correct answers. The answers are compared as a rate over completed runs only: correct answers divided by questions asked, for each arm. The number of not-completed runs per arm, with their reasons, is reported beside the rate.
 
 ## Measured
 
-- Correct answers per arm, out of the questions asked.
+- Correct answers per arm, out of the questions asked in completed runs, and the not-completed runs apart.
 - Input and output tokens per record: from the provider's usage on a paid run, from js-tiktoken 1.0.21 with `o200k_base` on a dry run. Each record is written once, as `<page>.<arm>.<n>`.
 - Not-completed runs per arm, with their reasons.
 - The pages' own tokens: the HTML and the `.md` of the seven pages, counted with js-tiktoken 1.0.21 and `o200k_base`.
 
 ## Favourable
 
-Quoted from roadmap 10a: "the `.md` files use at most half the HTML's tokens in total, and, where the questions were run, the model answers no fewer correctly from `.md` than from HTML".
+Quoted from roadmap 10a: "the `.md` files use at most half the HTML's tokens in total, and, where the questions were run, the model answers no fewer correctly from `.md` than from HTML". Read as the rate of correct answers over completed runs, `.md` no lower than HTML.
 
 The token half is read from the seven pages (404 tokens of `.md` against 21787 of HTML, Task 4's build). The answer half is read only where the questions were run; where they were not, the verdict says so and no claim follows about answers.
