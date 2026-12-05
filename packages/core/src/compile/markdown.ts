@@ -38,7 +38,7 @@ const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
 const tidy = (s: string) => s.replace(/ {2,}/g, ' ').trim()
 const dest = (href: string) =>
-  `<${href.replace(/[<>\s\\|]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)}>`
+  `<${href.replace(/[<>\s\\|]/g, encodeURIComponent)}>`
 
 /** What an element is written as whatever its children, or undefined. */
 function special(e: HtmlNode): string | undefined {
@@ -51,15 +51,17 @@ function special(e: HtmlNode): string | undefined {
 }
 
 /** The text of a node and everything in it, on one line. */
-function line(c: Child): string {
+function line(c: Child, inLink = false): string {
   if (typeof c === 'string') return text(c)
-  if (!isEl(c) || hidden(c)) return ''
+  if (!isEl(c) || hidden(c) || c.tag === 'template') return ''
   const sp = special(c)
   if (sp !== undefined) return ` ${sp} `
-  const inner = kids(c).map(line).join('')
+  const inner = kids(c)
+    .map(k => line(k, inLink || c.tag === 'a'))
+    .join('')
   if (c.tag === 'br') return ' '
   if (c.tag === 'a') {
-    if (attr(c, 'data-u') !== undefined) return inner
+    if (inLink || attr(c, 'data-u') !== undefined) return inner
     const href = attr(c, 'href')
     const t = tidy(inner)
     return href === undefined || !t ? inner : `[${t}](${dest(href)})`
@@ -105,13 +107,18 @@ function source(e: HtmlNode): string | undefined {
 
 function list(e: HtmlNode, out: string[]) {
   const mark = e.tag === 'ol' ? '1. ' : '- '
+  const tpl = kids(e).some(c => isEl(c) && c.tag === 'template' && !hidden(c))
   const items = kids(e).flatMap(c => {
+    if (isEl(c) && c.tag === 'template') return []
     const sub = blocks(isEl(c) && c.tag === 'li' ? kids(c) : [c], undefined)
     if (!sub.length) return []
     const pad = ' '.repeat(mark.length)
     return [mark + sub.join('\n\n').replace(/\n(?=.)/g, `\n${pad}`)]
   })
   if (items.length) out.push(items.join('\n'))
+  // a live list keeps its row template as its last child
+  const s = source(e)
+  if (tpl && s !== undefined) out.push(`Live content: ${escapeMarkdown(s)}`)
 }
 
 /** The paragraphs of some children; `src` is the `source` of the node with `data-l` they are the children of. */
@@ -126,7 +133,7 @@ function blocks(cs: Child[], src: string | undefined): string[] {
     if (typeof c === 'string') run += text(c)
     else if (!isEl(c) || c.raw !== undefined) continue
     else if (c.tag === 'template') {
-      if (src !== undefined) {
+      if (src !== undefined && !hidden(c)) {
         flush()
         out.push(`Live content: ${escapeMarkdown(src)}`)
       }
@@ -160,7 +167,7 @@ function blocks(cs: Child[], src: string | undefined): string[] {
 /**
  * The page's element tree as Markdown: `# title`, then its paragraphs, lists, tables and links. Syntax comes only from the
  * tags; every string is escaped by `escapeMarkdown`. `raw` nodes (styles, scripts, icons, data) and anything hidden are not
- * written. Never throws on a tree.
+ * written. Reads any tree of the depth a page has (recursion, no depth guard).
  */
 export function writeMarkdown(tree: HtmlNode, o: { title: string }): string {
   const head = `# ${escapeMarkdown(o.title)}`

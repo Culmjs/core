@@ -120,8 +120,8 @@ test('writeMarkdown writes the parts of a page', () => {
     [
       '# T',
       '## Menu',
-      '- [Link](<%2Fa%20b%3Ec>)'.replace('%2F', '/'),
-      'Image&#58; A \\*cat\\*'.replace('Image&#58;', 'Image:'),
+      '- [Link](</a%20b%3Ec>)',
+      'Image: A \\*cat\\*',
       '| Name | Price |\n| --- | --- |\n| a\\|b | 3 |',
       'Buy now',
       '### Products',
@@ -176,4 +176,52 @@ test('writeMarkdown gives the same text for the same tree', () => {
   )
   assert.equal(write(t), write(structuredClone(t)))
   assert.equal(write(t), '# T\n\na\n\n1. b\n')
+})
+
+const live = '{"source":"products"}'
+for (const tag of ['ul', 'ol'])
+  test(`writeMarkdown writes the row template of a live ${tag}`, () => {
+    const out = write(
+      el(
+        tag,
+        { 'data-l': live },
+        el('li', null, 'Static'),
+        el('template', null, el('li', null, 'row')),
+      ),
+    )
+    const m = tag === 'ul' ? '-' : '1.'
+    assert.equal(out, `# T\n\n${m} Static\n\nLive content: products\n`)
+  })
+
+test('writeMarkdown skips a template wherever line text is written, and a hidden one', () => {
+  const tpl = (t: string) => el('template', null, t)
+  assert.equal(write(el('p', null, 'a', tpl('T1'))), '# T\n\na\n')
+  assert.equal(write(el('div', null, el('span', null, tpl('T2')))), '# T\n')
+  assert.equal(
+    write(el('table', null, el('tr', null, el('td', null, tpl('T3'))))),
+    '# T\n\n|  |\n| --- |\n',
+  )
+  assert.equal(
+    write(
+      el('div', { 'data-l': live }, el('template', { 'aria-hidden': 'true' })),
+    ),
+    '# T\n',
+  )
+})
+
+test('writeMarkdown writes a link inside a link as text, and encodes unicode space in a destination', () => {
+  assert.equal(
+    write(
+      el(
+        'p',
+        null,
+        el('a', { href: '/o' }, 'x ', el('a', { href: '/i' }, 'y')),
+      ),
+    ),
+    '# T\n\n[x y](</o>)\n',
+  )
+  assert.equal(
+    write(el('p', null, el('a', { href: 'a\u2028b\u00a0c' }, 'x'))),
+    '# T\n\n[x](<a%E2%80%A8b%C2%A0c>)\n',
+  )
 })
