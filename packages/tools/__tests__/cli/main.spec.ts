@@ -529,13 +529,14 @@ test('formatLocated: file:line:column, the code or the check, the message, then 
   )
 })
 
-test('tools index exports exactly the twelve names', () => {
+test('tools index exports exactly the thirteen names', () => {
   assert.deepEqual(Object.keys(tools).sort(), [
     'approvePackage',
     'authoringSchema',
     'buildSite',
     'createMcpServer',
     'fileStore',
+    'folderMcpOptions',
     'loadFolder',
     'measureSince',
     'openProject',
