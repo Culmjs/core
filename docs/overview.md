@@ -281,7 +281,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | Timeline script                                                                   | 8,192 bytes                 |
 | GPU host script (`_culm/gpu.js`)                                                  | 9,513 bytes                 |
 | Shader source per page                                                            | 16,384 bytes                |
-| CSS per page                                                                      | 16,000 bytes                |
+| CSS per page (a site can change it: `limits.css` in `culm.json`)                  | 16,000 bytes                |
 | Elements per page                                                                 | 2,000                       |
 | Nesting depth                                                                     | 12                          |
 | Live, navigation and islands scripts, island modules and frame runtimes, together | 12,000 bytes (`appScripts`) |

@@ -6,6 +6,8 @@ import {
   checkBudgets,
   type PageStats,
 } from '../../src/compile/budgets.ts'
+import { optionProblems } from '../../src/compile/page.ts'
+import { createRegistry } from '../../src/registry/index.ts'
 import {
   ISLANDS_SCRIPT,
   FRAME_SCRIPT,
@@ -168,4 +170,61 @@ test('the tool script is reported and is not part of appScripts', () => {
     depth: 1,
   }
   assert.deepEqual(checkBudgets(stats), [])
+})
+
+test('a site can raise the CSS ceiling, and only that ceiling', () => {
+  assert.deepEqual(
+    checkBudgets({ ...ok, styleBytes: 64_000 }, { css: 64_000 }),
+    [],
+  )
+  const over = checkBudgets({ ...ok, styleBytes: 64_001 }, { css: 64_000 })
+  assert.equal(over.length, 1)
+  assert.equal(over[0]!.path, 'css')
+  assert.match(over[0]!.message, /css is 64001, the ceiling is 64000/)
+  // the others keep theirs
+  const more = checkBudgets({ ...ok, elements: 2_001 }, { css: 64_000 })
+  assert.deepEqual(
+    more.map(p => p.path),
+    ['elements'],
+  )
+  // with no setting the default stands
+  assert.equal(checkBudgets({ ...ok, styleBytes: 16_001 }, {}).length, 1)
+  assert.equal(checkBudgets({ ...ok, styleBytes: 16_001 }, undefined).length, 1)
+})
+
+test('css: false removes the CSS ceiling and no other', () => {
+  assert.deepEqual(
+    checkBudgets({ ...ok, styleBytes: 5_000_000 }, { css: false }),
+    [],
+  )
+  const ps = checkBudgets(
+    { ...ok, styleBytes: 5_000_000, depth: 13 },
+    { css: false },
+  )
+  assert.deepEqual(
+    ps.map(p => p.path),
+    ['depth'],
+  )
+})
+
+test('limits are checked as a compile option', () => {
+  const registry = createRegistry()
+  const refused = (limits: unknown) =>
+    optionProblems({ registry, limits: limits as never }).map(p => p.path)
+  assert.deepEqual(refused(undefined), [])
+  assert.deepEqual(refused({}), [])
+  assert.deepEqual(refused({ css: 1 }), [])
+  assert.deepEqual(refused({ css: false }), [])
+  for (const bad of [
+    { css: 0 },
+    { css: -5 },
+    { css: 1.5 },
+    { css: '64000' },
+    { css: true },
+    { css: null },
+    { elements: 5000 },
+    [],
+    'css',
+  ])
+    assert.deepEqual(refused(bad), ['limits'], JSON.stringify(bad))
 })

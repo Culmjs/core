@@ -17,6 +17,7 @@ import type {
   Problem,
   Registry,
   Row,
+  Limits,
 } from '@culmjs/core'
 import { ID_RE, PLAIN, SOURCES, isObj } from '../shared.ts'
 import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
@@ -265,6 +266,8 @@ export type ProjectConfig = {
   agents?: { mayTurnToolsOn?: boolean }
   /** `llms`: write llms.txt. (`gpu` is read into the registry, not kept here.) */
   features?: { llms?: boolean }
+  /** The CSS ceiling of a page, when the site moves it: a whole number from 1, or `false` for none. */
+  limits?: Limits
 }
 
 /**
@@ -366,7 +369,7 @@ export async function loadPlugins(
     } else if (!isObj(value))
       bad('INVALID_DOCUMENT', 'culm.json must be an object.')
     else {
-      const { plugins, out, images, features, host, agents } = value
+      const { plugins, out, images, features, host, agents, limits } = value
       if (agents !== undefined) {
         if (
           isObj(agents) &&
@@ -411,6 +414,31 @@ export async function loadPlugins(
               'features',
               'gpu',
             ])
+        }
+      }
+      if (limits !== undefined) {
+        if (!isObj(limits))
+          bad('INVALID_DOCUMENT', 'limits must be an object.', ['limits'])
+        else {
+          for (const key of Object.keys(limits))
+            if (key !== 'css')
+              bad(
+                'INVALID_DOCUMENT',
+                'Unknown limit. The CSS ceiling is the one a site can change.',
+                ['limits', key],
+              )
+          const css = limits.css
+          if (
+            css === false ||
+            (typeof css === 'number' && Number.isInteger(css) && css >= 1)
+          )
+            config.limits = { css }
+          else if (css !== undefined)
+            bad(
+              'INVALID_DOCUMENT',
+              'limits.css must be a whole number from 1, or false for no ceiling.',
+              ['limits', 'css'],
+            )
         }
       }
       if (images !== undefined) {

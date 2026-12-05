@@ -24,6 +24,9 @@ export const BUDGETS = {
   depth: 12,
 } as const
 
+/** What a site may change about the ceilings. Only the CSS ceiling is a site's to move: a number raises or lowers it, `false` removes it. */
+export type Limits = { css?: number | false }
+
 export type PageStats = {
   bytes: number
   styleBytes: number
@@ -60,7 +63,7 @@ const encoder = new TextEncoder()
 export const byteLength = (s: string): number => encoder.encode(s).length
 
 /** One problem per ceiling passed, path = the key in BUDGETS. Exactly at a ceiling passes. */
-export function checkBudgets(stats: PageStats): Problem[] {
+export function checkBudgets(stats: PageStats, limits?: Limits): Problem[] {
   const {
     base,
     states,
@@ -88,11 +91,17 @@ export function checkBudgets(stats: PageStats): Problem[] {
     ['elements', stats.elements],
     ['depth', stats.depth],
   ]
+  const ceiling = (key: keyof typeof BUDGETS): number =>
+    key === 'css' && limits?.css !== undefined
+      ? limits.css === false
+        ? Infinity
+        : limits.css
+      : BUDGETS[key]
   return measured
-    .filter(([key, n]) => n > BUDGETS[key])
+    .filter(([key, n]) => n > ceiling(key))
     .map(([key, n]) => ({
       code: 'RESOURCE_LIMIT_EXCEEDED',
       path: key,
-      message: `${key} is ${n}, the ceiling is ${BUDGETS[key]}`,
+      message: `${key} is ${n}, the ceiling is ${ceiling(key)}`,
     }))
 }

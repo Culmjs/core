@@ -11,6 +11,7 @@ import {
 import {
   API_VERSION,
   BUDGETS,
+  type Limits,
   FRAMEWORK_VERSION,
   MAX_DEPTH,
   MAX_NODES,
@@ -104,6 +105,8 @@ export type McpOptions = {
   ): ReturnType<typeof fetchFor>
   /** Folder sites: what the folder holds (fonts), read again for each measure. */
   held?(): ReturnType<typeof readHeld>
+  /** Folder sites: the ceilings culm.json moves. */
+  limits?: Limits
   /** Absent: `build` returns UNSUPPORTED_CAPABILITY. */
   build?(): Promise<
     { ok: true; manifest: Manifest } | { ok: false; problems: Problem[] }
@@ -834,7 +837,11 @@ export function createMcpServer(o: McpOptions): Server {
         name: s.name,
         revision: h.revision,
         ceilings: {
-          page: BUDGETS,
+          page: {
+            ...BUDGETS,
+            // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
+            ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
+          },
           nodes: MAX_NODES,
           treeDepth: MAX_DEPTH,
           operations: 200,
@@ -1525,6 +1532,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(o.executable ? { executable: o.executable } : {}),
           ...(o.files ? { files: await o.files() } : {}),
           ...(o.held ? await o.held() : {}),
+          ...(o.limits ? { limits: o.limits } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
         }
         const m =

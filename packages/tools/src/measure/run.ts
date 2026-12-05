@@ -6,6 +6,7 @@ import {
   pageScriptPolicy,
   policyMeta,
   type CompileOptions,
+  type Limits,
   type CompiledPage,
   walk,
   type Data,
@@ -44,6 +45,8 @@ export type MeasureInput = {
   fonts?: SiteFonts
   /** Icons the folder holds (`set:name`), as `readHeld` reads them. */
   icons?: SiteIcons
+  /** The site's own ceilings, from culm.json. */
+  limits?: Limits
   revision: number
   /** Page ids; default: every page that is on. */
   pages?: string[]
@@ -375,6 +378,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       availableMedia: input.files && mediaAddresses(input.files),
       fonts: input.fonts,
       icons: input.icons,
+      ...(input.limits ? { limits: input.limits } : {}),
     }
     const policy = browser
       ? deploymentPolicy(compileSite(doc, compileOptions))

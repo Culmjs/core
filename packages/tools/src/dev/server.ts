@@ -94,6 +94,7 @@ export async function startDev(
           availableMedia: mediaAddresses(files.hashes),
           fonts: project.held.fonts,
           icons: project.held.icons,
+          ...(project.config.limits ? { limits: project.config.limits } : {}),
         })
         found = [
           ...slugProblems(loaded.doc, loaded),

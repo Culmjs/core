@@ -874,3 +874,44 @@ test('only the plug-in that supplied the tool script is marked; a second script 
     rmSync(dir, { recursive: true })
   }
 })
+
+test('limits.css is a whole number from 1 or false; anything else is a problem at its place in culm.json', async () => {
+  const dir = project()
+  try {
+    const read = (limits: string) =>
+      loadPlugins(
+        dir,
+        files({ 'culm.json': `{ "plugins": [], "limits": ${limits} }` }),
+      )
+    for (const [text, css] of [
+      ['{ "css": 64000 }', 64000],
+      ['{ "css": 1 }', 1],
+      ['{ "css": false }', false],
+    ] as const) {
+      const r = await read(text)
+      assert.deepEqual(r.problems, [], text)
+      assert.deepEqual(r.config.limits, { css }, text)
+    }
+    assert.equal((await read('{}')).config.limits, undefined)
+    for (const text of [
+      '{ "css": 0 }',
+      '{ "css": -1 }',
+      '{ "css": 1.5 }',
+      '{ "css": "64000" }',
+      '{ "css": true }',
+      '{ "css": null }',
+    ]) {
+      const r = await read(text)
+      assert.equal(r.problems.length, 1, text)
+      assert.match(r.problems[0]!.message, /^limits\.css must be/)
+      assert.equal(r.config.limits, undefined, text)
+    }
+    const other = await read('{ "elements": 5000 }')
+    assert.equal(other.problems.length, 1)
+    assert.match(other.problems[0]!.message, /^Unknown limit/)
+    const flat = await read('5')
+    assert.match(flat.problems[0]!.message, /^limits must be an object/)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})

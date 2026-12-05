@@ -366,6 +366,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           'plugins',
           'out',
           'features',
+          'limits',
           'sourceFile',
           'settings',
         ].map(k => ({
@@ -400,6 +401,14 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         features: {
           type: 'object',
           properties: { gpu: { type: 'boolean' }, llms: { type: 'boolean' } },
+          additionalProperties: false,
+        },
+        // the one ceiling a site may move: the CSS of a page, in bytes, or false for none
+        limits: {
+          type: 'object',
+          properties: {
+            css: { anyOf: [{ type: 'integer', minimum: 1 }, { const: false }] },
+          },
           additionalProperties: false,
         },
         // a person's word on agents; `tools` is the key of the same name in site.json, never here

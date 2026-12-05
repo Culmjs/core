@@ -611,3 +611,54 @@ test('"llms": "yes" is refused with a problem at features.llms', async () => {
   assert.equal(hit.line, 2)
   assert.match(hit.message, /features\.llms/)
 })
+
+/** A copy of site-basic whose about page holds 700 text nodes, each with a colour of its own: far over 16,000 bytes of CSS. */
+async function heavy(culm?: string) {
+  const dir = await copyFixture('site-basic')
+  const nodes = Array.from({ length: 700 }, (_, i) => {
+    const c = (0x100000 + i * 997).toString(16).padStart(6, '0').slice(-6)
+    return `{ "id": "heavy${i}", "kind": "text", "name": "Heavy", "props": { "level": "p", "runs": [{ "text": "x" }] }, "style": { "base": { "color": "#${c}" } } },`
+  })
+  const about = join(dir, 'pages/about.json')
+  const t = await readFile(about, 'utf8')
+  await writeFile(
+    about,
+    t.replace('"children": [', `"children": [\n${nodes.join('\n')}`),
+  )
+  if (culm !== undefined) await writeFile(join(dir, 'culm.json'), culm)
+  return dir
+}
+
+test('a page over the CSS ceiling is refused, and builds when culm.json raises or removes the ceiling', async () => {
+  const refused = await buildSite(await openProject(await heavy()))
+  assert.equal(refused.ok, false)
+  assert.ok(
+    !refused.ok &&
+      refused.problems.some(
+        p =>
+          p.code === 'RESOURCE_LIMIT_EXCEEDED' &&
+          /^css is \d+, the ceiling is 16000$/.test(p.message),
+      ),
+    JSON.stringify(!refused.ok && refused.problems),
+  )
+  for (const limits of ['{ "css": 500000 }', '{ "css": false }']) {
+    const ok = await buildSite(
+      await openProject(
+        await heavy(`{ "plugins": [], "out": "dist", "limits": ${limits} }`),
+      ),
+    )
+    assert.ok(ok.ok, `${limits}: ${JSON.stringify(!ok.ok && ok.problems)}`)
+  }
+  // a ceiling below the page is still a ceiling
+  const low = await buildSite(
+    await openProject(
+      await heavy(
+        '{ "plugins": [], "out": "dist", "limits": { "css": 20000 } }',
+      ),
+    ),
+  )
+  assert.equal(low.ok, false)
+  assert.ok(
+    !low.ok && low.problems.some(p => /the ceiling is 20000$/.test(p.message)),
+  )
+})

@@ -338,6 +338,7 @@ export async function buildSite(
       availableMedia: mediaAddresses(hashes),
       fonts: project.held.fonts,
       icons: project.held.icons,
+      ...(project.config.limits ? { limits: project.config.limits } : {}),
     },
     project.config.features?.llms === true ? { llms: true } : undefined,
   )

@@ -1,4 +1,5 @@
 export { BUDGETS, checkBudgets } from './budgets.ts'
+export type { Limits } from './budgets.ts'
 export type { PageStats } from './budgets.ts'
 export { escapeHtml, writeHtml } from './html.ts'
 export type { HtmlNode } from './html.ts'

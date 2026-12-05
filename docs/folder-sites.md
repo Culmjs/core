@@ -49,7 +49,9 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
   // image generation is off until this key exists (an empty object `{}` is enough); a stray API key in the environment alone never starts it:
   // "images": { "provider": "gemini" | "openai" | "higgsfield" | "http", "model"?: "...", "endpoint"?: "..." }
   // a person's word that an agent may turn the site's declared tools on (see app/actions.md):
-  // "agents": { "mayTurnToolsOn": true }
+  // "agents": { "mayTurnToolsOn": true },
+  // the one ceiling a site may move: the CSS of a page, in bytes (default 16,000), or false for none:
+  // "limits": { "css": 64000 }
 }
 ```
 
@@ -58,6 +60,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 - `features.llms`: writes `llms.txt` at the site root and a Markdown twin of each page (`index.html.md`, `about/index.html.md`). New projects (`culm init`) have it on; an existing `culm.json` without it stays off, and then the build output is byte-equal to a build before the setting existed. See [app/reading.md](app/reading.md).
 - `host` says where the built site is served. It decides how the site policy is delivered: `_headers` for every host, plus `vercel.json` or `firebase.json` for those hosts, and `meta-only` for `github-pages`, which cannot send a header. See [app/policy.md](app/policy.md).
 - `packages` is a person's word about each package in `culm.lock.json`: `sources` binds each source the package asks for to a source of `site.json`, and `trusted: true` lets an island of the package run in the page when a node asks. It is written by hand; no operation writes it, and each key and value is judged and located. See [app/packages.md](app/packages.md).
+- `limits.css` moves the page budget for CSS (16,000 bytes by default): a whole number from 1 raises or lowers it, `false` removes it. It is the only ceiling a site can change; scripts, elements and nesting keep theirs. The build, `culm dev`, `culm check`, the `measure` tool and `describe` (its `ceilings.page.css`) all use it. A page over its ceiling is refused with `RESOURCE_LIMIT_EXCEEDED` naming `css`, and compiles nothing. A larger ceiling means larger blocking CSS on every page that uses it, so first paint gets slower; the 16,000-byte default is what the published comparisons were measured under. Written by hand, judged and located like the rest.
 - `agents.mayTurnToolsOn` lets an agent talking to `culm mcp` turn the site's declared tools on. Off unless the literal `true`. It is written by hand, and it is not the switch itself: that is `agents` in `site.json`. See [app/actions.md](app/actions.md).
 - `out` is the build folder. It may not be, or lie inside, `blocks`, `pages`, `pieces`, `data`, `islands`, `packages`, `assets`, `fonts`, `node_modules`, `.culm`, `site.json`, `culm.lock.json` or `culm.json`, and may not leave the project.
 

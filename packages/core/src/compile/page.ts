@@ -27,7 +27,13 @@ import {
   GPU_HOST_PATH,
 } from '../scripts/index.ts'
 import { checkedSite } from '../validate/validate.ts'
-import { BUDGETS, byteLength, checkBudgets, type PageStats } from './budgets.ts'
+import {
+  BUDGETS,
+  byteLength,
+  checkBudgets,
+  type Limits,
+  type PageStats,
+} from './budgets.ts'
 import {
   LIVE_INTEGRITY,
   LIVE_PATH,
@@ -89,6 +95,8 @@ export type CompileOptions = {
   icons?: SiteIcons
   /** Origins of a host that serves the site's own files from elsewhere. They are added to the policy for images, fonts and media. */
   assetOrigins?: string[]
+  /** The site's own ceilings, from `culm.json`; absent: the defaults in `BUDGETS`. */
+  limits?: Limits
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -190,8 +198,23 @@ export function optionProblems(o: CompileOptions): Problem[] {
             'assetOrigins',
           ),
         ]),
+    ...(o.limits === undefined ||
+    (isObjLimit(o.limits) &&
+      Object.keys(o.limits).every(k => k === 'css') &&
+      (o.limits.css === undefined ||
+        o.limits.css === false ||
+        (Number.isInteger(o.limits.css) && o.limits.css >= 1)))
+      ? []
+      : [
+          bad(
+            'limits must be {} or { css } with css a whole number from 1, or false.',
+            'limits',
+          ),
+        ]),
   ]
 }
+const isObjLimit = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** Defaults and what follows from the document: a page is at its slug. */
 export function resolve(doc: SiteDocument, o: CompileOptions) {
@@ -745,7 +768,9 @@ export function build(
       ...cutProblems(p.over),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
-      ...checkBudgets(stats).filter(b => !(p.over && b.path === 'elements')),
+      ...checkBudgets(stats, options.limits).filter(
+        b => !(p.over && b.path === 'elements'),
+      ),
     ],
   }
 }

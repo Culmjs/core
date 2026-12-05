@@ -618,6 +618,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         files: [...hashes, ...(await islandHashes(cwd))],
         fonts: project.held.fonts,
         icons: project.held.icons,
+        ...(project.config.limits ? { limits: project.config.limits } : {}),
         assets: p => readAsset(cwd, p),
       })
       for (const f of report.findings)
