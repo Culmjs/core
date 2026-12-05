@@ -1,0 +1,291 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { createMcpServer, folderMcpOptions, openProject } from '@culmjs/tools'
+import { sampleApp } from '../../__browser__/fixtures/sample-app.ts'
+import { edit } from '../cuj/kit.ts'
+
+// The exit test of part 10b: a product's own transport, its own sign-in, and the folder's options. No `listenLocal`.
+const TOKEN = 'product-sign-in-token'
+
+const closers: (() => Promise<void>)[] = []
+after(async () => {
+  for (const c of closers) await c()
+})
+
+/** The product: its sign-in is a fixed bearer; each request gets its own server and stateless transport. */
+async function product(dir: string) {
+  const options = {
+    ...(await folderMcpOptions(dir, await openProject(dir))),
+    jsonOps: false,
+  }
+  const http: Server = createServer(async (req, res) => {
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) {
+      res.writeHead(401).end('Sign in')
+      return
+    }
+    const server = createMcpServer(options)
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    })
+    res.on('close', () => void transport.close().then(() => server.close()))
+    await server.connect(transport)
+    await transport.handleRequest(req, res)
+  })
+  await new Promise<void>(r => http.listen(0, '127.0.0.1', r))
+  closers.push(
+    () =>
+      new Promise(r => {
+        http.close(() => r())
+        http.closeAllConnections()
+      }),
+  )
+  const url = new URL(
+    `http://127.0.0.1:${(http.address() as AddressInfo).port}/`,
+  )
+  const client = new Client({ name: 'remote', version: '0' })
+  await client.connect(
+    new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+    }),
+  )
+  closers.push(() => client.close())
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args })
+    const text = (r.content as { text: string }[])[0]!.text
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { error: r.isError === true, text, json: JSON.parse(text) as any }
+  }
+  return { call, url }
+}
+
+const rev = async (call: Awaited<ReturnType<typeof product>>['call']) =>
+  (await call('find', { id: 'hometitle' })).json.revision as number
+
+test('a remote caller is refused every person-only change, each with its rule', async t => {
+  const dir = await sampleApp(t)
+  await edit(dir, 'culm.json', ['agents'], { mayTurnToolsOn: true })
+  const project = await openProject(dir)
+  assert.deepEqual(project.loaded.problems, [])
+  const piece = project.loaded.doc!.components[0]!.id
+
+  // The restore case needs a revision that has tools on, and no remote caller can make one: a local server (the setting
+  // honoured there) turns them on and off again, as the person would with `culm agents on` and `off`.
+  const local = createMcpServer({
+    ...(await folderMcpOptions(dir, project, undefined, undefined, {
+      local: true,
+    })),
+    jsonOps: false,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const person = new Client({ name: 'person', version: '0' })
+  await Promise.all([local.connect(b), person.connect(a)])
+  let head = (
+    JSON.parse(
+      (
+        (
+          await person.callTool({
+            name: 'find',
+            arguments: { id: 'hometitle' },
+          })
+        ).content as { text: string }[]
+      )[0]!.text,
+    ) as { revision: number }
+  ).revision
+  let withTools = 0
+  for (const agents of [{ tools: true }, null]) {
+    const r = await person.callTool({
+      name: 'apply',
+      arguments: {
+        baseRevision: head,
+        key: `local${head}`,
+        ops: [{ op: 'setAgents', agents }],
+      },
+    })
+    assert.notEqual(r.isError, true, JSON.stringify(r.content))
+    head = JSON.parse((r.content as { text: string }[])[0]!.text).revision
+    withTools ||= head
+  }
+  await person.close()
+
+  const { call } = await product(dir)
+  const at = { page: 'home' }
+  const PERSON_ONLY: [string, string, Record<string, unknown>][] = [
+    ['setBackends', 'backends', { op: 'setBackends', backends: [] }],
+    [
+      'setOrigins',
+      'backends',
+      { op: 'setOrigins', origins: { img: ['https://cdn.example.com'] } },
+    ],
+    ['setGrants', 'grants', { op: 'setGrants', grants: [] }],
+    [
+      'setLiveSources drops a granted source',
+      'grants',
+      { op: 'setLiveSources', sources: [] },
+    ],
+    [
+      'setValues marks a secret',
+      'secret',
+      {
+        op: 'setValues',
+        values: [
+          {
+            name: 'q',
+            type: 'text',
+            initial: '',
+            keep: 'view',
+            secret: { backend: 'api' },
+          },
+        ],
+      },
+    ],
+    [
+      'setRequired false',
+      'protected',
+      { op: 'setRequired', tree: at, id: 'pw', required: false },
+    ],
+    [
+      'setSiteStyles widens textRange',
+      'textRange',
+      { op: 'setSiteStyles', styles: { textRange: { min: 8, max: 96 } } },
+    ],
+    [
+      'setAgents turns tools on',
+      'agents',
+      { op: 'setAgents', agents: { tools: true } },
+    ],
+    [
+      'setText in a package piece',
+      'package',
+      { op: 'setText', tree: { component: piece }, id: 'plan', text: 'Free' },
+    ],
+    [
+      'detach a use of a package piece',
+      'package',
+      { op: 'detach', tree: at, id: 'pt1' },
+    ],
+  ]
+  const seen = new Set<string>()
+  const before = await rev(call)
+  assert.equal(before, head)
+  for (const [name, rule, op] of PERSON_ONLY) {
+    const r = await call('apply', {
+      baseRevision: before,
+      key: name,
+      ops: [op],
+    })
+    assert.equal(r.error, true, `${name}: ${r.text}`)
+    assert.ok(
+      r.json.problems.some((p: { rule?: string }) => p.rule === rule),
+      `${name}: ${r.text}`,
+    )
+    seen.add(rule)
+  }
+  // the first local revision has tools on; the head has not
+  const restore = await call('restore', {
+    to: withTools,
+    baseRevision: before,
+    key: 'restore',
+  })
+  assert.equal(restore.error, true, restore.text)
+  assert.ok(
+    restore.json.problems.some((p: { rule?: string }) => p.rule === 'agents'),
+    restore.text,
+  )
+  seen.add('agents')
+  // a new veto rule in protect.ts fails here until it is added to the table
+  assert.deepEqual([...seen].sort(), [
+    'agents',
+    'backends',
+    'grants',
+    'package',
+    'protected',
+    'secret',
+    'textRange',
+  ])
+  assert.equal(await rev(call), before, 'nothing was applied')
+})
+
+test('a request without the bearer gets 401 and nothing is applied', async t => {
+  const dir = await sampleApp(t)
+  const { call, url } = await product(dir)
+  const before = await rev(call)
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'apply',
+        arguments: {
+          baseRevision: before,
+          key: 'k',
+          ops: [
+            {
+              op: 'setText',
+              tree: { page: 'home' },
+              id: 'hometitle',
+              text: 'X',
+            },
+          ],
+        },
+      },
+    }),
+  })
+  assert.equal(res.status, 401)
+  assert.equal(await rev(call), before)
+})
+
+test('a remote caller sees the shop piece as a reference, with none of its own text', async t => {
+  const dir = await sampleApp(t)
+  const piece = (await openProject(dir)).loaded.doc!.components[0]!.id
+  const { call } = await product(dir)
+  // `find` shows a use as an instance and finds none of the piece's words, whichever way it asks. That is scoping, not
+  // redaction: `find` does not reach a piece's tree at all. The redaction claim is the `read` assertion below.
+  const page = await call('find', { tree: 'home', full: true })
+  assert.match(page.text, /"id":"pt1"[^}]*"kind":"Instance"/)
+  for (const q of [
+    { text: 'Basic' },
+    { text: 'Checking stock' },
+    { id: 'plan' },
+  ])
+    assert.equal((await call('find', q)).json.total, 0, JSON.stringify(q))
+  // redaction: `read` of the piece's own tree gives the reference `opaquePackages` makes (its name and settings, not its nodes)
+  const tree = await call('read', { what: 'page', tree: { component: piece } })
+  assert.deepEqual(tree.json.rows, [
+    { id: 'table', kind: 'column', depth: 0, name: 'shop/price-table' },
+  ])
+  for (const r of [page, tree, await call('read', { what: 'site' })])
+    assert.doesNotMatch(r.text, /Basic|Checking stock|Buy/)
+})
+
+test('an allowed change still applies', async t => {
+  const dir = await sampleApp(t)
+  const { call } = await product(dir)
+  const before = await rev(call)
+  const r = await call('apply', {
+    baseRevision: before,
+    key: 'ok',
+    ops: [
+      {
+        op: 'setText',
+        tree: { page: 'home' },
+        id: 'hometitle',
+        text: 'Welcome back',
+      },
+    ],
+  })
+  assert.equal(r.error, false, r.text)
+  assert.equal(await rev(call), before + 1)
+})

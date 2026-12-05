@@ -153,7 +153,7 @@ Over MCP, `find` returns a node's tool entry with its input schema, and `update`
 Accepted by the owner:
 
 - **Once tools are on, an agent can declare a `send` tool that submits without the visitor**, even with the project setting off. `culm check` shows every tool and whether it waits; `confirm: "visitor"` makes a form's tool wait.
-- **With `mayTurnToolsOn` on, an agent can turn tools on**, with no person involved at either end. It is off by default and never honoured for a remote caller.
+- **With `mayTurnToolsOn` on, an agent can turn tools on**, with no person involved at either end. It is off by default and never honoured for a remote caller ([hosting the MCP server](../hosting-mcp.md)).
 - **No limit on tools per page or on description length**, and a name valid today may be refused once a protocol's limits are applied.
 
 Also true, and not prevented:

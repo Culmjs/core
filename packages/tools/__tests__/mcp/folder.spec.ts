@@ -517,7 +517,9 @@ test('MCP cannot turn tools on without the setting; with it written, the same ca
 test('the folder guard reads the setting as it is now, and anything but a readable literal true is off', async () => {
   const dir = await copyFixture('site-basic')
   const project = await openProject(dir)
-  const { allow } = await folderMcpOptions(dir, project)
+  const { allow } = await folderMcpOptions(dir, project, undefined, undefined, {
+    local: true,
+  })
   const doc = project.loaded.doc!
   const path = join(dir, 'culm.json')
   const refused = () => allow(ON, doc)?.rule
@@ -583,4 +585,25 @@ test('MCP restore to a revision with tools on needs the setting; protect still r
   assert.match(await readFile(join(dir, 'site.json'), 'utf8'), /"agents"/)
   // the restore never puts an older culm.json back
   assert.match(await readFile(join(dir, 'culm.json'), 'utf8'), /mayTurnToolsOn/)
+})
+
+test('folderMcpOptions: the setting is honoured only for a local caller, and the package exports the same function', async () => {
+  const dir = await copyFixture('site-basic')
+  await edit(dir, 'culm.json', SETTING, MAY)
+  const project = await openProject(dir)
+  const doc = project.loaded.doc!
+  const on = { ...doc, agents: { tools: true } } as typeof doc
+  const restoreOn = { op: 'restore', to: 0 } as const
+  const remote = (await folderMcpOptions(dir, project)).allow
+  assert.equal(remote(ON, doc)?.rule, 'agents')
+  assert.equal(remote(restoreOn, on, doc)?.rule, 'agents')
+  const local = (
+    await folderMcpOptions(dir, project, undefined, undefined, {
+      local: true,
+    })
+  ).allow
+  assert.equal(local(ON, doc), undefined)
+  assert.equal(local(restoreOn, on, doc), undefined)
+  const { folderMcpOptions: exported } = await import('@culmjs/tools')
+  assert.equal(exported, folderMcpOptions)
 })

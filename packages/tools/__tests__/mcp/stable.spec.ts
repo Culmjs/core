@@ -134,7 +134,7 @@ test('the tools README lists every export, and how many', async () => {
     'utf8',
   )
   const line = readme.match(/^`@culmjs\/tools` exports (\w+) names: .*$/m)!
-  assert.equal(line[1], 'twelve')
-  assert.equal(names.length, 12)
+  assert.equal(line[1], 'thirteen')
+  assert.equal(names.length, 13)
   for (const n of names) assert.ok(line[0].includes(`\`${n}\``), n)
 })

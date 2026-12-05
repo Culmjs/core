@@ -23,7 +23,9 @@ export async function serve(
 ) {
   const project = await openProject(dir)
   const server = createMcpServer(
-    await folderMcpOptions(dir, project, executable, fetchOptions),
+    await folderMcpOptions(dir, project, executable, fetchOptions, {
+      local: true,
+    }),
   )
   return { call: await connectClient(server), project }
 }

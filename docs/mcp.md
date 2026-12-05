@@ -41,7 +41,7 @@ const server = createMcpServer({
 })
 ```
 
-`createMcpServer` returns an unconnected SDK `Server`. Connect it to a transport yourself. `build` is `UNSUPPORTED_CAPABILITY` unless you pass a `build` function. A host that builds its own server this way does not get the package guards: `lockPackages`, the agent-read redaction `opaquePackages` and `scrubFinding` are not exported (of the guards only `protect` and `toolsOnGuard` are), so such a host must use the CLI's server or accept the gap.
+`createMcpServer` returns an unconnected SDK `Server`. Connect it to a transport yourself. `build` is `UNSUPPORTED_CAPABILITY` unless you pass a `build` function. A product that keeps its site as a folder gets the package guards and the agent-read redaction from `folderMcpOptions`, which is remote by default: see [hosting the MCP server](hosting-mcp.md). A host with its own store and packages is outside that recipe.
 
 ## Every reply
 
@@ -436,7 +436,7 @@ The token is not a sign-in and identifies nobody. It exists so that another prog
 ## What this does not do
 
 - No accounts, no identity, no audit of who called. A revision records that it came from Culm (or from a hand edit), not from whom.
-- No remote access. There is no option that listens beyond standard input and output or the local machine.
+- Remote access: supported by [the hosting recipe](hosting-mcp.md) only. `culm mcp` itself listens on standard input and output and on `127.0.0.1`.
 - `protect` is a rule for callers that use the tools. It does not stop a caller that can write the files (see "What this does not protect" in [folder-sites.md](folder-sites.md)).
 
 ## Fonts, icons, borders and aliases

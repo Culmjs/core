@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Problem, SiteDocument } from '@culmjs/core'
+import type { Allow } from '@culmjs/core/ops'
+import { buildSite, fileHashes } from '../build/bundle.ts'
+import { readAsset } from '../folder/files.ts'
+import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
+import { readHeld } from '../folder/held.ts'
+import { parseFile } from '../folder/jsonc.ts'
+import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
+import { openProject, type Project } from '../folder/project.ts'
+import { fileStore } from '../folder/store.ts'
+import { addPackage } from '../packages/add.ts'
+import {
+  opaquePackages,
+  packageNames,
+  scrubFinding,
+} from '../packages/agent.ts'
+import { isObj } from '../shared.ts'
+import { lockPackages, protect, toolsOnGuard } from './protect.ts'
+
+/**
+ * The options `culm mcp` serves a folder with. The map and the data are read again whenever the store reads the folder, so a later
+ * change, by a batch or by hand, is located and used as it is now. With `where.local` it is what `culm mcp` serves; without, the caller is remote and `mayTurnToolsOn` is never read.
+ */
+export async function folderMcpOptions(
+  cwd: string,
+  project: Project,
+  executable?: string,
+  fetchOptions?: FetchOptions,
+  // remote unless said otherwise: a caller that forgets the flag must not get the person's setting honoured
+  where: { local?: true } = {},
+) {
+  const { loaded } = project
+  let map = loaded.map
+  // what the authors of packages called their nodes, kept as the folder is read
+  let authored = loaded.doc ? packageNames(loaded.doc, map) : []
+  const packageLock = lockPackages(
+    id => map.pieceFile(id)?.startsWith('packages/') === true,
+    // the sources culm.json binds, read as it is now (a person may have changed it since the server started)
+    () => {
+      const bound: Record<string, string> = {}
+      try {
+        const v = parseFile(readFileSync(join(cwd, 'culm.json'), 'utf8')).value
+        const all = isObj(v) && isObj(v.packages) ? v.packages : {}
+        for (const [pkg, c] of Object.entries(all))
+          if (isObj(c) && isObj(c.sources))
+            for (const to of Object.values(c.sources))
+              if (typeof to === 'string') bound[to] = pkg
+      } catch {
+        // no culm.json to read: nothing is bound
+      }
+      return bound
+    },
+  )
+  // culm.json as it is now; anything that keeps it from being read is off
+  const mayTurnToolsOn = () => {
+    try {
+      return agentsMayTurnToolsOn(readFileSync(join(cwd, 'culm.json'), 'utf8'))
+    } catch {
+      return false
+    }
+  }
+  const allow: Allow = (op, doc, head) => {
+    const refused = protect(op, doc, head)
+    if (refused) return refused
+    // the setting is read only when the guard would refuse, and only for a local caller
+    const toolsOn = toolsOnGuard(op, doc, head)
+    if (toolsOn && !(where.local && mayTurnToolsOn())) return toolsOn
+    return packageLock(op, doc, head)
+  }
+  let data = loaded.data
+  const store = await fileStore(cwd, project.registry, {
+    onHead(now) {
+      map = now.map
+      data = now.data
+      if (now.doc) authored = packageNames(now.doc, now.map)
+      // Installed plugins and their registry are fixed for this MCP session.
+      // A later opt-out must not leave that registry's GPU grant usable.
+      if (project.registry.gpu?.enabled) {
+        const text = now.files.find(f => f.path === 'culm.json')?.text ?? ''
+        const config = parseFile(text, 1).value
+        if (
+          !isObj(config) ||
+          !isObj(config.features) ||
+          config.features.gpu !== true
+        )
+          return {
+            code: 'UNSUPPORTED_CAPABILITY',
+            file: 'culm.json',
+            path: 'features.gpu',
+            message:
+              'GPU support is no longer enabled. Reopen the folder session to use its current configuration.',
+          }
+      }
+    },
+  })
+  return {
+    store,
+    registry: project.registry,
+    site: 'site',
+    // name and version only: where a plug-in is on disk is not an agent's to read
+    plugins: project.plugins.loaded.map(({ name, npmVersion }) => ({
+      name,
+      npmVersion,
+    })),
+    get data() {
+      return data
+    },
+    // the guard of every session, and the one that keeps a package's own pieces as they were approved
+    // an agent reads the pieces of a package as references, never as the author's nodes and texts
+    redact: (doc: SiteDocument) => opaquePackages(doc, map),
+    scrubFinding: scrubFinding(() => authored),
+    allow,
+    folder: true,
+    cwd,
+    images: project.config.images,
+    executable,
+    // the hashes of assets/ and fonts/, read again for each measure
+    files: () => fileHashes(cwd),
+    // a Google family or generated image a batch names is fetched once into fonts/ or assets/gen/ (hosts are a parameter for fake tests)
+    fetch: (
+      ops: unknown[],
+      doc: SiteDocument,
+      offline?: boolean,
+      defer?: boolean,
+    ) =>
+      fetchFor(
+        cwd,
+        doc,
+        ops,
+        offline
+          ? {
+              ...fetchOptions,
+              images: project.config.images,
+              offline: true,
+              get: () => Promise.reject(new Error('no network for a replay')),
+            }
+          : { images: project.config.images, ...fetchOptions },
+        defer,
+      ),
+    held: () => readHeld(cwd),
+    assets: (p: string) => readAsset(cwd, p),
+    // a problem the store already located stays as it is
+    locate: <P extends Problem>(p: P): P =>
+      (p as { file?: string }).file ? p : (map.locateProblem(p) as P),
+    pageFile: (id: string) => map.pageFile(id),
+    // the folder may have changed since the server started
+    build: async () => buildSite(await openProject(cwd)),
+    // copies the package and returns its facts; nothing the agent can reach approves it
+    addPackage: (spec: string) => addPackage(cwd, spec, { fromAgent: true }),
+  }
+}
