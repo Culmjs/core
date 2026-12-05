@@ -518,7 +518,7 @@ The build with `features.llms` on; `md` is the twin file.
 
 ### Other figures
 
-| Figure                                   | Value                                                                                                           |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Client bundle, `client.js`, Brotli       | 128,818 B, unchanged from `cfa98ef` (`scripts/__tests__/build-client.spec.ts`; the writer is not in the client) |
-| Questions: a model on `.md` against HTML | not run, see [the exit record](../stage-10a-exit.md)                                                            |
+| Figure                                   | Value                                                                                                                                                                                   |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client bundle, `client.js`, Brotli       | Stage 10a adds 0 B to the client bundle: 128,818 B on this branch alone, 129,137 B once Stage 10c is merged (`scripts/__tests__/build-client.spec.ts`; the writer is not in the client) |
+| Questions: a model on `.md` against HTML | not run, see [the exit record](../stage-10a-exit.md)                                                                                                                                    |
