@@ -479,3 +479,46 @@ A different short spelling was built later: the outline spelling of [generative-
 Of the 18 components of A2UI v1.0's basic catalog, 12 map onto a Culm surface (10 by their props alone; `Image` and `Video` only if the host turns their URLs into asset ids). Only 3 of 18 map with no loss beyond style. No adapter was built (owner ruling 4). The scan of A2UI's published examples is in [the Stage 9 exit record](../stage-9-exit.md#the-a2ui-finding).
 
 **Owner item:** Safari and Firefox were not run. The 5,000 ms ceiling, like the batch ceiling above, still waits for a run on a quiet reference machine.
+
+## Stage 10a: Markdown twins
+
+Counted with `o200k_base` (`js-tiktoken` 1.0.21), Darwin 27.2.0 arm64, Node 26.13.1, on `cfa98ef` (the tables of the spike, `docs/spikes/stage-10a.md`, which is git-ignored). The behaviour is in [reading.md](reading.md).
+
+The sample application's live pages hold almost no server-rendered text, so these figures describe what a reader that does not run JavaScript gets, not what a person sees. Inline CSS and JS are most of each HTML file.
+
+### Text only, before the writer (Task 1)
+
+The text of the page, with scripts, styles and tags removed, against the built HTML. The rule from the roadmap: if the text is more than half the HTML's tokens in total, the Markdown writer is not built. It is 0.009, so the writer was built.
+
+| site       | page    | html tokens | text tokens | text/html |
+| ---------- | ------- | ----------: | ----------: | --------: |
+| app        | about   |        2642 |          18 |     0.007 |
+| app        | account |        3737 |          17 |     0.005 |
+| app        | index   |        4493 |          21 |     0.005 |
+| app        | items   |        4174 |          28 |     0.007 |
+| site-basic | about   |        2131 |          29 |     0.014 |
+| site-basic | index   |        2271 |          40 |     0.018 |
+| site-basic | menu    |        2339 |          51 |     0.022 |
+| total      |         |       21787 |         204 |     0.009 |
+
+### The twins, from the real build (Task 4)
+
+The build with `features.llms` on; `md` is the twin file.
+
+| site       | page    |  html |  md | md/html |
+| ---------- | ------- | ----: | --: | ------: |
+| app        | about   |  2642 |  44 |   0.017 |
+| app        | account |  3737 |  42 |   0.011 |
+| app        | index   |  4493 |  57 |   0.013 |
+| app        | items   |  4174 |  61 |   0.015 |
+| site-basic | about   |  2131 |  50 |   0.023 |
+| site-basic | index   |  2271 |  62 |   0.027 |
+| site-basic | menu    |  2339 |  88 |   0.038 |
+| total      |         | 21787 | 404 |   0.019 |
+
+### Other figures
+
+| Figure                                   | Value                                                                                                           |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Client bundle, `client.js`, Brotli       | 128,818 B, unchanged from `cfa98ef` (`scripts/__tests__/build-client.spec.ts`; the writer is not in the client) |
+| Questions: a model on `.md` against HTML | not run, see [the exit record](../stage-10a-exit.md)                                                            |
