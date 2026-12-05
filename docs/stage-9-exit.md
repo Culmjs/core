@@ -81,6 +81,24 @@ On 2026-12-04 the owner ruled that `./mcp-apps` ships and accepted its documente
 | ---------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Render, MCP Apps | The MCP Apps adapter is built and its exit test against ext-apps' AppBridge passes | That a product can serve a Culm surface as an MCP Apps view (SEP-1865, 2026-01-26), naming what the view does not do: partial input, theme, live streaming, no recovery from a missed patch: products send full state |
 
+### Host check, 2026-12-04
+
+A person ran `scripts/mcp-apps-host-check.ts` (a tool with a button and a form; every press and submit comes back through `culm_surface_event`) in real hosts, by hand, with computer use. Nothing was changed in the repository, and the test connectors, tunnel and configs were removed afterwards.
+
+| Host (engine)                                     | View drawn                 | Press                            | Submit                                              |
+| ------------------------------------------------- | -------------------------- | -------------------------------- | --------------------------------------------------- |
+| VS Code 1.148 Copilot Chat, agent mode (Electron) | yes, inline                | ok                               | ok with an empty field; a typed name was not tested |
+| ChatGPT in Chrome                                 | yes, inline                | ok                               | ok ("Sent: Ada")                                    |
+| ChatGPT in Safari                                 | yes, in a side panel       | ok, one click is one request     | ok                                                  |
+| claude.ai in Chrome                               | yes                        | ok                               | not retested                                        |
+| claude.ai in Safari                               | yes                        | ok                               | ok                                                  |
+| Claude desktop app, chat tab                      | yes (reported by the user) | ok (8 presses in the Claude log) | no submit in the log; unconfirmed                   |
+| Claude desktop app, Code tab                      | no: raw surface JSON       | n/a                              | n/a                                                 |
+
+No host raised an error. The Code tab of the Claude desktop app does not render MCP Apps views (a host limit). The first claude.ai run (Chrome, a first connector entry) called the tool and drew no view and no message; it did not reproduce in later runs with the default origin or `https://*.claudemcpcontent.com`, and the first attempt was not logged, so its cause is unknown. `_meta.ui.csp.resourceDomains` is not the cause: the test surface loads no images or fonts. In `--http` mode the server is stateless, so "Pressed 1 time" on every press is expected. Not checked: Firefox, a typed-name submit in VS Code, a form submit in the Claude desktop chat.
+
+A button outside a form is drawn without a border in every host (the base style gives only a form's own submit button a border and padding), so a product styles it with `setStyle`.
+
 `mcpAppsResource({ origin })` accepts only an https host (letters, digits, hyphens, dots), an optional port, and at most one leading `*.` before two or more labels, such as `https://*.example.com`. `https://*`, `https://*.com` and values with `;`, `,` or spaces throw a `TypeError`, because the host writes the origin into the view's policy.
 
 ## Changes outside the code

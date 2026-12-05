@@ -170,6 +170,8 @@ What the view does not do:
 - A failed `tools/call` is silent: the view drops an error answer, and the person sees nothing change.
 - Forms need `allow-forms`. A host must grant `allow-forms` to the view frame and to the sandbox proxy frame for a form submit to reach the product: a nested frame keeps the restrictions of the frame around it. The reference host grants it to both. A press and a link do not need it.
 
+A button outside a form is drawn without a border or padding: the base style gives only a form's own submit button a button look, so a product styles other buttons with `setStyle`.
+
 The view draws each patch as it arrives, with no frame drain. A browser does not paint a hidden frame, so a view the person cannot see shows its last state when it is shown.
 
 A later path, not built: the view could poll an app-only tool for the next patches, to follow a stream while the model is still writing.
