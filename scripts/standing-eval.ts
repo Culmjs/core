@@ -20,7 +20,7 @@ const REPO = join(import.meta.dirname, '..')
 /** `paid` is the harness's own paid command. */
 export const HARNESSES: Record<
   Measurement,
-  { path: string; paid?: string[]; cannotRun?: string }
+  { path: string; paid?: string[]; out?: string; cannotRun?: string }
 > = {
   build: {
     path: 'packages-private/agent-compare/run.ts',
@@ -30,8 +30,13 @@ export const HARNESSES: Record<
   render: {
     path: 'packages-private/render-compare-v2/run.ts',
     paid: ['--phase', 'main', '--paid'],
+    out: 'packages-private/render-compare-v2/out/runs/main',
   },
-  read: { path: 'packages-private/read-compare/run.ts', paid: ['--paid'] },
+  read: {
+    path: 'packages-private/read-compare/run.ts',
+    paid: ['--paid'],
+    out: 'packages-private/read-compare/records-<protocol id>',
+  },
 }
 
 const POSITIONING: Record<Measurement, string> = {
@@ -65,7 +70,12 @@ export function withdraw(
   }
 }
 
-type Outcome = { ran: boolean; cause?: string }
+type Outcome = { ran: boolean; cause?: string; out?: string }
+
+const mask = (t: string) => {
+  const k = process.env.AI_GATEWAY_API_KEY
+  return k ? t.split(k).join('[key]') : t
+}
 
 function attempt(m: Measurement, root: string, paid: boolean): Outcome {
   const h = HARNESSES[m]
@@ -89,12 +99,22 @@ function attempt(m: Measurement, root: string, paid: boolean): Outcome {
     { encoding: 'utf8', cwd: REPO },
   )
   // A refusal is not a verdict. shortcut: a finished run is not turned into a Result here, add it to results.json from the harness's own analysis.
-  if (p.status !== 0)
+  if (p.status !== 0) {
+    const msg = mask(
+      (p.stderr || p.stdout || `exit ${p.status}`)
+        .trim()
+        .split('\n')
+        .slice(0, 3)
+        .join(' / '),
+    )
     return {
       ran: false,
-      cause: `harness refused or failed: ${(p.stderr || p.stdout || `exit ${p.status}`).trim().split('\n').slice(0, 3).join(' / ')}`,
+      cause: p.stderr.startsWith('Refusing to start')
+        ? `refused: ${msg}`
+        : `stopped (exit ${p.status}), paid calls may have been made: ${msg}`,
     }
-  return { ran: true }
+  }
+  return { ran: true, out: h.out }
 }
 
 export function report(
@@ -114,7 +134,7 @@ export function report(
     return {
       m,
       w,
-      line: `| ${m} | ${o.ran ? 'run' : `not run: ${o.cause}`} | ${latest ? `${latest.date} (${latest.report})` : 'none'} | ${latest?.release ?? '-'} | ${latest ? (latest.favourable ? 'yes' : `no${latest.note ? ` (${latest.note})` : ''}`) : '-'} | ${w.withdraw ? 'yes' : 'no'} | ${w.why} |`,
+      line: `| ${m} | ${o.ran ? `run: no result recorded yet; add it to results.json from the harness's analysis (${o.out})` : `not run: ${o.cause}`} | ${latest ? `${latest.date} (${latest.report})` : 'none'} | ${latest?.release ?? '-'} | ${latest ? (latest.favourable ? 'yes' : `no${latest.note ? ` (${latest.note})` : ''}`) : '-'} | ${w.withdraw ? 'yes' : 'no'} | ${w.why} |`,
     }
   })
   const apply = rows
@@ -129,27 +149,60 @@ export function report(
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...rows.map(r => r.line),
     '',
+    'A measurement marked "run" has no verdict in this table: a clean paid run needs a Result added to results.json by hand.',
+    '',
     '## Positioning rows that apply',
     '',
-    ...(apply.length ? apply : ['None apply.']),
+    ...(apply.length ? apply : ['none apply']),
     '',
-  ]
-    .join('\n')
-    .replace('None apply.', 'none apply')
+  ].join('\n')
+}
+
+const fail = (m: string): never => {
+  console.error(m)
+  process.exit(2)
+}
+function loadResults(file: string): Result[] {
+  if (!existsSync(file)) return []
+  let j: unknown
+  try {
+    j = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (e) {
+    return fail(`${file} is not valid JSON: ${(e as Error).message}`)
+  }
+  const str = (v: unknown, re: RegExp) => typeof v === 'string' && re.test(v)
+  const ok = (r: Record<string, unknown> | null) =>
+    !!r &&
+    str(r.measurement, /^(build|render|read)$/) &&
+    str(r.date, /^\d{4}-\d{2}-\d{2}$/) &&
+    str(r.release, /^\d+\.\d+\.\d+/) &&
+    typeof r.favourable === 'boolean' &&
+    typeof r.report === 'string' &&
+    (r.note === undefined || typeof r.note === 'string')
+  if (!Array.isArray(j) || !j.every(ok))
+    return fail(
+      `${file} must be an array of Result entries (measurement, date, release, favourable, report, optional note)`,
+    )
+  return j as Result[]
 }
 
 if (import.meta.main) {
   const a = process.argv.slice(2)
-  const get = (k: string) => (a.includes(k) ? a[a.indexOf(k) + 1] : undefined)
+  const get = (k: string) => {
+    const i = a.indexOf(k)
+    if (i < 0) return undefined
+    const v = a[i + 1]
+    if (v === undefined || v.startsWith('--')) return fail(`${k} needs a value`)
+    return v
+  }
   const root = get('--root') ?? REPO
   const date = get('--date') ?? new Date().toISOString().slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
+    fail(`--date must be YYYY-MM-DD, got ${date}`)
   const current: string = JSON.parse(
     readFileSync(join(REPO, 'packages/core/package.json'), 'utf8'),
   ).version
-  const file = join(root, 'docs/evaluation/results.json')
-  const results: Result[] = existsSync(file)
-    ? JSON.parse(readFileSync(file, 'utf8'))
-    : []
+  const results = loadResults(join(root, 'docs/evaluation/results.json'))
   const outcomes = Object.fromEntries(
     (['build', 'render', 'read'] as const).map(m => [
       m,

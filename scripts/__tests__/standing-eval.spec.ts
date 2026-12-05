@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -111,7 +112,100 @@ test('with --paid, a harness that refuses is "not run" with its refusal as the c
   )
   assert.match(
     out,
-    /\| read \| not run: harness refused or failed: Refusing to start: protocol not frozen/,
+    /\| read \| not run: refused: Refusing to start: protocol not frozen/,
   )
   assert.ok(!out.includes(SENTINEL))
+})
+
+function paidRun(
+  root: string,
+  env: Record<string, string | undefined>,
+  extra: string[] = [],
+) {
+  return spawnSync(
+    process.execPath,
+    [
+      '--conditions=@culmjs/source',
+      '--import',
+      'tsx',
+      script,
+      '--root',
+      root,
+      '--date',
+      '2026-12-05',
+      '--paid',
+      ...extra,
+    ],
+    {
+      env: {
+        ...process.env,
+        AI_GATEWAY_API_KEY: undefined,
+        ...env,
+      } as NodeJS.ProcessEnv,
+      encoding: 'utf8',
+    },
+  )
+}
+function standIn(root: string, body: string) {
+  mkdirSync(join(root, 'packages-private/read-compare'), { recursive: true })
+  writeFileSync(join(root, 'packages-private/read-compare/run.ts'), body)
+}
+
+test('a clean paid run says no result is recorded and where to add it', () => {
+  const root = tempRoot()
+  standIn(root, "console.log('done')\n")
+  const r = paidRun(root, { AI_GATEWAY_API_KEY: SENTINEL })
+  assert.match(
+    r.stdout,
+    /\| read \| run: no result recorded yet; add it to results\.json from the harness's analysis \(packages-private\/read-compare\/records-/,
+  )
+  assert.match(r.stdout, /needs a Result added to results\.json by hand/)
+})
+
+test('a harness that prints the key and stops partway: key masked, wording says paid calls may have been made', () => {
+  const root = tempRoot()
+  standIn(
+    root,
+    `console.log('key ${SENTINEL}'); console.error('boom ${SENTINEL}'); process.exit(3)\n`,
+  )
+  const r = paidRun(root, { AI_GATEWAY_API_KEY: SENTINEL })
+  assert.match(r.stdout, /stopped \(exit 3\), paid calls may have been made/)
+  assert.ok(!r.stdout.includes(SENTINEL) && !r.stderr.includes(SENTINEL))
+  assert.ok(
+    !readFileSync(join(root, 'docs/evaluation/2026-12-05.md'), 'utf8').includes(
+      SENTINEL,
+    ),
+  )
+})
+
+test('--paid with the key unset starts no harness', () => {
+  const root = tempRoot()
+  standIn(
+    root,
+    `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(join(root, 'started'))}, '1')\n`,
+  )
+  const r = paidRun(root, {})
+  assert.match(r.stdout, /\| read \| not run: AI_GATEWAY_API_KEY is not set/)
+  assert.match(r.stdout, /\| render \| not run: harness missing/)
+  assert.equal(existsSync(join(root, 'started')), false)
+})
+
+test('bad flags and a malformed results.json are errors', () => {
+  const root = tempRoot()
+  const raw = (...args: string[]) =>
+    spawnSync(
+      process.execPath,
+      ['--conditions=@culmjs/source', '--import', 'tsx', script, ...args],
+      { encoding: 'utf8' },
+    ).status
+  assert.equal(raw('--root', root, '--date', '../x'), 2)
+  assert.equal(raw('--root'), 2)
+  assert.equal(raw('--root', '--paid'), 2)
+  writeFileSync(
+    join(root, 'docs/evaluation/results.json'),
+    '[{"measurement":"x"}]',
+  )
+  assert.equal(raw('--root', root), 2)
+  writeFileSync(join(root, 'docs/evaluation/results.json'), '{nope')
+  assert.equal(raw('--root', root), 2)
 })
