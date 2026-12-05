@@ -109,6 +109,10 @@ Then make the surface with the same calls as in server mode, and send each patch
 - It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
 - Values from `onAction` must still be checked by your server.
 
+## Package pieces
+
+`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](../../docs/app/surfaces.md#package-pieces). The client bundle is 129,137 B Brotli with this (ceiling 135,000).
+
 ## Streaming
 
 A model can write operations one per line. `surface.stream()` checks and applies each line as it arrives, in both modes. The rules are in [generative-ui.md](../../docs/app/generative-ui.md).

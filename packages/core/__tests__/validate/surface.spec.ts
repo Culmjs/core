@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Node, SiteDocument } from '../../src/document/index.ts'
+import type { Component, Node, SiteDocument } from '../../src/document/index.ts'
+import { readFileSync } from 'node:fs'
+import { compileSurface } from '../../src/compile/index.ts'
+import { plan } from '../../src/ops/index.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import type { Registry } from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
@@ -719,4 +722,211 @@ test('a marked node may not sit where it may not be drawn', () => {
   assert.deepEqual(found(surfaceDoc(list('tasks', [form(true)]))), refusedOne)
   assert.deepEqual(found(surfaceDoc(list('tasks', [form()]))), [])
   assert.deepEqual(found(under({}, form(true))), [])
+})
+
+// Package pieces: the profile names them, and an instance's unrolled tree is checked like any node.
+// `settings` is the folder loader's own field; a document has `props`
+const piece = (file: string, id: string): Component => {
+  const c = JSON.parse(
+    readFileSync(
+      new URL(
+        `../../../surface/__tests__/pieces/pkg/${file}.json`,
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  )
+  // the loader adds each node's `slot` and keeps `settings` to itself
+  delete c.settings
+  const slotted = (w: Node): Node => ({
+    ...w,
+    slot: {},
+    ...(w.children && { children: w.children.map(slotted) }),
+  })
+  return { ...c, id, root: slotted(c.root), props: [], variants: [] }
+}
+const withAction = () => piece('card', 'card')
+/** The card as a surface may hold it: the fixture's button without its action. */
+const plainCard = () => {
+  const c = withAction()
+  delete c.root.children![1]!.action
+  return c
+}
+const stock = () => piece('stock', 'stock')
+const use = (id = 'i1', more: object = {}) =>
+  n(id, 'instance', { component: 'card', ...more })
+const withPieces = (comps: Component[], ...kids: Node[]) => {
+  const d = surfaceDoc(...kids)
+  d.components = comps
+  return d
+}
+const PIECES = { ...PROFILE, pieces: ['card'] }
+
+test('a document holding a named piece has no surface problems', () => {
+  const d = withPieces([plainCard()], use())
+  assert.deepEqual(found(d, PIECES), [])
+})
+
+test('an instance of a piece the profile does not name gets surface.piece', () => {
+  const d = withPieces([plainCard()], use())
+  assert.deepEqual(
+    found(d, { ...PROFILE, pieces: [] }).filter(x => x[1] === 'surface.piece'),
+    [['POLICY_VIOLATION', 'surface.piece', 'i1']],
+  )
+  assert.deepEqual(
+    found(d).filter(x => x[1] === 'surface.piece'),
+    [['POLICY_VIOLATION', 'surface.piece', 'i1']],
+  )
+})
+
+test('a component the profile does not name gets surface.document', () => {
+  const d = withPieces([plainCard(), stock()])
+  assert.deepEqual(
+    found(d, PIECES).filter(x => x[1] === 'surface.document'),
+    [['POLICY_VIOLATION', 'surface.document', undefined]],
+  )
+  assert.deepEqual(
+    found(withPieces([plainCard()])).map(x => x[1]),
+    ['surface.document'],
+  )
+})
+
+test('a piece with an island is refused, though it is named', () => {
+  const d = withPieces([stock()])
+  assert.ok(
+    found(d, { ...PROFILE, pieces: ['stock'] }).some(
+      x => x[1] === 'surface.island' && x[2] === 'stock',
+    ),
+  )
+})
+
+test("a piece's own action: a surface may hold it, a site refuses it", () => {
+  const d = withPieces([withAction()], use())
+  assert.deepEqual(found(d, PIECES), [])
+  assert.deepEqual(
+    validateSite(d, surfaceRegistry()).map(x => [x.rule, x.nodeId]),
+    [['surface.action', 'go']],
+  )
+})
+
+test('an instance override or setting cannot carry what a node cannot', () => {
+  const extra = (): Component => ({
+    id: 'extra',
+    name: 'Extra',
+    props: [
+      { key: 'pic', label: 'Pic', type: 'image', part: 'pic', field: 'asset' },
+    ],
+    variants: [],
+    root: n('xr', 'column', {
+      children: [
+        n('pic', 'image', { props: { alt: 'a' } }),
+        n('fm', 'form', {
+          children: [n('pw', 'field', { props: { name: 'name', label: 'P' } })],
+        }),
+      ],
+    }),
+  })
+  const bad = 'https://evil.test/x'
+  const cases: [string, string, object, string][] = [
+    [
+      'text link file',
+      'card',
+      {
+        title: {
+          props: { runs: [{ text: 'x', link: { file: bad } }] },
+        },
+      },
+      'surface.src',
+    ],
+    [
+      'button link file',
+      'card',
+      { go: { props: { link: { file: bad } } } },
+      'surface.src',
+    ],
+    ['opens', 'card', { go: { props: { opens: 'l' } } }, 'surface.overlay'],
+    [
+      'fixed',
+      'card',
+      { title: { style: { base: { position: 'fixed' } } } },
+      'surface.overlay',
+    ],
+    ['image src', 'extra', { pic: { props: { src: bad } } }, 'surface.src'],
+    [
+      'image assetId',
+      'extra',
+      { pic: { props: { assetId: bad } } },
+      'surface.src',
+    ],
+    [
+      'password',
+      'extra',
+      { pw: { props: { input: 'password' } } },
+      'surface.password',
+    ],
+  ]
+  for (const [name, component, overrides, rule] of cases) {
+    const d = withPieces(
+      [plainCard(), extra()],
+      n('i1', 'instance', { component, overrides }),
+    )
+    const profile = { ...PROFILE, pieces: ['card', 'extra'] }
+    assert.deepEqual(
+      found(d, profile).filter(x => x[1] === rule).length > 0,
+      true,
+      name,
+    )
+  }
+  // a setting that writes an image address
+  const viaSet = withPieces(
+    [extra()],
+    n('i1', 'instance', { component: 'extra', set: { pic: bad } }),
+  )
+  assert.ok(
+    found(viaSet, { ...PROFILE, pieces: ['extra'] }).some(
+      x => x[1] === 'surface.src',
+    ),
+  )
+  assert.deepEqual(found(withPieces([plainCard()], use()), PIECES), [])
+})
+
+test('plan with a surface profile refuses an op aimed at a piece tree', () => {
+  const d = withPieces([plainCard()], use())
+  const op = {
+    op: 'setText',
+    tree: { component: 'card' },
+    id: 'title',
+    text: 'x',
+  }
+  const r = plan(
+    d,
+    surfaceRegistry(),
+    { site: 's', baseRevision: 0, key: 'k', ops: [op] } as never,
+    undefined,
+    PIECES,
+  )
+  assert.equal(r.ok, false)
+  if (r.ok) return
+  assert.deepEqual(
+    r.problems.map(x => [x.code, x.rule, x.path]),
+    [['POLICY_VIOLATION', 'surface.piece', 'tree']],
+  )
+  // without a surface profile it is not this rule's business
+  const site = plan(d, surfaceRegistry(), {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [op],
+  } as never)
+  assert.ok(site.ok || site.problems.every(x => x.rule !== 'surface.piece'))
+})
+
+test('a profile whose pieces is not a list of texts names nothing', () => {
+  const d = withPieces([plainCard()], use())
+  const bad = { ...PROFILE, pieces: 'card-and-more' } as never
+  assert.ok(found(d, bad).some(x => x[1] === 'surface.piece'))
+  assert.equal(
+    compileSurface(d, { registry: surfaceRegistry(), profile: bad }).ok,
+    false,
+  )
 })

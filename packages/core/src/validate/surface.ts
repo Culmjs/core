@@ -15,6 +15,7 @@ import { ASSET_RE } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
 import { textBad } from './tools.ts'
+import { unrollEnv, unrollInstances } from './unroll.ts'
 
 /** What is around a node. */
 type Around = {
@@ -171,6 +172,10 @@ export function surfaceProblems(
     })
   }
 
+  // a string would match by substring
+  const own = (id: string) =>
+    Array.isArray(profile.pieces) && profile.pieces.includes(id)
+
   const shape = 'A surface is one page, home, with the top block homeroot.'
   const [page] = doc.pages
   if (doc.pages.length !== 1 || page!.id !== 'home') refuse('document', shape)
@@ -178,8 +183,13 @@ export function surfaceProblems(
     refuse('document', shape, idOf(page!.root))
   if (doc.navigation !== undefined)
     refuse('document', 'A surface cannot set navigation.')
-  if (doc.components.length)
-    refuse('document', 'A surface cannot have components.')
+  // a piece is a component the host names; a surface never adds or removes one
+  for (const c of doc.components)
+    if (!own(c.id))
+      refuse(
+        'document',
+        'A surface cannot have a component its profile does not name.',
+      )
   for (const part of [doc.header, doc.footer]) {
     const { children, props, style, state, on } = part
     if ([children, props, style, state, on].some(present))
@@ -208,14 +218,17 @@ export function surfaceProblems(
     repeat.group === undefined &&
     !!registry.source(repeat.source)?.key
 
-  eachNode(doc, (w, around) => {
+  const check = (w: Obj, around: Around) => {
     const id = idOf(w)
     const no = (rule: string, what: string) =>
       refuse(rule, `A surface cannot have ${what}.`, id)
     const { kind } = w
     if (kind === 'island') no('island', 'an island')
     else if (kind === 'embed') no('embed', 'an embed')
-    else if (!profile.kinds.includes(kind as string))
+    else if (kind === 'instance') {
+      if (!own(w.component as string))
+        no('piece', 'a piece its profile does not name')
+    } else if (!profile.kinds.includes(kind as string))
       no('kind', 'a kind its profile does not list')
     if (w.tool !== undefined || w.acts !== undefined) no('tool', 'tools')
     if (w.live !== undefined) no('backend', 'live data')
@@ -318,7 +331,14 @@ export function surfaceProblems(
           if (pinned(decl)) no('overlay', 'a pinned or fixed block')
           if (scrolls(decl)) no('trigger', 'a style that reacts to scrolling')
         }
-  })
+  }
+  eachNode(doc, check)
+  // an instance's overrides and settings are not stored nodes: check what it draws
+  if (doc.components.length) {
+    const env = unrollEnv(doc, registry.kinds())
+    for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
+      visit(unrollInstances(root, doc.components, env), check)
+  }
   return out
 }
 

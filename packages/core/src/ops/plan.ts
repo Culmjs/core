@@ -302,6 +302,16 @@ function runOps(
           ).problems,
           i,
         )
+      // a piece's own tree is closed to a surface
+      if (surface && isObj(op.tree) && 'component' in op.tree)
+        return fail(
+          refuse(
+            'POLICY_VIOLATION',
+            "A surface cannot change a piece's own tree.",
+            { path: 'tree', rule: 'surface.piece' },
+          ).problems,
+          i,
+        )
       let veto: Problem | undefined
       try {
         veto = allow?.(op as Op, work)
