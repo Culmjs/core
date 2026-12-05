@@ -36,6 +36,6 @@
     "release": "0.0.0",
     "favourable": false,
     "report": "docs/comparison/stage-10d-build.md",
-    "note": "measured on the Culm packages of about 2026-11-28, not main (cached harness install); to be rerun. ruling 24: 3 of 4 criteria held there; 9 of 36 culm runs changed site.json centreMaxWidth outside the request"
+    "note": "not a result on main: the first run measured the cached 2026-11-28 build, and the rerun on main was refused at the first call because the harness's Culm arm still uses the removed starter's site shape; fixtures to be ported (ruling 22). ruling 24 on the 2026-11-28 build: 3 of 4 criteria held; 9 of 36 culm runs changed site.json centreMaxWidth"
   }
 ]

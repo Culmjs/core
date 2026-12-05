@@ -1,6 +1,6 @@
 # What the website may say, 2026-12-05
 
-Keyed to the roadmap's "Positioning and the website". Each claim names its record. This page proposes wording; nothing on the live site has been changed. Code under test: `main`, release 0.0.0, for Read and Render. **The Build figures and the Astro rerun below were measured on the Culm packages of about 2026-11-28, not on `main`** (see the corrections in `stage-10d-build.md` and `stage-10d-astro-rerun.md`); they are not to be published until rerun. The standing evaluation is `docs/evaluation/2026-12-05.md`. Its "run this time" column says "not run" because the script only counts runs it started itself; the runs behind each row are the ones in the linked records.
+Keyed to the roadmap's "Positioning and the website". Each claim names its record. This page proposes wording; nothing on the live site has been changed. Code under test: `main`, release 0.0.0, for Read and Render. **The Build figures below were measured on the Culm packages of about 2026-11-28, not on `main`, and a rerun on `main` has no valid result** (see `stage-10d-build.md`); they are not to be published. The Astro rerun in the last section is on `main`. The standing evaluation is `docs/evaluation/2026-12-05.md`. Its "run this time" column says "not run" because the script only counts runs it started itself; the runs behind each row are the ones in the linked records.
 
 | Row                    | Applies?                   | The site may say                                               |
 | ---------------------- | -------------------------- | -------------------------------------------------------------- |
@@ -31,7 +31,7 @@ No sentence that these favour Culm: ruling 24's "zero changes outside the reques
 
 ## The Astro and GSAP comparison (the site's `/compare` page)
 
-This is not a roadmap row, and the standing evaluation does not track it. The page shows the 2026-11-26 trial. The Culm arm was rerun once on 2026-12-05 (`docs/comparison/stage-10d-astro-rerun.md`): the static briefs still lead (36% less session time, 32% fewer output tokens, 23% less cost against the published Astro figures), the motion briefs lead on session time and shipped JavaScript but not on cost or output tokens in that draw. Until the page is refreshed, it should say "recorded 2026-11-26" beside its figures. Astro was not rerun.
+This is not a roadmap row, and the standing evaluation does not track it. The page shows the 2026-11-26 trial. The Culm arm was rerun on `main` (`0a7425e`) on 2026-12-05, 8 sessions (`docs/comparison/stage-10d-astro-rerun.md`): all accepted. Static briefs: 52.1 s median session against 119.8 s, 9,982 output tokens against 21,224, $0.1111 against $0.2098, phone LCP 210 ms against 426 ms. Motion briefs: 90.9 s against 114.8 s, 18,425 output tokens against 22,585, $0.1532 against $0.1588 (inside the noise), 7,796 B of JavaScript against 113,762 B. The Astro figures are the published 2026-11-26 ones; Astro was not rerun. One session per brief. If the page is refreshed, it should state both dates, and the design scores (which favour Astro) were not rerun.
 
 ## Not for the site
 
