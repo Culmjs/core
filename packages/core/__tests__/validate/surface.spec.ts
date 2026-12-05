@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Component, Node, SiteDocument } from '../../src/document/index.ts'
 import { readFileSync } from 'node:fs'
+import { compileSurface } from '../../src/compile/index.ts'
 import { plan } from '../../src/ops/index.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import type { Registry } from '../../src/registry/index.ts'
@@ -918,4 +919,14 @@ test('plan with a surface profile refuses an op aimed at a piece tree', () => {
     ops: [op],
   } as never)
   assert.ok(site.ok || site.problems.every(x => x.rule !== 'surface.piece'))
+})
+
+test('a profile whose pieces is not a list of texts names nothing', () => {
+  const d = withPieces([plainCard()], use())
+  const bad = { ...PROFILE, pieces: 'card-and-more' } as never
+  assert.ok(found(d, bad).some(x => x[1] === 'surface.piece'))
+  assert.equal(
+    compileSurface(d, { registry: surfaceRegistry(), profile: bad }).ok,
+    false,
+  )
 })

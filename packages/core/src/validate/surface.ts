@@ -172,6 +172,10 @@ export function surfaceProblems(
     })
   }
 
+  // a string would match by substring
+  const own = (id: string) =>
+    Array.isArray(profile.pieces) && profile.pieces.includes(id)
+
   const shape = 'A surface is one page, home, with the top block homeroot.'
   const [page] = doc.pages
   if (doc.pages.length !== 1 || page!.id !== 'home') refuse('document', shape)
@@ -181,7 +185,7 @@ export function surfaceProblems(
     refuse('document', 'A surface cannot set navigation.')
   // a piece is a component the host names; a surface never adds or removes one
   for (const c of doc.components)
-    if (!profile.pieces?.includes(c.id))
+    if (!own(c.id))
       refuse(
         'document',
         'A surface cannot have a component its profile does not name.',
@@ -222,7 +226,7 @@ export function surfaceProblems(
     if (kind === 'island') no('island', 'an island')
     else if (kind === 'embed') no('embed', 'an embed')
     else if (kind === 'instance') {
-      if (!profile.pieces?.includes(w.component as string))
+      if (!own(w.component as string))
         no('piece', 'a piece its profile does not name')
     } else if (!profile.kinds.includes(kind as string))
       no('kind', 'a kind its profile does not list')

@@ -58,7 +58,9 @@ const profileOk = (p: unknown) =>
   typeof p.layout === 'string' &&
   Object.hasOwn(LAYOUT_WIDTH, p.layout) &&
   Number.isInteger(p.elements) &&
-  Number.isInteger(p.depth)
+  Number.isInteger(p.depth) &&
+  (p.pieces === undefined ||
+    (Array.isArray(p.pieces) && p.pieces.every(x => typeof x === 'string')))
 
 /** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels. Gathers the style attributes. */
 function finish(e: HtmlNode, width: number, styles: string[]) {

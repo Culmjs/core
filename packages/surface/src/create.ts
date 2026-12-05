@@ -1,5 +1,6 @@
 import { compileSurface, emptySite, plan, walk } from '@culmjs/core'
 import type {
+  Component,
   Data,
   Links,
   Look,
@@ -24,6 +25,8 @@ export type SurfaceOptions = {
   icons?: SiteIcons
   fonts?: SiteFonts
   fontBase?: string
+  /** The components the profile's `pieces` name, by id. A stored document never holds them: pass them again on restore. */
+  pieces?: Component[]
   /** For tests only. */
   id?: string
 } & (
@@ -177,6 +180,43 @@ export function createSurface(
       return refused([
         invalid('A revision is a whole number, 0 or more.', 'revision'),
       ])
+    if (
+      given !== undefined &&
+      (!Array.isArray(given.components) || given.components.length)
+    )
+      return refused([
+        {
+          code: 'POLICY_VIOLATION',
+          rule: 'surface.document',
+          path: 'document.components',
+          message:
+            'A surface document cannot have components; pass them as pieces.',
+        },
+      ])
+    // the pieces the profile names; held apart from the document
+    const supplied = options.pieces ?? []
+    const ids = supplied.map(c => c?.id)
+    if (new Set(ids).size !== ids.length)
+      return refused([invalid('Two pieces have one id.', 'pieces')])
+    const wanted: unknown = profile.pieces ?? []
+    const lacking = Array.isArray(wanted)
+      ? wanted.filter(w => !ids.includes(w))
+      : []
+    if (lacking.length)
+      return refused([
+        invalid(
+          `The profile names pieces that were not supplied: ${lacking.join(', ')}.`,
+          'profile.pieces',
+        ),
+      ])
+    const pieces = structuredClone(
+      supplied.filter(c => Array.isArray(wanted) && wanted.includes(c.id)),
+    )
+    /** The document as `plan` and `compileSurface` see it. */
+    const withPieces = (doc: SiteDocument): SiteDocument => ({
+      ...doc,
+      components: pieces,
+    })
     const document =
       given === undefined
         ? emptySite('surface', structuredClone(look!))
@@ -188,7 +228,7 @@ export function createSurface(
     /** A document compiled and held to the profile: nothing is kept unless this passes. */
     const draw = (doc: SiteDocument, rows: Data | undefined) => {
       // first: it refuses a `blocks` that is not a list of texts before anything reads it
-      const compiled = compileSurface(doc, {
+      const compiled = compileSurface(withPieces(doc), {
         registry,
         profile,
         data: rows,
@@ -329,7 +369,7 @@ export function createSurface(
           )
         // parsed from the request, so what is planned and kept shares nothing with the caller
         const planned = plan(
-          held.document,
+          withPieces(held.document),
           registry,
           {
             site: 'surface',
@@ -341,7 +381,9 @@ export function createSurface(
           profile,
         )
         if (!planned.ok) return refused(planned.problems)
-        const next = draw(planned.doc, held.rows)
+        // a piece is never held: the product passes it again
+        const doc = { ...planned.doc, components: [] }
+        const next = draw(doc, held.rows)
         if (!next.ok) return next
 
         const patch = patchTo(next)
@@ -356,7 +398,7 @@ export function createSurface(
             : { key, request, result: JSON.stringify(result) }
         // every check passed: keep it
         Object.assign(held, {
-          document: planned.doc,
+          document: doc,
           revision: result.revision,
           drawn: next,
           v: patch.v,
