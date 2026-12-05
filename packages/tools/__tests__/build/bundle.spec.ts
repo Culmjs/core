@@ -575,12 +575,21 @@ test('llms off: the site-basic build is byte-equal to the build before the setti
     )
 })
 
-test('llms on: every file as before, plus llms.txt, and the manifest byte-equal', async () => {
+test('llms on: every file as before, plus llms.txt and a twin per page, and the manifest byte-equal', async () => {
   const { r, hashes, dir } = await built(
     '{ "plugins": [], "out": "dist", "features": { "llms": true } }',
   )
-  const { 'llms.txt': llms, ...rest } = hashes
+  const { 'llms.txt': llms, ...withTwins } = hashes
   assert.ok(llms)
+  const twins = Object.keys(withTwins).filter(f => f.endsWith('.html.md'))
+  assert.deepEqual(twins, [
+    'about/index.html.md',
+    'index.html.md',
+    'menu/index.html.md',
+  ])
+  const rest = Object.fromEntries(
+    Object.entries(withTwins).filter(([f]) => !twins.includes(f)),
+  )
   assert.deepEqual(rest, BEFORE)
   assert.equal(hashes['culm-manifest.json'], BEFORE['culm-manifest.json'])
   const text = await readFile(join(r.out, 'llms.txt'), 'utf8')

@@ -1,5 +1,7 @@
 import type { Problem, SiteDocument } from '../document/index.ts'
-import { llmsIndex } from './llms.ts'
+import { llmsIndex, twinPath } from './llms.ts'
+import { writeMarkdown } from './markdown.ts'
+import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
 import { byteLength, type PageStats } from './budgets.ts'
 import { withPolicy } from './gpuPolicy.ts'
@@ -57,6 +59,7 @@ export function compileSite(
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
   const titled: { title: string; path: string }[] = []
+  const twins: { path: string; content: string }[] = []
   const manifest: Manifest = {
     schemaVersion: 1,
     pages: [],
@@ -104,8 +107,9 @@ export function compileSite(
   for (const page of doc.pages) {
     if (!page.on) continue
     let r: CompiledPage
+    const keep: { tree?: HtmlNode } | undefined = more?.llms ? {} : undefined
     try {
-      r = build(doc, page, live, effects, hashes, wasmModules)
+      r = build(doc, page, live, effects, hashes, wasmModules, keep)
     } catch (e) {
       r = { ok: false, problems: failed(page.id, e) }
     }
@@ -125,6 +129,11 @@ export function compileSite(
     const path =
       page.slug === '/' ? 'index.html' : `${page.slug.slice(1)}/index.html`
     files.push({ path, content: r.html })
+    if (keep?.tree)
+      twins.push({
+        path: twinPath(path),
+        content: writeMarkdown(keep.tree, { title: page.title }),
+      })
     titled.push({ title: page.title, path })
     manifest.pages.push({ id: page.id, path })
     if (r.stats.toolTableBytes !== undefined)
@@ -175,11 +184,13 @@ export function compileSite(
       path: '_headers',
       content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n`,
     })
-    if (more?.llms)
+    if (more?.llms) {
+      files.push(...twins)
       files.push({
         path: 'llms.txt',
         content: llmsIndex({ name: doc.name, pages: titled }),
       })
+    }
   }
   if (!doc.pages.some(p => p.on && p.slug === '/'))
     problems.push({
