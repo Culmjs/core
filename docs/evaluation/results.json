@@ -36,6 +36,6 @@
     "release": "0.0.0",
     "favourable": false,
     "report": "docs/comparison/stage-10d-build.md",
-    "note": "ruling 24: 3 of 4 criteria hold; 9 of 36 culm runs changed site.json centreMaxWidth outside the request (tool-written)"
+    "note": "measured on the Culm packages of about 2026-11-28, not main (cached harness install); to be rerun. ruling 24: 3 of 4 criteria held there; 9 of 36 culm runs changed site.json centreMaxWidth outside the request"
   }
 ]

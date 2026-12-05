@@ -1,6 +1,6 @@
 # What the website may say, 2026-12-05
 
-Keyed to the roadmap's "Positioning and the website". Each claim names its record. This page proposes wording; nothing on the live site has been changed. Code under test: `main`, release 0.0.0. The standing evaluation is `docs/evaluation/2026-12-05.md`. Its "run this time" column says "not run" because the script only counts runs it started itself; the runs behind each row are the ones in the linked records.
+Keyed to the roadmap's "Positioning and the website". Each claim names its record. This page proposes wording; nothing on the live site has been changed. Code under test: `main`, release 0.0.0, for Read and Render. **The Build figures and the Astro rerun below were measured on the Culm packages of about 2026-11-28, not on `main`** (see the corrections in `stage-10d-build.md` and `stage-10d-astro-rerun.md`); they are not to be published until rerun. The standing evaluation is `docs/evaluation/2026-12-05.md`. Its "run this time" column says "not run" because the script only counts runs it started itself; the runs behind each row are the ones in the linked records.
 
 | Row                    | Applies?                   | The site may say                                               |
 | ---------------------- | -------------------------- | -------------------------------------------------------------- |

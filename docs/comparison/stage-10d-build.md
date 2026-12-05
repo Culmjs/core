@@ -1,6 +1,8 @@
 # Build comparison rerun, 2026-12-05
 
-**Run.** Protocol `docs/comparison/stage-10d-build-protocol.md`, frozen at `79ddca0`. The owner gave written leave on 2026-12-05. 12 tasks (`build-01` to `build-06`, `edit-01` to `edit-06`), arms `culm` and `coding`, runs 1 to 3 each, 15 minutes per run: 72 counted runs. Driver `codex-cli 0.172.0`, model `openai/gpt-6.1-terra` through the Vercel AI Gateway. Code under test: `main` at `79ddca0`. Records, logs, screenshots and the report: `packages-private/agent-compare/out-10d/` (git-ignored). Every run completed.
+> **Correction, 2026-12-05.** The Culm packages used by this run were not `main` at `79ddca0`. The harness reuses a cached install (`/private/var/tmp/culm-ac/_deps`, built 2026-11-28 at about `eea4521`) and does not repack it when the cache exists. That build has no Stage 7a to 10 work (no `llms`, no `toolsOnGuard`) and still contains the removed starter package. This result is for that older build and says nothing about `main`; it is to be rerun on a fresh install of `main`.
+
+**Run.** Protocol `docs/comparison/stage-10d-build-protocol.md`, frozen at `79ddca0`. The owner gave written leave on 2026-12-05. 12 tasks (`build-01` to `build-06`, `edit-01` to `edit-06`), arms `culm` and `coding`, runs 1 to 3 each, 15 minutes per run: 72 counted runs. Driver `codex-cli 0.172.0`, model `openai/gpt-6.1-terra` through the Vercel AI Gateway. Code under test: the Culm packages as cached on 2026-11-28 (about `eea4521`), see the correction above. Records, logs, screenshots and the report: `packages-private/agent-compare/out-10d/` (git-ignored). Every run completed.
 
 **Verdict, as ruling 24 defines it: not favourable.** Three of the four criteria hold. The criterion "zero changes outside the request" fails for Culm, for one reason, described below.
 
