@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { KINDS } from '@culmjs/core'
 import {
@@ -305,4 +307,22 @@ test('a spelling that is neither core nor outline throws a TypeError, as the str
     () => describeSurface(registry(), P, { spelling: 'xml' as never }),
     (e: unknown) => e instanceof TypeError && /outline/.test(e.message),
   )
+})
+
+test('a profile without pieces describes exactly as before (Stage 9 binds this hash)', () => {
+  const base = JSON.parse(
+    readFileSync(
+      new URL('./pieces/describe.sha256.json', import.meta.url),
+      'utf8',
+    ),
+  )
+  for (const spelling of ['core', 'outline'] as const) {
+    const r = describeSurface(registry(), P, { spelling })
+    assert.ok(r.ok)
+    assert.equal(
+      createHash('sha256').update(r.text).digest('hex'),
+      base[spelling],
+      spelling,
+    )
+  }
 })

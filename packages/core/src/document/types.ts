@@ -729,6 +729,8 @@ export type SurfaceProfile = {
   layout: 'desktop' | 'tablet' | 'phone'
   elements: number
   depth: number
+  /** Ids of the components (package pieces) the surface may hold and draw as instances. Absent: none. */
+  pieces?: string[]
 }
 
 export type Node = {
