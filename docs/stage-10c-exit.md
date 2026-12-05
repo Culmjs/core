@@ -8,7 +8,6 @@ Branch `stage-10c-surface-pieces`. Behaviour reference: [surfaces.md](app/surfac
 
 ```
 npm run test:browser
-node --conditions=@culmjs/source --import tsx --test packages/tools/__browser__/tools-off-snapshot.spec.ts   # snapshot must be unchanged
 ```
 
 That test is also the only proof of Task 10 question (d): that the mount accepts part ids such as `c1.title` (answered from code only).
@@ -32,7 +31,7 @@ Also tested: restore with the pieces passed again, duplicate piece ids, a docume
 ## Gate, as run for Task 13
 
 - `npm run typecheck`, `npm run lint`, `npm run check:layers`, `npm run check:terms`, `npm run format-check`: all clean.
-- `npm test`: 3,103 tests, 3,088 pass, 8 fail (the dev-server watch tests), 5 cancelled (`pack.spec.ts` fails on the registry, and four spike specs after it do not run), 2 skipped: the known baseline. `pieces.spec.ts` with `validate/surface.spec.ts` alone: 43 pass, 0 fail. `tools-off-snapshot.spec.ts` was also run alone and reported pass 1, fail 0 here, but it is listed above as an owner run because Chrome does not start here and it was not confirmed to have driven a browser
+- `npm test` (clean rerun): 3,126 tests, 3,115 pass, 9 fail, 0 cancelled, 2 skipped. The 9 are the 8 dev-server watch tests plus the `pack:all` test in `pack.spec.ts` (it fails on the registry): the known baseline. `pieces.spec.ts` with `validate/surface.spec.ts` alone: 43 pass, 0 fail. `tools-off-snapshot.spec.ts` was run alone: pass 1, fail 0 (it builds the site and compares hashes, so it needs no Chrome). The browser test `packages/surface/__browser__/pieces.spec.ts` was **not run** (Chrome does not start here).
 - `npm run test:browser`: not run (no Chrome).
 
 ## Task 10's answers (a) to (g)
