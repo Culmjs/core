@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { withdraw, type Result } from '../standing-eval.ts'
+import { attempt, withdraw, type Result } from '../standing-eval.ts'
 
 const res = (favourable: boolean, release: string): Result => ({
   measurement: 'build',
@@ -208,4 +208,44 @@ test('bad flags and a malformed results.json are errors', () => {
   assert.equal(raw('--root', root), 2)
   writeFileSync(join(root, 'docs/evaluation/results.json'), '{nope')
   assert.equal(raw('--root', root), 2)
+})
+
+test('a harness that cannot start or is killed is a row, not a crash; no hand-added line without a run row', () => {
+  const root = tempRoot()
+  standIn(root, '')
+  const was = process.env.AI_GATEWAY_API_KEY
+  process.env.AI_GATEWAY_API_KEY = SENTINEL
+  try {
+    const stub = (r: object) => (() => r) as unknown as typeof spawnSync
+    const noStart = attempt(
+      'read',
+      root,
+      true,
+      stub({
+        error: Object.assign(new Error(SENTINEL), { code: 'ENOENT' }),
+        status: null,
+        stderr: undefined,
+        stdout: undefined,
+      }),
+    )
+    assert.deepEqual(noStart, {
+      ran: false,
+      cause: 'harness could not start (ENOENT)',
+    })
+    const killed = attempt(
+      'read',
+      root,
+      true,
+      stub({ status: null, signal: 'SIGKILL', stderr: '', stdout: '' }),
+    )
+    assert.match(
+      killed.cause!,
+      /^stopped \(signal SIGKILL\), paid calls may have been made/,
+    )
+  } finally {
+    if (was === undefined) delete process.env.AI_GATEWAY_API_KEY
+    else process.env.AI_GATEWAY_API_KEY = was
+  }
+  const plain = run(tempRoot()).report
+  assert.ok(!plain.includes('by hand'))
 })

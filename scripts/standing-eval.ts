@@ -77,7 +77,12 @@ const mask = (t: string) => {
   return k ? t.split(k).join('[key]') : t
 }
 
-function attempt(m: Measurement, root: string, paid: boolean): Outcome {
+export function attempt(
+  m: Measurement,
+  root: string,
+  paid: boolean,
+  spawn: typeof spawnSync = spawnSync,
+): Outcome {
   const h = HARNESSES[m]
   if (h.cannotRun) return { ran: false, cause: h.cannotRun }
   if (!existsSync(join(root, h.path)))
@@ -87,7 +92,7 @@ function attempt(m: Measurement, root: string, paid: boolean): Outcome {
   // The one place the key is touched: checked for presence, never printed.
   if (!process.env.AI_GATEWAY_API_KEY)
     return { ran: false, cause: 'AI_GATEWAY_API_KEY is not set' }
-  const p = spawnSync(
+  const p = spawn(
     process.execPath,
     [
       '--conditions=@culmjs/source',
@@ -96,22 +101,26 @@ function attempt(m: Measurement, root: string, paid: boolean): Outcome {
       join(root, h.path),
       ...h.paid,
     ],
-    { encoding: 'utf8', cwd: REPO },
+    { encoding: 'utf8', cwd: REPO, maxBuffer: 64 * 1024 * 1024 },
   )
   // A refusal is not a verdict. shortcut: a finished run is not turned into a Result here, add it to results.json from the harness's own analysis.
-  if (p.status !== 0) {
-    const msg = mask(
-      (p.stderr || p.stdout || `exit ${p.status}`)
-        .trim()
-        .split('\n')
-        .slice(0, 3)
-        .join(' / '),
-    )
+  if (p.error)
     return {
       ran: false,
-      cause: p.stderr.startsWith('Refusing to start')
-        ? `refused: ${msg}`
-        : `stopped (exit ${p.status}), paid calls may have been made: ${msg}`,
+      cause: mask(
+        `harness could not start (${(p.error as NodeJS.ErrnoException).code ?? 'error'})`,
+      ),
+    }
+  if (p.status !== 0) {
+    const msg = mask(
+      (p.stderr || p.stdout || '').trim().split('\n').slice(0, 3).join(' / '),
+    )
+    if ((p.stderr ?? '').startsWith('Refusing to start'))
+      return { ran: false, cause: `refused: ${msg}` }
+    const how = p.signal ? `signal ${p.signal}` : `exit ${p.status}`
+    return {
+      ran: false,
+      cause: `stopped (${how}), paid calls may have been made${msg ? `: ${msg}` : ''}`,
     }
   }
   return { ran: true, out: h.out }
@@ -149,8 +158,12 @@ export function report(
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...rows.map(r => r.line),
     '',
-    'A measurement marked "run" has no verdict in this table: a clean paid run needs a Result added to results.json by hand.',
-    '',
+    ...(Object.values(outcomes).some(o => o.ran)
+      ? [
+          'A measurement marked "run" has no verdict in this table: a clean paid run needs a Result added to results.json by hand.',
+          '',
+        ]
+      : []),
     '## Positioning rows that apply',
     '',
     ...(apply.length ? apply : ['none apply']),
