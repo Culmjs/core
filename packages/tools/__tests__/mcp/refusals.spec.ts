@@ -1116,3 +1116,50 @@ test('op "site" refuses a value that is not an object, a second name, an empty n
   )
   assert.equal((await doc()).name.length, 200)
 })
+
+// Replayed from the 2026-12-05 Astro-benchmark rerun (motion.waterline, motion.atelier): refusals an agent paid a whole page for
+test('a contrast refusal offers a colour that passes, and it passes', async () => {
+  const { write } = await connect()
+  const bad = { brand: '#cf4e2f', ink: '#1c302c', bg: '#f5f2e9' }
+  const r = await write([{ op: 'theme', value: bad }])
+  assert.equal(r.error, true)
+  const m = /For example brand (#[0-9a-f]{6}) on #f5f2e9\./.exec(
+    messages(r)[0]!,
+  )
+  assert.ok(m, messages(r)[0])
+  const again = await write([{ op: 'theme', value: { ...bad, brand: m[1] } }])
+  assert.equal(again.error, false, again.text)
+})
+
+test('the words system, sans and mono name the system fonts, not Google families', async () => {
+  const { write, doc } = await connect()
+  const r = await write([
+    { op: 'theme', value: { headingFont: 'system', bodyFont: 'mono' } },
+  ])
+  assert.equal(r.error, false, r.text)
+  const d = await doc()
+  assert.equal(d.look.headingFont, 'sys:sans')
+  assert.equal(d.look.bodyFont, 'sys:mono')
+})
+
+test('a mark takes a colour alone as its stroke', async () => {
+  const { write, doc } = await connect()
+  await write([{ op: 'addPage', page: 'kit', slug: '/kit', title: 'Kit' }])
+  const r = await write(
+    insert({
+      kind: 'shape',
+      id: 'kitring',
+      props: {
+        marks: [
+          { circle: [250, 210, 157], fill: 'none', stroke: '#a9aaa2' },
+          { line: [40, 210, 460, 210], stroke: 'ink' },
+        ],
+      },
+    }),
+    'kit',
+  )
+  assert.equal(r.error, false, r.text)
+  const s = JSON.stringify(await doc())
+  assert.match(s, /"stroke":\{"color":"#a9aaa2","width":1\}/)
+  assert.match(s, /"stroke":\{"color":"ink","width":1\}/)
+})

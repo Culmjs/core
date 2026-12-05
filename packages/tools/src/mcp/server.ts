@@ -1152,11 +1152,23 @@ export function createMcpServer(o: McpOptions): Server {
       const doc = original ?? h.doc
       const b = buildRequest(doc, registry, a as never, { convert: compact })
       const at = { revision: h.revision, baseRevision: h.revision }
+      // the look this write would leave, for the contrast refusal's suggestion
+      const lookWritten = () =>
+        (b.ok
+          ? (b.ops.find(o => o.op === 'setLook') as
+              { look: typeof doc.look } | undefined)
+          : undefined
+        )?.look ?? doc.look
       const rejected = (problems: Problem[]) =>
-        refuseMany(compact ? problems.map(contrastHint) : problems, {
-          ...at,
-          ...(!compact ? drafts.remember(a) : {}),
-        })
+        refuseMany(
+          compact
+            ? problems.map(p => contrastHint(p, lookWritten()))
+            : problems,
+          {
+            ...at,
+            ...(!compact ? drafts.remember(a) : {}),
+          },
+        )
       if (!b.ok) return rejected(b.problems)
       const added = (committed?: SiteDocument) =>
         b.ops.some(op => op.op === 'addPage')
@@ -1213,7 +1225,7 @@ export function createMcpServer(o: McpOptions): Server {
           return refuseMany(
             ((j.problems as Problem[]) ?? []).map(p => {
               const located = locateJsx(b, p)
-              return compact ? contrastHint(located) : located
+              return compact ? contrastHint(located, lookWritten()) : located
             }),
             at,
           )

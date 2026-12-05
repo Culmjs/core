@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -65,9 +64,26 @@ function tempRoot() {
   const root = mkdtempSync(join(tmpdir(), 'standing-eval-'))
   mkdirSync(join(root, 'packages-private'))
   mkdirSync(join(root, 'docs/evaluation'), { recursive: true })
-  copyFileSync(
-    join(import.meta.dirname, '../../docs/evaluation/results.json'),
+  // A fixed record of two unfavourable results, not the repository's live results.json, which changes with every measurement.
+  writeFileSync(
     join(root, 'docs/evaluation/results.json'),
+    JSON.stringify([
+      {
+        measurement: 'render',
+        date: '2026-12-04',
+        release: '0.0.0',
+        favourable: false,
+        report: 'docs/comparison/stage-9-v2.md',
+      },
+      {
+        measurement: 'build',
+        date: '2026-11-27',
+        release: '0.0.0',
+        favourable: false,
+        report: 'docs/comparison/stage-5.md',
+        note: 'not judged: ruling 24 was written after this run (Open question 8)',
+      },
+    ]),
   )
   return root
 }

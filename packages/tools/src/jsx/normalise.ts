@@ -211,7 +211,7 @@ const POS: Record<string, string> = {
 }
 const GENERIC: [RegExp, string][] = [
   [
-    /^(sans-serif|system-ui|ui-sans-serif|-apple-system|blinkmacsystemfont|arial|helvetica( neue)?|segoe ui|verdana|tahoma)$/,
+    /^(sans-serif|sans|system|system-ui|ui-sans-serif|-apple-system|blinkmacsystemfont|arial|helvetica( neue)?|segoe ui|verdana|tahoma)$/,
     'sys:sans',
   ],
   [
@@ -219,7 +219,7 @@ const GENERIC: [RegExp, string][] = [
     'sys:serif',
   ],
   [
-    /^(monospace|ui-monospace|courier( new)?|menlo|consolas|monaco|sfmono-regular)$/,
+    /^(monospace|mono|ui-monospace|courier( new)?|menlo|consolas|monaco|sfmono-regular)$/,
     'sys:mono',
   ],
 ]
@@ -1024,6 +1024,9 @@ function strokeValue(v: unknown): unknown {
             : undefined
       return { color: c, width, ...(dash ? { dash } : {}) }
     }
+    // a colour alone is a one-pixel stroke
+    const bare = colour(v)
+    if (bare !== undefined) return { color: bare, width: 1 }
   }
   if (isObj(v) && 'color' in v) {
     const sc = colour(v.color)

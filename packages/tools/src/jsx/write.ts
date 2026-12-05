@@ -846,14 +846,62 @@ const nameOfKind = (k: string) =>
     .map(s => s[0]!.toUpperCase() + s.slice(1))
     .join('')
 
-/** The compact write's refusal of a look that fails the contrast rule, with the rule and the way out. */
-export const contrastHint = (p: Problem): Problem =>
-  /^In (light|dark), the .* is too faint on the background\.$/.test(p.message)
-    ? {
-        ...p,
-        message: `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).`,
-      }
-    : p
+// shortcut: a private copy of core's WCAG contrast and mix (core does not export them, and the public names are pinned); delete it if core exports them.
+const luminance = (h: string) => {
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+const mix = (a: string, b: string, t: number) =>
+  '#' +
+  [1, 3, 5]
+    .map(i =>
+      Math.round(
+        parseInt(a.slice(i, i + 2), 16) * (1 - t) +
+          parseInt(b.slice(i, i + 2), 16) * t,
+      )
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')
+
+/** The compact write's refusal of a look that fails the contrast rule, with the rule, the way out, and a colour that passes. */
+export function contrastHint(
+  p: Problem,
+  look?: { brand?: string; ink?: string; bg?: string },
+): Problem {
+  const m = /^In (light|dark), the (.*) is too faint on the background\.$/.exec(
+    p.message,
+  )
+  if (!m) return p
+  // A passing colour is offered for the light palette only: the dark one is derived from it.
+  const key =
+    m[2] === 'brand colour'
+      ? 'brand'
+      : m[2] === 'text colour'
+        ? 'ink'
+        : undefined
+  const c = key && look?.[key]
+  const bg = look?.bg
+  const HEXC = /^#[0-9a-f]{6}$/i
+  let fix: string | undefined
+  if (m[1] === 'light' && c && bg && HEXC.test(c) && HEXC.test(bg)) {
+    const to =
+      contrast(bg, '#000000') >= contrast(bg, '#ffffff') ? '#000000' : '#ffffff'
+    for (let t = 0.05; t <= 1.0001 && !fix; t += 0.05)
+      if (contrast(mix(c, to, t), bg) >= 4.5) fix = mix(c, to, t)
+  }
+  return {
+    ...p,
+    message: `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).${fix ? ` For example ${key} ${fix} on ${bg}.` : ''}`,
+  }
+}
 
 /** A problem of core with the element and the place in the JSX it belongs to, and a way to put it right where one is known. */
 export function locate(b: Extract<Built, { ok: true }>, p: Problem): Problem {
