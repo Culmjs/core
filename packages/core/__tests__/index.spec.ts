@@ -113,6 +113,7 @@ const PUBLIC_NAMES = [
   'validateSite',
   'walk',
   'writeHtml',
+  'writeMarkdown',
 ]
 
 test('the package entry exports exactly the public names', () => {

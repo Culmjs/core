@@ -5,7 +5,8 @@
 // <ol, <blockquote, <pre, <code, <table or raw tag) when the parser is allowed in.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { escapeMarkdown } from '../../src/compile/markdown.ts'
+import type { HtmlNode } from '../../src/compile/html.ts'
+import { escapeMarkdown, writeMarkdown } from '../../src/compile/markdown.ts'
 
 const INPUTS = [
   'a\n# b',
@@ -47,4 +48,132 @@ for (const input of INPUTS)
 
 test('escapeMarkdown of nothing but space is empty', () => {
   assert.equal(escapeMarkdown(' \n\t '), '')
+})
+
+// Tree position. Same fallback as above: the text written for an input in a p, li, cell or link text must be that input's
+// escape, and no output line may begin with a block marker.
+const el = (
+  tag: string,
+  attrs: HtmlNode['attrs'] | null,
+  ...children: (HtmlNode | string)[]
+): HtmlNode => ({ tag, attrs: attrs ?? undefined, children })
+const write = (t: HtmlNode) => writeMarkdown(t, { title: 'T' })
+const BLOCK_START = /^(#|[-+*>]|\d+[.)]|`|~|\||<|\s{4})/
+
+for (const input of INPUTS) {
+  const esc = escapeMarkdown(input)
+  const where: [string, HtmlNode, string][] = [
+    ['p', el('p', null, input), esc],
+    ['li', el('ul', null, el('li', null, input)), `- ${esc}`],
+    [
+      'cell',
+      el('table', null, el('tr', null, el('th', null, input))),
+      `| ${esc} |\n| --- |`,
+    ],
+    ['link', el('p', null, el('a', { href: '/x' }, input)), `[${esc}](</x>)`],
+  ]
+  for (const [name, tree, want] of where)
+    test(`writeMarkdown keeps ${JSON.stringify(input)} as text in a ${name}`, () => {
+      const out = write(tree)
+      assert.equal(out, `# T\n\n${want}\n`)
+      for (const l of out.split('\n').slice(2))
+        if (name === 'p' || name === 'link') assert.ok(!BLOCK_START.test(l), l)
+    })
+}
+
+test('writeMarkdown writes the parts of a page', () => {
+  const tree = el(
+    'body',
+    null,
+    el('h2', null, 'Menu'),
+    el('ul', null, el('li', null, el('a', { href: '/a b>c' }, 'Link'))),
+    el('img', { src: 'x.png', alt: 'A *cat*' }),
+    el(
+      'table',
+      null,
+      el('tr', null, el('th', null, 'Name'), el('th', null, 'Price')),
+      el('tr', null, el('td', null, 'a|b'), el('td', null, '3')),
+    ),
+    el('button', null, 'Buy now'),
+    el(
+      'div',
+      { 'data-l': '{"source":"products"}' },
+      el('h3', null, 'Products'),
+      el('template', null, el('span', { 'data-l-text': 'name' })),
+    ),
+    el(
+      'form',
+      { 'data-l': '{"send":"orders"}' },
+      el('label', null, 'Your email'),
+      el('input', { name: 'e' }),
+      el('template', null, 'ignored'),
+    ),
+    el('a', { href: '#', 'data-u': 'me', 'data-d': 'x.org' }, 'me [at] x.org'),
+    el('p', null, 'Total ', el('span', { 'data-v-text': 'total' }, '12')),
+    el('svg', null, 'icon'),
+    el('p', { 'aria-hidden': 'true' }, 'hidden'),
+    el('template', null, 'loose'),
+    { tag: 'style', raw: { kind: 'style', content: 'p{}' } },
+  )
+  assert.equal(
+    write(tree),
+    [
+      '# T',
+      '## Menu',
+      '- [Link](<%2Fa%20b%3Ec>)'.replace('%2F', '/'),
+      'Image&#58; A \\*cat\\*'.replace('Image&#58;', 'Image:'),
+      '| Name | Price |\n| --- | --- |\n| a\\|b | 3 |',
+      'Buy now',
+      '### Products',
+      'Live content: products',
+      'Your email',
+      'me \\[at\\] x\\.org',
+      'Total Site value: total',
+      '',
+    ]
+      .join('\n\n')
+      .replace(/\n\n$/, '\n'),
+  )
+})
+
+test('writeMarkdown link edges stay in one link', () => {
+  const out = write(
+    el('p', null, el('a', { href: 'a b>c\nd' }, 'x](https://evil) y')),
+  )
+  assert.equal(
+    out,
+    '# T\n\n[x\\]\\(https&#58;\\/\\/evil\\) y](<a%20b%3Ec%0Ad>)\n',
+  )
+})
+
+test('writeMarkdown never writes a raw node, a mail address or a template without a live parent', () => {
+  const out = write(
+    el(
+      'div',
+      { 'data-l': 'not json' },
+      el('template', null, 'x'),
+      el(
+        'a',
+        { href: 'mailto:a@b.co', 'data-u': 'a', 'data-d': 'b.co' },
+        'a [at] b.co',
+      ),
+      { tag: 'script', raw: { kind: 'script', content: 'alert(1)' } },
+      { tag: 'span', raw: { kind: 'icon', content: '<svg>' } },
+    ),
+  )
+  assert.equal(out, '# T\n\na \\[at\\] b\\.co\n')
+  assert.doesNotThrow(() =>
+    write({ tag: 'div', children: [null, 3, { tag: 7 }] as never }),
+  )
+})
+
+test('writeMarkdown gives the same text for the same tree', () => {
+  const t = el(
+    'div',
+    null,
+    el('p', null, 'a'),
+    el('ol', null, el('li', null, 'b')),
+  )
+  assert.equal(write(t), write(structuredClone(t)))
+  assert.equal(write(t), '# T\n\na\n\n1. b\n')
 })
