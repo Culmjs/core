@@ -18,7 +18,7 @@ async function build(dir: string) {
 }
 const read = (out: string, f: string) => readFile(join(out, f), 'utf8')
 
-test('llms on: a twin beside every page, llms.txt links to them, html unchanged', async () => {
+test('llms on: a twin beside every page, llms.txt links to them', async () => {
   const dir = await copyFixture('site-basic')
   await writeFile(join(dir, 'culm.json'), ON)
   const r = await build(dir)
@@ -61,43 +61,53 @@ test('a node hidden on every layout is not in the twin; one hidden on phone only
 test('the sample application: the live list is named by its source, no row text is in the twin', async t => {
   const dir = await sampleApp(t)
   await edit(dir, 'culm.json', ['features'], { llms: true })
+  // a canary row in the temp copy's data: the build must not carry it into the twin (a live page's rows come from the backend; the html does not hold it either)
+  await edit(
+    dir,
+    'data/feed.json',
+    ['rows'],
+    [{ title: 'ROWCANARY', url: '/x' }],
+  )
   const r = await build(dir)
   const twin = await read(r.out, 'items/index.html.md')
   assert.match(twin, /Live content: items/)
-  const feed = await readFile(join(dir, 'data/feed.json'), 'utf8')
-  for (const [, v] of feed.matchAll(/"(?:title|name)":\s*"([^"]+)"/g))
-    assert.ok(!twin.includes(v!), v)
+  assert.ok(!twin.includes('ROWCANARY'), twin)
 })
 
 test('text cannot become markup end to end', async () => {
   const dir = await copyFixture('site-basic')
   await writeFile(join(dir, 'culm.json'), ON)
-  const hero = join(dir, 'pages/home.json')
+  const home = join(dir, 'pages/home.json')
   const evil = '[x](javascript:alert(1))\\n# y'
+  // the hostile run goes in a heading (the intro text becomes an h2), so the heading writer is the one under test
+  const src = await readFile(home, 'utf8')
+  const hit =
+    '"level": "p",\n          "runs": [{ "text": "We bake before the sun comes up." }]'
+  assert.ok(src.includes(hit))
   await writeFile(
-    hero,
-    (await readFile(hero, 'utf8')).replace(
-      '"We bake before the sun comes up."',
-      `"${evil}"`,
+    home,
+    src.replace(
+      hit,
+      `"level": "h2",\n          "runs": [{ "text": "${evil}" }]`,
     ),
   )
   const r = await build(dir)
   const twin = await read(r.out, 'index.html.md')
-  // exactly the escaped text, no line starts a block from it, and the only headings are the page's own
-  assert.ok(
-    twin.includes('\\[x\\]\\(javascript&#58;alert\\(1\\)\\) \\# y\n'),
+  const lines = twin.split('\n')
+  const escaped = '\\[x\\]\\(javascript&#58;alert\\(1\\)\\) \\# y'
+  assert.deepEqual(
+    lines.filter(l => l.includes('javascript')),
+    [`## ${escaped}`],
     twin,
   )
-  assert.ok(
-    !/^\s*(#|>|[-*+]\s|\d+[.)]\s|```|\[)/m.test(
-      twin
-        .split('\n')
-        .filter(l => l.includes('javascript'))
-        .join('\n'),
-    ),
-  )
+  assert.ok(!lines.some(l => /^#+ y/.test(l)), twin)
   assert.deepEqual(
-    twin.split('\n').filter(l => /^#+ /.test(l)),
-    ['# Home', '# Fresh sourdough baked every morning here', '### Visit us'],
+    lines.filter(l => /^#+ /.test(l)),
+    [
+      '# Home',
+      '# Fresh sourdough baked every morning here',
+      `## ${escaped}`,
+      '### Visit us',
+    ],
   )
 })

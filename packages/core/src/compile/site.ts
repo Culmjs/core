@@ -108,8 +108,11 @@ export function compileSite(
     if (!page.on) continue
     let r: CompiledPage
     const keep: { tree?: HtmlNode } | undefined = more?.llms ? {} : undefined
+    let twin: string | undefined
     try {
       r = build(doc, page, live, effects, hashes, wasmModules, keep)
+      // inside the try: a twin that cannot be written is this page's problem, like any other page failure
+      if (keep?.tree) twin = writeMarkdown(keep.tree, { title: page.title })
     } catch (e) {
       r = { ok: false, problems: failed(page.id, e) }
     }
@@ -129,11 +132,7 @@ export function compileSite(
     const path =
       page.slug === '/' ? 'index.html' : `${page.slug.slice(1)}/index.html`
     files.push({ path, content: r.html })
-    if (keep?.tree)
-      twins.push({
-        path: twinPath(path),
-        content: writeMarkdown(keep.tree, { title: page.title }),
-      })
+    if (twin !== undefined) twins.push({ path: twinPath(path), content: twin })
     titled.push({ title: page.title, path })
     manifest.pages.push({ id: page.id, path })
     if (r.stats.toolTableBytes !== undefined)
