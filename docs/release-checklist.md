@@ -12,7 +12,7 @@ Run this before each minor release.
 
    It writes `docs/evaluation/<date>.md`: for each of build, render and read, whether it ran this time (or why not), the latest recorded result, and whether the withdrawal rule removes its claim. Commit the report.
 
-2. **The owner decides `--paid`.** Without it every measurement is "not run: no owner leave". With it, a harness is started only if the gateway key is set in the environment; run it from the main session and with the owner's written leave. The read harness also refuses until its protocol is frozen.
+2. **The owner decides `--paid`.** Without it no harness is started; each measurement is recorded as not run with its cause. With it, a harness is started only if the gateway key is set in the environment; run it from the main session and with the owner's written leave. The read harness also refuses until its protocol is frozen.
 
 3. Apply the withdrawal rule to the website.
 

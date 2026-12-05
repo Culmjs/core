@@ -89,7 +89,7 @@ export function attempt(
     return { ran: false, cause: `harness missing (${h.path})` }
   if (!paid || !h.paid)
     return { ran: false, cause: 'no owner leave (--paid not given)' }
-  // The one place the key is touched: checked for presence, never printed.
+  // The key is only checked for presence here (mask() reads it to scrub output); it is never printed.
   if (!process.env.AI_GATEWAY_API_KEY)
     return { ran: false, cause: 'AI_GATEWAY_API_KEY is not set' }
   const p = spawn(

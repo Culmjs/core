@@ -19,7 +19,7 @@ Roadmap 10d: "the script has produced one report in which each of the three meas
 
 No comparative claim is published today, so the rule has nothing to remove. Against the roadmap's "Positioning and the website" and `docs/stage-10a-exit.md`:
 
-- **Build:** not met. The first run's token cost was higher, and the rerun cannot be made. The site may state the measured figures with no statement that they favour Culm.
+- **Build:** not met. The first run's token cost was higher, and the rerun cannot be made. No comparative claim is published today.
 - **Render:** the Stage 9 comparison does not show an advantage (`docs/comparison/stage-9-v2.md`: "the Advantage is not shown"). Only the capability row applies, "a product can stream a Culm surface", with no comparison. That is a statement of capability, outside the rule.
 - **Read:** held back. The questions were not run and the 10a protocol is a draft (`docs/stage-10a-exit.md`).
 
