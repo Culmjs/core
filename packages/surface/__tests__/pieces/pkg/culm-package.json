@@ -1,0 +1,15 @@
+{
+  "name": "pkg",
+  "version": "1.0.0",
+  "schema": 2,
+  "components": [
+    {
+      "name": "card",
+      "file": "card.json",
+      "settings": [{ "key": "title", "label": "Title", "type": "text" }]
+    },
+    { "name": "stock", "file": "stock.json" }
+  ],
+  "islands": [{ "name": "stock", "file": "islands/stock.js" }],
+  "note": "A card with an action button, and a stock badge with an island."
+}

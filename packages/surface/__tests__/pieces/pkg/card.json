@@ -1,0 +1,33 @@
+{
+  "name": "Card",
+  "settings": [
+    {
+      "key": "title",
+      "label": "Title",
+      "type": "text",
+      "part": "title",
+      "field": "text",
+      "default": "Card"
+    }
+  ],
+  "root": {
+    "id": "box",
+    "kind": "column",
+    "name": "Card",
+    "children": [
+      {
+        "id": "title",
+        "kind": "text",
+        "name": "Title",
+        "props": { "level": "h3", "runs": [{ "text": "Card" }] }
+      },
+      {
+        "id": "go",
+        "kind": "button",
+        "name": "Go",
+        "props": { "label": "Go" },
+        "action": { "name": "go", "description": "Go on from the card" }
+      }
+    ]
+  }
+}

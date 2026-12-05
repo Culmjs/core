@@ -1,0 +1,24 @@
+{
+  "name": "Stock",
+  "root": {
+    "id": "badge",
+    "kind": "column",
+    "name": "Stock",
+    "children": [
+      {
+        "id": "stock",
+        "kind": "island",
+        "name": "Stock",
+        "props": { "island": "stock", "settings": {} },
+        "children": [
+          {
+            "id": "stockfb",
+            "kind": "text",
+            "name": "Stock fallback",
+            "props": { "level": "p", "runs": [{ "text": "Checking stock" }] }
+          }
+        ]
+      }
+    ]
+  }
+}
