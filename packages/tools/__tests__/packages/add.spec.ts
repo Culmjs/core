@@ -147,7 +147,11 @@ test('the fetch is npm pack with --ignore-scripts, the spec after --, and no she
       assert.deepEqual(args.slice(0, 2), ['pack', '--ignore-scripts'])
       assert.equal(args[2], '--pack-destination')
       assert.equal(args[3], o.cwd)
-      assert.deepEqual(args.slice(4), ['--', 'shop@1.0.0'])
+      assert.deepEqual(args.slice(4), [
+        '--script-shell=true',
+        '--',
+        'shop@1.0.0',
+      ])
       await copyFile(await packFixture(), join(args[3]!, 'shop-1.0.0.tgz'))
       return ''
     }

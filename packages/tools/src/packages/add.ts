@@ -539,7 +539,16 @@ export async function addPackage(
     try {
       await exec(
         'npm',
-        ['pack', '--ignore-scripts', '--pack-destination', scratch, '--', spec],
+        [
+          'pack',
+          '--ignore-scripts',
+          '--pack-destination',
+          scratch,
+          // npm before 11 runs a git package's `prepare` while packing it, --ignore-scripts or not; `true` as the shell runs nothing
+          '--script-shell=true',
+          '--',
+          spec,
+        ],
         { cwd: scratch, ...(opts.fromAgent ? { env: AGENT_ENV } : {}) },
       )
     } catch (e) {
