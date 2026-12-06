@@ -16,6 +16,7 @@ import { STYLES } from '../src/cli/blank.ts'
 import heroPlugin from '../__tests__/fixtures/gpu-hero.ts'
 import { scenes } from '../__tests__/fixtures/motion-scenes.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { decodePng } from '../src/measure/png.ts'
 import { DEMO_PLUGIN, node, siteWith, text } from '../../core/__tests__/kit.ts'
 import { mist } from '../__tests__/fixtures/shader.ts'
 import { sources } from '../../../scripts/gpu-spike/shaders.ts'
@@ -92,15 +93,30 @@ function probe(mode: string) {
 }
 
 // Sample the compositor, not the drawing buffer. The opaque link patch includes its label.
+// Decoded here, not in the page: a full-page decode on its main thread stretches its frames, and the host stops an effect whose frames run slow.
 async function pixels(p: Page) {
-  const png = Buffer.from(await p.screenshot()).toString('base64')
-  return p.evaluate<string[]>(`(async()=>{
-    const img=await createImageBitmap(new Blob([Uint8Array.from(atob('${png}'),c=>c.charCodeAt(0))]));
-    const ctx=new OffscreenCanvas(img.width,img.height).getContext('2d');ctx.drawImage(img,0,0);
-    const r=document.querySelector('section a').getBoundingClientRect();
-    return [[200,15,16,4],[200,415,16,4],[8,850,4,4],[r.x+8,r.y+8,r.width-16,r.height-16]].map(
-      ([x,y,w,h])=>Array.from(ctx.getImageData(x,y,w,h).data).join(','))
-  })()`)
+  const img = decodePng(await p.screenshot())
+  const r = await p.evaluate<number[]>(
+    `(()=>{const r=document.querySelector('section a').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()`,
+  )
+  return [
+    [200, 15, 16, 4],
+    [200, 415, 16, 4],
+    [8, 850, 4, 4],
+    [r[0]! + 8, r[1]! + 8, r[2]! - 16, r[3]! - 16],
+  ].map(([x, y, w, h]) => {
+    const [x0, y0] = [Math.trunc(x!), Math.trunc(y!)]
+    const out: number[] = []
+    for (let j = y0; j < y0 + Math.trunc(h!); j++)
+      for (let i = x0; i < x0 + Math.trunc(w!); i++)
+        out.push(
+          ...img.rgba.subarray(
+            (j * img.width + i) * 4,
+            (j * img.width + i) * 4 + 4,
+          ),
+        )
+    return out.join(',')
+  })
 }
 
 test('two linked block heroes share one worker context behind the unchanged foreground', async t => {
@@ -233,12 +249,23 @@ test('two linked block heroes share one worker context behind the unchanged fore
   await p.setReducedMotion(false)
   assert.ok((await p.goto(origin, 10000)).ok)
   await wait(p, `${active}===2`)
-  const live = await pixels(p)
+  // the painted marks can land a frame or two before a slow software compositor shows the drawn frame
+  let live = await pixels(p)
+  for (let n = 0; n < 50 && live[0] === poster[0]; n++) {
+    await new Promise(r => setTimeout(r, 20))
+    live = await pixels(p)
+  }
   for (const i of [0, 1]) assert.notEqual(live[i], poster[i])
   assert.deepEqual(live.slice(2), poster.slice(2))
   await new Promise(r => setTimeout(r, 180))
   const later = await pixels(p)
-  for (const i of [0, 1]) assert.notEqual(later[i], live[i])
+  // a stopped host shows the poster again: say whether it judged its frames slow
+  const stopped = () =>
+    p.evaluate<string>(
+      `JSON.stringify({canvases:document.querySelectorAll('canvas').length,stored:{...localStorage}})`,
+    )
+  for (const i of [0, 1])
+    assert.notEqual(later[i], live[i], `${await stopped()} ${p.errors}`)
   t.diagnostic(
     JSON.stringify({
       browser: b.browser.version,
@@ -250,6 +277,7 @@ test('two linked block heroes share one worker context behind the unchanged fore
   assert.equal(
     await p.evaluate(`document.querySelectorAll('canvas').length`),
     1,
+    `${await stopped()} ${p.errors}`,
   )
   assert.ok(
     await p.evaluate(
