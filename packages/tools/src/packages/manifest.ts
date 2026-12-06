@@ -69,6 +69,23 @@ export const safePath = (p: unknown): p is string =>
   !/[\\\u0000-\u001f\u007f]/.test(p) &&
   p.split('/').every(s => s !== '' && s !== '.' && s !== '..')
 
+/**
+ * A path git would read as a repository: a `.git` file or folder at any depth (or the short name Windows gives one), or a file named
+ * `HEAD`, which with `objects/` and `refs/` beside it makes any folder a repository. Its `config` names programs that git runs for
+ * anyone who types a git command in that folder, so no package holds one. Any case: a disk that ignores case opens each spelling.
+ */
+export const gitPath = (p: string): boolean => {
+  const parts = p.toLowerCase().split('/')
+  return (
+    parts.some(s => /^(?:\.git|git~\d+)$/.test(s)) || parts.at(-1) === 'head'
+  )
+}
+export const GIT_PATH_REFUSED =
+  "is part of a git repository (.git, or HEAD); a package holds none, since git runs what a repository's config names"
+/** `.gitattributes` and `.gitmodules`, at any depth: they tell the git of the site's own repository how to treat the package's files. */
+export const isGitFile = (p: string): boolean =>
+  /(?:^|\/)\.git(?:attributes|modules)$/i.test(p)
+
 const dec = new TextDecoder()
 const textOf = (files: Files, path: string) =>
   dec.decode(files.get(path) ?? new Uint8Array())
@@ -109,6 +126,17 @@ export async function validatePackage(
     })
   }
 
+  // asked of the files on disk too: a copy that was added before this was refused, or edited by hand, is not approved or loaded
+  for (const file of files.keys())
+    if (gitPath(file))
+      problems.push({
+        code: 'POLICY_VIOLATION',
+        message: `"${short(file, 60)}" ${GIT_PATH_REFUSED}.`,
+        file,
+        line: 1,
+        column: 1,
+      })
+  if (problems.length) return { problems }
   if (!files.has(MANIFEST_FILE)) {
     bad('INVALID_DOCUMENT', `${MANIFEST_FILE} is missing.`, MANIFEST_FILE)
     return { problems }

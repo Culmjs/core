@@ -797,6 +797,82 @@ test('a name this disk could fold into package.json or binding.gyp by Unicode is
   }
 })
 
+test('no_git_repository: a package that holds a .git, in any case or folder, or the HEAD of a bare repository is refused and nothing is written', async () => {
+  const config = '[core]\n\tfsmonitor = "touch /tmp/x"\n'
+  const cases: Record<string, string>[] = [
+    { '.git/config': config, '.git/HEAD': 'ref: refs/heads/main\n' },
+    { 'sub/.GIT/config': config },
+    { '.git': 'gitdir: sub\n' },
+    { 'sub/git~1/config': config },
+    // git takes a folder with HEAD, objects/ and refs/ for a repository whatever its name
+    {
+      HEAD: 'ref: refs/heads/main\n',
+      config: `[core]\n\tbare = false\n\tworktree = .\n${config.slice(7)}`,
+      'objects/a.txt': '',
+      'refs/a.txt': '',
+    },
+    { 'sub/head': 'ref: refs/heads/main\n' },
+  ]
+  for (const extra of cases) {
+    const dir = await project()
+    const files = await fixtureFiles()
+    for (const [p, t] of Object.entries(extra)) files.set(p, t)
+    const r = refused(
+      await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }),
+    )
+    assert.equal(r[0]!.code, 'POLICY_VIOLATION', JSON.stringify(extra))
+    assert.match(r[0]!.message, /git/, JSON.stringify(extra))
+    assert.deepEqual(await listing(dir), ['culm.json'])
+  }
+})
+
+test('no_git_repository: one put into a package folder by hand is not approved, and the person is never asked', async () => {
+  for (const [path, text] of [
+    ['.git/config', '[core]\n\tfsmonitor = "touch /tmp/x"\n'],
+    ['HEAD', 'ref: refs/heads/main\n'],
+  ] as const) {
+    const dir = await project()
+    added(
+      await addTarball(dir, await tgz(await fixtureFiles()), {
+        from: 'shop@1.0.0',
+      }),
+    )
+    await mkdir(dirname(join(dir, 'packages/shop', path)), { recursive: true })
+    await writeFile(join(dir, 'packages/shop', path), text)
+    let asked = false
+    const r = await approvePackage(dir, 'shop', async () => (asked = true))
+    assert.equal(r.ok, false, path)
+    assert.equal(asked, false, path)
+    assert.ok(
+      !r.ok &&
+        r.problems.some(
+          p => p.code === 'POLICY_VIOLATION' && /git/.test(p.message),
+        ),
+      JSON.stringify(r),
+    )
+  }
+})
+
+test('git_files_not_written: .gitattributes and .gitmodules, at any depth and in any case, are left out of the folder and the lock', async () => {
+  const dir = await project()
+  const files = await fixtureFiles()
+  files.set('.gitattributes', '* -diff\n')
+  files.set('sub/.GitAttributes', '* -diff\n')
+  files.set('.gitmodules', '[submodule "x"]\n\tpath = x\n\turl = ./x\n')
+  files.set('sub/kept.txt', 'kept')
+  added(await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }))
+  assert.equal(await exists(join(dir, 'packages/shop/.gitattributes')), false)
+  assert.equal(await exists(join(dir, 'packages/shop/.gitmodules')), false)
+  assert.deepEqual(await listing(join(dir, 'packages/shop/sub')), ['kept.txt'])
+  const entry = (await readLock(dir)).packages.shop!
+  assert.deepEqual(
+    Object.keys(entry.files).filter(p => /\.git/i.test(p)),
+    [],
+  )
+  const read = await readPackageFiles(dir, 'shop')
+  assert.ok('files' in read && fingerprint(read.files) === entry.fingerprint)
+})
+
 test('refuses_unsafe_archive: ../x, an absolute path, a link, a hard link, a device and a name outside package/ each leave packages/ unchanged, each for its own reason', async () => {
   const files = await fixtureFiles()
   const outside = join(await scratch('outside'), 'escaped.txt')

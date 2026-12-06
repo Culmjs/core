@@ -27,7 +27,14 @@ import {
   type Facts,
 } from './facts.ts'
 import { readLock, writeLock, type LockEntry } from './lock.ts'
-import { PACKAGES_DIR, safePath, validatePackage } from './manifest.ts'
+import {
+  GIT_PATH_REFUSED,
+  gitPath,
+  isGitFile,
+  PACKAGES_DIR,
+  safePath,
+  validatePackage,
+} from './manifest.ts'
 
 export type Added =
   | {
@@ -189,7 +196,9 @@ const SEGMENT = /^[A-Za-z0-9._@%+=,~-]+$/
 export const badName = (p: string): string | undefined =>
   !safePath(p) || !p.split('/').every(s => SEGMENT.test(s))
     ? `"${short(p, 60)}" is not a file name a package may use (letters, digits and . _ - @ % + = , ~ in folders and files)`
-    : undefined
+    : gitPath(p)
+      ? `"${short(p, 60)}" ${GIT_PATH_REFUSED}`
+      : undefined
 
 /**
  * Why an archive may not be unpacked, or undefined. `names` are the entries as `tar -t` prints them and `kinds` the first character of the same
@@ -436,7 +445,8 @@ async function place(
   manifest: { version: string; note?: string },
 ): Promise<Added> {
   // package.json was judged and goes no further: its "name" would let npm link this folder in place of a real dependency
-  files = new Map([...files].filter(([p]) => !isNpmFile(p)))
+  // .gitattributes and .gitmodules go no further either: in the site's repository one can hide the package's files from a diff
+  files = new Map([...files].filter(([p]) => !isNpmFile(p) && !isGitFile(p)))
   const facts = computeFacts(files)
   const print = fingerprint(files)
   const entry = {
