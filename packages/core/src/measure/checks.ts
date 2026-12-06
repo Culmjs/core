@@ -794,12 +794,16 @@ export function runChecks(input: Input): Finding[] {
       let own =
         n?.box && (n.text || info.get(id)?.kind === 'image') ? n.box : null
       // A button's ink is its label and padding, however far it is stretched: fixing stretched-button must not change what hero-bare reads.
+      // The label is its letters as drawn: an estimate from its length is off by the font's width, enough to make a centred header look off centre.
       if (own && info.get(id)?.kind === 'button') {
-        const label = String(widgets.get(id)?.props?.label ?? '').length
-        const w = Math.min(
-          own.w,
-          label * T.charEm * (n?.text?.size ?? 16) + own.h,
-        )
+        const t = n?.text
+        const label =
+          t?.x0 !== undefined && t.x1 !== undefined
+            ? t.x1 - t.x0
+            : String(widgets.get(id)?.props?.label ?? '').length *
+              T.charEm *
+              (t?.size ?? 16)
+        const w = Math.min(own.w, label + own.h)
         own = { ...own, w, x: dir === 'rtl' ? right(own) - w : own.x }
       }
       return (kids.get(id) ?? []).reduce<Box | null>(

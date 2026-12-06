@@ -1934,6 +1934,49 @@ test('header-edge fires on a header with its end button shown and on a full-widt
   assert.deepEqual(ids(g, 'header-edge'), ['ft'])
 })
 
+test('header-edge reads an end button by its drawn letters: a header centred at 90 to 1190 does not fire, whatever the font', () => {
+  const root = page(
+    w('column', 's1', [text('t1', 'One')]),
+    w('column', 's2', [text('t2', 'Two')]),
+  )
+  const doc = docOf(root, {
+    header: w('row', 'hd', [
+      text('hl', 'Logo'),
+      w('button', 'hb', undefined, { props: { label: 'Order' } }),
+    ]),
+  })
+  // a font wider than 0.55 em a letter: the 5 letters take 51 px, so the 91 px button is all label and padding
+  const header = (text?: { x0: number; x1: number }) =>
+    run(
+      [
+        desk([
+          nr('s1', b(0, 100, 1280, 200)),
+          tx('t1', b(0, 100, 1280, 40)),
+          nr('s2', b(0, 300, 1280, 200)),
+          tx('t2', b(0, 300, 1280, 40)),
+          nr('hd', b(0, 0, 1280, 60)),
+          tx('hl', b(90, 10, 76, 40)),
+          tx('hb', b(1099, 10, 91, 40), {
+            tag: 'a',
+            text: {
+              lines: 1,
+              longest: 5,
+              last: 5,
+              size: 16,
+              weight: 400,
+              ...text,
+            },
+          }),
+        ]),
+      ],
+      root,
+      { doc },
+    )
+  assert.deepEqual(ids(header({ x0: 1119, x1: 1170 }), 'header-edge'), [])
+  // read from the label's length instead, the ink ends 7 px short of the button and the header looks off centre
+  assert.deepEqual(ids(header(), 'header-edge'), ['hd'])
+})
+
 test('hero-bare reads a stretched button as its label: it fires before and after the button is narrowed', () => {
   const hero = page(
     w('column', 's1', [
