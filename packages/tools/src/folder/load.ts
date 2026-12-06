@@ -808,6 +808,11 @@ async function build(
   const names = Array.isArray(site.pages) ? site.pages : []
   if (site.pages !== undefined && !Array.isArray(site.pages))
     bad('"pages" must be a list of file names.', 'site.json', ['pages'])
+  // left out, each has a default; written wrongly, the default would hide the mistake
+  if (site.name !== undefined && typeof site.name !== 'string')
+    bad('"name" must be text: the name of the site.', 'site.json', ['name'])
+  if (site.look !== undefined && !isObj(site.look))
+    bad('"look" must be an object.', 'site.json', ['look'])
   const listed = new Set<string>()
   const pages: Page[] = []
   for (const [i, name] of names.entries()) {

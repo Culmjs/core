@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { compilePage, validateSite } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { derivedId } from '../../src/folder/ids.ts'
+import { parseFile } from '../../src/folder/jsonc.ts'
 import { loadFiles, loadFolder, readProject } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
 
@@ -674,4 +675,35 @@ test('a tool on a component use is refused: it belongs on the component', async 
   assert.ok(p, 'refused')
   assert.equal(p.file, 'pages/menu.json')
   assert.match(p.message, /component use cannot carry a tool/)
+})
+
+test('a site.json whose "name" is not text, or whose "look" is not an object, is a problem at the key', async () => {
+  const site = parseFile(text('site.json')).value as Record<string, unknown>
+  const wrong = (key: string, value: unknown) =>
+    JSON.stringify({ ...site, [key]: value }, null, 2)
+  for (const [key, value] of [
+    ['name', 42],
+    ['name', { en: 'Ada' }],
+    ['look', null],
+    ['look', 'plain'],
+  ] as const) {
+    const t = wrong(key, value)
+    const l = await load({ 'site.json': t })
+    const p = l.problems.find(x => x.message.includes(`"${key}"`))
+    assert.ok(p, `${key}: ${JSON.stringify(l.problems)}`)
+    assert.equal(p.code, 'INVALID_DOCUMENT')
+    assert.equal(p.file, 'site.json')
+    assert.equal(p.line, lineOf(t, `"${key}":`))
+    assert.equal(l.doc, undefined)
+  }
+  // both may be left out, as before
+  const rest = { ...site }
+  delete rest.name
+  delete rest.look
+  assert.deepEqual(
+    (await load({ 'site.json': JSON.stringify(rest) })).problems.filter(x =>
+      /"name"|"look"/.test(x.message),
+    ),
+    [],
+  )
 })

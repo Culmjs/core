@@ -228,7 +228,7 @@ pages/home.json:14:9 UNKNOWN_KIND Its kind "marquee" is not one this site knows.
 
 A measure finding is located at its first node. A finding on a part of a short form is located at the short form's line, because the settings of a short form do not name the part they change.
 
-A syntax error in a JSON file is one problem for that file, and no document loads until it is fixed. A symbolic link that leaves the project is refused at the link, with file and line.
+A syntax error in a JSON file is one problem for that file, and no document loads until it is fixed. A symbolic link that leaves the project is refused at the link, with file and line. In `site.json`, a `name` that is not text or a `look` that is not an object is a problem at the key. A top-level key that Culm does not know, such as a misspelled one, is ignored in `site.json` and `culm.json`, with no message.
 
 ## Commands
 
