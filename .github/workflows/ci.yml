@@ -30,19 +30,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # the browser the suite is proved on: Playwright 1.64.1's headless shell, Chromium 156.0.8078.4
-      - run: npx -y playwright@1.64.1 install --with-deps --only-shell chromium
-      - run: echo "CULM_CHROME=$HOME/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
+      # the browser the suite is proved on: the Chrome for Testing headless shell 156.0.8078.4, pinned by hash, with its libraries and the fonts the pages fall back to
+      - name: install Chrome for Testing and fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 fontconfig fonts-dejavu-core fonts-liberation fonts-noto-color-emoji
+          curl -fsSLo "$RUNNER_TEMP/shell.zip" https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+          echo "c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20  $RUNNER_TEMP/shell.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/shell.zip" -d "$RUNNER_TEMP"
+          echo "CULM_CHROME=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
       # Ubuntu 24.04 denies unprivileged user namespaces to binaries without an AppArmor profile, so Chrome's sandbox cannot start
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: $CULM_CHROME --version
-      - name: diagnose the files that hung
-        continue-on-error: true
-        timeout-minutes: 12
-        run: |
-          for f in gpu-delivery gpu-host gpu-limiter gpu-public live nav policy; do
-            echo "::group::$f"
-            timeout 100 node --conditions=@culmjs/source --import tsx --test --experimental-test-isolation=none --test-timeout=30000 --test-reporter=spec packages/tools/__browser__/$f.spec.ts 2>&1 | grep -vE '^\s+at ' | head -150
-            echo "::endgroup::"
-          done
+      - run: $CULM_CHROME --version && fc-match system-ui && fc-match serif
       - run: npm run test:browser
