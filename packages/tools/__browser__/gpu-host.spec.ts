@@ -209,7 +209,13 @@ test('two linked block heroes share one worker context behind the unchanged fore
         )
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const b = await openBrowser()
   assert.ok(b.ok, JSON.stringify(b))
@@ -1067,7 +1073,13 @@ test('a custom shader ending in a line comment cannot switch off the builtin on 
     else res.setHeader('content-type', 'text/html').end(c.html)
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   const b = await openBrowser()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())

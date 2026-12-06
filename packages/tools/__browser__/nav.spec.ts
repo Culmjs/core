@@ -148,7 +148,13 @@ async function open(
       .end(body)
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const b = await openBrowser()
   assert.ok(b.ok, JSON.stringify(b))
@@ -490,7 +496,13 @@ test('a built fixture site with navigation swaps by its real addresses, behind a
       .end(body)
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const b = await openBrowser()
   assert.ok(b.ok)

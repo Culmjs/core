@@ -211,7 +211,13 @@ test('unaltered SRI loader presents an exact reviewed solid and a limited solid 
     else res.writeHead(204).end()
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   const b = await openBrowser()
   assert.ok(b.ok)
   t.after(() => b.browser.close())

@@ -57,7 +57,13 @@ async function serveCompiled(
     else res.writeHead(404).end()
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 

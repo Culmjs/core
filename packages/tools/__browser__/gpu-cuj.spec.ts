@@ -267,7 +267,13 @@ test('CUJ 5: GPU and WASM authoring via MCP, CLI check/build, CSP enforcement, a
     else res.writeHead(404).end()
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
   const b = await openBrowser()

@@ -33,7 +33,13 @@ async function serve(files: Files, header: string, t: test.TestContext) {
       .end(body)
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => server.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        server.close(() => r())
+        server.closeAllConnections()
+      }),
+  )
   return {
     origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     port: (server.address() as AddressInfo).port,
@@ -135,7 +141,13 @@ test('the same page does reach a backend it declares, and still not one it does 
     res.setHeader('access-control-allow-origin', '*').end('{}'),
   )
   await new Promise<void>(r => api.listen(0, '127.0.0.1', r))
-  t.after(() => new Promise<void>(r => api.close(() => r())))
+  t.after(
+    () =>
+      new Promise<void>(r => {
+        api.close(() => r())
+        api.closeAllConnections()
+      }),
+  )
   const url = `http://localhost:${(api.address() as AddressInfo).port}`
   const doc = siteWith([node('box', 'column', [text('hi', 'Hello')])], {
     backends: [{ name: 'api', url }],
