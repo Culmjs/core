@@ -445,6 +445,7 @@ test('agent_fetch_runs_hardened: npm gets only https for git, no credential help
     // no user or system git config: no credential helper, header, url rewrite or proxy of the person's answers
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_PARAMETERS: '',
   }
   for (const spec of [
     'shop@1.0.0',
@@ -484,7 +485,8 @@ test('agent_fetch_runs_hardened: npm gets only https for git, no credential help
   for (const [k, v] of Object.entries(hard)) assert.equal(seen[k], v, k)
 })
 
-test('agent_fetch_has_no_askpass: a GIT_ASKPASS program and the git config headers of the person never reach the agent fetch (real npm and git against a local https server)', async t => {
+/** A key and a certificate for 127.0.0.1, or undefined where openssl is not installed. */
+async function tls() {
   const dir0 = await scratch('tls')
   try {
     await runProcess(
@@ -509,29 +511,33 @@ test('agent_fetch_has_no_askpass: a GIT_ASKPASS program and the git config heade
       { cwd: dir0 },
     )
   } catch {
-    t.skip('openssl is not installed')
-    return
+    return undefined
   }
+  return {
+    key: await readFile(join(dir0, 'key.pem')),
+    cert: await readFile(join(dir0, 'cert.pem')),
+  }
+}
+
+test("agent_fetch_has_no_askpass: a GIT_ASKPASS program, the person's git config and GIT_CONFIG_PARAMETERS headers, and ~/.netrc never reach the agent fetch (real npm and git against a local https server)", async t => {
+  const cert = await tls()
+  if (!cert) return t.skip('openssl is not installed')
   // a server that asks everyone to sign in, and remembers what each request carried
-  const seen: { xs?: string; xu?: string; auth?: string }[] = []
-  const server = https.createServer(
-    {
-      key: await readFile(join(dir0, 'key.pem')),
-      cert: await readFile(join(dir0, 'cert.pem')),
-    },
-    (req, res) => {
-      seen.push({
-        xs: req.headers['x-secret'] as string | undefined,
-        xu: req.headers['x-urlsecret'] as string | undefined,
-        auth: req.headers.authorization,
-      })
-      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="x"' })
-      res.end()
-    },
-  )
+  const seen: { xs?: string; xu?: string; xp?: string; auth?: string }[] = []
+  const server = https.createServer(cert, (req, res) => {
+    seen.push({
+      xs: req.headers['x-secret'] as string | undefined,
+      xu: req.headers['x-urlsecret'] as string | undefined,
+      xp: req.headers['x-paramsecret'] as string | undefined,
+      auth: req.headers.authorization,
+    })
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="x"' })
+    res.end()
+  })
   await new Promise<void>(ok => server.listen(0, '127.0.0.1', ok))
   const port = (server.address() as { port: number }).port
-  // the person's machine: a GIT_ASKPASS program that signs in, and a git config that adds a header (for every host, and for this one)
+  // the person's machine: a GIT_ASKPASS program that signs in, a git config that adds a header (for every host, and for this one),
+  // a header in the environment's git config and a ~/.netrc password for this host
   const home = await scratch('home')
   const marker = join(home, 'askpass-ran')
   const ask = join(home, 'ask.sh')
@@ -541,11 +547,19 @@ test('agent_fetch_has_no_askpass: a GIT_ASKPASS program and the git config heade
     join(home, '.gitconfig'),
     `[http]\n\textraHeader = X-Secret: s3\n[http "https://127.0.0.1:${port}/"]\n\textraHeader = X-UrlSecret: u5\n`,
   )
+  await writeFile(
+    join(home, '.netrc'),
+    'machine 127.0.0.1 login person password n3trc\n',
+    { mode: 0o600 },
+  )
   const saved = { ...process.env }
   Object.assign(process.env, {
     HOME: home,
+    GIT_CONFIG_GLOBAL: join(home, '.gitconfig'),
     GIT_ASKPASS: ask,
     GIT_SSL_NO_VERIFY: '1',
+    // for this host: git drops a header of a less specific section that comes after one for the host
+    GIT_CONFIG_PARAMETERS: `'http.https://127.0.0.1:${port}/.extraHeader=X-ParamSecret: p7'`,
   })
   try {
     const spec = `git+https://127.0.0.1:${port}/r.git#${SHA}`
@@ -557,8 +571,12 @@ test('agent_fetch_has_no_askpass: a GIT_ASKPASS program and the git config heade
       'a person: askpass ran',
     )
     assert.ok(
-      seen.some(r => r.xs === 's3' && r.xu === 'u5'),
+      seen.some(r => r.xs === 's3' && r.xu === 'u5' && r.xp === 'p7'),
       JSON.stringify(seen),
+    )
+    assert.ok(
+      seen.some(r => r.auth?.startsWith('Basic ')),
+      'a person: a password went',
     )
     await rm(marker, { force: true })
     // the agent: neither
@@ -574,7 +592,7 @@ test('agent_fetch_has_no_askpass: a GIT_ASKPASS program and the git config heade
       'an agent: askpass did not run',
     )
     assert.deepEqual(
-      seen.filter(q => q.xs || q.xu || q.auth),
+      seen.filter(q => q.xs || q.xu || q.xp || q.auth),
       [],
     )
   } finally {

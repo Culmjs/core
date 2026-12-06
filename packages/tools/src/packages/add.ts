@@ -109,6 +109,8 @@ export const AGENT_ENV = {
   // `url.<base>.insteadOf` can carry a token, and a helper can be set in either (checked against git 2.54)
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
+  // nor what the server's environment passes as git -c: a header for a host there is the person's too
+  GIT_CONFIG_PARAMETERS: '',
 }
 
 /** A spec as a message may show it: no user name or password, one line, short. */
@@ -548,11 +550,13 @@ export async function fetchCommit(
     throw new Error('git fetches only https://, ssh:// or file:/// urls')
   if (fromAgent && scheme !== 'https')
     throw new Error('an agent fetches only https:// urls')
-  const allow = fromAgent
-    ? AGENT_ENV
-    : { GIT_ALLOW_PROTOCOL: PROTOCOLS[scheme as keyof typeof PROTOCOLS] }
   const gitDir = join(scratch, 'git')
   const src = join(scratch, 'src')
+  // an empty home for an agent's git: curl reads the person's ~/.netrc from HOME and sends its password for a matching host
+  const home = join(scratch, 'home')
+  const allow = fromAgent
+    ? { ...AGENT_ENV, HOME: home, XDG_CONFIG_HOME: home }
+    : { GIT_ALLOW_PROTOCOL: PROTOCOLS[scheme as keyof typeof PROTOCOLS] }
   // ours, whatever the environment names: a GIT_DIR of the person's would have this write to their repository
   const here = {
     GIT_DIR: gitDir,
@@ -578,6 +582,7 @@ export async function fetchCommit(
       env,
     })
   await mkdir(src)
+  await mkdir(home)
   await git(['init', '-q'], local)
   // the fetch alone uses the person's git config (their credentials); an agent's uses none
   const fetch = (what: string[]) =>
