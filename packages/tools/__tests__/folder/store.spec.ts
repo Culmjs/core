@@ -873,3 +873,23 @@ test('setSiteStyles edits a site.json that writes only some of the styles, and w
     assert.deepEqual(now.textRange, { min: 11, max: 96 }, key)
   }
 })
+
+test('setSite turns centreMaxWidth off on a folder site, and on again', async () => {
+  const { dir, registry, store } = await open(two())
+  const n = (await headOf(store)).revision
+  const flag = (base: number, key: string, on: boolean) =>
+    apply(
+      store,
+      registry,
+      req(base, key, [{ op: 'setSite', centreMaxWidth: on }]),
+    )
+  assert.ok((await flag(n, 'a', true)).ok)
+  assert.equal((await headOf(store)).doc.centreMaxWidth, true)
+  const off = await flag(n + 1, 'b', false)
+  assert.ok(off.ok, JSON.stringify(off))
+  assert.ok(!(await headOf(store)).doc.centreMaxWidth)
+  assert.ok(
+    !readFileSync(join(dir, 'site.json'), 'utf8').includes('centreMaxWidth'),
+  )
+  assert.ok((await flag(n + 2, 'c', true)).ok)
+})

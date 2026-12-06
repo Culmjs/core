@@ -185,7 +185,9 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   const next = { ...doc } as Fields
   if (o.name !== undefined) next.name = o.name
   if (o.languages !== undefined) next.languages = o.languages
-  if (o.centreMaxWidth !== undefined) next.centreMaxWidth = o.centreMaxWidth
+  // off is the key left out, as a folder or JSX site reads it back
+  if (o.centreMaxWidth === false) delete next.centreMaxWidth
+  else if (o.centreMaxWidth !== undefined) next.centreMaxWidth = true
   if (o.navigation === null) delete next.navigation
   else if (o.navigation !== undefined) next.navigation = o.navigation
   return done(next as SiteDocument)

@@ -405,3 +405,12 @@ test('setAgents sets and clears the key, and refuses what is not an object or nu
   invalid(run('setAgents', base(), { agents: true }), { path: 'agents' })
   invalid(run('setAgents', base(), {}), { path: 'agents' })
 })
+
+test('setSite with centreMaxWidth false leaves the site as one that never set it', () => {
+  const on = ok(run('setSite', base(), { centreMaxWidth: true })).doc!
+  assert.equal(on.centreMaxWidth, true)
+  assert.deepEqual(
+    ok(run('setSite', on, { centreMaxWidth: false })).doc,
+    base(),
+  )
+})
