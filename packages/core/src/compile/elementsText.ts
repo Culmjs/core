@@ -16,7 +16,7 @@ import {
   type Build,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { href, linkProps } from './links.ts'
+import { href, knownMedia, linkProps } from './links.ts'
 
 const ENTITIES: Record<string, string> = {
   amp: '&',
@@ -145,9 +145,22 @@ function runs(b: Build): (HtmlNode | string)[] {
   return out.filter((e): e is HtmlNode | string => e !== null)
 }
 
-/** A file's address; `resolve` has already held it to the address check. */
-const fileOf = (b: Build, id: unknown) =>
-  typeof id === 'string' ? b.ctx.links.file(id) : undefined
+/**
+ * A file's address; `resolve` has already held it to the address check. With an inventory of the site's files, a local address
+ * that is not in it is noted: a name that differs only in capitals or Unicode form opens on one file system and is a 404 on a host.
+ */
+const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
+  const f = typeof id === 'string' ? b.ctx.links.file(id) : undefined
+  const held = b.ctx.availableMedia
+  if (f && held && /^\/(?!\/)/.test(f) && !knownMedia(f, held))
+    b.ctx.missingMedia?.set(`${b.w.id} ${prop}`, {
+      code: 'INVALID_NODE',
+      message: `The file "${String(id)}" is not among the site's files. A file name matches letter for letter: capitals and accents count.`,
+      nodeId: b.w.id,
+      path: `props.${prop}`,
+    })
+  return f
+}
 
 /** The kinds that draw their own content: text, image, icon, video and button. */
 export function textElement(b: Build): HtmlNode | null {
@@ -164,9 +177,12 @@ export function textElement(b: Build): HtmlNode | null {
       )
     }
     case 'image': {
-      const f = fileOf(b, p.assetId)
       const src =
-        typeof p.src === 'string' ? (urlOk(p.src) ? p.src : undefined) : f
+        typeof p.src === 'string'
+          ? urlOk(p.src)
+            ? p.src
+            : undefined
+          : fileOf(b, p.assetId)
       // a row's picture: the script sets `src` from the answer
       if (!src && ctx.mode === 'live' && attrs['data-l-src'] !== undefined)
         return { tag: 'img', attrs: { ...attrs, alt: str(p.alt) } }
@@ -217,7 +233,7 @@ export function textElement(b: Build): HtmlNode | null {
         attrs: {
           ...attrs,
           src: f,
-          poster: fileOf(b, p.poster),
+          poster: fileOf(b, p.poster, 'poster'),
           controls: p.controls ? '' : undefined,
           loop: p.loop ? '' : undefined,
           muted: p.muted ? '' : undefined,

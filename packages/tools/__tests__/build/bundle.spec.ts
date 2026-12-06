@@ -70,6 +70,23 @@ test('build writes index.html, menu/index.html, about/index.html, assets/, _font
   for (const f of r.files) assert.ok(await exists(join(r.out, f)), f)
 })
 
+test('a picture whose assetId differs from the file name in letter case is refused, on every file system', async () => {
+  const dir = await site()
+  const about = join(dir, 'pages/about.json')
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace('"loaf.svg"', '"Loaf.svg"'),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(!r.ok)
+  assert.deepEqual(
+    r.problems.map(p => [p.code, p.file]),
+    [['INVALID_NODE', 'pages/about.json']],
+  )
+  assert.match(r.problems[0]!.message, /Loaf\.svg/)
+  assert.ok(!(await exists(join(dir, 'dist'))))
+})
+
 test('the manifest build equals buildIdentity(doc, data, registry, fileHashes)', async () => {
   const dir = await site()
   const p = await openProject(dir)

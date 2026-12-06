@@ -382,6 +382,7 @@ export function siteElement(
   mail: { used: boolean },
   rendered?: Map<Node, HtmlNode>,
   marks?: ReturnType<typeof toolMarks>,
+  missingMedia?: Map<string, Problem>,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
@@ -392,6 +393,7 @@ export function siteElement(
     links: p.links,
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
+    ...(missingMedia ? { missingMedia } : {}),
     ...(p.icons ? { icons: p.icons } : {}),
     mode,
     ...(p.ids ? { ids: true } : {}),
@@ -493,6 +495,7 @@ export function build(
       ? options.registry.toolScript()
       : undefined
   const plans = agent && toolPlans(doc, options.registry, page.id)
+  const missingMedia = new Map<string, Problem>()
   const site = siteElement(
     doc,
     page,
@@ -500,6 +503,7 @@ export function build(
     mail,
     rendered,
     plans && toolMarks(plans),
+    missingMedia,
   )
   const motion =
     hasSteps && rendered
@@ -791,6 +795,7 @@ export function build(
     stats,
     problems: [
       ...cutProblems(p.over),
+      ...missingMedia.values(),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
       ...checkBudgets(stats, options.limits).filter(

@@ -61,6 +61,28 @@ test('the manifest charges just the page that delivers the universal timeline', 
   )
 })
 
+test('a problem at a node of the header or footer is said once, not once for every page that draws it', () => {
+  const pic = (id: string) => ({
+    ...node(id, 'image'),
+    props: { assetId: 'Hero.svg', alt: 'A' },
+  })
+  const doc = twoPages([pic('one')], [pic('two')])
+  doc.footer = { ...doc.footer, children: [pic('foot')] }
+  const out = compileSite(doc, {
+    registry,
+    links: { page: s => s, file: id => `/assets/${id}` },
+    availableMedia: new Set(['/assets/hero.svg']),
+  })
+  assert.deepEqual(
+    out.problems.map(p => [p.nodeId, p.path]),
+    [
+      ['one', 'pages.home.props.assetId'],
+      ['foot', 'pages.home.props.assetId'],
+      ['two', 'pages.about.props.assetId'],
+    ],
+  )
+})
+
 test('compileSite writes one file per page that is on, and a manifest of scripts by page', () => {
   const out = compileSite(twoPages([text('t', 'Home')], [stateful()]), {
     registry,

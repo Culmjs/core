@@ -3,6 +3,7 @@ import {
   type KindSpec,
   type Look,
   type Node,
+  type Problem,
   type SiteDocument,
 } from '../document/index.ts'
 import { LAYERS } from '../document/kinds.ts'
@@ -23,6 +24,8 @@ export type ElementCtx = {
   /** The fonts the site's folder holds (`up:<name>`), read by the tools; core opens no file. */
   fonts?: SiteFonts
   availableMedia?: ReadonlySet<string>
+  /** Filled while drawing, with `availableMedia`: a picture or video that names a local file not in it, once per node and prop. */
+  missingMedia?: Map<string, Problem>
   /** The icons the site's folder holds (`set:name`), read by the tools; core opens no file. */
   icons?: SiteIcons
   mode: 'edit' | 'live'

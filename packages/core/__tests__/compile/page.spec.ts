@@ -118,6 +118,69 @@ test('a favicon is one icon link in the head at the file address; without one th
   }
 })
 
+test("with an inventory of the site's files, a picture or video that names a file not in it is a problem at the node; names match letter for letter", () => {
+  const links = {
+    page: (s: string) => s,
+    file: (id: string) => `/assets/${id}`,
+  }
+  const media = (
+    id: string,
+    kind: 'image' | 'video',
+    props: Node['props'],
+  ) => ({
+    ...node(id, kind),
+    props,
+  })
+  const nfd = 'café.svg'
+  const held = new Set([
+    '/assets/hero.svg',
+    `/assets/${encodeURIComponent(nfd)}`,
+    '/assets/film.mp4',
+    '/assets/still.jpg',
+  ])
+  const at = (children: Node[], more: Partial<CompileOptions> = {}) =>
+    page(siteWith(children), { links, availableMedia: held, ...more }).problems
+  assert.deepEqual(
+    at([
+      media('a', 'image', { assetId: 'hero.svg', alt: 'A' }),
+      media('b', 'image', { assetId: nfd, alt: 'B' }),
+      media('c', 'video', { assetId: 'film.mp4', poster: 'still.jpg' }),
+      media('d', 'image', { src: 'https://cdn.example/x.png', alt: 'D' }),
+    ]),
+    [],
+  )
+  const found = at([
+    media('case', 'image', { assetId: 'Hero.svg', alt: 'A' }),
+    media('form', 'image', { assetId: nfd.normalize('NFC'), alt: 'B' }),
+    media('gone', 'video', { assetId: 'none.mp4' }),
+    media('still', 'video', { assetId: 'film.mp4', poster: 'Still.jpg' }),
+  ])
+  assert.deepEqual(
+    found.map(p => [p.code, p.nodeId, p.path]),
+    [
+      ['INVALID_NODE', 'case', 'props.assetId'],
+      ['INVALID_NODE', 'form', 'props.assetId'],
+      ['INVALID_NODE', 'gone', 'props.assetId'],
+      ['INVALID_NODE', 'still', 'props.poster'],
+    ],
+  )
+  assert.match(found[0]!.message, /Hero\.svg/)
+  // without an inventory nothing is known about the files, and a file served from elsewhere is not the site's to hold
+  const wrong = [media('case', 'image', { assetId: 'Hero.svg', alt: 'A' })]
+  assert.deepEqual(at(wrong, { availableMedia: undefined }), [])
+  assert.deepEqual(
+    at(wrong, {
+      links: { ...links, file: id => `https://cdn.example/${id}` },
+    }),
+    [],
+  )
+  // the page is drawn the same either way
+  assert.equal(
+    page(siteWith(wrong), { links, availableMedia: held }).html,
+    page(siteWith(wrong), { links }).html,
+  )
+})
+
 test('the site wrapper holds header, page and footer in that order, with the classes the styles select on', () => {
   const doc = siteWith([text('t', 'Body')], {
     header: node('hd', 'row', [text('hx', 'Nav')]),

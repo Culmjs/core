@@ -1,4 +1,4 @@
-import type { Problem, SiteDocument } from '../document/index.ts'
+import { walk, type Problem, type SiteDocument } from '../document/index.ts'
 import { llmsIndex, twinPath } from './llms.ts'
 import { writeMarkdown } from './markdown.ts'
 import type { HtmlNode } from './html.ts'
@@ -104,6 +104,15 @@ export function compileSite(
       known.pages.push(page)
     } else manifest.scripts.push({ name, bytes, pages: [page] })
   }
+  // every page draws the header and footer, so a problem at one of their nodes is said by the first page only
+  const shared = new Set<string>()
+  for (const tree of [doc.header, doc.footer]) walk(tree, w => shared.add(w.id))
+  const said = new Set<string>()
+  const once = (p: Problem) => {
+    if (p.nodeId === undefined || !shared.has(p.nodeId)) return true
+    const key = `${p.code} ${p.nodeId} ${p.message}`
+    return !said.has(key) && !!said.add(key)
+  }
   for (const page of doc.pages) {
     if (!page.on) continue
     let r: CompiledPage
@@ -123,7 +132,7 @@ export function compileSite(
           ? `pages.${page.id}`
           : `pages.${page.id}.${p.path}`,
     })
-    problems.push(...r.problems.map(at))
+    problems.push(...r.problems.filter(once).map(at))
     if (!r.ok) continue
     worker ||= r.scripts.some(s => s.worker)
     wasm ||= !!r.gpu?.usesWasm
