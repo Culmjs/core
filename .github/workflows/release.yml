@@ -1,0 +1,78 @@
+name: release
+
+# Push a tag like v0.0.1-beta.0 on a commit of main whose four package.json files carry that version.
+# Needs the repository secret NPM_TOKEN: a granular npm token that may publish @culmjs/*.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'Culmjs/core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+
+      - name: The tag names the version of every package, on a commit of main
+        run: |
+          version="${TAG#v}"
+          for dir in core tools surface webmcp; do
+            have=$(node -p "require('./packages/$dir/package.json').version")
+            [ "$have" = "$version" ] || { echo "packages/$dir is $have, the tag is $TAG"; exit 1; }
+          done
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$TAG is not on main"; exit 1; }
+          case "$version" in
+            *-*) pre=${version#*-}; echo "NPM_TAG=${pre%%.*}" >> "$GITHUB_ENV"; echo "PRERELEASE=true" >> "$GITHUB_ENV" ;;
+            *) echo "NPM_TAG=latest" >> "$GITHUB_ENV" ;;
+          esac
+
+      - run: npm run format-check
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run check:layers
+      - run: npm run check:terms
+      - run: npm test
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version="${TAG#v}"
+          for dir in core tools surface webmcp; do
+            name=$(node -p "require('./packages/$dir/package.json').name")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm"
+            else
+              npm publish --workspace="packages/$dir" --tag "$NPM_TAG" --access public --provenance
+            fi
+          done
+
+      - name: Create the GitHub release with the tarballs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists"
+          else
+            npm run pack:all
+            gh release create "$TAG" .pack/culmjs-*.tgz --verify-tag --title "$TAG" --generate-notes ${PRERELEASE:+--prerelease}
+          fi
