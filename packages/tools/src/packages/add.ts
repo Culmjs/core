@@ -27,6 +27,7 @@ import {
   type Facts,
 } from './facts.ts'
 import { readLock, writeLock, type LockEntry } from './lock.ts'
+import { RESERVED_NAMES } from './read.ts'
 import {
   GIT_PATH_REFUSED,
   gitPath,
@@ -427,6 +428,9 @@ export async function addTarball(
     const { problems, manifest } = await validatePackage(files)
     if (problems.length || !manifest)
       return { ok: false, problems: tidy(problems) }
+    // the loader refuses a lock that holds one of these, and with it every check and build of the project
+    if (RESERVED_NAMES.includes(manifest.name))
+      return refuseAll(`"${manifest.name}" cannot be the name of a package.`)
     return await place(dir, manifest.name, files, opts.from, manifest)
   } catch (e) {
     return refuseAll(

@@ -1268,6 +1268,23 @@ test('update_keeps_old_approval_unusable: a new version keeps approved.fingerpri
   assert.deepEqual(await listing(join(dir, 'packages')), ['shop'])
 })
 
+test("a package named as the site's own pieces are (local, local-islands) is refused, and no lock is written", async () => {
+  for (const name of ['local', 'local-islands']) {
+    const files = await fixtureFiles()
+    files.set(
+      'culm-package.json',
+      files.get('culm-package.json')!.replace('"shop"', `"${name}"`),
+    )
+    files.delete('package.json')
+    const dir = await project()
+    const r = refused(
+      await addTarball(dir, await tgz(files), { from: `${name}@1.0.0` }),
+    )
+    assert.equal(r[0]!.message, `"${name}" cannot be the name of a package.`)
+    assert.deepEqual(await listing(dir), ['culm.json'])
+  }
+})
+
 test('a name another source already holds is not taken over, and a lock that does not parse is not replaced', async () => {
   const files = await fixtureFiles()
   const dir = await project()
