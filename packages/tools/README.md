@@ -73,7 +73,7 @@ Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no ter
 
 ## Browser
 
-`culm check` and the MCP `measure` tool drive Chrome or Chromium themselves over the DevTools protocol; no browser library is installed and nothing is downloaded. The browser is, in order: the `--chrome` option or `CULM_CHROME`, a Chromium that `npx playwright install chromium` left on disk, the system Chrome. With none of them a check reports `MEASUREMENT_INCOMPLETE` and names these three ways.
+`culm check` and the MCP `measure` tool drive Chrome or Chromium themselves over the DevTools protocol; no browser library is installed and nothing is downloaded. The browser is, in order: the `--chrome` option or `CULM_CHROME`, a Chromium that `npx playwright install chromium` left on disk, the system Chrome. With none of them a check reports `MEASUREMENT_INCOMPLETE` and names these three ways. If Chrome is found but does not start, the message ends with what Chrome itself wrote. On Linux, Chrome run by a user who is not root needs unprivileged user namespaces for its sandbox; where the system restricts them (Ubuntu 23.10 and later, some containers) Chrome closes with `No usable sandbox`. Point Culm at a Chrome that has an AppArmor profile (on Ubuntu the installed Google Chrome package has one; a downloaded Chromium does not), or run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Culm passes `--no-sandbox` only when it runs as root, and has no option to turn the sandbox off otherwise.
 
 ## Exports
 

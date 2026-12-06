@@ -88,6 +88,42 @@ test('an executable that is not Chrome is reported, and leaves no profile folder
   assert.deepEqual(now, before)
 })
 
+const script = async (body: string) => {
+  const exe = join(await empty(), 'chrome')
+  await writeFile(exe, `#!/bin/sh\n${body}\n`)
+  await chmod(exe, 0o755)
+  return exe
+}
+
+test('what Chrome wrote to standard error before it closed is in the message, on one line', async () => {
+  const m = await problem({
+    executable: await script(
+      'echo "FATAL: No usable sandbox!" >&2; echo "see the page" >&2; exit 1',
+    ),
+  })
+  assert.match(m, /did not start: Chrome closed/)
+  assert.match(m, /FATAL: No usable sandbox! see the page/)
+  assert.doesNotMatch(m, /\n/)
+})
+
+test('a Chrome that closed without a word adds nothing to the message', async () => {
+  const exe = await script('exit 1')
+  assert.equal(
+    await problem({ executable: exe }),
+    `Chrome at "${exe}" did not start: Chrome closed`,
+  )
+})
+
+test('a long standard error is cut to its end', async () => {
+  const m = await problem({
+    executable: await script(
+      'i=0; while [ $i -lt 400 ]; do echo "noise noise noise $i" >&2; i=$((i+1)); done; echo "the last line" >&2; exit 1',
+    ),
+  })
+  assert.match(m, /the last line$/)
+  assert.ok(m.length < 2500, String(m.length))
+})
+
 const root = process.getuid?.() === 0 ? ['--no-sandbox'] : []
 const DEFAULT_ARGS = [
   '--headless=new',

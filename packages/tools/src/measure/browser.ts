@@ -243,6 +243,8 @@ export async function openBrowser(
   const args = launchArgs(o, found.path, profile)
   let child: ChildProcess | undefined
   let gone: Promise<void> = Promise.resolve()
+  // the end of what Chrome wrote to standard error: its own reason when it does not start
+  let said = ''
   const onExit = () => {
     try {
       if (child && child.exitCode === null && child.signalCode === null)
@@ -273,7 +275,7 @@ export async function openBrowser(
       child!.once('error', () => r())
     })
     child.on('error', () => {})
-    child.stderr?.resume()
+    child.stderr?.on('data', d => (said = (said + d).slice(-2000)))
     const cdp = connect(child)
     const v = await cdp.send('Browser.getVersion', {}, undefined, 15000)
     const hub = watch(cdp)
@@ -297,11 +299,12 @@ export async function openBrowser(
     return { ok: true, browser }
   } catch (e) {
     await cleanup()
+    const why = said.replace(/\s+/g, ' ').trim()
     return {
       ok: false,
       problems: [
         incomplete(
-          `Chrome at "${found.path}" did not start: ${e instanceof Error ? e.message : String(e)}`,
+          `Chrome at "${found.path}" did not start: ${e instanceof Error ? e.message : String(e)}${why && `. Chrome wrote: ${why}`}`,
         ),
       ],
     }
