@@ -257,6 +257,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 
 - All static content is in the HTML. A page with no live node and no island is complete with scripts off; on a page that has them, a live list has no rows, a live form sends nothing and a framed island is blank until its script runs ([app/live-data.md](app/live-data.md)).
 - One `<style>` element: font faces, base CSS, the look and the page's own rules. Nodes with the same rules share one class.
+- With `favicon` in `culm.json`, one `<link rel="icon">` to that file. Without it the head names no icon.
 - In live mode, one inline script made of the parts the page needs:
 
 | Script    | Size          | Included when                              |
