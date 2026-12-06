@@ -68,6 +68,9 @@ export async function openProduct(): Promise<Product> {
   let policy: string | undefined
   let loads = 0
   await page.answer(async url => {
+    // full Chrome asks for the favicon of every page itself (the headless shell does not): the page did not ask, so it is answered and not listed
+    if (url === `${ORIGIN}/favicon.ico`)
+      return { status: 204, type: 'image/x-icon', body: '' }
     requests.push(url)
     const path = url.startsWith(ORIGIN) ? url.slice(ORIGIN.length) : ''
     if (path.startsWith('/page'))
