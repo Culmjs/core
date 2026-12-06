@@ -337,8 +337,11 @@ export function droppedValue(
   before: SiteDocument,
   after: SiteDocument,
 ): Problem | undefined {
-  const had = new Set((before.values ?? []).map(v => v.name))
-  const has = new Set((after.values ?? []).map(v => v.name))
+  // the new list is not checked yet: an entry may be anything
+  const names = (d: SiteDocument) =>
+    new Set((d.values ?? []).map((v: { name?: unknown } | null) => v?.name))
+  const had = names(before)
+  const has = names(after)
   for (const [name, nodeId] of stored(after))
     if (had.has(name) && !has.has(name)) {
       const r = bad(

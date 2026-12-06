@@ -1207,3 +1207,27 @@ test('a null profile is no profile', () => {
   assert.equal(as[0]?.rule, 'required')
   assert.deepEqual(validateSite(hidden, surfaceRegistry(), null as never), as)
 })
+
+test('an entry of setValues that is not an object, and an op name that is not text, are refused with a path and no engine error', () => {
+  const run = (op: unknown) =>
+    plan(twoPages([], []), sampleRegistry(), {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: [op],
+    } as Parameters<typeof plan>[2])
+  for (const values of [[null], [1]]) {
+    const r = run({ op: 'setValues', values })
+    assert.ok(!r.ok)
+    assert.equal(r.problems[0].code, 'INVALID_DOCUMENT', JSON.stringify(r))
+    assert.ok(r.problems[0].path, JSON.stringify(r))
+  }
+  const r = run({ op: { toString: 1 } })
+  assert.ok(!r.ok)
+  assert.equal(
+    r.problems[0].message,
+    'An operation needs "op", the name of the operation.',
+  )
+  assert.equal(r.problems[0].path, 'op')
+  assert.equal(r.problems[0].op, 0)
+})

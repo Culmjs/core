@@ -292,9 +292,11 @@ function runOps(
         return fail(
           refuse(
             'INVALID_OPERATION',
-            isObj(op)
-              ? `Unknown operation "${String(op.op)}".`
-              : 'An operation must be an object.',
+            !isObj(op)
+              ? 'An operation must be an object.'
+              : typeof op.op === 'string'
+                ? `Unknown operation "${op.op}".`
+                : 'An operation needs "op", the name of the operation.',
             {
               path: 'op',
               allowed: surface ? Object.keys(SURFACE_TABLE) : OP_NAMES,
