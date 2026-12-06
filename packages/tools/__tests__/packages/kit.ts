@@ -172,6 +172,22 @@ export async function bareRepo(
   }
 }
 
+/** Runs `fn` with these variables in process.env, and puts the environment back as it was after. */
+export async function withEnv<T>(
+  vars: Record<string, string>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const saved = { ...process.env }
+  Object.assign(process.env, vars)
+  try {
+    return await fn()
+  } finally {
+    for (const k of Object.keys(process.env))
+      if (!(k in saved)) delete process.env[k]
+    Object.assign(process.env, saved)
+  }
+}
+
 type RunOpts = { cwd: string; env?: Record<string, string> }
 type Call = { cmd: string; args: string[]; env?: Record<string, string> }
 
@@ -193,7 +209,7 @@ export function spy(
 
 /**
  * A runner for an agent's call with no network: `npm pack` copies `tarball` to where npm would write it, git does nothing but name
- * the commit it was asked to fetch as HEAD, every other program is the real one.
+ * the commit it was asked to fetch as HEAD and check out the fixture's package.json, every other program is the real one.
  */
 export function fakeNpm(tarball: string) {
   let fetched = ''
@@ -204,6 +220,11 @@ export function fakeNpm(tarball: string) {
     }
     if (cmd === 'git') {
       if (args.includes('fetch')) fetched = args.at(-1)!
+      if (args.includes('checkout'))
+        await copyFile(
+          join(FIXTURE, 'package.json'),
+          join(o.env!.GIT_WORK_TREE!, 'package.json'),
+        )
       return args.includes('rev-parse') ? fetched : ''
     }
     return runProcess(cmd, args, o)

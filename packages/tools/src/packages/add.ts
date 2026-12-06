@@ -23,9 +23,11 @@ import {
   fingerprint,
   isNpmFile,
   labelled,
+  NPM_FILE,
   short,
   type Facts,
 } from './facts.ts'
+import { isObj } from '../shared.ts'
 import { readLock, writeLock, type LockEntry } from './lock.ts'
 import { PACKAGES_DIR, safePath, validatePackage } from './manifest.ts'
 
@@ -115,9 +117,12 @@ const shown = (spec: unknown, n = 80) =>
 
 // ---------------------------------------------------------------- the spec
 
+const NPM_NAME = /(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*/
+const NPM_VERSION = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/
+const whole = (...parts: RegExp[]) =>
+  new RegExp(`^${parts.map(p => p.source).join('@')}$`)
 // name@x.y.z: nothing that is a range, a tag, an alias or a url
-const NPM_SPEC =
-  /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+const NPM_SPEC = whole(NPM_NAME, NPM_VERSION)
 // git+<scheme>://…#<40 hex>: the host, or the path of a local repository, may not start like an option
 const GIT_SPEC =
   /^git\+(?:(?:https|ssh):\/\/[A-Za-z0-9][^\s#]*|file:\/\/\/[^\s#]+)#[0-9a-f]{40}$/
@@ -602,6 +607,50 @@ export async function fetchCommit(
 }
 
 /**
+ * Why npm may not pack the checked-out folder, judged from the package.json npm would read, before npm starts. npm 10 runs a
+ * folder's `prepare` whatever --ignore-scripts says, and writes the archive to `<destination>/<name>-<version>.tgz` with only the
+ * first `/` made a `-`, so a name or version holding `../` writes outside it. Refusing `scripts` loses nothing: the archive's
+ * package.json is refused for it after packing anyway.
+ */
+async function folderProblem(src: string): Promise<Located | undefined> {
+  let npm: unknown
+  try {
+    npm = JSON.parse(
+      new TextDecoder().decode(await readFile(join(src, NPM_FILE))),
+    )
+  } catch {
+    return bad(
+      'The package has no package.json that npm can read.',
+      'INVALID_DOCUMENT',
+      { file: NPM_FILE },
+    )
+  }
+  if (!isObj(npm))
+    return bad(`${NPM_FILE} must be an object.`, 'INVALID_DOCUMENT', {
+      file: NPM_FILE,
+    })
+  if (Object.hasOwn(npm, 'scripts'))
+    return bad(
+      'A data package runs nothing: remove "scripts" from package.json.',
+      'UNSUPPORTED_CAPABILITY',
+      { file: NPM_FILE },
+    )
+  if (typeof npm.name !== 'string' || !whole(NPM_NAME).test(npm.name))
+    return bad(
+      'The "name" in package.json is an npm package name: lower-case letters, digits and . _ ~ -, after an optional @scope/.',
+      'INVALID_DOCUMENT',
+      { file: NPM_FILE },
+    )
+  if (typeof npm.version !== 'string' || !whole(NPM_VERSION).test(npm.version))
+    return bad(
+      'The "version" in package.json is x.y.z, for example 1.0.0.',
+      'INVALID_DOCUMENT',
+      { file: NPM_FILE },
+    )
+  return undefined
+}
+
+/**
  * `culm add <spec>`: the spec is checked first and nothing starts for one that is not an exact pin. A git spec's commit is fetched
  * with git alone (no hook, filter or submodule). Then `npm pack --ignore-scripts` makes the archive, from the registry or from the
  * checked-out folder (no shell, nothing of the package runs, no `.npmrc` of the package is read), and `addTarball` does the rest.
@@ -628,6 +677,8 @@ export async function addPackage(
       } catch (e) {
         return failed('git', e)
       }
+      const why = await folderProblem(source)
+      if (why) return { ok: false, problems: [why] }
     }
     try {
       await exec(
@@ -637,8 +688,12 @@ export async function addPackage(
           '--ignore-scripts',
           '--pack-destination',
           scratch,
-          // npm 10 runs a folder's `prepare` while packing it, --ignore-scripts or not; `true` as the shell runs nothing
-          '--script-shell=true',
+          // npm's project is scratch, not the first folder above it that holds a node_modules (in a shared /tmp, anyone's)
+          '--prefix',
+          scratch,
+          // were a script run after all, this shell runs nothing; a bare `true` is looked up on a PATH that npm starts with
+          // the package's node_modules/.bin and that of every folder above it
+          '--script-shell=/usr/bin/true',
           '--',
           source,
         ],

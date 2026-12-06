@@ -8,7 +8,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -44,6 +44,7 @@ import {
   scratch,
   spy,
   tgz,
+  withEnv,
 } from './kit.ts'
 import { bindShop, useShop, withShop, yes } from './shop.ts'
 
@@ -148,7 +149,9 @@ test('the fetch is npm pack with --ignore-scripts, the spec after --, and no she
       assert.equal(args[2], '--pack-destination')
       assert.equal(args[3], o.cwd)
       assert.deepEqual(args.slice(4), [
-        '--script-shell=true',
+        '--prefix',
+        o.cwd,
+        '--script-shell=/usr/bin/true',
         '--',
         'shop@1.0.0',
       ])
@@ -416,6 +419,77 @@ test("git_package_config_runs_nothing: a git package's .npmrc, scripts, git depe
     else process.env.GIT_CONFIG_GLOBAL = saved
   }
   assert.deepEqual(await listing(marks), [], 'nothing ran')
+})
+
+test('npm_runs_no_program_of_the_package: a committed node_modules/.bin/true, in the package or above the scratch folder, runs nothing, and npm does not start for a package.json with scripts (real npm and git)', async () => {
+  const marks = await scratch('marks')
+  const tru = (name: string) => `#!/bin/sh\ntouch '${join(marks, name)}'\n`
+  // npm puts the .bin of the package and of every folder above it on PATH, the package's first: a shared /tmp is one of them
+  const tmp = await scratch('tmp')
+  await mkdir(join(tmp, 'node_modules/.bin'), { recursive: true })
+  await writeFile(join(tmp, 'node_modules/.bin/true'), tru('above'), {
+    mode: 0o755,
+  })
+  for (const inPackage of [true, false]) {
+    const files = await withNpmFile({ scripts: { prepare: 'anything' } })
+    if (inPackage) files.set('node_modules/.bin/true', tru('package'))
+    const repo = await bareRepo(files, ['node_modules/.bin/true'])
+    const s = spy(runProcess)
+    const dir = await project()
+    const r = refused(
+      await withEnv({ TMPDIR: tmp }, () =>
+        addPackage(dir, repo.spec, { run: s.run }),
+      ),
+    )
+    assert.deepEqual(await listing(marks), [], 'nothing ran')
+    assert.deepEqual(
+      r.map(p => p.message),
+      [runsNothing('scripts')],
+    )
+    assert.deepEqual(
+      s.calls.filter(c => c.cmd === 'npm'),
+      [],
+      'npm did not start',
+    )
+    assert.deepEqual(await listing(dir), ['culm.json'])
+  }
+})
+
+test('npm_writes_only_to_scratch: a package.json name or version that walks out of the pack destination is refused before npm starts (real git)', async () => {
+  const victim = await scratch('victim')
+  const kept = ['release-1.0.0.tgz', 'x.tgz']
+  for (const f of kept) await writeFile(join(victim, f), 'ORIGINAL')
+  // npm 10 turns only the first / of the archive's name into -: `a-..` is a folder, the next two leave it and the scratch folder
+  const up = `../../../${basename(victim)}`
+  for (const [extra, key] of [
+    [{ name: `a/${up}/release` }, 'name'],
+    [{ version: `1.0.0-a/${up}/x` }, 'version'],
+  ] as const) {
+    const repo = await bareRepo(await withNpmFile(extra))
+    const s = spy(runProcess)
+    const r = await addPackage(await project(), repo.spec, { run: s.run })
+    for (const f of kept)
+      assert.ok(
+        (await readFile(join(victim, f), 'utf8')) === 'ORIGINAL',
+        `${key}: ${f} outside the scratch folder was overwritten`,
+      )
+    assert.match(refused(r)[0]!.message, new RegExp(`"${key}"`), key)
+    assert.deepEqual(
+      s.calls.filter(c => c.cmd === 'npm'),
+      [],
+      key,
+    )
+  }
+  assert.deepEqual(await listing(victim), kept)
+})
+
+test("npm_reads_no_config_above_scratch: a node_modules folder and an .npmrc above the scratch folder (a shared /tmp) do not make npm's project (real npm and git)", async () => {
+  const tmp = await scratch('tmp')
+  await mkdir(join(tmp, 'node_modules'))
+  await writeFile(join(tmp, '.npmrc'), 'dry-run=true\n')
+  const repo = await bareRepo(await fixtureFiles())
+  const dir = await project()
+  added(await withEnv({ TMPDIR: tmp }, () => addPackage(dir, repo.spec)))
 })
 
 test("git_fetch_keeps_to_its_folder: a GIT_DIR or GIT_WORK_TREE of the person's does not take the fetch into their repository", async () => {
