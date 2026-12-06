@@ -210,6 +210,8 @@ function kindView(kind: string, spec: KindSpec): Entryview {
   const props = Object.entries(isObj(spec.props) ? spec.props : {}).filter(
     (e): e is [string, PropField & Record<string, unknown>] => isObj(e[1]),
   )
+  // the one-line listing leaves out a setting marked `unlisted`; the kind's own view shows it
+  const shown = props.filter(([, f]) => f.unlisted !== true)
   const header = () => {
     const styles = listed(styleNames(spec.styles), LISTED, x => str(x))
     const states = listed(spec.states, LISTED, x => trim(x))
@@ -256,7 +258,7 @@ function kindView(kind: string, spec: KindSpec): Entryview {
     // `kind(role): prop, prop, ...`, as many settings as fit in a row.
     list: () =>
       cut(
-        `${cut(kind, TEXT)}(${str(spec.role)})${props.length ? ': ' : ''}${props.map(([k]) => cut(k, TEXT)).join(', ')}`,
+        `${cut(kind, TEXT)}(${str(spec.role)})${shown.length ? ': ' : ''}${shown.map(([k]) => cut(k, TEXT)).join(', ')}`,
         ROW,
       ) as never,
     detail: () => ({

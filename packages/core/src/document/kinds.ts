@@ -130,6 +130,8 @@ export type PropField = {
   required?: boolean
   /** The grammar of a setting whose value is an object, shown by `catalogue kinds id=<kind>`. At most 300 characters. */
   hint?: string
+  /** Left out of the one-line kind listings an agent reads first (their size is pinned); still validated, compiled and shown in the kind's own settings. */
+  unlisted?: boolean
 }
 
 export type KindSpec = {
@@ -450,6 +452,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       fit: sel(['cover', 'contain']),
       width: { type: 'number', min: 1, max: 8192, int: true },
       height: { type: 'number', min: 1, max: 8192, int: true },
+      // With a `link` the picture is wrapped in an `a` (the picture's `alt` names it); the `a` takes no part in the layout.
+      link: { type: 'link', unlisted: true },
     },
     styles: [...BOX, ...PAINT, ...FX, 'fit', 'focus'],
     bindable: ['src', 'alt', 'fallback'],

@@ -583,6 +583,37 @@ test('a linked icon is an a named by its label; a link that points nowhere leave
   )
 })
 
+test('a linked image is an img inside an a that takes no part in the layout; a link that points nowhere leaves the img alone', () => {
+  const img = (link?: unknown) =>
+    n('im', 'image', {
+      assetId: 'logo',
+      alt: 'Culm',
+      ...(link ? { link } : {}),
+    } as never)
+  assert.equal(
+    html(img()),
+    '<img src="/f/logo" alt="Culm">',
+    'no link: as before',
+  )
+  assert.equal(
+    html(img({ url: '/' })),
+    '<a href="/" style="display:contents"><img src="/f/logo" alt="Culm"></a>',
+  )
+  assert.equal(
+    html(img({ url: 'https://example.com/x' })).startsWith(
+      '<a href="https://example.com/x"',
+    ),
+    true,
+  )
+  assert.equal(
+    html(img({ url: 'javascript:x' })),
+    '<img src="/f/logo" alt="Culm">',
+  )
+  // the picture keeps its class and its id; the a has neither
+  const out = html(img({ url: '/' }), 'live', {}, [['im', 'c9']])
+  assert.match(out, /<a href="\/" style="display:contents"><img class="c9"/)
+})
+
 test('a video resolves its file and poster through links.file', () => {
   assert.equal(
     html(

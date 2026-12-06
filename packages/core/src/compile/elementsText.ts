@@ -125,7 +125,7 @@ function runs(b: Build): (HtmlNode | string)[] {
         .join(' ') || undefined
     const to = r.link ? href(r.link, ctx.doc, ctx.links) : undefined
     if (to !== undefined) {
-      const a = linkProps(to, ctx.mail, r.text)
+      const a = linkProps(to, ctx.mail, words ?? undefined)
       return el(
         'a',
         {
@@ -183,7 +183,7 @@ export function textElement(b: Build): HtmlNode | null {
           )
         return b.plate('photo')
       }
-      return {
+      const img: HtmlNode = {
         tag: 'img',
         attrs: {
           ...attrs,
@@ -197,6 +197,17 @@ export function textElement(b: Build): HtmlNode | null {
             : {}),
         },
       }
+      // A linked picture: the `a` takes no part in the layout (`display:contents`), so the picture keeps its place in the row or column; a link that points nowhere leaves the picture alone.
+      const to =
+        p.link && typeof p.link === 'object'
+          ? href(p.link as Link, ctx.doc, ctx.links)
+          : undefined
+      if (to === undefined) return img
+      return el(
+        'a',
+        { ...linkProps(to, ctx.mail).props, style: 'display:contents' },
+        [img],
+      )
     }
     case 'video': {
       const f = fileOf(b, p.assetId)

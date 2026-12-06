@@ -211,6 +211,12 @@ test('every core kind and every plug-in kind appears', () => {
   const d = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'column' }))
   assert.ok(d.styles.includes('LAYOUT'), JSON.stringify(d.styles))
   assert.equal(d.kind, 'column')
+  // an `unlisted` setting stays out of the one-line listing (its size is pinned) and is in the kind's own view
+  const imageRow = rows.find(r => r.startsWith('image(leaf): ')) as string
+  assert.ok(!imageRow.includes('link'), imageRow)
+  assert.ok(
+    detailRows(kitRegistry(), 'kinds', 'image').some(r => r.key === 'link'),
+  )
   // every setting of a kind is a row of its detail view
   for (const k of ['button', 'text', 'badge']) {
     const keys = detailRows(kitRegistry(), 'kinds', k).map(r => r.key)

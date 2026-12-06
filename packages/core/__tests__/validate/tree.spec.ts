@@ -458,6 +458,44 @@ test('text runs: a run is text, a line break or maths, nothing else', () => {
   )
 })
 
+test('an image takes a link, held to the same link rules as a button', () => {
+  const im = (link: unknown) =>
+    put({
+      id: 'im',
+      kind: 'image',
+      name: 'I',
+      slot: fs(),
+      props: { assetId: 'logo', alt: 'Culm', link },
+    })
+  for (const ok of [
+    { url: '/' },
+    { url: 'https://example.com' },
+    { email: 'a@b.org' },
+  ])
+    assert.deepEqual(validateSite(im(ok), reg), [], JSON.stringify(ok))
+  for (const bad of [
+    { page: 'About' },
+    { email: 'a b@c' },
+    { file: '' },
+    { url: 'javascript:x' },
+    'x',
+    5,
+  ])
+    assert.ok(codes(im(bad)).length > 0, JSON.stringify(bad))
+  // a kind that has no link still refuses one
+  assert.ok(
+    codes(
+      put({
+        id: 'dv',
+        kind: 'divider',
+        name: 'D',
+        slot: fs(),
+        props: { link: { url: '/' } },
+      }),
+    ).length > 0,
+  )
+})
+
 test('a link web address may be 2,000 characters, no more', () => {
   const btn = (len: number) =>
     put({
