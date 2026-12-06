@@ -39,7 +39,7 @@ const RULE = { border: { width: 2, style: 'solid', color: 'brand' } }
 // keeps the textRange refusal's allowed range at ['11', '240']: display headings up to 240 px
 const DISPLAY_MAX = 240
 
-/** CUJ 3 on the fixture site: the home hero title is 40 characters at size 64 with `nowrap` on its base layer, written before the journey starts. */
+/** CUJ 3 on the fixture site: the home hero title is 40 characters at size 80 with `nowrap` on its base layer, written before the journey starts. */
 async function journey(t: Target) {
   const { call } = t
   const setup = await call('apply', {
@@ -52,8 +52,8 @@ async function journey(t: Target) {
         tree: home,
         id: title,
         layer: 'base',
-        // Pin tracking to keep this deliberately over-wide repair fixture stable across looks.
-        decl: { size: 64, letterSpacing: 0, nowrap: true, balance: false },
+        // Pin tracking to keep this deliberately over-wide repair fixture stable across looks, and a size that is past 1280 in any serif the host has.
+        decl: { size: 80, letterSpacing: 0, nowrap: true, balance: false },
       },
       // keeps overflow on the title at 834 and 1280: the hero's row stacked at every width, so the title's box is past it there too
       {
@@ -158,7 +158,7 @@ async function journey(t: Target) {
   }
 
   // measure since n. The spec: "reports the finding as fixed and lists no new finding". The 390 overflow is fixed. The
-  // title is about 1346 px wide, so it also overflows at 834 and 1280, where the phone layer does not apply: those two findings were
+  // title is about 1680 px wide in Georgia and 1400 in Times, so it also overflows at 834 and 1280, where the phone layer does not apply: those two findings were
   // there at n and are still there, so they are `present` (not new). Nothing is added, and nothing else changes.
   const since = await call('measure', { since: n })
   assert.equal(since.error, false, JSON.stringify(since.json))

@@ -1283,7 +1283,7 @@ test('compound holes keep their winding fill; abort restores the exact static pa
   )
 })
 
-test('live fine/coarse changes release and reacquire only the pointer scene', async () => {
+test('live fine/coarse changes release and reacquire only the pointer scene', async t => {
   const mark = text('timed', 'Timed', {
     motion: {
       trigger: 'enter-view',
@@ -1298,6 +1298,12 @@ test('live fine/coarse changes release and reacquire only the pointer scene', as
       )
       for (const touch of [false, true, false, true, false]) {
         await p.setTouch(touch)
+        // Ending touch emulation restores the pointer the host reports, and headless Linux reports none: no launch flag outlives that.
+        if (
+          !touch &&
+          !(await p.evaluate(`matchMedia('(pointer:fine)').matches`))
+        )
+          return t.skip('the host has no fine pointer to return to')
         await p.evaluate('tick()')
         const val =
           await p.evaluate(`(async()=>{get('owner').dispatchEvent(new PointerEvent('pointermove',{clientX:200,pointerType:'${touch ? 'touch' : 'mouse'}',bubbles:true}));await tick();

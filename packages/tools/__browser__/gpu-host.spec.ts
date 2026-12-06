@@ -406,7 +406,13 @@ test('two linked block heroes share one worker context behind the unchanged fore
       const plain = Buffer.from(await p.screenshot(clip))
       await p.setReducedMotion(false)
       await wait(p, `${active}===1`)
-      assert.notDeepEqual(Buffer.from(await p.screenshot(clip)), plain)
+      // the painted mark can land a frame or two before a slow software compositor shows the drawn frame
+      let live = plain
+      for (let n = 0; n < 50 && live.equals(plain); n++) {
+        await new Promise(r => setTimeout(r, 20))
+        live = Buffer.from(await p.screenshot(clip))
+      }
+      assert.notDeepEqual(live, plain)
       await p.evaluate(
         `hero.firstElementChild.style.cssText='position:absolute;inset:0;background:#568877;z-index:1;margin:0'`,
       )
