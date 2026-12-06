@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { pipeline } from 'node:stream/promises'
 import {
   dirname,
   isAbsolute,
@@ -87,10 +89,12 @@ export async function walkFiles(
   return { files, refused }
 }
 
-export const fileDigest = async (path: string) =>
-  createHash('sha256')
-    .update(await readFile(path))
-    .digest('hex')
+/** The SHA-256 of a file, read as a stream: a video is larger than one buffer holds. */
+export const fileDigest = async (path: string) => {
+  const hash = createHash('sha256')
+  await pipeline(createReadStream(path), hash)
+  return hash.digest('hex')
+}
 
 /** Every file under assets/ and fonts/ with the SHA-256 of its bytes, in path order; the links refused. */
 export async function media(dir: string) {
@@ -100,14 +104,12 @@ export async function media(dir: string) {
     () => true,
     true,
   )
-  const hashes = await Promise.all(
-    [...files]
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(async ([path, real]) => ({
-        path,
-        sha256: await fileDigest(real),
-      })),
-  )
+  // one at a time: each digest holds an open file
+  const hashes: { path: string; sha256: string }[] = []
+  for (const [path, real] of [...files].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  ))
+    hashes.push({ path, sha256: await fileDigest(real) })
   return { files, refused, hashes }
 }
 

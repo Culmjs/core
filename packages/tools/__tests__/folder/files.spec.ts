@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { media, readAsset, resolveFile } from '../../src/folder/files.ts'
@@ -79,6 +87,24 @@ test('an unreadable folder under assets/ is a refusal, not a throw', async t => 
     assert.deepEqual([...m.refused.keys()], ['assets/locked'])
   } finally {
     await chmod(join(dir, 'assets/locked'), 0o755)
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a file over 2 GiB is hashed: no file is read whole into memory', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-files-'))
+  try {
+    await mkdir(join(dir, 'assets'))
+    await writeFile(join(dir, 'assets/film.mp4'), '')
+    // sparse: the size is over what one buffer holds, the disk use is not
+    await truncate(join(dir, 'assets/film.mp4'), 2 ** 31 + 1)
+    const m = await media(dir)
+    assert.deepEqual(
+      m.hashes.map(h => h.path),
+      ['assets/film.mp4'],
+    )
+    assert.match(m.hashes[0]!.sha256, /^[0-9a-f]{64}$/)
+  } finally {
     await rm(dir, { recursive: true, force: true })
   }
 })

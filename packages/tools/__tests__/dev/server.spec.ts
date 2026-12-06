@@ -10,6 +10,7 @@ import {
   readFile,
   stat,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -313,6 +314,43 @@ test('a path that resolves outside assets/ and fonts/ is 404', async () => {
       await mkdir(join(dir, 'fonts'))
       await writeFile(join(dir, 'assets/a.txt'), 'A')
       await writeFile(join(dir, 'fonts/x.woff2'), 'F')
+    },
+  )
+})
+
+test('an asset over 2 GiB is served as a stream with its length, and a visitor who leaves early does not stop the server', async () => {
+  const size = 2 ** 31 + 1
+  await withDev(
+    async ({ dev }) => {
+      assert.equal((await get(dev, '/')).status, 200)
+      const head = await new Promise<{ status: number; length: string }>(
+        (ok, bad) => {
+          const r = http.get(
+            { host: '127.0.0.1', port: dev.port, path: '/assets/film.mp4' },
+            res => {
+              ok({
+                status: res.statusCode!,
+                length: String(res.headers['content-length']),
+              })
+              res.destroy()
+            },
+          )
+          r.on('error', bad)
+        },
+      )
+      assert.deepEqual(head, { status: 200, length: String(size) })
+      assert.equal((await get(dev, '/assets/a.txt')).body, 'A')
+      assert.deepEqual(await get(dev, '/assets/empty.txt'), {
+        status: 200,
+        body: '',
+      })
+    },
+    async dir => {
+      await mkdir(join(dir, 'assets'))
+      await writeFile(join(dir, 'assets/a.txt'), 'A')
+      await writeFile(join(dir, 'assets/empty.txt'), '')
+      await writeFile(join(dir, 'assets/film.mp4'), '')
+      await truncate(join(dir, 'assets/film.mp4'), size)
     },
   )
 })

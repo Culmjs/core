@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { watch } from 'node:fs'
+import { createReadStream, watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
 import {
   lstat,
@@ -12,6 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
 import { fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
@@ -236,23 +237,27 @@ export async function startDev(
     if (!real) return end(res, 404)
     try {
       const ext = extname(real).toLowerCase()
-      const body = await readFile(real)
-      res
-        .writeHead(200, {
-          'content-type': MIME[ext] ?? 'application/octet-stream',
-          'content-security-policy': assetPolicy,
-          'x-content-type-options': 'nosniff',
-          'cache-control': 'no-cache',
-          ...(ext === '.svg'
-            ? {
-                'content-security-policy':
-                  "default-src 'none'; style-src 'unsafe-inline'",
-              }
-            : {}),
-        })
-        .end(body)
+      const { size } = await stat(real)
+      res.writeHead(200, {
+        'content-type': MIME[ext] ?? 'application/octet-stream',
+        'content-length': size,
+        'content-security-policy': assetPolicy,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-cache',
+        ...(ext === '.svg'
+          ? {
+              'content-security-policy':
+                "default-src 'none'; style-src 'unsafe-inline'",
+            }
+          : {}),
+      })
+      // no more than the length just sent, if the file grows meanwhile
+      if (size) await pipeline(createReadStream(real, { end: size - 1 }), res)
+      else res.end()
     } catch {
-      end(res, 404)
+      // once the head is sent (the file went away, or the visitor did) the answer can only be cut short
+      if (res.headersSent) res.destroy()
+      else end(res, 404)
     }
   }
 
