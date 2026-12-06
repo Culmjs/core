@@ -222,6 +222,10 @@ export function launchArgs(
     '--mute-audio',
     '--force-color-profile=srgb',
     '--font-render-hinting=none',
+    // Linux draws subpixel (LCD) text on opaque layers and greyscale on composited ones; macOS draws greyscale on both
+    '--disable-lcd-text',
+    // headless Linux finds no mouse and reports (pointer: none) and (hover: none); macOS always reports a mouse
+    '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2',
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
   ].filter(a => !o.dropArgs?.includes(a))
   return [...own, ...(o.addArgs ?? [])]

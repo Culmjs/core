@@ -108,6 +108,8 @@ const DEFAULT_ARGS = [
   '--mute-audio',
   '--force-color-profile=srgb',
   '--font-render-hinting=none',
+  '--disable-lcd-text',
+  '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2',
   ...root,
 ]
 
