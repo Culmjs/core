@@ -105,8 +105,15 @@ function trial(
     look: b.looks[0]!,
     id: 'b1',
   })
+  const trialProfile = profile.pieces
+    ? { ...profile, pieces: undefined }
+    : profile
   const accepts = (ops: SurfaceOp[]) => {
-    const made = createSurface({ registry, profile, look: TRIAL_LOOK })
+    const made = createSurface({
+      registry,
+      profile: trialProfile,
+      look: TRIAL_LOOK,
+    })
     return made.ok && ops.every(op => made.surface.apply([op]).ok)
   }
   const usable = blocks.filter(b => b.looks.length)
@@ -236,8 +243,15 @@ function outlineExamples(
     ...ifs(block !== undefined, [`&${block?.block}.b1 ${block?.look}`]),
     ...ifs(set !== undefined, [`%b1 ${set?.key}=Hi`]),
   ]
+  const trialProfile = profile.pieces
+    ? { ...profile, pieces: undefined }
+    : profile
   for (;;) {
-    const made = createSurface({ registry, profile, look: TRIAL_LOOK })
+    const made = createSurface({
+      registry,
+      profile: trialProfile,
+      look: TRIAL_LOOK,
+    })
     if (!made.ok) return []
     const s = openOutline(made.surface.stream(), made.surface.state)
     const results = [

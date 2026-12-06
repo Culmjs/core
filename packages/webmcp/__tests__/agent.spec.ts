@@ -761,3 +761,72 @@ test('a click result holds only the state, not what the page shows', async () =>
   assert.deepEqual(result, { state: 'open' })
   assert.ok(!JSON.stringify(result).includes('SECRET'))
 })
+
+test('invalid: arrays, non-finite numbers, inherited properties, and schemas without properties', async () => {
+  const invalid = { ok: false, reason: 'invalid' }
+  const f = formPage('name')
+  const island = h('div', { 'data-t': 'act' })
+  island.addEventListener('culm-act', e => {
+    e.preventDefault()
+    ;(e as CustomEvent).detail.reply({ ok: true })
+  })
+  const page = boot(
+    [
+      save({ i: input({ title: 'string', count: 'number' }) }),
+      entry('act', 'a', { i: input({ n: 'number' }) }),
+      entry('bare', 'c', { i: {} }),
+    ],
+    [f.form, island, h('button', { 'data-t': 'bare' })],
+  )
+  for (const bad of [
+    [],
+    ['x'],
+    { title: 'a', count: Number.NaN },
+    { title: 'a', count: Number.POSITIVE_INFINITY },
+    { title: 'a', count: Number.NEGATIVE_INFINITY },
+    Object.create({ title: 'spoofed' }),
+  ])
+    assert.deepEqual(await page.call('save', bad), invalid)
+  assert.deepEqual(await page.call('act', []), invalid)
+  assert.deepEqual(await page.call('act', { n: Number.NaN }), invalid)
+  assert.deepEqual(
+    await page.call('act', { n: Number.POSITIVE_INFINITY }),
+    invalid,
+  )
+  assert.deepEqual(await page.call('bare', {}), {})
+  assert.deepEqual(await page.call('bare', { extra: 1 }), invalid)
+  assert.deepEqual(page.log, ['click button'])
+})
+
+test('not-ready: a trigger-loaded tool whose target data-t element is missing does not throw', async () => {
+  const fire = h('button', { id: 'go', 'data-tf': 'find' })
+  const page = boot([entry('find', 't', { c: 'r', l: 1 })], [fire])
+  assert.deepEqual(await page.call('find'), { ok: false, reason: 'not-ready' })
+  assert.deepEqual(page.log, [])
+})
+
+test('timeout disconnects the MutationObserver so no observer leaks', async () => {
+  const f = formPage('data-key')
+  live(f.form)
+  const page = boot([save({ l: 1 })], [f.form])
+  const pending = page.call('save', { title: 'a' })
+  await flush()
+  assert.equal(f.form.watches.length, 1)
+  mock.timers.tick(10_000)
+  assert.deepEqual(await pending, { ok: false, reason: 'timeout' })
+  assert.equal(f.form.watches.length, 0)
+})
+
+test('malformed null or non-object entries in #culm-tools are ignored without breaking other tools', () => {
+  const b = h('button', { 'data-t': 'ok' })
+  const page = boot([null, 42, entry('ok', 'c')], [b])
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['ok'],
+  )
+  page.resize()
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['ok'],
+  )
+})

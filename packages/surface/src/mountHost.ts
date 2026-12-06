@@ -3,6 +3,8 @@ import type { MountOptions, SurfaceView } from './mount.js'
 import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
 const own = Object.hasOwn
+const attr = (x: Element, n: string) => x.getAttribute(n)
+const isEl = (x: unknown): x is Element => x instanceof Element
 const views = new WeakMap<Element, SurfaceView>()
 const SVG = 'http://www.w3.org/2000/svg'
 const HOST_STYLE = [
@@ -26,20 +28,29 @@ export function mountSurface(
   options: MountOptions,
 ): SurfaceView {
   const doc = document
+  const style = el.style
   views.get(el)?.destroy() // a second mount takes the element over
   const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' })
-  root.replaceChildren()
+  const setRoot = (...n: Node[]) => root.replaceChildren(...n)
+  setRoot()
   const saved = HOST_STYLE.map(([n, v]) => {
     const was = [
       n,
-      el.style.getPropertyValue(n),
-      el.style.getPropertyPriority(n),
+      style.getPropertyValue(n),
+      style.getPropertyPriority(n),
     ] as const
-    el.style.setProperty(n, v, 'important')
+    style.setProperty(n, v, 'important')
     return was
   })
   const css = new CSSStyleSheet()
   const fontSheet = new CSSStyleSheet()
+  const setFontSheet = (add: boolean) => {
+    const a = doc.adoptedStyleSheets
+    if (add !== a.includes(fontSheet))
+      doc.adoptedStyleSheets = add
+        ? [...a, fontSheet]
+        : a.filter(s => s !== fontSheet)
+  }
   root.adoptedStyleSheets = [css]
   const abort = new AbortController()
   let live = true
@@ -60,7 +71,7 @@ export function mountSurface(
   const inline = new WeakSet<Element>() // elements without an id of their own
   // a runtime-state attribute (not `data-s-on`, `data-s-pattern`, `data-s-open`, which the script does not own) keeps the value the runtime gave it
   const runtime = (x: Element, n: string, was: Record<string, string>) => {
-    const v = x.getAttribute(n)
+    const v = attr(x, n)
     return (
       (STATE_ATTR.test(n)
         ? !/^data-s-(on|pattern|open)$/.test(n)
@@ -77,7 +88,7 @@ export function mountSurface(
     now: Record<string, string>,
   ) => {
     for (const n in was)
-      if (!own(now, n) && !runtime(x, n, was)) x.removeAttribute(nm(n, svg))
+      if (own(was, n) && !own(now, n)) x.removeAttribute(nm(n, svg))
     for (const [n, v] of Object.entries(now))
       if ((!own(was, n) || was[n] !== v) && !runtime(x, n, was))
         x.setAttribute(nm(n, svg), v)
@@ -113,9 +124,9 @@ export function mountSurface(
       }
       if (!('tag' in c)) return els.get(c.id)!
       const s = svg || c.tag === 'svg'
-      const was = cur instanceof Element ? applied.get(cur) : undefined
+      const was = isEl(cur) ? applied.get(cur) : undefined
       if (
-        cur instanceof Element &&
+        isEl(cur) &&
         inline.has(cur) &&
         was &&
         cur.localName === nm(c.tag, s) &&
@@ -132,7 +143,7 @@ export function mountSurface(
       return made
     })
     const keep = new Set(kids)
-    for (const c of old) if (!keep.has(c)) c.remove()
+    for (const c of old) if (!keep.has(c) && c.parentNode === x) c.remove()
     const at = kids.findIndex(k => k.contains(root.activeElement))
     const put = (k: Node, i: number) => {
       if (x.childNodes[i] !== k) x.insertBefore(k, x.childNodes[i] ?? null)
@@ -166,18 +177,20 @@ export function mountSurface(
         parent.set(c, id)
       }
       const old = held.get(id)
-      // kept only while its tag, type, field key and parent are the same
+      let x = els.get(id)
+      // kept only while its tag, namespace, type, field key and parent are the same
       if (
         !old ||
-        !els.has(id) ||
+        !x ||
         old.tag !== e.tag ||
+        (x.namespaceURI === SVG) !== svg ||
         !alike(old.attrs, e.attrs) ||
         parents.get(id) !== parent.get(id)
       ) {
-        els.set(id, create(e.tag, svg))
+        els.set(id, (x = create(e.tag, svg)))
         fresh.add(id)
       }
-      setAttrs(els.get(id)!, svg, fresh.has(id) ? {} : old!.attrs, e.attrs)
+      setAttrs(x, svg, fresh.has(id) ? {} : old!.attrs, e.attrs)
     }
     for (const [id, e] of next)
       if (
@@ -188,8 +201,7 @@ export function mountSurface(
         fill(els.get(id)!, svgOf.get(id)!, e.content)
     parents = parent
     const top = els.get('')!
-    if (root.firstChild !== top || root.childNodes.length !== 1)
-      root.replaceChildren(top)
+    if (root.firstChild !== top || root.childNodes.length !== 1) setRoot(top)
   }
 
   const view: SurfaceView = {
@@ -209,11 +221,7 @@ export function mountSurface(
       if (c !== cssText) css.replaceSync((cssText = c))
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
       if (f !== fontText) fontSheet.replaceSync((fontText = f))
-      const on = doc.adoptedStyleSheets.includes(fontSheet)
-      if (!!fontText !== on)
-        doc.adoptedStyleSheets = fontText
-          ? [...doc.adoptedStyleSheets, fontSheet]
-          : doc.adoptedStyleSheets.filter(s => s !== fontSheet)
+      setFontSheet(!!fontText)
       draw(next)
       held = next
       shown = { surface: p.surface, v: p.v }
@@ -260,14 +268,12 @@ export function mountSurface(
       if (!live) return
       live = false
       views.delete(el)
-      for (const [n, v, pr] of saved) el.style.setProperty(n, v, pr) // an empty value removes it
-      doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(
-        s => s !== fontSheet,
-      )
+      for (const [n, v, pr] of saved) style.setProperty(n, v, pr) // an empty value removes it
+      setFontSheet(false)
       root.adoptedStyleSheets = []
       abort.abort()
       states?.abort()
-      root.replaceChildren()
+      setRoot()
     },
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
@@ -277,27 +283,26 @@ export function mountSurface(
     fn: (e: Event, t: Element) => void,
     capture = false,
   ) =>
-    root.addEventListener(
-      type,
-      e => e.target instanceof Element && fn(e, e.target),
-      { signal: abort.signal, capture },
-    )
+    root.addEventListener(type, e => isEl(e.target) && fn(e, e.target), {
+      signal: abort.signal,
+      capture,
+    })
   const link = (e: Event, t: Element, say = true) => {
     const a = t.closest('a[href]')
     if (!a) return
     e.preventDefault()
     try {
       // absolute, and read from the attribute so an SVG `a` works too
-      const href = new URL(a.getAttribute('href')!, doc.baseURI).href
+      const href = new URL(attr(a, 'href')!, doc.baseURI).href
       if (say && urlOk(href)) report({ kind: 'goTo', href })
     } catch {
       // an address URL refuses is cancelled and not reported
     }
   }
-  const node = (x: Element) => nodeOf(x.getAttribute('data-id') ?? '')
+  const node = (x: Element) => nodeOf(attr(x, 'data-id') ?? '')
   on('submit', (e, form) => {
     e.preventDefault()
-    const action = form.getAttribute('data-a')
+    const action = attr(form, 'data-a')
     if (!action) return
     const input: [string, string | number][] = []
     for (const i of form.querySelectorAll('[data-key]'))
@@ -305,8 +310,8 @@ export function mountSurface(
         (i instanceof HTMLInputElement || i instanceof HTMLTextAreaElement) &&
         i.checkVisibility()
       ) {
-        const v = typedValue(i.getAttribute('type'), i.value)
-        if (v !== undefined) input.push([i.getAttribute('data-key')!, v])
+        const v = typedValue(attr(i, 'type'), i.value)
+        if (v !== undefined) input.push([attr(i, 'data-key')!, v])
       }
     report({
       kind: 'submit',
@@ -332,7 +337,7 @@ export function mountSurface(
       report({
         kind: 'press',
         ...node(b),
-        action: b.getAttribute('data-a')!,
+        action: attr(b, 'data-a')!,
       })
   })
   on('auxclick', (e, t) => link(e, t, (e as MouseEvent).button === 1))
@@ -513,7 +518,7 @@ export function typedValue(
   type: string | null,
   value: string,
 ): string | number | undefined {
-  if (type !== 'number') return value
+  if (type?.toLowerCase() !== 'number') return value
   const x = Number(value)
-  return value === '' || !Number.isFinite(x) ? undefined : x
+  return !value.trim() || !Number.isFinite(x) ? undefined : x
 }

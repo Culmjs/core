@@ -27,5 +27,10 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  writeFileSync(resolve(process.argv[2]!), renderClient())
+  const out = process.argv[2]
+  if (!out) {
+    console.error('Usage: build-client.ts <output-file>')
+    process.exit(1)
+  }
+  writeFileSync(resolve(out), renderClient())
 }

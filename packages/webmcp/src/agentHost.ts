@@ -20,6 +20,7 @@ export function hostAgent(d: Document, w: Window) {
   // the element the visitor presses, when it is visible: displayed, and not inside a closed `details`. No options:
   // an entrance animation starts at `visibility: hidden`
   function shown(e: any) {
+    if (!e || typeof e != 'object') return null
     const x = d.querySelector(
       '[data-t' + (e.k == 't' ? 'f' : '') + '~="' + e.n + '"]',
     ) as HTMLElement | null
@@ -32,15 +33,17 @@ export function hostAgent(d: Document, w: Window) {
       .join()
   // the browser does not check input against the schema
   function check(s: any, input: any) {
-    if (!input || typeof input != 'object') return false
+    if (!input || typeof input != 'object' || Array.isArray(input)) return false
+    const props = (s && s.properties) || {}
     // own properties only: "constructor" is in every object
-    for (const r of s.required || []) if (!Object.hasOwn(input, r)) return false
-    for (const k in input)
-      if (
-        !Object.hasOwn(s.properties, k) ||
-        typeof input[k] != s.properties[k].type
-      )
+    for (const r of (s && s.required) || [])
+      if (!Object.hasOwn(input, r)) return false
+    for (const k in input) {
+      if (!Object.hasOwn(input, k) || !Object.hasOwn(props, k)) return false
+      const t = props[k].type
+      if (typeof input[k] != t || (t == 'number' && !Number.isFinite(input[k])))
         return false
+    }
     return true
   }
   function fill(form: Element, e: any, input: any) {
@@ -75,13 +78,18 @@ export function hostAgent(d: Document, w: Window) {
   }
   // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
   // which aborted this one: the outcome is unknown
-  function settle(node: Element, go: () => void) {
+  function settle(
+    node: Element,
+    go: () => void,
+    onOff: (f: () => void) => void,
+  ) {
     return new Promise(res => {
       const o = new MutationObserver(() => {
         const v = node.getAttribute('data-s-live')
         o.disconnect()
         res(v == 'loading' ? fail('timeout') : { state: v })
       })
+      onOff(() => o.disconnect())
       o.observe(node, { attributes: true, attributeFilter: ['data-s-live'] })
       go()
       if (!o.takeRecords().length) {
@@ -90,14 +98,15 @@ export function hostAgent(d: Document, w: Window) {
       }
     })
   }
-  function act(e: any, input: any): any {
+  function act(e: any, input: any, onOff: (f: () => void) => void): any {
     const press = shown(e) as any
     if (!press) return fail('not-ready')
     if (!check(e.i, input)) return fail('invalid')
     const x =
       e.k == 't'
-        ? (d.querySelector('[data-t~="' + e.n + '"]') as HTMLElement)
+        ? (d.querySelector('[data-t~="' + e.n + '"]') as HTMLElement | null)
         : press
+    if (!x) return fail('not-ready')
     if (e.k == 'c') {
       press.click()
       if (!e.s) return {}
@@ -135,13 +144,16 @@ export function hostAgent(d: Document, w: Window) {
     } else if (e.p) return fail('invalid')
     const go = () =>
       press.tagName == 'FORM' ? press.requestSubmit() : press.click()
-    return e.l ? settle(x, go) : go()
+    return e.l ? settle(x, go, onOff) : go()
   }
   function call(e: any, input: any) {
     let t: any
+    let off: (() => void) | undefined
     return Promise.race([
-      new Promise(r => r(act(e, input))),
-      new Promise(r => (t = setTimeout(() => r(fail('timeout')), 10000))),
+      new Promise(r => r(act(e, input, f => (off = f)))),
+      new Promise(
+        r => (t = setTimeout(() => (off && off(), r(fail('timeout'))), 10000)),
+      ),
     ]).finally(() => clearTimeout(t))
   }
   function register() {

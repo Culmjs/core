@@ -157,7 +157,11 @@ export function createSurface(
   options: SurfaceOptions,
 ): { ok: true; surface: Surface } | { ok: false; problems: Problem[] } {
   try {
-    const { registry, links, icons, fonts, fontBase, look, id } = options
+    const { registry, links, fontBase, look, id } = options
+    const icons =
+      options.icons === undefined ? undefined : structuredClone(options.icons)
+    const fonts =
+      options.fonts === undefined ? undefined : structuredClone(options.fonts)
     const profile = structuredClone(options.profile)
     const wrongProfile = profileProblems(profile)
     if (wrongProfile.length) return refused(wrongProfile)
@@ -195,7 +199,14 @@ export function createSurface(
       ])
     // the pieces the profile names; held apart from the document
     const supplied = options.pieces ?? []
-    const ids = supplied.map(c => c?.id)
+    if (
+      !Array.isArray(supplied) ||
+      supplied.some(c => !isPlain(c) || typeof c.id !== 'string' || !c.id)
+    )
+      return refused([
+        invalid('Pieces must be a list of components.', 'pieces'),
+      ])
+    const ids = supplied.map(c => c.id)
     if (new Set(ids).size !== ids.length)
       return refused([invalid('Two pieces have one id.', 'pieces')])
     const wanted: unknown = profile.pieces ?? []
@@ -436,13 +447,17 @@ export function createSurface(
           document: structuredClone(held.document),
           revision: held.revision,
         }),
-        stream: options => {
+        stream: (options = {}) => {
           // the Node entry swaps this stream for one that reads outlines; client.js leaves the decoder out
-          if (options?.spelling === 'outline')
+          if (options.spelling === undefined || options.spelling === 'core')
+            return openStream(apply)
+          if (options.spelling === 'outline')
             throw new TypeError(
               'The outline spelling is not available in the client entry; use @culmjs/surface.',
             )
-          return openStream(apply)
+          throw new TypeError(
+            `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(options.spelling)}.`,
+          )
         },
       },
     }

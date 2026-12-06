@@ -81,16 +81,22 @@ function collectInternSites(code: string) {
   }
   const hasUseStrict = start > body.getStart(file) + 1
   const declared = new Set<string>()
+  const typeofGlobals = new Set<string>()
   function collectDecl(n: ts.Node) {
     if (
       (ts.isVariableDeclaration(n) ||
         ts.isParameter(n) ||
+        ts.isBindingElement(n) ||
         ts.isFunctionDeclaration(n) ||
-        ts.isClassDeclaration(n)) &&
+        ts.isFunctionExpression(n) ||
+        ts.isClassDeclaration(n) ||
+        ts.isClassExpression(n)) &&
       n.name &&
       ts.isIdentifier(n.name)
     )
       declared.add(n.name.text)
+    if (ts.isTypeOfExpression(n) && ts.isIdentifier(n.expression))
+      typeofGlobals.add(n.expression.text)
     ts.forEachChild(n, collectDecl)
   }
   collectDecl(fn)
@@ -120,7 +126,8 @@ function collectInternSites(code: string) {
     } else if (
       ts.isPropertyAssignment(n) &&
       (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name)) &&
-      n.name.text.length >= 3
+      n.name.text.length >= 3 &&
+      n.name.text !== '__proto__'
     ) {
       addRef('S:' + n.name.text, 'str', {
         lo: n.name.getStart(file),
@@ -155,9 +162,19 @@ function collectInternSites(code: string) {
       ts.isIdentifier(n) &&
       GLOBALS.has(n.text) &&
       !declared.has(n.text) &&
+      !typeofGlobals.has(n.text) &&
       !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) &&
       !(ts.isPropertyAssignment(n.parent) && n.parent.name === n) &&
-      !ts.isShorthandPropertyAssignment(n.parent)
+      !ts.isShorthandPropertyAssignment(n.parent) &&
+      !ts.isBindingElement(n.parent) &&
+      !ts.isLabeledStatement(n.parent) &&
+      !ts.isBreakOrContinueStatement(n.parent) &&
+      !(
+        (ts.isMethodDeclaration(n.parent) ||
+          ts.isGetAccessorDeclaration(n.parent) ||
+          ts.isSetAccessorDeclaration(n.parent)) &&
+        n.parent.name === n
+      )
     ) {
       addRef('G:' + n.text, 'glob', {
         lo: n.getStart(file),
@@ -362,7 +379,8 @@ function shareWithStems(
     } else if (
       ts.isPropertyAssignment(n) &&
       (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name)) &&
-      n.name.text.length >= 4
+      n.name.text.length >= 4 &&
+      n.name.text !== '__proto__'
     ) {
       tokens.push({
         lo: n.name.getStart(file),

@@ -17,8 +17,19 @@ test('the resource origin must be a bare https origin: it goes into the host pol
     'https://p.*.example',
     'https://*.*.example',
     'https://p.example:99999x',
+    'https://p.example:65536',
+    'https://-evil.example',
+    'https://evil-.example',
+    'https://a.-.b',
+    'https://*.a.-',
+    'https://p.example\n',
   ])
     assert.throws(() => mcpAppsResource({ origin }), TypeError, origin)
+  assert.throws(
+    () => mcpAppsResource({ origin: 123 as never }),
+    TypeError,
+    'non-string origin',
+  )
   assert.deepEqual(
     mcpAppsResource({ origin: 'https://p.example' })._meta.ui.csp
       .resourceDomains,

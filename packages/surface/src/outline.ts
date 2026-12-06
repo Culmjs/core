@@ -282,9 +282,12 @@ export function openOutline(
   let line = 0
   // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
   // so a second stream on the same surface never reuses an id
-  let written = 0
+  let written = 0n
   walk(state().document.pages[0]!.root, w => {
-    if (AUTO_ID.test(w.id)) written = Math.max(written, Number(w.id.slice(1)))
+    if (AUTO_ID.test(w.id)) {
+      const k = BigInt(w.id.slice(1))
+      if (k > written) written = k
+    }
   })
   let group: Group | undefined
   let halted: Problem | undefined

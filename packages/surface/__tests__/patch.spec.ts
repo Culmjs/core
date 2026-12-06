@@ -164,3 +164,11 @@ test('a repeated id or raw content is refused', () => {
     /raw/,
   )
 })
+
+test('own __proto__ attribute name is preserved in entries JSON rather than silently dropped', () => {
+  const e = entries({
+    tag: 'div',
+    attrs: JSON.parse('{"__proto__":"x"}') as Record<string, string>,
+  })
+  assert.match(e.get('')!, /"__proto__":"x"/)
+})

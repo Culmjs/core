@@ -631,6 +631,10 @@ test("the client entry's stream throws a TypeError for the outline spelling", as
       e instanceof TypeError &&
       /client entry; use @culmjs\/surface/.test(e.message),
   )
+  assert.throws(
+    () => made.surface.stream({ spelling: 'xml' as never }),
+    (e: unknown) => e instanceof TypeError && /outline/.test(e.message),
+  )
   assert.equal(
     made.surface.stream({ spelling: 'core' }).write('Hello\n').lines.length,
     1,
@@ -689,4 +693,11 @@ test('a second outline stream on the same surface goes on after the n<k> ids alr
     [2, 'INVALID_OPERATION'],
   ])
   assert.equal(ids(r)[0], 'n8')
+
+  // a large n<digits> id past MAX_SAFE_INTEGER still advances cleanly without colliding
+  const huge = make()
+  assert.ok(huge.apply([text('n9007199254740992', 'big')]).ok)
+  const hs = huge.stream({ spelling: 'outline' })
+  const hr = [...hs.write('First\nSecond\n').lines, ...hs.close().lines]
+  assert.deepEqual(ids(hr), ['n9007199254740993', 'n9007199254740994'])
 })

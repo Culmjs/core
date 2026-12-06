@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
 
 export const LAYERS = [
   'scripts',
@@ -17,77 +18,78 @@ export const LAYERS = [
 
 type File = { path: string; source: string }
 
-// Four ways to name a module: `import|export ... from 'x'`, `import 'x'`, `import('x')` (also `import('x').T` as a type).
-const FROM =
-  /\b(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']|\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g
-const REF = /\/\/\/\s*<reference\s+path\s*=\s*["']([^"']+)["']/g
-
-/** Strip JS/TS comments while preserving string literals so semicolons in comments never break FROM matching. */
-function stripComments(src: string): string {
-  let out = ''
-  let i = 0
-  while (i < src.length) {
-    const ch = src[i]
-    const next = src[i + 1]
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const q = ch
-      out += ch
-      i++
-      while (i < src.length) {
-        const c = src[i]
-        out += c
-        i++
-        if (c === '\\' && i < src.length) {
-          out += src[i]
-          i++
-        } else if (c === q) break
-      }
-    } else if (ch === '/' && next === '/') {
-      i += 2
-      while (i < src.length && src[i] !== '\n') i++
-    } else if (ch === '/' && next === '*') {
-      i += 2
-      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
-        if (src[i] === '\n') out += '\n'
-        i++
-      }
-      i += 2
-      out += ' '
-    } else {
-      out += ch
-      i++
-    }
-  }
-  return out
-}
-
 /** Every file under `root`, whatever its extension, with its path relative to `root`. */
 export function readFiles(root: string): File[] {
   return (readdirSync(root, { recursive: true }) as string[])
     .filter(f => statSync(`${root}/${f}`).isFile())
-    .map(path => ({ path, source: readFileSync(`${root}/${path}`, 'utf8') }))
+    .map(f => ({
+      path: f.replaceAll('\\', '/'),
+      source: readFileSync(`${root}/${f}`, 'utf8'),
+    }))
 }
 
 /** `path` is relative to packages/core/src. */
 export function layerViolations(files: File[]): string[] {
   const out: string[] = []
   for (const { path, source } of files) {
-    if (path === 'index.ts') continue
-    const own = LAYERS.indexOf(path.split('/')[0])
+    const norm = path.replaceAll('\\', '/')
+    if (norm === 'index.ts') continue
+    const own = LAYERS.indexOf(norm.split('/')[0])
     if (own < 0) {
-      out.push(`${path} is not in a known layer`)
+      out.push(`${norm} is not in a known layer`)
       continue
     }
     const checkSpec = (spec: string) => {
       if (!spec.startsWith('.')) return
-      const layer = posix.join(posix.dirname(path), spec).split('/')[0]
+      const layer = posix.join(posix.dirname(norm), spec).split('/')[0]
       const target = LAYERS.indexOf(layer)
       if (target < 0 || target > own)
-        out.push(`${path} imports ${layer} (${spec})`)
+        out.push(`${norm} imports ${layer} (${spec})`)
     }
-    for (const m of source.matchAll(REF)) checkSpec(m[1])
-    for (const m of stripComments(source).matchAll(FROM))
-      checkSpec(m[1] ?? m[2] ?? m[3])
+    const kind =
+      norm.endsWith('.tsx') || norm.endsWith('.jsx')
+        ? ts.ScriptKind.TSX
+        : ts.ScriptKind.TS
+    const sf = ts.createSourceFile(
+      norm,
+      source,
+      ts.ScriptTarget.Latest,
+      false,
+      kind,
+    )
+    for (const ref of sf.referencedFiles) checkSpec(ref.fileName)
+    const visit = (n: ts.Node) => {
+      if (
+        (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) &&
+        n.moduleSpecifier &&
+        ts.isStringLiteral(n.moduleSpecifier)
+      ) {
+        checkSpec(n.moduleSpecifier.text)
+      } else if (
+        ts.isImportEqualsDeclaration(n) &&
+        ts.isExternalModuleReference(n.moduleReference) &&
+        ts.isStringLiteral(n.moduleReference.expression)
+      ) {
+        checkSpec(n.moduleReference.expression.text)
+      } else if (
+        ts.isCallExpression(n) &&
+        n.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        n.arguments.length > 0 &&
+        (ts.isStringLiteral(n.arguments[0]) ||
+          ts.isNoSubstitutionTemplateLiteral(n.arguments[0]))
+      ) {
+        checkSpec(n.arguments[0].text)
+      } else if (
+        ts.isImportTypeNode(n) &&
+        ts.isLiteralTypeNode(n.argument) &&
+        (ts.isStringLiteral(n.argument.literal) ||
+          ts.isNoSubstitutionTemplateLiteral(n.argument.literal))
+      ) {
+        checkSpec(n.argument.literal.text)
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
   }
   return out
 }

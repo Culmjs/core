@@ -796,3 +796,44 @@ test('a patch carries the font CSS when it changes', () => {
   assert.ok(!('fonts' in accepted(surface, [setText('t', 'Ho')]).patch))
   assert.equal(accepted(surface, [remove('t')]).patch.fonts, '')
 })
+
+test('caller mutations to icons or fonts do not reach the surface, and malformed pieces are refused cleanly', () => {
+  const icons: Record<string, string> = {
+    'set:star':
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 1h2"/></svg>',
+  }
+  const fonts = {
+    brand: {
+      family: 'Brand',
+      kind: 'sans' as const,
+      licence: 'OFL',
+      source: 'https://example.com/brand',
+      files: [{ weight: 400, style: 'normal' as const, file: '400.woff2' }],
+    },
+  }
+  const document = surfaceDoc()
+  document.fonts.push('up:brand')
+  const surface = make({
+    look: undefined,
+    document,
+    profile: { ...P, kinds: [...P.kinds, 'icon'] },
+    icons,
+    fonts,
+    fontBase: '/fonts/',
+  })
+  icons['set:star'] =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 9h9"/></svg>'
+  fonts.brand.family = 'Mutated'
+  const r = accepted(surface, [
+    add('homeroot', { id: 'ic', kind: 'icon', props: { name: 'set:star' } }),
+    text('ft', 'Hi', { style: { base: { font: 'up:brand' } } }),
+  ])
+  assert.match(JSON.stringify(r.patch.nodes.ic), /M1 1h2/)
+  assert.match(r.patch.fonts!, /font-family:"Brand"/)
+  assert.doesNotMatch(r.patch.fonts!, /Mutated/)
+
+  for (const pieces of ['bad', [null], [{ id: '' }], [{ id: 1 }]]) {
+    const p = problems(create({ pieces }))[0]!
+    assert.deepEqual([p.code, p.path], ['INVALID_DOCUMENT', 'pieces'])
+  }
+})

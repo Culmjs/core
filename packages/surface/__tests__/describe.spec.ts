@@ -309,6 +309,20 @@ test('a spelling that is neither core nor outline throws a TypeError, as the str
   )
 })
 
+test('a profile with pieces still produces block and outline examples', () => {
+  const withPieces = { ...P, pieces: ['card'] }
+  const core = describeSurface(registry(), withPieces)
+  assert.ok(core.ok, JSON.stringify(!core.ok && core.problems))
+  assert.ok(core.text.includes('"op":"insertBlock"'))
+  assert.ok(core.text.includes('"op":"setBlockSetting"'))
+  const out = describeSurface(registry(), withPieces, { spelling: 'outline' })
+  assert.ok(out.ok, JSON.stringify(!out.ok && out.problems))
+  const ex = outlineExamples(out.text)
+  assert.ok(ex.length > 5, `expected outline examples, got ${ex.length}`)
+  assert.ok(ex.some(l => l.startsWith('&')))
+  assert.ok(ex.some(l => l.startsWith('%')))
+})
+
 test('a profile without pieces describes exactly as before (Stage 9 binds this hash)', () => {
   const base = JSON.parse(
     readFileSync(

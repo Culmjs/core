@@ -37,6 +37,9 @@ export async function renderWasmModule(): Promise<string> {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   writeFileSync(outUrl, await renderWasmModule())
 }

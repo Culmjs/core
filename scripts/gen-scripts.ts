@@ -144,7 +144,10 @@ export function renderGpuHost(checked = RELEASE_CHECKED): string {
   const tpl = '`' + worker.replace(/\\/g, '\\\\') + '`'
   if (new Function(`return ${tpl}`)() !== worker)
     throw Error('Embedded worker template round-trip mismatch')
-  return pre.replace(JSON.stringify(placeholder), () => tpl)
+  const token = JSON.stringify(placeholder)
+  if (!pre.includes(token))
+    throw Error('Missing worker placeholder in GPU host bundle')
+  return pre.replace(token, () => tpl)
 }
 
 export function render(checked = RELEASE_CHECKED): string {
@@ -222,7 +225,12 @@ export function renderProbe(): string {
   const src = readFileSync(new URL('probe.ts', measureDir), 'utf8')
   // measureNodes must end at the first line that is a lone `}` (the function's last line)
   const from = src.indexOf('export function measureNodes')
-  const fn = transformSync(src.slice(from, src.indexOf('\n}\n', from) + 3), {
+  const end = from >= 0 ? src.indexOf('\n}\n', from) : -1
+  if (from < 0 || end < 0)
+    throw Error(
+      'probe.ts does not contain expected export function measureNodes',
+    )
+  const fn = transformSync(src.slice(from, end + 3), {
     loader: 'ts',
     minify: true,
     target: 'es2018', // object spread stays inline; es2017 would put a helper outside the function

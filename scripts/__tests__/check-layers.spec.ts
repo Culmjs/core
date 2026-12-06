@@ -179,3 +179,42 @@ test('semicolons in comments inside multiline imports and triple-slash reference
     ['document/x.ts imports measure (../measure/index.ts)'],
   )
 })
+
+test('no-semicolon exports do not hide following side-effect or dynamic imports, and string literals do not false-positive', () => {
+  assert.deepEqual(
+    layerViolations([
+      {
+        path: 'document/a.ts',
+        source: `export const a = 1\nimport '../ops/bad.ts'\nimport { ok } from './ok.ts'\n`,
+      },
+    ]),
+    ['document/a.ts imports ops (../ops/bad.ts)'],
+  )
+  assert.deepEqual(
+    layerViolations([
+      {
+        path: 'document/a.ts',
+        source: `export function f() {\n  return import('../ops/bad.ts')\n}\nexport { ok } from './ok.ts'\n`,
+      },
+    ]),
+    ['document/a.ts imports ops (../ops/bad.ts)'],
+  )
+  assert.deepEqual(
+    layerViolations([
+      {
+        path: 'document/a.ts',
+        source: `const doc = "import { x } from '../ops/bad.ts'"\nconst re = /'/\n`,
+      },
+    ]),
+    [],
+  )
+  assert.deepEqual(
+    layerViolations([
+      {
+        path: 'document/a.ts',
+        source: `const re = /'/\nconst tpl = \`a \${\`b\`} c\`\nimport { x } from '../ops/bad.ts'\n`,
+      },
+    ]),
+    ['document/a.ts imports ops (../ops/bad.ts)'],
+  )
+})

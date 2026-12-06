@@ -4,8 +4,14 @@
 import { mountSurface } from './mountHost.ts'
 import type { Patch } from './types.ts'
 
-type Result = { structuredContent?: Patch }
+type Result = { isError?: boolean; structuredContent?: Patch }
+const NOTE = 'ui/notifications/'
+const TEARDOWN = 'ui/resource-teardown'
 let next = 0
+let dead = false
+let ro: ResizeObserver | undefined
+let lw: number | undefined
+let lh: number | undefined
 const waiting = new Map<number, (r: Result) => void>()
 const post = (m: object) => parent.postMessage({ jsonrpc: '2.0', ...m }, '*')
 const send = (method: string, params: object, reply?: (r: Result) => void) =>
@@ -15,7 +21,10 @@ const send = (method: string, params: object, reply?: (r: Result) => void) =>
       : { method, params },
   )
 const draw = (r?: Result) =>
-  r?.structuredContent && view.patch(r.structuredContent)
+  !dead &&
+  !r?.isError &&
+  r?.structuredContent &&
+  view.patch(r.structuredContent)
 const view = mountSurface(
   document.body.appendChild(document.createElement('div')),
   {
@@ -29,19 +38,25 @@ const view = mountSurface(
   },
 )
 addEventListener('message', ({ source, data: m }) => {
-  if (source !== parent || m?.jsonrpc !== '2.0') return
+  if (source !== parent || parent === window || m?.jsonrpc !== '2.0') return
   const { id, method } = m
-  if (method === 'ui/notifications/tool-result') draw(m.params)
+  if (method === NOTE + 'tool-result') draw(m.params)
   else if (method === undefined) {
     // a response to one of ours: only responses carry no method; an error result is dropped
     const reply = waiting.get(id)
     waiting.delete(id)
     if (m.result) reply?.(m.result)
   } else if (id !== undefined) {
-    // a host request: ping and ui/resource-teardown are answered; teardown destroys the view first
-    if (method === 'ui/resource-teardown') view.destroy()
+    // a host request: ping and ui/resource-teardown are answered; teardown disconnects and destroys first
+    const end = method === TEARDOWN
+    if (end) {
+      dead = true
+      ro?.disconnect()
+      waiting.clear()
+      view.destroy()
+    }
     post(
-      method === 'ping' || method === 'ui/resource-teardown'
+      end || method === 'ping'
         ? { id, result: {} }
         : { id, error: { code: -32601, message: 'Method not found' } },
     )
@@ -56,13 +71,17 @@ send(
     protocolVersion: '2026-01-26',
   },
   () => {
-    send('ui/notifications/initialized', {})
+    if (dead) return
+    send(NOTE + 'initialized', {})
     const d = document.documentElement
-    new ResizeObserver(() =>
-      send('ui/notifications/size-changed', {
-        width: d.scrollWidth,
-        height: d.scrollHeight,
-      }),
-    ).observe(d)
+    ;(ro = new ResizeObserver(() => {
+      const width = d.scrollWidth
+      const height = d.scrollHeight
+      if (width !== lw || height !== lh)
+        send(NOTE + 'size-changed', {
+          width: (lw = width),
+          height: (lh = height),
+        })
+    })).observe(d)
   },
 )

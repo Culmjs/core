@@ -39,7 +39,11 @@ test('packed core installs offline and every sub-path imports', () => {
   try {
     const app = join(tmp, 'app')
     mkdirSync(app)
-    run('npm', ['pack', '--pack-destination', tmp], core)
+    run(
+      'npm',
+      ['pack', '--pack-destination', tmp, '--cache', join(tmp, 'cache')],
+      core,
+    )
     const name = readdirSync(tmp).find(f => f.endsWith('.tgz'))
     assert.ok(name, 'npm pack produced no tarball')
     const tarball = join(tmp, name)
@@ -98,7 +102,14 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
     for (const ws of ['core', 'tools', 'webmcp', 'surface'])
       run(
         'npm',
-        ['pack', '--workspace=packages/' + ws, '--pack-destination', packDir],
+        [
+          'pack',
+          '--workspace=packages/' + ws,
+          '--pack-destination',
+          packDir,
+          '--cache',
+          join(tmp, 'cache'),
+        ],
         root,
       )
     const tars = readdirSync(packDir).filter(f => f.endsWith('.tgz'))
@@ -133,6 +144,13 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
     assert.ok(
       !surfaceFiles.includes('package/dist/mountHost.js'),
       'surface ships mountHost.js',
+    )
+    const webmcpFiles = run('tar', ['-tzf', join(packDir, webmcp)], tmp)
+      .split('\n')
+      .filter(Boolean)
+    assert.ok(
+      !webmcpFiles.includes('package/dist/agentHost.js'),
+      'webmcp ships agentHost.js',
     )
     writeFileSync(join(app, 'package.json'), '{"type":"module"}')
     run(

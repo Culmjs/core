@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { transformSync } from 'esbuild'
@@ -84,6 +85,25 @@ test('rippleModule.ts is up to date and within fixed WASM ceilings', async () =>
   )
 })
 
+test('gen-gpu-wasm.ts can be imported from node -e without process.argv[1]', () => {
+  const out = execFileSync(
+    process.execPath,
+    [
+      '--conditions=@culmjs/source',
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      "import { renderWasmModule } from './scripts/gen-gpu-wasm.ts'; console.log(typeof renderWasmModule)",
+    ],
+    {
+      cwd: new URL('../..', import.meta.url),
+      encoding: 'utf8',
+    },
+  )
+  assert.equal(out.trim(), 'function')
+})
+
 test('interning DOM keys preserves receivers, nested access, string arguments and directives', () => {
   const c = `(()=>{"use strict";abc.deeplyNestedElement.deeplyNestedElement.getBoundingClientRect("getBoundingClientRect");
 abc.deeplyNestedElement.getBoundingClientRect("deeplyNestedElement");abc.getBoundingClientRect("getBoundingClientRect");
@@ -106,6 +126,36 @@ try{undeclaredVariable=1}catch{abc.getBoundingClientRect("strict")}})()`
   }
   assert.deepEqual(invoke(smaller), invoke(min))
   assert.equal(invoke(smaller).at(-1), 'root:strict')
+})
+
+test('shareScriptKeys preserves __proto__ prototype semantics, destructured global names, and typeof guards', () => {
+  const protoCall = `(function(){const x={__proto__:null,a:1},y={__proto__:null,b:2},z={__proto__:null,c:3};return [Object.getPrototypeOf(x),Object.getPrototypeOf(y),Object.getPrototypeOf(z)]})()`
+  const outProto = shareScriptKeys(protoCall, ['vars'])
+  assert.deepEqual(Array.from(runInNewContext(outProto, {})), [
+    null,
+    null,
+    null,
+  ])
+
+  const destrCall = `(function(o){const {URL}=o;return [URL,URL,URL,URL,URL,URL]})({URL:42})`
+  const outDestr = shareScriptKeys(destrCall, ['vars'])
+  assert.deepEqual(
+    Array.from(runInNewContext(outDestr, {})),
+    [42, 42, 42, 42, 42, 42],
+  )
+
+  const renameCall = `(function(o){const {URL:u}=o;return [u,URL,URL,URL,URL]})({URL:7})`
+  const outRename = shareScriptKeys(renameCall, ['vars'])
+  assert.deepEqual(
+    Array.from(runInNewContext(outRename, { URL: 9 })),
+    [7, 9, 9, 9, 9],
+  )
+
+  const typeofCall = `(function(out){out.v=typeof MutationObserver==='function'?[MutationObserver,MutationObserver,MutationObserver]:['none',typeof MutationObserver,typeof MutationObserver]})(res)`
+  const outTypeof = shareScriptKeys(typeofCall, ['vars'])
+  const box: { v?: unknown[] } = {}
+  runInNewContext(outTypeof, { res: box })
+  assert.deepEqual(Array.from(box.v ?? []), ['none', 'undefined', 'undefined'])
 })
 
 test('each script is within its ceiling, all appendices included', () => {

@@ -6,7 +6,10 @@ export function entries(tree: HtmlNode): Map<string, string> {
   const out = new Map<string, string>()
   const entry = (e: HtmlNode): PatchElement => {
     if (e.raw) throw new Error(`A patch cannot hold raw ${e.raw.kind}.`)
-    const attrs: Record<string, string> = {}
+    const attrs: Record<string, string> = Object.create(null) as Record<
+      string,
+      string
+    >
     // as `writeHtml` writes them
     for (const [name, v] of Object.entries(e.attrs ?? {}))
       if (v !== false && v !== undefined)
