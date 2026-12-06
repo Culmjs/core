@@ -791,3 +791,59 @@ test('journal recovery rejects backslashes and null bytes in recorded paths', as
     assert.ok(!existsSync(join(dir, '.culm/journal.json')), name)
   }
 })
+
+test('journal recovery never writes or removes through a folder that is a symbolic link', async () => {
+  // a link that leaves the project, and one that stays inside it (a clone's .git, say): the loader skips both, so does recovery
+  for (const inProject of [false, true])
+    for (const write of [true, false]) {
+      const { dir, registry, store } = await open(two())
+      const n = (await headOf(store)).revision
+      assert.ok(
+        (await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok,
+      )
+      const target = inProject
+        ? join(dir, 'kept')
+        : await mkdtemp(join(tmpdir(), 'culm-outside-'))
+      if (inProject) mkdirSync(target)
+      else made.push(target)
+      writeFileSync(join(target, 'data.json'), 'ORIGINAL')
+      symlinkSync(target, join(dir, 'pages/out'))
+      if (write) {
+        const recFile = join(dir, `.culm/revisions/${n + 1}.json`)
+        const rec = JSON.parse(readFileSync(recFile, 'utf8'))
+        rec.files['pages/out/data.json'] = rec.files['site.json']
+        writeFileSync(recFile, JSON.stringify(rec))
+      }
+      writeFileSync(
+        join(dir, '.culm/journal.json'),
+        JSON.stringify({ paths: ['pages/out/data.json'] }),
+      )
+      await fileStore(dir, registry)
+      const name = `${inProject ? 'inside' : 'outside'}, ${write ? 'write' : 'remove'}`
+      assert.equal(
+        readFileSync(join(target, 'data.json'), 'utf8'),
+        'ORIGINAL',
+        name,
+      )
+      assert.ok(!existsSync(join(dir, '.culm/journal.json')), name)
+    }
+})
+
+test('a commit that would write under a folder that is a symbolic link is refused, and nothing is written', async () => {
+  const { dir, registry, store } = await open(two())
+  const n = (await headOf(store)).revision
+  mkdirSync(join(dir, 'kept'))
+  symlinkSync('kept', join(dir, 'pieces'))
+  const before = readFileSync(join(dir, 'pages/home.json'), 'utf8')
+  const r = await apply(
+    store,
+    registry,
+    req(n, 'a', [
+      { op: 'makeComponent', tree: T, id: 't1', component: 'c1', name: 'C' },
+    ]),
+  )
+  assert.equal(codeOf(r), 'SOURCE_CONFLICT')
+  assert.deepEqual(readdirSync(join(dir, 'kept')), [])
+  assert.ok(!existsSync(join(dir, '.culm/journal.json')))
+  assert.equal(readFileSync(join(dir, 'pages/home.json'), 'utf8'), before)
+})

@@ -284,9 +284,25 @@ export async function fileStore(
     )
   /** Writes through a temporary name and a rename. */
   const put = (path: string, body: string) => putAtomic(culm, path, body)
+  /** The loader skips a folder that is a symbolic link, so the store never writes or removes through one, wherever it points. A folder not there yet is made as a real one. */
+  async function realFolders(path: string) {
+    let at = dir
+    for (const part of dirname(path).split('/')) {
+      if (part === '.') continue
+      at = join(at, part)
+      const s = await lstat(at).catch(() => undefined)
+      if (!s) return true
+      if (!s.isDirectory()) return false
+    }
+    return true
+  }
   async function projectFile(path: string, body?: string) {
     if (await isCulmJson(path))
       throw new Error('Cannot write or remove culm.json through the store.')
+    if (!(await realFolders(path)))
+      throw new Error(
+        `Cannot write or remove ${path} through a folder that is a symbolic link.`,
+      )
     if (shaderPath(path) && !(await shaderParentOk(dir)))
       throw new Error(
         'Cannot publish shader files through an unsafe effects/ folder.',
@@ -465,6 +481,7 @@ export async function fileStore(
       for (const p of Array.isArray(paths) ? paths : []) {
         // culm.json is the person's (it says which plugins run): recovery never writes or removes it, whatever path lands on it
         if (typeof p !== 'string' || !safe(p) || (await isCulmJson(p))) continue
+        if (!(await realFolders(p))) continue
         const h = now2.rec.files[p]
         await projectFile(p, h ? await blobText(h) : undefined)
       }
@@ -684,6 +701,19 @@ export async function fileStore(
             return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
         }
         const paths = [...Object.keys(writes), ...edits.remove]
+        for (const p of paths)
+          if (!(await realFolders(p)))
+            return end<Refusal>({
+              ok: false,
+              code: 'SOURCE_CONFLICT',
+              problems: [
+                {
+                  code: 'SOURCE_CONFLICT',
+                  message: `${p} is under a folder that is a symbolic link, and nothing is written through one. Make it a real folder.`,
+                  file: p,
+                },
+              ],
+            })
         const next = new Map(mine)
         for (const [p, t] of Object.entries(edits.write)) next.set(p, t)
         for (const p of edits.remove) next.delete(p)
