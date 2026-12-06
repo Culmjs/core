@@ -87,7 +87,7 @@ function islandIdentity(doc: SiteDocument, registry: Registry) {
 }
 
 /** The framework version; a test holds it equal to the version in package.json. */
-export const FRAMEWORK_VERSION = '0.0.0'
+export const FRAMEWORK_VERSION = '0.0.1-beta.0'
 
 /**
  * One SHA-256 (lower-case hex) over the document, the rows and values, the framework version, the digest of the shipped scripts, every plug-in's name and version in name order, and the
