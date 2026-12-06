@@ -614,7 +614,7 @@ test('a linked image is an img inside an a that takes no part in the layout; a l
   assert.match(out, /<a href="\/" style="display:contents"><img class="c9"/)
 })
 
-test('a video resolves its file and poster through links.file', () => {
+test('a video resolves its file and poster through links.file, and has controls unless they are turned off', () => {
   assert.equal(
     html(
       n('v', 'video', {
@@ -626,8 +626,13 @@ test('a video resolves its file and poster through links.file', () => {
     ),
     '<video src="/f/v1" poster="/f/p1" controls="" muted="" playsinline=""></video>',
   )
+  // with no word on `controls` a visitor can still start it; only `controls: false` takes them off
   assert.equal(
     html(n('v', 'video', { assetId: 'v1' }, {})),
+    '<video src="/f/v1" controls="" playsinline=""></video>',
+  )
+  assert.equal(
+    html(n('v', 'video', { assetId: 'v1', controls: false }, {})),
     '<video src="/f/v1" playsinline=""></video>',
   )
   assert.equal(html(n('v', 'video', {}), 'live'), '')

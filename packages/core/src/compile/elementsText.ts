@@ -234,7 +234,8 @@ export function textElement(b: Build): HtmlNode | null {
           ...attrs,
           src: f,
           poster: fileOf(b, p.poster, 'poster'),
-          controls: p.controls ? '' : undefined,
+          // no autoplay, so without controls a visitor could not start it: only an explicit `false` takes them off
+          controls: p.controls === false ? undefined : '',
           loop: p.loop ? '' : undefined,
           muted: p.muted ? '' : undefined,
           playsinline: '',
