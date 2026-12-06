@@ -87,6 +87,29 @@ test('a picture whose assetId differs from the file name in letter case is refus
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
+test('what an interrupted build left beside the output is removed by the next build; a kept previous output and other folders are not', async () => {
+  const dir = await site()
+  const left = join(dir, '.dist-build-Ab12Cd')
+  const kept = join(dir, '.dist-build-Zz99Yy')
+  const other = join(dir, '.dist-build-notes')
+  await mkdir(join(left, 'next/assets'), { recursive: true })
+  await writeFile(join(left, 'next/assets/half.mp4'), 'half')
+  // the folder a failed swap names as the only copy of the earlier output
+  await mkdir(join(kept, 'previous'), { recursive: true })
+  await writeFile(join(kept, 'previous/index.html'), 'earlier')
+  await mkdir(other)
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok)
+  assert.deepEqual(
+    (await readdir(dir)).filter(n => n.startsWith('.dist-build-')).sort(),
+    ['.dist-build-Zz99Yy', '.dist-build-notes'],
+  )
+  assert.equal(
+    await readFile(join(kept, 'previous/index.html'), 'utf8'),
+    'earlier',
+  )
+})
+
 test('the manifest build equals buildIdentity(doc, data, registry, fileHashes)', async () => {
   const dir = await site()
   const p = await openProject(dir)

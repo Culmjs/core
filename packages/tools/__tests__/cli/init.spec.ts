@@ -47,7 +47,7 @@ test('init into a new folder writes the blank site, package.json, .gitignore and
   assert.ok(!existsSync(join(dir, 'node_modules')))
   assert.equal(
     await readFile(join(dir, '.gitignore'), 'utf8'),
-    'node_modules\ndist\n.culm/\n',
+    'node_modules\ndist\n.dist-build-*\n.culm/\n',
   )
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
   assert.equal(pkg.name, 'my-site')

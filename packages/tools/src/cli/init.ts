@@ -141,7 +141,7 @@ export async function init(
         2,
       )}\n`,
     )
-    await writeFile(join(target, '.gitignore'), 'node_modules\ndist\n.culm/\n')
+    await writeFile(join(target, '.gitignore'), 'node_modules\ndist\n.dist-build-*\n.culm/\n')
     await writeFile(join(target, 'culm.schema.json'), schema)
     const files = (
       await readdir(target, { recursive: true, withFileTypes: true })

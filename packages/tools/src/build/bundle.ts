@@ -369,9 +369,21 @@ export async function buildSite(
   let backup: string | undefined
   try {
     await mkdir(dirname(target), { recursive: true })
-    staging = await mkdtemp(
-      join(dirname(target), `.${basename(target)}-build-`),
-    )
+    const prefix = `.${basename(target)}-build-`
+    // What a build that was stopped left behind: nothing else removes it. A folder holding `previous` is the only copy of an
+    // earlier output, kept by a failed swap, and stays.
+    // ponytail: two builds of one output at the same moment are not told apart; the later one removes the earlier one's staging and that build fails.
+    for (const e of await readdir(dirname(target), { withFileTypes: true })) {
+      const old = join(dirname(target), e.name)
+      if (
+        e.isDirectory() &&
+        e.name.startsWith(prefix) &&
+        /^[A-Za-z0-9]{6}$/.test(e.name.slice(prefix.length)) &&
+        !(await exists(join(old, 'previous')))
+      )
+        await rm(old, { recursive: true, force: true }).catch(() => {})
+    }
+    staging = await mkdtemp(join(dirname(target), prefix))
     const next = join(staging, 'next')
     await mkdir(next)
     for (const f of written) {

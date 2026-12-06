@@ -264,6 +264,8 @@ The reload and overlay code is added by the server to what it serves. It is in n
 
 `culm build` refuses an output folder that is not empty and holds no `culm-manifest.json`, so it cannot clear a folder it did not write. It clears an output folder only if that folder holds a manifest Culm wrote, and only inside it. It refuses an `out` that resolves, by real path, to a source folder, a parent of the project, or a symbolic link out, in any letter case on a case-insensitive disk. A site with no page at `/` is a problem. `build` and `dev` make no network request (`culm add` is the command that fetches).
 
+The build stages the whole output in a folder beside it, `.<out>-build-<six letters>` (`.dist-build-…`), and swaps it in at the end, so the earlier output stays whole until then. A build that is stopped part-way leaves that folder; the next build removes it. The one it keeps holds `previous`: the earlier output, when the swap itself failed, at the path the message names.
+
 The manifest's `build` is one hash of what the build used: the document, the data, the registry and the hash of every file in `assets/` and `fonts/`.
 
 ### `culm check`
