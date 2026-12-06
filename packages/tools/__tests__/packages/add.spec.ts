@@ -253,17 +253,13 @@ test('no_scripts_run: a package with scripts (prepare, prepack, postinstall) is 
       ['prepare', 'prepack', 'postinstall'].map(n => [n, mark(n)]),
     ),
   })
-  const folder = await scratch('scripted')
-  for (const [path, text] of files) {
-    await mkdir(dirname(join(folder, path)), { recursive: true })
-    await writeFile(join(folder, path), text)
-  }
   await rm(MARKER, { force: true })
   const repo = await bareRepo(files)
   // the git leg: npm would run `prepare` for a git spec without --ignore-scripts
   const legs: Record<string, (dir: string) => Promise<Added>> = {
+    // written by hand: npm 10 packs a folder by running its `prepare`, --ignore-scripts or not
     tarball: async dir =>
-      addTarball(dir, await packFixture(folder), { from: 'shop@1.0.0' }),
+      addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }),
     git: dir => addPackage(dir, repo.spec),
   }
   for (const [leg, add] of Object.entries(legs)) {

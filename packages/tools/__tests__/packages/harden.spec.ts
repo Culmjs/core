@@ -13,7 +13,7 @@ import {
 import https from 'node:https'
 import { join } from 'node:path'
 import test from 'node:test'
-import { gzipSync, gunzipSync } from 'node:zlib'
+import { crc32, gzipSync, gunzipSync } from 'node:zlib'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
 import {
@@ -49,15 +49,59 @@ const real = spy((cmd, args, o) => runProcess(cmd, args, o))
 
 // ---------------------------------------------------------------- 1. what the archive is
 
-/** The fixture package under `package/` in a folder: what the other archive formats are made from. */
-async function packageFolder() {
-  const root = await scratch('src')
-  await mkdir(join(root, 'package'))
-  for (const [p, t] of await fixtureFiles()) {
-    await mkdir(join(root, 'package', p, '..'), { recursive: true })
-    await writeFile(join(root, 'package', p), t)
+/** The fixture package under `package/` as a newc cpio archive, written by hand: GNU tar has no cpio writer. */
+async function cpio(): Promise<Buffer> {
+  const out: Buffer[] = []
+  const pad = (n: number) => Buffer.alloc((4 - (n % 4)) % 4)
+  const entry = (ino: number, name: string, data: Buffer, mode: number) => {
+    const fields = [ino, mode, 0, 0, 1, 0, data.length, 0, 0, 0, 0]
+    const head = Buffer.from(
+      `070701${[...fields, name.length + 1, 0].map(f => f.toString(16).padStart(8, '0')).join('')}${name}\0`,
+      'latin1',
+    )
+    out.push(head, pad(head.length), data, pad(data.length))
   }
-  return root
+  let ino = 0
+  for (const [p, t] of await fixtureFiles())
+    entry(++ino, `package/${p}`, Buffer.from(t), 0o100644)
+  entry(0, 'TRAILER!!!', Buffer.alloc(0), 0)
+  return Buffer.concat(out)
+}
+
+/** The fixture package under `package/` as a zip of stored entries, written by hand: GNU tar has no zip writer. */
+async function zip(): Promise<Buffer> {
+  const local: Buffer[] = []
+  const central: Buffer[] = []
+  let at = 0
+  for (const [p, t] of await fixtureFiles()) {
+    const name = Buffer.from(`package/${p}`)
+    const data = Buffer.from(t)
+    const h = Buffer.alloc(30)
+    h.writeUInt32LE(0x04034b50, 0)
+    h.writeUInt16LE(20, 4)
+    h.writeUInt32LE(crc32(data), 14)
+    h.writeUInt32LE(data.length, 18)
+    h.writeUInt32LE(data.length, 22)
+    h.writeUInt16LE(name.length, 26)
+    const c = Buffer.alloc(46)
+    c.writeUInt32LE(0x02014b50, 0)
+    c.writeUInt16LE(20, 4)
+    c.writeUInt16LE(20, 6)
+    h.copy(c, 16, 14, 26)
+    c.writeUInt16LE(name.length, 28)
+    c.writeUInt32LE(at, 42)
+    local.push(h, name, data)
+    central.push(c, name)
+    at += h.length + name.length + data.length
+  }
+  const dir = Buffer.concat(central)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(central.length / 2, 8)
+  end.writeUInt16LE(central.length / 2, 10)
+  end.writeUInt32LE(dir.length, 12)
+  end.writeUInt32LE(at, 16)
+  return Buffer.concat([...local, dir, end])
 }
 async function gzipped(file: string, name = 'wrapped.tgz') {
   const out = join(await scratch('gz'), name)
@@ -69,7 +113,6 @@ const made = async (...args: string[]) => {
 }
 
 test('archive_is_plain_tar: xz, cpio, zip and plain text inside a gzip are refused before tar is run', async () => {
-  const src = await packageFolder()
   const out = await scratch('formats')
   // an 80 MB file of zeros, which xz makes a few hundred bytes: the archive the reviewer listed as 200 MB
   const big = await scratch('big')
@@ -77,17 +120,8 @@ test('archive_is_plain_tar: xz, cpio, zip and plain text inside a gzip are refus
   await writeFile(join(big, 'package/zero.txt'), '')
   await truncate(join(big, 'package/zero.txt'), 80 * 1024 * 1024)
   await made('-cJf', join(out, 'big.tar.xz'), '-C', big, 'package')
-  await made(
-    '--format',
-    'cpio',
-    '-cf',
-    join(out, 'a.cpio'),
-    '-C',
-    src,
-    'package',
-  )
-  await made('--format', 'zip', '-cf', join(out, 'a.zip'), '-C', src, 'package')
-  await made('--format', 'pax', '-cf', join(out, 'a.pax'), '-C', src, 'package')
+  await writeFile(join(out, 'a.cpio'), await cpio())
+  await writeFile(join(out, 'a.zip'), await zip())
   await writeFile(join(out, 'a.txt'), 'package/culm-package.json\n')
   const cases = ['big.tar.xz', 'a.cpio', 'a.zip', 'a.txt']
   for (const name of cases) {
