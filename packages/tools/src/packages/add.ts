@@ -523,8 +523,75 @@ async function place(
 }
 
 /**
- * `culm add <spec>`: the spec is checked first and nothing starts for one that is not an exact pin. Then `npm pack --ignore-scripts`
- * fetches the archive (no shell, nothing of the package runs), and `addTarball` does the rest.
+ * Fetches the pinned commit of a git spec into `src` with git alone and checks it out there; npm never sees the git spec. Run on a
+ * git spec, npm prepares a clone that has a `prepare` script by running `npm install` inside it, and that npm reads the clone's own
+ * `.npmrc` (its `git`, its `registry`), which no flag of ours outranks.
+ */
+async function fetchCommit(
+  exec: Run,
+  spec: string,
+  scratch: string,
+  fromAgent?: boolean,
+): Promise<string> {
+  const url = spec.slice('git+'.length, spec.indexOf('#'))
+  const sha = spec.slice(spec.indexOf('#') + 1)
+  const gitDir = join(scratch, 'git')
+  const src = join(scratch, 'src')
+  // ours, whatever the environment names: a GIT_DIR of the person's would have this write to their repository
+  const here = {
+    GIT_DIR: gitDir,
+    GIT_WORK_TREE: src,
+    GIT_COMMON_DIR: gitDir,
+    GIT_INDEX_FILE: join(gitDir, 'index'),
+    GIT_OBJECT_DIRECTORY: join(gitDir, 'objects'),
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: '',
+  }
+  // the checkout reads no config but the repository's own, which git init wrote: no filter, template hook or submodule of the person's
+  // meets the package's .gitattributes or .gitmodules
+  const local = {
+    ...here,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_PARAMETERS: '',
+    GIT_CONFIG_COUNT: '0',
+    GIT_ATTR_NOSYSTEM: '1',
+  }
+  const git = (args: string[], env: Record<string, string>) =>
+    exec('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+      cwd: scratch,
+      env,
+    })
+  await mkdir(src)
+  await git(['init', '-q'], local)
+  // the fetch alone uses the person's git config (their credentials); an agent's uses none
+  await git(
+    [
+      'fetch',
+      '-q',
+      '--depth=1',
+      '--no-tags',
+      '--no-recurse-submodules',
+      '--',
+      url,
+      sha,
+    ],
+    {
+      ...here,
+      ...(fromAgent ? AGENT_ENV : {}),
+      GIT_ALLOW_PROTOCOL: url.slice(0, url.indexOf(':')),
+    },
+  )
+  // a link is written as a plain file holding its target, so nothing after reads or writes through one
+  await git(['-c', 'core.symlinks=false', 'checkout', '-q', sha], local)
+  const head = (await git(['rev-parse', 'HEAD'], local)).trim()
+  if (head !== sha) throw new Error(`${sha} is not a commit`)
+  return src
+}
+
+/**
+ * `culm add <spec>`: the spec is checked first and nothing starts for one that is not an exact pin. A git spec's commit is fetched
+ * with git alone (no hook, filter or submodule). Then `npm pack --ignore-scripts` makes the archive, from the registry or from the
+ * checked-out folder (no shell, nothing of the package runs, no `.npmrc` of the package is read), and `addTarball` does the rest.
  */
 export async function addPackage(
   dir: string,
@@ -535,7 +602,19 @@ export async function addPackage(
   if (wrong) return { ok: false, problems: [wrong] }
   const exec = opts.run ?? runProcess
   const scratch = await mkdtemp(join(tmpdir(), 'culm-fetch-'))
+  const failed = (tool: string, e: unknown) =>
+    refuseAll(
+      `${tool} could not fetch "${shown(spec)}": ${short((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e), 200)}`,
+    )
   try {
+    let source = spec
+    if (spec.startsWith('git+')) {
+      try {
+        source = await fetchCommit(exec, spec, scratch, opts.fromAgent)
+      } catch (e) {
+        return failed('git', e)
+      }
+    }
     try {
       await exec(
         'npm',
@@ -544,17 +623,16 @@ export async function addPackage(
           '--ignore-scripts',
           '--pack-destination',
           scratch,
-          // npm before 11 runs a git package's `prepare` while packing it, --ignore-scripts or not; `true` as the shell runs nothing
+          // npm 10 runs a folder's `prepare` while packing it, --ignore-scripts or not; `true` as the shell runs nothing
           '--script-shell=true',
           '--',
-          spec,
+          source,
         ],
+        // npm reads the project .npmrc of its working folder, which is scratch and not the checked-out package below it
         { cwd: scratch, ...(opts.fromAgent ? { env: AGENT_ENV } : {}) },
       )
     } catch (e) {
-      return refuseAll(
-        `npm could not fetch "${shown(spec)}": ${short((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e), 200)}`,
-      )
+      return failed('npm', e)
     }
     const found = (await readdir(scratch)).filter(f => f.endsWith('.tgz'))
     if (found.length !== 1)

@@ -457,6 +457,10 @@ test('agent_fetch_runs_hardened: npm gets only https for git, no credential help
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
     const npm = s.calls.find(c => c.cmd === 'npm')!
     assert.deepEqual(npm.env, hard, spec)
+    const fetch = s.calls.find(c => c.cmd === 'git' && c.args.includes('fetch'))
+    if (spec.startsWith('git+'))
+      for (const [k, v] of Object.entries(hard))
+        assert.equal(fetch!.env![k], v, k)
   }
   const person = fakeNpm(tarball)
   assert.ok(

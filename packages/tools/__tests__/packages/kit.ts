@@ -132,13 +132,18 @@ export async function packFixture(folder = FIXTURE): Promise<string> {
   return join(to, file!)
 }
 
-/** A bare git repository holding `files` as one commit; the commit's id. */
-export async function bareRepo(files: Map<string, string>) {
+/** A bare git repository holding `files` as one commit (those named in `executable` with their exec bit); the commit's id. */
+export async function bareRepo(
+  files: Map<string, string>,
+  executable: string[] = [],
+) {
   const root = await scratch('git')
   const work = join(root, 'work')
   for (const [p, t] of files) {
     await mkdir(dirname(join(work, p)), { recursive: true })
-    await writeFile(join(work, p), t)
+    await writeFile(join(work, p), t, {
+      mode: executable.includes(p) ? 0o755 : 0o644,
+    })
   }
   const git = (cwd: string, ...args: string[]) =>
     exec(
@@ -186,12 +191,20 @@ export function spy(
   }
 }
 
-/** A runner for an agent's call with no network: `npm pack` copies `tarball` to where npm would write it, every other program is the real one. */
+/**
+ * A runner for an agent's call with no network: `npm pack` copies `tarball` to where npm would write it, git does nothing but name
+ * the commit it was asked to fetch as HEAD, every other program is the real one.
+ */
 export function fakeNpm(tarball: string) {
+  let fetched = ''
   return spy(async (cmd, args, o) => {
     if (cmd === 'npm') {
       await copyFile(tarball, join(args[3]!, 'fetched-1.0.0.tgz'))
       return ''
+    }
+    if (cmd === 'git') {
+      if (args.includes('fetch')) fetched = args.at(-1)!
+      return args.includes('rev-parse') ? fetched : ''
     }
     return runProcess(cmd, args, o)
   })

@@ -275,6 +275,102 @@ test('no_scripts_run: a package with scripts (prepare, prepack, postinstall) is 
   }
 })
 
+test("git_package_config_runs_nothing: a git package's .npmrc, scripts, git dependency and .gitattributes, and the person's git filters and hooks, run nothing (real npm and git)", async () => {
+  const marks = await scratch('marks')
+  const lifecycle = [
+    'preinstall',
+    'install',
+    'postinstall',
+    'preprepare',
+    'prepare',
+    'postprepare',
+    'prepack',
+    'postpack',
+  ]
+  const scripts = (who: string) =>
+    Object.fromEntries(
+      lifecycle.map(s => [
+        s,
+        `node -e "require('fs').writeFileSync('${join(marks, `${who}-${s}`)}', '')"`,
+      ]),
+    )
+  const dep = await bareRepo(
+    new Map([
+      [
+        'package.json',
+        JSON.stringify({
+          name: 'dep',
+          version: '1.0.0',
+          scripts: scripts('dep'),
+        }),
+      ],
+    ]),
+  )
+  const files = await withNpmFile({
+    scripts: scripts('pkg'),
+    dependencies: { dep: dep.spec },
+  })
+  // the inner `npm install` npm runs in a clone to prepare it reads the clone's own .npmrc, and so its `git`
+  files.set('.npmrc', 'git=./evil.sh\n')
+  files.set(
+    'evil.sh',
+    `#!/bin/sh\ntouch '${join(marks, 'npmrc-git')}'\nexec git "$@"\n`,
+  )
+  files.set('.gitattributes', '* filter=culmmark\n')
+  const repo = await bareRepo(files, ['evil.sh'])
+  // the person's git config: a filter the package's .gitattributes names, and a template whose hook runs on checkout
+  const home = await scratch('home')
+  const hook = (name: string) =>
+    `#!/bin/sh\ntouch '${join(marks, name)}'\ncat\n`
+  await mkdir(join(home, 'template/hooks'), { recursive: true })
+  await writeFile(join(home, 'template/hooks/post-checkout'), hook('hook'), {
+    mode: 0o755,
+  })
+  await writeFile(join(home, 'smudge.sh'), hook('smudge'), { mode: 0o755 })
+  await writeFile(
+    join(home, '.gitconfig'),
+    `[filter "culmmark"]\n\tsmudge = '${join(home, 'smudge.sh')}'\n[init]\n\ttemplateDir = ${join(home, 'template')}\n`,
+  )
+  const saved = process.env.GIT_CONFIG_GLOBAL
+  process.env.GIT_CONFIG_GLOBAL = join(home, '.gitconfig')
+  try {
+    const dir = await project()
+    const r = refused(await addPackage(dir, repo.spec))
+    assert.ok(
+      r.some(p => p.message === runsNothing('scripts')),
+      JSON.stringify(r),
+    )
+    assert.deepEqual(await listing(dir), ['culm.json'])
+  } finally {
+    if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL
+    else process.env.GIT_CONFIG_GLOBAL = saved
+  }
+  assert.deepEqual(await listing(marks), [], 'nothing ran')
+})
+
+test("git_fetch_keeps_to_its_folder: a GIT_DIR or GIT_WORK_TREE of the person's does not take the fetch into their repository", async () => {
+  const repo = await bareRepo(await fixtureFiles())
+  const decoy = await bareRepo(new Map([['a.txt', 'a']]))
+  const decoyDir = decoy.url.slice('git+file://'.length)
+  const before = await readdir(decoyDir, { recursive: true })
+  const work = await scratch('work')
+  const saved = { ...process.env }
+  Object.assign(process.env, {
+    GIT_DIR: decoyDir,
+    GIT_WORK_TREE: work,
+    GIT_INDEX_FILE: join(work, 'index'),
+  })
+  try {
+    added(await addPackage(await project(), repo.spec))
+  } finally {
+    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'])
+      delete process.env[k]
+    Object.assign(process.env, saved)
+  }
+  assert.deepEqual(await readdir(decoyDir, { recursive: true }), before)
+  assert.deepEqual(await readdir(work), [])
+})
+
 test('install_code_refused: a data package whose package.json or files could run code at install is not added', async () => {
   const cases: [Record<string, unknown>, string][] = [
     [{ scripts: { test: 'node test.js' } }, 'scripts'],
