@@ -18,7 +18,7 @@
     "gen:wasm": "node --conditions=@culmjs/source --import tsx scripts/gen-gpu-wasm.ts",
     "check:layers": "node --conditions=@culmjs/source --import tsx scripts/check-layers.ts",
     "check:terms": "node --conditions=@culmjs/source --import tsx scripts/check-terms.ts",
-    "test:browser": "node --conditions=@culmjs/source --import tsx --test --test-concurrency=1 'packages/*/__browser__/*.spec.ts'",
+    "test:browser": "node --conditions=@culmjs/source --import tsx --test --test-concurrency=1 --test-timeout=120000 'packages/*/__browser__/*.spec.ts'",
     "pack:all": "mkdir -p .pack && rm -f .pack/culmjs-*.tgz && npm pack --workspace=packages/core --pack-destination=.pack && npm pack --workspace=packages/tools --pack-destination=.pack && npm pack --workspace=packages/webmcp --pack-destination=.pack && npm pack --workspace=packages/surface --pack-destination=.pack"
   },
   "devDependencies": {
