@@ -775,3 +775,19 @@ test('journal_keeps_culm_json: recovery leaves culm.json byte-identical, whateve
     assert.ok(!existsSync(join(dir, '.culm/journal.json')), name)
   }
 })
+
+test('journal recovery rejects backslashes and null bytes in recorded paths', async () => {
+  for (const name of ['..\\evil.json', 'pages\\about.json', 'site.json\0']) {
+    const { dir, registry, store } = await open(two())
+    const n = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(n, 'a', [set('t1', 'A')]))).ok)
+    const before = readFileSync(join(dir, 'site.json'), 'utf8')
+    writeFileSync(
+      join(dir, '.culm/journal.json'),
+      JSON.stringify({ paths: [name] }),
+    )
+    await fileStore(dir, registry)
+    assert.equal(readFileSync(join(dir, 'site.json'), 'utf8'), before, name)
+    assert.ok(!existsSync(join(dir, '.culm/journal.json')), name)
+  }
+})

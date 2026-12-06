@@ -564,9 +564,9 @@ export async function resolveImagesFor(
     // Run up to 2 generations concurrently; fail before writing anything on disk.
     for (let i = 0; i < missing.length; i += 2) {
       const chunk = missing.slice(i, i + 2)
-      try {
-        const results = await Promise.all(
-          chunk.map(async w => {
+      const results = await Promise.all(
+        chunk.map(async w => {
+          try {
             const reply = await provider(w.req)
             const info = inspectImageBytes(reply.bytes)
             if (!info)
@@ -579,26 +579,32 @@ export async function resolveImagesFor(
                 `provider returned ${info.ext} but ${want} was expected (the file name is fixed before generation: png for transparent images and for gemini or higgsfield, webp otherwise); retry, or use a provider that returns ${want}`,
               )
             return {
-              want: w,
-              ext: info.ext,
-              width: reply.width ?? info.width,
-              height: reply.height ?? info.height,
-              bytes: reply.bytes,
-              provider: reply.provider,
-              model: reply.model,
+              ok: true as const,
+              value: {
+                want: w,
+                ext: info.ext,
+                width: reply.width ?? info.width,
+                height: reply.height ?? info.height,
+                bytes: reply.bytes,
+                provider: reply.provider,
+                model: reply.model,
+              },
             }
-          }),
-        )
-        generated.push(...results)
-      } catch (e) {
-        return [
-          {
-            code: 'FETCH_FAILED',
-            message: `Could not generate image "${chunk[0]!.req.prompt.slice(0, 60)}": ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`,
-            op: chunk[0]!.op,
-          },
-        ]
-      }
+          } catch (e) {
+            return {
+              ok: false as const,
+              problem: {
+                code: 'FETCH_FAILED' as const,
+                message: `Could not generate image "${w.req.prompt.slice(0, 60)}": ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`,
+                op: w.op,
+              },
+            }
+          }
+        }),
+      )
+      const failed = results.find(r => !r.ok)
+      if (failed && !failed.ok) return [failed.problem]
+      for (const r of results) if (r.ok) generated.push(r.value)
     }
 
     try {

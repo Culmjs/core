@@ -26,6 +26,7 @@ import {
   type Added,
 } from '../../src/packages/add.ts'
 import { readLock } from '../../src/packages/lock.ts'
+import { validatePackage } from '../../src/packages/manifest.ts'
 import { copyFixture } from '../fixtures.ts'
 import {
   fakeNpm,
@@ -615,4 +616,69 @@ test('a name another source holds is refused without echoing credentials an old 
   )
   assert.match(r[0]!.message, /already used/)
   assert.ok(!/p4ss|u53r/.test(r[0]!.message), r[0]!.message)
+})
+
+test('checkSpec refuses ssh host starting with a dash, double @, and Unicode tag characters', () => {
+  for (const spec of [
+    `git+ssh://git@-oProxyCommand=id/repo.git#${SHA}`,
+    `git+ssh://git@/repo.git#${SHA}`,
+    `git+ssh://a@b@example.com/repo.git#${SHA}`,
+    `shop@1.0.0\u{e0041}`,
+  ]) {
+    const p = checkSpec(spec)
+    assert.equal(p?.code, 'INVALID_OPERATION', spec)
+  }
+})
+
+test('addTarball refuses writing through a symlinked packages/ directory', async () => {
+  const dir = await project()
+  const outside = await scratch('pkg-escape')
+  await symlink(outside, join(dir, 'packages'))
+  const r = refused(
+    await addTarball(dir, await tgz(await fixtureFiles()), {
+      from: 'shop@1.0.0',
+    }),
+  )
+  assert.equal(r[0]!.code, 'POLICY_VIOLATION')
+  assert.deepEqual(await readdir(outside), [])
+  assert.deepEqual((await readLock(dir)).packages, {})
+})
+
+test('walkTar refuses a non-file tar entry with non-zero size, and validatePackage checks uppercase .JSON files', async () => {
+  // craft a single ustar directory header with non-zero size (1 byte)
+  const h = Buffer.alloc(1536, 0)
+  h.write('package/dir/', 0, 'utf8')
+  h.write('0000755\0', 100, 'ascii')
+  h.write('0000000\0', 108, 'ascii')
+  h.write('0000000\0', 116, 'ascii')
+  h.write('00000000001\0', 124, 'ascii')
+  h.write('00000000000\0', 136, 'ascii')
+  h.write('        ', 148, 'ascii')
+  h[156] = '5'.charCodeAt(0)
+  h.write('ustar\u000000', 257, 'ascii')
+  let sum = 0
+  for (let i = 0; i < 512; i++) sum += h[i]!
+  h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 'ascii')
+  const walked = walkTar(h)
+  assert.equal(typeof walked, 'string')
+  assert.match(String(walked), /non-file entry has data/)
+
+  const files = await fixtureFiles()
+  const enc = new TextEncoder()
+  const map = new Map([...files].map(([k, v]) => [k, enc.encode(v)]))
+  map.set(
+    'EXTRA.JSON',
+    enc.encode(
+      JSON.stringify({
+        root: { id: 'x', kind: 'box', tool: { name: 'a', description: 'b' } },
+      }),
+    ),
+  )
+  const v = await validatePackage(map)
+  assert.ok(
+    v.problems.some(
+      p => p.code === 'POLICY_VIOLATION' && p.file === 'EXTRA.JSON',
+    ),
+    JSON.stringify(v.problems),
+  )
 })

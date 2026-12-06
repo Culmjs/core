@@ -662,3 +662,35 @@ test('a page over the CSS ceiling is refused, and builds when culm.json raises o
     !low.ok && low.problems.some(p => /the ceiling is 20000$/.test(p.message)),
   )
 })
+
+test('buildSite refuses out escaping the project through a symlinked parent or outside path, and culm.json rejects null bytes in out', async () => {
+  const dir = await site()
+  const outside = await mkdtemp(join(tmpdir(), 'culm-escape-out-'))
+  try {
+    await symlink(outside, join(dir, 'escape'))
+    await writeFile(
+      join(dir, 'culm.json'),
+      JSON.stringify({ plugins: [], out: 'escape/sub' }),
+    )
+    const r1 = await buildSite(await openProject(dir))
+    assert.equal(r1.ok, false)
+    assert.deepEqual(await readdir(outside), [])
+
+    const r2 = await buildSite(await openProject(dir), join(outside, 'direct'))
+    assert.equal(r2.ok, false)
+    assert.deepEqual(await readdir(outside), [])
+
+    await writeFile(
+      join(dir, 'culm.json'),
+      JSON.stringify({ plugins: [], out: 'dist\0bad' }),
+    )
+    const p = await openProject(dir)
+    assert.ok(
+      p.loaded.problems.some(
+        x => x.file === 'culm.json' && x.code === 'POLICY_VIOLATION',
+      ),
+    )
+  } finally {
+    await rm(outside, { recursive: true, force: true })
+  }
+})

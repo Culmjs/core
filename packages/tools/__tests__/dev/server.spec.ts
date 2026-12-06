@@ -24,6 +24,9 @@ import { openProject } from '../../src/folder/project.ts'
 import { buildSite } from '../../src/build/bundle.ts'
 import { CLIENT_MARKER, CLIENT_SCRIPT } from '../../src/dev/client.ts'
 import { startDev } from '../../src/dev/server.ts'
+import { addTarball } from '../../src/packages/add.ts'
+import { approvePackage } from '../../src/packages/approve.ts'
+import { fixtureFiles, tgz } from '../packages/kit.ts'
 import { edit } from '../cuj/kit.ts'
 
 type Dev = Awaited<ReturnType<typeof startDev>>
@@ -567,4 +570,67 @@ test('dev answers the tool script at _culm/agent.js with the bytes build writes'
   } finally {
     await dev.close()
   }
+})
+
+test('dev reloads when a package is approved in culm.lock.json and reports problems when package files are tampered with', async () => {
+  await withDev(
+    async ({ dir, dev, events }) => {
+      const i = await events.wait('problems')
+      const ps = events.log[i]!.data as { message: string }[]
+      assert.ok(
+        ps.some(x => x.message.includes('not approved')),
+        JSON.stringify(ps),
+      )
+      assert.ok((await approvePackage(dir, 'shop', async () => true)).ok)
+      await events.wait('reload')
+      const res = await get(dev, '/about')
+      assert.equal(res.status, 200)
+      assert.match(res.body, /Pro/)
+      // tampering with packages/shop must trigger a problems event
+      await writeFile(
+        join(dir, 'packages/shop/islands/stock.js'),
+        'export default () => 99\n',
+      )
+      const pIdx = await events.wait('problems', events.log.length)
+      const tampered = events.log[pIdx]!.data as { code?: string }[]
+      assert.ok(tampered.some(x => x.code === 'POLICY_VIOLATION'))
+    },
+    async dir => {
+      const added = await addTarball(dir, await tgz(await fixtureFiles()), {
+        from: 'shop@1.0.0',
+      })
+      assert.ok(added.ok)
+      await edit(
+        dir,
+        'site.json',
+        ['backends'],
+        [{ name: 'api', url: 'https://api.example' }],
+      )
+      await edit(
+        dir,
+        'site.json',
+        ['liveSources'],
+        [{ name: 'products', backend: 'api', path: '/p' }],
+      )
+      await edit(dir, 'culm.json', ['packages'], {
+        shop: { sources: { products: 'products' } },
+      })
+      const about = join(dir, 'pages/about.json')
+      await writeFile(
+        about,
+        (await readFile(about, 'utf8')).replace(
+          '"children": [',
+          '"children": [\n        { "use": "shop/price-table", "id": "pt1", "plan": "Pro" },',
+        ),
+      )
+    },
+  )
+})
+
+test('HEAD /__culm/events ends cleanly instead of hanging', async () => {
+  await withDev(async ({ dev }) => {
+    const r = await fetch(dev.url + '/__culm/events', { method: 'HEAD' })
+    assert.equal(r.status, 200)
+    assert.match(r.headers.get('content-type')!, /text\/event-stream/)
+  })
 })

@@ -146,3 +146,20 @@ test('ids names the pages a broken run was asked for, else the readable page ids
   assert.deepEqual(ids({ doc } as never), ['a', 'b'])
   assert.deepEqual(ids({ doc: {} } as never), [''])
 })
+
+test('runMeasure rejects prototype keys passed in widths instead of matching LAYOUT', async () => {
+  const p = await openProject(await copyFixture('site-basic'))
+  const r = await runMeasure({
+    doc: p.loaded.doc!,
+    registry: p.registry,
+    data: p.loaded.data,
+    revision: 0,
+    pages: ['home'],
+    widths: ['toString' as unknown as number],
+    executable: '/nonexistent/chrome',
+  })
+  assert.ok(
+    r.incomplete.some(i => i.problem.message.includes('The width toString')),
+    JSON.stringify(r.incomplete),
+  )
+})

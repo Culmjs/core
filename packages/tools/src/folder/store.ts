@@ -59,8 +59,13 @@ const covered = (p: string) =>
   p === 'site.json' ||
   /^(pages|pieces|blocks)\//.test(p) ||
   shaderPath(p)
-/** A path a record or journal may name: covered, relative, no `..`. */
-const safe = (p: string) => covered(p) && !p.includes('..') && !isAbsolute(p)
+/** A path a record or journal may name: covered, relative, no `..`, backslash or null byte. */
+const safe = (p: string) =>
+  covered(p) &&
+  !p.includes('..') &&
+  !p.includes('\\') &&
+  !p.includes('\0') &&
+  !isAbsolute(p)
 const sha = (t: string) => createHash('sha256').update(t).digest('hex')
 const stamp = (files: Loaded['files']) =>
   sha(JSON.stringify(files.map(f => [f.path, f.sha256])))
@@ -140,8 +145,13 @@ async function putAtomic(culm: string, path: string, body: string) {
   const tmp = join(culm, 'tmp', randomUUID())
   await mkdir(dirname(tmp), { recursive: true })
   await mkdir(dirname(path), { recursive: true })
-  await writeFile(tmp, body)
-  await rename(tmp, path)
+  try {
+    await writeFile(tmp, body)
+    await rename(tmp, path)
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => {})
+    throw e
+  }
 }
 
 async function acquireLock(
@@ -275,6 +285,8 @@ export async function fileStore(
   /** Writes through a temporary name and a rename. */
   const put = (path: string, body: string) => putAtomic(culm, path, body)
   async function projectFile(path: string, body?: string) {
+    if (await isCulmJson(path))
+      throw new Error('Cannot write or remove culm.json through the store.')
     if (shaderPath(path) && !(await shaderParentOk(dir)))
       throw new Error(
         'Cannot publish shader files through an unsafe effects/ folder.',
@@ -497,7 +509,7 @@ export async function fileStore(
       if (mine.get(p) !== t) write[p] = t
     }
     for (const p of mine.keys())
-      if (!(p in rec.files) && p !== 'culm.json') remove.push(p)
+      if (!Object.hasOwn(rec.files, p) && p !== 'culm.json') remove.push(p)
     return { write, remove, notes: [], problems: [] }
   }
 

@@ -20,6 +20,7 @@ import {
   fontSlug,
   type Data,
   type FontRef,
+  type Limits,
   type Look,
   type Node,
   type Problem,
@@ -101,6 +102,8 @@ export type RenderEnv = {
   data?: Data
   fonts?: SiteFonts
   icons?: SiteIcons
+  /** The site's own ceilings, from culm.json. */
+  limits?: Limits
   assets?(path: string): Promise<Uint8Array | undefined>
   browser?: Browser
   executable?: string
@@ -216,11 +219,12 @@ const realish = async (p: string): Promise<string> => {
 }
 
 // installed packages live in a node_modules folder at any depth; the fold matches what this disk folds (case, and the long s)
+const fold = (s: string) => s.toUpperCase().toLowerCase()
 const inNodeModules = (rel: string) =>
-  rel.split('/').some(s => s.toUpperCase().toLowerCase() === 'node_modules')
+  rel.split('/').some(s => fold(s) === 'node_modules')
 const imageOut = (rel: string): { ok: false; problem: Problem } | undefined =>
   /\.(svg|png|jpe?g|webp)$/i.test(rel) &&
-  !/^(\.culm|islands|packages)(\/|$)/.test(rel) &&
+  !/^(\.culm|islands|packages)(\/|$)/.test(fold(rel)) &&
   !inNodeModules(rel)
     ? undefined
     : {
@@ -434,6 +438,7 @@ export async function renderImage(
   const registry = env.registry ?? createRegistry()
   let doc: SiteDocument
   let html: string
+  let compileProblems: Problem[] = []
   let pageId = input.page ?? 'home'
   let fonts = env.fonts
   let icons = env.icons
@@ -560,6 +565,7 @@ export async function renderImage(
         links: { page: slug => slug, file: id => `/assets/${id}` },
         ...(fonts ? { fonts } : {}),
         ...(icons ? { icons } : {}),
+        ...(env.limits ? { limits: env.limits } : {}),
       },
     )
     if (!frame.ok) return { ok: false, problems: frame.problems }
@@ -567,6 +573,19 @@ export async function renderImage(
       const svg = frame.svg!
       const bytes = Buffer.from(svg, 'utf8')
       if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+      const svgFindings = frame.problems.length
+        ? runChecks({
+            revision: 0,
+            page: 'home',
+            dir: 'ltr',
+            layouts: [],
+            contrast: [],
+            doc: frame.doc,
+            registry,
+            loaded: { fonts: true, assets: true },
+            problems: frame.problems,
+          }).filter(f => f.check === 'invalid')
+        : []
       return {
         ok: true,
         ...(outInfo ? { out: outInfo.rel } : {}),
@@ -577,12 +596,13 @@ export async function renderImage(
         bytes: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'),
         svg,
-        findings: [],
+        findings: svgFindings,
         ...(note ? { note } : {}),
       }
     }
     doc = frame.doc
     html = frame.html!
+    compileProblems = frame.problems
     pageId = 'home'
   } else {
     if (!env.doc)
@@ -653,6 +673,7 @@ export async function renderImage(
           links: { page: slug => slug, file: id => `/assets/${id}` },
           ...(fonts ? { fonts } : {}),
           ...(icons ? { icons } : {}),
+          ...(env.limits ? { limits: env.limits } : {}),
         },
       )
       if (!frame.ok)
@@ -663,6 +684,19 @@ export async function renderImage(
       const svg = frame.svg!
       const bytes = Buffer.from(svg, 'utf8')
       if (outInfo) await writeAtomicFile(outInfo.abs, bytes)
+      const svgFindings = frame.problems.length
+        ? runChecks({
+            revision: 0,
+            page: pageId,
+            dir: 'ltr',
+            layouts: [],
+            contrast: [],
+            doc: frame.doc,
+            registry,
+            loaded: { fonts: true, assets: true },
+            problems: frame.problems,
+          }).filter(f => f.check === 'invalid')
+        : []
       return {
         ok: true,
         ...(outInfo ? { out: outInfo.rel } : {}),
@@ -673,7 +707,7 @@ export async function renderImage(
         bytes: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'),
         svg,
-        findings: [],
+        findings: svgFindings,
         ...(note ? { note } : {}),
       }
     }
@@ -685,9 +719,11 @@ export async function renderImage(
       links: { page: slug => slug, file: id => `/assets/${id}` },
       ...(fonts ? { fonts } : {}),
       ...(icons ? { icons } : {}),
+      ...(env.limits ? { limits: env.limits } : {}),
     })
     if (!compiled.ok) return { ok: false, problems: compiled.problems }
     html = compiled.html
+    compileProblems = compiled.problems
     if (input.transparent) {
       html = html.replace(
         '</style>',
@@ -736,7 +772,7 @@ export async function renderImage(
         w: number
         h: number
       } | null>(
-        `(() => { const el = document.querySelector('[data-id=' + JSON.stringify(${JSON.stringify(input.id)}) + ']'); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { x: Math.max(0, r.left + window.scrollX), y: Math.max(0, r.top + window.scrollY), w: Math.ceil(r.width), h: Math.ceil(r.height) } : null; })()`,
+        `(() => { const want = ${JSON.stringify(input.id)}; const el = Array.from(document.querySelectorAll('[data-id]')).find(e => e.getAttribute('data-id') === want); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { x: Math.max(0, r.left + window.scrollX), y: Math.max(0, r.top + window.scrollY), w: Math.ceil(r.width), h: Math.ceil(r.height) } : null; })()`,
       )
       if (!box)
         return {
@@ -781,7 +817,7 @@ export async function renderImage(
       doc,
       registry,
       loaded: { fonts: true, assets: true },
-      problems: [],
+      problems: compileProblems,
     }).filter(f =>
       input.node !== undefined || input.id !== undefined
         ? FRAME_CHECKS.has(f.check)

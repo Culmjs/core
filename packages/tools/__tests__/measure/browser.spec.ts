@@ -122,6 +122,22 @@ test('launchArgs_add', () => {
   ])
 })
 
+test('an executable that fails spawn with ENOEXEC returns MEASUREMENT_INCOMPLETE and leaves no profile behind', async () => {
+  const dir = await empty()
+  const bad = join(dir, 'not-a-binary')
+  await writeFile(bad, 'plain text with no shebang')
+  await chmod(bad, 0o755)
+  const before = (await readdir(tmpdir())).filter(d =>
+    d.startsWith('culm-chrome-'),
+  )
+  const m = await problem({ executable: bad })
+  assert.match(m, /did not start/)
+  const now = (await readdir(tmpdir())).filter(d =>
+    d.startsWith('culm-chrome-'),
+  )
+  assert.deepEqual(now, before)
+})
+
 test('launchArgs_drop', () => {
   assert.deepEqual(
     launchArgs(

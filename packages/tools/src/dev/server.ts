@@ -3,13 +3,21 @@ import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import {
+  lstat,
+  readdir,
+  readFile,
+  readlink,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
 import { fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
-import { openProject } from '../folder/project.ts'
+import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
+import { packagesOf } from '../packages/view.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { MIME, mediaAddresses, NO_SCRIPTS } from '../shared.ts'
 import { CLIENT_SCRIPT } from './client.ts'
@@ -20,7 +28,11 @@ const clientHash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest(
 /** The site's policy with what the dev client needs: its own script, and `fetch` to this server for its event stream. */
 const forDev = (policy: string) =>
   policy
-    .replace('script-src ', `script-src ${clientHash} `)
+    .replace(
+      /script-src ([^;]*)/,
+      (_, v: string) =>
+        `script-src ${v === "'none'" ? clientHash : `${clientHash} ${v}`}`,
+    )
     .replace(
       /connect-src ([^;]*)/,
       (_, v: string) =>
@@ -48,30 +60,57 @@ export async function startDev(
   let problems: Located[] = []
   let outDir = resolve(root, 'dist')
   const clients = new Set<ServerResponse>()
-  const send = (res: ServerResponse, event: string, data: unknown) =>
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-  const broadcast = (event: string, data: unknown) =>
-    clients.forEach(c => send(c, event, data))
+  const send = (res: ServerResponse, event: string, data: unknown) => {
+    if (res.destroyed || res.writableEnded) {
+      clients.delete(res)
+      return
+    }
+    try {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    } catch {
+      clients.delete(res)
+    }
+  }
+  const broadcast = (event: string, data: unknown) => {
+    for (const c of [...clients]) send(c, event, data)
+  }
 
-  /** The text of every source file and the size and time of every asset and font: the same twice means the save left nothing to show. */
-  const stamp = async (files: { path: string; text: string }[]) => {
+  /** The text of every source file, package state, problems, and the size, time and link targets of assets and fonts. */
+  const stamp = async (project: Project) => {
     const media: string[] = []
     for (const d of ['assets', 'fonts'])
       for (const n of await readdir(join(root, d), { recursive: true }).catch(
         () => [],
-      ))
-        await stat(join(root, d, n)).then(
-          st => media.push(`${d}/${n} ${st.size} ${st.mtimeMs}`),
-          () => {},
-        )
-    return JSON.stringify([files.map(f => [f.path, f.text]), media.sort()])
+      )) {
+        const p = join(root, d, n)
+        const ls = await lstat(p).catch(() => undefined)
+        if (!ls) continue
+        if (ls.isSymbolicLink()) {
+          const target = await readlink(p).catch(() => '')
+          const st = await stat(p).catch(() => undefined)
+          media.push(
+            `${d}/${n} link:${target} ${st ? `${st.size} ${st.mtimeMs}` : 'broken'}`,
+          )
+        } else {
+          media.push(`${d}/${n} ${ls.size} ${ls.mtimeMs}`)
+        }
+      }
+    const pkgs = [...packagesOf(project.registry).values()]
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map(p => [p.name, p.status, p.current, p.approved ?? ''])
+    return JSON.stringify([
+      project.loaded.files.map(f => [f.path, f.text]),
+      pkgs,
+      project.loaded.problems,
+      media.sort(),
+    ])
   }
   let last = ''
 
   async function reload(): Promise<void> {
     try {
       const project = await openProject(root)
-      const now = await stamp(project.loaded.files)
+      const now = await stamp(project)
       // the file system may report one save in two bursts more than the pause apart; the second finds nothing new
       const same = now === last
       last = now
@@ -154,7 +193,7 @@ export async function startDev(
   const schedule = () => {
     clearTimeout(timer)
     timer = setTimeout(() => {
-      chain = chain.then(reload)
+      chain = chain.then(reload, reload)
     }, PAUSE_MS)
   }
   await reload() // the first load; its event goes to nobody
@@ -194,6 +233,7 @@ export async function startDev(
     if (!real) return end(res, 404)
     try {
       const ext = extname(real).toLowerCase()
+      const body = await readFile(real)
       res
         .writeHead(200, {
           'content-type': MIME[ext] ?? 'application/octet-stream',
@@ -207,7 +247,7 @@ export async function startDev(
               }
             : {}),
         })
-        .end(await readFile(real))
+        .end(body)
     } catch {
       end(res, 404)
     }
@@ -215,7 +255,9 @@ export async function startDev(
 
   const server = createServer((req, res) => {
     const host = req.headers.host
-    const port = (server.address() as { port: number }).port
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') return end(res, 503)
+    const port = addr.port
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
       return end(res, 403)
     if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405)
@@ -226,6 +268,8 @@ export async function startDev(
         'cache-control': 'no-cache',
         connection: 'keep-alive',
       })
+      if (req.method === 'HEAD') return void res.end()
+      res.on('error', () => clients.delete(res))
       res.write(': culm\n\n')
       clients.add(res)
       res.on('close', () => clients.delete(res))
@@ -289,6 +333,7 @@ export async function startDev(
     server.once('error', bad)
     server.listen(options.port ?? 4321, '127.0.0.1', ok)
   }).catch(e => {
+    clearTimeout(timer)
     watcher?.close()
     throw e
   })

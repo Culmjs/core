@@ -60,11 +60,11 @@ const realish = async (p: string): Promise<string> => {
     }
   }
 }
-/** True when the output folder, by real path, is, holds or lies inside the project folder or one of its source folders. */
+/** True when the output folder, by real path, is not strictly inside the project folder or lies inside one of its source folders. */
 async function outRefused(dir: string, target: string): Promise<boolean> {
   const out = await realish(target)
   const root = await realish(dir)
-  if (within(root, out)) return true
+  if (!inside(fold(root), fold(out))) return true
   for (const name of SOURCES) {
     const src = join(root, name)
     if (within(out, src) || within(out, await realish(src))) return true

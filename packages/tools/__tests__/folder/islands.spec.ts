@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildIdentity } from '@culmjs/core'
@@ -294,5 +294,18 @@ test('fileEdits of any change to the document names only pages, pieces and site.
   assert.ok(
     named.every(f => /^(site\.json|pages\/|pieces\/)/.test(f)),
     named.join(),
+  )
+})
+
+test('a symlink inside islands/ pointing to another project file is refused consistently by openProject', async () => {
+  const dir = await withIsland(null, DESCRIPTOR, 'leak')
+  await symlink(join(dir, 'site.json'), join(dir, 'islands/leak.js'))
+  const p = await openProject(dir)
+  assert.equal(p.registry.island('leak'), undefined)
+  assert.ok(
+    p.loaded.problems.some(
+      x => x.file === 'islands/leak.js' && x.code === 'POLICY_VIOLATION',
+    ),
+    JSON.stringify(p.loaded.problems),
   )
 })

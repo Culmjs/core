@@ -103,7 +103,12 @@ async function readStreamCapped(
   max = MAX_BYTES,
 ): Promise<Uint8Array> {
   const reader = res.body?.getReader()
-  if (!reader) return new Uint8Array(await res.arrayBuffer())
+  if (!reader) {
+    const buf = new Uint8Array(await res.arrayBuffer())
+    if (buf.byteLength > max)
+      throw new Error(`image response exceeded ${max} bytes`)
+    return buf
+  }
   const chunks: Uint8Array[] = []
   let total = 0
   for (;;) {

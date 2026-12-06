@@ -107,3 +107,47 @@ test('truncated PNG chunks and invalid dimensions throw', () => {
     /Invalid PNG dimensions/,
   )
 })
+
+test('bad signature, malformed or duplicate IHDR, and oversized inflated IDAT throw', () => {
+  const valid = encode(2, 2, 4, noise(16), () => 0)
+  // corrupt bytes 4..7 of PNG signature
+  const badSig = Buffer.from(valid)
+  badSig[5] = 0x00
+  assert.throws(() => decodePng(badSig), /Not a PNG/)
+
+  // duplicate IHDR
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(2, 0)
+  ihdr.writeUInt32BE(2, 4)
+  ihdr.set([8, 6, 0, 0, 0], 8)
+  const dup = Buffer.concat([
+    valid.subarray(0, 8),
+    chunk('IHDR', ihdr),
+    chunk('IHDR', ihdr),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  assert.throws(() => decodePng(dup), /Invalid PNG header/)
+
+  // non-zero compression method in IHDR
+  const badComp = Buffer.from(ihdr)
+  badComp[10] = 1
+  const compPng = Buffer.concat([
+    valid.subarray(0, 8),
+    chunk('IHDR', badComp),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  assert.throws(() => decodePng(compPng), /8-bit/)
+
+  // decompression bomb: 1x1 RGBA (expected 5 bytes) carrying 100 KB of deflated zeros
+  const ihdr1 = Buffer.alloc(13)
+  ihdr1.writeUInt32BE(1, 0)
+  ihdr1.writeUInt32BE(1, 4)
+  ihdr1.set([8, 6, 0, 0, 0], 8)
+  const bomb = Buffer.concat([
+    valid.subarray(0, 8),
+    chunk('IHDR', ihdr1),
+    chunk('IDAT', deflateSync(Buffer.alloc(100_000))),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  assert.throws(() => decodePng(bomb))
+})

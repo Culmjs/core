@@ -46,6 +46,7 @@ export async function readPackageFiles(
 ): Promise<{ files: Map<string, Uint8Array> } | { why: string; link?: true }> {
   const root = `${PACKAGES_DIR}/${name}`
   const found: string[] = []
+  let planned = 0
   const scan = async (rel: string): Promise<string | undefined> => {
     for (const entry of (await readdir(join(dir, rel))).sort()) {
       const path = `${rel}/${entry}`
@@ -59,6 +60,8 @@ export async function readPackageFiles(
         found.push(path)
         if (found.length > MAX_FILES)
           return `it holds more than ${MAX_FILES} files`
+        planned += st.size
+        if (planned > MAX_BYTES) return 'it is too big'
       } else return `${short(path, 80)} is not a plain file`
     }
   }
@@ -305,7 +308,9 @@ export function packageIslands(
     }))
   return defs.map(d => ({
     ...d,
-    ...(d.sources ? { sources: d.sources.map(s => bind[s] ?? s) } : {}),
+    ...(d.sources
+      ? { sources: d.sources.map(s => (Object.hasOwn(bind, s) ? bind[s]! : s)) }
+      : {}),
     ...(d.guide !== undefined ? { guide: labelled(d.guide, 200) } : {}),
     ...(d.settings ? { settings: noted(d.settings) } : {}),
     ...(d.acts

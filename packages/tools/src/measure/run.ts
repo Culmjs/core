@@ -337,7 +337,7 @@ export function ids(input: MeasureInput): string[] {
 async function measureAll(input: MeasureInput): Promise<Report> {
   const { doc } = input
   const asked = input.widths ?? Object.keys(LAYOUT).map(Number)
-  const widths = asked.filter(w => w in LAYOUT)
+  const widths = asked.filter(w => Object.hasOwn(LAYOUT, w))
   const themes = input.themes ?? ['light', 'dark']
   const langs = doc.languages?.length ? doc.languages : [{ code: 'en' }]
   const declared = new Map<'ltr' | 'rtl', string>()
@@ -412,7 +412,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
           one.incomplete.push(...r.incomplete)
           one.blocked.push(...r.blocked)
         }
-      for (const w of asked.filter(w => !(w in LAYOUT)))
+      for (const w of asked.filter(w => !Object.hasOwn(LAYOUT, w)))
         one.incomplete.push({
           page,
           width: w,

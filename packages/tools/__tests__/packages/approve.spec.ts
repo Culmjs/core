@@ -438,3 +438,15 @@ test('the approval text lists the acts of each island, one line each, and the lo
   assert.ok(lines.includes('  stock order (send): Sends an order.'), text)
   assert.equal((await lockOf(dir)).packages.shop!.facts.acts?.length, 2)
 })
+
+test('approval diff classifies added and removed files named like Object.prototype keys accurately', async () => {
+  const dir = await withShop()
+  assert.ok((await approvePackage(dir, 'shop', async () => true)).ok)
+  await writeFile(join(dir, 'packages/shop/constructor'), 'hello')
+  let shown = ''
+  assert.ok(
+    (await approvePackage(dir, 'shop', async s => ((shown = s), true))).ok,
+  )
+  assert.match(shown, /added\s+constructor/)
+  assert.doesNotMatch(shown, /changed\s+constructor/)
+})

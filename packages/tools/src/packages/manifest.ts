@@ -75,7 +75,7 @@ const textOf = (files: Files, path: string) =>
 
 /** Every JSON file a package holds that Culm reads as a piece, a descriptor or the manifest: not npm's own `package.json`. */
 const jsonFiles = (files: Files) =>
-  [...files.keys()].filter(p => p.endsWith('.json') && !isNpmFile(p))
+  [...files.keys()].filter(p => /\.json$/i.test(p) && !isNpmFile(p))
 
 /**
  * The problems of a package, found from its files alone: the manifest, every piece against a registry (core's, with the package's

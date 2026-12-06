@@ -95,7 +95,7 @@ const refuse = (m: string): never => {
 function under(url: string, base: string): boolean {
   try {
     const u = new URL(url)
-    const b = new URL(`${base}/`)
+    const b = new URL(base.endsWith('/') ? base : `${base}/`)
     return (
       u.origin === b.origin &&
       !u.username &&

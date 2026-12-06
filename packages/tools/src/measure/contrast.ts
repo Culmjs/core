@@ -250,20 +250,22 @@ function textItems(): Item[] {
   const sx0 = win.scrollX
   const sy0 = win.scrollY
   const ih = win.innerHeight
-  for (let s = 0; ; s += ih / 2) {
-    win.scrollTo({ top: s, behavior: 'instant' })
-    const top = win.scrollY
-    const last = top < s - 1 || top + ih >= doc.documentElement.scrollHeight - 1
-    pending.forEach((p, i) => {
-      if (done.has(i)) return
-      if (
-        (s === 0 || p.mid >= top + ih / 4) &&
-        (last || p.mid < top + (3 * ih) / 4)
-      )
-        run(i)
-    })
-    if (last) break
-  }
+  if (ih > 0)
+    for (let s = 0; ; s += ih / 2) {
+      win.scrollTo({ top: s, behavior: 'instant' })
+      const top = win.scrollY
+      const last =
+        top < s - 1 || top + ih >= doc.documentElement.scrollHeight - 1
+      pending.forEach((p, i) => {
+        if (done.has(i)) return
+        if (
+          (s === 0 || p.mid >= top + ih / 4) &&
+          (last || p.mid < top + (3 * ih) / 4)
+        )
+          run(i)
+      })
+      if (last) break
+    }
   win.scrollTo({ left: sx0, top: sy0, behavior: 'instant' })
   style.remove()
   return items
@@ -343,7 +345,9 @@ async function pixelsUnder(page: Page, rects: Rect[]): Promise<string[][]> {
     }
     return results
   } finally {
-    await page.evaluate("document.getElementById('culm-hide-text')?.remove()")
+    await page
+      .evaluate("document.getElementById('culm-hide-text')?.remove()")
+      .catch(() => {})
   }
 }
 

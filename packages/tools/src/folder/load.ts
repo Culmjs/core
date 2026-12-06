@@ -38,7 +38,7 @@ import {
 } from '../packages/view.ts'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
-import { islandModule } from './islands.ts'
+import { islandFile, islandModule } from './islands.ts'
 import { readByPlugins, type Located } from './plugins.ts'
 import { makeSourceMap, treeKey } from './sourceMap.ts'
 import {
@@ -84,21 +84,15 @@ type Scan = {
 /** Reads project JSON and referenced local shader pairs. Refused links are never read. */
 export async function readFolder(dir: string): Promise<Scan> {
   let walked
+  let islandsWalked
   try {
     walked = await walkFiles(
       dir,
-      [
-        'culm.json',
-        'site.json',
-        'pages',
-        'pieces',
-        'blocks',
-        'data',
-        'islands',
-      ],
-      // islands/<name>.js is the module text: read as text for its hash, never run
-      rel => rel.endsWith('.json') || /^islands\/[^/]+\.js$/.test(rel),
+      ['culm.json', 'site.json', 'pages', 'pieces', 'blocks', 'data'],
+      rel => rel.endsWith('.json'),
     )
+    // islands/<name>.js is the module text: read as text for its hash, never run; kept inside islands/ to match islandHashes
+    islandsWalked = await walkFiles(dir, ['islands'], islandFile, true)
   } catch (e) {
     return {
       files: new Map(),
@@ -109,7 +103,8 @@ export async function readFolder(dir: string): Promise<Scan> {
       },
     }
   }
-  const { files, refused } = walked
+  const files = new Map([...walked.files, ...islandsWalked.files])
+  const refused = new Map([...walked.refused, ...islandsWalked.refused])
   const texts = new Map<string, string>()
   await Promise.all(
     [...files].map(async ([rel, abs]) => {

@@ -134,7 +134,7 @@ export function checkSpec(
   if (typeof spec !== 'string' || spec === '' || spec.length > 300)
     return bad('A spec is text: name@1.2.3 or git+https://…#<commit>.')
   if (
-    /[\s\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/.test(
+    /[\s\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/u.test(
       spec,
     )
   )
@@ -144,10 +144,16 @@ export function checkSpec(
   const auth = /^git\+([a-z]+):\/\/([^/#]*)/.exec(spec)
   if (auth?.[2]!.includes('@')) {
     // a user name alone is how ssh names a host; a password, or any user name over https, is a credential
-    const user = auth[2]!.slice(0, auth[2]!.lastIndexOf('@'))
-    if (auth[1] !== 'ssh' || user.includes(':'))
+    const at = auth[2]!.lastIndexOf('@')
+    const user = auth[2]!.slice(0, at)
+    const host = auth[2]!.slice(at + 1)
+    if (auth[1] !== 'ssh' || user.includes(':') || user.includes('@'))
       return bad(
         'A git spec holds no credentials: no user name or password before the host.',
+      )
+    if (!/^[A-Za-z0-9]/.test(host))
+      return bad(
+        `"${shown(spec)}" is not an exact pin. Use name@1.2.3 or git+https://host/repo.git#<40-character commit>.`,
       )
   }
   if (!NPM_SPEC.test(spec) && !GIT_SPEC.test(spec))
@@ -310,6 +316,8 @@ export function walkTar(raw: Uint8Array): { entries: TarEntry[] } | string {
       return `it holds a kind of entry this reader does not follow (type "${short(type, 1)}")`
     const prefix = text(h + 345, h + 500)
     const name = text(h, h + 100)
+    if (kind !== '-' && size !== 0)
+      return `${NOT_TAR} (a non-file entry has data)`
     const data = kind === '-' ? size : 0
     at += 512 + Math.ceil(data / 512) * 512
     if (at > raw.length) return 'it ends in the middle of a file'
@@ -368,13 +376,14 @@ export async function addTarball(
   opts: { from: string; run?: Run },
 ): Promise<Added> {
   const exec = opts.run ?? runProcess
+  const archive = resolve(tarball)
   const scratch = await mkdtemp(join(tmpdir(), 'culm-add-'))
   try {
-    if ((await stat(tarball)).size > MAX_TARBALL)
+    if ((await stat(archive)).size > MAX_TARBALL)
       return refusal('it is bigger than 10 MB')
     let raw: Uint8Array
     try {
-      raw = gunzipSync(await readFile(tarball), {
+      raw = gunzipSync(await readFile(archive), {
         maxOutputLength: MAX_UNPACKED,
       })
     } catch {
@@ -389,8 +398,8 @@ export async function addTarball(
       return refusal(`it holds more than ${MAX_FILES} files`)
     // every entry is listed by tar, found to be the entry read above, and judged before one byte is written
     const { names, kinds } = parseListing(
-      await exec('tar', ['-tzf', tarball], { cwd: scratch }),
-      await exec('tar', ['-tvzf', tarball], { cwd: scratch }),
+      await exec('tar', ['-tzf', archive], { cwd: scratch }),
+      await exec('tar', ['-tvzf', archive], { cwd: scratch }),
     )
     if (!agrees(walked.entries, names, kinds))
       return refusal(
@@ -400,7 +409,7 @@ export async function addTarball(
     if (why) return refusal(why)
     const unpacked = join(scratch, 'x')
     await mkdir(unpacked)
-    await exec('tar', ['-xzf', tarball, '-C', unpacked, '--no-same-owner'], {
+    await exec('tar', ['-xzf', archive, '-C', unpacked, '--no-same-owner'], {
       cwd: scratch,
     })
     const files = await readUnpacked(unpacked)
@@ -446,11 +455,15 @@ async function place(
       return refuseAll(
         `The name "${name}" is already used by a package from ${shown(old.from)}; remove that one first.`,
       )
+    const root = join(dir, PACKAGES_DIR)
+    const rootStat = await lstat(root).catch(() => undefined)
+    if (rootStat && (rootStat.isSymbolicLink() || !rootStat.isDirectory()))
+      return refuseAll(
+        `${PACKAGES_DIR} is not a plain folder; packages cannot be written through a link.`,
+        { code: 'POLICY_VIOLATION' },
+      )
     // a folder the lock does not list is a person's: it is not replaced
-    if (
-      !old &&
-      (await lstat(join(dir, PACKAGES_DIR, name)).catch(() => undefined))
-    )
+    if (!old && (await lstat(join(root, name)).catch(() => undefined)))
       return refuseAll(
         `${PACKAGES_DIR}/${name} exists and the lock does not list it; move or remove it first.`,
       )
@@ -458,7 +471,6 @@ async function place(
     const tmp = join(dir, '.culm', 'tmp')
     await mkdir(tmp, { recursive: true })
     const staging = await mkdtemp(join(tmp, 'add-'))
-    const root = join(dir, PACKAGES_DIR)
     const target = join(root, name)
     let madeRoot = false
     let moved = false
@@ -472,7 +484,7 @@ async function place(
         await mkdir(dirname(to), { recursive: true })
         await writeFile(to, bytes)
       }
-      madeRoot = !(await lstat(root).catch(() => undefined))
+      madeRoot = !rootStat
       await mkdir(root, { recursive: true })
       if (await lstat(target).catch(() => undefined)) {
         previous = join(staging, 'previous')

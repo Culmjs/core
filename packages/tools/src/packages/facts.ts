@@ -30,9 +30,9 @@ export type Facts = {
 /** A piece of author text as it may appear in a message: one line, short. */
 export const short = (v: unknown, n = 40) =>
   String(v)
-    // bidirectional and zero-width characters make a text read as another: they are dropped
+    // bidirectional, zero-width and Unicode tag characters make a text read as another or smuggle instructions: they are dropped
     .replace(
-      /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,
+      /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu,
       '',
     )
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
@@ -45,7 +45,7 @@ export const labelled = (text: unknown, n: number): string =>
 
 export type Files = ReadonlyMap<string, Uint8Array>
 
-const JS_FILE = /\.(js|mjs|wasm|html)$/i
+const JS_FILE = /\.(m?js|cjs|wasm|html?|xhtml)$/i
 const SCRIPT = /<\s*script|javascript:/i
 // an event-handler attribute: on<name>= (three letters or more after "on"), not inside a longer word
 const HANDLER = /(?<![a-z0-9])on[a-z]{3,}\s*=/i

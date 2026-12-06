@@ -183,9 +183,10 @@ export function fileEdits(
     b = norm(b)
     if (isDeepStrictEqual(a, b)) return
     if (isObj(a) && isObj(b)) {
-      for (const k of Object.keys(a)) if (!(k in b)) drop(file, [...path, k])
+      for (const k of Object.keys(a))
+        if (!Object.hasOwn(b, k)) drop(file, [...path, k])
       for (const k of Object.keys(b))
-        if (!(k in a)) put(file, [...path, k], b[k])
+        if (!Object.hasOwn(a, k)) put(file, [...path, k], b[k])
         else sync(file, [...path, k], a[k], b[k])
     } else if (Array.isArray(a) && Array.isArray(b)) {
       const n = Math.min(a.length, b.length)

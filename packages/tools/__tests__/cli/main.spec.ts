@@ -31,6 +31,8 @@ import { LOOK } from '../../src/cli/blank.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
 import { formatLocated, toolLines, toolsCount } from '../../src/cli/print.ts'
+import { renderImage } from '../../src/render/render.ts'
+import type { Browser } from '../../src/measure/browser.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { edit } from '../cuj/kit.ts'
@@ -237,12 +239,17 @@ test('expand site.json <header id>: the header short form is expanded and the fo
 test('dev --port 0: prints the address, serves, and closes on SIGINT', async () => {
   const dir = await copyFixture('site-basic')
   const c = child(dir, 'dev', '--port', '0')
-  const m = await c.until('out', /http:\/\/127\.0\.0\.1:(\d+)/)
-  const res = await fetch(`http://127.0.0.1:${m[1]}/`)
-  assert.equal(res.status, 200)
-  assert.match(await res.text(), /<html/i)
-  c.p.kill('SIGINT')
-  assert.equal(await c.exit, 0)
+  try {
+    const m = await c.until('out', /http:\/\/127\.0\.0\.1:(\d+)/)
+    const res = await fetch(`http://127.0.0.1:${m[1]}/`)
+    assert.equal(res.status, 200)
+    assert.match(await res.text(), /<html/i)
+    c.p.kill('SIGINT')
+    assert.equal(await c.exit, 0)
+  } finally {
+    if (c.p.exitCode === null && c.p.signalCode === null) c.p.kill('SIGKILL')
+    await c.exit
+  }
 })
 
 const protocol = (line: string) => {
@@ -285,35 +292,40 @@ test('mcp defaults to the authoring tools and add_package over stdio, with no ex
 test('mcp --port 0: prints the token on standard error and refuses a request without it', async () => {
   const dir = await copyFixture('site-basic')
   const c = child(dir, 'mcp', '--port', '0')
-  const tok = await c.until('err', /MCP token: ([0-9a-f]{64})/)
-  const port = (await c.until('err', /http:\/\/127\.0\.0\.1:(\d+)/))[1]
-  assert.ok(!c.out.includes(tok[1]!))
-  const init = JSON.stringify({
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'initialize',
-    params: {
-      protocolVersion: '2025-03-26',
-      capabilities: {},
-      clientInfo: { name: 't', version: '0' },
-    },
-  })
-  const post = (headers: Record<string, string>) =>
-    fetch(`http://127.0.0.1:${port}/`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        ...headers,
+  try {
+    const tok = await c.until('err', /MCP token: ([0-9a-f]{64})/)
+    const port = (await c.until('err', /http:\/\/127\.0\.0\.1:(\d+)/))[1]
+    assert.ok(!c.out.includes(tok[1]!))
+    const init = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 't', version: '0' },
       },
-      body: init,
     })
-  assert.equal((await post({})).status, 403)
-  const ok = await post({ authorization: `Bearer ${tok[1]}` })
-  assert.equal(ok.status, 200)
-  await ok.text()
-  c.p.kill('SIGINT')
-  await c.exit
+    const post = (headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${port}/`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...headers,
+        },
+        body: init,
+      })
+    assert.equal((await post({})).status, 403)
+    const ok = await post({ authorization: `Bearer ${tok[1]}` })
+    assert.equal(ok.status, 200)
+    await ok.text()
+    c.p.kill('SIGINT')
+    await c.exit
+  } finally {
+    if (c.p.exitCode === null && c.p.signalCode === null) c.p.kill('SIGKILL')
+    await c.exit
+  }
 })
 
 test('mcp --full passes protect: setRequired null through the tool is refused', async () => {
@@ -1020,4 +1032,223 @@ test('the count says how many send tools run without the visitor, and counts a h
     count(),
     '4 tools on 2 pages: 3 send, 1 of them without the visitor',
   )
+})
+
+test('prototype keys as command names exit 2 as unknown commands instead of launching mcp', async () => {
+  const dir = await copyFixture('site-basic')
+  for (const cmd of ['toString', 'constructor', 'valueOf', '__proto__']) {
+    const r = await run([cmd], dir)
+    assert.equal(r.code, 2, cmd)
+    assert.match(r.err, new RegExp(`Unknown command "${cmd}"`))
+  }
+})
+
+test('culm init --from resolves relative paths against io.cwd', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'culm-init-cwd-'))
+  made.push(base)
+  await mkdir(join(base, 'tarballs'))
+  await writeFile(join(base, 'tarballs/culmjs-core-0.1.0.tgz'), 'x')
+  await writeFile(join(base, 'tarballs/culmjs-tools-0.1.0.tgz'), 'x')
+  const r = await run(['init', 'my-site', '--from', 'tarballs'], base)
+  assert.equal(r.code, 0, r.err)
+  const pkg = JSON.parse(
+    await readFile(join(base, 'my-site/package.json'), 'utf8'),
+  )
+  assert.equal(
+    pkg.dependencies['@culmjs/core'],
+    `file:${join(base, 'tarballs/culmjs-core-0.1.0.tgz')}`,
+  )
+})
+
+test('culm render refuses broken JSONC specs and handles directories matching page names', async () => {
+  const dir = await copyFixture('site-basic')
+  await writeFile(join(dir, 'broken.json'), '{ "kind": "shape", ')
+  const bad = await run(
+    ['render', 'broken.json', '--out', 'shots/bad.svg', '--format', 'svg'],
+    dir,
+  )
+  assert.equal(bad.code, 1)
+  assert.match(bad.err, /broken\.json:\d+:\d+ INVALID_DOCUMENT Invalid JSON/)
+
+  // a directory matching a page name ("about") must not be treated as a JSON spec file
+  await mkdir(join(dir, 'about'))
+  const asPage = await run(
+    ['render', 'about', '--out', 'shots/about.svg', '--format', 'svg'],
+    dir,
+  )
+  assert.equal(asPage.code, 1)
+  assert.match(asPage.err, /SVG export requires a shape node or id/)
+  assert.doesNotMatch(asPage.err, /EISDIR/)
+})
+
+test('renderImage refuses case-folded blocked folders and honors limits.css', async () => {
+  const dir = await copyFixture('site-basic')
+  const shape = {
+    kind: 'shape',
+    id: 'dot',
+    geometry: { type: 'ellipse' },
+    fill: 'brand',
+    style: { width: 100, height: 100 },
+  }
+  for (const out of ['ISLANDS/pwn.svg', 'Packages/pwn.svg', '.CULM/pwn.svg']) {
+    const r = await renderImage(
+      { node: shape, out, format: 'svg' },
+      { cwd: dir, containInDir: true },
+    )
+    assert.equal(r.ok, false, out)
+    if (!r.ok) assert.equal(r.problems[0]?.code, 'POLICY_VIOLATION', out)
+  }
+
+  // SVG render surfaces compile problems (such as CSS ceiling) as class-1 invalid findings and honors limits.css
+  const tinyCss = await renderImage(
+    { node: shape, out: 'shots/dot.svg', format: 'svg' },
+    { cwd: dir, containInDir: true, limits: { css: 1 } },
+  )
+  assert.equal(tinyCss.ok, true, JSON.stringify(tinyCss))
+  if (tinyCss.ok)
+    assert.ok(
+      tinyCss.findings.some(
+        f => f.check === 'invalid' && f.observed === 'RESOURCE_LIMIT_EXCEEDED',
+      ),
+      JSON.stringify(tinyCss.findings),
+    )
+
+  const noCssCap = await renderImage(
+    { node: shape, out: 'shots/dot-uncapped.svg', format: 'svg' },
+    { cwd: dir, containInDir: true, limits: { css: false } },
+  )
+  assert.equal(noCssCap.ok, true, JSON.stringify(noCssCap))
+  if (noCssCap.ok) assert.deepEqual(noCssCap.findings, [])
+
+  // a page over the default 16 KB CSS ceiling emits an invalid finding on renderImage and clears it when culm.json raises limits.css
+  const nodes = Array.from({ length: 700 }, (_, i) => {
+    const c = (0x100000 + i * 997).toString(16).padStart(6, '0').slice(-6)
+    return `{ "id": "heavy${i}", "kind": "text", "name": "Heavy", "props": { "level": "p", "runs": [{ "text": "x" }] }, "style": { "base": { "color": "#${c}" } } },`
+  })
+  const about = join(dir, 'pages/about.json')
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"children": [',
+      `"children": [\n${nodes.join('\n')}`,
+    ),
+  )
+  const fakeBrowser: Browser = {
+    version: 'Fake/1',
+    async newPage() {
+      let step = 0
+      return {
+        blocked: [],
+        errors: [],
+        async setViewport() {},
+        async setScheme() {},
+        async setReducedMotion() {},
+        async setTouch() {},
+        async tab() {},
+        async key() {},
+        async names() {
+          return []
+        },
+        async setScripts() {},
+        async unblock() {},
+        async answer() {},
+        async goto() {
+          return { ok: true }
+        },
+        async evaluate<T>() {
+          step++
+          if (step === 1) return true as T
+          if (step === 2)
+            return {
+              width: 1280,
+              docWidth: 1280,
+              nodes: [],
+              wide: [],
+            } as T
+          return [] as T
+        },
+        async screenshot() {
+          return new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+        },
+        async capture() {
+          return new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+        },
+        async close() {},
+      }
+    },
+    async close() {},
+  }
+  const pDefault = await openProject(dir)
+  const over = await renderImage(
+    { page: 'about', out: 'shots/about.png' },
+    {
+      cwd: dir,
+      containInDir: true,
+      doc: pDefault.loaded.doc,
+      registry: pDefault.registry,
+      data: pDefault.loaded.data,
+      fonts: pDefault.held.fonts,
+      icons: pDefault.held.icons,
+      limits: pDefault.config.limits,
+      browser: fakeBrowser,
+    },
+  )
+  assert.equal(over.ok, true, JSON.stringify(over))
+  if (over.ok)
+    assert.ok(
+      over.findings.some(
+        f => f.check === 'invalid' && f.observed === 'RESOURCE_LIMIT_EXCEEDED',
+      ),
+      JSON.stringify(over.findings),
+    )
+
+  await writeFile(
+    join(dir, 'culm.json'),
+    '{ "plugins": [], "out": "dist", "limits": { "css": 500000 } }',
+  )
+  const pRaised = await openProject(dir)
+  const raised = await renderImage(
+    { page: 'about', out: 'shots/about-raised.png' },
+    {
+      cwd: dir,
+      containInDir: true,
+      doc: pRaised.loaded.doc,
+      registry: pRaised.registry,
+      data: pRaised.loaded.data,
+      fonts: pRaised.held.fonts,
+      icons: pRaised.held.icons,
+      limits: pRaised.config.limits,
+      browser: fakeBrowser,
+    },
+  )
+  assert.equal(raised.ok, true, JSON.stringify(raised))
+  if (raised.ok)
+    assert.equal(
+      raised.findings.some(f => f.observed === 'RESOURCE_LIMIT_EXCEEDED'),
+      false,
+      JSON.stringify(raised.findings),
+    )
+
+  // CLI render forwards culm.json limits.css (even on SVG shapes)
+  await writeFile(
+    join(dir, 'culm.json'),
+    '{ "plugins": [], "out": "dist", "limits": { "css": 1 } }',
+  )
+  await writeFile(join(dir, 'dot.json'), JSON.stringify(shape))
+  const cliOver = await run(
+    ['render', 'dot.json', '--out', 'shots/cli-dot.svg', '--format', 'svg'],
+    dir,
+  )
+  assert.equal(cliOver.code, 1)
+  assert.match(cliOver.err, /invalid css is \d+, the ceiling is 1/)
+
+  await writeFile(
+    join(dir, 'culm.json'),
+    '{ "plugins": [], "out": "dist", "limits": { "css": false } }',
+  )
+  const cliOk = await run(
+    ['render', 'dot.json', '--out', 'shots/cli-dot-ok.svg', '--format', 'svg'],
+    dir,
+  )
+  assert.equal(cliOk.code, 0, cliOk.err)
 })

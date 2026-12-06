@@ -247,3 +247,12 @@ test('acts: listed per island from its descriptor, left out when there are none,
   assert.equal(seen[0]!.description, `${NOTE}${'d'.repeat(200)}`)
   assert.match(seen[32]!.name, /8 more/)
 })
+
+test('hasJs and scriptBytes count .cjs, .htm and .xhtml files, and short drops Unicode tag characters', () => {
+  for (const f of ['evil.cjs', 'page.htm', 'page.xhtml', 'deep/RUN.CJS']) {
+    const facts = computeFacts(map({ [f]: '1234' }))
+    assert.equal(facts.hasJs, true, f)
+    assert.equal(facts.scriptBytes, 4, f)
+  }
+  assert.equal(short('ok\u{e0049}\u{e0067}\u{e006e}done'), 'okdone')
+})

@@ -950,3 +950,44 @@ test('a tool on a component use is refused by the writer, never dropped', async 
   menuRoot(added).children!.push({ ...held(added), id: 'visit9', tool })
   refused(added)
 })
+
+test('fileEdits sync adds and removes object keys matching Object.prototype names like constructor', async () => {
+  const dir = await copyFixture('site-basic')
+  const piecePath = join(dir, 'pieces/visit-card.json')
+  await writeFile(
+    piecePath,
+    (await read(dir, 'pieces/visit-card.json')).replace(
+      '"settings": [',
+      '"settings": [\n    { "key": "constructor", "label": "Label", "type": "text", "part": "heading", "field": "text" },',
+    ),
+  )
+  // 1. Adding an own `constructor` key where it did not exist
+  const initial = await loadFolder(dir, registry)
+  assert.deepEqual(initial.problems, [])
+  const added = structuredClone(initial.doc!)
+  const instAdd = added.pages
+    .find(p => p.id === 'about')!
+    .root.children!.find(n => n.id === 'visit3')!
+  instAdd.set = { ...instAdd.set, constructor: 'hello' }
+  const addEdits = fileEdits(initial.doc!, added, initial, registry)
+  assert.deepEqual(addEdits.problems, [])
+  assert.match(addEdits.write['pages/about.json']!, /"constructor": "hello"/)
+  await put(dir, addEdits)
+
+  // 2. Removing the own `constructor` key while another key stays
+  const loaded = await loadFolder(dir, registry)
+  assert.deepEqual(loaded.problems, [])
+  assert.deepEqual(loaded.doc, added)
+  const after = structuredClone(loaded.doc!)
+  const inst = after.pages
+    .find(p => p.id === 'about')!
+    .root.children!.find(n => n.id === 'visit3')!
+  Reflect.deleteProperty(inst.set!, 'constructor')
+  const edits = fileEdits(loaded.doc!, after, loaded, registry)
+  assert.deepEqual(edits.problems, [])
+  assert.doesNotMatch(edits.write['pages/about.json']!, /"constructor"/)
+  await put(dir, edits)
+  const again = await loadFolder(dir, registry)
+  assert.deepEqual(again.problems, [])
+  assert.deepEqual(again.doc, after)
+})

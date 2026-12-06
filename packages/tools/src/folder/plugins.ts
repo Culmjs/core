@@ -632,6 +632,7 @@ export async function loadPlugins(
       if (out !== undefined) {
         const ok =
           typeof out === 'string' &&
+          !out.includes('\0') &&
           !isAbsolute(out) &&
           !/^(\.\.([\\/]|$))/.test(relative(dir, resolve(dir, out))) &&
           relative(dir, resolve(dir, out)) !== '' &&

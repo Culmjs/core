@@ -121,13 +121,13 @@ function describe(
   const against = (then: Record<string, string>) => {
     const lines = [
       ...Object.keys(now)
-        .filter(p => p in then && then[p] !== now[p])
+        .filter(p => Object.hasOwn(then, p) && then[p] !== now[p])
         .map(p => `  changed  ${line(p, 200)}`),
       ...Object.keys(now)
-        .filter(p => !(p in then))
+        .filter(p => !Object.hasOwn(then, p))
         .map(p => `  added    ${line(p, 200)}`),
       ...Object.keys(then)
-        .filter(p => !(p in now))
+        .filter(p => !Object.hasOwn(now, p))
         .map(p => `  removed  ${line(p, 200)}`),
     ]
     return lines.length

@@ -237,15 +237,11 @@ export async function openBrowser(
   if ('problem' in found) return { ok: false, problems: [found.problem] }
   const profile = await mkdtemp(join(tmpdir(), 'culm-chrome-'))
   const args = launchArgs(o, found.path, profile)
-  const child = spawn(found.path, args, {
-    stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
-  })
-  child.on('error', () => {})
-  child.stderr?.resume()
-  const gone = new Promise<void>(r => child.once('close', () => r()))
+  let child: ChildProcess | undefined
+  let gone: Promise<void> = Promise.resolve()
   const onExit = () => {
     try {
-      if (child.exitCode === null && child.signalCode === null)
+      if (child && child.exitCode === null && child.signalCode === null)
         child.kill('SIGKILL')
     } catch {}
     try {
@@ -255,14 +251,25 @@ export async function openBrowser(
   process.once('exit', onExit)
   const cleanup = async () => {
     process.off('exit', onExit)
-    if (child.exitCode === null && child.signalCode === null)
-      child.kill('SIGKILL')
+    if (child && child.exitCode === null && child.signalCode === null)
+      try {
+        child.kill('SIGKILL')
+      } catch {}
     await gone.catch(() => {})
     await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(
       () => {},
     )
   }
   try {
+    child = spawn(found.path, args, {
+      stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
+    })
+    gone = new Promise<void>(r => {
+      child!.once('close', () => r())
+      child!.once('error', () => r())
+    })
+    child.on('error', () => {})
+    child.stderr?.resume()
     const cdp = connect(child)
     const v = await cdp.send('Browser.getVersion', {}, undefined, 15000)
     const hub = watch(cdp)
@@ -306,6 +313,7 @@ type Cdp = {
     ms?: number,
   ): Promise<Json>
   on(session: string, method: string, fn: (p: Json) => void): void
+  off(session: string, method: string, fn: (p: Json) => void): void
   once(session: string, method: string, ms: number): Promise<Json>
   /** Forgets every listener of a session. */
   drop(session: string): void
@@ -321,8 +329,20 @@ function connect(child: ChildProcess): Cdp {
   const calls = new Map<number, { ok(r: Json): void; no(e: Error): void }>()
   const listeners = new Map<string, ((p: Json) => void)[]>()
   const key = (s: string, m: string) => `${s}|${m}`
+  const failAll = (reason: string) => {
+    if (closed) return
+    closed = true
+    for (const c of calls.values()) c.no(new Error(reason))
+    calls.clear()
+  }
   const got = (text: string) => {
-    const m = JSON.parse(text)
+    let m: Json
+    try {
+      m = JSON.parse(text)
+    } catch {
+      return
+    }
+    if (!m || typeof m !== 'object') return
     if (m.id !== undefined) {
       const c = calls.get(m.id)
       calls.delete(m.id)
@@ -347,17 +367,21 @@ function connect(child: ChildProcess): Cdp {
     }
     if (start < chunk.length) parts.push(chunk.subarray(start))
   })
-  child.once('close', () => {
-    closed = true
-    for (const c of calls.values()) c.no(new Error('Chrome closed'))
-    calls.clear()
-  })
+  child.once('close', () => failAll('Chrome closed'))
+  child.once('error', e => failAll(e instanceof Error ? e.message : String(e)))
   const on: Cdp['on'] = (s, m, fn) => {
     const k = key(s, m)
     listeners.set(k, [...(listeners.get(k) ?? []), fn])
   }
+  const off: Cdp['off'] = (s, m, fn) => {
+    const k = key(s, m)
+    const rest = (listeners.get(k) ?? []).filter(f => f !== fn)
+    if (rest.length) listeners.set(k, rest)
+    else listeners.delete(k)
+  }
   return {
     on,
+    off,
     drop: s => {
       for (const k of [...listeners.keys()])
         if (k.startsWith(`${s}|`)) listeners.delete(k)
@@ -702,11 +726,18 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
     async goto(url, timeoutMs) {
       let cancel: (() => void) | undefined
       const loaded = new Promise<Json>((ok, no) => {
-        const k = `${sessionId}|Page.loadEventFired`
         let settled = false
+        const onLoad = (p: Json) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          cdp.off(sessionId, 'Page.loadEventFired', onLoad)
+          ok(p)
+        }
         const timer = setTimeout(() => {
           if (settled) return
           settled = true
+          cdp.off(sessionId, 'Page.loadEventFired', onLoad)
           no(
             new Error(
               `Page.loadEventFired did not happen within ${timeoutMs} ms`,
@@ -717,15 +748,10 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
           if (settled) return
           settled = true
           clearTimeout(timer)
+          cdp.off(sessionId, 'Page.loadEventFired', onLoad)
           ok(undefined)
         }
-        cdp.on(sessionId, 'Page.loadEventFired', p => {
-          if (settled) return
-          settled = true
-          clearTimeout(timer)
-          ok(p)
-        })
-        void k
+        cdp.on(sessionId, 'Page.loadEventFired', onLoad)
       })
       loaded.catch(() => {})
       try {

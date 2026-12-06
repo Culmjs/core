@@ -11,7 +11,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { fingerprint } from '../../src/packages/facts.ts'
-import { readPackageFiles } from '../../src/packages/read.ts'
+import { packageIslands, readPackageFiles } from '../../src/packages/read.ts'
 import { edit } from '../cuj/kit.ts'
 import { copyFixture } from '../fixtures.ts'
 import { files, serve } from '../mcp/serve.ts'
@@ -954,4 +954,35 @@ test('mismatch_fails: a new version put over an approved package through add is 
   assert.match(seen[0]!, /Changed since it was approved[^]*islands\/stock\.js/)
   assert.deepEqual(await problemsOf(dir), [])
   assert.equal((await run(['build'], dir)).code, 0)
+})
+
+test('packageIslands does not fall back to Object.prototype for unbound source names like toString', () => {
+  const enc = new TextEncoder()
+  const defs = packageIslands(
+    'pkg',
+    new Map([
+      ['islands/x.js', enc.encode('export default () => {}')],
+      [
+        'islands/x.json',
+        enc.encode(
+          JSON.stringify({
+            budget: 100,
+            size: { h: 50 },
+            load: 'now',
+            sources: ['toString'],
+          }),
+        ),
+      ],
+    ]),
+    {
+      name: 'pkg',
+      version: '1.0.0',
+      schema: 2,
+      components: [],
+      islands: [{ name: 'x', file: 'islands/x.js' }],
+    },
+    {},
+    [],
+  )
+  assert.deepEqual(defs[0]?.sources, ['toString'])
 })

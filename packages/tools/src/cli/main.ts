@@ -1,12 +1,12 @@
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
-import { parse as parseJsonc } from 'jsonc-parser'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { buildSite } from '../build/bundle.ts'
 import { media, readAsset, refusal } from '../folder/files.ts'
+import { parseFile } from '../folder/jsonc.ts'
 import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
@@ -243,7 +243,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     mcp: { args: 0, port: true, chrome: true },
     init: { args: 1, from: true },
   }
-  const want = command ? wants[command] : undefined
+  const want =
+    command && Object.hasOwn(wants, command) ? wants[command] : undefined
   if (values.full && command !== 'mcp') return usage('--full is for culm mcp.')
   if (values.sections && command !== 'mcp')
     return usage('--sections is for culm mcp.')
@@ -329,7 +330,9 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
 
   if (command === 'init') {
     try {
-      const r = await init(resolve(cwd, args[0]!), { from: values.from })
+      const r = await init(resolve(cwd, args[0]!), {
+        from: values.from !== undefined ? resolve(cwd, values.from) : undefined,
+      })
       if (!r.ok) return (r.problems.forEach(p => err(`${p.message}\n`)), 1)
       const dir = args[0]!
       const shown = /^[\w@%+=:,./-]+$/.test(dir)
@@ -364,8 +367,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const isFile =
         target !== undefined &&
         (/\.(jsonc?)$/i.test(target) ||
-          (await access(resolve(cwd, target)).then(
-            () => true,
+          (await stat(resolve(cwd, target)).then(
+            s => s.isFile(),
             () => false,
           )))
       const hasProject = await access(join(cwd, 'culm.json')).then(
@@ -390,7 +393,21 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       }
       if (isFile) {
         const raw = await readFile(resolve(cwd, target!), 'utf8')
-        const parsedSpec = parseJsonc(raw)
+        const parsedFile = parseFile(raw, 1)
+        if (parsedFile.errors.length) {
+          const e = parsedFile.errors[0]!
+          show([
+            {
+              code: 'INVALID_DOCUMENT',
+              message: `Invalid JSON: ${e.message}.`,
+              file: target,
+              line: e.line,
+              column: e.column,
+            },
+          ])
+          return 1
+        }
+        const parsedSpec = parsedFile.value
         if (!isObj(parsedSpec)) {
           err(`${target} must be a JSON object.\n`)
           return 1
@@ -415,6 +432,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         data: project?.loaded.data,
         fonts: project?.held.fonts,
         icons: project?.held.icons,
+        ...(project?.config.limits ? { limits: project.config.limits } : {}),
         assets: p => readAsset(cwd, p),
         executable: values.chrome,
         images: project?.config.images,

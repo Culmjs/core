@@ -636,3 +636,67 @@ test('CULM_IMAGE_ENDPOINT alone does not opt in; an images key does', () => {
   assert.equal(resolveProviderName(undefined, { env }), undefined)
   assert.equal(resolveProviderName({}, { env }), 'http')
 })
+
+test('parallel image generation blames the failing op and prompt, not the first item in the chunk', async () => {
+  const dir = await makeDir()
+  const doc = emptySite('Img', LOOK)
+  const ops = [
+    {
+      op: 'add',
+      tree: { page: 'home' },
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'pic1',
+        kind: 'image',
+        name: 'Pic1',
+        slot: {},
+        props: { generate: 'First good image', alt: 'First' },
+      },
+    },
+    {
+      op: 'add',
+      tree: { page: 'home' },
+      parent: 'homeroot',
+      index: 1,
+      node: {
+        id: 'pic2',
+        kind: 'image',
+        name: 'Pic2',
+        slot: {},
+        props: { generate: 'Second broken image', alt: 'Second' },
+      },
+    },
+  ]
+  const res = await fetchFor(dir, doc, ops, {
+    imageProvider: async req => {
+      if (req.prompt === 'Second broken image') throw new Error('upstream 503')
+      return { bytes: TINY_WEBP, ext: 'webp', provider: 'fake', model: 'm' }
+    },
+  })
+  assert.equal(res.ok, false)
+  if (!res.ok) {
+    assert.equal(res.problems[0]?.op, 1)
+    assert.match(res.problems[0]?.message ?? '', /Second broken image/)
+  }
+})
+
+test('http image provider caps response size even when response.body is null', async () => {
+  const huge = new Uint8Array(10 * 1024 * 1024 + 1)
+  const prov = makeImageProvider(
+    { provider: 'http', endpoint: 'https://img.example/gen' },
+    {
+      fetchFn: (async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'image/webp' }),
+        body: null,
+        arrayBuffer: async () => huge.buffer,
+      })) as unknown as typeof fetch,
+    },
+  )!
+  await assert.rejects(
+    prov({ prompt: 'test', aspect: '16:9' }),
+    /exceeded 10485760 bytes/,
+  )
+})
