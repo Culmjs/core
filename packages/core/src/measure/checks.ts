@@ -87,6 +87,7 @@ type CheckId =
   | 'shape-covers'
   | 'shape-complex'
   | 'raw-colour'
+  | 'unnamed-link'
   | 'stretched-button'
   | 'crowded-phone-row'
   | 'header-edge'
@@ -122,6 +123,7 @@ const CLASS: Record<CheckId, 1 | 2 | 3> = {
   'shape-covers': 2,
   'shape-complex': 2,
   'raw-colour': 2,
+  'unnamed-link': 2,
   'stretched-button': 2,
   'crowded-phone-row': 2,
   'header-edge': 2,
@@ -149,6 +151,8 @@ export const FIX: Partial<Record<CheckId, string>> = {
   'shape-covers': 'Place the shape behind, or move it off the text.',
   'shape-complex': 'Use a preset geometry or fewer parts.',
   'raw-colour': 'Use a site colour by name, so dark mode follows.',
+  'unnamed-link':
+    'Give the picture an alt, or the button or icon a label, that says where the link goes.',
   'stretched-button':
     'Set its slot align to start or center, or its width to fit, so it is as wide as its label (recipe buttons).',
   'header-edge':
@@ -402,6 +406,34 @@ export function runChecks(input: Input): Finding[] {
         parts > T.shapeParts ? parts : path,
         `at most ${T.shapeParts} parts and ${T.shapePath} characters of path`,
         `${label(w.id)} has ${parts} parts and ${path} characters of path data.`,
+      )
+  }
+
+  // Links a screen reader announces with no name: document-only, like the shapes. A bound alt or label comes from the data.
+  const blank = (w: Node, prop: string) =>
+    !w.bind?.[prop] &&
+    !(typeof w.props?.[prop] === 'string' && w.props[prop].trim())
+  for (const w of widgets.values()) {
+    const linked =
+      (!!w.props?.link && typeof w.props.link === 'object') || !!w.bind?.link
+    const unnamed =
+      w.kind === 'image'
+        ? linked && blank(w, 'alt')
+        : w.kind === 'icon'
+          ? linked && blank(w, 'label') && blank(w, 'tip')
+          : w.kind === 'button' &&
+            w.props?.iconOnly === true &&
+            !!w.props.icon &&
+            blank(w, 'label')
+    if (unnamed)
+      push(
+        'unnamed-link',
+        2,
+        docCell,
+        [w.id],
+        'no name',
+        'a name for the link',
+        `${label(w.id)} has no name for a screen reader, which says only "link" or "button"${w.kind === 'icon' ? ", or the icon's id" : ''}.`,
       )
   }
 

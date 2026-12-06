@@ -1086,6 +1086,72 @@ test('a root shape of 17 parts, or with 3,001 characters of path, is one shape-c
   assert.equal(THRESHOLDS.shapePath, 3000)
 })
 
+test('a linked picture with no alt, an icon-only button with no label and a linked icon with no label are each one unnamed-link finding; a name, a binding or no link gives none', () => {
+  const found = (kind: 'image' | 'button' | 'icon', more: Partial<Node>) =>
+    only(
+      run(
+        [layout('desktop', 1280, [])],
+        page({ ...node('n', kind as never), ...more }),
+      ),
+      'unnamed-link',
+    )
+  const hit = [[2, 1280, ['n']]]
+  const link = { page: '/about' }
+  assert.deepEqual(found('image', { props: { assetId: 'a.png', link } }), hit)
+  assert.deepEqual(
+    found('image', { props: { assetId: 'a.png', link, alt: ' ' } }),
+    hit,
+  )
+  assert.deepEqual(
+    found('image', { props: { assetId: 'a.png', link, alt: 'Our logo' } }),
+    [],
+  )
+  assert.deepEqual(
+    found('image', {
+      props: { assetId: 'a.png', link },
+      bind: { alt: { field: 'title' } as never },
+    }),
+    [],
+  )
+  // no link: an empty alt is a decoration's
+  assert.deepEqual(found('image', { props: { assetId: 'a.png' } }), [])
+  const iconOnly = { icon: 'star', iconOnly: true, link }
+  assert.deepEqual(found('button', { props: { ...iconOnly, label: '' } }), hit)
+  assert.deepEqual(found('button', { props: iconOnly }), hit)
+  assert.deepEqual(
+    found('button', { props: { ...iconOnly, label: 'Favourites' } }),
+    [],
+  )
+  assert.deepEqual(
+    found('button', {
+      props: iconOnly,
+      bind: { label: { field: 'title' } as never },
+    }),
+    [],
+  )
+  assert.deepEqual(found('icon', { props: { name: 'star', link } }), hit)
+  assert.deepEqual(
+    found('icon', {
+      props: { name: 'star' },
+      bind: { link: { field: 'url' } as never },
+    }),
+    hit,
+  )
+  assert.deepEqual(
+    found('icon', { props: { name: 'star', link, label: 'Favourites' } }),
+    [],
+  )
+  assert.deepEqual(
+    found('icon', { props: { name: 'star', link, tip: 'Favourites' } }),
+    [],
+  )
+  assert.deepEqual(found('icon', { props: { name: 'star' } }), [])
+  assert.equal(
+    FIX['unnamed-link'],
+    'Give the picture an alt, or the button or icon a label, that says where the link goes.',
+  )
+})
+
 test('a shape with a #ff0000 fill, gradient stop or stroke is one raw-colour finding; site colours give none', () => {
   const found = (props: Record<string, unknown>) =>
     only(
