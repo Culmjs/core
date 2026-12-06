@@ -152,24 +152,36 @@ function playwrightChromes(o: OpenOptions): string[] {
   )
 }
 
-function systemChromes(o: OpenOptions): string[] {
+/** The system Chrome paths tried, in order. */
+export function systemChromes(
+  o: OpenOptions,
+  platform: string = process.platform,
+): string[] {
   if (o.system) return o.system
   const env = o.env ?? process.env
-  if (process.platform === 'darwin')
-    return [
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    ]
-  if (process.platform === 'win32')
-    return ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].map(k =>
-      join(env[k] ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  if (platform === 'darwin')
+    return ['/Applications', join(o.home ?? homedir(), 'Applications')].flatMap(
+      apps => [
+        join(apps, 'Google Chrome.app/Contents/MacOS/Google Chrome'),
+        join(apps, 'Chromium.app/Contents/MacOS/Chromium'),
+      ],
     )
+  // A variable that is not set, or an empty PATH entry, names no folder: joined as it is, it would be a path under the working folder.
+  if (platform === 'win32')
+    return ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].flatMap(k =>
+      env[k]
+        ? [join(env[k], 'Google', 'Chrome', 'Application', 'chrome.exe')]
+        : [],
+    )
+  const path = (env.PATH ?? '').split(delimiter).filter(Boolean)
   return [
     'google-chrome',
     'google-chrome-stable',
     'chromium',
     'chromium-browser',
-  ].flatMap(n => (env.PATH ?? '').split(delimiter).map(d => join(d, n)))
+    'google-chrome-beta',
+    'google-chrome-unstable',
+  ].flatMap(n => path.map(d => join(d, n)))
 }
 
 /** The explicit option, else CULM_CHROME (a missing one is an error, not a reason to look further), else Playwright's Chromium, else the system Chrome. */

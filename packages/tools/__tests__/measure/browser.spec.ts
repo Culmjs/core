@@ -2,8 +2,12 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { launchArgs, openBrowser } from '../../src/measure/browser.ts'
+import { delimiter, join } from 'node:path'
+import {
+  launchArgs,
+  openBrowser,
+  systemChromes,
+} from '../../src/measure/browser.ts'
 
 const made: string[] = []
 after(async () => {
@@ -184,5 +188,55 @@ test('launchArgs_drop', () => {
       '/p',
     ),
     [...DEFAULT_ARGS.filter(a => a !== '--mute-audio'), '--mute-audio'],
+  )
+})
+
+test('on Windows a folder variable that is not set names no candidate: none is a path under the working folder', () => {
+  const found = systemChromes(
+    { env: { ProgramFiles: join('C:', 'Program Files') } },
+    'win32',
+  )
+  assert.deepEqual(found, [
+    join(
+      'C:',
+      'Program Files',
+      'Google',
+      'Chrome',
+      'Application',
+      'chrome.exe',
+    ),
+  ])
+  assert.deepEqual(systemChromes({ env: {} }, 'win32'), [])
+})
+
+test('on macOS the Applications folder of the person is tried after the shared one', () => {
+  assert.deepEqual(systemChromes({ home: '/Users/x' }, 'darwin'), [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Users/x/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Users/x/Applications/Chromium.app/Contents/MacOS/Chromium',
+  ])
+})
+
+test('on Linux the beta and unstable channels of Chrome on PATH are tried after the stable names', () => {
+  assert.deepEqual(
+    systemChromes({ env: { PATH: '/a' } }, 'linux'),
+    [
+      'google-chrome',
+      'google-chrome-stable',
+      'chromium',
+      'chromium-browser',
+      'google-chrome-beta',
+      'google-chrome-unstable',
+    ].map(n => join('/a', n)),
+  )
+})
+
+test('on Linux an empty PATH names no candidate', () => {
+  assert.deepEqual(systemChromes({ env: {} }, 'linux'), [])
+  assert.deepEqual(
+    systemChromes({ env: { PATH: `${delimiter}/a${delimiter}` } }, 'linux')
+      .length,
+    6,
   )
 })
