@@ -508,7 +508,7 @@ test('field paint targets the control while layout and type stay on the label in
       assert.ok(css.includes(`:where(.s-site--phone) .${c}{border-radius:4px}`))
     assert.match(
       css,
-      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid var\(--s-line\);border-radius:6px;background-color:var\(--s-bg\);color:inherit;font:inherit/,
+      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:6px;background-color:var\(--s-bg\);color:inherit;font:inherit;font-size:max\(16px,1em\)/,
     )
     assert.ok(
       !css.includes('outline:none') && !css.includes('outline:0'),

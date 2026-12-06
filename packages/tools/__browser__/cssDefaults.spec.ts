@@ -220,3 +220,33 @@ test('a picture with a width and height wider than the phone keeps its shape, an
   assert.ok(Math.abs(pic.w / pic.h - 1.5) < 0.01, `${pic.w}x${pic.h}`)
   assert.equal(at.box('set').h, 100)
 })
+
+test('a field is typed at 16px or more, its edge stands out from the page in both schemes, and name and email say what they hold', async () => {
+  const doc = written(
+    `<Column style={{width:"fill"}}><Form><Field name="name" label="Name"/><Field name="email" label="Email"/><Field name="message" label="Message"/></Form></Column>`,
+  )
+  const script = `(()=>{
+    const lum=c=>{const [r,g,b]=c.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b}
+    const rgb=v=>{const x=document.createElement('canvas').getContext('2d');x.fillStyle=v;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data].slice(0,3).map(n=>n/255)}
+    const ratio=(a,b)=>{const [hi,lo]=[lum(rgb(a)),lum(rgb(b))].sort((p,q)=>q-p);return (hi+.05)/(lo+.05)}
+    const page=getComputedStyle(document.querySelector('main')).backgroundColor
+    return [...document.querySelectorAll('form input:not([type=hidden]):not([name=website]),form textarea')].map(i=>{const s=getComputedStyle(i);return {size:parseFloat(s.fontSize),edge:ratio(s.borderTopColor,page),auto:i.getAttribute('autocomplete')}})
+  })()`
+  type Control = { size: number; edge: number; auto: string | null }
+  for (const dark of ['light', 'dark'] as const) {
+    const at = await laidOut<Control[]>(
+      { ...doc, look: { ...doc.look, dark } },
+      390,
+      script,
+    )
+    assert.equal(at.extra.length, 3)
+    for (const c of at.extra) {
+      assert.ok(c.size >= 16, `${dark} font ${c.size}`)
+      assert.ok(c.edge >= 3, `${dark} edge ${c.edge.toFixed(2)}`)
+    }
+    assert.deepEqual(
+      at.extra.map(c => c.auto),
+      ['name', 'email', null],
+    )
+  }
+})

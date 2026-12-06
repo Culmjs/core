@@ -20,8 +20,9 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   grid: 'display:grid',
   form: 'display:flex;flex-direction:column;gap:10px',
   field: 'display:flex;flex-direction:column;gap:4px',
+  // the control's edge is all that marks it on the page, so it is half ink (3:1 or more against the page, where `--s-line` is about 1.3:1); under 16px iOS zooms the page when the control takes focus
   'field-control':
-    'box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid var(--s-line);border-radius:6px;background-color:var(--s-bg);color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit',
+    'box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:6px;background-color:var(--s-bg);color:inherit;font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit',
   menu: 'display:flex;flex-wrap:wrap;gap:16px',
   table: 'border-collapse:collapse',
   // narrower than its `width` attribute, a picture keeps its shape: the `height` attribute gives the ratio; a height style on the node wins

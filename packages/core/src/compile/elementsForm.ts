@@ -55,9 +55,9 @@ function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
   ])
 }
 
-/** The `type` of a field's input; `password` also tells a password manager what it is. */
+/** The `type` of a field's input; `email` and `password` also tell the browser and a password manager what they hold. */
 const INPUT: Record<string, { type: string; autocomplete?: string }> = {
-  email: { type: 'email' },
+  email: { type: 'email', autocomplete: 'email' },
   password: { type: 'password', autocomplete: 'current-password' },
   search: { type: 'search' },
   number: { type: 'number' },
@@ -230,7 +230,14 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           attrs: {
             ...input,
             type: kind?.type ?? (name === 'email' ? 'email' : undefined),
-            autocomplete: kind?.autocomplete,
+            // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
+            autocomplete: ctx.surface
+              ? undefined
+              : kind
+                ? kind.autocomplete
+                : p.name === 'name' || p.name === 'email'
+                  ? p.name
+                  : undefined,
             maxlength: name === 'subject' ? 200 : undefined,
           },
         },
