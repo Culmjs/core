@@ -123,6 +123,7 @@ export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
         '_headers',
         'vercel.json',
         'firebase.json',
+        '.nojekyll',
         MANIFEST_FILE,
       ].includes(top)
     )
@@ -143,7 +144,7 @@ export const policyDelivery = (
   host: Project['config']['host'],
 ): PolicyDelivery => (host === 'github-pages' ? 'meta-only' : 'header')
 
-/** The files a host needs to send the policy as a header, besides `_headers` (which Netlify and Cloudflare Pages read). */
+/** The files a host needs besides `_headers` (which Netlify and Cloudflare Pages read): its own file for the policy header, or what makes it serve the output as it is. */
 export function hostFiles(
   host: Project['config']['host'],
   site: CompiledSite,
@@ -172,6 +173,8 @@ export function hostFiles(
         }),
       },
     ]
+  // GitHub Pages' branch deploy runs Jekyll, which leaves out `_culm/` and `_fonts/` unless this file is there
+  if (host === 'github-pages') return [{ path: '.nojekyll', content: '' }]
   return []
 }
 

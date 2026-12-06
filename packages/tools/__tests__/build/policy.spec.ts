@@ -90,6 +90,13 @@ test('the policy is written to _headers for every host, and vercel and firebase 
         extra.some(e => e === name),
         `${host} ${name}`,
       )
+    // GitHub Pages' branch deploy runs Jekyll, which drops `_culm/` and `_fonts/` unless this file is there
+    assert.equal(r.files.includes('.nojekyll'), host === 'github-pages', host)
+    assert.equal(
+      await readFile(join(r.out, '.nojekyll'), 'utf8').catch(() => null),
+      host === 'github-pages' ? '' : null,
+      host,
+    )
     const header = /Content-Security-Policy: (.+)\n/.exec(
       await readFile(join(r.out, '_headers'), 'utf8'),
     )![1]

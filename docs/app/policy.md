@@ -29,8 +29,10 @@ The host goes in `culm.json` as `"host"`: `netlify`, `cloudflare`, `vercel`, `fi
 
 - **`_headers`** is written for every host, with the policy for every path (on `github-pages` too, where nothing reads it). Netlify and Cloudflare Pages read it.
 - **`vercel.json`** is written as well when the host is `vercel`, and **`firebase.json`** when it is `firebase`, each with the same header for every path.
-- **`github-pages`** cannot send a header. Its build reports the policy as `meta-only`: the visitor gets the `<meta>` in each page and nothing else. A `<meta>` policy ignores `frame-ancestors` and `report-uri`, so on that host nothing stops another site framing yours and no violation reports are sent.
+- **`github-pages`** cannot send a header. Its build reports the policy as `meta-only`: the visitor gets the `<meta>` in each page and nothing else. A `<meta>` policy ignores `frame-ancestors` and `report-uri`, so on that host nothing stops another site framing yours and no violation reports are sent. Its build also writes an empty `.nojekyll`: without it a site deployed from a branch loses `_culm/` and `_fonts/`, because GitHub Pages runs Jekyll, which leaves out names that start with an underscore.
 - **`other`, and no `host` at all,** are treated as a host that reads `_headers`. Culm cannot know whether yours does. If it does not, you are in the `meta-only` case without being told.
+
+Every address the build writes starts at the root (`/about`, `/assets/…`, `/_fonts/…`), and there is no base-path setting. The site must be served at the root of its origin: a GitHub Pages user site or a custom domain works, a project site at `user.github.io/repo/` does not.
 
 `culm build` says which of the two applies when it finishes. A host that sends its own Content-Security-Policy header in addition does not replace this one: the browser applies every policy it is sent, so the result can only be narrower.
 
