@@ -915,3 +915,53 @@ test('limits.css is a whole number from 1 or false; anything else is a problem a
     rmSync(dir, { recursive: true })
   }
 })
+
+test('favicon is a file under assets/ ending in .ico, .svg or .png; anything else is a problem at its place in culm.json', async () => {
+  const dir = project()
+  try {
+    const read = (favicon: string) =>
+      loadPlugins(
+        dir,
+        files({ 'culm.json': `{ "plugins": [], "favicon": ${favicon} }` }),
+      )
+    for (const [text, id] of [
+      ['"assets/favicon.ico"', 'favicon.ico'],
+      ['"assets/brand/mark.svg"', 'brand/mark.svg'],
+      ['"assets/icon-32.png"', 'icon-32.png'],
+    ] as const) {
+      const r = await read(text)
+      assert.deepEqual(r.problems, [], text)
+      assert.equal(r.config.favicon, id, text)
+    }
+    assert.equal(
+      (await loadPlugins(dir, files({ 'culm.json': '{ "plugins": [] }' })))
+        .config.favicon,
+      undefined,
+    )
+    for (const text of [
+      '"/assets/favicon.ico"',
+      '"/favicon.ico"',
+      '"favicon.ico"',
+      '"assets/../favicon.ico"',
+      '"../assets/favicon.ico"',
+      '"assets/./favicon.ico"',
+      '"https://example.com/favicon.ico"',
+      '"//example.com/assets/favicon.ico"',
+      '"assets/favicon.gif"',
+      '"assets/favicon.ico?v=2"',
+      '"assets/"',
+      '5',
+      'true',
+      'null',
+      '["assets/favicon.ico"]',
+    ]) {
+      const r = await read(text)
+      assert.equal(r.problems.length, 1, text)
+      assert.match(r.problems[0]!.message, /^"favicon" must be/, text)
+      assert.equal(r.problems[0]!.file, 'culm.json', text)
+      assert.equal(r.config.favicon, undefined, text)
+    }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})

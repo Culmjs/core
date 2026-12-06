@@ -663,6 +663,33 @@ test('a page over the CSS ceiling is refused, and builds when culm.json raises o
   )
 })
 
+test('a favicon in culm.json is one icon link in every page head and its file is in the output; a missing file is refused', async () => {
+  const dir = await site()
+  await writeFile(join(dir, 'assets/favicon.ico'), 'ico')
+  await writeFile(
+    join(dir, 'culm.json'),
+    JSON.stringify({ plugins: [], out: 'dist', favicon: 'assets/favicon.ico' }),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const { out } = r
+  for (const f of ['index.html', 'menu/index.html', 'about/index.html']) {
+    const html = await readFile(join(out, f), 'utf8')
+    const head = html.slice(html.indexOf('<head>'), html.indexOf('</head>'))
+    assert.equal(head.match(/<link rel="icon"/g)?.length, 1, f)
+    assert.ok(head.includes('<link rel="icon" href="/assets/favicon.ico">'), f)
+  }
+  assert.equal(await readFile(join(out, 'assets/favicon.ico'), 'utf8'), 'ico')
+
+  await rm(join(dir, 'assets/favicon.ico'))
+  const missing = await buildSite(await openProject(dir))
+  assert.equal(missing.ok, false)
+  assert.ok(
+    !missing.ok && missing.problems.some(p => /favicon/.test(p.message)),
+    JSON.stringify(!missing.ok && missing.problems),
+  )
+})
+
 test('buildSite refuses out escaping the project through a symlinked parent or outside path, and culm.json rejects null bytes in out', async () => {
   const dir = await site()
   const outside = await mkdtemp(join(tmpdir(), 'culm-escape-out-'))

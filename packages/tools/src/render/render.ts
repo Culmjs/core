@@ -104,6 +104,8 @@ export type RenderEnv = {
   icons?: SiteIcons
   /** The site's own ceilings, from culm.json. */
   limits?: Limits
+  /** The favicon from culm.json, as a file id under assets/. */
+  favicon?: string
   assets?(path: string): Promise<Uint8Array | undefined>
   browser?: Browser
   executable?: string
@@ -566,6 +568,7 @@ export async function renderImage(
         ...(fonts ? { fonts } : {}),
         ...(icons ? { icons } : {}),
         ...(env.limits ? { limits: env.limits } : {}),
+        ...(env.favicon ? { favicon: env.favicon } : {}),
       },
     )
     if (!frame.ok) return { ok: false, problems: frame.problems }
@@ -674,6 +677,7 @@ export async function renderImage(
           ...(fonts ? { fonts } : {}),
           ...(icons ? { icons } : {}),
           ...(env.limits ? { limits: env.limits } : {}),
+          ...(env.favicon ? { favicon: env.favicon } : {}),
         },
       )
       if (!frame.ok)
@@ -720,6 +724,7 @@ export async function renderImage(
       ...(fonts ? { fonts } : {}),
       ...(icons ? { icons } : {}),
       ...(env.limits ? { limits: env.limits } : {}),
+      ...(env.favicon ? { favicon: env.favicon } : {}),
     })
     if (!compiled.ok) return { ok: false, problems: compiled.problems }
     html = compiled.html

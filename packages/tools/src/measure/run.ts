@@ -47,6 +47,8 @@ export type MeasureInput = {
   icons?: SiteIcons
   /** The site's own ceilings, from culm.json. */
   limits?: Limits
+  /** The favicon from culm.json, as a file id under assets/. */
+  favicon?: string
   revision: number
   /** Page ids; default: every page that is on. */
   pages?: string[]
@@ -379,6 +381,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       fonts: input.fonts,
       icons: input.icons,
       ...(input.limits ? { limits: input.limits } : {}),
+      ...(input.favicon ? { favicon: input.favicon } : {}),
     }
     const policy = browser
       ? deploymentPolicy(compileSite(doc, compileOptions))

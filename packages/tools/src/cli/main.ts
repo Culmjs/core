@@ -433,6 +433,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         fonts: project?.held.fonts,
         icons: project?.held.icons,
         ...(project?.config.limits ? { limits: project.config.limits } : {}),
+        ...(project?.config.favicon ? { favicon: project.config.favicon } : {}),
         assets: p => readAsset(cwd, p),
         executable: values.chrome,
         images: project?.config.images,
@@ -637,6 +638,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         fonts: project.held.fonts,
         icons: project.held.icons,
         ...(project.config.limits ? { limits: project.config.limits } : {}),
+        ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
         assets: p => readAsset(cwd, p),
       })
       for (const f of report.findings)

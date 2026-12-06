@@ -107,6 +107,8 @@ export type McpOptions = {
   held?(): ReturnType<typeof readHeld>
   /** Folder sites: the ceilings culm.json moves. */
   limits?: Limits
+  /** Folder sites: the favicon culm.json names, as a file id under assets/. */
+  favicon?: string
   /** Absent: `build` returns UNSUPPORTED_CAPABILITY. */
   build?(): Promise<
     { ok: true; manifest: Manifest } | { ok: false; problems: Problem[] }
@@ -1547,6 +1549,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(o.files ? { files: await o.files() } : {}),
           ...(o.held ? await o.held() : {}),
           ...(o.limits ? { limits: o.limits } : {}),
+          ...(o.favicon ? { favicon: o.favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
         }
         const m =
@@ -1727,6 +1730,7 @@ export function createMcpServer(o: McpOptions): Server {
           data: o.data,
           ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
           ...(o.limits ? { limits: o.limits } : {}),
+          ...(o.favicon ? { favicon: o.favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),

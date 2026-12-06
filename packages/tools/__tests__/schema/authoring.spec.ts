@@ -318,7 +318,7 @@ test("the schema holds a tool name to core's grammar", () => {
     assert.equal(named(name), false, JSON.stringify(name))
 })
 
-test('culm.json with only limits, host, images or packages is validated as culm.json, not rejected or masked by site', () => {
+test('culm.json with only limits, host, images, packages or favicon is validated as culm.json, not rejected or masked by site', () => {
   const ok = check(createRegistry())
   for (const valid of [
     { limits: { css: 32000 } },
@@ -326,6 +326,8 @@ test('culm.json with only limits, host, images or packages is validated as culm.
     { host: 'cloudflare' },
     { images: { provider: 'openai', model: 'gpt-image-1' } },
     { packages: { shop: { trusted: true, sources: { items: 'catalog' } } } },
+    { favicon: 'assets/favicon.ico' },
+    { favicon: 'assets/brand/mark.svg' },
   ])
     assert.ok(ok(valid).ok, JSON.stringify(valid))
   for (const invalid of [
@@ -335,6 +337,10 @@ test('culm.json with only limits, host, images or packages is validated as culm.
     { host: 'not-a-host' },
     { images: { provider: 'not-a-provider' } },
     { packages: { shop: { trusted: false } } },
+    { favicon: '/assets/favicon.ico' },
+    { favicon: 'https://example.com/favicon.ico' },
+    { favicon: 'assets/favicon.gif' },
+    { favicon: 5 },
   ])
     assert.equal(ok(invalid).ok, false, JSON.stringify(invalid))
 })

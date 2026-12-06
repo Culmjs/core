@@ -339,6 +339,7 @@ export async function buildSite(
       fonts: project.held.fonts,
       icons: project.held.icons,
       ...(project.config.limits ? { limits: project.config.limits } : {}),
+      ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
     },
     project.config.features?.llms === true ? { llms: true } : undefined,
   )

@@ -371,6 +371,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           'images',
           'features',
           'limits',
+          'favicon',
           'packages',
           'sourceFile',
           'settings',
@@ -416,6 +417,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           },
           additionalProperties: false,
         },
+        // the icon every page names: a file under assets/
+        favicon: {
+          type: 'string',
+          pattern: '^assets/[^?#%]+\\.(?:ico|svg|png)$',
+        },
         // a person's word on agents; `tools` is the key of the same name in site.json, never here
         agents: {
           type: 'object',
@@ -448,6 +454,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         { required: ['images'] },
         { required: ['features'] },
         { required: ['limits'] },
+        { required: ['favicon'] },
         { required: ['packages'] },
         // site.json has `agents` too: here it tells culm.json only where no key of a site is
         {

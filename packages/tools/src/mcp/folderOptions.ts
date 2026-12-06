@@ -141,6 +141,7 @@ export async function folderMcpOptions(
       ),
     held: () => readHeld(cwd),
     ...(project.config.limits ? { limits: project.config.limits } : {}),
+    ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
     assets: (p: string) => readAsset(cwd, p),
     // a problem the store already located stays as it is
     locate: <P extends Problem>(p: P): P =>

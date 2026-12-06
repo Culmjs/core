@@ -134,6 +134,9 @@ export async function startDev(
           fonts: project.held.fonts,
           icons: project.held.icons,
           ...(project.config.limits ? { limits: project.config.limits } : {}),
+          ...(project.config.favicon
+            ? { favicon: project.config.favicon }
+            : {}),
         })
         found = [
           ...slugProblems(loaded.doc, loaded),

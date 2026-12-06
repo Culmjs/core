@@ -268,6 +268,8 @@ export type ProjectConfig = {
   features?: { llms?: boolean }
   /** The CSS ceiling of a page, when the site moves it: a whole number from 1, or `false` for none. */
   limits?: Limits
+  /** The favicon, as the file id under assets/ that compile options take: culm.json's `assets/favicon.ico` is `favicon.ico`. */
+  favicon?: string
 }
 
 /**
@@ -369,7 +371,8 @@ export async function loadPlugins(
     } else if (!isObj(value))
       bad('INVALID_DOCUMENT', 'culm.json must be an object.')
     else {
-      const { plugins, out, images, features, host, agents, limits } = value
+      const { plugins, out, images, features, host, agents, limits, favicon } =
+        value
       if (agents !== undefined) {
         if (
           isObj(agents) &&
@@ -440,6 +443,20 @@ export async function loadPlugins(
               ['limits', 'css'],
             )
         }
+      }
+      if (favicon !== undefined) {
+        if (
+          typeof favicon === 'string' &&
+          /^assets\/[^?#%\\\0-\x1f]+\.(?:ico|svg|png)$/.test(favicon) &&
+          favicon.split('/').every(s => s !== '' && s !== '.' && s !== '..')
+        )
+          config.favicon = favicon.slice('assets/'.length)
+        else
+          bad(
+            'INVALID_DOCUMENT',
+            '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".',
+            ['favicon'],
+          )
       }
       if (images !== undefined) {
         if (!isObj(images))
