@@ -43,7 +43,8 @@ const HIDDEN = new RegExp(
     [0xe0000, 0xe007f],
   ]
     .map(([a, b]) => `\\u{${a!.toString(16)}}-\\u{${b!.toString(16)}}`)
-    .join('')}]`,
+    // and all that Unicode itself says is not shown: fillers, every variation selector, joiners, the tags past U+E007F
+    .join('')}\\p{Default_Ignorable_Code_Point}\\p{Cf}]`,
   'gu',
 )
 

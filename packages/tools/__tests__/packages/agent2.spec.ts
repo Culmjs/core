@@ -169,6 +169,25 @@ test("the facts an agent is given of a package label its addresses as the author
   assert.match(f.addresses[20]!, /5 more/)
 })
 
+// code points that take no room or show as a blank on a terminal, each of which a JavaScript name or text may hold
+const BLANK = [
+  0x34f, 0x115f, 0x1160, 0x17b4, 0x180b, 0x180e, 0x180f, 0x2065, 0x3164, 0xfe00,
+  0xfe0e, 0xffa0, 0xfff0, 0xfff9, 0xfffb, 0xe0080, 0xe0100, 0xe0fff,
+]
+
+test('the approval screen escapes every code point that is not shown, and leaves what a person can see as it is', () => {
+  for (const cp of BLANK) {
+    const hex = cp.toString(16)
+    assert.equal(
+      visible(`fe${String.fromCodePoint(cp)}tch(`),
+      `fe\\u{${hex}}tch(`,
+      hex,
+    )
+  }
+  const seen = 'const 가격 = "naïve 😀";\n\tfetch(x) // 日本語 العربية'
+  assert.equal(visible(seen), seen)
+})
+
 test('the approval screen shows a path, a note and a cut as what they are: line breaks, tags, soft hyphens and variation selectors are escaped, and a cut says so', async () => {
   assert.equal(line('a\nb\tc', 10), 'a\\u{a}b\\u{9}c')
   assert.equal(line('ab­c️d', 10), 'ab\\u{ad}c\\u{fe0f}d')

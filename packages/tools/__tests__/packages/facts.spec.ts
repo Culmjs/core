@@ -224,6 +224,12 @@ test('short: one line, cut, and without bidirectional or zero-width characters',
   assert.equal(short('a\u061cb\u2060c\u2061d\u2062e\u2063f\u2064g'), 'abcdefg')
   assert.equal(short('x\ny\u0000z'), 'x y z')
   assert.equal(short('abcdef', 3), 'abc')
+  // blanks that are not marks of direction or width: Hangul fillers, variation selectors, a grapheme joiner, tags past U+E007F
+  assert.equal(
+    short('a\u3164b\u115fc\u1160d\uffa0e\ufe00f\u034fg\u180bh\u{e0100}i'),
+    'abcdefghi',
+  )
+  assert.equal(short('가격 naïve 😀 日本語'), '가격 naïve 😀 日本語')
 })
 
 test('acts: listed per island from its descriptor, left out when there are none, and cut and labelled for an agent', () => {
