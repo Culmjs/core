@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { KINDS, createRegistry, emptySite } from '@culmjs/core'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
+import { buildWrite } from '../../src/jsx/write.ts'
+import { parseJsx } from '../../src/jsx/parse.ts'
 
 const reg = createRegistry()
 const doc = () => {
@@ -77,4 +79,112 @@ test('normalise: a style value of 100,000 characters is read in well under a sec
   }
   assert.deepEqual(slow, [])
   assert.deepEqual(long, [])
+})
+
+const addedIds = (b: ReturnType<typeof buildWrite>): string[] => {
+  assert.ok(b.ok, JSON.stringify(b).slice(0, 400))
+  const ids: string[] = []
+  const walk = (n: { id: string; children?: unknown[] }) => {
+    ids.push(n.id)
+    for (const c of n.children ?? []) walk(c as never)
+  }
+  for (const o of b.ops) if (o.op === 'add') walk(o.node as never)
+  return ids
+}
+
+test('tree: nodes with the same words get the ids base, base2, base3 and so on, past a thousand and around ids that are taken', () => {
+  // 17 characters of kind and words, so the number cuts into the base from 1000 on
+  const many = addedIds(
+    buildWrite(doc(), reg, {
+      page: 'home',
+      jsx: '<Text>alphabet soups</Text>'.repeat(1100),
+    }),
+  )
+  const base = many[0]!
+  assert.equal(base.length, 17)
+  assert.deepEqual(
+    many,
+    Array.from({ length: 1100 }, (_, i) =>
+      i === 0 ? base : base.slice(0, 20 - String(i + 1).length) + (i + 1),
+    ),
+  )
+
+  // `texthi2` is given by the write itself and `texthi` is on the page and replaced, so it is free again
+  const d = doc()
+  d.pages[0]!.root.children = [
+    { id: 'texthi', kind: 'column', name: 'Column', slot: {} },
+  ]
+  const mixed = addedIds(
+    buildWrite(d, reg, {
+      page: 'home',
+      jsx: '<Text>hi</Text><Text id="texthi2">hi</Text><Text>hi</Text><Row><Text>hi</Text></Row><Text>yo</Text><Text>hi</Text>',
+    }),
+  )
+  assert.deepEqual(mixed, [
+    'texthi',
+    'texthi2',
+    'texthi3',
+    'rowhi',
+    'texthi4',
+    'textyo',
+    'texthi5',
+  ])
+})
+
+test('tree: a write of thousands of elements with the same words is answered in seconds', () => {
+  // Before, each of these took from 6 seconds to over a minute, and four times as long for twice the elements.
+  const n = 20_000
+  const text = { kind: 'text', text: 'a' }
+  const cases: Record<string, () => unknown> = {
+    html: () =>
+      buildWrite(doc(), reg, { page: 'home', html: '<p>a</p>'.repeat(n) }),
+    jsx: () =>
+      buildWrite(doc(), reg, { page: 'home', jsx: '<Text>a</Text>'.repeat(n) }),
+    'jsx in a column': () =>
+      buildWrite(doc(), reg, {
+        page: 'home',
+        jsx: `<Column>${'<Text>a</Text>'.repeat(n)}</Column>`,
+      }),
+    'one insert': () =>
+      buildRequest(
+        doc(),
+        reg,
+        {
+          page: 'home',
+          ops: [
+            {
+              op: 'insert',
+              node: { kind: 'column', children: Array(n).fill(text) },
+            },
+          ],
+        },
+        { convert: true },
+      ),
+  }
+  for (const [name, run] of Object.entries(cases)) {
+    const started = performance.now()
+    run()
+    const took = performance.now() - started
+    assert.ok(took < 3000, `${name}: ${Math.round(took)} ms`)
+  }
+})
+
+test('parse: every element and setting keeps its line and column, and so does a string that is not closed', () => {
+  const [a] = parseJsx(
+    '<Column>\n  <Text level="h1"\n    id="t">Hi</Text>\n  <Row />\n</Column>',
+  )
+  const [t, r] = a!.children as [typeof a, typeof a]
+  assert.deepEqual(a!.at, { line: 1, col: 1 })
+  assert.deepEqual(t!.at, { line: 2, col: 3 })
+  assert.deepEqual(t!.attrs.get('level')!.at, { line: 2, col: 9 })
+  assert.deepEqual(t!.attrs.get('id')!.at, { line: 3, col: 5 })
+  assert.deepEqual(r!.at, { line: 4, col: 3 })
+  assert.throws(
+    () =>
+      parseJsx('<Column>\n  <Text>ok</Text>\n  <Text label="open>\n</Column>'),
+    (e: { at?: unknown }) => {
+      assert.deepEqual(e.at, { line: 3, col: 15 })
+      return true
+    },
+  )
 })

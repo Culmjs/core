@@ -87,14 +87,18 @@ export function parseJsx(src: string): El[] {
       col: 1,
     })
   let i = 0
+  // Places are asked for from the start of the source to its end, so the count goes on from the last one and does not start again each time.
+  let last = { at: 0, line: 1, col: 1 }
   const loc = (at = i): Loc => {
-    let line = 1
-    let col = 1
-    for (let k = 0; k < at && k < src.length; k++)
+    if (at < last.at) last = { at: 0, line: 1, col: 1 }
+    let { line, col } = last
+    const end = Math.min(at, src.length)
+    for (let k = last.at; k < end; k++)
       if (src[k] === '\n') {
         line++
         col = 1
       } else col++
+    last = { at: end, line, col }
     return { line, col }
   }
   const fail = (message: string, at = i): never => {

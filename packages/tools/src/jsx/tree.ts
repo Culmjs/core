@@ -701,6 +701,8 @@ export function reconcile(
   const free = (id: string) => !used.has(id) || reusable.has(id)
   const byId = new Map<string, Want>()
   const seen = new Set<string>()
+  // the number to try next for a base: every lower one is taken and stays taken, so a thousand nodes with the same words are not a million tries
+  const nextK = new Map<string, number>()
   const readable = (w: Want) => {
     const head =
       w.kind === 'text' && /^h[1-6]$/.test(String(w.props.level))
@@ -709,8 +711,10 @@ export function reconcile(
     const words = idWords(w).slice(0, 3).join('')
     const base = (head + words).slice(0, 17)
     let id = base
-    for (let k = 2; !free(id) || seen.has(id); k++)
+    let k = nextK.get(base) ?? 2
+    for (; !free(id) || seen.has(id); k++)
       id = base.slice(0, 20 - String(k).length) + k
+    nextK.set(base, k)
     return id
   }
   const idsOf = (ws: Want[]) => {
