@@ -494,6 +494,29 @@ test("npm_reads_no_config_above_scratch: a node_modules folder and an .npmrc abo
   added(await withEnv({ TMPDIR: tmp }, () => addPackage(dir, repo.spec)))
 })
 
+test("git_template_runs_nothing: a GIT_TEMPLATE_DIR of the person's, whose config holds a filter the package's .gitattributes names and whose hook runs on checkout, runs nothing (real git)", async () => {
+  const marks = await scratch('marks')
+  const hook = (name: string) =>
+    `#!/bin/sh\ntouch '${join(marks, name)}'\ncat\n`
+  const template = await scratch('template')
+  await mkdir(join(template, 'hooks'))
+  await writeFile(join(template, 'hooks/post-checkout'), hook('hook'), {
+    mode: 0o755,
+  })
+  await writeFile(join(template, 'smudge.sh'), hook('smudge'), { mode: 0o755 })
+  await writeFile(
+    join(template, 'config'),
+    `[filter "culmmark"]\n\tsmudge = '${join(template, 'smudge.sh')}'\n[core]\n\thooksPath = ${join(template, 'hooks')}\n`,
+  )
+  const files = await fixtureFiles()
+  files.set('.gitattributes', '* filter=culmmark\n')
+  const repo = await bareRepo(files)
+  await withEnv({ GIT_TEMPLATE_DIR: template }, async () =>
+    addPackage(await project(), repo.spec),
+  )
+  assert.deepEqual(await listing(marks), [], 'nothing ran')
+})
+
 test("git_fetch_keeps_to_its_folder: a GIT_DIR or GIT_WORK_TREE of the person's does not take the fetch into their repository", async () => {
   const repo = await bareRepo(await fixtureFiles())
   const decoy = await bareRepo(new Map([['a.txt', 'a']]))

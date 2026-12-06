@@ -583,7 +583,8 @@ export async function fetchCommit(
     })
   await mkdir(src)
   await mkdir(home)
-  await git(['init', '-q'], local)
+  // no template: GIT_TEMPLATE_DIR would copy in a config whose filter the package's .gitattributes names
+  await git(['init', '-q', '--template='], local)
   // the fetch alone uses the person's git config (their credentials); an agent's uses none
   const fetch = (what: string[]) =>
     git(
