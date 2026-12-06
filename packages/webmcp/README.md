@@ -6,9 +6,9 @@ The tools are proved only in Chromium launched with `--enable-features=WebMCPTes
 
 ## Set up
 
-Nothing is on npm yet. In a checkout of this repository run `npm run pack:all`, which writes the tarballs to `.pack/` ([first run](../../docs/overview.md#first-run) makes a site from them). Then, in the site folder:
+In the site folder:
 
-1. `npm install <checkout>/.pack/culmjs-webmcp-0.0.0.tgz`. `culm init` does not add this package.
+1. `npm install @culmjs/webmcp@beta`. `culm init` does not add this package.
 2. In `culm.json`, add the package to `plugins`: `"plugins": ["@culmjs/webmcp"]`.
 3. Run `culm agents on` and type the site's name. It needs a terminal.
 

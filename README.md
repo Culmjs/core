@@ -7,6 +7,17 @@
 
 Culm is a local JavaScript framework for building static websites with an agent. A site is an editable document. The agent writes custom sections, Culm validates the changes, and the compiler produces HTML and CSS. Pages need no framework runtime or hydration.
 
+## Start a site from npm
+
+Requires Node.js 22.18 or later. The packages are a beta, published under the `beta` tag.
+
+```sh
+npx -p @culmjs/tools@beta culm init my-site
+cd my-site
+npm install
+npx culm dev
+```
+
 ## Start a site from this checkout
 
 Requires Node.js 22.18 or later. From the repository root:

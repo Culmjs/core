@@ -6,7 +6,7 @@ A surface is a one-page Culm document that a product draws in part of its own pa
 
 ## Set up
 
-Nothing is on npm yet. In a checkout of this repository run `npm run pack:all`, which writes the tarballs to `.pack/`. Install `.pack/culmjs-surface-0.0.0.tgz`. `@culmjs/core` is a peer dependency: install `.pack/culmjs-core-0.0.0.tgz` too. Node 22.18 or later.
+Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs/core` is a peer dependency of the same version. Node 22.18 or later.
 
 | Entry                      | Where   | What it holds                                                                                                                                                                                                                   |
 | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
