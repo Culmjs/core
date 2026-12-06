@@ -1,6 +1,23 @@
+<p align="center">
+  <a href="https://culm.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Culmjs/core/main/docs/brand/culm-logo-reverse.svg">
+      <img src="https://raw.githubusercontent.com/Culmjs/core/main/docs/brand/culm-logo.svg" alt="Culm" width="240">
+    </picture>
+  </a>
+</p>
+
 # @culmjs/webmcp
 
-Experimental. A Culm plug-in whose one content is a script that registers a page's [declared tools](../../docs/app/actions.md) with the browser's `document.modelContext`. A browser without `document.modelContext` gets no tools: the script returns at once.
+Experimental. A Culm plug-in whose one content is a script that registers a page's [declared tools](https://github.com/Culmjs/core/blob/main/docs/app/actions.md) with the browser's `document.modelContext`. A browser without `document.modelContext` gets no tools: the script returns at once.
+
+<p>
+  <a href="https://www.npmjs.com/package/@culmjs/webmcp"><img alt="npm" src="https://img.shields.io/npm/v/@culmjs/webmcp/beta?label=npm%20beta&color=FF9400&labelColor=262626"></a>
+  <a href="https://github.com/Culmjs/core/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Culmjs/core/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Culmjs/core/blob/main/LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-FF9400?labelColor=262626"></a>
+</p>
+
+[Website](https://culm.dev) · [Documentation](https://docs.culm.dev) · [Source](https://github.com/Culmjs/core) · [Issues](https://github.com/Culmjs/core/issues)
 
 The tools are proved only in Chromium launched with `--enable-features=WebMCPTesting` (HeadlessChrome 156). No trial token has been tried. Safari and Firefox were not run.
 
@@ -22,14 +39,14 @@ A class `read` tool carries the read-only hint and a class `send` tool the conse
 
 ## What a call does
 
-| Tool                | What the script does                                                                    | Result                     |
-| ------------------- | --------------------------------------------------------------------------------------- | -------------------------- |
-| Click               | Clicks the element                                                                      | `{ "state": … }` or `{}`   |
-| Live form           | Sets the fields, checks the form's validity, calls `requestSubmit()`                    | `{ "state": … }`           |
-| Static form         | The same                                                                                | None: the page navigates   |
-| Form that waits     | Sets the fields and focuses the form's first `[type=submit]` button. Sends nothing      | `{ "pending": "visitor" }` |
-| Trigger-loaded node | Sets and checks the form on or around the node, if any, then presses the firing element | `{ "state": … }`           |
-| Act of an island    | Dispatches [`culm-act`](../../docs/app/islands.md#acts) on the island's element         | The island's reply         |
+| Tool                | What the script does                                                                                               | Result                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| Click               | Clicks the element                                                                                                 | `{ "state": … }` or `{}`   |
+| Live form           | Sets the fields, checks the form's validity, calls `requestSubmit()`                                               | `{ "state": … }`           |
+| Static form         | The same                                                                                                           | None: the page navigates   |
+| Form that waits     | Sets the fields and focuses the form's first `[type=submit]` button. Sends nothing                                 | `{ "pending": "visitor" }` |
+| Trigger-loaded node | Sets and checks the form on or around the node, if any, then presses the firing element                            | `{ "state": … }`           |
+| Act of an island    | Dispatches [`culm-act`](https://github.com/Culmjs/core/blob/main/docs/app/islands.md#acts) on the island's element | The island's reply         |
 
 - A click on a tool that changes a state returns `{ "state": … }`, the state's new value (`null` if no element around the button holds it). Any other click returns `{}`.
 - A live result's state is `ready`, `empty` or `error`, written by the live script when the request settles. A click, form or trigger result holds no text the backend sent. An act's result is whatever the island replies.

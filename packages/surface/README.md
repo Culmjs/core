@@ -1,8 +1,25 @@
+<p align="center">
+  <a href="https://culm.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Culmjs/core/main/docs/brand/culm-logo-reverse.svg">
+      <img src="https://raw.githubusercontent.com/Culmjs/core/main/docs/brand/culm-logo.svg" alt="Culm" width="240">
+    </picture>
+  </a>
+</p>
+
 # @culmjs/surface
 
 Experimental. Server mode: `createSurface` in Node. Client mode: the same `createSurface`, loaded in the browser from `@culmjs/surface/client`. Either way the browser runs `mountSurface`. Proved only in Chromium.
 
-A surface is a one-page Culm document that a product draws in part of its own page. [surfaces.md](../../docs/app/surfaces.md) is the behaviour reference: the profile, the operations, the refusals, the patch and the mount.
+<p>
+  <a href="https://www.npmjs.com/package/@culmjs/surface"><img alt="npm" src="https://img.shields.io/npm/v/@culmjs/surface/beta?label=npm%20beta&color=FF9400&labelColor=262626"></a>
+  <a href="https://github.com/Culmjs/core/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Culmjs/core/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Culmjs/core/blob/main/LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-FF9400?labelColor=262626"></a>
+</p>
+
+[Website](https://culm.dev) · [Documentation](https://docs.culm.dev) · [Source](https://github.com/Culmjs/core) · [Issues](https://github.com/Culmjs/core/issues)
+
+A surface is a one-page Culm document that a product draws in part of its own page. [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md) is the behaviour reference: the profile, the operations, the refusals, the patch and the mount.
 
 ## Set up
 
@@ -13,7 +30,7 @@ Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs
 | `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
 | `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                  |
 | `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                                                                                                                      |
-| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](../../docs/app/generative-ui.md#mcp-apps-view)                                                  |
+| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)               |
 
 ## Server mode
 
@@ -58,7 +75,7 @@ if (result.ok) {
 Options of `createSurface`:
 
 - `registry`: the registry the document is checked and drawn with.
-- `profile`: `{ kinds, blocks, layout, elements, depth }`. See [the profile](../../docs/app/surfaces.md#profile-and-limits).
+- `profile`: `{ kinds, blocks, layout, elements, depth }`. See [the profile](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#profile-and-limits).
 - `look`: a Culm site's look. Give either `look` or `document`.
 - `document`: a saved `SiteDocument`, instead of `look`.
 - `revision`: the saved document's revision. Only with `document`.
@@ -91,7 +108,7 @@ How a patch gets from the server to `view.patch` is the product's own transport.
 - `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it.
 - `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
 
-Behaviour of the patch and the mount: [the patch](../../docs/app/surfaces.md#the-patch), [the mount](../../docs/app/surfaces.md#the-mount).
+Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-patch), [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).
 
 ## Client mode
 
@@ -105,17 +122,17 @@ const { createSurface, createRegistry } =
 Then make the surface with the same calls as in server mode, and send each patch to `view.patch` as above.
 
 - Use the `createRegistry` this module exports, not a second copy of `@culmjs/core`.
-- The module is large ([limits.md](../../docs/app/limits.md#culmjssurface)), so load it only when needed.
+- The module is large ([limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md#culmjssurface)), so load it only when needed.
 - It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
 - Values from `onAction` must still be checked by your server.
 
 ## Package pieces
 
-`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](../../docs/app/surfaces.md#package-pieces). The client bundle is 129,137 B Brotli with this (ceiling 135,000).
+`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is 129,137 B Brotli with this (ceiling 135,000).
 
 ## Streaming
 
-A model can write operations one per line. `surface.stream()` checks and applies each line as it arrives, in both modes. The rules are in [generative-ui.md](../../docs/app/generative-ui.md).
+A model can write operations one per line. `surface.stream()` checks and applies each line as it arrives, in both modes. The rules are in [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md).
 
 ```ts
 import { describeSurface } from '@culmjs/surface' // Node entry only
@@ -133,7 +150,7 @@ for await (const chunk of reply) {
 stream.close()
 ```
 
-`surface.stream({ spelling: 'outline' })` reads an indented outline instead, one line per node, with the same checks and ceilings; give the model `describeSurface(registry, profile, { spelling: 'outline' }).text`. A section is applied one line late. The outline is in the Node entry only; in client mode `stream({ spelling: 'outline' })` throws a `TypeError`. See [the outline spelling](../../docs/app/generative-ui.md#the-outline-spelling).
+`surface.stream({ spelling: 'outline' })` reads an indented outline instead, one line per node, with the same checks and ceilings; give the model `describeSurface(registry, profile, { spelling: 'outline' }).text`. A section is applied one line late. The outline is in the Node entry only; in client mode `stream({ spelling: 'outline' })` throws a `TypeError`. See [the outline spelling](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#the-outline-spelling).
 
 In the browser, queue the patches and apply them in one animation frame. `view.patch` stays synchronous; the frame only groups the work:
 
@@ -185,4 +202,4 @@ Files load only from what `links.file` returns, and fonts only from `fontBase`, 
 - Compiling is synchronous and blocks the server's event loop (in client mode, the page's main thread). Limit how many surfaces a server runs at once.
 - State lives in one process. Keep one instance per surface, or restore from `state()`.
 - Not built for a surface inside a Culm-built page or a frame, except the MCP Apps view (`@culmjs/surface/mcp-apps`).
-- Ceilings and measured figures: [limits.md](../../docs/app/limits.md#culmjssurface). What the browser cannot stop: [surfaces.md](../../docs/app/surfaces.md#not-prevented). What was not tested: [surfaces.md](../../docs/app/surfaces.md#not-tested).
+- Ceilings and measured figures: [limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md#culmjssurface). What the browser cannot stop: [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#not-prevented). What was not tested: [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#not-tested).
