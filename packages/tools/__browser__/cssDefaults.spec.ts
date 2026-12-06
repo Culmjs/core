@@ -55,6 +55,9 @@ function written(jsx: string, page = 'home', from?: SiteDocument) {
 }
 
 type Box = { x: number; y: number; w: number; h: number }
+/** Every file under /assets/: a 3:2 picture. */
+const PICTURE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#888"/></svg>'
 /** The page at a width: the box of every node, and the answer of a script run in it. */
 async function laidOut<T = never>(
   doc: SiteDocument,
@@ -72,7 +75,9 @@ async function laidOut<T = never>(
     await page.answer(async url =>
       new URL(url).pathname === '/'
         ? { type: 'text/html; charset=utf-8', body: out.html }
-        : undefined,
+        : new URL(url).pathname.startsWith('/assets/')
+          ? { type: 'image/svg+xml', body: PICTURE }
+          : undefined,
     )
     assert.ok((await page.goto('https://site.culm.invalid/', 15000)).ok)
     await page.setViewport(width, 900)
@@ -199,4 +204,19 @@ test('a sidebar header whose bar says height fill is as tall as the window at 12
   const b = at.box('sidebar')
   assert.equal(b.w, 320)
   assert.equal(b.h, 900)
+})
+
+test('a picture with a width and height wider than the phone keeps its shape, and a height style still sets its height', async () => {
+  const doc = written(
+    `<Column style={{width:"fill"}}><Image id="pic" assetId="hero.svg" alt="A hill" width={1200} height={800}/><Image id="set" assetId="hero.svg" alt="A hill" width={1200} height={800} style={{height:100}}/></Column>`,
+  )
+  const at = await laidOut(
+    doc,
+    390,
+    `document.querySelector('img').decode().then(()=>0)`,
+  )
+  const pic = at.box('pic')
+  assert.ok(pic.w <= 390, `width ${pic.w}`)
+  assert.ok(Math.abs(pic.w / pic.h - 1.5) < 0.01, `${pic.w}x${pic.h}`)
+  assert.equal(at.box('set').h, 100)
 })
