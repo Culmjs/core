@@ -129,7 +129,7 @@ function resolveVars(text: string, vars: Record<string, string>): string {
   let out = text
   for (let pass = 0; pass < 4; pass++) {
     const next = out.replace(
-      /var\((--s-[a-z0-9-]+)(?:,((?:[^()]+|\([^()]*\))+))?\)/g,
+      /var\((--s-[a-z0-9-]+)(?:,((?:[^()]|\([^()]*\))+))?\)/g,
       (full, name: string, fallback?: string) =>
         Object.hasOwn(vars, name)
           ? vars[name]!

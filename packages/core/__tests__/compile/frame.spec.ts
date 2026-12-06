@@ -128,3 +128,36 @@ test('compileFrame rejects null or non-object node cleanly instead of throwing',
     if (!res.ok) assert.equal(res.problems[0]!.code, 'INVALID_DOCUMENT')
   }
 })
+
+test('compileFrame svg: a label that opens a var() it never closes renders at once, and tokens still resolve', () => {
+  // 28 fill characters took the old pattern about 4 s and doubled with each one more; a finite size so a regression fails and does not hang.
+  const label = 'var(--s-a,' + 'a'.repeat(28) + '(('
+  const started = performance.now()
+  const res = compileFrame(
+    {
+      node: shape({
+        geometry: { type: 'scene', view: [200, 200] },
+        label,
+        marks: [
+          { rect: [0, 0, 50, 50], fill: 'brand' },
+          {
+            label: 'Chart colours use var(--s-brand, with a fallback',
+            at: [5, 5],
+          },
+        ],
+      }),
+      width: 200,
+      height: 200,
+      look: LOOK,
+      format: 'svg',
+    },
+    { registry: reg },
+  )
+  const took = performance.now() - started
+  assert.equal(res.ok, true, JSON.stringify(!res.ok && res.problems))
+  if (!res.ok) return
+  assert.ok(took < 1500, `render took ${Math.round(took)} ms`)
+  assert.ok(res.svg!.includes(label))
+  assert.ok(res.svg!.includes('var(--s-brand, with a fallback'))
+  assert.doesNotMatch(res.svg!, /fill="var\(/)
+})
