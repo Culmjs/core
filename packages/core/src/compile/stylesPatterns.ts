@@ -120,7 +120,9 @@ export function tileLayers(
   const inkVar = color === 'ink' ? 'var(--s-ink)' : 'var(--s-brand)'
   const t = tile !== undefined && Object.hasOwn(TILE, tile) ? tile : 'dots'
   const s =
-    typeof size === 'number' ? Math.min(96, Math.max(4, size)) : TILE_SIZE[t]
+    typeof size === 'number' && Number.isFinite(size)
+      ? Math.min(96, Math.max(4, size))
+      : TILE_SIZE[t]
   const pct = Math.min(100, Math.max(5, Number(strength) || 0))
   const want = color === 'ink' ? ink : brand,
     hex = /^#[0-9a-f]{3,8}$/i.test(want) ? want : '#000000'

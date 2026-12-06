@@ -64,12 +64,15 @@ function islandIdentity(doc: SiteDocument, registry: Registry) {
   const names = new Set<string>()
   const seen = new Set<unknown>()
   let uses = false
+  let hasIsland = false
   function walk(node: Node | undefined) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
     if (node.kind === 'instance') uses = true
-    const name = node.kind === 'island' ? node.props?.island : undefined
-    if (typeof name === 'string') names.add(name)
+    if (node.kind === 'island') {
+      hasIsland = true
+      if (typeof node.props?.island === 'string') names.add(node.props.island)
+    }
     if (Array.isArray(node.children)) for (const c of node.children) walk(c)
   }
   for (const p of doc.pages ?? []) walk(p?.root)
@@ -78,7 +81,7 @@ function islandIdentity(doc: SiteDocument, registry: Registry) {
   for (const c of Object.values(doc.components ?? {})) walk(c?.root)
   const used = registry
     .islands()
-    .filter(i => names.size > 0 && (uses || names.has(i.name)))
+    .filter(i => (hasIsland && uses) || names.has(i.name))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   return used.length ? used : undefined
 }

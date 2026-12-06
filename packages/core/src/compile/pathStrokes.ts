@@ -72,12 +72,10 @@ export function subpaths(d: string): string[] | undefined {
       // Subsequent coordinate pairs on this moveto remain implicit lineto's.
       prefix = `M${x} ${y}`
       start = at
-      if (relative) {
-        skip()
-        if (at < d.length && !/[a-z]/i.test(d[at])) {
-          prefix += 'l'
-          start = at
-        }
+      skip()
+      if (at < d.length && !/[a-z]/i.test(d[at])) {
+        prefix += relative ? 'l' : 'L'
+        start = at
       }
     }
   }

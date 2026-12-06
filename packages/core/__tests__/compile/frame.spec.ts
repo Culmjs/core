@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { compileFrame, type Node } from '../../src/index.ts'
+import { LOOK, node, sampleRegistry, text } from '../kit.ts'
+
+const reg = sampleRegistry()
+const shape = (props: Record<string, unknown>, id = 's'): Node => ({
+  id,
+  kind: 'shape',
+  name: id,
+  slot: {},
+  props: props as never,
+})
+
+test('compileFrame svg output restores XML camelCase tags and attributes without touching text content', () => {
+  const n = shape({
+    geometry: { type: 'scene', view: [240, 240] },
+    blur: 3,
+    grain: 0.5,
+    marks: [
+      {
+        rect: [0, 0, 240, 240, 8],
+        fill: {
+          radial: [0.5, 0.5, 0.7],
+          stops: [
+            { color: 'brand', at: 0, alpha: 0.8 },
+            { color: 'accent', at: 100 },
+          ],
+        },
+      },
+      {
+        ellipse: [120, 120, 60, 40],
+        fill: { from: 'brand', to: 'ink', angle: 45 },
+      },
+      { label: 'lineargradient stddeviation', at: [120, 120] },
+    ],
+  })
+  const res = compileFrame(
+    { node: n, width: 240, height: 240, look: LOOK, format: 'svg' },
+    { registry: reg },
+  )
+  assert.equal(res.ok, true)
+  if (!res.ok) return
+  const svg = res.svg!
+  // Exact XML-case tags and attributes
+  assert.match(svg, /<radialGradient\b/)
+  assert.match(svg, /<\/radialGradient>/)
+  assert.match(svg, /<linearGradient\b/)
+  assert.match(svg, /<\/linearGradient>/)
+  assert.match(svg, /<feGaussianBlur\b[^>]* stdDeviation="3"/)
+  assert.match(
+    svg,
+    /<feTurbulence\b[^>]* baseFrequency="0\.85"[^>]* numOctaves="3"/,
+  )
+  assert.match(svg, /<feColorMatrix\b/)
+  assert.match(svg, /<feComposite\b/)
+  assert.match(svg, /<feBlend\b/)
+  // No broken HTML5-lowercased XML tags or attributes left behind
+  assert.doesNotMatch(
+    svg,
+    /<\/?(?:lineargradient|radialgradient|fegaussianblur|feturbulence|fecolormatrix|fecomposite|feblend)\b/,
+  )
+  assert.doesNotMatch(
+    svg,
+    / (?:stddeviation|basefrequency|numoctaves|startoffset)=/,
+  )
+  // Author text content mentioning lowercase SVG names stays verbatim
+  assert.match(svg, />lineargradient stddeviation<\/text>/)
+  // Look tokens resolved (including accent falling back to brand when look.accent is unset)
+  assert.doesNotMatch(svg, /var\(--s-/)
+})
+
+test('compileFrame svg output restores textPath and startOffset on stamp shapes', () => {
+  const stamp = shape({
+    geometry: {
+      type: 'stamp',
+      text: 'CULM CORE',
+      center: '2026',
+    },
+  })
+  const res = compileFrame(
+    { node: stamp, width: 200, height: 200, look: LOOK, format: 'svg' },
+    { registry: reg },
+  )
+  assert.equal(res.ok, true)
+  if (!res.ok) return
+  assert.match(res.svg!, /<textPath\b[^>]* startOffset="50%"/)
+  assert.match(res.svg!, /<\/textPath>/)
+  assert.doesNotMatch(res.svg!, /<\/?textpath\b| startoffset=/)
+})
+
+test('compileFrame avoids id collision when input node or descendant uses id "homeroot"', () => {
+  const direct = compileFrame(
+    {
+      node: shape({ geometry: { type: 'ellipse' } }, 'homeroot'),
+      width: 120,
+      height: 120,
+      format: 'svg',
+    },
+    { registry: reg },
+  )
+  assert.equal(direct.ok, true, JSON.stringify(!direct.ok && direct.problems))
+  if (direct.ok) assert.notEqual(direct.doc.pages[0]!.root.id, 'homeroot')
+
+  const nested = compileFrame(
+    {
+      node: node('outer', 'column', [text('homeroot', 'Hello')]),
+      width: 320,
+      height: 200,
+      format: 'html',
+    },
+    { registry: reg },
+  )
+  assert.equal(nested.ok, true, JSON.stringify(!nested.ok && nested.problems))
+  if (nested.ok) {
+    assert.notEqual(nested.doc.pages[0]!.root.id, 'homeroot')
+    assert.match(nested.html!, /Hello/)
+  }
+})
+
+test('compileFrame rejects null or non-object node cleanly instead of throwing', () => {
+  for (const bad of [null, undefined, 'shape', 42]) {
+    const res = compileFrame(
+      { node: bad as never, width: 200, height: 200, format: 'svg' },
+      { registry: reg },
+    )
+    assert.equal(res.ok, false)
+    if (!res.ok) assert.equal(res.problems[0]!.code, 'INVALID_DOCUMENT')
+  }
+})

@@ -1,5 +1,6 @@
 import {
   emptySite,
+  walk,
   type FontRef,
   type Look,
   type Node,
@@ -90,11 +91,45 @@ function tokenMap(
   return vars
 }
 
+const SVG_TAGS: Record<string, string> = {
+  lineargradient: 'linearGradient',
+  radialgradient: 'radialGradient',
+  fegaussianblur: 'feGaussianBlur',
+  feturbulence: 'feTurbulence',
+  fecolormatrix: 'feColorMatrix',
+  fecomposite: 'feComposite',
+  feblend: 'feBlend',
+  textpath: 'textPath',
+}
+const SVG_ATTRS: Record<string, string> = {
+  stddeviation: 'stdDeviation',
+  basefrequency: 'baseFrequency',
+  numoctaves: 'numOctaves',
+  startoffset: 'startOffset',
+}
+
+/** Restore SVG XML camelCase tag and attribute names lowercased for HTML5 output. */
+function svgXmlCase(svg: string): string {
+  return svg.replace(
+    /<(\/?)([a-z]+)([^>]*)>/g,
+    (_m, close: string, tag: string, attrs: string) => {
+      const fixedTag = Object.hasOwn(SVG_TAGS, tag) ? SVG_TAGS[tag]! : tag
+      if (close || !attrs) return `<${close}${fixedTag}${attrs}>`
+      const fixedAttrs = attrs.replace(
+        /(\s+)([a-zA-Z][a-zA-Z0-9:-]*)(="[^"]*")/g,
+        (_a, sp: string, name: string, val: string) =>
+          `${sp}${Object.hasOwn(SVG_ATTRS, name) ? SVG_ATTRS[name]! : name}${val}`,
+      )
+      return `<${fixedTag}${fixedAttrs}>`
+    },
+  )
+}
+
 function resolveVars(text: string, vars: Record<string, string>): string {
   let out = text
   for (let pass = 0; pass < 4; pass++) {
     const next = out.replace(
-      /var\((--s-[a-z0-9-]+)(?:,([^()]+))?\)/g,
+      /var\((--s-[a-z0-9-]+)(?:,((?:[^()]+|\([^()]*\))+))?\)/g,
       (full, name: string, fallback?: string) =>
         Object.hasOwn(vars, name)
           ? vars[name]!
@@ -113,6 +148,17 @@ export function compileFrame(
   input: FrameInput,
   options: CompileOptions,
 ): CompiledFrame {
+  if (!input?.node || typeof input.node !== 'object')
+    return {
+      ok: false,
+      problems: [
+        {
+          code: 'INVALID_DOCUMENT',
+          message: 'Frame node must be an object.',
+        },
+      ],
+    }
+
   const w = Math.round(input.width)
   const h = Math.round(input.height)
   if (
@@ -184,8 +230,16 @@ export function compileFrame(
         }
       : input.node
 
+  const usedIds = new Set<string>()
+  walk(input.node, n => {
+    if (typeof n.id === 'string') usedIds.add(n.id)
+  })
+  let rootId = 'homeroot'
+  for (let i = 0; usedIds.has(rootId); i++)
+    rootId = i === 0 ? 'frameroot' : `frameroot${i}`
+
   doc.pages[0]!.root = {
-    id: 'homeroot',
+    id: rootId,
     kind: 'column',
     name: 'Frame',
     slot: {},
@@ -216,7 +270,7 @@ export function compileFrame(
         ],
       }
     const vars = tokenMap(baseLook, input.styles, dark)
-    const rawSvg = resolveVars(m[0], vars).replace(
+    const rawSvg = svgXmlCase(resolveVars(m[0], vars)).replace(
       /<svg\b([^>]*)>/i,
       (_tag, attrs: string) => {
         const cleaned = attrs

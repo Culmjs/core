@@ -1,3 +1,4 @@
+import { canonicalJson } from '../document/hash.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { find, replace, slotFor, walk } from '../document/tree.ts'
@@ -35,7 +36,7 @@ const idsOf = (n: Node) => {
 
 /** A node without its children, as text: two nodes with the same text have the same fields. */
 const flat = (n: Node) =>
-  JSON.stringify({ ...n, children: undefined, origin: undefined })
+  canonicalJson({ ...n, children: undefined, origin: undefined })
 
 export const insertBlock: OpFn<'insertBlock'> = (doc, registry, op) => {
   const o = op as unknown as Fields

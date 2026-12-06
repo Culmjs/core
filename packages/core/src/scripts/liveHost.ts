@@ -36,8 +36,12 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   // a field of an answer: its own, never one of the prototype's
   const own = (o: J, k: string): J =>
     o && typeof o == 'object' && has(o, k) ? o[k] : undefined
-  const vd = (n: string): J[] | undefined => (has(C.v, n) ? C.v[n] : undefined)
+  const vd = (n: string): J[] | undefined => own(C.v, n)
   const init = (v: J[]) => (v[3] ? '' : v[1])
+  const clr = (n: string) => {
+    const v = vd(n)
+    if (v) set(n, init(v))
+  }
   const key = (n: string) => 'culm-v-' + n
   const st = (v: J[]): Storage | undefined =>
     v[2] == 'tab'
@@ -63,24 +67,20 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     const v = vd(n)
     if (!v || x == null || typeof x == 'object') return
     x =
-      v[0] == 'number'
-        ? +x
-        : v[0] == 'boolean'
-          ? x === true || x === 'true'
-          : '' + x
+      v[0][0] == 'n' ? +x : v[0][0] == 'b' ? x === true || x === 'true' : '' + x
     if (x !== x || x === V.get(n)) return
     V.set(n, x)
     try {
       const s = st(v)
-      if (s && x === init(v)) s.removeItem(key(n))
-      else if (s) s.setItem(key(n), JSON.stringify(x))
+      if (s)
+        if (x === init(v)) s.removeItem(key(n))
+        else s.setItem(key(n), JSON.stringify(x))
     } catch {
       /* storage refused: the value stays in memory */
     }
     mirror(n)
     // a live node that sends this value asks again, once, 300 ms after the last change (a form waits for its own submit)
-    L = L.filter(e => e.isConnected)
-    L.forEach(
+    ;(L = L.filter(e => e.isConnected)).forEach(
       e =>
         e._n &&
         e._c.load != 'submit' &&
@@ -120,8 +120,10 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       h: Record<string, string> = {},
       get = a[2] == 'GET',
       q = new URLSearchParams(p).toString()
-    for (const k in C.v)
-      if (C.v[k][3] == a[0] && V.get(k)) h.Authorization = 'Bearer ' + V.get(k)
+    for (const k in C.v) {
+      const t = V.get(k)
+      if (C.v[k][3] == a[0] && t) h.Authorization = 'Bearer ' + t
+    }
     if (!get) h['Content-Type'] = 'application/json'
     return w
       .fetch(C.b[a[0]] + a[1] + (get && q ? '?' + q : ''), {
@@ -141,7 +143,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   const addr = (e: Element, at: string, v: J, re: RegExp) => {
     try {
       const u = new URL(v, w.location.href)
-      if (typeof v == 'string' && re.test(u.protocol))
+      if (typeof v == 'string' && v.trim() && re.test(u.protocol))
         e.setAttribute(at, u.href)
     } catch {
       /* not an address */
@@ -149,18 +151,19 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   }
   const draw = (e: H, rs: J[], max: number) => {
     ;(e._r || []).forEach(x => x.remove())
-    const t = e.querySelector('template')!,
-      row = t.content.firstElementChild!
+    const t = e.querySelector('template'),
+      row = t && t.content.firstElementChild
+    if (!row) return
     e._r = rs.slice(0, max).map(o => {
       const x = row.cloneNode(true) as Element
       ;[
         x,
         ...x.querySelectorAll('[data-l-text],[data-l-href],[data-l-src]'),
       ].forEach(a => {
-        const g = (k: string) => a.getAttribute(k),
-          T = g('data-l-text'),
-          A = g('data-l-href'),
-          S = g('data-l-src')
+        const g = (k: string) => a.getAttribute('data-l-' + k),
+          T = g('text'),
+          A = g('href'),
+          S = g('src')
         if (T != null) {
           const v = own(o, T)
           a.textContent = v != null && typeof v != 'object' ? '' + v : ''
@@ -181,10 +184,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       .concat(list.filter(r => r.goTo))
       .forEach(r => {
         if (r.store != null) set(r.store, own(j, r.field))
-        else if (r.clear != null) {
-          const v = vd(r.clear)
-          if (v) set(r.clear, init(v))
-        } else if (r.show != null) {
+        else if (r.clear != null) clr(r.clear)
+        else if (r.show != null) {
           const h = e.closest('[data-s-' + r.show + ']')
           if (h) h.setAttribute('data-s-' + r.show, r.is)
         } else if (has(C.pages, r.goTo)) w.location.href = C.pages[r.goTo]
@@ -276,8 +277,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     if (cfg)
       try {
         const j = JSON.parse(cfg.textContent!)
-        for (const k of ['b', 's', 'pages'])
-          for (const n in j[k]) C[k][n] = j[k][n]
+        for (const k of ['b', 's', 'pages']) Object.assign(C[k], j[k])
         for (const n in j.v) if (!has(C.v, n)) add(n, j.v[n])
       } catch {
         /* not a config: nothing new */
@@ -306,20 +306,18 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                         ? Math.max(0, +V.get(n) + +x!)
                         : read(el.closest('form'), x!, 1),
                   )
-              } else if (a == 'clear') {
-                const v = vd(n)
-                if (v) set(n, init(v))
-              } else {
+              } else if (a == 'clear') clr(n)
+              else {
                 const t = d.getElementById(n) as H | null
                 if (t && t._c) run(t)
               }
             }
-          if (ev == 'click' || ev == 'hover' || ev == 'submit')
+          if (ev.includes('-')) view(el as H, ev == 'enter-view', f)
+          else
             el.addEventListener(
               ev == 'hover' ? 'mouseenter' : ev,
               e => (ev == 'submit' && e.preventDefault(), f()),
             )
-          else view(el as H, ev == 'enter-view', f)
         })
     })
     all('[data-l]').forEach(el => {
@@ -342,10 +340,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         fm._p = 1
         fm.addEventListener('submit', ev => ev.preventDefault())
       }
-      if (l == 'view') run(e)
-      else if (l == 'enter-view' && w.IntersectionObserver)
+      if (l == 'enter-view' && w.IntersectionObserver)
         view(e, true, () => e._n || run(e))
-      else if (l == 'enter-view') run(e)
+      else if (l == 'view' || l == 'enter-view') run(e)
       else if (l == 'submit') e.addEventListener('submit', () => run(e))
       else if (l.every) {
         run(e)

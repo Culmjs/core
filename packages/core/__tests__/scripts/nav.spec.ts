@@ -932,3 +932,28 @@ test('the nav script, live and islands fit in appScripts', () => {
       BUDGETS.appScripts,
   )
 })
+
+test('a malformed percent-escape in the fragment does not trigger a full reload', async () => {
+  const r = rig(A, { '/b/': { at: B } })
+  r.click(r.link('/b/#%E0%A4%A'))
+  await flush()
+  assert.equal(text(r.d), 'about text')
+  assert.deepEqual(r.assigned, [])
+  assert.deepEqual(r.scrolled.at(-1), [0, 0])
+})
+
+test('a throwing inline script still restores document.addEventListener', async () => {
+  const MARK = '["pointerdown","focusin"'
+  const r = rig(
+    { ...A, code: `BASE;${MARK}]` },
+    { '/b/': { at: { ...B, code: 'THROW' } } },
+    {
+      exec: t => {
+        if (t === 'THROW') throw new Error('script boom')
+      },
+    },
+  )
+  r.click(r.link('/b/'))
+  await flush()
+  assert.equal(Object.hasOwn(r.d, 'addEventListener'), false)
+})

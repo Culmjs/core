@@ -276,7 +276,10 @@ export const setFonts: OpFn<'setFonts'> = (doc, _registry, op) => {
   const o = op as unknown as Fields
   if (!Array.isArray(o.fonts))
     return bad('fonts must be a list.', { path: 'fonts' })
-  return done({ ...doc, fonts: o.fonts as SiteDocument['fonts'] })
+  return (
+    checkSafe(o, undefined, ['fonts']) ??
+    done({ ...doc, fonts: o.fonts as SiteDocument['fonts'] })
+  )
 }
 
 const STYLE_KEYS = ['colors', 'text', 'space', 'shadows', 'motion', 'textRange']

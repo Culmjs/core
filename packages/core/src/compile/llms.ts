@@ -5,7 +5,7 @@ export const twinPath = (htmlPath: string): string => `${htmlPath}.md`
 
 /** A path as the target of a Markdown link: root-relative, with what would end the target written as a percent escape. */
 const target = (path: string) =>
-  `/${path.replace(/[\s()<>\\]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)}`
+  `/${path.replace(/[\s()<>\\]/g, c => (c === '(' ? '%28' : c === ')' ? '%29' : encodeURIComponent(c)))}`
 
 /** The site's `llms.txt`: an H1 with its name, then its pages in order, each linked by `link` of its html path. */
 export function llmsIndex(

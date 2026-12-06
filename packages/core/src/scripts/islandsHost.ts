@@ -51,11 +51,11 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
             f._v = e.isIntersecting
             return wake(f)
           }
-          const s = all.get(e.target)
+          const s = all.get(f)
           if (!s) return
           s.z.visible = e.isIntersecting
-          if (s.z.visible && s.t == 'visible') go(e.target, s)
-          s.v.forEach((f: J) => call(f, s.z))
+          if (s.z.visible && s.t == 'visible') go(f, s)
+          s.v.forEach((fn: J) => call(fn, s.z))
         }),
       { rootMargin: '200px' },
     ),
@@ -84,9 +84,9 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
               get: (n: string) => c && c.get(n),
               set: (n: string, v: unknown) => c && c.set(n, v),
               load: (n: string, send: unknown) =>
-                c && s.s.includes(n)
+                c && n && s.s.includes(n)
                   ? c.load(n, send)
-                  : Promise.reject(new Error(n)),
+                  : Promise.reject(Error(n)),
               on: (t: string, f: J) => (t == 'size' ? s.r : s.v).push(f),
               size: Object.assign(s.z, box(e)),
             }
@@ -121,12 +121,12 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       })
       d.querySelectorAll('[data-i]').forEach(e => {
         if (all.has(e)) return
-        const a = (n: string) => e.getAttribute(n),
+        const a = (n: string) => e.getAttribute('data-i-' + n),
           s: J = {
-            m: a('data-i-m'),
-            t: a('data-i-load'),
-            s: (a('data-i-src') || '').split(' '),
-            k: call(JSON.parse, a('data-i-c') || '{}') || {},
+            m: a('m'),
+            t: a('load'),
+            s: (a('src') || '').split(' '),
+            k: call(JSON.parse, a('c') || '{}') || {},
             z: { visible: false },
             v: [],
             r: [],
@@ -147,9 +147,11 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
   // iframe's own `data-f`, never anything the message says; a source is answered only if the page's grant table (`g` of `culm-live`) lists it for that island, and then at most once a second.
   w.addEventListener('message', (e: MessageEvent) => {
     const m = e.data,
-      f: J = [...d.querySelectorAll('iframe[data-f]')].find(
-        (x: J) => x.contentWindow == e.source,
-      )
+      f: J =
+        e.source &&
+        [...d.querySelectorAll('iframe[data-f]')].find(
+          (x: J) => x.contentWindow === e.source,
+        )
     if (!f || !m || m.culm !== 1) return
     const k = Object.keys(m).sort().join()
     if (m.t == 'height' && k == 'culm,h,t' && typeof m.h == 'number') {
@@ -167,17 +169,18 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
           JSON.parse,
           (d.getElementById('culm-live') || {}).textContent,
         ),
-        l = g && g.g && g.g[f.getAttribute('data-f')],
+        id0 = f.getAttribute('data-f'),
+        l = g && g.g && Object.hasOwn(g.g, id0) && g.g[id0],
         c = (w as J).__culm,
         // a frame asks for a source again only a second after the last answer, and never while one is in flight (the rest are err)
-        q: J = f._q || (f._q = {}),
+        q: J = f._q || (f._q = Object.create(null)),
         n = m.source,
         ok =
           f._i &&
           c &&
           Array.isArray(l) &&
           l.includes(n) &&
-          !(Date.now() - (q[n] || 0) < 1000),
+          Date.now() - (q[n] || 0) >= 1000,
         done = () => ok && (q[n] = Date.now())
       if (ok) q[n] = 1 / 0
       ;(ok ? c.load(n) : Promise.reject(0)).then(

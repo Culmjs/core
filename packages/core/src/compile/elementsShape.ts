@@ -76,9 +76,12 @@ function ring(n: number, inner: number | undefined, rotate = 0): string {
 const asColor = (v: unknown): Color | undefined =>
   checkColor(v) as Color | undefined
 
-/** An id made safe like a class name (`.` to `_`, `~` to `-`), so a repeated row or a component copy keeps its own. */
+/** An id made safe like a class name (`.` to `_`, `~` to `-`, any non-identifier character to `_`), so a repeated row or a component copy keeps its own. */
 const safeId = (id: string, end: string) =>
-  `${domId(id).replace(/\./g, '_').replace(/~/g, '-')}-${end}`
+  `${domId(id)
+    .replace(/\./g, '_')
+    .replace(/~/g, '-')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')}-${end}`
 
 type Paint = {
   style: string
@@ -122,12 +125,22 @@ function paint(
     const pc = (x: number) => `${r2(x * 100)}%`
     const stops =
       Array.isArray(gr.stops) && gr.stops.length >= 2
-        ? gr.stops.map(s =>
-            el('stop', {
-              offset: `${r2(s.at)}%`,
-              style: `stop-color:${css(asColor(s.color) ?? 'brand')}${s.alpha !== undefined && s.alpha < 1 ? `;stop-opacity:${r2(s.alpha)}` : ''}`,
-            }),
-          )
+        ? gr.stops.map(s => {
+            const st =
+              s && typeof s === 'object' ? s : { color: 'brand', at: 0 }
+            const at =
+              typeof st.at === 'number' && Number.isFinite(st.at) ? st.at : 0
+            const alpha =
+              typeof st.alpha === 'number' &&
+              Number.isFinite(st.alpha) &&
+              st.alpha < 1
+                ? Math.max(0, st.alpha)
+                : undefined
+            return el('stop', {
+              offset: `${r2(at)}%`,
+              style: `stop-color:${css(asColor(st.color) ?? 'brand')}${alpha !== undefined ? `;stop-opacity:${r2(alpha)}` : ''}`,
+            })
+          })
         : [
             el('stop', {
               offset: 0,
@@ -139,7 +152,11 @@ function paint(
             }),
           ]
     out.push(`fill:url(#${gid})`)
-    if (Array.isArray(gr.radial) && gr.radial.length === 3) {
+    if (
+      Array.isArray(gr.radial) &&
+      gr.radial.length === 3 &&
+      gr.radial.every(v => typeof v === 'number' && Number.isFinite(v))
+    ) {
       const [rx, ry, rr] = gr.radial
       const pct = (v: number) => `${r2(v <= 2 ? v * 100 : v)}%`
       defItems.push(
@@ -150,7 +167,10 @@ function paint(
         ),
       )
     } else {
-      const angle = typeof gr.angle === 'number' ? gr.angle : 180
+      const angle =
+        typeof gr.angle === 'number' && Number.isFinite(gr.angle)
+          ? gr.angle
+          : 180
       const s = Math.sin((angle * Math.PI) / 180),
         c = Math.cos((angle * Math.PI) / 180)
       defItems.push(
@@ -168,27 +188,37 @@ function paint(
       )
     }
   } else out.push(`fill:${css(asColor(f) ?? 'brand')}`)
-  const s = p.stroke as
-    { color?: unknown; width?: unknown; dash?: unknown } | undefined
+  const s =
+    typeof p.stroke === 'object' && p.stroke !== null
+      ? (p.stroke as { color?: unknown; width?: unknown; dash?: unknown })
+      : undefined
   // a line with no stroke would be invisible
   const stroke = s ?? (line ? { color: 'brand', width: 2 } : undefined)
   if (stroke) {
     out.push(
       `stroke:${css(asColor(stroke.color) ?? 'brand')}`,
-      `stroke-width:${typeof stroke.width === 'number' ? stroke.width : 1}`,
+      `stroke-width:${typeof stroke.width === 'number' && Number.isFinite(stroke.width) && stroke.width >= 0 ? stroke.width : 1}`,
     )
-    if (Array.isArray(stroke.dash))
-      out.push(`stroke-dasharray:${stroke.dash.join(' ')}`)
+    if (Array.isArray(stroke.dash)) {
+      const dash = stroke.dash.filter(
+        (x): x is number =>
+          typeof x === 'number' && Number.isFinite(x) && x >= 0,
+      )
+      if (dash.length) out.push(`stroke-dasharray:${dash.join(' ')}`)
+    }
   }
-  if (typeof p.opacity === 'number') out.push(`opacity:${p.opacity}`)
+  if (typeof p.opacity === 'number' && Number.isFinite(p.opacity))
+    out.push(`opacity:${p.opacity}`)
   const filters: string[] = []
   // `--s-shd-<id>` is the site shadow without its spread (written by the look's variables), as drop-shadow() takes
   if (typeof p.shadow === 'string' && /^[a-z0-9-]{1,32}$/.test(p.shadow)) {
     colors.push(`var(--s-shd-${p.shadow})`)
     filters.push(`drop-shadow(var(--s-shd-${p.shadow}))`)
   }
-  const hasBlur = typeof p.blur === 'number' && p.blur > 0
-  const hasGrain = typeof p.grain === 'number' && p.grain > 0
+  const hasBlur =
+    typeof p.blur === 'number' && Number.isFinite(p.blur) && p.blur > 0
+  const hasGrain =
+    typeof p.grain === 'number' && Number.isFinite(p.grain) && p.grain > 0
   if (hasBlur || hasGrain) {
     const fid = safeId(id, 'f')
     const fKids: HtmlNode[] = []
@@ -246,7 +276,7 @@ function paint(
 export function shapeRefs(p: Record<string, unknown>): string {
   const colors = [...paint('x', p, false).colors]
   const g = p.geometry as ShapeGeometry | undefined
-  if (g && typeof g === 'object') {
+  if (g && typeof g === 'object' && !geometryBad(g)) {
     const scene = lowerSceneGeometry(g, p.marks, 'x')
     if (scene)
       for (const m of scene.primitives) {
@@ -295,12 +325,22 @@ function renderScenePrimitives(
       )
       if (tp.defItems?.length) defs.push(...tp.defItems)
       const fam = m.font ? fontFamily(m.font as FontRef, fonts) : undefined
+      const sz =
+        typeof m.size === 'number' && Number.isFinite(m.size) ? m.size : 12
+      const wt =
+        typeof m.weight === 'number' && Number.isFinite(m.weight)
+          ? `font-weight:${m.weight}`
+          : ''
+      const bl =
+        typeof m.baseline === 'string' && /^[a-z-]+$/.test(m.baseline)
+          ? `dominant-baseline:${m.baseline}`
+          : ''
       const style = [
         tp.style,
-        `font-size:${m.size ?? 12}px`,
-        m.weight ? `font-weight:${m.weight}` : '',
+        `font-size:${sz}px`,
+        wt,
         fam ? `font-family:${fam}` : '',
-        m.baseline ? `dominant-baseline:${m.baseline}` : '',
+        bl,
       ]
         .filter(Boolean)
         .join(';')
@@ -417,7 +457,7 @@ function renderScenePrimitives(
         [
           el('path', {
             d: 'M 0 1.5 L 9 5 L 0 8.5 z',
-            style: `fill:${colorCss(arrowStroke)}`,
+            style: `fill:${colorCss(asColor(arrowStroke) ?? 'muted')}`,
           }),
         ],
       ),
@@ -554,7 +594,12 @@ const validGeometry = (p: Record<string, unknown>) =>
 function part(c: Node, how: How, ctx?: ElementCtx): HtmlNode {
   const cp = (c.props ?? {}) as Record<string, unknown>
   const g = validGeometry(cp)
-  const sl = c.slot as { x?: number; y?: number; w?: number; h?: number }
+  const sl = (c.slot ?? {}) as {
+    x?: number
+    y?: number
+    w?: number
+    h?: number
+  }
   const pt = paint(c.id, cp, g.type === 'line')
   const geo = geometry(c, cp, g, pt, [sl.w ?? 0, sl.h ?? 0], how, ctx)
   const own =

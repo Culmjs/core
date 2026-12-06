@@ -52,7 +52,7 @@ export function resolveColour(
   doc: SiteDocument,
 ): `#${string}` | null {
   const { look } = doc
-  if (typeof c === 'object')
+  if (typeof c === 'object' && c !== null)
     return doc.styles?.colors.find(x => x.id === c.style)?.value ?? null
   switch (c) {
     case 'brand':
@@ -86,7 +86,13 @@ export function isAccent(c: Color, doc: SiteDocument): boolean {
   if (c === 'brand' || c === 'accent' || c === 'accentSoft') return true
   const v = rgb(resolveColour(c, doc) ?? '')
   const brand = rgb(doc.look.brand)
-  if (!v || !brand || range(v) < THRESHOLDS.chroma) return false
+  if (
+    !v ||
+    !brand ||
+    range(v) < THRESHOLDS.chroma ||
+    range(brand) < THRESHOLDS.chroma
+  )
+    return false
   return apart(hue(v), hue(brand)) <= THRESHOLDS.accentHue
 }
 
@@ -128,18 +134,41 @@ function noAccent(
       ) >= THRESHOLDS.accentText
     if (n.kind === 'text' && big && accent(style?.color)) return true
     if (n.kind === 'shape') {
-      const { fill, stroke } = (n.props ?? {}) as {
+      const paintHasAccent = (f: unknown): boolean => {
+        if (typeof f === 'object' && f && 'style' in f)
+          return accent(f as Color)
+        if (typeof f === 'object' && f) {
+          const g = f as {
+            from?: Color
+            to?: Color
+            stops?: { color?: Color }[]
+          }
+          return (
+            accent(g.from) ||
+            accent(g.to) ||
+            (Array.isArray(g.stops) && g.stops.some(s => accent(s?.color)))
+          )
+        }
+        return f !== undefined && f !== 'none' && accent(f as Color)
+      }
+      const { fill, stroke, marks } = (n.props ?? {}) as {
         fill?: unknown
         stroke?: { color?: Color }
+        marks?: unknown
       }
       if (fill === undefined) return true
-      if (typeof fill === 'object' && fill && 'style' in fill) {
-        if (accent(fill as Color)) return true
-      } else if (typeof fill === 'object' && fill) {
-        const g = fill as { from?: Color; to?: Color }
-        if (accent(g.from) || accent(g.to)) return true
-      } else if (fill !== 'none' && accent(fill as Color)) return true
-      if (accent(stroke?.color)) return true
+      if (paintHasAccent(fill) || accent(stroke?.color)) return true
+      if (
+        Array.isArray(marks) &&
+        marks.some(
+          m =>
+            !!m &&
+            typeof m === 'object' &&
+            (paintHasAccent((m as { fill?: unknown }).fill) ||
+              accent((m as { stroke?: { color?: Color } }).stroke?.color)),
+        )
+      )
+        return true
     }
     return layers(n).some(
       d =>

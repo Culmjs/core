@@ -87,9 +87,12 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
             if (mail) (d as J).addEventListener = () => {}
             const t = d.createElement('script')
             t.text = e.text
-            d.body.append(t)
-            t.remove()
-            delete (d as J).addEventListener
+            try {
+              d.body.append(t)
+            } finally {
+              t.remove()
+              delete (d as J).addEventListener
+            }
             mail = mail || e.text.includes(mark)
           }
           if ((w as J).__culm) (w as J).__culm.scan(d.body)
@@ -99,8 +102,15 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
             m.setAttribute('tabindex', '-1')
             m.focus({ preventScroll: true })
           }
-          const a =
-            L.hash && d.getElementById(decodeURIComponent(L.hash.slice(1)))
+          let a: J = L.hash.slice(1)
+          if (a) {
+            try {
+              a = decodeURIComponent(a)
+            } catch {
+              /* malformed fragment: fall back to raw id */
+            }
+            a = d.getElementById(a)
+          }
           if (a) a.scrollIntoView()
           else w.scrollTo(0, y || 0)
         }

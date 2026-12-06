@@ -367,3 +367,13 @@ test('pixelsUnder gives the distinct colours of a 9 by 3 grid under each rect', 
     Object.assign(g, was)
   }
 })
+
+test('merged rows preserve negative text x1 instead of clamping to zero', () => {
+  const { doc, win } = page(root => {
+    new El('li', { 'data-id': 'list~1' }, rect(-100, 0, 50, 20), root, 'ab')
+    new El('li', { 'data-id': 'list~2' }, rect(-80, 30, 50, 20), root, 'cd')
+  })
+  const [n] = measureNodes(doc, win, 1000).nodes
+  assert.equal(n.text?.x0, -100)
+  assert.equal(n.text?.x1, -60)
+})

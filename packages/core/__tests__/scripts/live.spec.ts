@@ -871,3 +871,39 @@ test('LIVE_SCRIPT stays within its ceiling and is plain ES2017', () => {
     !/innerHTML|insertAdjacentHTML|eval\(|document\.write/.test(LIVE_SCRIPT),
   )
 })
+
+test('a live list missing its template still updates data-s-live and runs replies without throwing', async () => {
+  const bare = new El('ul', {
+    id: 'w-bare',
+    'data-l': JSON.stringify({
+      source: 'items',
+      load: 'view',
+      rows: 'rows',
+      then: [{ show: 'done', is: 'on' }],
+    }),
+    'data-s-live': 'loading',
+    'data-s-done': 'off',
+    'data-l-max': '5',
+  })
+  const r = rig({ config: cfg(), html: [bare] })
+  r.calls[0]!.ok({ rows: [{ title: 'x' }] })
+  await flush()
+  assert.equal(bare.getAttribute('data-s-live'), 'ready')
+  assert.equal(bare.getAttribute('data-s-done'), 'on')
+})
+
+test('empty or whitespace link and image values in live rows are dropped instead of resolving to the current page', async () => {
+  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 5)
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok({
+    rows: [
+      { title: 'empty', url: '', img: '' },
+      { title: 'space', url: '   ', img: ' \t ' },
+    ],
+  })
+  await flush()
+  for (const row of rowsOf(ul)) {
+    assert.equal(row.kids[1]!.getAttribute('href'), null)
+    assert.equal(row.kids[2]!.getAttribute('src'), null)
+  }
+})

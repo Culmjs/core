@@ -95,7 +95,9 @@ export function checkBudgets(stats: PageStats, limits?: Limits): Problem[] {
     key === 'css' && limits?.css !== undefined
       ? limits.css === false
         ? Infinity
-        : limits.css
+        : Number.isFinite(limits.css)
+          ? limits.css
+          : BUDGETS.css
       : BUDGETS[key]
   return measured
     .filter(([key, n]) => n > ceiling(key))

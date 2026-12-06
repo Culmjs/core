@@ -247,7 +247,7 @@ export function measureNodes(
             longest: Math.max(prev.text.longest, node.text.longest),
             broken: prev.text.broken || node.text.broken,
             x0: Math.min(prev.text.x0 ?? Infinity, node.text.x0 ?? Infinity),
-            x1: Math.max(prev.text.x1 ?? 0, node.text.x1 ?? 0),
+            x1: Math.max(prev.text.x1 ?? -Infinity, node.text.x1 ?? -Infinity),
           }
         : node.text
     prev.tap = prev.tap ?? node.tap

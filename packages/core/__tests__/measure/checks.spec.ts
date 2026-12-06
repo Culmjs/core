@@ -8,6 +8,7 @@ import {
   runChecks,
   THRESHOLDS,
 } from '../../src/measure/checks.ts'
+import { isAccent, resolveColour } from '../../src/measure/designDoc.ts'
 import { RECIPES } from '../../src/ops/recipes.ts'
 import type {
   ContrastRaw,
@@ -2037,4 +2038,50 @@ test('no-accent clears with borderBottom {width:2,color:"brand"} and with border
   assert.deepEqual(kinds(designOf(base({ borderColor: 'brand' }))), [
     'no-accent',
   ])
+})
+
+test('isAccent does not match pure red against an achromatic grey brand, and resolveColour handles null', () => {
+  const greyDoc = docOf(plain(), {
+    look: { ...docOf(plain()).look, brand: '#333333' as const },
+  })
+  assert.equal(isAccent('#ff0000', greyDoc), false)
+  assert.equal(isAccent('brand', greyDoc), true)
+  assert.equal(resolveColour(null as never, greyDoc), null)
+})
+
+test('no-accent clears with multi-stop shape gradients and scene mark accent fills', () => {
+  const withShape = (props: Record<string, unknown>) =>
+    page(
+      sect('s1'),
+      sect('s2', {}, [w('shape', 'sh', undefined, { props } as Partial<Node>)]),
+      sect('s3'),
+    )
+  assert.deepEqual(
+    kinds(
+      designOf(
+        withShape({
+          geometry: { type: 'rect' },
+          fill: {
+            stops: [
+              { color: 'ink', at: 0 },
+              { color: 'brand', at: 100 },
+            ],
+          },
+        }),
+      ),
+    ),
+    [],
+  )
+  assert.deepEqual(
+    kinds(
+      designOf(
+        withShape({
+          geometry: { type: 'scene', view: [100, 100] },
+          fill: 'none',
+          marks: [{ rect: [0, 0, 50, 50], fill: 'brand' }],
+        }),
+      ),
+    ),
+    [],
+  )
 })
