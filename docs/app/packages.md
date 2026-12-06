@@ -50,7 +50,7 @@ Limits of the fetch:
 - **Registry fetches use the person's `.npmrc`.** `npm` is the person's own: its registry, its authentication and its cache apply to `culm add`, and a name can come from a private registry.
 - **A git fetch uses the person's git config, and only the fetch.** From a person, `git fetch` sees their config (credentials, `insteadOf`, proxy) and their ssh; from an agent, none of it (https only, no credential helper, no prompt). The checkout sees no user or system config: no filter driver, hook, template or submodule of the person's meets the package's `.gitattributes` or `.gitmodules`. Submodules are not fetched, so files that live in one are not in the package. A symbolic link is checked out as a plain file holding its target.
 - **A `git+file:///` repository is read by git on the person's machine.** git's `upload-pack` runs in that repository and reads its `.git/config`. git ignores `uploadpack.packObjectsHook` there; whatever else `upload-pack` takes from that file, `culm add` trusts as far as git does.
-- **No size limit before the archive.** A git commit is fetched and checked out in full (bounded by a two-minute timeout per program) before the 10 MB archive limit applies.
+- **No size limit before the archive.** A git commit is fetched and checked out in full (bounded by a two-minute timeout per program) before the 10 MB archive limit applies. A server that refuses a fetch by commit (git's first protocol) is asked for all its branches and tags instead, history included.
 - The archive reader was tested with the `tar` that ships with macOS (bsdtar) and with GNU tar on Linux.
 - The check does not make the package good. It makes the files plain files.
 

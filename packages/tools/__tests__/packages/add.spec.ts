@@ -165,6 +165,74 @@ test('the fetch is npm pack with --ignore-scripts, the spec after --, and no she
   assert.equal((await readLock(dir)).packages.shop!.from, 'shop@1.0.0')
 })
 
+test('a git spec is fetched by git with no hooks, submodules, links or config of the person at checkout, and npm packs the folder', async () => {
+  const repo = await bareRepo(await fixtureFiles())
+  const s = spy(runProcess)
+  added(await addPackage(await project(), repo.spec, { run: s.run }))
+  const [init, fetch, checkout, head, npm] = s.calls
+  assert.deepEqual(
+    s.calls.slice(0, 5).map(c => c.cmd),
+    ['git', 'git', 'git', 'git', 'npm'],
+  )
+  for (const c of [init, fetch, checkout, head])
+    assert.deepEqual(c!.args.slice(0, 2), ['-c', 'core.hooksPath=/dev/null'])
+  assert.deepEqual(fetch!.args.slice(2), [
+    'fetch',
+    '-q',
+    '--no-tags',
+    '--no-recurse-submodules',
+    '--depth=1',
+    '--',
+    repo.url.slice('git+'.length),
+    repo.commit,
+  ])
+  assert.equal(fetch!.env!.GIT_ALLOW_PROTOCOL, 'file')
+  assert.deepEqual(checkout!.args.slice(2), [
+    '-c',
+    'core.symlinks=false',
+    'checkout',
+    '-q',
+    repo.commit,
+  ])
+  for (const c of [init, checkout, head])
+    assert.deepEqual(
+      [c!.env!.GIT_CONFIG_GLOBAL, c!.env!.GIT_CONFIG_NOSYSTEM],
+      ['/dev/null', '1'],
+    )
+  const folder = npm!.args.at(-1)!
+  assert.equal(folder, checkout!.env!.GIT_WORK_TREE)
+  assert.equal(dirname(folder), npm!.args[3])
+})
+
+test("a pin below a branch's tip is added from a server on git's first protocol, which refuses a fetch by commit", async () => {
+  const repo = await bareRepo(await fixtureFiles())
+  const bare = repo.url.slice('git+file://'.length)
+  const work = join(await scratch('next'), 'w')
+  const git = (...a: string[]) =>
+    runProcess(
+      'git',
+      ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a],
+      { cwd: dirname(work) },
+    )
+  await git('clone', '-q', bare, work)
+  await writeFile(join(work, 'README.md'), 'next')
+  await git('-C', work, 'add', '-A')
+  await git('-C', work, 'commit', '-q', '-m', 'next')
+  await git('-C', work, 'push', '-q', 'origin', 'HEAD')
+  const home = await scratch('v0')
+  await writeFile(join(home, '.gitconfig'), '[protocol]\n\tversion = 0\n')
+  const saved = process.env.GIT_CONFIG_GLOBAL
+  process.env.GIT_CONFIG_GLOBAL = join(home, '.gitconfig')
+  try {
+    const dir = await project()
+    added(await addPackage(dir, repo.spec))
+    assert.equal(await exists(join(dir, 'packages/shop/README.md')), false)
+  } finally {
+    if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL
+    else process.env.GIT_CONFIG_GLOBAL = saved
+  }
+})
+
 test('adds_from_tarball: the files land under packages/shop and the lock holds the facts and no approval', async () => {
   const dir = await project()
   const r = added(

@@ -564,23 +564,18 @@ async function fetchCommit(
   await mkdir(src)
   await git(['init', '-q'], local)
   // the fetch alone uses the person's git config (their credentials); an agent's uses none
-  await git(
-    [
-      'fetch',
-      '-q',
-      '--depth=1',
-      '--no-tags',
-      '--no-recurse-submodules',
-      '--',
-      url,
-      sha,
-    ],
-    {
+  const fetch = (what: string[]) =>
+    git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', ...what], {
       ...here,
       ...(fromAgent ? AGENT_ENV : {}),
       GIT_ALLOW_PROTOCOL: url.slice(0, url.indexOf(':')),
-    },
-  )
+    })
+  try {
+    await fetch(['--depth=1', '--', url, sha])
+  } catch {
+    // a server on git's first protocol gives only what a branch or tag points at
+    await fetch(['--', url, '+refs/heads/*:refs/h/*', '+refs/tags/*:refs/t/*'])
+  }
   // a link is written as a plain file holding its target, so nothing after reads or writes through one
   await git(['-c', 'core.symlinks=false', 'checkout', '-q', sha], local)
   const head = (await git(['rev-parse', 'HEAD'], local)).trim()
@@ -604,7 +599,8 @@ export async function addPackage(
   const scratch = await mkdtemp(join(tmpdir(), 'culm-fetch-'))
   const failed = (tool: string, e: unknown) =>
     refuseAll(
-      `${tool} could not fetch "${shown(spec)}": ${short((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e), 200)}`,
+      // the first line of the message is the command line, which would take the room of the reason
+      `${tool} could not fetch "${shown(spec)}": ${short(((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : String(e))).replace(/^Command failed: .*\n/, ''), 200)}`,
     )
   try {
     let source = spec
