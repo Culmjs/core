@@ -923,7 +923,7 @@ test('input and textarea receive their own compiled control class', () => {
 })
 
 test('a field the author named name or email says so to the browser; a field with no name, a subject and a number do not', () => {
-  const auto = (props: Record<string, unknown>) =>
+  const auto = (props: Record<string, string>) =>
     /autocomplete="([^"]*)"/.exec(html(n('f', 'field', props)))?.[1]
   assert.equal(auto({ name: 'name' }), 'name')
   assert.equal(auto({ name: 'email' }), 'email')
