@@ -126,7 +126,7 @@ export async function validatePackage(
     })
   }
 
-  // asked of the files on disk too: a copy that was added before this was refused, or edited by hand, is not approved or loaded
+  // asked of the files on disk too: a copy that was added before this was refused, or edited by hand, is not approved
   for (const file of files.keys())
     if (gitPath(file))
       problems.push({
