@@ -97,7 +97,7 @@ export function colour(v: unknown): string | undefined {
   if (l === 'transparent') return '#00000000'
   const named = own(NAMED, l)
   if (named) return named
-  m = /^(rgba?|hsla?)\(\s*([^)]*)\)$/i.exec(t)
+  m = /^(rgba?|hsla?)\(([^)]*)\)$/i.exec(t)
   if (!m) return undefined
   const parts = m[2]!.split(/[\s,/]+/).filter(Boolean)
   if (parts.length < 3 || parts.length > 4) return undefined
@@ -122,9 +122,10 @@ export function colour(v: unknown): string | undefined {
 
 /** `12px`, `1.5rem`, `2em`, `50%`, `10vh`, `12` -> {n, unit}; rem and em are 16 px, pt is 4/3 px. */
 function len(s: string): { n: number; unit: string } | undefined {
-  const m = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*(px|rem|em|pt|%|vh|vw|ch)?$/i.exec(
-    s.trim(),
-  )
+  const m =
+    /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(px|rem|em|pt|%|vh|vw|ch)?$/i.exec(
+      s.trim(),
+    )
   if (!m) return undefined
   const n = parseFloat(m[1]!)
   const u = (m[2] ?? 'px').toLowerCase()
@@ -253,6 +254,12 @@ const SHADOW_NAMES: Record<string, string | null> = {
   none: null,
 }
 
+/** A value as a note quotes it: the start only, when it is long. */
+const quote = (v: unknown): string => {
+  const s = JSON.stringify(v) ?? String(v)
+  return s.length > 80 ? `${s.slice(0, 80)}...` : s
+}
+
 const DROP = Symbol('drop')
 type Out = unknown | typeof DROP
 
@@ -295,7 +302,7 @@ const sizeValue = (x: Ctx, k: string, v: unknown): Out => {
     l = len(t)
   } else return undefined
   if (!l || !Object.hasOwn(RANGE, l.unit)) {
-    x.note(`${k} ${JSON.stringify(v)} is not a length Culm has; dropped`)
+    x.note(`${k} ${quote(v)} is not a length Culm has; dropped`)
     return DROP
   }
   if (l.unit === '%' && l.n === 100 && (k === 'width' || k === 'height'))
@@ -348,9 +355,7 @@ function spaceValue(
   }
   const vals = toks.map(one)
   if (vals.some(t => t === undefined)) {
-    x.note(
-      `${k} ${JSON.stringify(v)} has a value that is not a length; dropped`,
-    )
+    x.note(`${k} ${quote(v)} has a value that is not a length; dropped`)
     return DROP
   }
   const f = four(vals as (number | 'auto' | object)[])
@@ -389,7 +394,7 @@ function shadowParse(s: string, x: Ctx): unknown {
   if (items.length > 1)
     x.note(`${items.length} shadows; Culm takes one, the first was kept`)
   const first = items[0]!.trim()
-  const toks = first.match(/(?:rgba?|hsla?)\([^)]*\)|\S+/gi) ?? []
+  const toks = first.match(/(?:rgba?|hsla?)\([^()]*\)|\S+/gi) ?? []
   let inset = false
   const nums: number[] = []
   let c: string | undefined
@@ -465,7 +470,7 @@ function fontValue(x: Ctx, v: unknown): Out {
     family = renamed
   }
   if (!/^[A-Za-z0-9 ]{1,64}$/.test(family) || !fontSlug(family)) {
-    x.note(`font ${JSON.stringify(v)} is not a family name; dropped`)
+    x.note(`font ${quote(v)} is not a family name; dropped`)
     return DROP
   }
   slug = fontSlug(family)
@@ -549,7 +554,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           return { n: l.n, unit: '%' }
         const p = pxOf(v.trim().split(/\s+/)[0])
         if (p === undefined) {
-          x.note(`gap ${JSON.stringify(v)} is not a length; dropped`)
+          x.note(`gap ${quote(v)} is not a length; dropped`)
           return DROP
         }
         if (v.trim().split(/\s+/).length > 1)
@@ -579,7 +584,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           ? four(px as number[])
           : undefined
         if (!f) {
-          x.note(`radius ${JSON.stringify(v)} is not lengths; dropped`)
+          x.note(`radius ${quote(v)} is not lengths; dropped`)
           return DROP
         }
         const c = f.map(p => clampN(p, 0, 999))
@@ -612,7 +617,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       }
       const f = list && four(list.map(side))
       if (!f || f.some(t => t === undefined)) {
-        x.note(`inset ${JSON.stringify(v)} is not one to four lengths; dropped`)
+        x.note(`inset ${quote(v)} is not one to four lengths; dropped`)
         return DROP
       }
       return Object.fromEntries(SIDES.map((s, i) => [s, f[i]]))
@@ -653,7 +658,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       }
       const p = pxOf(v)
       if (p === undefined) {
-        x.note(`size ${JSON.stringify(v)} is not a length; dropped`)
+        x.note(`size ${quote(v)} is not a length; dropped`)
         return DROP
       }
       const r = textRangeFor(x.c.doc.styles, x.w.kind, x.w.props.level)
@@ -670,7 +675,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       if (!x.c.convert || typeof v !== 'string') return undefined
       const at = pointOf(v)
       if (at === undefined || at === v) return undefined
-      x.note(`origin ${JSON.stringify(v)} was set as "${at}"`)
+      x.note(`origin ${quote(v)} was set as "${at}"`)
       return at
     }
     case 'lineHeight': {
@@ -754,9 +759,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       }
       const c = colour(v)
       if (c === undefined) {
-        x.note(
-          `${k} ${JSON.stringify(v)} is not a colour Culm can read; dropped`,
-        )
+        x.note(`${k} ${quote(v)} is not a colour Culm can read; dropped`)
         return DROP
       }
       return c === v ? undefined : c
@@ -770,7 +773,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       if (typeof v === 'string') {
         const t = v.trim()
         if (/^(none|0(px)?)$/i.test(t)) return DROP
-        const parts = t.match(/(?:rgba?|hsla?)\([^)]*\)|\S+/gi) ?? []
+        const parts = t.match(/(?:rgba?|hsla?)\([^()]*\)|\S+/gi) ?? []
         o = { width: 1 }
         for (const p of parts) {
           if (/^(solid|dashed|dotted|double)$/i.test(p))
@@ -808,7 +811,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         if (r === DROP) {
           if (own(SHADOW_NAMES, v.trim().toLowerCase()) !== null)
             x.note(
-              `${k} ${JSON.stringify(v)} is not a CSS shadow Culm can read; dropped`,
+              `${k} ${quote(v)} is not a CSS shadow Culm can read; dropped`,
             )
           return DROP
         }
@@ -927,9 +930,7 @@ function layer(
         !(w.extras.slot as Obj | undefined)?.grow
       ) {
         w.extras.slot = { ...(w.extras.slot as Obj), grow: Math.min(g, 12) }
-        x.note(
-          `${k0} ${JSON.stringify(v0)} set as slot={{grow:${Math.min(g, 12)}}}`,
-        )
+        x.note(`${k0} ${quote(v0)} set as slot={{grow:${Math.min(g, 12)}}}`)
       }
       continue
     }
