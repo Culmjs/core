@@ -40,7 +40,7 @@ jobs:
         run: |
           for f in gpu-delivery gpu-host gpu-limiter gpu-public live nav policy; do
             echo "::group::$f"
-            timeout 100 node --conditions=@culmjs/source --import tsx --test --test-isolation=none --test-timeout=30000 --test-reporter=spec packages/tools/__browser__/$f.spec.ts 2>&1 | grep -vE '^\s+at ' | head -150
+            timeout 100 node --conditions=@culmjs/source --import tsx --test --experimental-test-isolation=none --test-timeout=30000 --test-reporter=spec packages/tools/__browser__/$f.spec.ts 2>&1 | grep -vE '^\s+at ' | head -150
             echo "::endgroup::"
           done
       - run: npm run test:browser
