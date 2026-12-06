@@ -1,6 +1,38 @@
+<p align="center">
+  <a href="https://culm.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Culmjs/core/main/docs/brand/culm-logo-reverse.svg">
+      <img src="https://raw.githubusercontent.com/Culmjs/core/main/docs/brand/culm-logo.svg" alt="Culm" width="240">
+    </picture>
+  </a>
+</p>
+
 # @culmjs/tools
 
-The `culm` command line and the tools behind it: a folder of JSON files becomes a Culm site.
+The `culm` command line and the tools behind it, for [Culm](https://culm.dev), the JavaScript framework for websites that an agent builds. A folder of JSON files becomes a site that an agent can edit and Culm compiles to static HTML and CSS.
+
+<p>
+  <a href="https://www.npmjs.com/package/@culmjs/tools"><img alt="npm" src="https://img.shields.io/npm/v/@culmjs/tools/beta?label=npm%20beta&color=FF9400&labelColor=262626"></a>
+  <a href="https://github.com/Culmjs/core/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Culmjs/core/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Culmjs/core/blob/main/LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-FF9400?labelColor=262626"></a>
+</p>
+
+[Website](https://culm.dev) · [Documentation](https://docs.culm.dev) · [Source](https://github.com/Culmjs/core) · [Issues](https://github.com/Culmjs/core/issues)
+
+## Get started
+
+Needs Node.js 22.18 or later. This is a beta, published under the `beta` tag.
+
+```sh
+npx -p @culmjs/tools@beta culm init my-site
+cd my-site
+npm install
+npx culm dev
+```
+
+`init` writes a blank one-page site with a `package.json` that depends on the Culm packages it needs. In a site folder, `npx culm` runs the installed command.
+
+To let an agent edit the site, add a stdio MCP server to your agent host: command `<site>/node_modules/.bin/culm`, arguments `["mcp"]`, working directory the folder that holds `culm.json`.
 
 ## Commands
 
@@ -47,4 +79,4 @@ Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no ter
 
 `@culmjs/tools` exports thirteen names: `openProject`, `fileStore`, `folderMcpOptions` (the options `culm mcp` serves a folder with; the `agents.mayTurnToolsOn` setting is honoured only when you pass `{ local: true }`), `loadFolder`, `buildSite`, `runMeasure`, `measureSince`, `authoringSchema`, `createMcpServer`, `protect`, `toolsOnGuard`, `renderImage` and `approvePackage` (the function a product's own approval screen calls; it takes a callback that must ask a person). A product's own server must chain both `protect` and `toolsOnGuard`.
 
-It needs `@culmjs/core` as a peer dependency. See `docs/folder-sites.md` and `docs/mcp.md` for the folder format and the agent tools.
+It needs `@culmjs/core` as a peer dependency. See [folder sites](https://github.com/Culmjs/core/blob/main/docs/folder-sites.md) and [the MCP reference](https://github.com/Culmjs/core/blob/main/docs/mcp.md) for the folder format and the agent tools.
