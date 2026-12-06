@@ -53,7 +53,7 @@ import {
   type ElementCtx,
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
-import { href, type Links } from './links.ts'
+import { href, knownMedia, type Links } from './links.ts'
 import { prepareStyles } from './styles.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
@@ -97,6 +97,8 @@ export type CompileOptions = {
   assetOrigins?: string[]
   /** The site's own ceilings, from `culm.json`; absent: the defaults in `BUDGETS`. */
   limits?: Limits
+  /** The file the pages name as their icon, as a `Links.file` id: `favicon.ico` is `/assets/favicon.ico` on a folder site. It must be a local address and, with `availableMedia`, a file in it. */
+  favicon?: string
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -211,7 +213,26 @@ export function optionProblems(o: CompileOptions): Problem[] {
             'limits',
           ),
         ]),
+    ...(o.favicon === undefined || faviconHref(o)
+      ? []
+      : [
+          bad(
+            'favicon must name a file the site holds, at a local address.',
+            'favicon',
+          ),
+        ]),
   ]
+}
+/** The favicon's address, or undefined when it is not a local file the site holds: the policy lets the page load images from its own origin only. */
+const faviconHref = (o: CompileOptions) => {
+  const f = typeof o.favicon === 'string' ? o.links?.file(o.favicon) : undefined
+  return f !== undefined &&
+    urlOk(f) &&
+    f.startsWith('/') &&
+    !f.startsWith('//') &&
+    (!o.availableMedia || knownMedia(f, o.availableMedia))
+    ? f
+    : undefined
 }
 const isObjLimit = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -646,6 +667,7 @@ export function build(
       raw: { kind: 'script', content: '' },
     })
   if (hasIslands) body.push(...islandTags(islands))
+  const favicon = faviconHref(options)
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {
@@ -680,6 +702,9 @@ export function build(
             },
           },
           { tag: 'title', children: [`${page.title} · ${doc.name}`] },
+          ...(favicon
+            ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
+            : []),
           { tag: 'style', raw: { kind: 'style', content: css } },
         ],
       },

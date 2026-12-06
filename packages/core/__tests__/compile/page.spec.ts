@@ -82,6 +82,42 @@ test('the head holds the charset, the script policy, the viewport, the title and
   assert.ok(head.includes('.s-site{--s-brand:'), 'the look')
 })
 
+test('a favicon is one icon link in the head at the file address; without one the page is the same bytes', () => {
+  const doc = siteWith([text('t', 'Hi')])
+  const links = {
+    page: (s: string) => s,
+    file: (id: string) => `/assets/${id}`,
+  }
+  const r = page(doc, { links, favicon: 'favicon.ico' })
+  const head = r.html.slice(r.html.indexOf('<head>'), r.html.indexOf('</head>'))
+  assert.equal(head.match(/<link rel="icon"/g)?.length, 1)
+  assert.ok(head.includes('<link rel="icon" href="/assets/favicon.ico">'))
+  assert.ok(!r.html.includes('</link>'))
+  assert.equal(
+    page(doc, { links, favicon: undefined }).html,
+    page(doc, { links }).html,
+  )
+  const held = new Set(['/assets/favicon.ico'])
+  assert.ok(
+    compile(doc, { links, favicon: 'favicon.ico', availableMedia: held }).ok,
+  )
+  for (const more of [
+    { links, favicon: 'other.ico', availableMedia: held },
+    {
+      links: { ...links, file: () => 'https://cdn.example/f.ico' },
+      favicon: 'f.ico',
+    },
+    { favicon: 'favicon.ico' },
+  ]) {
+    const missing = compile(doc, more)
+    assert.equal(missing.ok, false, JSON.stringify(more.favicon))
+    assert.deepEqual(
+      missing.problems.map(p => p.path),
+      ['favicon'],
+    )
+  }
+})
+
 test('the site wrapper holds header, page and footer in that order, with the classes the styles select on', () => {
   const doc = siteWith([text('t', 'Body')], {
     header: node('hd', 'row', [text('hx', 'Nav')]),
