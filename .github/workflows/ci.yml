@@ -42,4 +42,7 @@ jobs:
       # Ubuntu 24.04 denies unprivileged user namespaces to binaries without an AppArmor profile, so Chrome's sandbox cannot start
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: $CULM_CHROME --version && fc-match system-ui && fc-match serif
+      # software GL here is too slow for the live GPU hero test, which needs frames under 25 ms; `npm run test:browser` on a faster machine runs it
       - run: npm run test:browser
+        env:
+          CULM_SLOW_GPU: '1'

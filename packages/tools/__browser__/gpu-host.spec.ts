@@ -120,6 +120,10 @@ async function pixels(p: Page) {
 }
 
 test('two linked block heroes share one worker context behind the unchanged foreground', async t => {
+  // The host stops a live effect after 8 frames in a row slower than 25 ms and remembers it, as it should on a slow device. A hosted
+  // runner draws these heroes in software (SwiftShader) slower than that, so hosted CI sets CULM_SLOW_GPU=1 and skips this test and its subtests.
+  if (process.env.CULM_SLOW_GPU === '1')
+    return t.skip('the host draws slower than the live effect allows')
   const registry = createRegistry({ gpu: { enabled: true } })
   registry.use(heroPlugin)
   const doc = await scenes.control()
