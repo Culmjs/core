@@ -216,3 +216,46 @@ test('choose reads back in a look that lacks a part an option writes', () => {
   }
   assert.equal(readAction(applyAction(tree(), a, '2'), a), '2')
 })
+
+test('actions refuse prototype reads in dig/show, survive primitive intermediates in put, and support array paths', () => {
+  assert.equal(
+    readAction(tree(), { do: 'set', path: 'item.toString' }),
+    undefined,
+  )
+  assert.equal(
+    readAction(tree(), { do: 'set', path: 'item.constructor.name' }),
+    undefined,
+  )
+  // Primitive intermediate on path is skipped without throwing
+  assert.doesNotThrow(() =>
+    applyAction(tree(), { do: 'set', path: 'item.name.nested' }, 'x'),
+  )
+  // Array-indexed paths like runs.0.text still work
+  const withRuns: Node = {
+    ...tree(),
+    children: [
+      {
+        id: 'b.h',
+        kind: 'text',
+        name: 'H',
+        slot: {},
+        props: { level: 'h2', runs: [{ text: 'Old' }] },
+      },
+    ],
+  }
+  const updated = applyAction(
+    withRuns,
+    { do: 'set', path: 'h.props.runs.0.text' },
+    'New',
+  )
+  assert.equal(
+    (find(updated, 'b.h')!.props!.runs as { text: string }[])[0]!.text,
+    'New',
+  )
+  // Show ignores inherited prototype keys in siblings (e.g. `toString`)
+  const a: ShowAction = { do: 'show', nodes: ['note'], when: ['toString'] }
+  assert.equal(
+    find(applyAction(tree(), a, '', {}), 'b.note')!.style?.base?.hidden,
+    true,
+  )
+})

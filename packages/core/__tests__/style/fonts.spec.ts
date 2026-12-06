@@ -7,6 +7,7 @@ import {
   fontFamily,
   fontKind,
   fontSlug,
+  isFontRef,
   type SiteFonts,
 } from '../../src/style/fonts.ts'
 import { lookCss } from '../../src/style/look.ts'
@@ -40,7 +41,35 @@ test('inherited keys are not fonts', () => {
   )
   assert.equal(css.match(/@font-face/g)!.length, FONTS.inter.files.length)
   assert.equal(fontFamily('cat:toString'), undefined)
+  assert.equal(fontFamily('sys:toString' as never), undefined)
+  assert.equal(fontFamily('sys:constructor' as never), undefined)
+  assert.equal(fontFamily('sys:evil' as never), undefined)
   assert.equal(fontKind('cat:constructor'), 'sans')
+})
+
+test('isFontRef holds cat: and up: refs to safe identifiers of at most 64 chars', () => {
+  for (const ok of [
+    'sys:sans',
+    'sys:serif',
+    'sys:mono',
+    'cat:inter',
+    'up:roboto-slab',
+    `up:${'a'.repeat(64)}`,
+  ])
+    assert.equal(isFontRef(ok), true, ok)
+  for (const bad of [
+    'sys:toString',
+    'sys:anything',
+    'up:../escape',
+    'up:foo;color:red',
+    'up:foo bar',
+    'up:',
+    `up:${'a'.repeat(65)}`,
+    'cat:inter;x',
+    '',
+    null,
+  ])
+    assert.equal(isFontRef(bad), false, String(bad))
 })
 
 const slab = {

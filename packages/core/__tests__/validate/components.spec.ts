@@ -711,3 +711,92 @@ test("an instance's look must be one the component has", () => {
   assert.deepEqual(set('big'), [])
   assert.deepEqual(set('gone'), ['INVALID_NODE'])
 })
+
+test('a single-run component property refuses br/math targets and non-string Run[] defaults', () => {
+  const runsPart = n({
+    id: 'tx',
+    kind: 'text',
+    name: 'T',
+    slot: {},
+    props: {
+      level: 'p',
+      runs: [
+        { text: 'Hello' },
+        { br: true },
+        { math: '<math><mi>x</mi></math>' },
+      ],
+    },
+  })
+  const make = (prop: Record<string, unknown>) =>
+    validateSite(
+      withComps(
+        [],
+        comp('card', master([runsPart]), { props: [prop as never] }),
+      ),
+      reg,
+    )
+  assert.ok(
+    make({
+      key: 'k',
+      label: 'K',
+      type: 'text',
+      part: 'tx',
+      field: 'text',
+      run: 1,
+    }).length > 0,
+  )
+  assert.ok(
+    make({
+      key: 'k',
+      label: 'K',
+      type: 'link',
+      part: 'tx',
+      field: 'link',
+      run: 1,
+    }).length > 0,
+  )
+  assert.ok(
+    make({
+      key: 'k',
+      label: 'K',
+      type: 'text',
+      part: 'tx',
+      field: 'text',
+      run: 2,
+    }).length > 0,
+  )
+  assert.deepEqual(
+    make({
+      key: 'k',
+      label: 'K',
+      type: 'link',
+      part: 'tx',
+      field: 'link',
+      run: 2,
+    }),
+    [],
+  )
+  assert.ok(
+    make({
+      key: 'k',
+      label: 'K',
+      type: 'text',
+      part: 'tx',
+      field: 'text',
+      run: 0,
+      default: [{ text: 'Nested' }],
+    }).length > 0,
+  )
+  assert.deepEqual(
+    make({
+      key: 'k',
+      label: 'K',
+      type: 'text',
+      part: 'tx',
+      field: 'text',
+      run: 0,
+      default: 'Hi',
+    }),
+    [],
+  )
+})

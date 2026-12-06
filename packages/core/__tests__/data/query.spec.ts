@@ -169,3 +169,49 @@ test('sort order does not depend on the locale', async () => {
       LC_ALL,
     )
 })
+
+test('filter, exclude, sort and group never read prototype properties and sort places NaN last', () => {
+  const data = [{ title: 'A' }, { title: 'B' }]
+  for (const field of ['toString', 'constructor', '__proto__', 'valueOf']) {
+    assert.deepEqual(
+      rowsOf(data, {
+        source: 's',
+        filter: { field, is: Object.prototype.toString as never },
+      }),
+      [],
+      `filter ${field}`,
+    )
+    assert.equal(
+      rowsOf(data, {
+        source: 's',
+        exclude: { field, is: Object.prototype.toString as never },
+      }).length,
+      2,
+      `exclude ${field}`,
+    )
+    const grouped = rowsOf(data, { source: 's', group: { field } })
+    assert.equal(grouped.length, 1)
+    assert.equal(grouped[0]!.key, undefined)
+    assert.equal(grouped[0]!.label, '')
+  }
+  const withNaN = [
+    { name: 'bad', score: Number.NaN },
+    { name: 'ten', score: 10 },
+    { name: 'two', score: 2 },
+    { name: 'missing' },
+  ]
+  assert.deepEqual(
+    rowsOf(withNaN, {
+      source: 's',
+      sort: { field: 'score', dir: 'asc' },
+    }).map(r => r.name),
+    ['two', 'ten', 'bad', 'missing'],
+  )
+  assert.deepEqual(
+    rowsOf(withNaN, {
+      source: 's',
+      sort: { field: 'score', dir: 'desc' },
+    }).map(r => r.name),
+    ['ten', 'two', 'bad', 'missing'],
+  )
+})

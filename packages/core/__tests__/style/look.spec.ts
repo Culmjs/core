@@ -611,6 +611,18 @@ test('a look value that carries CSS is refused by the check and never written', 
   for (const l of [
     { ...plain, shadow: 'constructor' as unknown as 'soft' },
     { ...plain, typeScale: 'constructor' as unknown as 'large' },
+    { ...plain, texture: 'constructor' as unknown as 'grain' },
+    { ...plain, texture: 'toString' as unknown as 'grain' },
+    {
+      ...plain,
+      texture: 'dots' as const,
+      textureStrength: evil as unknown as number,
+    },
+    {
+      ...plain,
+      texture: 'dots' as const,
+      textureStrength: Number.NaN,
+    },
     { ...plain, edge },
     { ...plain, accent: evil },
     { ...plain, brand: evil },
@@ -620,7 +632,38 @@ test('a look value that carries CSS is refused by the check and never written', 
     { ...plain, headingTracking: evil as unknown as number },
     { ...plain, headingWeight: evil as unknown as 400 },
   ])
-    assert.doesNotMatch(written(l), /evil|native code/)
+    assert.doesNotMatch(written(l), /evil|native code|NaN/)
+})
+
+test('checkLook refuses falsy and non-string accent/hex values and never throws on Symbol family', () => {
+  for (const accent of ['', null, 0, false, { toString: () => '#112233' }]) {
+    const probs = checkLook({ ...plain, accent } as unknown as Look)
+    assert.ok(
+      probs.some(p => /accent colour/.test(p)),
+      `expected accent refusal for ${String(accent)}: ${JSON.stringify(probs)}`,
+    )
+  }
+  const symFamily = checkLook({
+    ...plain,
+    family: Symbol('f') as unknown as string,
+  })
+  assert.ok(symFamily.some(p => /family/.test(p)))
+})
+
+test('uppercase site hex colours on an already-dark look emit no redundant dark override', () => {
+  const darkLook: Look = {
+    ...plain,
+    ink: '#f1ece2',
+    bg: '#0d0d0d',
+    brand: '#88bbff',
+  }
+  const st = {
+    ...defaultSiteStyles(darkLook),
+    colors: [{ id: 'a', name: 'A', value: '#AABBCC' }],
+  } as unknown as SiteStyles
+  const css = lookCss(darkLook, st, 'x{color:var(--s-c-a)}')
+  assert.match(css, /--s-c-a:#AABBCC/)
+  assert.doesNotMatch(css, /s-scheme-dark/)
 })
 
 test('a site colour that is not a hex value is never written', () => {

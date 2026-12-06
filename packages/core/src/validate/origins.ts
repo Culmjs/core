@@ -359,7 +359,7 @@ function paramsOf(o: Origin): { name: string; field: Node }[] {
 
 const describe = ({ props }: Node) =>
   [props?.description, props?.label, props?.placeholder].find(
-    (s): s is string => typeof s === 'string' && s !== '',
+    (s): s is string => typeof s === 'string' && s.trim() !== '',
   )
 
 type Param = {

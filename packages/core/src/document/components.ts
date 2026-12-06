@@ -1,4 +1,4 @@
-import { isObj } from './rules.ts'
+import { isObj, UNSAFE_FIELDS } from './rules.ts'
 import { touched } from './samples.ts'
 import type { ControlField, Node, Override } from './types.ts'
 
@@ -88,13 +88,18 @@ export function applyOverride(w: Node, o: Override) {
   if (o.hide) w.hide = { ...w.hide, ...o.hide }
   if (o.style) {
     const style = (w.style ??= {}) as Record<string, object>
-    for (const [layer, decl] of Object.entries(structuredClone(o.style)))
-      style[layer] =
-        layer === 'when'
-          ? ([
-              ...((style[layer] as unknown as unknown[]) ?? []),
-              ...(decl as unknown as unknown[]),
-            ] as never)
-          : { ...style[layer], ...decl }
+    for (const [layer, decl] of Object.entries(structuredClone(o.style))) {
+      if (UNSAFE_FIELDS.includes(layer)) continue
+      if (layer === 'when') {
+        const prev = Array.isArray(style[layer])
+          ? (style[layer] as unknown[])
+          : []
+        const next = Array.isArray(decl) ? decl : []
+        style[layer] = [...prev, ...next] as never
+      } else if (isObj(decl)) {
+        const prev = isObj(style[layer]) ? style[layer] : {}
+        style[layer] = { ...prev, ...decl }
+      }
+    }
   }
 }

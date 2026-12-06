@@ -34,10 +34,13 @@ function expanded(
       .map(c => [c.id, c]),
   )
   const memo = new Map<string, { size: number; depth: number }>()
+  const active = new Set<Node>()
   const go = (
     n: Node,
     stack: readonly string[],
   ): { size: number; depth: number } => {
+    if (active.has(n)) return { size: 0, depth: 0 }
+    active.add(n)
     let size = 1
     let depth = 0
     const add = (k: { size: number; depth: number }) => {
@@ -53,6 +56,7 @@ function expanded(
     }
     for (const k of Array.isArray(n.children) ? n.children : [])
       if (isObj(k)) add(go(k as Node, stack))
+    active.delete(n)
     return { size, depth: depth + 1 }
   }
   return go(root, [])

@@ -583,3 +583,29 @@ test('review is an immutable match by declaration value; same name in another si
   assert.doesNotMatch(JSON.stringify(metadata), /vec4|bytesBase64/)
   assert.equal(catalogue(reg, { what: 'effects', id: 'mist' }).ok, false)
 })
+
+test('customEffects reads getter-backed settings once so a second read cannot smuggle invalid defaults', () => {
+  let reads = 0
+  const settings = {} as Record<string, unknown>
+  Object.defineProperty(settings, 'speed', {
+    enumerable: true,
+    get() {
+      reads++
+      return reads === 1
+        ? { type: 'number', min: 0, max: 2, default: 1 }
+        : { type: 'number', min: 0, max: 2, default: Number.NaN }
+    },
+  })
+  const d = site()
+  d.customEffects = [
+    {
+      name: 'mist',
+      source: 'vec4 shade(vec2 uv){return vec4(uv,u_set_speed,1.0);}',
+      settings: settings as never,
+    },
+  ]
+  const reg = enabled()
+  const page = compilePage(d, 'home', { registry: reg })
+  assert.equal(page.ok, true)
+  assert.equal(reads, 1)
+})

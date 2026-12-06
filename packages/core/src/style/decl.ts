@@ -142,6 +142,7 @@ const size = (v: unknown): SizeV | undefined => {
   if (v === 'fit' || v === 'fill') return v
   if (
     !isObj(v) ||
+    !only(v, ['n', 'unit']) ||
     typeof v.unit !== 'string' ||
     !Object.hasOwn(SIZE_RANGE, v.unit)
   )
@@ -873,7 +874,7 @@ export const PROPS = {
         if (o === undefined) return undefined
         out[k] = o
       }
-      return out
+      return Object.keys(out).length ? out : undefined
     },
     css: (v: Record<string, OffsetV>) =>
       SIDES.filter(k => v[k])
@@ -1007,7 +1008,7 @@ export const PROPS = {
         if (n === undefined) return undefined
         out[k] = n
       }
-      return out
+      return Object.keys(out).length ? out : undefined
     },
     css: (v: Record<string, number>) =>
       `filter:${Object.entries(FILTERS)
@@ -1292,7 +1293,7 @@ export const PROPS = {
           if (n === undefined) return undefined
           out[k] = n
         }
-      return out
+      return Object.keys(out).length ? out : undefined
     },
     css: (v: {
       bg?: C

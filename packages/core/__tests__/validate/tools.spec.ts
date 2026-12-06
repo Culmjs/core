@@ -541,3 +541,22 @@ test('each act of an island is a plan of its own, on the one node', () => {
 test('a document too broken to read has no plans', () => {
   assert.deepEqual(toolPlans({} as never, reg, 'home'), [])
 })
+
+test('header and footer tools are validated even when the site has no pages, and whitespace-only field descriptions are refused', () => {
+  const noPages = site([])
+  noPages.pages = []
+  noPages.header = {
+    ...noPages.header,
+    children: [text('badtool', 'x', { tool: tool('nope') })],
+  }
+  assert.deepEqual(
+    validateSite(noPages, reg).map(p => [p.code, p.nodeId]),
+    [bad('badtool')],
+  )
+  const wsField = site([
+    form('f', [field('a', { name: 'email', description: '   ' })], {
+      tool: tool('f'),
+    }),
+  ])
+  assert.deepEqual(found(wsField), [bad('f')])
+})

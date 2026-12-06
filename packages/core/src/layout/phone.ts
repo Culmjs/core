@@ -49,7 +49,7 @@ function halvedTops(ps: Node[]): Map<string, number> {
 
 /** Column widths in proportion to desktop widths, none under MIN_COL, adding up to `width`. */
 function columnWidths(extents: number[], width: number): number[] {
-  const total = extents.reduce((a, b) => a + b, 0)
+  const total = extents.reduce((a, b) => a + b, 0) || 1
   const ws = extents.map(e =>
     Math.max(MIN_COL, Math.round((width * e) / total)),
   )
@@ -112,7 +112,7 @@ function place(ps: Node[], width: number): Placed {
   // Overlapping boxes that nothing splits keep their relative positions, scaled to fit.
   const x0 = Math.min(...ps.map(p => s(p).x))
   const tops = halvedTops(ps)
-  const span = Math.max(...ps.map(p => s(p).x + s(p).w)) - x0
+  const span = Math.max(...ps.map(p => s(p).x + s(p).w)) - x0 || 1
   let h = 0
   for (const p of ps) {
     const x = Math.min(width - 1, Math.round(((s(p).x - x0) * width) / span))

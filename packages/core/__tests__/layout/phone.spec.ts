@@ -316,3 +316,17 @@ test('an own phone order is kept: stored boxes keep their order and places, and 
     [0, 0, 4],
   )
 })
+
+test('derivePieces handles zero-width malformed boxes without NaN or hanging', () => {
+  const nested: Node = {
+    ...free([c('a', 0, 0, 0, 2), c('b', 10, 0, 0, 2)]),
+    id: 'n',
+    slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+  } as Node
+  const m = phoneBoxes(nested)
+  assert.equal(m.size, 2)
+  for (const box of m.values()) {
+    assert.ok(Number.isFinite(box.x) && Number.isFinite(box.w))
+    assert.ok(box.w >= 1)
+  }
+})

@@ -30,6 +30,7 @@ import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
 import { checkSiteStyles } from '../style/index.ts'
 import { checkColor, checkSize, checkStyle, declsOf } from '../style/decl.ts'
+import { isFontRef } from '../style/fonts.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import {
   add,
@@ -399,6 +400,7 @@ function checkComposedTrees(
         return (
           w.kind === 'free' ||
           w.kind === 'embed' ||
+          w.kind === 'island' ||
           (w.kind === 'shape' &&
             (pr.shadow !== undefined ||
               (isObj(pr.geometry) &&
@@ -427,7 +429,9 @@ function checkComposedTrees(
       ? [tree]
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
+    const parentMap = new Map<Node, Node | null>()
     walk(tree, (w, parent) => {
+      parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
         addComposed(c, t, authored, tree, w, message, path, code)
       const pr = isObj(w.props) ? w.props : {}
@@ -490,18 +494,29 @@ function checkComposedTrees(
       )
         say('Its id is not a valid id for that provider.', 'props.id')
       // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
-      if (w.kind === 'island' && authored.get(w.id)?.kind !== 'island')
-        islandBad(
-          c,
-          w,
-          say,
-          (f, v, k) => propBad(c, f, v, k, () => 'ok'),
-          ({ code, message, path, ...more }) => {
-            addComposed(c, t, authored, tree, w, message, path, code)
-            Object.assign(c.out.at(-1)!, more)
-          },
-          t,
-        )
+      if (w.kind === 'island') {
+        const fromComp = authored.get(w.id)?.kind !== 'island'
+        if (fromComp)
+          islandBad(
+            c,
+            w,
+            say,
+            (f, v, k) => propBad(c, f, v, k, () => 'ok'),
+            ({ code, message, path, ...more }) => {
+              addComposed(c, t, authored, tree, w, message, path, code)
+              Object.assign(c.out.at(-1)!, more)
+            },
+            t,
+          )
+        for (let a = parent; a; a = parentMap.get(a) ?? null)
+          if (
+            a.kind === 'island' &&
+            (fromComp || authored.get(a.id)?.kind !== 'island')
+          ) {
+            say("An island cannot sit inside another island's fallback.")
+            break
+          }
+      }
       if (
         w.kind === 'button' &&
         typeof pr.opens === 'string' &&
@@ -532,7 +547,7 @@ function checkComposedTrees(
           say("Reveal belongs on the footer's top block only.", 'style')
         if (
           declsOf(w.style).some(d => d?.side !== undefined) &&
-          !(t.which === 'header' && parent === tree)
+          !(t.which === 'header' && (!parent || parent === tree))
         )
           say("Side belongs on the header's top blocks only.", 'style')
       }
@@ -851,31 +866,41 @@ export function geometryBad(v: unknown): string | null {
           (v.closeBottom === undefined || typeof v.closeBottom === 'boolean') &&
           viewOk(v.view),
       )
-    case 'chart':
-      return ok(
+    case 'chart': {
+      if (!(
         keys('chart', 'series', 'labels', 'view', 'grid', 'legend') &&
-          oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
-          Array.isArray(v.series) &&
-          v.series.length >= 1 &&
-          v.series.length <= 8 &&
-          v.series.every(
-            s =>
-              isObj(s) &&
-              only(s, ['name', 'values', 'color']) &&
-              (s.name === undefined || isStr(s.name, 40)) &&
-              Array.isArray(s.values) &&
-              s.values.length >= 1 &&
-              s.values.length <= 64 &&
-              s.values.every(x => isNum(x, -1e9, 1e9)),
-          ) &&
-          (v.labels === undefined ||
-            (Array.isArray(v.labels) &&
-              v.labels.length <= 64 &&
-              v.labels.every(l => isStr(l, 40)))) &&
-          (v.grid === undefined || typeof v.grid === 'boolean') &&
-          (v.legend === undefined || typeof v.legend === 'boolean') &&
-          viewOk(v.view),
-      )
+        oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
+        Array.isArray(v.series) &&
+        v.series.length >= 1 &&
+        v.series.length <= 8 &&
+        v.series.every(
+          s =>
+            isObj(s) &&
+            only(s, ['name', 'values', 'color']) &&
+            (s.name === undefined || isStr(s.name, 40)) &&
+            Array.isArray(s.values) &&
+            s.values.length >= 1 &&
+            s.values.length <= 64 &&
+            s.values.every(x => isNum(x, -1e9, 1e9)),
+        ) &&
+        (v.labels === undefined ||
+          (Array.isArray(v.labels) &&
+            v.labels.length <= 64 &&
+            v.labels.every(l => isStr(l, 40)))) &&
+        (v.grid === undefined || typeof v.grid === 'boolean') &&
+        (v.legend === undefined || typeof v.legend === 'boolean') &&
+        viewOk(v.view)
+      ))
+        return 'is not valid for its type.'
+      for (const s of v.series)
+        if (
+          isObj(s) &&
+          s.color !== undefined &&
+          checkColor(s.color) === undefined
+        )
+          return 'names a chart series colour that is not allowed.'
+      return null
+    }
     case 'diagram': {
       if (
         !keys('dir', 'nodes', 'edges', 'view') ||
@@ -904,6 +929,8 @@ export function geometryBad(v: unknown): string | null {
           (n.row !== undefined && !isInt(n.row, 0, 31))
         )
           return 'is not valid for its type.'
+        if (n.fill !== undefined && checkColor(n.fill) === undefined)
+          return 'names a diagram node fill colour that is not allowed.'
         ids.add(n.id)
       }
       for (const e of v.edges) {
@@ -1131,7 +1158,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
       return bad(`mark ${i} has an invalid font weight.`)
     if (
       m.font !== undefined &&
-      (typeof m.font !== 'string' ||
+      (!isFontRef(m.font) ||
         (!m.font.startsWith('sys:') && !c.fonts.has(m.font)))
     )
       return bad(`mark ${i} names a font the site does not have.`)
@@ -1417,11 +1444,18 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   // Where it sits.
   const parent = placedIn(c, e)
   const pspec = parent && specOf(c, parent.kind)
-  // An instance sits where its master's top block would.
-  const as =
-    w.kind === 'instance'
-      ? c.comps.get(w.component as string)?.root.kind
-      : undefined
+  // An instance sits where its master's top block would (following nested root instances, with a cycle guard).
+  let as: Kind | undefined
+  if (w.kind === 'instance') {
+    const visited = new Set<string>()
+    let cur: Node | undefined = w
+    while (cur?.kind === 'instance' && typeof cur.component === 'string') {
+      if (visited.has(cur.component)) break
+      visited.add(cur.component)
+      cur = c.comps.get(cur.component)?.root
+    }
+    as = cur && cur !== w ? cur.kind : undefined
+  }
   const aspec = (as && specOf(c, as)) || spec
   const akind = as && specOf(c, as) ? as : w.kind
   // The top block of a page, header or footer has no parent to check it, so it must be a container that fits anywhere a box does (a component's root is checked where its instance lands).

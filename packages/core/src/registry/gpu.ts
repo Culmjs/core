@@ -1,4 +1,8 @@
-import type { CustomEffect, ShaderSettings } from '../document/index.ts'
+import {
+  SHADER_LIMITS,
+  type CustomEffect,
+  type ShaderSettings,
+} from '../document/index.ts'
 import { checkEffectShader } from '../document/shader/check.ts'
 import { fieldsOf, isRecord, UNSAFE_FIELDS } from '../document/rules.ts'
 import { contours, rippleField } from './gpuBuiltins.ts'
@@ -36,6 +40,18 @@ export const gpuName = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[a-z][a-z0-9_]{0,31}$/.test(v) &&
   !UNSAFE_FIELDS.includes(v)
+
+/** Reads a settings map and each setting descriptor once into plain objects (leaving non-records untouched so checks refuse them). */
+export function cloneSettings(settings: unknown): ShaderSettings {
+  if (!isRecord(settings)) return settings as ShaderSettings
+  const entries: [string, unknown][] = []
+  for (const key of Object.keys(settings)) {
+    const s = settings[key]
+    entries.push([key, isRecord(s) ? Object.fromEntries(Object.entries(s)) : s])
+    if (entries.length > SHADER_LIMITS.settings) break
+  }
+  return Object.fromEntries(entries) as ShaderSettings
+}
 
 /** A copy of checked JSON fields only; never carries the caller's module or permissions. */
 export function shaderSnapshot({
@@ -110,13 +126,14 @@ function checkedSnapshot(
 ) {
   if (
     !isRecord(input) ||
-    !gpuName(input.name) ||
     [...customKeys].some(k => !Object.hasOwn(input, k)) ||
     Object.keys(input).some(k => !keys.has(k))
   )
     throw new Error('Invalid GPU effect declaration.')
-  // Check the original language (cloning could turn a non-record into a record).
-  const { name, source, settings } = input
+  // Read each field once, and check the original shape (cloning could turn a non-record into a record).
+  const { name, source } = input
+  if (!gpuName(name)) throw new Error('Invalid GPU effect declaration.')
+  const settings = cloneSettings(input.settings)
   const result = checkEffectShader(source, settings, allowField)
   if (!result.ok)
     throw new Error(

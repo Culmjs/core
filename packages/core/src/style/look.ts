@@ -129,7 +129,8 @@ function siteVars(
   )) {
     light.push(`--s-c-${c.id}:${c.value}`)
     const d = darkOf(look, c.value)
-    if (d !== c.value.toLowerCase()) dark.push(`--s-c-${c.id}:${d}`)
+    if (d.toLowerCase() !== c.value.toLowerCase())
+      dark.push(`--s-c-${c.id}:${d}`)
   }
   // deep and on-deep (a dark panel): written only when the page uses them, in light and dark like the site colours
   if (/--s-(on-)?deep/.test(body)) {
@@ -333,9 +334,14 @@ const BANDS: readonly string[] = [
   'stripes',
 ]
 const layersOf = (look: Look): Layer[] | undefined => {
-  if (!look.texture) return undefined
+  if (!look.texture || !Object.hasOwn(TEXTURES, look.texture)) return undefined
   const [strength, layers] = TEXTURES[look.texture]
-  return layers(look.textureStrength ?? strength)
+  const n =
+    typeof look.textureStrength === 'number' &&
+    Number.isFinite(look.textureStrength)
+      ? look.textureStrength
+      : strength
+  return layers(n)
 }
 
 /** The look's texture as a CSS `background-image` value, or undefined. */
@@ -532,16 +538,16 @@ export function checkLook(look: Look): string[] {
     brand: look.brand,
     ink: look.ink,
     bg: look.bg,
-    ...(look.accent ? { accent: look.accent } : {}),
+    ...(look.accent !== undefined ? { accent: look.accent } : {}),
   }
   const bad = Object.entries(colors)
-    .filter(([, v]) => !HEX.test(v))
+    .filter(([, v]) => typeof v !== 'string' || !HEX.test(v))
     .map(([k]) => k)
   for (const k of bad)
     problems.push(`The ${k} colour is not a six-digit hex colour.`)
   if (!LOOK_FAMILIES.includes(look.family))
     problems.push(
-      `The family "${look.family}" is not one of the known families.`,
+      `The family "${typeof look.family === 'string' ? look.family : String(typeof look.family)}" is not one of the known families.`,
     )
   for (const k of badTokens(look))
     problems.push(`The ${k} setting is not a value a look can use.`)

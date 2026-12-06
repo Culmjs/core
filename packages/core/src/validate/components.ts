@@ -445,21 +445,27 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
           'props',
         )
     } else if (p.run !== undefined) {
+      const targetRun: unknown =
+        Array.isArray(part?.props?.runs) && isInt(p.run, 0, 49)
+          ? part.props.runs[p.run]
+          : undefined
       if (!(
         oneOf(p.type, ['text', 'link']) &&
         p.type === p.field &&
         part &&
         controlApplies(c, part, 'text') &&
-        isInt(p.run, 0, 49) &&
-        Array.isArray(part.props?.runs) &&
-        p.run < part.props.runs.length
+        isObj(targetRun) &&
+        targetRun.br === undefined &&
+        (p.field !== 'text' || targetRun.math === undefined)
       ))
         push(
           `The property "${p.key}" does not fit the text run it points at.`,
           'props',
         )
       else if (p.default !== undefined) {
-        const m = valueBad(c, p.type as string, p.default, refs)
+        const m =
+          valueBad(c, p.type as string, p.default, refs) ??
+          onPart(c, cp, part, p.default, refs)
         if (m) push(`The default of "${p.key}" ${m}`, 'props')
       }
     } else if (

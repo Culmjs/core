@@ -340,3 +340,19 @@ test('a text node cannot bind text or link: they bind through its runs, so the v
       key,
     )
 })
+
+test('a site reference refuses prototype field names (__proto__, constructor, prototype)', () => {
+  for (const field of ['__proto__', 'constructor', 'prototype']) {
+    const doc = put({
+      id: 't',
+      kind: 'text',
+      name: 'T',
+      slot: {},
+      props: {
+        level: 'p',
+        runs: [{ text: '', bind: { from: 'site', field } }],
+      },
+    })
+    assert.ok(validateSite(doc, reg).length > 0, field)
+  }
+})

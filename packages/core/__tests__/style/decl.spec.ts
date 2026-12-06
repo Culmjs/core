@@ -1044,3 +1044,22 @@ test('a dashed border with borderWidth stays dashed', () => {
   })
   assert.equal(css, 'border:1px dashed var(--s-line);border-width:3px')
 })
+
+test('size objects refuse unknown extra fields, and inset/filter/linkHover refuse all-undefined objects', () => {
+  for (const d of [
+    { width: { n: 100, unit: 'px', extra: 1 } },
+    { height: { n: 50, unit: '%', bogus: true } },
+    { inset: { top: undefined } },
+    { filter: { brightness: undefined } },
+    { linkHover: { underline: undefined } },
+  ])
+    assert.ok(
+      checkStyle('box', { base: d }).problems.length > 0,
+      JSON.stringify(d),
+    )
+  assert.ok(
+    checkStyle('grid', {
+      base: { columns: [{ min: { n: 10, unit: 'px', extra: 1 }, max: 'fit' }] },
+    }).problems.length > 0,
+  )
+})

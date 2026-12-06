@@ -73,9 +73,13 @@ export function walkWithAncestors(
   root: Node,
   fn: (n: Node, ancestors: readonly Node[]) => void,
 ): void {
+  const active = new Set<Node>()
   const go = (n: Node, up: Node[]) => {
+    if (active.has(n)) return
+    active.add(n)
     fn(n, up)
     for (const c of arr(n.children)) if (isObj(c)) go(c as Node, [...up, n])
+    active.delete(n)
   }
   if (isObj(root)) go(root, [])
 }

@@ -18,3 +18,10 @@ test('emptySite lists a font once when heading and body share it', () => {
   const d = emptySite('x', { ...LOOK, bodyFont: LOOK.headingFont })
   assert.deepEqual(d.fonts, [LOOK.headingFont])
 })
+
+test('emptySite includes look.labelFont in fonts without duplicating it', () => {
+  const d = emptySite('x', { ...LOOK, labelFont: 'up:roboto-slab' })
+  assert.ok(d.fonts.includes('up:roboto-slab'))
+  const dup = emptySite('x', { ...LOOK, labelFont: LOOK.bodyFont })
+  assert.equal(dup.fonts.filter(f => f === LOOK.bodyFont).length, 1)
+})

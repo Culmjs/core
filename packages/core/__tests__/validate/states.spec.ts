@@ -675,6 +675,13 @@ test('tabs: a tab is only a tab, and a list is not a menu or a list item', () =>
     tabPanel('p1', 'papers'),
   ]).join('|')
   assert.match(nav, /A tab list can't also be a menu or a list item\./)
+  const crumb = tabsOk([
+    tabList([tabBtn('b1', 'papers')], {
+      props: { tabs: 'list', as: 'breadcrumb' },
+    }),
+    tabPanel('p1', 'papers'),
+  ]).join('|')
+  assert.match(crumb, /A tab list can't also be a menu or a list item\./)
 })
 
 test('actions and events whose scripts stage 1 does not carry are refused', () => {

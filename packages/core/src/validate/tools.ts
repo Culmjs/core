@@ -105,9 +105,31 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
     if (!told.has(key)) say(w, message, path, code)
     told.add(key)
   }
-  for (const page of doc.pages) {
+  const pages = doc.pages.length
+    ? doc.pages.map(p => ({ doc, pageId: p.id }))
+    : [
+        {
+          doc: {
+            ...doc,
+            pages: [
+              {
+                id: 'home',
+                title: '',
+                slug: '/',
+                icon: '',
+                on: true,
+                inMenu: false,
+                inFooter: false,
+                root: { id: '__empty', kind: 'column', name: '', slot: {} },
+              },
+            ],
+          },
+          pageId: 'home',
+        },
+      ]
+  for (const { doc: targetDoc, pageId } of pages) {
     const names = new Set<string>()
-    for (const f of originsOf(doc, registry, page.id)) {
+    for (const f of originsOf(targetDoc, registry, pageId)) {
       const path = f.node.tool === undefined ? 'acts' : 'tool'
       if ('reason' in f) {
         if (!Object.hasOwn(WHY, f.reason)) continue

@@ -249,3 +249,39 @@ test('compileFrame rejects SVG on layout containers and validates frame dimensio
   )
   assert.equal(badSvg.ok, false)
 })
+
+test('donut chart handles tiny slices without inverted arcs and clamps negative values in labels', () => {
+  const tiny = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'donut',
+    labels: ['Big', 'Tiny', 'Neg'],
+    series: [{ values: [1000, 1, -50] }],
+  })
+  assert.ok(tiny)
+  const paths = tiny.primitives.filter(p => p.kind === 'path')
+  // Big + Tiny produce two valid arcs (Neg is clamped to 0 and emits no slice)
+  assert.equal(paths.length, 2)
+  for (const p of paths) assert.match(p.d, /^M[\d.-]+ [\d.-]+A/)
+  // Tiny slice span is ~0.36 deg (< 1.5), so end must still advance clockwise (largeArc=0, sweep=1)
+  assert.match(paths[1]!.d, /A[\d.]+ [\d.]+ 0 0 1 /)
+  const texts = tiny.primitives.filter(p => p.kind === 'text').map(p => p.text)
+  assert.ok(texts.includes('Neg (0%)'), JSON.stringify(texts))
+  assert.ok(
+    texts.every(t => !t.includes('-')),
+    JSON.stringify(texts),
+  )
+})
+
+test('single-point area and line charts emit no malformed SVG paths without an M command', () => {
+  for (const chart of ['area', 'line', 'spark'] as const) {
+    const lowered = lowerSceneGeometry({
+      type: 'chart',
+      chart,
+      series: [{ values: [42] }],
+    })
+    assert.ok(lowered)
+    for (const p of lowered.primitives)
+      if (p.kind === 'path')
+        assert.match(p.d, /^M/, `${chart} emitted invalid path: ${p.d}`)
+  }
+})

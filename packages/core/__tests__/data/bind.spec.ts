@@ -1379,3 +1379,48 @@ test('a key is written as the hex of its UTF-8 bytes; a row without one keeps it
   }).tree
   assert.deepEqual(idsOf(tree), ['it~kc3a90a', 'it~k37', 'it~2'])
 })
+
+test('a live list row template preserves item bindHref without leaking an outer row url into link', () => {
+  const liveList: Node = {
+    id: 'lv',
+    kind: 'list',
+    name: 'Live',
+    slot: {},
+    live: { source: 'items', load: 'view', rows: 'data' },
+    repeat: { source: 'items' },
+    children: [
+      {
+        id: 'row',
+        kind: 'text',
+        name: 'Row',
+        slot: {},
+        props: {
+          level: 'p',
+          runs: [
+            {
+              text: '',
+              bind: { from: 'item', field: 'title' },
+              bindHref: { from: 'item', field: 'url' },
+            },
+          ],
+        },
+      },
+    ],
+  }
+  const outer: Node = {
+    id: 'out',
+    kind: 'list',
+    name: 'Out',
+    slot: {},
+    repeat: { source: 'projects' },
+    children: [box('outerRow', [liveList])],
+  }
+  const expanded = expand(outer, {
+    ...ctx({ projects: [{ title: 'Outer', url: 'https://outer.example' }] }),
+    lower: true,
+  }).tree
+  const rowNode = expanded.children![0]!.children![0]!.children![0]!
+  const run = (rowNode.props!.runs as Record<string, unknown>[])[0]!
+  assert.deepEqual(run.bindHref, { from: 'item', field: 'url' })
+  assert.equal(run.link, undefined)
+})

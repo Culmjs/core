@@ -417,7 +417,11 @@ export function checkTabs(c: Ctx, t: Tree) {
         panelsOn.set(st.s, [...(panelsOn.get(st.s) ?? []), { w, is: shows.is }])
     } else if (kind === 'list') {
       const lp = isObj(w.props) ? w.props : {}
-      if (lp.as === 'nav' || e.parent?.w.kind === 'list')
+      if (
+        lp.as === 'nav' ||
+        lp.as === 'breadcrumb' ||
+        e.parent?.w.kind === 'list'
+      )
         say(w, "A tab list can't also be a menu or a list item.")
       let tabCount = 0
       let loose = false

@@ -13,6 +13,7 @@ import { fieldsOf, isNum, isRecord } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
 import { templateIndex } from '../document/tree.ts'
 import {
+  cloneSettings,
   customKeys,
   gpuName,
   moduleSnapshot,
@@ -56,7 +57,7 @@ export function checkedRegistrations(registry: Registry, out: Problem[]) {
   const byName = new Map<string, CheckedEffect>()
   for (const d of registry.effects()) {
     if (d.tier !== 3) continue
-    const { name, source, settings } = d
+    const { name, source } = d
     const path = `registry.effects.${name}`
     let wasm: GpuEffectDef['wasm']
     try {
@@ -70,6 +71,7 @@ export function checkedRegistrations(registry: Registry, out: Problem[]) {
       })
       continue
     }
+    const settings = cloneSettings(d.settings)
     const valid = shaderOk(source, settings, path, out, wasm !== undefined)
     if (valid)
       byName.set(name, {
@@ -132,9 +134,9 @@ export function checkCustomEffects(
       bad(`${at}.name`, 'This effect name is already in use.')
     else seen.add(name)
     const source = (Object.hasOwn(d, 'source') ? d.source : undefined) as string
-    const settings = (
-      Object.hasOwn(d, 'settings') ? d.settings : undefined
-    ) as ShaderSettings
+    const settings = cloneSettings(
+      Object.hasOwn(d, 'settings') ? d.settings : undefined,
+    )
     if (
       shaderOk(source, settings, at, out) &&
       before === out.length &&

@@ -450,7 +450,8 @@ export const FONTS: Record<string, FontEntry> = {
 
 export function isFontRef(v: unknown): v is FontRef {
   return (
-    typeof v === 'string' && /^(sys:(sans|serif|mono)|cat:.+|up:.+)$/.test(v)
+    typeof v === 'string' &&
+    /^(sys:(sans|serif|mono)|(cat|up):[A-Za-z0-9_-]{1,64})$/.test(v)
   )
 }
 
@@ -556,8 +557,12 @@ export function fontFamily(
   ref: FontRef,
   fonts?: SiteFonts,
 ): string | undefined {
-  if (ref.startsWith('sys:'))
-    return SYSTEM_STACKS[ref.slice(4) as keyof typeof SYSTEM_STACKS]
+  if (ref.startsWith('sys:')) {
+    const k = ref.slice(4)
+    return Object.hasOwn(SYSTEM_STACKS, k)
+      ? SYSTEM_STACKS[k as keyof typeof SYSTEM_STACKS]
+      : undefined
+  }
   const h = heldFont(ref, fonts)
   if (h) {
     const k = h.font?.kind

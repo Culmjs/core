@@ -382,12 +382,20 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
     const inner = r * 0.56
     let angle = 0
     vals.forEach((v, i) => {
-      const span = (Math.max(0, v) / total) * 360
+      const clamped = Math.max(0, v)
+      const span = (clamped / total) * 360
       const color = SERIES_COLORS[i % SERIES_COLORS.length]!
       if (span > 0.1)
         primitives.push({
           kind: 'path',
-          d: arcPath(cx, cy, r, angle, angle + span - 1.5, inner),
+          d: arcPath(
+            cx,
+            cy,
+            r,
+            angle,
+            angle + (span > 1.5 ? span - 1.5 : span),
+            inner,
+          ),
           fill: color,
         })
       if (g.labels?.[i]) {
@@ -397,7 +405,7 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
           { kind: 'rect', x: lx, y: ly - 9, w: 10, h: 10, r: 3, fill: color },
           {
             kind: 'text',
-            text: `${g.labels[i]} (${r2((v / total) * 100)}%)`,
+            text: `${g.labels[i]} (${r2((clamped / total) * 100)}%)`,
             x: lx + 16,
             y: ly,
             size: 12,
@@ -474,7 +482,7 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
         r2(yOf(v)),
       ])
       const lineD = splinePath(pts, false, 0.35)
-      if (g.chart === 'area' && pts.length) {
+      if (g.chart === 'area' && lineD) {
         const baseY = r2(yOf(rawMin))
         primitives.push({
           kind: 'path',
@@ -483,12 +491,13 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
           opacity: 0.18,
         })
       }
-      primitives.push({
-        kind: 'path',
-        d: lineD,
-        fill: 'none',
-        stroke: { color, width: g.chart === 'spark' ? 2.5 : 2.5 },
-      })
+      if (lineD)
+        primitives.push({
+          kind: 'path',
+          d: lineD,
+          fill: 'none',
+          stroke: { color, width: g.chart === 'spark' ? 2.5 : 2.5 },
+        })
       if (g.chart !== 'spark') {
         for (const [px, py] of pts)
           primitives.push({

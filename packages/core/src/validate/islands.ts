@@ -190,7 +190,12 @@ function persistent(c: Ctx, t: TCtx, e: Entry, name: string, say: Say) {
     x.w.kind === 'island' &&
     isObj(x.w.props) &&
     x.w.props.island === w.props?.island
-  const chrome = t.which === 'page' ? [c.header, c.footer] : []
+  const chrome =
+    t.which === 'page'
+      ? [c.header, c.footer]
+      : t.which === 'footer'
+        ? [c.header]
+        : []
   if (
     chrome.some(h => h?.entries.some(same)) ||
     t.entries.slice(0, t.entries.indexOf(e)).some(same)

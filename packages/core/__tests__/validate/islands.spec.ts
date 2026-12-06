@@ -340,3 +340,39 @@ test('acts are refused anywhere but an in-page island that declares them', () =>
   framed.components[0]!.root.acts = acts
   assert.deepEqual(check(framed, acting), [['INVALID_NODE', 'u1', 'acts']])
 })
+
+test('a persistent island duplicated across header and footer is refused even when no page carries it', () => {
+  const reg = registryWith(counter({ persistent: true }))
+  const doc = siteWith([text('t', 'Hi')])
+  doc.header = { ...doc.header, children: [island('h')] }
+  doc.footer = { ...doc.footer, children: [island('f')] }
+  const ps = validateSite(doc, reg)
+  assert.equal(ps.length, 1)
+  assert.equal(ps[0]!.nodeId, 'f')
+  assert.match(ps[0]!.message, /used twice/)
+})
+
+test('an island nested inside another island fallback through a component use is refused', () => {
+  const reg = registryWith(counter())
+  const doc = withUses(0)
+  doc.pages[0]!.root.children = [
+    island(
+      'outer',
+      {},
+      {
+        children: [
+          {
+            id: 'u1',
+            kind: 'instance',
+            name: 'u1',
+            slot: {},
+            component: 'box1',
+          } as Node,
+        ],
+      },
+    ),
+  ]
+  const ps = validateSite(doc, reg)
+  assert.equal(ps.length, 1)
+  assert.match(ps[0]!.message, /inside another island/)
+})

@@ -206,3 +206,98 @@ test('setBackends and setOrigins plan a change, a bad one is refused, and null r
   const notList = plan(d, reg, req([{ op: 'setBackends', backends: 'x' }]))
   assert.ok(!notList.ok)
 })
+
+test('backend names refuse prototype keys (constructor, prototype)', () => {
+  for (const name of ['constructor', 'prototype']) {
+    const found = validateSite(
+      siteWith([], { backends: [{ name, url: 'https://api.example.com' }] }),
+      reg,
+    )
+    assert.deepEqual(
+      found.map(p => [p.code, p.path]),
+      [['INVALID_DOCUMENT', 'backends.0.name']],
+      name,
+    )
+  }
+})
+
+test('origins.img refuses disallowed image src set via instance overrides or component variant patches', () => {
+  const card = {
+    id: 'card',
+    name: 'Card',
+    root: image('/assets/local.png'),
+    props: [
+      {
+        key: 'look',
+        label: 'Look',
+        type: 'choice' as const,
+        options: ['a', 'b'],
+      },
+    ],
+    variants: [],
+  }
+  const viaOverride = siteWith(
+    [
+      {
+        id: 'u1',
+        kind: 'instance',
+        name: 'U1',
+        slot: {},
+        component: 'card',
+        overrides: {
+          pic: { props: { src: 'https://evil.example/x.png' } },
+        },
+      } as Node,
+    ],
+    {
+      components: [card],
+      origins: { img: ['https://cdn.example.com'] },
+    },
+  )
+  const overFound = validateSite(viaOverride, reg)
+  assert.deepEqual(
+    overFound.map(p => [p.code, p.nodeId, p.path]),
+    [['POLICY_VIOLATION', 'u1', 'overrides.pic.props.src']],
+  )
+
+  const viaVariant = siteWith([], {
+    components: [
+      {
+        ...card,
+        variants: [
+          {
+            when: { look: 'b' },
+            patch: { pic: { props: { src: 'https://evil.example/v.png' } } },
+          },
+        ],
+      },
+    ],
+    origins: { img: ['https://cdn.example.com'] },
+  })
+  const varFound = validateSite(viaVariant, reg)
+  assert.deepEqual(
+    varFound.map(p => [p.code, p.nodeId, p.path]),
+    [['POLICY_VIOLATION', 'pic', 'variants.0.patch.pic.props.src']],
+  )
+
+  // Allowed origin via override passes
+  const okOverride = siteWith(
+    [
+      {
+        id: 'u1',
+        kind: 'instance',
+        name: 'U1',
+        slot: {},
+        component: 'card',
+        overrides: {
+          pic: { props: { src: 'https://cdn.example.com/ok.png' } },
+        },
+      } as Node,
+    ],
+    {
+      components: [card],
+      origins: { img: ['https://cdn.example.com'] },
+    },
+  )
+  assert.deepEqual(validateSite(okOverride, reg), [])
+})

@@ -1,4 +1,5 @@
 import type { Node, Page, SiteDocument } from './types.ts'
+import { isObj } from './rules.ts'
 import { walk } from './tree.ts'
 
 /** A web service the site's pages may call. `reports` marks the one that also receives policy violation reports. */
@@ -76,14 +77,49 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
     ? [page.root, doc.header, doc.footer]
     : [...doc.pages.map(p => p.root), doc.header, doc.footer]
   const seen = new Set<string>()
+  const setsPassword = (patches: unknown): boolean =>
+    isObj(patches) &&
+    Object.values(patches).some(
+      o => isObj(o) && isObj(o.props) && o.props.input === 'password',
+    )
   const holds = (root: Node): boolean => {
     let hit = false
     walk(root, n => {
       if (hit) return
       if (n.kind === 'field' && n.props?.input === 'password') hit = true
-      else if (n.kind === 'instance' && typeof n.component === 'string') {
+      else if (n.kind === 'instance') {
+        if (setsPassword(n.overrides)) {
+          hit = true
+          return
+        }
+        if (typeof n.component !== 'string') return
         const c = doc.components.find(k => k.id === n.component)
-        if (c && !seen.has(c.id)) {
+        if (!c) return
+        const set = isObj(n.set) ? n.set : {}
+        const choices: Record<string, unknown> = {}
+        for (const p of Array.isArray(c.props) ? c.props : []) {
+          if (!isObj(p) || p.type !== 'choice' || typeof p.key !== 'string')
+            continue
+          const given = Object.hasOwn(set, p.key) ? set[p.key] : undefined
+          choices[p.key] =
+            typeof given === 'string' &&
+            Array.isArray(p.options) &&
+            p.options.includes(given)
+              ? given
+              : p.default
+        }
+        for (const v of Array.isArray(c.variants) ? c.variants : []) {
+          if (
+            isObj(v) &&
+            isObj(v.when) &&
+            Object.entries(v.when).every(([k, val]) => choices[k] === val) &&
+            setsPassword(v.patch)
+          ) {
+            hit = true
+            return
+          }
+        }
+        if (!seen.has(c.id)) {
           seen.add(c.id)
           hit = holds(c.root)
         }

@@ -5,7 +5,6 @@ import {
   MAX_LIVE_SOURCES,
   MAX_ORIGINS,
   MAX_VALUES,
-  NAME_RE,
   nameOk,
 } from '../document/app.ts'
 import { backendUrlOk, isObj, isNum, originOk } from '../document/rules.ts'
@@ -72,7 +71,7 @@ export function checkApp(
               `A backend has a field this version does not know: ${k.slice(0, 40)}.`,
               `${at}.${k.slice(0, 40)}`,
             )
-        if (typeof b.name !== 'string' || !NAME_RE.test(b.name))
+        if (!nameOk(b.name))
           add(
             'INVALID_DOCUMENT',
             'A backend name is a lower-case letter and then up to 31 letters or digits.',
@@ -146,6 +145,16 @@ export function imageOriginProblems(doc: SiteDocument): Problem[] {
   const allowed = doc.origins?.img
   if (!allowed) return []
   const out: Problem[] = []
+  const checkSrc = (src: unknown, nodeId: string, path: string) => {
+    const o = remote(src)
+    if (o !== undefined && !allowed.includes(o))
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: `The image address is outside the origins the site declares for images (${o}).`,
+        nodeId,
+        path,
+      })
+  }
   const roots = [
     doc.header,
     doc.footer,
@@ -154,15 +163,22 @@ export function imageOriginProblems(doc: SiteDocument): Problem[] {
   ]
   for (const root of roots)
     walk(root, n => {
-      const o = n.kind === 'image' ? remote(n.props?.src) : undefined
-      if (o !== undefined && !allowed.includes(o))
-        out.push({
-          code: 'POLICY_VIOLATION',
-          message: `The image address is outside the origins the site declares for images (${o}).`,
-          nodeId: n.id,
-          path: 'props.src',
-        })
+      if (n.kind === 'image') checkSrc(n.props?.src, n.id, 'props.src')
+      if (n.kind === 'instance' && isObj(n.overrides))
+        for (const [part, ov] of Object.entries(n.overrides))
+          if (isObj(ov) && isObj(ov.props))
+            checkSrc(ov.props.src, n.id, `overrides.${part}.props.src`)
     })
+  for (const comp of doc.components)
+    for (const [vi, v] of (comp.variants ?? []).entries())
+      if (isObj(v) && isObj(v.patch))
+        for (const [part, ov] of Object.entries(v.patch))
+          if (isObj(ov) && isObj(ov.props))
+            checkSrc(
+              ov.props.src,
+              comp.root.id,
+              `variants.${vi}.patch.${part}.props.src`,
+            )
   return out
 }
 

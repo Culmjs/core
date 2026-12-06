@@ -127,9 +127,13 @@ function node(w: Node, c: Pass, depth: number): Node | null {
         if (c.lower && (b.from === 'value' || (c.row && b.from === 'item')))
           r.bind = b
       }
-      if (c.row && bh?.from === 'item') r.bindHref = bh
-      const url = bh ? readRef(bh, scope) : undefined
-      if (typeof url === 'string' && url) r.link = { url }
+      if (bh) {
+        if (c.row && bh.from === 'item') r.bindHref = bh
+        else {
+          const url = readRef(bh, scope)
+          if (typeof url === 'string' && url) r.link = { url }
+        }
+      }
       return r
     })
   const kids = Array.isArray(w.children) ? w.children : []

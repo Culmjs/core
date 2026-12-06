@@ -322,3 +322,66 @@ test('buildIdentity reflects active GPU and WASM registrations and stays identic
     await buildIdentity(rippleDoc, { rows: {} }, createRegistry()),
   )
 })
+
+test('getter-backed shader settings cannot bypass GPU registration checks via TOCTOU double-reads', () => {
+  let reads = 0
+  const hostileSettings = {} as Record<string, unknown>
+  Object.defineProperty(hostileSettings, 'speed', {
+    enumerable: true,
+    get() {
+      reads++
+      return reads === 1
+        ? { type: 'number', min: 0, max: 2, default: 1 }
+        : { type: 'number', min: 0, max: 2, default: Number.NaN }
+    },
+  })
+  const def = {
+    name: 'toctou',
+    tier: 3 as const,
+    source: 'vec4 shade(vec2 uv){return vec4(uv,u_set_speed,1.0);}',
+    settings: hostileSettings as never,
+  }
+  const reg = withPlugin(def)
+  assert.equal(reads, 1)
+  const stored = reg.effect('toctou')!
+  assert.deepEqual(stored.settings.speed, {
+    type: 'number',
+    min: 0,
+    max: 2,
+    default: 1,
+  })
+
+  // Same single-read guarantee for reviewed declarations
+  let revReads = 0
+  const revSettings = {} as Record<string, unknown>
+  Object.defineProperty(revSettings, 'speed', {
+    enumerable: true,
+    get() {
+      revReads++
+      return revReads === 1
+        ? { type: 'number', min: 0, max: 2, default: 1 }
+        : { type: 'number', min: 0, max: 2, default: 999 }
+    },
+  })
+  const revReg = createRegistry({
+    gpu: {
+      enabled: true,
+      reviewed: [
+        {
+          name: 'rev',
+          source: 'vec4 shade(vec2 uv){return vec4(uv,u_set_speed,1.0);}',
+          settings: revSettings as never,
+        },
+      ],
+    },
+  })
+  assert.equal(revReads, 1)
+  assert.equal(
+    revReg.gpu?.isReviewed({
+      name: 'rev',
+      source: 'vec4 shade(vec2 uv){return vec4(uv,u_set_speed,1.0);}',
+      settings: { speed: { type: 'number', min: 0, max: 2, default: 1 } },
+    }),
+    true,
+  )
+})

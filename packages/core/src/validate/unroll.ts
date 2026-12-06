@@ -109,8 +109,11 @@ export function unrollInstances(
   state: Budget = { n: 0, over: false },
 ): Node {
   const todo = [root]
+  const seen = new Set<Node>()
   let any = false
   for (let w = todo.pop(); w && !any; w = todo.pop()) {
+    if (seen.has(w)) continue
+    seen.add(w)
     any = w.kind === 'instance'
     if (Array.isArray(w.children)) todo.push(...w.children)
   }

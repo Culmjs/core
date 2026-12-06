@@ -27,6 +27,12 @@ export const emptySite = (name: string, look: Look): SiteDocument => ({
   header: column('header', 'Header'),
   footer: column('footer', 'Footer'),
   components: [],
-  fonts: [...new Set([look.headingFont, look.bodyFont])],
+  fonts: [
+    ...new Set([
+      look.headingFont,
+      look.bodyFont,
+      ...(look.labelFont ? [look.labelFont] : []),
+    ]),
+  ],
   look,
 })

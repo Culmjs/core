@@ -57,16 +57,24 @@ const firstYear = (v: unknown) => {
   return y ? Number(y[0]) : undefined
 }
 
+const ownField = (x: Row, field: string): unknown =>
+  !UNSAFE_FIELDS.includes(field) && Object.hasOwn(x, field)
+    ? x[field]
+    : undefined
+
 function sorted(rows: Row[], field: string, dir: 'asc' | 'desc'): Row[] {
-  const miss = (v: unknown) => v == null || v === ''
+  const miss = (v: unknown) =>
+    v == null || v === '' || (typeof v === 'number' && Number.isNaN(v))
   const cmp = (a: unknown, b: unknown) =>
     typeof a === 'number' && typeof b === 'number'
       ? a - b
       : ((x, y) => (x < y ? -1 : x > y ? 1 : 0))(String(a), String(b))
   // Array.prototype.sort is stable.
   return [...rows].sort((x, y) => {
-    const a = field === 'years' ? firstYear(x[field]) : x[field]
-    const b = field === 'years' ? firstYear(y[field]) : y[field]
+    const xv = ownField(x, field)
+    const yv = ownField(y, field)
+    const a = field === 'years' ? firstYear(xv) : xv
+    const b = field === 'years' ? firstYear(yv) : yv
     if (miss(a) || miss(b)) return Number(miss(a)) - Number(miss(b))
     return dir === 'desc' ? cmp(b, a) : cmp(a, b)
   })
@@ -100,7 +108,7 @@ export function rowsOf(
   const passes = (f: NonNullable<Repeat['filter']>) => {
     const is = f.of ? (readRef(f.of, scope) ?? f.is) : f.is
     return (x: Row) => {
-      const v = x[f.field]
+      const v = ownField(x, f.field)
       return Array.isArray(v) ? v.includes(is) : v === is
     }
   }
@@ -115,7 +123,7 @@ export function rowsOf(
   if (!repeat.group) return rows
   const groups = new Map<unknown, Row[]>()
   for (const row of rows) {
-    const key = row[repeat.group.field]
+    const key = ownField(row, repeat.group.field)
     const into = groups.get(key)
     if (into) into.push(row)
     else groups.set(key, [row])

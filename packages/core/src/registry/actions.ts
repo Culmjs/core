@@ -51,8 +51,19 @@ function equal(a: unknown, b: unknown): boolean {
   )
 }
 
+const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 const dig = (hit: Hit | null): unknown =>
-  hit?.path.reduce<unknown>((o, k) => (o as Obj | undefined)?.[k], hit.node)
+  hit?.path.reduce<unknown>(
+    (o, k) =>
+      o !== null &&
+      typeof o === 'object' &&
+      !PROTO_KEYS.has(k) &&
+      Object.hasOwn(o, k)
+        ? (o as Obj)[k]
+        : undefined,
+    hit.node,
+  )
 
 const UNSAFE_FIELDS = new Set([
   '__proto__',
@@ -64,6 +75,9 @@ const UNSAFE_FIELDS = new Set([
   'component',
 ])
 
+const isContainer = (v: unknown): v is Obj =>
+  typeof v === 'object' && v !== null
+
 /** Writes `v` at a target in `root`, or deletes the key when `v` is undefined. A target whose node is missing is skipped. */
 function put(root: Node, target: string, v: unknown): void {
   const hit = localTarget(root, target)
@@ -71,9 +85,20 @@ function put(root: Node, target: string, v: unknown): void {
   if (hit.path.some(k => UNSAFE_FIELDS.has(k))) return
   const last = hit.path.at(-1)!
   let o: Obj | undefined = hit.node as unknown as Obj
-  for (const k of hit.path.slice(0, -1))
-    o = v === undefined ? (o?.[k] as Obj | undefined) : ((o![k] ??= {}) as Obj)
-  if (!o) return
+  for (const k of hit.path.slice(0, -1)) {
+    if (!isContainer(o)) return
+    const next: unknown = Object.hasOwn(o, k) ? o[k] : undefined
+    if (v === undefined) {
+      o = isContainer(next) ? next : undefined
+    } else if (next === undefined) {
+      o = o[k] = {} as Obj
+    } else if (isContainer(next)) {
+      o = next
+    } else {
+      return
+    }
+  }
+  if (!isContainer(o)) return
   if (v === undefined) delete o[last]
   else o[last] = copy(v)
 }
@@ -109,9 +134,12 @@ export function applyAction(
       break
     }
     case 'show': {
-      const empty = [value, ...(action.when ?? []).map(k => siblings[k])].every(
-        isEmpty,
-      )
+      const empty = [
+        value,
+        ...(action.when ?? []).map(k =>
+          Object.hasOwn(siblings, k) ? siblings[k] : undefined,
+        ),
+      ].every(isEmpty)
       const hide = empty !== (action.emptyIs === 'shown')
       for (const id of action.nodes) {
         const node = localTarget(out, id)?.node

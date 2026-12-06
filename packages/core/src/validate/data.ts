@@ -1,6 +1,6 @@
 import { type Code, type KindSpec, type SiteValue } from '../document/index.ts'
 import { KINDS, MAX_ROWS } from '../document/kinds.ts'
-import { isObj } from '../document/rules.ts'
+import { isObj, UNSAFE_FIELDS } from '../document/rules.ts'
 import { type FieldType } from '../registry/index.ts'
 import {
   isInt,
@@ -61,7 +61,8 @@ export function lookup(
   }
   return ref.from === 'site' &&
     ref.outer === undefined &&
-    ref.field.length <= 100
+    ref.field.length <= 100 &&
+    !UNSAFE_FIELDS.includes(ref.field)
     ? 'site'
     : 'shape'
 }
