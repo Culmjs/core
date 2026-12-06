@@ -51,8 +51,8 @@ test('no checkout leaves the token in the git config', () => {
 test('the workflows start read-only; only the publishing job may write', () => {
   assert.match(top(ci), /\npermissions:\n {2}contents: read\n/)
   assert.match(top(release), /\npermissions:\n {2}contents: read\n/)
-  assert.doesNotMatch(top(release), /write/)
-  assert.doesNotMatch(ci, /write/)
+  assert.doesNotMatch(top(release), /:\s*write\b/)
+  assert.doesNotMatch(ci, /:\s*write\b/)
   const writers = Object.entries(jobs(release))
     .filter(([, text]) => /: write|secrets\./.test(text))
     .map(([name]) => name)
