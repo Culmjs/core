@@ -19,6 +19,7 @@ import { openProject } from '../../src/folder/project.ts'
 import {
   addPackage,
   addTarball,
+  fetchCommit,
   checkSpec,
   parseListing,
   runProcess,
@@ -581,6 +582,24 @@ test('agent_fetch_has_no_askpass: a GIT_ASKPASS program and the git config heade
       if (!(k in saved)) delete process.env[k]
     Object.assign(process.env, saved)
     await new Promise(ok => server.close(ok))
+  }
+})
+
+test('fetch_commit_allowlist: the protocols git may speak come from a table, never from the url, and a refused url starts no git', async () => {
+  const cases: [string, boolean, RegExp][] = [
+    [`git+ssh://git@example.com/r.git#${SHA}`, true, /only https/],
+    [`git+file:///tmp/r.git#${SHA}`, true, /only https/],
+    [`git+ext::sh -c touch% /tmp/x#${SHA}`, false, /only https:\/\/, ssh/],
+    [`git+https://example.com/a::b.git#${SHA}`, false, /only https:\/\/, ssh/],
+  ]
+  for (const [spec, fromAgent, why] of cases) {
+    const s = spy()
+    await assert.rejects(
+      fetchCommit(s.run, spec, await scratch('fetch'), fromAgent),
+      why,
+      spec,
+    )
+    assert.deepEqual(s.calls, [], spec)
   }
 })
 

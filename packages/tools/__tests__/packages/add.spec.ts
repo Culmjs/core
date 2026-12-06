@@ -177,6 +177,8 @@ test('a git spec is fetched by git with no hooks, submodules, links or config of
   for (const c of [init, fetch, checkout, head])
     assert.deepEqual(c!.args.slice(0, 2), ['-c', 'core.hooksPath=/dev/null'])
   assert.deepEqual(fetch!.args.slice(2), [
+    '-c',
+    'protocol.ext.allow=never',
     'fetch',
     '-q',
     '--no-tags',

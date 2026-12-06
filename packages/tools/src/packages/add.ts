@@ -522,12 +522,14 @@ async function place(
   }
 }
 
+const PROTOCOLS = { https: 'https', ssh: 'ssh', file: 'file' } as const
+
 /**
  * Fetches the pinned commit of a git spec into `src` with git alone and checks it out there; npm never sees the git spec. Run on a
  * git spec, npm prepares a clone that has a `prepare` script by running `npm install` inside it, and that npm reads the clone's own
  * `.npmrc` (its `git`, its `registry`), which no flag of ours outranks.
  */
-async function fetchCommit(
+export async function fetchCommit(
   exec: Run,
   spec: string,
   scratch: string,
@@ -535,6 +537,15 @@ async function fetchCommit(
 ): Promise<string> {
   const url = spec.slice('git+'.length, spec.indexOf('#'))
   const sha = spec.slice(spec.indexOf('#') + 1)
+  // the protocols git may speak come from this table, never from the url: an agent's are AGENT_ENV's whatever the spec says
+  const scheme = /^(https|ssh|file):\/\//.exec(url)?.[1]
+  if (!scheme || url.includes('::'))
+    throw new Error('git fetches only https://, ssh:// or file:/// urls')
+  if (fromAgent && scheme !== 'https')
+    throw new Error('an agent fetches only https:// urls')
+  const allow = fromAgent
+    ? AGENT_ENV
+    : { GIT_ALLOW_PROTOCOL: PROTOCOLS[scheme as keyof typeof PROTOCOLS] }
   const gitDir = join(scratch, 'git')
   const src = join(scratch, 'src')
   // ours, whatever the environment names: a GIT_DIR of the person's would have this write to their repository
@@ -565,11 +576,18 @@ async function fetchCommit(
   await git(['init', '-q'], local)
   // the fetch alone uses the person's git config (their credentials); an agent's uses none
   const fetch = (what: string[]) =>
-    git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', ...what], {
-      ...here,
-      ...(fromAgent ? AGENT_ENV : {}),
-      GIT_ALLOW_PROTOCOL: url.slice(0, url.indexOf(':')),
-    })
+    git(
+      [
+        '-c',
+        'protocol.ext.allow=never',
+        'fetch',
+        '-q',
+        '--no-tags',
+        '--no-recurse-submodules',
+        ...what,
+      ],
+      { ...here, ...allow },
+    )
   try {
     await fetch(['--depth=1', '--', url, sha])
   } catch {
