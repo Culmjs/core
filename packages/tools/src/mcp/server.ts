@@ -191,21 +191,27 @@ const badLists = (a: Obj, path?: string): Problem | undefined => {
         path,
       )
 }
-/** Whether a list of compact operations uses what only a site with live data needs: values, live sources, `live` on a node. */
+/** Whether a list of compact operations uses what only a site with live data needs: values, live sources, `live` on a node (including compact op synonyms and node lists). */
 const usesLive = (ops: unknown): boolean => {
   const live = (n: unknown): boolean =>
-    isObj(n) &&
-    ('live' in n || (Array.isArray(n.children) && n.children.some(live)))
+    Array.isArray(n)
+      ? n.some(live)
+      : isObj(n) &&
+        ('live' in n || (Array.isArray(n.children) && n.children.some(live)))
   return (
     Array.isArray(ops) &&
-    ops.some(
-      op =>
-        isObj(op) &&
-        (op.op === 'setValues' ||
-          op.op === 'setLiveSources' ||
-          (op.op === 'update' && 'live' in op) ||
-          (op.op === 'insert' && live(op.node))),
-    )
+    ops.some(op => {
+      if (!isObj(op)) return false
+      const name = typeof op.op === 'string' ? op.op.toLowerCase() : undefined
+      return (
+        op.op === 'setValues' ||
+        op.op === 'setLiveSources' ||
+        ((name === 'update' || name === 'set' || name === undefined) &&
+          'live' in op) ||
+        ((name === 'insert' || name === 'add' || name === undefined) &&
+          live(op.node))
+      )
+    })
   )
 }
 
@@ -434,15 +440,35 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
       ...(n < problems.length ? { more: problems.length - n } : {}),
     }
     let text = JSON.stringify(body)
-    if (n === 1 && text.length > READ_CAP) {
-      // One oversized diagnostic (e.g. an invalid setting name). Shorten fields,
-      // never slice the serialized JSON in the middle of a string.
+    if (n <= 1 && text.length > READ_CAP) {
+      // One oversized diagnostic (e.g. an invalid setting name) or oversized extra metadata.
+      // Shorten fields, never slice the serialized JSON in the middle of a string, and always terminate.
+      const first = problems[0]
       const summary: Obj = {}
-      for (const [key, v] of Object.entries(problems[0]!)) {
-        if (typeof v === 'string') summary[key] = v.slice(0, 160)
-        else if (typeof v === 'number') summary[key] = v
-      }
-      text = JSON.stringify({ ...body, problems: [summary], cut: true })
+      if (first)
+        for (const [key, v] of Object.entries(first)) {
+          if (typeof v === 'string') summary[key] = v.slice(0, 160)
+          else if (typeof v === 'number') summary[key] = v
+        }
+      text = JSON.stringify({
+        ...body,
+        problems: first ? [summary] : [],
+        cut: true,
+      })
+      if (text.length > READ_CAP)
+        text = JSON.stringify({
+          problems: first
+            ? [
+                {
+                  code: first.code,
+                  message: String(first.message ?? '').slice(0, 160),
+                },
+              ]
+            : [],
+          ...(problems.length > 1 ? { more: problems.length - 1 } : {}),
+          cut: true,
+        })
+      return { content: [{ type: 'text', text }], isError: true }
     }
     if (text.length <= READ_CAP)
       return {
@@ -878,7 +904,9 @@ export function createMcpServer(o: McpOptions): Server {
           return reply({
             revision: h.revision,
             page: isObj(t) ? (t as Obj).page : t,
-            jsx: (root.children ?? []).map(c => emit(c)).join('\n'),
+            jsx: (root.children ?? [])
+              .map(c => emit(c, '', registry))
+              .join('\n'),
           })
         } catch (e) {
           return fail([
@@ -1162,7 +1190,7 @@ export function createMcpServer(o: McpOptions): Server {
       // the look this write would leave, for the contrast refusal's suggestion
       const lookWritten = () =>
         (b.ok
-          ? (b.ops.find(o => o.op === 'setLook') as
+          ? (b.ops.findLast(o => o.op === 'setLook') as
               { look: typeof doc.look } | undefined)
           : undefined
         )?.look ?? doc.look
@@ -1186,15 +1214,30 @@ export function createMcpServer(o: McpOptions): Server {
       const ordered: OrderedWrite | undefined = identity
         ? {
             identity,
-            response: (committed, revision) =>
-              reply(
+            response: (committed, revision) => {
+              const addedPage = b.ops.find(op => op.op === 'addPage') as
+                { page?: string; slug?: string } | undefined
+              const homeTouched = b.ops.some(
+                op => isObj(op.tree) && (op.tree as Obj).page === 'home',
+              )
+              const pageId =
+                a.page ??
+                (homeTouched ? 'home' : undefined) ??
+                addedPage?.page ??
+                (addedPage?.slug &&
+                  committed?.pages.find(p => p.slug === addedPage.slug)?.id) ??
+                'home'
+              const treeRoot =
+                pageId === 'header'
+                  ? committed?.header
+                  : pageId === 'footer'
+                    ? committed?.footer
+                    : committed?.pages.find(p => p.id === pageId)?.root
+              return reply(
                 fit(
                   {
                     revision,
-                    sections:
-                      committed?.pages
-                        .find(p => p.id === (a.page ?? 'home'))
-                        ?.root.children?.map(n => n.id) ?? [],
+                    sections: treeRoot?.children?.map(n => n.id) ?? [],
                     // the ids and slugs of the pages this write created, so the next write can name them
                     ...(added(committed).length
                       ? { pages: added(committed) }
@@ -1208,7 +1251,8 @@ export function createMcpServer(o: McpOptions): Server {
                   },
                   ['sections'],
                 ),
-              ),
+              )
+            },
           }
         : undefined
       // every problem in the JSX at once, before anything is saved or fetched
@@ -1305,38 +1349,6 @@ export function createMcpServer(o: McpOptions): Server {
             : {}),
         })
       }
-      if (a.ops !== undefined) {
-        const addedPage = b.ops.find(op => op.op === 'addPage') as
-          { page?: string; slug?: string } | undefined
-        const pageId =
-          a.page ??
-          addedPage?.page ??
-          (addedPage?.slug &&
-            committed?.pages.find(p => p.slug === addedPage.slug)?.id) ??
-          'home'
-        const treeRoot =
-          pageId === 'header'
-            ? committed?.header
-            : pageId === 'footer'
-              ? committed?.footer
-              : committed?.pages.find(p => p.id === pageId)?.root
-        return reply(
-          fit(
-            {
-              revision: sum.revision,
-              ...(seen ? { replayed: true } : {}),
-              sections: treeRoot?.children?.map(n => n.id) ?? [],
-              ...(b.warnings.length
-                ? {
-                    warningCount: b.warnings.length,
-                    warning: warningText(b.warnings),
-                  }
-                : {}),
-            },
-            ['sections'],
-          ),
-        )
-      }
       if (b.warnings.length) sum.warnings = b.warnings
       if (seen) sum.replayed = true
       const docAtRevision =
@@ -1396,6 +1408,8 @@ export function createMcpServer(o: McpOptions): Server {
       for (const k of ['text', 'kind', 'id', 'selector', 'tree'])
         if (a[k] !== undefined && typeof a[k] !== 'string')
           return fail([bad(`${k} must be a text.`, k)])
+      if (a.full !== undefined && typeof a.full !== 'boolean')
+        return fail([bad('full must be true or false.', 'full')])
       if (a.limit !== undefined && !Number.isInteger(a.limit))
         return fail([bad('limit must be a whole number.', 'limit')])
       const h = await readHead()
@@ -1656,6 +1670,19 @@ export function createMcpServer(o: McpOptions): Server {
     async render(a) {
       if (a.out !== undefined && typeof a.out !== 'string')
         return fail([bad('out must be a file path.', 'out')])
+      for (const k of ['page', 'id', 'format'])
+        if (a[k] !== undefined && typeof a[k] !== 'string')
+          return fail([bad(`${k} must be a text.`, k)])
+      for (const k of ['width', 'height', 'scale'])
+        if (a[k] !== undefined && typeof a[k] !== 'number')
+          return fail([bad(`${k} must be a number.`, k)])
+      for (const k of ['transparent', 'dark'])
+        if (a[k] !== undefined && typeof a[k] !== 'boolean')
+          return fail([bad(`${k} must be true or false.`, k)])
+      if (a.look !== undefined && !isObj(a.look))
+        return fail([bad('look must be an object.', 'look')])
+      if (a.fonts !== undefined && !Array.isArray(a.fonts))
+        return fail([bad('fonts must be a list.', 'fonts')])
       if (!o.cwd && a.out !== undefined)
         return fail([
           {
@@ -1699,6 +1726,7 @@ export function createMcpServer(o: McpOptions): Server {
           registry,
           data: o.data,
           ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
+          ...(o.limits ? { limits: o.limits } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
@@ -1774,6 +1802,7 @@ export function createMcpServer(o: McpOptions): Server {
       .filter(id => dirty.has(id) || own.has(id))
     const every = has(
       'theme',
+      'site',
       'setValues',
       'setLiveSources',
       'addCustomEffect',
@@ -1916,6 +1945,7 @@ export function createMcpServer(o: McpOptions): Server {
         ...body,
         ...(kept.sections ? { sections: kept.sections } : {}),
         cut: !!(
+          body.cut ||
           more ||
           measure?.cut ||
           measure?.partial ||

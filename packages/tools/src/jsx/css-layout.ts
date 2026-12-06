@@ -1,9 +1,9 @@
 // Read only CSS forms that map to checked Culm declarations. Unsupported
 // expressions remain with the normalizer, which returns a located warning.
 const length = (s: string) => {
-  const m = /^(-?(?:\d+|\d*\.\d+))(px|%|vw|vh|ch)?$/i.exec(s)
+  const m = /^(-?(?:\d+|\d*\.\d+))(px|%|vw|vh|ch)?$/i.exec(s.trim())
   return m && (m[2] || +m[1] === 0)
-    ? { n: +m[1]!, unit: m[2] ?? 'px' }
+    ? { n: +m[1]!, unit: m[2] ? m[2].toLowerCase() : 'px' }
     : undefined
 }
 const track = (s: string) => {
@@ -22,15 +22,16 @@ const track = (s: string) => {
 export function layoutDecl(input: Record<string, string>) {
   const d: Record<string, unknown> = { ...input }
   const inset: Record<string, unknown> = {}
-  for (const k of ['top', 'right', 'bottom', 'left']) {
-    if (!input[k]) continue
-    const v = length(input[k])
-    if (v) {
-      inset[k] = v
-      delete d[k]
+  if (!input.inset)
+    for (const k of ['top', 'right', 'bottom', 'left']) {
+      if (!input[k]) continue
+      const v = length(input[k])
+      if (v) {
+        inset[k] = v
+        delete d[k]
+      }
     }
-  }
-  if (Object.keys(inset).length && !input.inset) d.inset = inset
+  if (Object.keys(inset).length) d.inset = inset
   const tracks = input['grid-template-columns']?.trim().split(/\s+/).map(track)
   if (tracks && tracks.length <= 12 && tracks.every(t => t !== undefined)) {
     d.columns = tracks
@@ -51,10 +52,11 @@ export function layoutDecl(input: Record<string, string>) {
         : { x: zero, y: offset }
     delete d.transform
   }
-  const bg = input.background ?? input['background-image']
-  const grad = /^linear-gradient\(\s*(?:(-?[\d.]+)deg\s*,)?\s*(.+)\)$/i.exec(
-    bg ?? '',
-  )
+  const bg = input.background || input['background-image']
+  const grad =
+    /^linear-gradient\(\s*(?:(-?(?:\d+|\d*\.\d+))deg\s*,)?\s*(.+)\)$/i.exec(
+      bg ?? '',
+    )
   if (grad) {
     const parts = grad[2]!
       .split(',')
@@ -107,8 +109,11 @@ export function layoutDecl(input: Record<string, string>) {
     d.nowrap = true
     delete d['white-space']
   }
-  if (Number.isInteger(Number(input['z-index']))) {
-    d.z = Number(input['z-index'])
+  if (
+    typeof input['z-index'] === 'string' &&
+    /^-?\d+$/.test(input['z-index'].trim())
+  ) {
+    d.z = Number(input['z-index'].trim())
     delete d['z-index']
   }
   if (input['aspect-ratio']) {

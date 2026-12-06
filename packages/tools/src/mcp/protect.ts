@@ -11,13 +11,13 @@ import type { Allow } from '@culmjs/core/ops'
 const veto = (message: string, rule: string, more: Partial<Problem> = {}) =>
   ({ code: 'POLICY_VIOLATION', message, rule, ...more }) as Problem
 
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
 /** JSON with the keys of every object in order, so two equal values give equal text. */
 const stable = (v: unknown): string =>
   JSON.stringify(v, (_k, x) =>
     x && typeof x === 'object' && !Array.isArray(x)
-      ? Object.fromEntries(
-          Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)),
-        )
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => cmp(a, b)))
       : x,
   )
 
@@ -33,7 +33,7 @@ const secrets = (values: unknown): string =>
           typeof v === 'object' && v !== null && 'secret' in v && !!v.secret,
       )
       .map(v => [v.name, v.secret])
-      .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+      .sort((a, b) => cmp(String(a[0]), String(b[0]))),
   )
 
 const GRANT_MESSAGE =
@@ -52,7 +52,7 @@ const grantsOf = (doc: { grants?: unknown; liveSources?: unknown }): string => {
           s => typeof s === 'object' && s !== null && s.name === g?.source,
         ) ?? null,
       ])
-      .sort((a, b) => (stable(a) < stable(b) ? -1 : 1)),
+      .sort((a, b) => cmp(stable(a), stable(b))),
   )
 }
 
@@ -219,24 +219,39 @@ export const lockPackages =
         `The component ${target}`,
         typeof inside === 'string' ? 'tree' : 'component',
       )
-    // a detach copies the package's nodes into a page, and a new component made from a tree that holds a use of one carries them along
+    // a detach copies the package's nodes into a page (including through nested user components),
+    // and a new component made from a tree that holds a use of one carries them along
     if (
       (o.op === 'detach' || o.op === 'makeComponent') &&
       typeof o.id === 'string'
     ) {
       const root = rootOf(doc, o.tree)
       const node = root && find(root, o.id)
+      const comps = new Map(
+        (doc.components ?? []).map(c => [c.id, c.root] as const),
+      )
+      const visited = new Set<string>()
       let hit: string | undefined
-      if (node)
-        walk(node, n => {
+      const scan = (n: Node) => {
+        walk(n, w => {
           if (
-            hit === undefined &&
-            n.kind === 'instance' &&
-            typeof n.component === 'string' &&
-            isPackage(n.component)
+            hit !== undefined ||
+            w.kind !== 'instance' ||
+            typeof w.component !== 'string'
           )
-            hit = n.component
+            return
+          if (isPackage(w.component)) {
+            hit = w.component
+            return
+          }
+          if (!visited.has(w.component)) {
+            visited.add(w.component)
+            const master = comps.get(w.component)
+            if (master) scan(master)
+          }
         })
+      }
+      if (node) scan(node)
       if (hit !== undefined) return refuse(`The component ${hit}`, 'id')
     }
     // a source a package is bound to stays under its name and as it is: where it goes is what the package's data is

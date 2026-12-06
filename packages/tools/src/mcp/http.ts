@@ -9,12 +9,20 @@ const MAX_BODY = 8 * 1024 * 1024
 const SESSION_TTL_MS = 30 * 60 * 1000
 const MAX_SESSIONS = 64
 
+class BodyTooLarge extends Error {
+  constructor() {
+    super('too large')
+  }
+}
+
 const body = async (req: IncomingMessage): Promise<unknown> => {
+  const declared = Number(req.headers['content-length'])
+  if (Number.isFinite(declared) && declared > MAX_BODY) throw new BodyTooLarge()
   const parts: Buffer[] = []
   let size = 0
   for await (const c of req) {
     size += (c as Buffer).length
-    if (size > MAX_BODY) throw new Error('too large')
+    if (size > MAX_BODY) throw new BodyTooLarge()
     parts.push(c as Buffer)
   }
   return JSON.parse(Buffer.concat(parts).toString('utf8'))
@@ -50,23 +58,31 @@ export async function listenLocal(
     await entry.transport.close().catch(() => {})
     await entry.server.close().catch(() => {})
   }
-  const pruneSessions = async () => {
+  const pruneSessions = async (limit = MAX_SESSIONS) => {
     const cutoff = Date.now() - SESSION_TTL_MS
     for (const [id, entry] of sessions)
       if (entry.lastUsed < cutoff) await dropSession(id)
-    while (sessions.size >= MAX_SESSIONS) {
+    while (sessions.size >= limit) {
       const oldest = sessions.keys().next().value
       if (!oldest) break
       await dropSession(oldest)
     }
   }
-  const sweeper = setInterval(() => void pruneSessions(), 60_000)
+  const sweeper = setInterval(
+    () => void pruneSessions(MAX_SESSIONS + 1),
+    60_000,
+  )
   sweeper.unref()
   let bound = 0
 
   const http = createServer(async (req, res) => {
     const refuse = (status: number) =>
-      res.writeHead(status, { 'content-type': 'text/plain' }).end('Refused')
+      res
+        .writeHead(status, {
+          'content-type': 'text/plain',
+          ...(status === 413 ? { connection: 'close' } : {}),
+        })
+        .end('Refused')
     const hosts = req.rawHeaders.filter(
       (h, i) => i % 2 === 0 && h.toLowerCase() === 'host',
     )
@@ -86,6 +102,9 @@ export async function listenLocal(
         const entry = sessions.get(sid)
         if (!entry) return refuse(404)
         entry.lastUsed = Date.now()
+        // Keep Map order in LRU order so active sessions are not evicted first.
+        sessions.delete(sid)
+        sessions.set(sid, entry)
         return await entry.transport.handleRequest(req, res)
       }
       if (req.method !== 'POST') return refuse(400)
@@ -96,12 +115,15 @@ export async function listenLocal(
       const t: StreamableHTTPServerTransport =
         new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
-          onsessioninitialized: id =>
-            void sessions.set(id, {
+          onsessioninitialized: id => {
+            sessions.set(id, {
               transport: t,
               server,
               lastUsed: Date.now(),
-            }),
+            })
+            if (sessions.size > MAX_SESSIONS)
+              void pruneSessions(MAX_SESSIONS + 1)
+          },
           maxRequestBodySize: MAX_BODY,
         })
       servers.add(server)
@@ -116,8 +138,8 @@ export async function listenLocal(
         // a failed initialize, or a throw, opened no session: nothing else will close this transport
         if (!t.sessionId) await t.close().catch(() => {})
       }
-    } catch {
-      if (!res.headersSent) refuse(400)
+    } catch (e) {
+      if (!res.headersSent) refuse(e instanceof BodyTooLarge ? 413 : 400)
       else res.end()
     }
   })

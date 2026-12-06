@@ -355,3 +355,147 @@ test('a request of 1,000,000 characters written with \\u escapes (about 6 MB) is
   // the request is read whole; core's own limit then refuses the tool call, as a result of the call, not as a status
   assert.equal(status, 200)
 })
+
+test('an initialize request exceeding 8 MiB is refused with 413 (both Content-Length and chunked)', async () => {
+  const l = await start()
+  const over = Buffer.alloc(8 * 1024 * 1024 + 1024, 0x20)
+  // 1) Declared Content-Length > 8 MiB
+  const declaredStatus = await new Promise<number>((resolve, reject) => {
+    let settled = false
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: l.port,
+        method: 'POST',
+        path: '/',
+        headers: {
+          host: `127.0.0.1:${l.port}`,
+          authorization: `Bearer ${l.token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'content-length': String(over.length),
+        },
+      },
+      res => {
+        res.resume()
+        res.on('end', () => {
+          settled = true
+          resolve(res.statusCode ?? 0)
+        })
+      },
+    )
+    req.on('error', err => {
+      if (!settled) reject(err)
+    })
+    req.end(over)
+  })
+  assert.equal(declaredStatus, 413)
+
+  // 2) Chunked body exceeding 8 MiB without Content-Length
+  const chunkedStatus = await new Promise<number>((resolve, reject) => {
+    let settled = false
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: l.port,
+        method: 'POST',
+        path: '/',
+        headers: {
+          host: `127.0.0.1:${l.port}`,
+          authorization: `Bearer ${l.token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'transfer-encoding': 'chunked',
+        },
+      },
+      res => {
+        res.resume()
+        res.on('end', () => {
+          settled = true
+          resolve(res.statusCode ?? 0)
+        })
+      },
+    )
+    req.on('error', err => {
+      if (!settled) reject(err)
+    })
+    const chunk = Buffer.alloc(1024 * 1024, 0x61)
+    for (let i = 0; i < 9; i++) {
+      if (req.destroyed) break
+      req.write(chunk)
+    }
+    if (!req.destroyed) req.end()
+  })
+  assert.equal(chunkedStatus, 413)
+})
+
+test('session eviction follows LRU order so an active first session survives past 64 sessions', async () => {
+  const l = await start()
+  const initSession = async () =>
+    new Promise<{ status: number; sid?: string }>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: l.port,
+          method: 'POST',
+          path: '/',
+          headers: {
+            host: `127.0.0.1:${l.port}`,
+            authorization: `Bearer ${l.token}`,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+          },
+        },
+        res => {
+          res.resume()
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              sid: res.headers['mcp-session-id'] as string | undefined,
+            }),
+          )
+        },
+      )
+      req.on('error', reject)
+      req.end(INIT)
+    })
+  const pingSession = async (sid: string) =>
+    new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: l.port,
+          method: 'POST',
+          path: '/',
+          headers: {
+            host: `127.0.0.1:${l.port}`,
+            authorization: `Bearer ${l.token}`,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-session-id': sid,
+          },
+        },
+        res => {
+          res.resume()
+          res.on('end', () => resolve(res.statusCode ?? 0))
+        },
+      )
+      req.on('error', reject)
+      req.end(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))
+    })
+
+  const sids: string[] = []
+  for (let i = 0; i < 64; i++) {
+    const r = await initSession()
+    assert.equal(r.status, 200)
+    assert.ok(r.sid)
+    sids.push(r.sid)
+  }
+  // Touch session 0 so it becomes most-recently-used; session 1 is now the LRU victim
+  assert.equal(await pingSession(sids[0]!), 200)
+  // Opening a 65th session evicts session 1, not session 0
+  const extra = await initSession()
+  assert.equal(extra.status, 200)
+  assert.equal(await pingSession(sids[0]!), 200)
+  assert.equal(await pingSession(sids[1]!), 404)
+})

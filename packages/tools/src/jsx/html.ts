@@ -216,30 +216,34 @@ export function htmlElements(
     const ds: Cascaded = new Map()
     const sides = ['top', 'right', 'bottom', 'left']
     const add = (layer: string, rank: number, d: Declaration) => {
-      if (['__proto__', 'prototype', 'constructor'].includes(d.prop)) {
+      const prop = d.prop.toLowerCase()
+      if (['__proto__', 'prototype', 'constructor'].includes(prop)) {
         bad('Invalid CSS property.', loc(c), 'css')
         return
       }
       rank += d.important ? 1e9 : 0
-      let declarations = [[d.prop, d.value]]
-      if (d.prop === 'box-sizing' && d.value === 'border-box') return // built into every Culm page
-      if (d.prop === 'margin' || d.prop === 'padding') {
+      let declarations = [[prop, d.value]]
+      if (prop === 'box-sizing' && d.value.toLowerCase() === 'border-box')
+        return // built into every Culm page
+      if (prop === 'margin' || prop === 'padding') {
         const v = d.value.trim().split(/\s+/)
         if (v.length <= 4 && !d.value.includes('(')) {
           const [top, right = top, bottom = top, left = right] = v
           declarations = sides.map((s, i) => [
-            d.prop + '-' + s,
+            prop + '-' + s,
             [top, right, bottom, left][i]!,
           ])
         }
       }
-      for (const l of layer === 'style'
-        ? ['style', 'tablet', 'phone']
-        : layer === 'tablet'
-          ? ['tablet', 'phone']
-          : ['phone']) {
-        for (const [prop, value] of declarations) {
-          const key = l + ':' + prop
+      const targets =
+        layer === 'style'
+          ? ['style', 'tablet', 'phone']
+          : layer === 'tablet'
+            ? ['tablet', 'phone']
+            : [layer]
+      for (const l of targets) {
+        for (const [k, value] of declarations) {
+          const key = l + ':' + k
           if ((ds.get(key)?.rank ?? -1) <= rank)
             ds.set(key, { rank, value: value! })
         }
@@ -291,7 +295,7 @@ export function htmlElements(
         }
       }
     }
-    for (const l of ['style', 'tablet', 'phone'])
+    for (const l of ['style', 'tablet', 'phone', 'hover', 'dark'])
       for (const k of ['padding', 'margin']) {
         const vals = sides.map(s => ds.get(`${l}:${k}-${s}`))
         if (vals.some(Boolean) && !ds.has(`${l}:${k}`)) {
@@ -309,7 +313,9 @@ export function htmlElements(
     const ds = cascade(c)
     const layers: Record<string, Decl> = {}
     for (const [key, { value, inherited }] of ds) {
-      const [l, k] = key.split(':') as [string, string]
+      const sep = key.indexOf(':')
+      const l = key.slice(0, sep)
+      const k = key.slice(sep + 1)
       if (
         inherited &&
         c.parent !== canvas &&
@@ -381,7 +387,7 @@ export function htmlElements(
       }
       attrs(c, c.name === 'a' ? ['href'] : [])
       const s = styles(c)
-      if (s.phone || s.tablet || c.attribs.id)
+      if (s.phone || s.tablet || s.hover || s.dark || c.attribs.id)
         bad(
           'An inline mark cannot hold an id or responsive style. Put it on the paragraph.',
           loc(c),
@@ -505,6 +511,7 @@ export function htmlElements(
       if (kind === 'List') p.marker = n === 'ol' ? 'decimal' : 'disc'
       if (kind === 'Grid') {
         for (const [l, d] of Object.entries(ls)) {
+          if (l !== 'style' && l !== 'tablet' && l !== 'phone') continue
           const v = d['grid-template-columns']
           if (!v) continue
           const m =

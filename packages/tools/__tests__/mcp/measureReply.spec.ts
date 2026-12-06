@@ -144,3 +144,20 @@ test('two findings in one cell with nodes [] and different messages are two rows
   }) as { fixed: unknown[] }
   assert.equal(r.fixed.length, 2)
 })
+
+test('distinct messages at one cell stay paired with their matching messages across other cells', () => {
+  const at = (width: number, message: string) =>
+    finding(width, 'light', { check: 'invalid', nodes: [], message })
+  const rows = compactFindings([
+    at(1280, 'Image a is missing'),
+    at(1280, 'Font b is missing'),
+    at(390, 'Font b is missing'),
+  ])
+  assert.deepEqual(
+    rows.map(r => ({ message: r.message, at: r.at })),
+    [
+      { message: 'Image a is missing', at: ['1280'] },
+      { message: 'Font b is missing', at: ['1280', '390'] },
+    ],
+  )
+})

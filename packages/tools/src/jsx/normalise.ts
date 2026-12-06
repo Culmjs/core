@@ -37,7 +37,11 @@ export type Cx = {
   needs: Map<string, FontNeed | 'cat'>
   /** The compact write: values the full profile refuses are converted, with a warning. */
   convert?: boolean
+  /** True when updating an existing node in place (its kind cannot be rewritten from box to column). */
+  fixedKind?: boolean
 }
+const own = <T>(m: Record<string, T>, k: string): T | undefined =>
+  Object.hasOwn(m, k) ? m[k] : undefined
 const kindDef = (kind: string, registry?: Registry): KindSpec | undefined =>
   kindSpec(kind, registry?.kinds()) ?? KINDS[kind as keyof typeof KINDS]
 
@@ -91,7 +95,8 @@ export function colour(v: unknown): string | undefined {
   if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(t)) return t.toLowerCase()
   const l = t.toLowerCase()
   if (l === 'transparent') return '#00000000'
-  if (NAMED[l]) return NAMED[l]
+  const named = own(NAMED, l)
+  if (named) return named
   m = /^(rgba?|hsla?)\(\s*([^)]*)\)$/i.exec(t)
   if (!m) return undefined
   const parts = m[2]!.split(/[\s,/]+/).filter(Boolean)
@@ -366,7 +371,7 @@ function spaceValue(
 
 function shadowParse(s: string, x: Ctx): unknown {
   const raw = s.trim()
-  const named = SHADOW_NAMES[raw.toLowerCase()]
+  const named = own(SHADOW_NAMES, raw.toLowerCase())
   if (named !== undefined) return named ?? DROP
   // split on commas outside brackets
   const items: string[] = []
@@ -412,7 +417,10 @@ function shadowParse(s: string, x: Ctx): unknown {
   }
 }
 
-const sizeOfDecl = (d: Obj): number => pxOf(d.size) ?? 16
+const sizeOfDecl = (d: Obj): number => {
+  const p = pxOf(d.size)
+  return p !== undefined && p > 0 ? p : 16
+}
 
 function fontValue(x: Ctx, v: unknown): Out {
   if (typeof v !== 'string') return undefined
@@ -451,7 +459,7 @@ function fontValue(x: Ctx, v: unknown): Out {
     }
     family = first
   }
-  const renamed = RENAMED[family.toLowerCase()]
+  const renamed = own(RENAMED, family.toLowerCase())
   if (renamed) {
     x.note(`font "${family}" was renamed; using "${renamed}"`)
     family = renamed
@@ -511,14 +519,15 @@ function pointOf(v: string): string | undefined {
   let y: number | undefined
   if (t.length === 1) {
     const [a] = t as [string]
-    x = HOR[a] ?? (a in VER ? 50 : undefined)
-    y = VER[a] ?? (a in HOR ? 50 : undefined)
+    x = own(HOR, a) ?? (Object.hasOwn(VER, a) ? 50 : undefined)
+    y = own(VER, a) ?? (Object.hasOwn(HOR, a) ? 50 : undefined)
   } else if (t.length === 2) {
     const [a, b] = t as [string, string]
     // keywords may come in either order: "top left" and "left top" are the same corner
-    const swapped = a in VER && a !== 'center' && b in HOR
-    x = swapped ? HOR[b] : (HOR[a] ?? num(a))
-    y = swapped ? VER[a] : (VER[b] ?? num(b))
+    const swapped =
+      Object.hasOwn(VER, a) && a !== 'center' && Object.hasOwn(HOR, b)
+    x = swapped ? own(HOR, b) : (own(HOR, a) ?? num(a))
+    y = swapped ? own(VER, a) : (own(VER, b) ?? num(b))
   }
   const col = x === undefined ? -1 : [0, 50, 100].indexOf(x)
   const row = y === undefined ? -1 : [0, 50, 100].indexOf(y)
@@ -609,13 +618,14 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       return Object.fromEntries(SIDES.map((s, i) => [s, f[i]]))
     }
     case 'size': {
-      const vw = typeof v === 'string' && /^([\d.]+)vw$/i.exec(v.trim())
+      const trimmed = typeof v === 'string' ? v.trim() : ''
+      const vw = typeof v === 'string' && /^([\d.]+)vw$/i.exec(trimmed)
       const fluid =
         typeof v === 'string' &&
         (vw
           ? ['', '8', vw[1], '240']
           : /^clamp\(\s*([\d.]+)px\s*,\s*([\d.]+)vw\s*,\s*([\d.]+)px\s*\)$/i.exec(
-              v,
+              trimmed,
             ))
       if (
         fluid &&
@@ -707,11 +717,15 @@ function fix(x: Ctx, k: string, v: unknown): Out {
     case 'weight': {
       let n: number | undefined
       if (typeof v === 'number') n = v
-      else if (typeof v === 'string')
-        n =
-          { normal: 400, bold: 700, bolder: 800, lighter: 300 }[
-            v.trim().toLowerCase()
-          ] ?? parseFloat(v)
+      else if (typeof v === 'string') {
+        const words: Record<string, number> = {
+          normal: 400,
+          bold: 700,
+          bolder: 800,
+          lighter: 300,
+        }
+        n = own(words, v.trim().toLowerCase()) ?? parseFloat(v)
+      }
       if (n === undefined || Number.isNaN(n)) return DROP
       const r = clampN(Math.round(n / 100) * 100, 100, 900)
       if (r !== n && typeof v === 'number') x.note(`weight ${n} set to ${r}`)
@@ -755,12 +769,14 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       let o: Obj | undefined
       if (typeof v === 'string') {
         const t = v.trim()
-        if (t === 'none' || t === '0') return DROP
+        if (/^(none|0(px)?)$/i.test(t)) return DROP
         const parts = t.match(/(?:rgba?|hsla?)\([^)]*\)|\S+/gi) ?? []
         o = { width: 1 }
         for (const p of parts) {
-          if (/^(solid|dashed|dotted|double)$/.test(p)) o.style = p
-          else if (/^[+-]?(\d|\.\d)/.test(p)) o.width = pxOf(p) ?? 1
+          if (/^(solid|dashed|dotted|double)$/i.test(p))
+            o.style = p.toLowerCase()
+          else if (/^[+-]?(\d|\.\d)/.test(p))
+            o.width = clampN(pxOf(p) ?? 1, 0, 64)
           else {
             const c = colour(p)
             if (c) o.color = c
@@ -790,7 +806,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       if (typeof v === 'string') {
         const r = shadowParse(v, x)
         if (r === DROP) {
-          if (SHADOW_NAMES[v.trim().toLowerCase()] !== null)
+          if (own(SHADOW_NAMES, v.trim().toLowerCase()) !== null)
             x.note(
               `${k} ${JSON.stringify(v)} is not a CSS shadow Culm can read; dropped`,
             )
@@ -826,7 +842,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
     case 'align': {
       if (typeof v !== 'string') return undefined
       const t = v.trim().toLowerCase()
-      return POS[t] ?? (t === v ? undefined : t)
+      return own(POS, t) ?? (t === v ? undefined : t)
     }
     case 'wrap':
       return v === 'wrap' ? true : v === 'nowrap' ? false : undefined
@@ -886,7 +902,7 @@ function layer(
   const here = kindDef(w.kind, c.registry)
   for (const [k0, v0] of Object.entries(decl)) {
     const camel = k0.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase())
-    const k = ALIAS[k0] ?? ALIAS[camel] ?? camel
+    const k = own(ALIAS, k0) ?? own(ALIAS, camel) ?? camel
     let v = v0
     if (v === null) {
       if (here && (here.styles as string[]).includes(k)) out[k] = null
@@ -1060,10 +1076,10 @@ export function normalise(wants: Want[], c: Cx): void {
         message: `${w.path}: ${m}`,
         jsx: { path: w.path, line: w.at.line, column: w.at.col },
       })
-    // a Box does not lay out its children: with justify or align it is a Column
-    if (w.kind === 'box') {
+    // a Box does not lay out its children: with justify or align it is a Column (only when creating/replacing, not in-place update)
+    if (w.kind === 'box' && !c.fixedKind) {
       const keys = Object.values(w.layers).flatMap(l =>
-        isObj(l) ? Object.keys(l).map(k => ALIAS[k] ?? k) : [],
+        isObj(l) ? Object.keys(l).map(k => own(ALIAS, k) ?? k) : [],
       )
       if (keys.some(k => k === 'justify' || k === 'align')) {
         w.kind = 'column'
@@ -1123,13 +1139,12 @@ export function normalise(wants: Want[], c: Cx): void {
       const g = w.props.geometry
       const shape = typeof g === 'string' ? g : isObj(g) ? g.type : undefined
       if (typeof shape === 'string') {
-        const type =
-          (
-            { rectangle: 'rect', circle: 'ellipse', oval: 'ellipse' } as Record<
-              string,
-              string
-            >
-          )[shape] ?? shape
+        const shapeAliases: Record<string, string> = {
+          rectangle: 'rect',
+          circle: 'ellipse',
+          oval: 'ellipse',
+        }
+        const type = own(shapeAliases, shape) ?? shape
         const geom: Obj = { ...(isObj(g) ? g : {}), type }
         if (type === 'contours') {
           if (typeof geom.rows === 'number' && geom.bands === undefined)
@@ -1178,7 +1193,8 @@ export function normalise(wants: Want[], c: Cx): void {
           if (next.stroke !== undefined) next.stroke = strokeValue(next.stroke)
           if (typeof next.font === 'string') {
             const fv = fontValue(fx, next.font)
-            if (fv !== DROP && fv !== undefined) next.font = fv
+            if (fv === DROP) delete next.font
+            else if (fv !== undefined) next.font = fv
           }
           return next
         })

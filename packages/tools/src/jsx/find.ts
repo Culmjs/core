@@ -102,9 +102,11 @@ export function parseSelector(sel: string): Step[] | string {
     if (m[2]) c.id = m[2].slice(1)
     for (const a of m[3]!.match(/\[[^\]]*\]/g) ?? []) {
       const p =
-        /^\[\s*([A-Za-z][\w.]*)\s*(\*=|=)\s*["']?([^"'\]]*?)["']?\s*\]$/.exec(a)
+        /^\[\s*([A-Za-z][\w.]*)\s*(\*=|=)\s*(?:"([^"\]]*)"|'([^'\]]*)'|([^"'\]]*?))\s*\]$/.exec(
+          a,
+        )
       if (!p) return `Cannot read ${a}; write [name=value] or [name*=part].`
-      c.attrs.push([p[1]!, p[2]!, p[3]!])
+      c.attrs.push([p[1]!, p[2]!, (p[3] ?? p[4] ?? p[5])!])
     }
     steps.push({ comb, c })
     i += m[0].length
@@ -123,7 +125,12 @@ const attrOf = (n: Node, name: string): string | undefined => {
   if (name === 'kind') return n.kind
   if (name === 'id') return n.id
   const p = (n.props ?? {}) as Obj
-  const v = p[name] ?? ((n.style?.base ?? {}) as Obj)[name]
+  const base = (n.style?.base ?? {}) as Obj
+  const v = Object.hasOwn(p, name)
+    ? p[name]
+    : Object.hasOwn(base, name)
+      ? base[name]
+      : undefined
   return v === undefined || typeof v === 'object' ? undefined : String(v)
 }
 const matches = (n: Node, c: Compound) =>
@@ -202,7 +209,9 @@ export function findNodes(
     if (hits.length >= limit) return
     let jsx: string
     try {
-      jsx = q.full ? emit(n) : emit({ ...n, children: [] })
+      jsx = q.full
+        ? emit(n, '', registry)
+        : emit({ ...n, children: [] }, '', registry)
     } catch {
       jsx = `(a ${n.kind} cannot be shown as JSX)`
     }

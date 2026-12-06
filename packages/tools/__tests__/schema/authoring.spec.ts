@@ -317,3 +317,51 @@ test("the schema holds a tool name to core's grammar", () => {
   for (const name of ['', 'a'.repeat(129), 'a b', 'é', 'a\n'])
     assert.equal(named(name), false, JSON.stringify(name))
 })
+
+test('culm.json with only limits, host, images or packages is validated as culm.json, not rejected or masked by site', () => {
+  const ok = check(createRegistry())
+  for (const valid of [
+    { limits: { css: 32000 } },
+    { limits: { css: false } },
+    { host: 'cloudflare' },
+    { images: { provider: 'openai', model: 'gpt-image-1' } },
+    { packages: { shop: { trusted: true, sources: { items: 'catalog' } } } },
+  ])
+    assert.ok(ok(valid).ok, JSON.stringify(valid))
+  for (const invalid of [
+    { limits: { css: 0 } },
+    { limits: { css: true } },
+    { limits: { html: 100 } },
+    { host: 'not-a-host' },
+    { images: { provider: 'not-a-provider' } },
+    { packages: { shop: { trusted: false } } },
+  ])
+    assert.equal(ok(invalid).ok, false, JSON.stringify(invalid))
+})
+
+test('live.load.every enforces upper bound and image link prop passes schema', () => {
+  const ok = check(createRegistry())
+  assert.ok(
+    ok({
+      root: {
+        kind: 'column',
+        live: { source: 'items', load: { every: 60 } },
+        children: [
+          {
+            kind: 'image',
+            props: { src: 'hero.png', alt: 'Hero', link: { page: '/about' } },
+          },
+        ],
+      },
+    }).ok,
+  )
+  assert.equal(
+    ok({
+      root: {
+        kind: 'column',
+        live: { source: 'items', load: { every: 86401 } },
+      },
+    }).ok,
+    false,
+  )
+})

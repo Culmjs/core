@@ -26,8 +26,10 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
     const rows = groups.get(key) ?? []
     groups.set(key, rows)
     const at = cell(f)
-    // merge across cells only; a second finding in a cell the row has is the same one (same message) or a row of its own
-    const row = rows.find(r => !r.at.includes(at))
+    // merge across cells only; prefer matching the same message first so distinct messages at one cell stay separate across cells
+    const row =
+      rows.find(r => !r.at.includes(at) && r.message === f.message) ??
+      rows.find(r => !r.at.includes(at))
     if (row) {
       row.at.push(at)
       continue

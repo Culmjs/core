@@ -39,7 +39,7 @@ export async function folderMcpOptions(
     id => map.pieceFile(id)?.startsWith('packages/') === true,
     // the sources culm.json binds, read as it is now (a person may have changed it since the server started)
     () => {
-      const bound: Record<string, string> = {}
+      const bound: Record<string, string> = Object.create(null)
       try {
         const v = parseFile(readFileSync(join(cwd, 'culm.json'), 'utf8')).value
         const all = isObj(v) && isObj(v.packages) ? v.packages : {}

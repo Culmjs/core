@@ -76,7 +76,9 @@ const NODE_KEYS: Record<string, Schema> = {
           { enum: ['view', 'enter-view', 'trigger', 'submit'] },
           {
             type: 'object',
-            properties: { every: { type: 'number', minimum: 5 } },
+            properties: {
+              every: { type: 'number', minimum: 5, maximum: 86400 },
+            },
             required: ['every'],
             additionalProperties: false,
           },
@@ -365,8 +367,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           'looks',
           'plugins',
           'out',
+          'host',
+          'images',
           'features',
           'limits',
+          'packages',
           'sourceFile',
           'settings',
         ].map(k => ({
@@ -439,7 +444,10 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       anyOf: [
         { required: ['plugins'] },
         { required: ['out'] },
+        { required: ['host'] },
+        { required: ['images'] },
         { required: ['features'] },
+        { required: ['limits'] },
         { required: ['packages'] },
         // site.json has `agents` too: here it tells culm.json only where no key of a site is
         {

@@ -42,6 +42,7 @@ function mergeFonts(list: unknown[]) {
     )
       merged.set(ref, {
         ...before,
+        ...(before.italic || f.italic ? { italic: true } : {}),
         weights: [...new Set([...before.weights, ...f.weights])].sort(
           (a, b) => a - b,
         ),
@@ -279,13 +280,13 @@ function siteOps(
       })
     }
     const existing = ops.find(op => op.op === 'setSiteStyles')
-    if (['brand', 'ink', 'bg'].some(k => theme[k] !== undefined)) {
+    if (['brand', 'ink', 'bg', 'accent'].some(k => theme[k] !== undefined)) {
       const palette =
         (existing?.styles as { colors: typeof doc.styles.colors } | undefined)
           ?.colors ?? doc.styles.colors
       preset.colors = palette.map(c => {
         const role = c.id === 'canvas' ? 'bg' : c.id
-        return ['brand', 'ink', 'bg'].includes(role) &&
+        return ['brand', 'ink', 'bg', 'accent'].includes(role) &&
           theme[role] !== undefined &&
           colors?.[c.id] === undefined
           ? { ...c, value: look[role] }

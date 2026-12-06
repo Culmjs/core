@@ -8,7 +8,7 @@ import {
   type Registry,
 } from '@culmjs/core'
 import { ID_RE } from '../shared.ts'
-import { JsxError, type El, type Loc } from './parse.ts'
+import { JsxError, linkOf, type El, type Loc } from './parse.ts'
 import { STYLE_ALIASES, type Warning } from './normalise.ts'
 
 type Obj = Record<string, unknown>
@@ -133,7 +133,9 @@ export function want(
   registry?: Registry,
   convert = false,
 ): Want | undefined {
-  const alias = ELEMENT_ALIASES[el.name]
+  const alias = Object.hasOwn(ELEMENT_ALIASES, el.name)
+    ? ELEMENT_ALIASES[el.name]
+    : undefined
   const kind = kindOf(el.name, registry) ?? alias?.[0]
   const path =
     el.sourcePath ?? `${parent ? `${parent} > ` : ''}${el.name}[${index}]`
@@ -224,7 +226,7 @@ function attribute(
   } else if (name === 'keep') {
     need(a, name, typeof v === 'boolean', 'true or false')
     w.keep = v as boolean
-  } else if (name in LAYERS) {
+  } else if (Object.hasOwn(LAYERS, name)) {
     need(a, name, isObj(v), 'an object: {{ ... }}')
     w.layers[LAYERS[name]!] = v
   } else if (name === 'states') {
@@ -282,7 +284,12 @@ function attribute(
   else if (Object.hasOwn(spec.props, name)) w.props[name] = v
   else if (el.name === 'Field' && name === 'type' && typeof v === 'string') {
     // an input's type names the field: email, message (textarea) or name
-    const n = { email: 'email', textarea: 'message', text: 'name' }[v]
+    const types: Record<string, string> = {
+      email: 'email',
+      textarea: 'message',
+      text: 'name',
+    }
+    const n = Object.hasOwn(types, v) ? types[v] : undefined
     if (n && w.props.name === undefined) w.props.name = n
     say(
       `type="${v}" is not a setting of <Field>; ${n ? `set name="${n}"` : 'dropped'}`,
@@ -294,7 +301,9 @@ function attribute(
       a.at,
     )
   else if (
-    (spec.styles as string[]).includes(STYLE_ALIASES[name] ?? name) ||
+    (spec.styles as string[]).includes(
+      Object.hasOwn(STYLE_ALIASES, name) ? STYLE_ALIASES[name]! : name,
+    ) ||
     Object.hasOwn(STYLE_ALIASES, name)
   ) {
     w.layers.base = { ...(w.layers.base as Obj | undefined), [name]: v }
@@ -363,18 +372,20 @@ const wordsOf = (runs: unknown[]): string | undefined => {
 }
 const plainText = (s: string) => s !== '' && !/[<>{}&\\\n]| {2}|^ | $/.test(s)
 
-/** The `href` that reads back as this link, or undefined (a file link, or a web address that would read as a page or an email). */
+/** The `href` that reads back as this link, or undefined (a file link, or a value that would read back as another link kind). */
 const hrefOf = (l: unknown): string | undefined => {
   if (!isObj(l) || Object.keys(l).length !== 1) return undefined
-  if (typeof l.page === 'string' && /^\/(?!\/)/.test(l.page)) return l.page
-  if (typeof l.email === 'string') return `mailto:${l.email}`
-  if (
-    typeof l.url === 'string' &&
-    !l.url.startsWith('mailto:') &&
-    !/^\/(?!\/)/.test(l.url)
-  )
-    return l.url
-  return undefined
+  const href =
+    typeof l.page === 'string'
+      ? l.page
+      : typeof l.email === 'string'
+        ? `mailto:${l.email}`
+        : typeof l.url === 'string'
+          ? l.url
+          : undefined
+  return href !== undefined && canon(linkOf(href)) === canon(l)
+    ? href
+    : undefined
 }
 const SHORT: [Obj, string][] = [
   [{ weight: 700 }, 'b'],
@@ -477,7 +488,7 @@ export function emit(n: Node, ind = '', registry?: Registry): string {
   if (!kids.length && text === undefined)
     return `${open}${head.length > 100 ? '' : ' '}/>`
   if (text !== undefined && !kids.length) return `${open}>${text}</${name}>`
-  return `${open}>\n${kids.map(c => emit(c, `${ind}  `)).join('\n')}\n${ind}</${name}>`
+  return `${open}>\n${kids.map(c => emit(c, `${ind}  `, registry)).join('\n')}\n${ind}</${name}>`
 }
 
 // ---- reconcile

@@ -251,10 +251,24 @@ export function buildRequest(
     for (const e of out.plan.entries.slice(firstEntry)) e.editIndex = index
     for (const p of out.errors.slice(firstError)) p.op = index
   }
-  const firstInsert = edits.findIndex(e => isObj(e) && e.op === 'insert')
+  const isInsertOp = (e: unknown): boolean =>
+    isObj(e) &&
+    (e.op === 'insert' ||
+      (opts.convert === true &&
+        ((typeof e.op === 'string' && e.op.toLowerCase() === 'add') ||
+          (e.op === undefined && 'node' in e))))
+  const firstInsert = edits.findIndex(isInsertOp)
+  const createsPage =
+    firstInsert > 0 &&
+    edits.slice(0, firstInsert).some(e => {
+      if (!isObj(e) || e.op !== 'addPage') return false
+      if (e.page === page) return true
+      return opts.convert === true && !('page' in e) && e.id === page
+    })
   if (
     typeof tree !== 'string' &&
     !root() &&
+    !createsPage &&
     (inserts.length || firstInsert !== -1)
   ) {
     const addPage = () =>
@@ -427,6 +441,7 @@ export function buildRequest(
       needs,
       warns: out.warnings,
       convert: opts.convert,
+      fixedKind: true,
     })
     if (inheritedLevel) delete w.props.level
     const ops: Obj[] = []
@@ -479,15 +494,17 @@ export function buildRequest(
     for (const [layer, decl] of Object.entries(w.layers))
       if (isObj(decl) && Object.keys(decl).length)
         ops.push({ op: 'setStyle', ...scope, layer, decl })
-    if (p.slot !== undefined || p.placement !== undefined) {
+    if (p.slot !== undefined || p.placement !== undefined || w.extras.slot) {
       let nextSlot: Obj | undefined
-      if (p.slot !== undefined) {
-        if (!isObj(p.slot)) error(`${path}.slot`, 'slot must be an object.')
+      if (p.slot !== undefined || w.extras.slot) {
+        if (p.slot !== undefined && !isObj(p.slot))
+          error(`${path}.slot`, 'slot must be an object.')
         else {
-          nextSlot = { ...(n.slot as Obj) }
-          for (const [k, v] of Object.entries(p.slot))
-            if (v === null) delete nextSlot[k]
-            else nextSlot[k] = v
+          nextSlot = { ...(n.slot as Obj), ...(w.extras.slot as Obj) }
+          if (isObj(p.slot))
+            for (const [k, v] of Object.entries(p.slot))
+              if (v === null) delete nextSlot[k]
+              else nextSlot[k] = v
         }
       }
       if (
@@ -503,12 +520,7 @@ export function buildRequest(
           ...(nextSlot !== undefined ? { slot: nextSlot } : {}),
           ...(p.placement !== undefined ? { placement: p.placement } : {}),
         })
-    } else if (w.extras.slot)
-      ops.push({
-        op: 'setSlot',
-        ...scope,
-        slot: { ...n.slot, ...(w.extras.slot as Obj) },
-      })
+    }
     if (p.hide !== undefined) {
       if (p.hide === null) {
         for (const layout of ['desktop', 'tablet', 'phone'] as const)

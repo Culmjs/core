@@ -11,6 +11,7 @@ export function writeDrafts() {
     const text = JSON.stringify(input)
     if (text.length > MAX_JSX_CHARS) return {}
     const draft = createHash('sha256').update(text).digest('hex').slice(0, 24)
+    saved.delete(draft)
     saved.set(draft, text)
     if (saved.size > 8) saved.delete(saved.keys().next().value!)
     return { draft }

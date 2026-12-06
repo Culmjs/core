@@ -137,7 +137,7 @@ export function parseJsx(src: string): El[] {
           if (!/^[0-9a-fA-F]{4}$/.test(h)) fail('Bad \\u escape.')
           out += String.fromCharCode(parseInt(h, 16))
           i += 6
-        } else if (n in ESC) {
+        } else if (Object.hasOwn(ESC, n)) {
           out += ESC[n]
           i += 2
         } else fail(`Unknown escape \\${n}.`)
@@ -216,8 +216,10 @@ export function parseJsx(src: string): El[] {
       src.slice(i, i + 40),
     )
     if (num) {
+      const n = Number(num[0])
+      if (!Number.isFinite(n)) fail('Number is out of range.')
       i += num[0].length
-      return Number(num[0])
+      return n
     }
     const id = ident()
     if (id) {
@@ -383,7 +385,9 @@ export function parseJsx(src: string): El[] {
           while (i < src.length && src[i] !== '<' && src[i] !== '{') i++
           const raw = src
             .slice(s, i)
-            .replace(/&(#?\w+);/g, (a, e: string) => ENTITIES[e] ?? a)
+            .replace(/&(#?\w+);/g, (a, e: string) =>
+              Object.hasOwn(ENTITIES, e) ? ENTITIES[e]! : a,
+            )
           pieces.push({ text: raw.replace(/\s+/g, ' '), raw: true, marks })
         }
       }
