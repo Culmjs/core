@@ -517,6 +517,32 @@ test("git_template_runs_nothing: a GIT_TEMPLATE_DIR of the person's, whose confi
   assert.deepEqual(await listing(marks), [], 'nothing ran')
 })
 
+test("insteadof_to_ssh: a person's url.<base>.insteadOf that rewrites the spec's https address to ssh is followed (real git, ssh played by a script)", async () => {
+  const repo = await bareRepo(await fixtureFiles())
+  const bare = repo.url.slice('git+file://'.length)
+  const home = await scratch('home')
+  // git runs `<ssh> <host> "git-upload-pack '<path>'"`: this one runs the command here
+  const ssh = join(home, 'ssh.sh')
+  await writeFile(ssh, '#!/bin/sh\nfor a; do c=$a; done\nexec sh -c "$c"\n', {
+    mode: 0o755,
+  })
+  await writeFile(
+    join(home, '.gitconfig'),
+    `[url "ssh://example.invalid${bare}"]\n\tinsteadOf = https://example.invalid/shop.git\n`,
+  )
+  const dir = await project()
+  const r = await withEnv(
+    {
+      GIT_CONFIG_GLOBAL: join(home, '.gitconfig'),
+      GIT_SSH_COMMAND: ssh,
+      GIT_SSH_VARIANT: 'simple',
+    },
+    () =>
+      addPackage(dir, `git+https://example.invalid/shop.git#${repo.commit}`),
+  )
+  assert.equal(added(r).name, 'shop')
+})
+
 test("git_fetch_keeps_to_its_folder: a GIT_DIR or GIT_WORK_TREE of the person's does not take the fetch into their repository", async () => {
   const repo = await bareRepo(await fixtureFiles())
   const decoy = await bareRepo(new Map([['a.txt', 'a']]))

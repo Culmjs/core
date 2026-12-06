@@ -529,7 +529,12 @@ async function place(
   }
 }
 
-const PROTOCOLS = { https: 'https', ssh: 'ssh', file: 'file' } as const
+// a person's url.<base>.insteadOf may rewrite https to ssh or back; nothing else can: git follows no redirect and fetches no submodule
+const PROTOCOLS = {
+  https: 'https:ssh',
+  ssh: 'https:ssh',
+  file: 'file',
+} as const
 
 /**
  * Fetches the pinned commit of a git spec into `src` with git alone and checks it out there; npm never sees the git spec. Run on a
