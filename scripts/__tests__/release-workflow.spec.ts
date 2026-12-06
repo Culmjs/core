@@ -1,0 +1,90 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const read = (name: string) =>
+  readFileSync(
+    join(import.meta.dirname, '../../.github/workflows', name),
+    'utf8',
+  )
+const ci = read('ci.yml')
+const release = read('release.yml')
+
+// the text of each job, by name: a job starts at a two-space key under `jobs:`
+const jobs = (workflow: string) => {
+  const body = workflow.slice(workflow.indexOf('\njobs:\n') + 7)
+  const out: Record<string, string> = {}
+  for (const part of body.split(/\n(?= {2}[\w-]+:\n)/)) {
+    const name = /^\s*([\w-]+):/.exec(part)?.[1]
+    if (name) out[name] = part
+  }
+  return out
+}
+const top = (workflow: string) => workflow.slice(0, workflow.indexOf('\njobs:'))
+
+test('every action is pinned to a commit', () => {
+  for (const [name, text] of [
+    ['ci.yml', ci],
+    ['release.yml', release],
+  ]) {
+    const uses = [...text.matchAll(/uses:\s*(\S+)/g)].map(m => m[1])
+    assert.ok(uses.length > 0, name)
+    for (const ref of uses)
+      assert.match(
+        ref,
+        /^(\.\/|[\w-]+\/[\w-]+@[0-9a-f]{40}$)/,
+        `${name}: ${ref}`,
+      )
+  }
+})
+
+test('no checkout leaves the token in the git config', () => {
+  for (const text of [ci, release]) {
+    const checkouts = text.split(/uses:\s*actions\/checkout@/).slice(1)
+    assert.ok(checkouts.length > 0)
+    for (const step of checkouts)
+      assert.match(step.split('\n      - ')[0], /persist-credentials: false/)
+  }
+})
+
+test('the workflows start read-only; only the publishing job may write', () => {
+  assert.match(top(ci), /\npermissions:\n {2}contents: read\n/)
+  assert.match(top(release), /\npermissions:\n {2}contents: read\n/)
+  assert.doesNotMatch(top(release), /write/)
+  assert.doesNotMatch(ci, /write/)
+  const writers = Object.entries(jobs(release))
+    .filter(([, text]) => /: write|secrets\./.test(text))
+    .map(([name]) => name)
+  assert.deepEqual(writers, ['publish'])
+})
+
+test('the publishing job waits for the whole of CI, the browser suite included', () => {
+  const { publish, ...rest } = jobs(release)
+  const [name] =
+    Object.entries(rest).find(([, text]) =>
+      /uses: \.\/\.github\/workflows\/ci\.yml/.test(text),
+    ) ?? []
+  assert.ok(name, 'release.yml calls ci.yml')
+  assert.match(publish, new RegExp(`needs: \\[?${name}\\]?\\n`))
+  assert.match(ci, /\n {2}workflow_call:/)
+  assert.match(jobs(ci).browser, /npm run test:browser/)
+  // a tag push also starts ci.yml directly: the called run must not share its group, or one cancels the other
+  assert.match(top(ci), /group: .*\$\{\{ github\.workflow \}\}/)
+})
+
+test('the job that holds the tokens runs no install script, test or lint', () => {
+  const { publish } = jobs(release)
+  assert.match(publish, /npm ci --ignore-scripts/)
+  assert.doesNotMatch(
+    publish,
+    /npm (run )?(test|lint)|npm run (typecheck|check:)/,
+  )
+})
+
+test('every package is built before the first publish, so a run after a partial publish still has core', () => {
+  const { publish } = jobs(release)
+  const build = publish.indexOf('npm run pack:all')
+  assert.ok(build > 0, 'the publishing job builds every package')
+  assert.ok(build < publish.indexOf('npm publish'))
+})

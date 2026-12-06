@@ -7,30 +7,38 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  # the checks, the unit tests and the browser suite, with a read-only token
+  ci:
     if: github.repository == 'Culmjs/core'
+    uses: ./.github/workflows/ci.yml
+
+  # holds the npm token and the write permissions, so it runs no install script and no test
+  publish:
+    if: github.repository == 'Culmjs/core'
+    needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
     env:
       TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: npm
           registry-url: https://registry.npmjs.org
-      - run: npm ci
 
       - name: The tag names the version of every package, on a commit of main
         run: |
@@ -45,12 +53,10 @@ jobs:
             *) echo "NPM_TAG=latest" >> "$GITHUB_ENV" ;;
           esac
 
-      - run: npm run format-check
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run check:layers
-      - run: npm run check:terms
-      - run: npm test
+      - run: npm ci --ignore-scripts
+
+      # every package is built first: tools, surface and webmcp compile against the build of core, also in a run that finds core already on npm
+      - run: npm run pack:all
 
       - name: Publish to npm
         env:
@@ -73,6 +79,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "release $TAG exists"
           else
-            npm run pack:all
             gh release create "$TAG" .pack/culmjs-*.tgz --verify-tag --title "$TAG" --generate-notes ${PRERELEASE:+--prerelease}
           fi
