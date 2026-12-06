@@ -847,3 +847,29 @@ test('a commit that would write under a folder that is a symbolic link is refuse
   assert.ok(!existsSync(join(dir, '.culm/journal.json')))
   assert.equal(readFileSync(join(dir, 'pages/home.json'), 'utf8'), before)
 })
+
+test('setSiteStyles edits a site.json that writes only some of the styles, and writes no style left at its default', async () => {
+  const styles = {
+    text: [{ id: 'lead', name: 'Lead', decl: { size: 20 } }],
+    space: { xs: 2, s: 4, m: 8, l: 16, xl: 32, '2xl': 48 },
+    shadows: [{ id: 'soft', name: 'Soft', value: 'strong' }],
+  }
+  for (const [key, value] of Object.entries(styles)) {
+    const { dir, registry } = await project(two())
+    const file = join(dir, 'site.json')
+    const site = JSON.parse(readFileSync(file, 'utf8'))
+    site.styles = { textRange: { min: 11, max: 96 } }
+    writeFileSync(file, JSON.stringify(site, null, 2) + '\n')
+    const store = await fileStore(dir, registry)
+    const n = (await headOf(store)).revision
+    const r = await apply(
+      store,
+      registry,
+      req(n, 'a', [{ op: 'setSiteStyles', styles: { [key]: value } }]),
+    )
+    assert.ok(r.ok, `${key}: ${JSON.stringify(r)}`)
+    const now = JSON.parse(readFileSync(file, 'utf8')).styles
+    assert.deepEqual(Object.keys(now).sort(), [key, 'textRange'].sort(), key)
+    assert.deepEqual(now.textRange, { min: 11, max: 96 }, key)
+  }
+})

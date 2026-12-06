@@ -730,13 +730,16 @@ export function fileEdits(
     } else if (!isObj(rv)) put(SITE, ['styles'], after.styles)
     else if (!eq(before.look, after.look))
       sync(SITE, ['styles'], rv, after.styles)
-    else
-      sync(
-        SITE,
-        ['styles'],
-        { ...defaultSiteStyles(before.look), ...rv },
-        after.styles,
-      )
+    else {
+      // a key the file does not write is the look's default: there is nothing in the file to edit, so it is written whole, and only once it differs
+      const d = defaultSiteStyles(before.look) as Record<string, unknown>
+      const next = after.styles as Record<string, unknown>
+      for (const k of Object.keys(rv))
+        if (!Object.hasOwn(next, k)) drop(SITE, ['styles', k])
+      for (const k of Object.keys(next))
+        if (Object.hasOwn(rv, k)) sync(SITE, ['styles', k], rv[k], next[k])
+        else if (!eq(d[k], next[k])) put(SITE, ['styles', k], next[k])
+    }
   }
   for (const k of ['header', 'footer'] as const) {
     if (eq(before[k], after[k])) continue
