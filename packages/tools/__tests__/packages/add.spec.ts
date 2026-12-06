@@ -182,6 +182,8 @@ test('a git spec is fetched by git with no hooks, submodules, links or config of
   assert.deepEqual(fetch!.args.slice(2), [
     '-c',
     'protocol.ext.allow=never',
+    '-c',
+    'http.followRedirects=false',
     'fetch',
     '-q',
     '--no-tags',

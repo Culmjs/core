@@ -590,6 +590,9 @@ export async function fetchCommit(
       [
         '-c',
         'protocol.ext.allow=never',
+        // the bytes come from the host the spec, and so the lock, names: a renamed repository is added by its new address
+        '-c',
+        'http.followRedirects=false',
         'fetch',
         '-q',
         '--no-tags',

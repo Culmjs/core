@@ -38,6 +38,7 @@ import {
   spy,
   tar,
   tgz,
+  withEnv,
 } from './kit.ts'
 
 const SHA = 'a'.repeat(40)
@@ -600,6 +601,43 @@ test("agent_fetch_has_no_askpass: a GIT_ASKPASS program, the person's git config
       if (!(k in saved)) delete process.env[k]
     Object.assign(process.env, saved)
     await new Promise(ok => server.close(ok))
+  }
+})
+
+test('git_fetch_follows_no_redirect: a server the spec names cannot send git to another host, for a person or an agent (real git against local https servers)', async t => {
+  const cert = await tls()
+  if (!cert) return t.skip('openssl is not installed')
+  const reached: string[] = []
+  const origin = https.createServer(cert, (req, res) => {
+    reached.push(req.url!)
+    res.writeHead(404)
+    res.end()
+  })
+  await new Promise<void>(ok => origin.listen(0, '127.0.0.1', ok))
+  const to = `https://127.0.0.1:${(origin.address() as { port: number }).port}`
+  const redirector = https.createServer(cert, (req, res) => {
+    res.writeHead(302, { Location: to + req.url })
+    res.end()
+  })
+  await new Promise<void>(ok => redirector.listen(0, '127.0.0.1', ok))
+  const port = (redirector.address() as { port: number }).port
+  try {
+    await withEnv({ GIT_SSL_NO_VERIFY: '1' }, async () => {
+      for (const fromAgent of [false, true]) {
+        const r = refused(
+          await addPackage(
+            await project(),
+            `git+https://127.0.0.1:${port}/r.git#${SHA}`,
+            { fromAgent },
+          ),
+        )
+        assert.match(r[0]!.message, /could not fetch/)
+      }
+    })
+    assert.deepEqual(reached, [])
+  } finally {
+    await new Promise(ok => origin.close(ok))
+    await new Promise(ok => redirector.close(ok))
   }
 })
 
