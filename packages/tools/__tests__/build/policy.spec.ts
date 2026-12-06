@@ -164,7 +164,7 @@ test('a page may not take vercel.json or firebase.json, and a declared backend r
   const dir = await copyFixture('site-basic')
   const p = await openProject(dir)
   const doc = structuredClone(p.loaded.doc!)
-  for (const slug of ['/vercel.json', '/firebase.json'])
+  for (const slug of ['/vercel.json', '/firebase.json', '/.nojekyll'])
     assert.equal(
       slugProblems({ ...doc, pages: [{ ...doc.pages[0], slug }] }, p.loaded)
         .length,

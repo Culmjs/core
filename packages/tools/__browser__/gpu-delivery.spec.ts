@@ -297,7 +297,8 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
         props:
           id === 'figure'
             ? { src: figure, alt: '' }
-            : { assetId: id + '.svg', alt: '', fallback: 'Fallback' },
+            : // an address, not one of the site's files: an `assetId` with no file is refused by the build
+              { src: `/assets/${id}.svg`, alt: '', fallback: 'Fallback' },
       },
     ],
   }))

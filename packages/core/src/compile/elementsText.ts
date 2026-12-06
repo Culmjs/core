@@ -153,7 +153,7 @@ const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
   const f = typeof id === 'string' ? b.ctx.links.file(id) : undefined
   const held = b.ctx.availableMedia
   if (f && held && /^\/(?!\/)/.test(f) && !knownMedia(f, held))
-    b.ctx.missingMedia?.set(`${b.w.id} ${prop}`, {
+    b.ctx.missingMedia?.set(`${b.w.id} ${prop} ${String(id)}`, {
       code: 'INVALID_NODE',
       message: `The file "${String(id)}" is not among the site's files. A file name matches letter for letter: capitals and accents count.`,
       nodeId: b.w.id,
