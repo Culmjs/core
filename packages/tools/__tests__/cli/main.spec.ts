@@ -1252,3 +1252,43 @@ test('renderImage refuses case-folded blocked folders and honors limits.css', as
   )
   assert.equal(cliOk.code, 0, cliOk.err)
 })
+
+for (const [command, args] of [
+  ['check', []],
+  ['render', ['home', '--out', 'home.png']],
+] as const)
+  test(
+    `${command}: SIGINT, SIGTERM or SIGHUP while Chrome is open ends with 128 + the signal and leaves no Chrome profile in the temporary folder`,
+    { skip: process.platform === 'win32' },
+    async () => {
+      const dir = await copyFixture('site-basic')
+      // a Chrome that starts and never answers: the profile folder exists while the command waits for it
+      const chrome = join(dir, 'slow-chrome')
+      await writeFile(chrome, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+      for (const [signal, code] of [
+        ['SIGINT', 130],
+        ['SIGTERM', 143],
+        ['SIGHUP', 129],
+      ] as const) {
+        const tmp = await mkdtemp(join(tmpdir(), 'culm-sig-'))
+        try {
+          const p = spawn(process.execPath, childArgs(command, ...args), {
+            cwd: dir,
+            env: { ...process.env, TMPDIR: tmp, CULM_CHROME: chrome },
+            stdio: 'ignore',
+          })
+          const exit = new Promise<number | null>(r => p.on('close', c => r(c)))
+          const profiles = async () =>
+            (await readdir(tmp)).filter(d => d.startsWith('culm-chrome-'))
+          for (let i = 0; i < 600 && !(await profiles()).length; i++)
+            await new Promise(r => setTimeout(r, 50))
+          assert.equal((await profiles()).length, 1)
+          p.kill(signal)
+          assert.equal(await exit, code, signal)
+          assert.deepEqual(await profiles(), [], signal)
+        } finally {
+          await rm(tmp, { recursive: true, force: true })
+        }
+      }
+    },
+  )

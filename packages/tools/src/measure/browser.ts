@@ -245,22 +245,26 @@ export async function openBrowser(
   let gone: Promise<void> = Promise.resolve()
   // the end of what Chrome wrote to standard error: its own reason when it does not start
   let said = ''
-  const onExit = () => {
+  // Chrome leads its own process group (not on Windows), so one kill ends its helper processes with it: one that outlived it would write to the profile after it is removed.
+  const own = process.platform !== 'win32'
+  const kill = () => {
     try {
-      if (child && child.exitCode === null && child.signalCode === null)
-        child.kill('SIGKILL')
+      if (!child?.pid || child.exitCode !== null || child.signalCode !== null)
+        return
+      if (own) process.kill(-child.pid, 'SIGKILL')
+      else child.kill('SIGKILL')
     } catch {}
+  }
+  const onExit = () => {
+    kill()
     try {
-      rmSync(profile, { recursive: true, force: true })
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
     } catch {}
   }
   process.once('exit', onExit)
   const cleanup = async () => {
     process.off('exit', onExit)
-    if (child && child.exitCode === null && child.signalCode === null)
-      try {
-        child.kill('SIGKILL')
-      } catch {}
+    kill()
     await gone.catch(() => {})
     await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(
       () => {},
@@ -269,6 +273,7 @@ export async function openBrowser(
   try {
     child = spawn(found.path, args, {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
+      detached: own,
     })
     gone = new Promise<void>(r => {
       child!.once('close', () => r())

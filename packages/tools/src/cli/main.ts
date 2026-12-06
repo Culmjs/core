@@ -105,6 +105,26 @@ const untilStopped = (also: Promise<unknown> = new Promise(() => {})) =>
     void also.then(stop)
   })
 
+/** Runs work that opens Chrome. A signal meanwhile ends the process with 128 + its number through `process.exit`, so the browser's `exit` handler removes its temporary profile; a signal's default action would skip it. */
+async function interruptible<T>(work: () => Promise<T>): Promise<T> {
+  const on = (
+    [
+      ['SIGHUP', 129],
+      ['SIGINT', 130],
+      ['SIGTERM', 143],
+    ] as const
+  ).map(([signal, code]) => {
+    const exit = () => process.exit(code)
+    process.once(signal, exit)
+    return [signal, exit] as const
+  })
+  try {
+    return await work()
+  } finally {
+    for (const [signal, exit] of on) process.off(signal, exit)
+  }
+}
+
 /**
  * `culm agents on|off`: a person's own change, so it goes through the folder store with no guard and is a recorded revision. `on` shows
  * the tools of the revision it will change and is made only if the site is still that when the person has typed its name.
@@ -424,20 +444,24 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       } else if (target) {
         spec.page = target
       }
-      const res = await renderImage(spec, {
-        cwd,
-        containInDir: Boolean(hasProject),
-        doc: project?.loaded.doc,
-        registry: project?.registry,
-        data: project?.loaded.data,
-        fonts: project?.held.fonts,
-        icons: project?.held.icons,
-        ...(project?.config.limits ? { limits: project.config.limits } : {}),
-        ...(project?.config.favicon ? { favicon: project.config.favicon } : {}),
-        assets: p => readAsset(cwd, p),
-        executable: values.chrome,
-        images: project?.config.images,
-      })
+      const res = await interruptible(() =>
+        renderImage(spec, {
+          cwd,
+          containInDir: Boolean(hasProject),
+          doc: project?.loaded.doc,
+          registry: project?.registry,
+          data: project?.loaded.data,
+          fonts: project?.held.fonts,
+          icons: project?.held.icons,
+          ...(project?.config.limits ? { limits: project.config.limits } : {}),
+          ...(project?.config.favicon
+            ? { favicon: project.config.favicon }
+            : {}),
+          assets: p => readAsset(cwd, p),
+          executable: values.chrome,
+          images: project?.config.images,
+        }),
+      )
       if (!res.ok) {
         show(res.problems)
         return res.problems.some(p => p.code === 'MEASUREMENT_INCOMPLETE')
@@ -627,20 +651,25 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         project.plugins,
       ))
         out(`${n}\n`)
-      const report = await (io.measure ?? runMeasure)({
-        doc: loaded.doc!,
-        registry: project.registry,
-        data: loaded.data,
-        revision: 0,
-        executable: values.chrome,
-        ...(classes ? { classes } : {}),
-        files: [...hashes, ...(await islandHashes(cwd))],
-        fonts: project.held.fonts,
-        icons: project.held.icons,
-        ...(project.config.limits ? { limits: project.config.limits } : {}),
-        ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
-        assets: p => readAsset(cwd, p),
-      })
+      const files = [...hashes, ...(await islandHashes(cwd))]
+      const report = await interruptible(() =>
+        (io.measure ?? runMeasure)({
+          doc: loaded.doc!,
+          registry: project.registry,
+          data: loaded.data,
+          revision: 0,
+          executable: values.chrome,
+          ...(classes ? { classes } : {}),
+          files,
+          fonts: project.held.fonts,
+          icons: project.held.icons,
+          ...(project.config.limits ? { limits: project.config.limits } : {}),
+          ...(project.config.favicon
+            ? { favicon: project.config.favicon }
+            : {}),
+          assets: p => readAsset(cwd, p),
+        }),
+      )
       for (const f of report.findings)
         err(
           `${formatLocated(
