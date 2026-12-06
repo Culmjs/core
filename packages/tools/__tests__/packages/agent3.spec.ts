@@ -213,6 +213,61 @@ test('add_package failures: whatever of the author a message quotes is cut and l
   }
 })
 
+test("a refusal of the agent's own spec is Culm's sentence, whole and not marked as the author's note", async () => {
+  const dir = await copyFixture('site-basic')
+  const s = fakeNpm(await tgz(await fixtureFiles()))
+  const base = await folderMcpOptions(dir, await openProject(dir))
+  const call = await connectClient(
+    createMcpServer({
+      ...base,
+      addPackage: spec =>
+        addPackage(dir, spec, { run: s.run, fromAgent: true }),
+    }),
+  )
+  for (const [spec, message] of [
+    [
+      'foo',
+      '"foo" is not an exact pin. Use name@1.2.3 or git+https://host/repo.git#<40-character commit>.',
+    ],
+    [
+      'file:../x',
+      '"file:../x" is not an exact pin. Use name@1.2.3 or git+https://host/repo.git#<40-character commit>.',
+    ],
+    [
+      `git+ssh://git@example.com/r.git#${'a'.repeat(40)}`,
+      'An agent adds name@1.2.3 or git+https://host/repo.git#<40-character commit>; ssh and local repositories are for a person at the command line.',
+    ],
+  ]) {
+    const r = await call('add_package', { spec })
+    assert.equal(r.error, true, spec)
+    assert.deepEqual(
+      (r.json.problems as { code: string; message: string }[]).map(p => [
+        p.code,
+        p.message,
+      ]),
+      [['INVALID_OPERATION', message]],
+    )
+  }
+  assert.deepEqual(s.calls, [], 'no process started')
+})
+
+test('a short quoted name does not open a quote: the sentence after it reaches an agent whole, and a long quoted part is cut', () => {
+  const said = (message: string) =>
+    forAgent([{ code: 'INVALID_OPERATION', message }])[0]!.message
+  const taken =
+    'The name "shop" is already used by a package from shop@1.0.0; remove that one first.'
+  assert.equal(said(taken), NOTE + taken)
+  assert.equal(
+    said(`Unknown kind "${'k'.repeat(90)}" in "a" and "${'j'.repeat(50)}".`),
+    `${NOTE}Unknown kind "${'k'.repeat(40)}…" in "a" and "${'j'.repeat(40)}…".`,
+  )
+  // a quote the cut of the whole message left open
+  assert.equal(
+    said(`Unknown kind "${'k'.repeat(90)}`),
+    `${NOTE}Unknown kind "${'k'.repeat(40)}…"`,
+  )
+})
+
 /** A piece as parsed JSON: nothing of its shape is assumed here. */
 type Piece = { root: { children: Record<string, unknown>[]; live?: object } }
 

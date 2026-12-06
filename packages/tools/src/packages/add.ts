@@ -718,8 +718,8 @@ export async function checkPackageFolder(
   }
 }
 
-// a quoted part longer than 40 characters, closed or cut off by the end of the message
-const LONG_QUOTE = /"([^"]{41,})(?:"|$)/g
+// a quoted part, closed or cut off by the end of the message; in pairs, so the quote that closes a short name opens nothing
+const QUOTE = /"([^"]*)(?:"|$)/g
 /** A field the author could have written: as it is when it is a plain token, else as the author's note, cut. */
 const plain = (v: string, n: number) =>
   /^[A-Za-z0-9_.@%+=,~/[\]-]{0,60}$/.test(v) ? v : labelled(v, n)
@@ -734,7 +734,9 @@ export const forAgent = (problems: Located[]): Located[] =>
     ...p,
     // every message: the loader quotes the package in more shapes than a quote, so no message is trusted to be free of it
     message: labelled(
-      p.message.replace(LONG_QUOTE, (_m, q: string) => `"${q.slice(0, 40)}…"`),
+      p.message.replace(QUOTE, (m, q: string) =>
+        q.length > 40 ? `"${q.slice(0, 40)}…"` : m,
+      ),
       200,
     ),
     ...(p.path ? { path: plain(p.path, 40) } : {}),

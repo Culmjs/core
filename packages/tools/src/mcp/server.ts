@@ -72,7 +72,7 @@ import {
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
 import type { readHeld } from '../folder/held.ts'
-import { forAgent, type Added } from '../packages/add.ts'
+import { checkSpec, forAgent, type Added } from '../packages/add.ts'
 import { agentFacts } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { renderImage, SIZE_PRESETS } from '../render/render.ts'
@@ -1659,6 +1659,9 @@ export function createMcpServer(o: McpOptions): Server {
         ])
       if (typeof a.spec !== 'string')
         return fail([bad('spec must be text.', 'spec')])
+      // a spec that is refused quotes only what the agent sent: Culm's own sentence, not the author's note
+      const wrong = checkSpec(a.spec, { fromAgent: true })
+      if (wrong) return fail([wrong])
       const r = await o.addPackage(a.spec)
       if (!r.ok) return fail(forAgent(r.problems))
       // facts and a short, labelled note; there is no approve tool and no trust tool: a person runs the command
