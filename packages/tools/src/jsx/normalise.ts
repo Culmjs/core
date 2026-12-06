@@ -374,6 +374,18 @@ function spaceValue(
     : nums
 }
 
+/** The words of a CSS shadow or border, a colour such as `rgb(0 0 0)` as one word. */
+const tokens = (s: string): string[] => {
+  // Past the last ")" no colour can close, so the rest is split at spaces: trying each "rgb(" there to the end took time with the square of the length.
+  const close = s.lastIndexOf(')')
+  const gap = s.slice(close + 1).search(/\s/)
+  const cut = close < 0 ? 0 : gap < 0 ? s.length : close + 1 + gap
+  return [
+    ...(s.slice(0, cut).match(/(?:rgba?|hsla?)\([^)]*\)|\S+/gi) ?? []),
+    ...(s.slice(cut).match(/\S+/g) ?? []),
+  ]
+}
+
 function shadowParse(s: string, x: Ctx): unknown {
   const raw = s.trim()
   const named = own(SHADOW_NAMES, raw.toLowerCase())
@@ -394,7 +406,7 @@ function shadowParse(s: string, x: Ctx): unknown {
   if (items.length > 1)
     x.note(`${items.length} shadows; Culm takes one, the first was kept`)
   const first = items[0]!.trim()
-  const toks = first.match(/(?:rgba?|hsla?)\([^()]*\)|\S+/gi) ?? []
+  const toks = tokens(first)
   let inset = false
   const nums: number[] = []
   let c: string | undefined
@@ -773,7 +785,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       if (typeof v === 'string') {
         const t = v.trim()
         if (/^(none|0(px)?)$/i.test(t)) return DROP
-        const parts = t.match(/(?:rgba?|hsla?)\([^()]*\)|\S+/gi) ?? []
+        const parts = tokens(t)
         o = { width: 1 }
         for (const p of parts) {
           if (/^(solid|dashed|dotted|double)$/i.test(p))

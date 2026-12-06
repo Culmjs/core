@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { KINDS, createRegistry, emptySite } from '@culmjs/core'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
-import { buildWrite } from '../../src/jsx/write.ts'
+import { buildWrite, diagnose } from '../../src/jsx/write.ts'
 import { parseJsx } from '../../src/jsx/parse.ts'
 
 const reg = createRegistry()
@@ -68,6 +68,8 @@ test('normalise: a style value of 100,000 characters is read in well under a sec
           { page: 'home', ops: [{ op: 'update', id, style: { [k]: v } }] },
           { convert: true },
         )
+        // what core says of the value that was let through is part of the same answer
+        if (r.ok) diagnose(r, d, reg)
         const took = performance.now() - started
         if (took > 1000)
           slow.push(`${kind} ${k} ${name}: ${Math.round(took)} ms`)
@@ -75,6 +77,8 @@ test('normalise: a style value of 100,000 characters is read in well under a sec
           for (const w of r.warnings)
             if (w.message.length > 400)
               long.push(`${kind} ${k} ${name}: ${w.message.length} characters`)
+        // a pattern that is slow again is slow for many styles: three are enough to say so
+        assert.ok(slow.length < 3, slow.join('; '))
       }
   }
   assert.deepEqual(slow, [])
@@ -187,4 +191,41 @@ test('parse: every element and setting keeps its line and column, and so does a 
       return true
     },
   )
+})
+
+test('normalise: a border is read word by word with a colour as one word, also when a colour holds brackets or is not closed', () => {
+  const border = (css: string) => {
+    const b = buildWrite(doc(), reg, {
+      page: 'home',
+      jsx: `<Column style={{ border: ${JSON.stringify(css)} }} />`,
+    })
+    assert.ok(b.ok, JSON.stringify(b))
+    const node = b.ops.find(o => o.op === 'add')!.node as {
+      style: { base: { border: unknown } }
+    }
+    return node.style.base.border
+  }
+  assert.deepEqual(border('2px dashed rgba(0, 0, 0, 0.5)'), {
+    width: 2,
+    style: 'dashed',
+    color: '#00000080',
+  })
+  assert.deepEqual(border('rgb( 1 2 3 )\t2px\ndashed'), {
+    width: 2,
+    color: '#010203',
+    style: 'dashed',
+  })
+  assert.deepEqual(border('2px rgb(0 0 0 / calc(1))'), {
+    width: 2,
+    color: 'line',
+  })
+  assert.deepEqual(border('3px rgb(1 2 3) rgb( 4 5 solid'), {
+    width: 5,
+    color: '#010203',
+    style: 'solid',
+  })
+  assert.deepEqual(border('2px a)b rgb(1,2,3)c d'), {
+    width: 2,
+    color: '#010203',
+  })
 })
