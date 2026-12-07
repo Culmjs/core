@@ -1,6 +1,6 @@
 name: release
 
-# Push a tag like v0.0.1-beta.0 on a commit of main whose four package.json files carry that version.
+# Push a tag like v0.0.1-beta.0 on a commit of main whose five package.json files carry that version.
 # Publishes by npm trusted publishing: each @culmjs package on npmjs.com trusts this workflow file of Culmjs/core, and no npm token is stored.
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
       - name: The tag names the version of every package, on a commit of main
         run: |
           version="${TAG#v}"
-          for dir in core tools surface webmcp; do
+          for dir in core tools surface webmcp culmjs; do
             have=$(node -p "require('./packages/$dir/package.json').version")
             [ "$have" = "$version" ] || { echo "packages/$dir is $have, the tag is $TAG"; exit 1; }
           done
@@ -64,12 +64,14 @@ jobs:
       - name: Publish to npm
         run: |
           version="${TAG#v}"
-          for dir in core tools surface webmcp; do
+          for dir in core tools surface webmcp culmjs; do
             name=$(node -p "require('./packages/$dir/package.json').name")
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version is already on npm"
             else
-              npm publish --workspace="packages/$dir" --tag "$NPM_TAG" --access public --provenance
+              # ponytail: culmjs always takes latest, because npx resolves latest. Change this once a stable line exists: a prerelease must then not take latest
+              if [ "$dir" = culmjs ]; then tag=latest; else tag="$NPM_TAG"; fi
+              npm publish --workspace="packages/$dir" --tag "$tag" --access public --provenance
             fi
           done
 

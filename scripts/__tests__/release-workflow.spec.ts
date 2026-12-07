@@ -111,6 +111,36 @@ const scripts: Record<string, string> = JSON.parse(
   readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8'),
 ).scripts
 
+const PACKAGES = ['core', 'tools', 'surface', 'webmcp', 'culmjs']
+const loopOver = (text: string) =>
+  [...text.matchAll(/for dir in ([\w ]+); do/g)].map(m => m[1])
+
+test('the version check and the publish loop cover the five packages, the launcher last, after the tools it pins', () => {
+  const { publish } = jobs(release)
+  assert.deepEqual(loopOver(publish), [PACKAGES.join(' '), PACKAGES.join(' ')])
+})
+
+test('culmjs is published under latest, the scoped packages under the tag of the version', () => {
+  const { publish } = jobs(release)
+  const publishStep = publish.slice(publish.indexOf('name: Publish to npm'))
+  assert.match(publishStep, /ponytail: culmjs always takes latest/)
+  // one publish command, and its tag is chosen by package
+  assert.equal(publishStep.match(/npm publish/g)?.length, 1)
+  assert.match(
+    publishStep,
+    /if \[ "\$dir" = culmjs \]; then tag=latest; else tag="\$NPM_TAG"; fi/,
+  )
+  assert.match(publishStep, /npm publish [^\n]*--tag "\$tag"/)
+})
+
+test('pack:all packs the five packages, the launcher after the tools', () => {
+  const packed = [
+    ...scripts['pack:all'].matchAll(/npm pack --workspace=packages\/(\w+)/g),
+  ].map(m => m[1])
+  assert.deepEqual([...packed].sort(), [...PACKAGES].sort())
+  assert.ok(packed.indexOf('culmjs') > packed.indexOf('tools'))
+})
+
 test('a test that hangs is stopped and reported: both test scripts set a limit per test', () => {
   assert.match(scripts.test, /--test-timeout=\d+/)
   assert.match(scripts['test:browser'], /--test-timeout=\d+/)

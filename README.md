@@ -26,16 +26,16 @@
 
 ## Get started
 
-Culm needs Node.js 22.18 or later. The packages are a beta, so install them with the `beta` tag.
+Culm needs Node.js 22.18 or later. The packages are a beta.
 
 ```sh
-npx -p @culmjs/tools@beta culm init my-site
+npx culmjs init my-site
 cd my-site
 npm install
 npm run dev
 ```
 
-`init` writes a blank one-page site. `dev` previews it and reloads on save. `npm run check` validates every page and measures it in Chrome. `npm run build` writes the site to `dist/`. These are scripts in the site's `package.json`; run any other command as `npx --no culm <command>`, where `--no` keeps npx from installing a package named `culm` from npm when the site has no install.
+`npx culmjs init my-site` is the short form of `npx -p @culmjs/tools@beta culm init my-site`; both run the same `culm init`. `init` writes a blank one-page site. `dev` previews it and reloads on save. `npm run check` validates every page and measures it in Chrome. `npm run build` writes the site to `dist/`. These are scripts in the site's `package.json`; run any other command as `npx --no culm <command>`, where `--no` keeps npx from installing a package named `culm` from npm when the site has no install.
 
 Built pages are tested in Chromium only. [Browsers](docs/overview.md#browsers) lists the browser features a page depends on and what happens without each.
 
@@ -75,12 +75,13 @@ These are lab results on short briefs, not a ranking of the frameworks. In blind
 
 ## Packages
 
-| Package                               | What it is                                                                                                         | Status       |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
-| [`@culmjs/core`](packages/core)       | The site document, validation, checked operations and the static compiler. No runtime dependencies.                | Beta         |
-| [`@culmjs/tools`](packages/tools)     | The `culm` command: `init`, `dev`, `check`, `build`, `add`, `mcp`. It also holds folder storage and Chrome checks. | Beta         |
-| [`@culmjs/webmcp`](packages/webmcp)   | Offers a page's declared tools to the browser's own agent. Proved only in Chromium.                                | Experimental |
-| [`@culmjs/surface`](packages/surface) | Draws a one-page Culm document inside part of your own product's page, and changes it with checked operations.     | Experimental |
+| Package                               | What it is                                                                                                           | Status       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------ |
+| [`@culmjs/core`](packages/core)       | The site document, validation, checked operations and the static compiler. No runtime dependencies.                  | Beta         |
+| [`@culmjs/tools`](packages/tools)     | The `culm` command: `init`, `dev`, `check`, `build`, `add`, `mcp`. It also holds folder storage and Chrome checks.   | Beta         |
+| [`culmjs`](packages/culmjs)           | The short name for the `culm` command, so that `npx culmjs init my-site` starts a site. It holds no code of its own. | Beta         |
+| [`@culmjs/webmcp`](packages/webmcp)   | Offers a page's declared tools to the browser's own agent. Proved only in Chromium.                                  | Experimental |
+| [`@culmjs/surface`](packages/surface) | Draws a one-page Culm document inside part of your own product's page, and changes it with checked operations.       | Experimental |
 
 ## Documentation
 
@@ -107,7 +108,7 @@ node packages/tools/bin/culm.js init my-site --from .pack
 
 Before you open a pull request, run `npm test`, `npm run typecheck`, `npm run lint` and `npm run format-check`. `npm run test:browser` runs the browser suite. Set `CULM_CHROME` if Chromium is not found. `npm run check:layers` and `npm run check:terms` guard the package boundaries. CI runs the unit tests on Linux with Node 22.18 and Node 24 and on macOS with Node 22, and the browser suite on Linux. Nothing is tested on Windows.
 
-Pushing a tag such as `v0.0.1-beta.0` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the four packages to npm by trusted publishing, with no npm token stored, and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.
+Pushing a tag such as `v0.0.1-beta.0` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the five packages to npm by trusted publishing, with no npm token stored, and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.
 
 ## Licence
 

@@ -354,14 +354,14 @@ Tokens: colours `ink #1c1917`, `canvas #fafaf9`, `brand #b45309`, `muted #57534e
 ### First run
 
 ```sh
-npx -p @culmjs/tools@beta culm init my-site
+npx culmjs init my-site
 cd my-site
 npm install
 npm run dev     # serve the site; reloads on save
 npm run build   # write the site to dist/
 ```
 
-The packages are a beta, published under the `beta` tag, and they need Node 22.18 or later. To use a checkout of this repository in place of npm, run `npm run pack:all` (it writes four tarballs to `.pack/`; `init` uses the core and tools ones), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
+`npx culmjs init my-site` runs the same `culm init` as `npx -p @culmjs/tools@beta culm init my-site`; the `culmjs` package only starts the `culm` command of `@culmjs/tools`. The packages are a beta, published under the `beta` tag (`culmjs` is under `latest`, so that `npx culmjs` finds it), and they need Node 22.18 or later. To use a checkout of this repository in place of npm, run `npm run pack:all` (it writes five tarballs to `.pack/`; `init` uses the core and tools ones), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
 
 `culm init <folder> [--from folder]` writes the blank site into a new or empty folder. A folder that holds anything, hidden files included, is refused, and the message lists up to five of the names found. It also writes a `package.json`, a `culm.schema.json`, a `.gitignore` (which excludes `node_modules`, `dist`, the `.dist-build-*` folder a build stages in, and `.culm/`) and a `.gitattributes` (the line `packages/** -text`, so git does not convert the line endings of an approved package).
 
@@ -403,4 +403,4 @@ What it does not do:
 
 Inside, the code is layered in this order: `scripts`, `document`, `style`, `layout`, `registry`, `validate`, `data`, `compile`, `ops`, `measure`. A script fails the build when a layer imports from a later one.
 
-`@culmjs/tools` is a separate package. Its source imports `@culmjs/core` by its public sub-paths only, never by a relative path into another package, and the lint rules hold that boundary. `@culmjs/webmcp` is a third package, a plug-in; its source imports only the root of `@culmjs/core` and its own files, and the lint rules hold that too. `@culmjs/surface` is a fourth package; its source imports the root of `@culmjs/core`, `@culmjs/core/internal/projection` and `@culmjs/core/scripts`, and `mount.js` bundles what it uses. `npm test` needs no browser. One of its tests installs the four packed packages and needs the npm registry for the dependencies of `@culmjs/tools`; with no registry that test fails within seconds and the others still run. The tests that open Chrome are in `packages/tools/__browser__`, `packages/webmcp/__browser__` and `packages/surface/__browser__` and run with `npm run test:browser`.
+`@culmjs/tools` is a separate package. Its source imports `@culmjs/core` by its public sub-paths only, never by a relative path into another package, and the lint rules hold that boundary. `@culmjs/webmcp` is a third package, a plug-in; its source imports only the root of `@culmjs/core` and its own files, and the lint rules hold that too. `@culmjs/surface` is a fourth package; its source imports the root of `@culmjs/core`, `@culmjs/core/internal/projection` and `@culmjs/core/scripts`, and `mount.js` bundles what it uses. `npm test` needs no browser. One of its tests installs the five packed packages and needs the npm registry for the dependencies of `@culmjs/tools`; with no registry that test fails within seconds and the others still run. The tests that open Chrome are in `packages/tools/__browser__`, `packages/webmcp/__browser__` and `packages/surface/__browser__` and run with `npm run test:browser`.
