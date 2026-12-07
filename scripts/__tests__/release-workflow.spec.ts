@@ -82,6 +82,24 @@ test('the job that holds the tokens runs no install script, test or lint', () =>
   )
 })
 
+test('the packages are published by trusted publishing, with no npm token', () => {
+  const { publish } = jobs(release)
+  assert.doesNotMatch(release, /NPM_TOKEN|NODE_AUTH_TOKEN/)
+  assert.match(publish, /id-token: write/)
+  const npm = publish.match(
+    /npm install --global --ignore-scripts npm@(\d+)\.(\d+)\.(\d+)/,
+  )
+  assert.ok(npm, 'the job installs an exact npm')
+  const [major, minor, patch] = npm.slice(1).map(Number)
+  assert.ok(
+    major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))),
+    'npm 11.5.1 or later',
+  )
+  assert.ok(
+    publish.indexOf('npm install --global') < publish.indexOf('npm publish'),
+  )
+})
+
 test('every package is built before the first publish, so a run after a partial publish still has core', () => {
   const { publish } = jobs(release)
   const build = publish.indexOf('npm run pack:all')

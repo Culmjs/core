@@ -107,7 +107,7 @@ node packages/tools/bin/culm.js init my-site --from .pack
 
 Before you open a pull request, run `npm test`, `npm run typecheck`, `npm run lint` and `npm run format-check`. `npm run test:browser` runs the browser suite. Set `CULM_CHROME` if Chromium is not found. `npm run check:layers` and `npm run check:terms` guard the package boundaries. CI runs the unit tests on Linux with Node 22.18 and Node 24 and on macOS with Node 22, and the browser suite on Linux. Nothing is tested on Windows.
 
-Pushing a tag such as `v0.0.1-beta.0` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the four packages to npm and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.
+Pushing a tag such as `v0.0.1-beta.0` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the four packages to npm by trusted publishing, with no npm token stored, and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.
 
 ## Licence
 

@@ -1,7 +1,7 @@
 name: release
 
 # Push a tag like v0.0.1-beta.0 on a commit of main whose four package.json files carry that version.
-# Needs the repository secret NPM_TOKEN: a granular npm token that may publish @culmjs/*.
+# Publishes by npm trusted publishing: each @culmjs package on npmjs.com trusts this workflow file of Culmjs/core, and no npm token is stored.
 on:
   push:
     tags: ['v*']
@@ -19,7 +19,7 @@ jobs:
     if: github.repository == 'Culmjs/core'
     uses: ./.github/workflows/ci.yml
 
-  # holds the npm token and the write permissions, so it runs no install script and no test
+  # holds the OIDC token npm trusts and the write permissions, so it runs no install script and no test
   publish:
     if: github.repository == 'Culmjs/core'
     needs: ci
@@ -40,6 +40,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
+      # trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10
+      - run: npm install --global --ignore-scripts npm@11.20.0
+
       - name: The tag names the version of every package, on a commit of main
         run: |
           version="${TAG#v}"
@@ -59,8 +62,6 @@ jobs:
       - run: npm run pack:all
 
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           version="${TAG#v}"
           for dir in core tools surface webmcp; do
