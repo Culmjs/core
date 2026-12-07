@@ -73,6 +73,24 @@ We built the same four briefs with Culm and with Astro 7.4.13 and ordinary CSS. 
 
 These are lab results on short briefs, not a ranking of the frameworks. In blind visual judging, Culm scored 17.875 of 20 and Astro 19.375, Astro won six pairs, two were tied and Culm won none. The Astro figures come from an earlier trial and were not rerun. [Every measurement, screenshot and the method](docs/comparison/README.md), including the comparison with Astro and GSAP for scroll motion.
 
+### Capabilities
+
+What each project offers, from our reading of its public documentation in December 2026. ● native: a central capability of the project. ◐ partial, or reached through an integration or more work of your own. – not a primary capability. This compares architecture, not performance.
+
+| Capability                       | Culm | Astro | GrapesJS | Puck | A2UI | json-render |
+| -------------------------------- | :--: | :---: | :------: | :--: | :--: | :---------: |
+| Static website compilation       |  ●   |   ●   |    ●     |  ◐   |  –   |      ◐      |
+| Structured document authoring    |  ●   |   ◐   |    ●     |  ●   |  ●   |      ●      |
+| Checked agent editing operations |  ●   |   ◐   |    ◐     |  ◐   |  ◐   |      ◐      |
+| Browser layout assessment        |  ●   |   ◐   |    ◐     |  ◐   |  –   |      –      |
+| Native motion engine             |  ●   |   ◐   |    ◐     |  ◐   |  –   |      ◐      |
+| Selective hydration              |  ●   |   ●   |    ◐     |  ◐   |  –   |      –      |
+| Visual drag-and-drop editor      |  –   |   ◐   |    ●     |  ●   |  ◐   |      ◐      |
+| Generative UI                    |  ●   |   ◐   |    ◐     |  ◐   |  ●   |      ●      |
+| Cross-platform native UI         |  –   |   –   |    –     |  –   |  ●   |      ●      |
+| Design ecosystem                 |  ◐   |   ●   |    ●     |  ●   |  ●   |      ●      |
+| Third-party extension mechanism  |  ●   |   ●   |    ●     |  ●   |  ●   |      ●      |
+
 ## Packages
 
 | Package                               | What it is                                                                                                           | Status       |
