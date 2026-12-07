@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/Culmjs/core/security/advisories/new
+    about: Report security problems privately, not in an issue.
+  - name: Documentation
+    url: https://docs.culm.dev
+    about: How Culm works, with the limits of each part.

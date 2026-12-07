@@ -63,13 +63,13 @@ Add a stdio MCP server to your agent host with these settings:
 
 We built the same four briefs with Culm and with Astro 7.4.13 and ordinary CSS. The agent was `gpt-6.1-terra` at low reasoning in Codex CLI. Both frameworks passed every functional check.
 
-| Four static briefs                 |     Culm |    Astro |
-| ---------------------------------- | -------: | -------: |
-| Agent build time, median           |  68.29 s | 119.80 s |
-| Input tokens, all four sites       |  483,591 |  612,624 |
-| Cost per site, mean, cache-aware   |  $0.0353 |  $0.0524 |
-| Script shipped, median             |    581 B |      0 B |
-| Mobile first paint, median, 4× CPU | 214.0 ms | 426.0 ms |
+| Four static briefs               |     Culm |    Astro |
+| -------------------------------- | -------: | -------: |
+| Agent build time, median         |  68.29 s | 119.80 s |
+| Input tokens, all four sites     |  483,591 |  612,624 |
+| Cost per site, mean, cache-aware |  $0.0353 |  $0.0524 |
+| Script shipped, median           |    581 B |      0 B |
+| Mobile LCP, median, 4× CPU       | 214.0 ms | 426.0 ms |
 
 These are lab results on short briefs, not a ranking of the frameworks. In blind visual judging, Culm scored 17.875 of 20 and Astro 19.375, Astro won six pairs, two were tied and Culm won none. The Astro figures come from an earlier trial and were not rerun. [Every measurement, screenshot and the method](docs/comparison/README.md), including the comparison with Astro and GSAP for scroll motion.
 
@@ -96,20 +96,8 @@ These are lab results on short briefs, not a ranking of the frameworks. In blind
 
 ## Development
 
-To work on Culm itself, or to try an unreleased change, build the packages from a checkout:
-
-```sh
-git clone https://github.com/Culmjs/core
-cd core
-npm ci
-npm run pack:all
-node packages/tools/bin/culm.js init my-site --from .pack
-```
-
-Before you open a pull request, run `npm test`, `npm run typecheck`, `npm run lint` and `npm run format-check`. `npm run test:browser` runs the browser suite. Set `CULM_CHROME` if Chromium is not found. `npm run check:layers` and `npm run check:terms` guard the package boundaries. CI runs the unit tests and the browser suite on Linux, the unit tests with Node 22.18 and Node 24. Nothing is tested on macOS or Windows in CI.
-
-Pushing a tag such as `v0.0.1-beta.0` to a commit of `main` runs the [release workflow](.github/workflows/release.yml). It runs everything CI runs, the browser suite included, checks that the tag matches every package version, publishes the five packages to npm by trusted publishing, with no npm token stored, and attaches the tarballs to a GitHub release. If a run stops after some packages are published, run it again: it publishes the ones that are missing. The workflows name each action by commit, and no test can tell that a commit exists, so after changing one, see a CI run pass on the branch before you tag.
+To work on Culm itself, or to try an unreleased change, see [CONTRIBUTING.md](CONTRIBUTING.md). [Report a bug or tell us how the beta went](https://github.com/Culmjs/core/issues/new/choose). Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
-[MIT](LICENSE). The [brand assets](docs/brand) have their own [rules](docs/brand/BRAND-RULES.txt).
+[MIT](LICENSE), with [third-party notices](THIRD_PARTY_NOTICES) for the built-in icons. The [brand assets](docs/brand) have their own [rules](docs/brand/BRAND-RULES.txt).

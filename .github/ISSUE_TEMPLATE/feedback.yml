@@ -1,0 +1,24 @@
+name: Beta feedback
+description: You tried Culm. Tell us how it went.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you tried to build
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where you got stuck, or what surprised you
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Agent host and model
+      placeholder: Codex CLI, Cursor, Claude Code…
+  - type: input
+    id: version
+    attributes:
+      label: Culm version, Node.js version and operating system
