@@ -149,7 +149,7 @@ export function checkSpec(
   if (typeof spec !== 'string' || spec === '' || spec.length > 300)
     return bad('A spec is text: name@1.2.3 or git+https://…#<commit>.')
   if (
-    /[\s\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/u.test(
+    /[\s\u0000-\u001f\u007f-\u009f\p{Default_Ignorable_Code_Point}\p{Cf}]/u.test(
       spec,
     )
   )

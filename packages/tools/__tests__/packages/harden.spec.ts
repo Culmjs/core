@@ -392,6 +392,13 @@ test('no_hidden_characters_in_a_spec: bidirectional and zero-width characters ar
     '\u2060',
     '\u2062',
     '\u2064',
+    '\u3164',
+    '\ufe0f',
+    '\u034f',
+    '\u115f',
+    '\u180b',
+    '\u{e0100}',
+    '\u00ad',
   ])
     for (const spec of [
       `shop@1.0.0${c}`,
