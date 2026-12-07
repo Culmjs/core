@@ -34,7 +34,10 @@ const sameDoc = (a: SiteDocument, b: SiteDocument, lookChanged: boolean) => {
 export const KEPT_REVISIONS = 200
 export const LOCK_STALE_MS = 60_000
 
+/** The format of a revision record. A record with no `v` was written before the number, and is 1. */
+const REC_VERSION = 1
 type Rec = {
+  v?: number
   files: Record<string, string>
   by: 'culm' | 'outside'
   key?: string
@@ -60,12 +63,9 @@ const covered = (p: string) =>
   /^(pages|pieces|blocks)\//.test(p) ||
   shaderPath(p)
 /** A path a record or journal may name: covered, relative, no `..`, backslash or null byte. */
-const safe = (p: string) =>
-  covered(p) &&
-  !p.includes('..') &&
-  !p.includes('\\') &&
-  !p.includes('\0') &&
-  !isAbsolute(p)
+const plain = (p: string) =>
+  !p.includes('..') && !p.includes('\\') && !p.includes('\0') && !isAbsolute(p)
+const safe = (p: string) => covered(p) && plain(p)
 const sha = (t: string) => createHash('sha256').update(t).digest('hex')
 const stamp = (files: Loaded['files']) =>
   sha(JSON.stringify(files.map(f => [f.path, f.sha256])))
@@ -269,11 +269,15 @@ export async function fileStore(
   const seen = (n: number) => (last = Math.max(last, n))
   const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
 
-  const bad = (file: string, what: string): State => ({
+  const bad = (
+    file: string,
+    what: string,
+    advice = 'delete .culm/ to start a new history',
+  ): State => ({
     kind: 'bad',
     problem: {
       code: 'INVALID_DOCUMENT',
-      message: `${file} ${what}. Nothing was changed; delete .culm/ to start a new history.`,
+      message: `${file} ${what}. Nothing was changed; ${advice}.`,
       file,
     },
   })
@@ -326,6 +330,7 @@ export async function fileStore(
       const ok =
         typeof r === 'object' &&
         r !== null &&
+        (r.v === undefined || r.v === REC_VERSION) &&
         (r.by === 'culm' || r.by === 'outside') &&
         typeof r.time === 'number' &&
         typeof r.files === 'object' &&
@@ -337,6 +342,35 @@ export async function fileStore(
     } catch {
       return undefined
     }
+  }
+
+  /** Why a record `readRec` refused is refused. One a later Culm wrote (a higher `v`, a writer or a path this one does not know) is whole, so the advice is to upgrade, never to delete the history. */
+  async function refused(n: number): Promise<State> {
+    const file = `.culm/revisions/${n}.json`
+    let r: Partial<Record<keyof Rec, unknown>> | null = null
+    try {
+      r = JSON.parse(await readFile(recPath(n), 'utf8')) as typeof r
+    } catch {
+      // not there, or not JSON
+    }
+    const paths =
+      typeof r?.files === 'object' && r.files !== null
+        ? Object.keys(r.files)
+        : []
+    const later =
+      typeof r === 'object' &&
+      r !== null &&
+      paths.every(plain) &&
+      ((typeof r.v === 'number' && r.v > REC_VERSION) ||
+        (typeof r.by === 'string' && r.by !== 'culm' && r.by !== 'outside') ||
+        !paths.every(covered))
+    return later
+      ? bad(
+          file,
+          'was written by a newer Culm',
+          'upgrade @culmjs/tools to use this history',
+        )
+      : bad(file, 'is missing or unreadable')
   }
 
   async function state(): Promise<State> {
@@ -359,14 +393,12 @@ export async function fileStore(
       return bad('.culm/head', 'is empty or not a revision number')
     const revision = Number(text.trim())
     const rec = await readRec(revision)
-    if (!rec)
-      return bad(`.culm/revisions/${revision}.json`, 'is missing or unreadable')
+    if (!rec) return refused(revision)
     for (const h of Object.values(rec.files))
       if (!(await exists(join(culm, 'blobs', h))))
         return bad(`.culm/blobs/${h}`, 'is missing')
     for (const n of await numbers())
-      if (n < revision && !(await readRec(n)))
-        return bad(`.culm/revisions/${n}.json`, 'is missing or unreadable')
+      if (n < revision && !(await readRec(n))) return refused(n)
     return { kind: 'ok', revision, rec }
   }
 
@@ -384,7 +416,7 @@ export async function fileStore(
   }
   async function record(n: number, texts: Map<string, string>, by: Rec['by']) {
     await blobs(texts)
-    const rec: Rec = { files: hashes(texts), by, time: now() }
+    const rec: Rec = { v: REC_VERSION, files: hashes(texts), by, time: now() }
     await put(recPath(n), JSON.stringify(rec))
     await put(join(culm, 'head'), `${n}\n`)
   }
@@ -780,6 +812,7 @@ export async function fileStore(
           if (!hooked) hook(6)
           // 7. the revision record
           const rec: Rec = {
+            v: REC_VERSION,
             files: hashes(next),
             by: 'culm',
             key: c.key,

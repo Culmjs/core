@@ -552,6 +552,55 @@ for (const [damage, hurt] of damages)
     assert.deepEqual(snap(join(dir, '.culm')), before)
   })
 
+const laterRecords: [string, (rec: Record<string, unknown>) => void, number][] =
+  [
+    ['a higher record version', rec => (rec.v = 2), 0],
+    ['a writer this version does not know', rec => (rec.by = 'import'), 0],
+    [
+      'a path this version does not cover',
+      rec =>
+        ((rec.files as Record<string, string>)['data/x.json'] = 'a'.repeat(64)),
+      0,
+    ],
+    ['a higher record version below head', rec => (rec.v = 2), -1],
+  ]
+for (const [what, change, back] of laterRecords)
+  test(`a record with ${what} is one a newer Culm wrote: the problem says to upgrade, not to delete .culm/, and nothing is rewritten`, async () => {
+    const { dir, registry, store } = await open(two())
+    const r0 = (await headOf(store)).revision
+    assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+    const file = `.culm/revisions/${r0 + 1 + back}.json`
+    const rec = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+    change(rec)
+    writeFileSync(join(dir, file), JSON.stringify(rec))
+    const before = snap(join(dir, '.culm'))
+    const s = await fileStore(dir, registry)
+    const h = await s.head(SITE)
+    assert.ok('problems' in h, JSON.stringify(h))
+    assert.equal((h.problems[0] as { file?: string }).file, file)
+    assert.match(h.problems[0].message, /newer Culm.*upgrade @culmjs\/tools/)
+    assert.doesNotMatch(h.problems[0].message, /delete/)
+    const r = await apply(s, registry, req(r0 + 1, 'b', [set('t1', 'B')]))
+    assert.ok(!r.ok)
+    assert.deepEqual(snap(join(dir, '.culm')), before)
+  })
+
+test('a revision record carries its format version, and one written without it still reads', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok((await apply(store, registry, req(r0, 'a', [set('t1', 'A')]))).ok)
+  for (const n of [r0, r0 + 1]) {
+    const file = join(dir, `.culm/revisions/${n}.json`)
+    const rec = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(rec.v, 1)
+    delete rec.v
+    writeFileSync(file, JSON.stringify(rec))
+  }
+  const s = await fileStore(dir, registry)
+  assert.equal((await headOf(s)).revision, r0 + 1)
+  assert.ok((await apply(s, registry, req(r0 + 1, 'b', [set('t1', 'B')]))).ok)
+})
+
 const commented = async (dir: string) => {
   const about = join(dir, 'pages/about.json')
   writeFileSync(
@@ -698,6 +747,7 @@ test('a revision record that names a path outside the project is damage; restore
     JSON.stringify(r.problems).includes(`.culm/revisions/${n}.json`),
     JSON.stringify(r.problems),
   )
+  assert.match(JSON.stringify(r.problems), /delete \.culm\//)
   assert.ok(!existsSync(join(dir, '..', 'evil.json')))
   rmSync(join(dir, '..', 'evil.json'), { force: true })
 })
