@@ -36,7 +36,21 @@ export function compareTarballs(a: string, b: string, prefix: string): number {
   if (va.pre !== vb.pre) {
     if (!va.pre) return -1
     if (!vb.pre) return 1
-    return va.pre < vb.pre ? 1 : -1
+    // semver 11.4: dot-separated identifiers, numbers numerically and below words, a longer list newer
+    const pa = va.pre.split('.')
+    const pb = vb.pre.split('.')
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const x = pa[i]
+      const y = pb[i]
+      if (x === y) continue
+      if (x === undefined) return 1
+      if (y === undefined) return -1
+      const nx = /^\d+$/.test(x)
+      const ny = /^\d+$/.test(y)
+      if (nx && ny) return +y - +x
+      if (nx !== ny) return nx ? 1 : -1
+      return x < y ? 1 : -1
+    }
   }
   return a < b ? -1 : a > b ? 1 : 0
 }

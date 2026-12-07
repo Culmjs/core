@@ -154,6 +154,28 @@ test('--from picks the newest prerelease, whatever the input order', () => {
       names.sort((a, b) => compareTarballs(a, b, 'culmjs-core-'))[0],
       t('beta.2'),
     )
+  // numeric identifiers compare as numbers (semver 11.4.1), so beta.10 is newer than beta.9
+  for (const names of [
+    [t('beta.9'), t('beta.10')],
+    [t('beta.10'), t('beta.9')],
+  ])
+    assert.equal(
+      names.sort((a, b) => compareTarballs(a, b, 'culmjs-core-'))[0],
+      t('beta.10'),
+    )
+  // a numeric identifier is older than an alphanumeric one; a longer list is newer
+  for (const [older, newer] of [
+    ['1', 'beta'],
+    ['beta', 'beta.1'],
+  ] as const)
+    for (const names of [
+      [t(older), t(newer)],
+      [t(newer), t(older)],
+    ])
+      assert.equal(
+        names.sort((a, b) => compareTarballs(a, b, 'culmjs-core-'))[0],
+        t(newer),
+      )
 })
 
 test('culm init <dir> through the command, and a usage error without a folder', async () => {
