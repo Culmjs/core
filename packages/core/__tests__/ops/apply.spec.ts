@@ -226,6 +226,28 @@ test('a conflict from the store carries its code first', async () => {
   )
 })
 
+test('a batch that loses the race at commit is told the revision the site is at now', async () => {
+  const store = memoryStore({ s: base() })
+  const real = store.commit
+  let raced = false
+  store.commit = async (site, c) => {
+    if (!raced) {
+      raced = true // another writer commits between this batch's head read and its commit
+      assert.ok((await apply(store, reg, A([set('t2', 'B')], 'other'))).ok)
+    }
+    return real(site, c)
+  }
+  const r = await apply(store, reg, A([set('t1', 'A')]))
+  assert.ok(!r.ok)
+  assert.deepEqual(r.problems, [
+    {
+      code: 'REVISION_CONFLICT',
+      message: 'The site is at revision 1, not 0.',
+      path: 'baseRevision',
+    },
+  ])
+})
+
 test('a request whose ops change on each read commits the batch whose request string was recorded', async () => {
   const store = memoryStore({ s: base() })
   const batches = [[set('t1', 'FIRST')], [set('t1', 'SECOND')]]

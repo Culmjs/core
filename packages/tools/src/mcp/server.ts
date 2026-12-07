@@ -1039,17 +1039,20 @@ export function createMcpServer(o: McpOptions): Server {
       if (f.refusal) return f.refusal
       // Keep the same optimistic source read through fetch, compact projection
       // and core's plan. Even another head read on this server cannot replace it.
+      // once the commit has been tried the snapshot has served: a refused commit reads the head as it is now
+      let tried = false
       const transaction: SiteStore =
         h.readStamp === undefined && !f.publish && !ordered
           ? store
           : {
               head: s =>
-                h.readStamp === undefined && !ordered
+                tried || (h.readStamp === undefined && !ordered)
                   ? store.head(s)
                   : Promise.resolve(h),
               replay: (s, k) => store.replay(s, k),
               get: (s, n) => store.get(s, n),
               commit: async (s, c) => {
+                tried = true
                 const problems = await f.publish?.()
                 if (problems?.length) throw new AssetRefusal(problems)
                 const receipt = ordered && {
@@ -1118,6 +1121,13 @@ export function createMcpServer(o: McpOptions): Server {
         if (a[k] !== undefined && typeof a[k] !== 'string')
           return fail([bad(`${k} must be a text.`, k)])
       const base = a.baseRevision as number
+      const moved = (revision: number) =>
+        ({
+          code: 'REVISION_CONFLICT',
+          message: `The site is at revision ${revision}, not ${base}. Nothing was written; send the same write with baseRevision ${revision} (find returns the current ids).`,
+          path: 'baseRevision',
+          revision,
+        }) as Problem
       // a retry with the same content has the same key, so core replays it
       const key =
         (a.key as string | undefined) ??
@@ -1165,15 +1175,7 @@ export function createMcpServer(o: McpOptions): Server {
         seen = await store.replay(site, key)
         if (identity && seen?.receipt)
           return replayReceipt(seen.receipt, identity)
-        if (!seen)
-          return fail([
-            {
-              code: 'REVISION_CONFLICT',
-              message: `The site is at revision ${h.revision}, not ${base}. Nothing was written; send the same write with baseRevision ${h.revision} (find returns the current ids).`,
-              path: 'baseRevision',
-              revision: h.revision,
-            } as Problem,
-          ])
+        if (!seen) return fail([moved(h.revision)])
       }
       // the operations are built against the revision the caller read, so a retry builds the same ones
       const original = base === h.revision ? h.doc : await store.get(site, base)
@@ -1274,14 +1276,26 @@ export function createMcpServer(o: McpOptions): Server {
           ordered,
         )
         const j = JSON.parse(res.content[0]!.text) as Obj
-        if (res.isError)
+        if (res.isError) {
+          const problems = (j.problems as Problem[]) ?? []
+          // the head moved between this write's read and its commit: the reply carries the revision the site is at now
+          const lost = problems.some(p => p.code === 'REVISION_CONFLICT')
+          const now = lost ? await store.head(site) : h
+          const revision = 'revision' in now ? now.revision : h.revision
           return refuseMany(
-            ((j.problems as Problem[]) ?? []).map(p => {
+            problems.map(p => {
+              if (
+                p.code === 'REVISION_CONFLICT' &&
+                p.path === 'baseRevision' &&
+                revision !== base
+              )
+                return moved(revision)
               const located = locateJsx(b, p)
               return compact ? contrastHint(located, lookWritten()) : located
             }),
-            at,
+            { revision, baseRevision: revision },
           )
+        }
         if (ordered) return res
         sum = {
           revision: j.revision,

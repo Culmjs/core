@@ -361,6 +361,70 @@ test('a server with no fetch hook refuses a {google} entry with the folder-site 
   assert.ok(!(await isDir(join(dir, 'fonts'))))
 })
 
+test('a write or an apply after a hand edit is refused with the revision the site is at now, and sent again from it commits', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    undefined,
+    { local: true },
+  )
+  const call = await connectClient(
+    createMcpServer({ ...options, jsonOps: true }),
+  )
+  const insert = (id: string) => ({
+    page: 'home',
+    ops: [{ op: 'insert', node: { kind: 'text', id, text: id } }],
+  })
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    ...insert('one'),
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const n = first.json.revision as number
+  const about = join(dir, 'pages/about.json')
+  const hand = async (title: string) =>
+    writeFile(
+      about,
+      (await readFile(about, 'utf8')).replace(
+        /"title": "[^"]*"/,
+        `"title": "${title}"`,
+      ),
+    )
+  await hand('By hand')
+  const lost = await call('write', { baseRevision: n, ...insert('two') })
+  assert.equal(lost.error, true)
+  assert.equal(lost.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.equal(lost.json.problems[0].path, 'baseRevision')
+  assert.equal(lost.json.revision, n + 1)
+  assert.equal(lost.json.problems[0].revision, n + 1)
+  assert.ok(
+    lost.json.problems[0].message.includes(`baseRevision ${n + 1}`),
+    lost.json.problems[0].message,
+  )
+  const again = await call('write', {
+    baseRevision: lost.json.revision,
+    ...insert('two'),
+  })
+  assert.equal(again.error, false, JSON.stringify(again.json))
+  assert.equal(again.json.revision, n + 2)
+
+  // the operation tools of the general server say the same
+  const full = await connectClient(createMcpServer(options))
+  await hand('By hand again')
+  const ops = [{ op: 'setText', tree: home, id: 'intro', text: 'Late' }]
+  const late = await full('apply', { baseRevision: n + 2, key: 'late', ops })
+  assert.equal(late.error, true)
+  assert.deepEqual(late.json.problems, [
+    {
+      code: 'REVISION_CONFLICT',
+      message: `The site is at revision ${n + 3}, not ${n + 2}.`,
+      path: 'baseRevision',
+    },
+  ])
+})
+
 test('apply with a stale base revision is REVISION_CONFLICT and fetches nothing', async () => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })

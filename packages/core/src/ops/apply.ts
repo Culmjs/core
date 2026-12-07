@@ -69,10 +69,24 @@ async function finish(
     result,
   })
   if (c.ok) return c.result
+  // The head moved between this batch's read and its commit (another writer, or files changed by hand): the refusal `begin` gives.
+  if (c.code === 'REVISION_CONFLICT' && !c.problems?.length) {
+    const head = await store.head(site)
+    if ('problems' in head) return { ok: false, problems: head.problems }
+    if (head.revision !== baseRevision)
+      return refuse(
+        'REVISION_CONFLICT',
+        `The site is at revision ${head.revision}, not ${baseRevision}.`,
+        { path: 'baseRevision' },
+      )
+  }
   return {
     ok: false,
     problems: [
-      { code: c.code, message: `The store refused the change: ${c.code}.` },
+      {
+        code: c.code,
+        message: `The store refused the change: ${c.code}.${c.code === 'KEY_CONFLICT' ? '' : ' Nothing was saved; read the site again and send the change from its revision.'}`,
+      },
       ...(c.problems ?? []),
     ],
   }
