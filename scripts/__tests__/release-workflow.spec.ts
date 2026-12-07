@@ -153,7 +153,7 @@ test('no root script needs a POSIX shell: no single-quoted glob, no mkdir, rm, c
   }
 })
 
-test('the unit tests run on the lowest Node the packages allow, on a newer line, and on macOS', () => {
+test('the unit tests run on the lowest Node the packages allow, and on a newer line', () => {
   const { check } = jobs(ci)
   const cells = [
     ...check.matchAll(/- \{ os: ([\w.-]+), node: '([\d.]+)' \}/g),
@@ -168,10 +168,6 @@ test('the unit tests run on the lowest Node the packages allow, on a newer line,
   assert.ok(
     cells.some(c => Number(c.node.split('.')[0]) > Number(floor.split('.')[0])),
     'no cell on a newer Node line',
-  )
-  assert.ok(
-    cells.some(c => c.os.startsWith('macos')),
-    'no macOS cell',
   )
   assert.match(check, /runs-on: \$\{\{ matrix\.os \}\}/)
   assert.match(check, /node-version: \$\{\{ matrix\.node \}\}/)

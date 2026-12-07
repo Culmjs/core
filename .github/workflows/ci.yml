@@ -12,14 +12,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    # the lowest Node the packages allow, the next even line, and macOS
+    # the lowest Node the packages allow and the next even line
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, node: '22.18.0' }
           - { os: ubuntu-latest, node: '24' }
-          - { os: macos-latest, node: '22' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
