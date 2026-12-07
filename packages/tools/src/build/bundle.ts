@@ -211,7 +211,9 @@ export function fontProblems(
       )
       problems.push(
         bad(
-          `The font file fonts/${file} is missing.`,
+          id
+            ? `The font file fonts/${file} is missing. Culm ships no font files: put that file in fonts/ with its licence, or name the family in setFonts as { google: "${FONTS[id]!.family}" } and use "up:${id}", which fetches the files and the licence.`
+            : `The font file fonts/${file} is missing.`,
           id ? where(`"cat:${id}"`) : {},
         ),
       )

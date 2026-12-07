@@ -18,7 +18,8 @@ export type FontEntry = {
   }[]
 }
 
-// Files and sizes come from scripts/build-fonts.sh (Latin subset, woff2). Variable families have one upright file.
+// Culm ships none of these files: a site that names `cat:<id>` puts the file, by this name, in its `fonts/` folder.
+// The sizes are those of the Latin subset in woff2. Variable families have one upright file.
 export const FONTS: Record<string, FontEntry> = {
   roboto: {
     family: 'Roboto',
