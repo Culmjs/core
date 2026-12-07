@@ -347,12 +347,9 @@ export async function fileStore(
   /** Why a record `readRec` refused is refused. One a later Culm wrote (a higher `v`, a writer or a path this one does not know) is whole, so the advice is to upgrade, never to delete the history. */
   async function refused(n: number): Promise<State> {
     const file = `.culm/revisions/${n}.json`
-    let r: Partial<Record<keyof Rec, unknown>> | null = null
-    try {
-      r = JSON.parse(await readFile(recPath(n), 'utf8')) as typeof r
-    } catch {
-      // not there, or not JSON
-    }
+    const r = await readFile(recPath(n), 'utf8')
+      .then(t => JSON.parse(t) as Partial<Record<keyof Rec, unknown>> | null)
+      .catch(() => null)
     const paths =
       typeof r?.files === 'object' && r.files !== null
         ? Object.keys(r.files)
