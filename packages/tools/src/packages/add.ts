@@ -586,9 +586,11 @@ export async function fetchCommit(
     GIT_ALTERNATE_OBJECT_DIRECTORIES: '',
   }
   // the checkout reads no config but the repository's own, which git init wrote: no filter, template hook or submodule of the person's
-  // meets the package's .gitattributes or .gitmodules
+  // meets the package's .gitattributes or .gitmodules; and no attributes file of theirs, which lives in the home and not in a config
   const local = {
     ...here,
+    HOME: home,
+    XDG_CONFIG_HOME: home,
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_PARAMETERS: '',
@@ -604,6 +606,12 @@ export async function fetchCommit(
   await mkdir(home)
   // no template: GIT_TEMPLATE_DIR would copy in a config whose filter the package's .gitattributes names
   await git(['init', '-q', '--template='], local)
+  // the package's own .gitattributes is dropped from what is placed, so it may not change a byte of what is: the files are the blobs
+  await mkdir(join(gitDir, 'info'), { recursive: true })
+  await writeFile(
+    join(gitDir, 'info/attributes'),
+    '* -text -eol -ident -filter -working-tree-encoding\n',
+  )
   // the fetch alone uses the person's git config (their credentials); an agent's uses none
   const fetch = (what: string[]) =>
     git(

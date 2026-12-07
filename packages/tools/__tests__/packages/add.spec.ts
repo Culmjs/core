@@ -206,6 +206,10 @@ test('a git spec is fetched by git with no hooks, submodules, links or config of
       [c!.env!.GIT_CONFIG_GLOBAL, c!.env!.GIT_CONFIG_NOSYSTEM],
       ['/dev/null', '1'],
     )
+  for (const c of [init, checkout, head]) {
+    assert.notEqual(c!.env!.HOME, process.env.HOME)
+    assert.equal(c!.env!.XDG_CONFIG_HOME, c!.env!.HOME)
+  }
   const folder = npm!.args.at(-1)!
   assert.equal(folder, checkout!.env!.GIT_WORK_TREE)
   assert.equal(dirname(folder), npm!.args[3])
@@ -515,6 +519,28 @@ test("git_template_runs_nothing: a GIT_TEMPLATE_DIR of the person's, whose confi
     addPackage(await project(), repo.spec),
   )
   assert.deepEqual(await listing(marks), [], 'nothing ran')
+})
+
+test('git_checkout_bytes_are_the_blobs: the same commit has one fingerprint whatever the home holds and whatever its own .gitattributes says (real git)', async () => {
+  const fingerprintOf = async (files: Map<string, string>, home?: string) => {
+    const repo = await bareRepo(files)
+    const run = async () => added(await addPackage(await project(), repo.spec))
+    const r = home
+      ? await withEnv(
+          { HOME: home, XDG_CONFIG_HOME: join(home, '.config') },
+          run,
+        )
+      : await run()
+    return r.fingerprint
+  }
+  const plain = await fingerprintOf(await fixtureFiles())
+  const home = await scratch('home')
+  await mkdir(join(home, '.config/git'), { recursive: true })
+  await writeFile(join(home, '.config/git/attributes'), '* text eol=crlf\n')
+  assert.equal(await fingerprintOf(await fixtureFiles(), home), plain)
+  const files = await fixtureFiles()
+  files.set('.gitattributes', '*.js text eol=crlf\n*.json text eol=crlf\n')
+  assert.equal(await fingerprintOf(files), plain)
 })
 
 test("insteadof_to_ssh: a person's url.<base>.insteadOf that rewrites the spec's https address to ssh is followed (real git, ssh played by a script)", async () => {
