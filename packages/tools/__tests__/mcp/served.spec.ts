@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset` and when describe named the pages): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '8c4e85fa650f16d9370a2f45aeff4be7453f838447c1cbadfba87aefac4d7064',
-  sections: 'c51a848b09ac08874a04687765c4e36af6f3361b88c7ea0e98e480b781cb963b',
+  full: '6106f8ea7855e6126a9b9e641b3b54546548e9d6fdf6cc72cd250720067fb232',
+  sections: '42d522ef10f959f5057993d068af94be35884a6d19c7dcce1c61ccf281d480ea',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -538,4 +538,34 @@ test('feature_split: the served characters of each profile, with and without eac
     { cost, sizes },
     { cost: FEATURE_COST, sizes: FEATURE_SIZES },
   )
+})
+
+const READ_ONLY = ['describe', 'read', 'find', 'catalogue', 'measure', 'diff']
+const READ_ARGS: Record<string, object> = {
+  read: { what: 'site' },
+  catalogue: { what: 'kinds' },
+  diff: { from: 0 },
+}
+
+test('read_only_hints: every tool says whether it only reads, the ones that say so change nothing, and the rest say they write', async () => {
+  for (const [profile, more] of PROFILES) {
+    const registry = createRegistry()
+    const store = memoryStore({
+      [ID]: { ...emptySite(NAME, LOOK), styles: STYLES },
+    })
+    const client = await connect(NAME, { ...more, store, registry })
+    const before = JSON.stringify(await store.head(ID))
+    const { tools } = await client.listTools()
+    for (const t of tools) {
+      const reads = READ_ONLY.includes(t.name)
+      assert.equal(t.annotations?.readOnlyHint, reads, `${profile} ${t.name}`)
+      if (!reads) continue
+      // a tool that only reads asks nothing of the world outside the site either
+      assert.equal(t.annotations?.openWorldHint, false, t.name)
+      const r = await call(client, t.name, READ_ARGS[t.name] ?? {})
+      assert.equal(r.isError, undefined, `${t.name} ${JSON.stringify(r)}`)
+    }
+    assert.equal(JSON.stringify(await store.head(ID)), before, profile)
+    assert.equal(await store.get(ID, 1), undefined, profile)
+  }
 })

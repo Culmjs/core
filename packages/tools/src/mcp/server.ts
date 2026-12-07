@@ -245,6 +245,7 @@ const batch = (key: Obj) =>
     },
     ['baseRevision', 'ops'],
   )
+const READ_ONLY = ['describe', 'read', 'find', 'catalogue', 'measure', 'diff']
 const TOOLS = [
   [
     'describe',
@@ -408,6 +409,11 @@ const TOOLS = [
   name,
   description,
   inputSchema,
+  // What a host may run without asking: these read the site (measure in a browser that reaches no network) and write nothing.
+  // Every other tool writes; the hints it leaves out keep their MCP defaults (it may replace what is there, and may fetch).
+  annotations: READ_ONLY.includes(name as string)
+    ? { readOnlyHint: true, openWorldHint: false }
+    : { readOnlyHint: false },
 }))
 
 /** Whole replies only: one text item of JSON, `cut` set, never over READ_CAP. A refusal is `{ problems }` with `isError`. */
