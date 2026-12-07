@@ -251,7 +251,7 @@ restore(store, registry, { site: 'main', to: 0, baseRevision: 3, key: 'undo-1' }
 
 Options: `registry` (required), `data`, `mode` (`'live'`, `'edit'` or `'measure'`), `links` (how page slugs and file ids become addresses), `lang` and `fontBase`.
 
-Each of these validates first. If the document, the rows or an option has a problem, the result is `ok: false` with the problems, and nothing is compiled.
+Each of these validates first. If the document, the rows or an option has a problem, nothing is compiled: `compilePage` and `compileSubtree` return `ok: false` with the problems, and `compileSite`, which has no `ok` field, returns them in `problems` with no files. On valid input, `compileSite` leaves a page that fails out of the files and returns that page's problems with `pages.<id>` in front of their path.
 
 ### What a page contains
 
@@ -263,7 +263,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | Script    | Size          | Included when                              |
 | --------- | ------------- | ------------------------------------------ |
 | base      | 304–688 bytes | always (includes open/mail when used)      |
-| states    | 1,654 bytes   | a node on the page uses states or triggers |
+| states    | 1,678 bytes   | a node on the page uses states or triggers |
 | timeline  | 4,681–7,214 B | the rendered page needs the motion host    |
 | gpuLoader | 893 bytes     | the page renders GPU/WASM regions in main  |
 | gpuHost   | 9,513 bytes   | lazy `_culm/gpu.js` asset (loaded via SRI) |
