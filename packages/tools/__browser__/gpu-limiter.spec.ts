@@ -242,8 +242,14 @@ test('unaltered SRI loader presents an exact reviewed solid and a limited solid 
     ),
   )
   assert.equal(requests, 1)
-  const [direct, limited] = await sample(p)
-  assert.deepEqual(direct, [128, 128, 128, 255])
+  // The attribute marks the canvas shown, not the compositor holding the
+  // worker's first frame: until it arrives the CSS paint (56) is on screen.
+  // Wait for the frame, bounded, then assert the same exact value.
+  let [direct, limited] = await sample(p)
+  let samples = 1
+  for (; direct[0] !== 128 && samples < 100; samples++)
+    [direct, limited] = await sample(p)
+  assert.deepEqual(direct, [128, 128, 128, 255], `after ${samples} samples`)
   assert.ok(limited[0] >= 56 && limited[0] < 128, JSON.stringify(limited))
   assert.deepEqual(p.errors, [])
 })
