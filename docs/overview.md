@@ -265,7 +265,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | base      | 304–688 bytes | always (includes open/mail when used)      |
 | states    | 1,678 bytes   | a node on the page uses states or triggers |
 | timeline  | 4,681–7,214 B | the rendered page needs the motion host    |
-| gpuLoader | 893 bytes     | the page renders GPU/WASM regions in main  |
+| gpuLoader | 892 bytes     | the page renders GPU/WASM regions in main  |
 | gpuHost   | 9,513 bytes   | lazy `_culm/gpu.js` asset (loaded via SRI) |
 
 - A site can opt into three more scripts, each its own file loaded with an integrity hash, only on a page that uses it: live data and sign-in (`_culm/live.js`), in-place page changes (`_culm/nav.js`) and islands (`_culm/islands.js`, with a sandboxed frame for an island that comes from a package). A site with tools on and a listed plug-in that supplies a tool script also gets `_culm/agent.js`, loaded the same way on a page that carries a tool table ([app/actions.md](app/actions.md)). Every page still holds all its static content; a live list has no rows, a live form sends nothing and a framed island is blank until its script runs. The site policy is written first in every page. See [app/live-data.md](app/live-data.md), [app/islands.md](app/islands.md), [app/packages.md](app/packages.md) and [app/policy.md](app/policy.md).
