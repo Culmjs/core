@@ -49,7 +49,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_NOTICES"
   ],
   "scripts": {
     "prepack": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"const f=require('node:fs');f.copyFileSync('src/mount.js','dist/mount.js');f.copyFileSync('src/mount.d.ts','dist/mount.d.ts')\" && node --import tsx ../../scripts/build-client.ts dist/client.js"

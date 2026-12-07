@@ -4,8 +4,8 @@
  *
  * Interface icons are lucide shapes (https://lucide.dev), ISC licence.
  * Copyright (c) for Lucide Contributors 2022, and Cole Bemis 2013-2022 (Feather, MIT).
- * The full ISC and MIT notices are in the LICENSE file of this package, under "Third-party
- * notices"; the LICENSE of @culmjs/surface repeats them, because its client.js bundles this table.
+ * The full ISC and MIT notices are in the THIRD_PARTY_NOTICES file of this package; the
+ * THIRD_PARTY_NOTICES of @culmjs/surface repeats them, because its client.js bundles this table.
  *
  * Brand icons (github, linkedin, instagram, youtube, x and the rest of the block below) are the
  * single-colour filled glyphs of simple-icons (https://simpleicons.org), CC0 1.0. They set

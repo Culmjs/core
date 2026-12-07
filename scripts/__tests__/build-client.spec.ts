@@ -29,16 +29,16 @@ test('client.js is self-contained, deterministic and at most 135,000 bytes Brotl
   )
 })
 
-test('client.js carries the Lucide shapes, so it and the LICENSE of core and surface carry the Lucide and Feather notices', () => {
+test('client.js carries the Lucide shapes, so it and the THIRD_PARTY_NOTICES of core and surface carry the Lucide and Feather notices', () => {
   const text = renderClient()
   assert.ok(text.includes('m22 7-8.991 5.727'), 'the mail icon is bundled')
   assert.match(
     text.slice(0, 300),
-    /^\/\*! [^\n]*Lucide[^\n]*ISC[^\n]*Feather[^\n]*MIT[^\n]*LICENSE/,
+    /^\/\*! [^\n]*Lucide[^\n]*ISC[^\n]*Feather[^\n]*MIT[^\n]*THIRD_PARTY_NOTICES/,
   )
   for (const pkg of ['core', 'surface']) {
     const licence = readFileSync(
-      new URL(`../../packages/${pkg}/LICENSE`, import.meta.url),
+      new URL(`../../packages/${pkg}/THIRD_PARTY_NOTICES`, import.meta.url),
       'utf8',
     ).replace(/\s+/g, ' ')
     for (const part of [
@@ -49,6 +49,9 @@ test('client.js carries the Lucide shapes, so it and the LICENSE of core and sur
       'The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software',
       'CC0 1.0',
     ])
-      assert.ok(licence.includes(part), `${pkg}/LICENSE lacks: ${part}`)
+      assert.ok(
+        licence.includes(part),
+        `${pkg}/THIRD_PARTY_NOTICES lacks: ${part}`,
+      )
   }
 })
