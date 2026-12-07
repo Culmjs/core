@@ -43,7 +43,7 @@ import {
   terminalConfirm,
 } from '../packages/approve.ts'
 import { readLock } from '../packages/lock.ts'
-import { MANIFEST_FILE } from '../packages/manifest.ts'
+import { MANIFEST_FILE, nameOk } from '../packages/manifest.ts'
 
 export interface Io {
   /** The project folder; default: the working folder. */
@@ -200,6 +200,32 @@ async function setTools(
   if (!r.ok) return (show(r.problems), 1)
   out(`Tools are ${on ? 'on' : 'off'}.\n`)
   return 0
+}
+
+/**
+ * What to write in culm.json for the live sources a package asks for and culm.json does not bind yet: once the package is approved,
+ * the folder does not load until each is bound. Empty when there is nothing to bind.
+ */
+async function bindingNote(
+  cwd: string,
+  name: string,
+  asks: string[],
+): Promise<string> {
+  const config = parseFile(
+    await readFile(join(cwd, 'culm.json'), 'utf8').catch(() => ''),
+    1,
+  ).value
+  const packages = isObj(config) ? config.packages : undefined
+  const entry =
+    isObj(packages) && Object.hasOwn(packages, name)
+      ? packages[name]
+      : undefined
+  const bound = isObj(entry) && isObj(entry.sources) ? entry.sources : {}
+  // a name the lock gives that is not a source name is not put on the screen
+  const unbound = asks.filter(a => nameOk(a) && !Object.hasOwn(bound, a))
+  if (!unbound.length) return ''
+  const sources = Object.fromEntries(unbound.map(a => [a, a]))
+  return `It asks for the live source${unbound.length > 1 ? 's' : ''} ${unbound.map(a => `"${a}"`).join(', ')}. An approved package's sources must each be bound in culm.json to a live source that site.json declares, or the site does not load. With a source of the same name in site.json, culm.json holds:\n  "packages": ${JSON.stringify({ [name]: { sources } })}\n`
 }
 
 export { folderMcpOptions }
@@ -541,6 +567,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         `Added ${r.name} to packages/${r.name} (${r.fingerprint}).\n${factLines(r.facts)}`,
       )
       if (r.note) out(`${r.note}\n`)
+      out(await bindingNote(cwd, r.name, r.facts.sources))
       out(`It is waiting for approval. A person runs: ${r.command}\n`)
       return 0
     }
@@ -549,10 +576,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const name = args[0]!
       const r = await approvePackage(cwd, name, confirm!)
       if (!r.ok) return (show(r.problems), 1)
-      const at = (await readLock(cwd)).packages[name]?.fingerprint
+      const entry = (await readLock(cwd)).packages[name]
       out(
-        `Approved ${name} (${at}). A site may use it as { "use": "${name}/<component>" }.\n`,
+        `Approved ${name} (${entry?.fingerprint}). A site may use it as { "use": "${name}/<component>" }.\n`,
       )
+      out(await bindingNote(cwd, name, entry?.facts.sources ?? []))
       return 0
     }
 

@@ -10,7 +10,7 @@ import { approvePackage, terminalConfirm } from '../../src/packages/approve.ts'
 import { fingerprint } from '../../src/packages/facts.ts'
 import { readPackageFiles } from '../../src/packages/read.ts'
 import { fixtureFiles, tgz } from './kit.ts'
-import { lockOf, lockText, withShop, yes } from './shop.ts'
+import { bindShop, lockOf, lockText, withShop, yes } from './shop.ts'
 
 const current = async (dir: string) => {
   const r = await readPackageFiles(dir, 'shop')
@@ -260,6 +260,36 @@ test('culm approve: the typed name approves, anything else declines and writes n
   )
   // the screen showed the code before it asked
   assert.match(r.screen, /el\.textContent = 'In stock'/)
+})
+
+test('culm approve says, for a package that asks for a live source culm.json does not bind, what to write there; a bound one gets no such line', async () => {
+  const dir = await withShop()
+  const r = await approveWith(dir, 'shop')
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /asks for the live source "products"/)
+  assert.match(r.out, /does not load/)
+  // the lines to write are valid JSON for culm.json, at the key the later problem names
+  const snippet = /^ {2}("packages": .*)$/m.exec(r.out)?.[1]
+  assert.deepEqual(JSON.parse(`{${snippet}}`), {
+    packages: { shop: { sources: { products: 'products' } } },
+  })
+  // what it warned of: the next command stops on that binding
+  let err = ''
+  assert.equal(
+    await main(['build'], {
+      cwd: dir,
+      out: () => {},
+      err: s => void (err += s),
+    }),
+    1,
+  )
+  assert.match(err, /packages\.shop\.sources/)
+
+  const bound = await withShop()
+  await bindShop(bound)
+  const b = await approveWith(bound, 'shop')
+  assert.equal(b.code, 0, b.err)
+  assert.doesNotMatch(b.out, /asks for the live source/)
 })
 
 test('no flag, no variable and no piped answer approves: a stream that is not a terminal, in either direction, exits 2 and writes nothing', async () => {
