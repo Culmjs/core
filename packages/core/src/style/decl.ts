@@ -130,7 +130,7 @@ const spaceCss = (v: SpaceV) =>
       ? `var(--s-space-${v.step})`
       : `${v.n}%`
 
-const SIZE_RANGE = {
+export const SIZE_RANGE = {
   px: [0, 2000],
   '%': [0, 100],
   ch: [1, 200],

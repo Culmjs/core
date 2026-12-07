@@ -161,3 +161,48 @@ test('compileFrame svg: a label that opens a var() it never closes renders at on
   assert.ok(res.svg!.includes('var(--s-brand, with a fallback'))
   assert.doesNotMatch(res.svg!, /fill="var\(/)
 })
+
+test('compileFrame takes every size it states, up to 4096, as a page frame and as an svg', () => {
+  const dot = shape({
+    geometry: { type: 'scene', view: [240, 240] },
+    marks: [{ rect: [0, 0, 240, 240, 8], fill: 'brand' }],
+  })
+  for (const [width, height] of [
+    [2001, 500],
+    [500, 2001],
+    [4096, 4096],
+  ] as const) {
+    const html = compileFrame(
+      { node: text('t', 'hi'), width, height, look: LOOK },
+      { registry: reg },
+    )
+    assert.equal(html.ok, true, JSON.stringify(!html.ok && html.problems))
+    if (!html.ok) return
+    assert.deepEqual([html.width, html.height], [width, height])
+    // the frame is that size in the page: its root box, not only the window around it
+    const sized = [...html.html!.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(
+      m =>
+        m[2]!.includes(`width:${width}px`) &&
+        m[2]!.includes(`height:${height}px`),
+    )
+    assert.ok(
+      sized.some(m => !m[1]!.includes('html')),
+      `no rule sizes the frame root to ${width}x${height}`,
+    )
+    const svg = compileFrame(
+      { node: dot, width, height, look: LOOK, format: 'svg' },
+      { registry: reg },
+    )
+    assert.equal(svg.ok, true, JSON.stringify(!svg.ok && svg.problems))
+    if (!svg.ok) return
+    assert.match(
+      svg.svg!,
+      new RegExp(`^<svg [^>]*width="${width}" height="${height}"`),
+    )
+  }
+  const over = compileFrame(
+    { node: text('t', 'hi'), width: 4097, height: 100, look: LOOK },
+    { registry: reg },
+  )
+  assert.equal(over.ok, false)
+})

@@ -15,7 +15,7 @@ import {
   mutedOf,
   siteColors,
 } from '../style/colors.ts'
-import { dropShadowText } from '../style/decl.ts'
+import { dropShadowText, SIZE_RANGE } from '../style/decl.ts'
 import { lookVars, onAccent } from '../style/look.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import { compilePage, type CompileOptions } from './page.ts'
@@ -215,17 +215,22 @@ export function compileFrame(
     hide: { desktop: true, tablet: true, phone: true },
   }
 
+  // A frame may be larger than a node's style may say. Such a size is not written as a style: the page gets it as a rule of its own
+  // below, and an svg states it in its own width and height.
+  const styled = Math.max(w, h) <= SIZE_RANGE.px[1]
+  const size = styled
+    ? ({
+        width: { n: w, unit: 'px' },
+        height: { n: h, unit: 'px' },
+      } as const)
+    : {}
   const child: Node =
     input.node.kind === 'shape' && format === 'svg'
       ? {
           ...input.node,
           style: {
             ...input.node.style,
-            base: {
-              ...input.node.style?.base,
-              width: { n: w, unit: 'px' },
-              height: { n: h, unit: 'px' },
-            },
+            base: { ...input.node.style?.base, ...size },
           },
         }
       : input.node
@@ -245,8 +250,7 @@ export function compileFrame(
     slot: {},
     style: {
       base: {
-        width: { n: w, unit: 'px' },
-        height: { n: h, unit: 'px' },
+        ...size,
         overflow: 'clip',
         ...(input.transparent ? {} : { bg: 'bg' }),
       },
@@ -293,7 +297,7 @@ export function compileFrame(
     }
   }
 
-  const frameReset = `html,body{margin:0;padding:0;width:${w}px;height:${h}px;overflow:hidden${input.transparent ? ';background:transparent!important' : ''}}.s-site,.s-site main{min-height:0!important${input.transparent ? ';background:transparent!important' : ''}}`
+  const frameReset = `html,body{margin:0;padding:0;width:${w}px;height:${h}px;overflow:hidden${input.transparent ? ';background:transparent!important' : ''}}.s-site,.s-site main{min-height:0!important${input.transparent ? ';background:transparent!important' : ''}}${styled ? '' : `.s-site main>*{width:${w}px;height:${h}px}`}`
   const html = compiled.html.replace('</style>', `${frameReset}</style>`)
   return {
     ok: true,
