@@ -116,7 +116,7 @@ and a page uses a component as `{ "use": "shop/price-table", "id": "pt1", "plan"
 
 - **An unapproved package that nothing uses builds, with a notice** ("waiting for approval", and the command). It is inert.
 - **An unapproved package that a page uses fails the build** (`POLICY_VIOLATION`, naming the package and `culm approve <name>`).
-- **A package whose files differ from the approved ones by one byte fails the build**, used or not: a changed byte, an added or removed file, a dot file, a folder of its own, a link. The message names the package and both fingerprints.
+- **A package whose files differ from the approved ones by one byte fails the build**, used or not: a changed byte, an added or removed file, a dot file, a folder of its own, a link. The message names the package and both fingerprints. A git checkout that converts line endings (`core.autocrlf` on Windows) changes those bytes too: `culm init` writes a `.gitattributes` with the line `packages/** -text` to prevent it, and a site made another way needs that line added by hand before the package is committed.
 - **An approved package whose sources are not bound fails every build**, used or not, because an approved package's components are all loaded whether or not a page uses them. The problem is located in `culm.json`, which the tools treat as a registry problem, so **`culm mcp` and `culm schema` also stop** for it. Bind the sources, or remove the package folder and its lock entry.
 - Builds never fetch: `build` is offline.
 - Every file of a used package is an input of the build's identity, so a changed and re-approved package is another build.

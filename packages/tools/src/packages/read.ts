@@ -202,7 +202,7 @@ export async function readPackages(dir: string): Promise<Packages> {
         problems: [
           {
             code: 'POLICY_VIOLATION',
-            message: `The package "${name}" is not the one that was approved: approved ${entry.approved.fingerprint}, now ${current || 'unreadable'}${'why' in read ? ` (${read.why})` : ''}. A person approves what is there now with: culm approve ${name}`,
+            message: `The package "${name}" is not the one that was approved: approved ${entry.approved.fingerprint}, now ${current || 'unreadable'}${'why' in read ? ` (${read.why})` : ''}. A person approves what is there now with: culm approve ${name}. If the files came from a git checkout, git may have converted their line endings: put the line packages/** -text in .gitattributes and check them out again.`,
             file: LOCK_FILE,
             ...where,
           },

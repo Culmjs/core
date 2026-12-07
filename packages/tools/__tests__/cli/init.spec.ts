@@ -49,6 +49,11 @@ test('init into a new folder writes the blank site, package.json, .gitignore and
     await readFile(join(dir, '.gitignore'), 'utf8'),
     'node_modules\ndist\n.dist-build-*\n.culm/\n',
   )
+  // git must not convert the line endings of a package: an approval is of its bytes
+  assert.equal(
+    await readFile(join(dir, '.gitattributes'), 'utf8'),
+    'packages/** -text\n',
+  )
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
   assert.equal(pkg.name, 'my-site')
   assert.equal(pkg.private, true)

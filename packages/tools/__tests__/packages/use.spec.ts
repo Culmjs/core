@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { SCHEMA_VERSION } from '@culmjs/core'
 import { buildSite } from '../../src/build/bundle.ts'
 import { fileEdits } from '../../src/folder/write.ts'
+import { init } from '../../src/cli/init.ts'
 import { main } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
@@ -999,4 +1000,57 @@ test('packageIslands does not fall back to Object.prototype for unbound source n
     [],
   )
   assert.deepEqual(defs[0]?.sources, ['toString'])
+})
+
+test('a git checkout that converts line endings: the approved package is refused with the fix named, and with the .gitattributes culm init writes it is the approved one', async () => {
+  const git = (dir: string, ...args: string[]) => {
+    const r = spawnSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.com',
+        '-c',
+        'core.autocrlf=true',
+        ...args,
+      ],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_CONFIG_NOSYSTEM: '1',
+        },
+      },
+    )
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`)
+  }
+  const fresh = join(await scratch(), 'site')
+  assert.ok((await init(fresh)).ok)
+  const attributes = await readFile(join(fresh, '.gitattributes'), 'utf8')
+
+  for (const kept of [false, true]) {
+    const dir = await approvedShop()
+    if (kept) await writeFile(join(dir, '.gitattributes'), attributes)
+    git(dir, 'init', '-q')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'site')
+    // what a clone on a machine with core.autocrlf does: the files are written again from the repository
+    await rm(join(dir, 'packages'), { recursive: true })
+    git(dir, 'checkout', '--', '.')
+    const p = await problemsOf(dir)
+    if (kept) assert.deepEqual(p, [])
+    else {
+      assert.match(
+        await readFile(join(dir, 'packages/shop/price-table.json'), 'utf8'),
+        /\r\n/,
+      )
+      const said = p.find(x => x.file === 'culm.lock.json')?.message
+      assert.match(said ?? '', /not the one that was approved/)
+      assert.match(said ?? '', /line endings/)
+      assert.ok(said?.includes(attributes.trim()), said)
+    }
+  }
 })

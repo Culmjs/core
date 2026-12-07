@@ -70,7 +70,7 @@ async function schemaFor() {
   }
 }
 
-/** Writes a new site into `dir`: the blank site, a package.json, a .gitignore and culm.schema.json. Installs nothing. */
+/** Writes a new site into `dir`: the blank site, a package.json, a .gitignore, a .gitattributes and culm.schema.json. Installs nothing. */
 export async function init(
   dir: string,
   options: { from?: string } = {},
@@ -145,6 +145,8 @@ export async function init(
       join(target, '.gitignore'),
       'node_modules\ndist\n.dist-build-*\n.culm/\n',
     )
+    // an approval is of a package's bytes, so git must not convert its line endings on a checkout (core.autocrlf)
+    await writeFile(join(target, '.gitattributes'), 'packages/** -text\n')
     await writeFile(join(target, 'culm.schema.json'), schema)
     const files = (
       await readdir(target, { recursive: true, withFileTypes: true })

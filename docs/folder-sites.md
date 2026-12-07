@@ -28,7 +28,7 @@ A project is a folder with a `culm.json`. Every `culm` command run outside one s
 
 All files are JSONC: JSON with comments. Culm keeps your comments, key order and indentation when it writes (see "What is kept when Culm writes").
 
-`culm init <folder> [--from folder]` writes a blank one-page site (`culm.json` with no plug-in, `site.json` and `pages/home.json`) into a new or empty folder (`npx -p @culmjs/tools@beta culm init my-site`, then `npm install`; to use a checkout of the repository in place of npm, see "First run" in [overview.md](overview.md#first-run) for `--from .pack`). A folder that holds anything, hidden files included, is refused. It also writes a `package.json`, a `culm.schema.json` and a `.gitignore`.
+`culm init <folder> [--from folder]` writes a blank one-page site (`culm.json` with no plug-in, `site.json` and `pages/home.json`) into a new or empty folder (`npx -p @culmjs/tools@beta culm init my-site`, then `npm install`; to use a checkout of the repository in place of npm, see "First run" in [overview.md](overview.md#first-run) for `--from .pack`). A folder that holds anything, hidden files included, is refused. It also writes a `package.json`, a `culm.schema.json`, a `.gitignore` and a `.gitattributes` that holds `packages/** -text`: an approval is of a package's bytes, and without that line a checkout with `core.autocrlf` rewrites them.
 
 ## The files
 

@@ -125,6 +125,7 @@ test('init writes exactly the files of BLANK_SITE', async () => {
     r.files,
     [
       ...Object.keys(BLANK_SITE),
+      '.gitattributes',
       '.gitignore',
       'culm.schema.json',
       'package.json',
