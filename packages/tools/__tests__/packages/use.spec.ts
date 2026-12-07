@@ -386,6 +386,20 @@ test('culm.json packages: every key and value is judged where it is written, non
   }
 })
 
+test('a lock entry whose facts are not whole is a problem at culm.lock.json, never a crash', async () => {
+  for (const facts of [{}, { sources: 'products' }]) {
+    const dir = await withShop()
+    await edit(dir, 'culm.lock.json', ['packages', 'shop', 'facts'], facts)
+    await edit(dir, 'culm.json', ['packages'], {
+      shop: { sources: { products: 'products' } },
+    })
+    const p = await problemsOf(dir)
+    assert.ok(p.length >= 1)
+    assert.equal(p[0]!.file, 'culm.lock.json')
+    assert.match(p[0]!.message, /is not a lock file/)
+  }
+})
+
 test('package_content_locked: an MCP write into the package, or at packages/, culm.lock.json or culm.json, is POLICY_VIOLATION and the files stay byte for byte', async () => {
   const dir = await approvedShop({ trusted: true })
   const { call, project } = await serve(dir)

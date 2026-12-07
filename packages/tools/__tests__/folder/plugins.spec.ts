@@ -830,7 +830,17 @@ test('a data package with the declared name of a tool-script plug-in gets the pl
     version: '1.0.0',
     fingerprint: 'x',
     files: {},
-    facts: {},
+    facts: {
+      scriptBytes: 0,
+      hasJs: false,
+      addresses: [],
+      forms: 0,
+      frames: 0,
+      outsideLinks: 0,
+      fixedOverlays: 0,
+      sources: [],
+      dependencies: [],
+    },
   }
   const r = await loadToolFixture({
     'culm.lock.json': JSON.stringify({

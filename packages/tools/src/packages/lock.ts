@@ -21,13 +21,27 @@ export type LockEntry = {
 }
 export type Lock = { packages: Record<string, LockEntry> }
 
+const texts = (v: unknown) =>
+  Array.isArray(v) && v.every(x => typeof x === 'string')
+/** Readers use the facts of an entry as they are, so a lock whose facts lack a field is not a lock. */
+const factsOk = (f: unknown) =>
+  isObj(f) &&
+  ['scriptBytes', 'forms', 'frames', 'outsideLinks', 'fixedOverlays'].every(
+    k => typeof f[k] === 'number',
+  ) &&
+  typeof f.hasJs === 'boolean' &&
+  texts(f.addresses) &&
+  texts(f.sources) &&
+  texts(f.dependencies) &&
+  (f.acts === undefined || Array.isArray(f.acts))
+
 const entryOk = (e: unknown) =>
   isObj(e) &&
   typeof e.from === 'string' &&
   typeof e.version === 'string' &&
   typeof e.fingerprint === 'string' &&
   isObj(e.files) &&
-  isObj(e.facts) &&
+  factsOk(e.facts) &&
   (e.approved === undefined ||
     (isObj(e.approved) &&
       typeof e.approved.fingerprint === 'string' &&
