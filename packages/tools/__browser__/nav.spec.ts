@@ -170,9 +170,15 @@ async function open(
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+/** Polls the page. A poll that lands while a full load replaces the document is refused by Chrome, and is only a poll that has not seen it yet. */
 async function until(p: Page, expression: string, what = expression) {
   for (let n = 0; n < 250; n++) {
-    if (await p.evaluate<boolean>(`!!(${expression})`)) return
+    const seen = await p.evaluate<boolean>(`!!(${expression})`).catch(e => {
+      if (String(e?.message).includes('Inspected target navigated or closed'))
+        return false
+      throw e
+    })
+    if (seen) return
     await sleep(20)
   }
   assert.fail(`${what}: ${JSON.stringify(p.errors)}`)
