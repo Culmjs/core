@@ -87,7 +87,8 @@ Commands:
                                JSON authoring by default; --full exposes the low-level tools;
                                --sections serves 5 tools with short write receipts
                                serve the site to an agent over standard input and
-                               output; --port also opens a local port with a token
+                               output; --port also opens a local port with a token;
+                               a folder server also offers add_package (it cannot approve)
 
 culm --version prints the version, culm --help this text.
 Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or approve or agents on with no terminal.
