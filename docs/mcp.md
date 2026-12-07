@@ -234,6 +234,7 @@ In `--full` mode, send `{"op":"setMotion","tree":{"page":"home"},"id":"title","m
 ### Common result format
 
 - A reply is one text item of JSON, at most 16,000 characters (`READ_CAP`), with `cut: true` when something was left out and, for a list, a `cursor` for the rest.
+- `find` pages by `offset`, not by cursor. It returns at most `limit` matches (20 unless given, 50 at most) and `total`, the number that match. While more remain `cut` is `true` and the `hint` names the `offset` of the next one; the reply's `revision` says whether the site changed between two pages. In the default profile a `full: true` match whose subtree does not fit a reply comes back without `node` and with its own `cut: true`; `find {selector: "#<id> > *"}` lists its children.
 - A cursor is tied to the revision it was made at and to the read that made it. Used after the revision changed it is `REVISION_CONFLICT`; used for another read it is `INVALID_OPERATION`.
 - A refusal is a tool result with `isError: true` and `{ "problems": [...] }`, at most 20 problems. It is never a protocol error. A store that throws, a browser that dies and an input of the wrong type each come back as a refusal, not as a crashed server.
 - Each problem has a stable `code`, a `message`, and where they apply `nodeId`, `path`, `allowed`, `rule` and `op` (the index of the operation in the batch). On a folder site it also has `file`, `line` and `column`.

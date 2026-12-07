@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: 'bf2469239cf4087fb19c140d25ad97c29ad419c7957b190d6c25d2431b37c1b3',
-  sections: '411e022ada46447625d3ba7eccb028b9020da3646065419542b961a12b608832',
+  full: 'a2230dc13a552e8b6b4896de07dd4aecfebbd9e5b8cf4a3a29a88871ac07829d',
+  sections: '5d713b504cd4640b60bbcca32e6448225f7a95e420d58e221c32967d7e84e799',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -303,19 +303,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
       write: { description: 910, schema: 2468 },
-      find: { description: 132, schema: 239 },
+      find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6375,
+    codexListing: 6410,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -399,8 +399,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe.schema': [156, 156, 147, 156],
     'write.description': [910, 904, 813, 910],
     'write.schema': [2468, 2390, 2386, 2468],
-    'find.description': [132, 132, 132, 132],
-    'find.schema': [239, 239, 239, 239],
+    'find.description': [140, 140, 140, 140],
+    'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
@@ -419,8 +419,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
     'write.schema': [3250, 3172, 3168, 3250],
-    'find.description': [391, 391, 391, 391],
-    'find.schema': [239, 239, 239, 239],
+    'find.description': [430, 430, 430, 430],
+    'find.schema': [266, 266, 266, 266],
     'catalogue.description': [242, 242, 242, 242],
     'catalogue.schema': [216, 216, 216, 216],
     'plan.description': [69, 69, 69, 69],
@@ -448,8 +448,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe.schema': [156, 156, 147, 156],
     'write.description': [655, 655, 655, 655],
     'write.schema': [674, 674, 674, 674],
-    'find.description': [391, 391, 391, 391],
-    'find.schema': [239, 239, 239, 239],
+    'find.description': [430, 430, 430, 430],
+    'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],

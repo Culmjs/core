@@ -169,6 +169,8 @@ export type Query = {
   /** The whole subtree as JSX, not the node alone. */
   full?: boolean
   limit?: number
+  /** How many matches to pass over first: the next page of a list `limit` cut. */
+  offset?: number
 }
 
 const clip = (s: string, n: number) =>
@@ -185,6 +187,7 @@ export function findNodes(
   const kind = q.kind?.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
   const text = q.text?.toLowerCase()
   const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
+  const offset = Math.max(q.offset ?? 0, 0)
   const hits: Hit[] = []
   let total = 0
   const lists = new Map<string, ToolEntry[]>()
@@ -206,7 +209,7 @@ export function findNodes(
     if (text !== undefined && !textOf(n).toLowerCase().includes(text)) return
     if (steps && !selects(steps, steps.length - 1, n, up)) return
     total++
-    if (hits.length >= limit) return
+    if (total <= offset || hits.length >= limit) return
     let jsx: string
     try {
       jsx = q.full

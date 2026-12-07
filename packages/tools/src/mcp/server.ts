@@ -306,7 +306,7 @@ const TOOLS = [
   ],
   [
     'find',
-    'Find the part to change. text (substring), kind (Text, Button ...), id, or selector ("Row > Text[level=1]", "Button[text*=Order]", "#hero"); tree: "header", "footer" or a page id to limit it; full: true for the whole subtree as JSX; limit. Each match has its id, tree, element path and small JSX, and the reply has the revision: write {target: id, jsx, baseRevision} replaces just that part.',
+    'Find the part to change. text (substring), kind (Text, Button ...), id, or selector ("Row > Text[level=1]", "Button[text*=Order]", "#hero"); tree: "header", "footer" or a page id to limit it; full: true for the whole subtree as JSX; limit (50 at most), offset (matches to skip). Each match has its id, tree, element path and small JSX, and the reply has the revision: write {target: id, jsx, baseRevision} replaces just that part.',
     schema({
       text: str,
       kind: str,
@@ -315,6 +315,7 @@ const TOOLS = [
       tree: str,
       full: { type: 'boolean' },
       limit: num,
+      offset: num,
     }),
   ],
   [
@@ -695,7 +696,7 @@ export function createMcpServer(o: McpOptions): Server {
                   ? {
                       ...t,
                       description:
-                        'Without filters, outline the actual section ids. Use tree, text, kind, id, selector, limit or full:true to inspect individual nodes.',
+                        'Without filters, outline the actual section ids. Use tree, text, kind, id, selector, limit, offset or full:true to inspect individual nodes.',
                     }
                   : t,
           )
@@ -1443,6 +1444,13 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([bad('full must be true or false.', 'full')])
       if (a.limit !== undefined && !Number.isInteger(a.limit))
         return fail([bad('limit must be a whole number.', 'limit')])
+      if (
+        a.offset !== undefined &&
+        !(Number.isInteger(a.offset) && (a.offset as number) >= 0)
+      )
+        return fail([
+          bad('offset must be a whole number, 0 or more.', 'offset'),
+        ])
       const h = await readHead()
       if ('content' in h) return h
       const bare = ['text', 'kind', 'id', 'selector'].every(
@@ -1466,23 +1474,47 @@ export function createMcpServer(o: McpOptions): Server {
       const r = findNodes(h.doc, registry, a as never)
       if ('error' in r) return fail([bad(r.error, 'selector')])
       const trees = ['header', 'footer', ...h.doc.pages.map(p => p.id)]
-      return reply(
+      const offset = (a.offset as number | undefined) ?? 0
+      const MORE = ' More matches: find again with offset: '
+      const LARGE =
+        ' A match with cut: true is too large to show whole: find {selector: "#<id> > *"} lists its children.'
+      const hint = r.total
+        ? compact
+          ? 'Use the returned id in an update, move or remove operation.'
+          : 'write {target: <id>, jsx: <the one element that replaces it>, baseRevision: revision}. A match is a node of the tree named; its path is Name[index] > ... below the tree root.'
+        : `Nothing matches. Trees: ${trees.join(', ')}.`
+      // sized with the longest hint it may end with, so the hint that is sent always fits
+      const page = (matches: unknown[], large = '') =>
         fit(
           {
             revision: h.revision,
             total: r.total,
-            matches: compact
-              ? r.hits.map(x => compactHit(h.doc, x, !!a.full && !bare))
-              : r.hits,
-            hint: r.total
-              ? compact
-                ? 'Use the returned id in an update, move or remove operation.'
-                : 'write {target: <id>, jsx: <the one element that replaces it>, baseRevision: revision}. A match is a node of the tree named; its path is Name[index] > ... below the tree root.'
-              : `Nothing matches. Trees: ${trees.join(', ')}.`,
+            matches,
+            hint: `${hint}${large}${MORE}${r.total}.`,
           },
           ['matches'],
-        ),
+        )
+      let large = ''
+      let body = page(
+        compact
+          ? r.hits.map(x => compactHit(h.doc, x, !!a.full && !bare))
+          : r.hits,
       )
+      // one subtree larger than a reply: the match without it, not an empty list
+      if (r.hits[0] && !(body.matches as unknown[]).length) {
+        large = LARGE
+        body = page(
+          [{ ...compactHit(h.doc, r.hits[0], false), cut: true }],
+          large,
+        )
+      }
+      const next = offset + (body.matches as unknown[]).length
+      const more = next < r.total
+      return reply({
+        ...body,
+        hint: `${hint}${large}${more ? `${MORE}${next}.` : ''}`,
+        cut: more || large !== '',
+      })
     },
 
     async restore(a) {

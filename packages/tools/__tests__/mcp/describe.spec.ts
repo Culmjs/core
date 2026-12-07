@@ -193,3 +193,74 @@ test('describe_plugins_kept: a large site is trimmed and the plug-ins stay; a pa
   assert.equal(d.json.cut, true)
   assert.deepEqual(d.json.plugins, [{ name: 'good', npmVersion: '1.2.3' }])
 })
+
+test('find_pages: offset reaches every match past the limit, and cut is true while more remain', async () => {
+  for (const jsonOps of [true, false]) {
+    const call = await connect(bigSite(1, 120), { jsonOps })
+    const first = await call('find', { kind: 'Text', tree: 'page0' })
+    assert.equal(first.json.total, 120)
+    assert.equal(first.json.matches.length, 20)
+    assert.equal(first.json.cut, true, 'a partial list says so')
+    assert.match(first.json.hint, /offset: 20\b/)
+    const ids: string[] = []
+    for (let offset = 0, more = true; more;) {
+      const r = await call('find', {
+        kind: 'Text',
+        tree: 'page0',
+        full: true,
+        limit: 50,
+        offset,
+      })
+      assert.equal(r.error, false, r.text)
+      assert.ok(r.json.matches.length > 0, `nothing at offset ${offset}`)
+      ids.push(...r.json.matches.map((m: { id: string }) => m.id))
+      offset += r.json.matches.length
+      more = r.json.cut
+      assert.equal(more, offset < 120, `cut at offset ${offset}`)
+    }
+    assert.deepEqual(
+      ids,
+      Array.from({ length: 120 }, (_, s) => `p0s${s}`),
+      `jsonOps ${jsonOps}`,
+    )
+    for (const offset of [-1, 1.5, '3']) {
+      const bad = await call('find', { kind: 'Text', offset })
+      assert.equal(bad.error, true, `${offset}`)
+      assert.equal(bad.json.problems[0].path, 'offset')
+    }
+    const past = await call('find', { kind: 'Text', offset: 500 })
+    assert.deepEqual([past.json.matches, past.json.cut], [[], false])
+  }
+})
+
+test('find_large_section: a match too large to show whole comes back without its subtree and says how to read it', async () => {
+  const site = bigSite(1, 400)
+  const page = site.pages[0]!
+  page.root = {
+    ...page.root,
+    children: [
+      {
+        ...page.root,
+        id: 'big',
+        kind: 'column',
+        name: 'Big',
+        children: page.root.children,
+      },
+    ],
+  } as typeof page.root
+  const call = await connect(site)
+  const r = await call('find', { id: 'big', full: true })
+  assert.equal(r.error, false, r.text)
+  assert.equal(r.json.total, 1)
+  assert.equal(r.json.matches.length, 1)
+  assert.equal(r.json.cut, true)
+  const [m] = r.json.matches
+  assert.deepEqual(
+    [m.id, m.children, m.cut, 'node' in m],
+    ['big', 400, true, false],
+  )
+  assert.ok(r.json.hint.includes('#<id> > *'), r.json.hint)
+  const inside = await call('find', { selector: '#big > *', limit: 50 })
+  assert.equal(inside.json.total, 400)
+  assert.equal(inside.json.matches[0].id, 'p0s0')
+})
