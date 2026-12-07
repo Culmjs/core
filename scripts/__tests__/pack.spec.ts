@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   mkdtempSync,
   cpSync,
@@ -34,7 +34,7 @@ test('public source GPU entry follows the fixed release loader', () => {
   )
 })
 
-test('packed core installs offline and every sub-path imports', () => {
+test('packed core installs offline, every sub-path imports, and its declarations check in a project with no DOM lib', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'culm-pack-'))
   try {
     const app = join(tmp, 'app')
@@ -74,6 +74,38 @@ test('packed core installs offline and every sub-path imports', () => {
       join(app, 'gpu-public-call.mjs'),
     )
     run('node', ['--input-type=module', '-e', callPublic], app)
+
+    // a Node-only TypeScript project that checks the libraries it uses: no DOM lib and no @types of its own
+    writeFileSync(
+      join(app, 'use.ts'),
+      Object.keys(exports)
+        .map(
+          (key, i) =>
+            `import * as m${i} from ${JSON.stringify('@culmjs/core' + key.slice(1))}\nvoid m${i}\n`,
+        )
+        .join(''),
+    )
+    writeFileSync(
+      join(app, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'es2022',
+          lib: ['es2022'],
+          types: [],
+          module: 'nodenext',
+          strict: true,
+          noEmit: true,
+          skipLibCheck: false,
+        },
+        files: ['use.ts'],
+      }),
+    )
+    const tsc = spawnSync(
+      'node',
+      [join(core, '../../node_modules/typescript/bin/tsc'), '-p', app],
+      { encoding: 'utf8' },
+    )
+    assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr)
 
     const files = run('tar', ['-tzf', tarball], tmp).split('\n').filter(Boolean)
     assert.deepEqual(

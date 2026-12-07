@@ -1,3 +1,5 @@
+// The declarations name DOM types: this line travels with them, so a project with no DOM lib of its own still checks.
+/// <reference lib="dom" preserve="true" />
 /** The part of the page the interaction script reads: the editor passes a stand-in limited to the canvas. */
 type Elements = { forEach(f: (e: Element) => void): void; length: number }
 export type StatesDoc = {

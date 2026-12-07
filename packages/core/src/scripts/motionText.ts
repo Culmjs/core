@@ -1,3 +1,5 @@
+// The declarations name DOM types: this line travels with them, so a project with no DOM lib of its own still checks.
+/// <reference lib="dom" preserve="true" />
 export type Unit = 'lines' | 'words' | 'letters'
 type Groups = HTMLElement[][]
 export const { min, max, abs } = Math
