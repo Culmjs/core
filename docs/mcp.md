@@ -45,7 +45,7 @@ const server = createMcpServer({
 
 ## Every reply
 
-For an agent host, register one **stdio** server: executable `<site>/node_modules/.bin/culm`, arguments `["mcp"]`, working directory `<site>` (the folder containing `culm.json`). Use the revision from `describe` for the first write and the **returned** revision for subsequent edits.
+For an agent host, register one **stdio** server: executable `<site>/node_modules/.bin/culm`, arguments `["mcp"]`, working directory `<site>` (the folder containing `culm.json`). Use the revision from `describe` for the first write and the **returned** revision for subsequent edits. The `baseRevision` values `0` and `1` in the examples below stand for those two: a site kept as a folder does not start at revision 0, and a write sent with a revision the site is not at is refused with `REVISION_CONFLICT`.
 
 ### Write in a familiar format
 
@@ -55,14 +55,14 @@ In `--full` mode `write` can also import existing page source. For example, this
 {
   "baseRevision": 0,
   "page": "home",
-  "html": "<section id='intro' class='hero'><h1 id='headline'>Kiln Index</h1><p>Independent ceramics. <a href='mailto:studio@example.org'>Contact the studio</a>.</p></section>",
+  "html": "<section id='intro' class='hero'><h1 id='heading'>Kiln Index</h1><p>Independent ceramics. <a href='mailto:studio@example.org'>Contact the studio</a>.</p></section>",
   "css": ".hero {padding: 4rem 6%; background: #f2eee4} .hero h1 {font-family: Georgia, serif; font-size: clamp(40px, 8vw, 90px)} @media (max-width: 600px) {.hero {padding: 2rem 6%}}"
 }
 ```
 
 - **HTML/CSS:** supply `html` with inline `style`, embedded `<style>`, or a `css` stylesheet for that write. Sections, articles, asides, divs, nav, headings, paragraphs, inline marks and links, lists, images, buttons and dividers lower to editable nodes. A full `<html><head><title>…</title></head><body>…</body></html>` writes the page and shared header/footer; omitted header/footer are cleared. CSS supports tag, class, id, compound and descendant selectors, flex/grid layouts and max-width media rules (phone 600px; tablet 1024px). This is a static import: unsupported elements and selectors are reported; approximated declarations carry warnings. Use `find` for stored node ids.
 - **Literal JSX:** supply `jsx`, for example `"<Column><Text level=\"h1\">Studio</Text></Column>"`. Components, text marks, plain attributes and literal style objects are supported. No JS runtime is needed.
-- **JSON:** supply `json` as a node, sibling array, or JSON/JSONC string. For example: `{"kind":"text","id":"headline","level":"h1","text":"Kiln Index","style":{"fontSize":64},"phone":{"fontSize":36}}`. Containers have `children`; native `props` and layered `style: {base, tablet, phone}` are also accepted. `Page`, `Header`, `Footer` and `Site` can be expressed as JSON nodes.
+- **JSON:** supply `json` as a node, sibling array, or JSON/JSONC string. For example: `{"kind":"text","id":"heading","level":"h1","text":"Kiln Index","style":{"fontSize":64},"phone":{"fontSize":36}}`. Containers have `children`; native `props` and layered `style: {base, tablet, phone}` are also accepted. `Page`, `Header`, `Footer` and `Site` can be expressed as JSON nodes.
 
 Choose one source per write or per `insert` item. `page` + `append:true` adds a fragment; `target` replaces one existing node, using any source format. A top-level `theme` accepts partial look fields, including CSS font stacks, hex or named colors, and `corners: "square"` or `"8px"`. `theme` alone changes no page content.
 
@@ -73,7 +73,7 @@ Choose one source per write or per `insert` item. `page` + `append:true` adds a 
   "baseRevision": 1,
   "patch": [
     {
-      "id": "headline",
+      "id": "heading",
       "text": "Kiln Index / 02",
       "phone": { "fontSize": "32px" }
     }
@@ -81,7 +81,7 @@ Choose one source per write or per `insert` item. `page` + `append:true` adds a 
 }
 ```
 
-A refused write can return a session-local `draft`. At the same revision, use JSON Patch replacements on the original arguments, for example `{"baseRevision":1,"draft":"<returned id>","edits":[{"op":"replace","path":"/patch/0/id","value":"headline"}]}`. `/insert/1/html` replaces just the second item's markup; `/json/children/0/text` replaces one field of a JSON object. No literal search or partial commit is involved. The server keeps its eight most recent drafts within the write size limit.
+A refused write can return a session-local `draft`. At the same revision, use JSON Patch replacements on the original arguments, for example `{"baseRevision":1,"draft":"<returned id>","edits":[{"op":"replace","path":"/patch/0/id","value":"heading"}]}`. `/insert/1/html` replaces just the second item's markup; `/json/children/0/text` replaces one field of a JSON object. No literal search or partial commit is involved. The server keeps its eight most recent drafts within the write size limit.
 
 ### Ordered JSON edits
 
@@ -95,7 +95,7 @@ Start `culm mcp` (the default profile; `--full` is the general server), or pass 
     {
       "op": "insert",
       "node": {
-        "id": "intro",
+        "id": "studio",
         "kind": "column",
         "children": [
           {
