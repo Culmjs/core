@@ -114,9 +114,13 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           if (a) a.scrollIntoView()
           else w.scrollTo(0, y || 0)
         }
+        let v: J
         return (d as J).startViewTransition &&
           !w.matchMedia('(prefers-reduced-motion:reduce)').matches
-          ? (d as J).startViewTransition(apply).updateCallbackDone
+          ? // a swap that starts before this one has drawn skips it, and its `ready` rejects with nobody to take it
+            ((v = (d as J).startViewTransition(apply)),
+            v.ready.catch(() => 0),
+            v.updateCallbackDone)
           : apply()
       })
       .catch(() => id == k && L.assign(u))

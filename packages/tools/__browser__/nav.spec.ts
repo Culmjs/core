@@ -445,6 +445,24 @@ test('focus_and_scroll: a swap puts focus on the new main and the scroll at the 
   assert.deepEqual(p.errors, [])
 })
 
+test('swap_during_transition: a swap that starts while the last one is still animating skips it without a page error', async t => {
+  const { p } = await open(t, site())
+  // the first transition's ready promise stays pending until released, as it does on a slow machine before its first frame
+  await p.evaluate(`window.__hold=[];
+    const real=document.startViewTransition.bind(document)
+    document.startViewTransition=cb=>real(()=>Promise.resolve(cb()).then(()=>new Promise(r=>__hold.push(r))))`)
+  await mark(p)
+  await visit(p, '/about/', 'About page')
+  await p.evaluate(`history.back()`)
+  await until(
+    p,
+    `document.querySelector('main').textContent.includes('Home page')`,
+  )
+  await p.evaluate(`__hold.forEach(r=>r())`)
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
 test('scripts_off: with JavaScript off every link still reaches its page', async t => {
   const { p, origin } = await open(t, site())
   await p.setScripts(false)

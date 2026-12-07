@@ -91,7 +91,7 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,348 bytes, held to 2,500.
+Cost: the navigation script is 2,381 bytes, held to 2,500.
 
 ## Bytes
 
@@ -100,10 +100,10 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 | Script            | Bytes | Ceiling |
 | ----------------- | ----: | ------: |
 | live              | 5,029 |   6,000 |
-| navigation        | 2,348 |   2,500 |
+| navigation        | 2,381 |   2,500 |
 | islands (+broker) | 2,735 |   3,500 |
 | a frame's runtime |   714 |       - |
 
-The three scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,826 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,747 by the build's own page figures (5,029 + 2,348 + 2,735 + 921 for the two modules + 714), 253 under the ceiling; the items and account pages are 10,763.
+The three scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,859 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,780 by the build's own page figures (5,029 + 2,381 + 2,735 + 921 for the two modules + 714), 220 under the ceiling; the items and account pages are 10,796.
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,000 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.
