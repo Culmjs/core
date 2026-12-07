@@ -357,8 +357,8 @@ Tokens: colours `ink #1c1917`, `canvas #fafaf9`, `brand #b45309`, `muted #57534e
 npx -p @culmjs/tools@beta culm init my-site
 cd my-site
 npm install
-npx culm dev     # serve the site; reloads on save
-npx culm build   # write the site to dist/
+npm run dev     # serve the site; reloads on save
+npm run build   # write the site to dist/
 ```
 
 The packages are a beta, published under the `beta` tag, and they need Node 22.18 or later. To use a checkout of this repository in place of npm, run `npm run pack:all` (it writes four tarballs to `.pack/`; `init` uses the core and tools ones), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.

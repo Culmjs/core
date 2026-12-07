@@ -27,10 +27,10 @@ Needs Node.js 22.18 or later. This is a beta, published under the `beta` tag.
 npx -p @culmjs/tools@beta culm init my-site
 cd my-site
 npm install
-npx culm dev
+npm run dev
 ```
 
-`init` writes a blank one-page site with a `package.json` that depends on the Culm packages it needs. In a site folder, `npx culm` runs the installed command.
+`init` writes a blank one-page site with a `package.json` that depends on the Culm packages it needs. Its scripts run the installed command: `npm run dev`, `npm run check`, `npm run build` and `npm run mcp`. Run any other command as `npx --no culm <command>`; `--no` keeps npx from fetching a package named `culm` when the site has no install.
 
 To let an agent edit the site, add a stdio MCP server to your agent host: command `<site>/node_modules/.bin/culm`, arguments `["mcp"]`, working directory the folder that holds `culm.json`.
 

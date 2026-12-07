@@ -32,10 +32,10 @@ Culm needs Node.js 22.18 or later. The packages are a beta, so install them with
 npx -p @culmjs/tools@beta culm init my-site
 cd my-site
 npm install
-npx culm dev
+npm run dev
 ```
 
-`init` writes a blank one-page site. `dev` previews it and reloads on save. `npx culm check` validates every page and measures it in Chrome. `npx culm build` writes the site to `dist/`.
+`init` writes a blank one-page site. `dev` previews it and reloads on save. `npm run check` validates every page and measures it in Chrome. `npm run build` writes the site to `dist/`. These are scripts in the site's `package.json`; run any other command as `npx --no culm <command>`, where `--no` keeps npx from fetching a package named `culm` when the site has no install.
 
 Built pages are tested in Chromium only. [Browsers](docs/overview.md#browsers) lists the browser features a page depends on and what happens without each.
 

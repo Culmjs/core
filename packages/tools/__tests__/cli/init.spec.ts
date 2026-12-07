@@ -184,6 +184,18 @@ test("init's next-step hint quotes a path with a space or a quote, and leaves a 
   assert.match(await hint('plain-site'), /Next: cd plain-site && npm install/)
 })
 
+test("init's next-step hint runs the site's own script, never npx with the bare name", async () => {
+  let out = ''
+  const io = {
+    cwd: await tmp(),
+    out: (s: string) => void (out += s),
+    err: () => {},
+  }
+  assert.equal(await main(['init', 'site'], io), 0)
+  assert.ok(out.endsWith('Next: cd site && npm install && npm run dev\n'), out)
+  assert.doesNotMatch(out, /npx/)
+})
+
 test('--blank is refused as an unknown option', async () => {
   const cwd = await tmp()
   let err = ''

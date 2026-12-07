@@ -409,7 +409,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         ? dir
         : `'${dir.replaceAll("'", `'\\''`)}'`
       out(
-        `Wrote ${r.files.length} files to ${dir}\nNext: cd ${shown} && npm install && npx culm dev\n`,
+        `Wrote ${r.files.length} files to ${dir}\nNext: cd ${shown} && npm install && npm run dev\n`,
       )
       return 0
     } catch (e) {
