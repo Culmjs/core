@@ -2,8 +2,20 @@
   "name": "@culmjs/core",
   "version": "0.0.1-beta.0",
   "description": "Culm core: the document model, validation, layout, style and compiler for sites made of JSON.",
+  "keywords": [
+    "culm",
+    "website",
+    "static-site-generator",
+    "json",
+    "html",
+    "css",
+    "compiler",
+    "validation",
+    "ai-agents"
+  ],
   "type": "module",
   "license": "MIT",
+  "author": "Mehdi Yazdani",
   "homepage": "https://culm.dev",
   "repository": {
     "type": "git",

@@ -19,6 +19,21 @@ const core = join(import.meta.dirname, '../../packages/core')
 const run = (cmd: string, args: string[], cwd: string) =>
   execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: 'pipe' })
 const callPublic = `import * as root from '@culmjs/core';import * as scripts from '@culmjs/core/scripts';import {publicCall} from './gpu-public-call.mjs';publicCall(root,scripts)`
+test('each package names the licence holder as its author and has keywords', () => {
+  const root = join(core, '../..')
+  const holder = readFileSync(join(root, 'LICENSE'), 'utf8').match(
+    /^Copyright \(c\) \d{4} (.+)$/m,
+  )![1]
+  for (const name of ['core', 'tools', 'surface', 'webmcp']) {
+    const pkg = JSON.parse(
+      readFileSync(join(root, 'packages', name, 'package.json'), 'utf8'),
+    )
+    assert.equal(pkg.author, holder, name)
+    assert.ok(pkg.keywords?.includes('culm'), name)
+    assert.ok(pkg.keywords.length > 1, name)
+  }
+})
+
 test('public source GPU entry follows the fixed release loader', () => {
   run(
     'node',

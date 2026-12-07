@@ -2,8 +2,17 @@
   "name": "@culmjs/surface",
   "version": "0.0.1-beta.0",
   "description": "Culm surfaces: render a Culm document inside a host app or an MCP Apps view.",
+  "keywords": [
+    "culm",
+    "generative-ui",
+    "mcp-apps",
+    "model-context-protocol",
+    "ai-agents",
+    "renderer"
+  ],
   "type": "module",
   "license": "MIT",
+  "author": "Mehdi Yazdani",
   "homepage": "https://culm.dev",
   "repository": {
     "type": "git",

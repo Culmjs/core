@@ -2,8 +2,16 @@
   "name": "@culmjs/webmcp",
   "version": "0.0.1-beta.0",
   "description": "Culm WebMCP: expose a Culm site's declared tools to browser agents.",
+  "keywords": [
+    "culm",
+    "webmcp",
+    "browser",
+    "ai-agents",
+    "tools"
+  ],
   "type": "module",
   "license": "MIT",
+  "author": "Mehdi Yazdani",
   "homepage": "https://culm.dev",
   "repository": {
     "type": "git",
