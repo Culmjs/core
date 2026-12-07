@@ -24,8 +24,22 @@ type Input = Parameters<typeof buildWrite>[2] & {
 type Good = Extract<Built, { ok: true }>
 const MAX_OPS = 32
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
-const OPS_MESSAGE =
-  'Use insert, update, move, remove, theme, addPage, removePage, setPage, addCustomEffect, setValues or setLiveSources.'
+/** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
+const opsMessage = (live: boolean, gpu: boolean) => {
+  const names = [
+    'insert',
+    'update',
+    'move',
+    'remove',
+    'theme',
+    'addPage',
+    'removePage',
+    'setPage',
+    ...(gpu ? ['addCustomEffect'] : []),
+    ...(live ? ['setValues', 'setLiveSources'] : []),
+  ]
+  return `Use ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`
+}
 const INSERT_HINT =
   'Insert appends to the page; place it with {op:"move",id,parent,index} after it.'
 const MOVE_HINT =
@@ -74,9 +88,10 @@ export function buildRequest(
   doc: SiteDocument,
   registry: Registry,
   a: Input,
-  /** `convert`: the compact write, which turns values the full profile refuses into the ones it accepts, with a warning. */
-  opts: { convert?: boolean } = {},
+  /** `convert`: the compact write, which turns values the full profile refuses into the ones it accepts, with a warning. `live` and `gpu`: false where the write is not offered those ops, so a refusal does not name them. */
+  opts: { convert?: boolean; live?: boolean; gpu?: boolean } = {},
 ): Built {
+  const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined
   const ordered = a.ops !== undefined

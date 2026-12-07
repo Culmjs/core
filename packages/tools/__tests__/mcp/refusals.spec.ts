@@ -1163,3 +1163,42 @@ test('a mark takes a colour alone as its stroke', async () => {
   assert.match(s, /"stroke":\{"color":"#a9aaa2","width":1\}/)
   assert.match(s, /"stroke":\{"color":"ink","width":1\}/)
 })
+
+test('an unknown op is answered with the ops this site takes, and no other', async () => {
+  const { write } = await connect()
+  const plain = await write([{ op: 'frobnicate' }])
+  assert.equal(plain.error, true)
+  assert.equal(
+    messages(plain)[0],
+    'Use insert, update, move, remove, theme, addPage, removePage or setPage.',
+  )
+  // a site with live data is offered the live operations, so its list names them
+  const live = await connect({ ...blank(), values: [{}] } as never)
+  const named = await live.write([{ op: 'frobnicate' }])
+  assert.equal(
+    messages(named)[0],
+    'Use insert, update, move, remove, theme, addPage, removePage, setPage, setValues or setLiveSources.',
+  )
+})
+
+test('a key the write does not take is refused by its name, at that key', async () => {
+  const { call, doc } = await connect()
+  const r = await call('write', {
+    baseRevision: 0,
+    pages: 'header',
+    target: 'header.name',
+    ops: [{ op: 'update', id: 'header.name', text: 'Changed' }],
+  })
+  assert.equal(r.error, true)
+  assert.equal(r.json.problems[0].code, 'INVALID_OPERATION')
+  assert.equal(r.json.problems[0].path, 'pages')
+  assert.match(r.json.problems[0].message, /"pages", "target"/)
+  assert.match(
+    r.json.problems[0].message,
+    /baseRevision, ops, page, key, measure/,
+  )
+  assert.ok(!JSON.stringify(await doc()).includes('Changed'))
+  // ops that is not a list is still a refusal at ops
+  const none = await call('write', { baseRevision: 0 })
+  assert.equal(none.json.problems[0].path, 'ops')
+})

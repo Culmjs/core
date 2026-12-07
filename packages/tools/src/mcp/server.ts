@@ -1095,19 +1095,30 @@ export function createMcpServer(o: McpOptions): Server {
     async write(a) {
       const badRev = badBase(a)
       if (badRev) return badRev
-      if (
-        compact &&
-        (!Array.isArray(a.ops) ||
-          Object.keys(a).some(
-            k => !['baseRevision', 'page', 'key', 'ops'].includes(k),
-          ))
-      )
-        return fail([
-          bad(
-            'Use baseRevision and ops in the JSON operations profile; page, key, measure and read are optional.',
-            'ops',
-          ),
-        ])
+      if (compact) {
+        const extra = Object.keys(a).filter(
+          k => !['baseRevision', 'page', 'key', 'ops'].includes(k),
+        )
+        if (extra.length)
+          return fail([
+            bad(
+              `write does not take ${extra
+                .slice(0, 5)
+                .map(k => `"${k.slice(0, 40)}"`)
+                .join(
+                  ', ',
+                )}. It takes baseRevision, ops, page, key, measure and read.`,
+              extra[0]!.slice(0, 40),
+            ),
+          ])
+        if (!Array.isArray(a.ops))
+          return fail([
+            bad(
+              'Use baseRevision and ops in the JSON operations profile; page, key, measure and read are optional.',
+              'ops',
+            ),
+          ])
+      }
       if (o.sections && a.ops !== undefined)
         return fail([bad('ops is not part of the sections profile.', 'ops')])
       if (a.draft !== undefined || a.edits !== undefined) {
@@ -1189,7 +1200,11 @@ export function createMcpServer(o: McpOptions): Server {
           },
         ])
       const doc = original ?? h.doc
-      const b = buildRequest(doc, registry, a as never, { convert: compact })
+      const b = buildRequest(doc, registry, a as never, {
+        convert: compact,
+        live: !compact || (await withLive()),
+        gpu,
+      })
       const at = { revision: h.revision, baseRevision: h.revision }
       // the look this write would leave, for the contrast refusal's suggestion
       const lookWritten = () =>
