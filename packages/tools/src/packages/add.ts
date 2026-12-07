@@ -23,9 +23,11 @@ import {
   fingerprint,
   isNpmFile,
   labelled,
+  NPM_FILE,
   short,
   type Facts,
 } from './facts.ts'
+import { isObj } from '../shared.ts'
 import { readLock, writeLock, type LockEntry } from './lock.ts'
 import { RESERVED_NAMES } from './read.ts'
 import {
@@ -115,6 +117,8 @@ export const AGENT_ENV = {
   // `url.<base>.insteadOf` can carry a token, and a helper can be set in either (checked against git 2.54)
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
+  // nor what the server's environment passes as git -c: a header for a host there is the person's too
+  GIT_CONFIG_PARAMETERS: '',
 }
 
 /** A spec as a message may show it: no user name or password, one line, short. */
@@ -123,9 +127,12 @@ const shown = (spec: unknown, n = 80) =>
 
 // ---------------------------------------------------------------- the spec
 
+const NPM_NAME = /(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*/
+const NPM_VERSION = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/
+const whole = (...parts: RegExp[]) =>
+  new RegExp(`^${parts.map(p => p.source).join('@')}$`)
 // name@x.y.z: nothing that is a range, a tag, an alias or a url
-const NPM_SPEC =
-  /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+const NPM_SPEC = whole(NPM_NAME, NPM_VERSION)
 // git+<scheme>://…#<40 hex>: the host, or the path of a local repository, may not start like an option
 const GIT_SPEC =
   /^git\+(?:(?:https|ssh):\/\/[A-Za-z0-9][^\s#]*|file:\/\/\/[^\s#]+)#[0-9a-f]{40}$/
@@ -536,7 +543,12 @@ async function place(
   }
 }
 
-const PROTOCOLS = { https: 'https', ssh: 'ssh', file: 'file' } as const
+// a person's url.<base>.insteadOf may rewrite https to ssh or back; nothing else can: git follows no redirect and fetches no submodule
+const PROTOCOLS = {
+  https: 'https:ssh',
+  ssh: 'https:ssh',
+  file: 'file',
+} as const
 
 /**
  * Fetches the pinned commit of a git spec into `src` with git alone and checks it out there; npm never sees the git spec. Run on a
@@ -557,11 +569,13 @@ export async function fetchCommit(
     throw new Error('git fetches only https://, ssh:// or file:/// urls')
   if (fromAgent && scheme !== 'https')
     throw new Error('an agent fetches only https:// urls')
-  const allow = fromAgent
-    ? AGENT_ENV
-    : { GIT_ALLOW_PROTOCOL: PROTOCOLS[scheme as keyof typeof PROTOCOLS] }
   const gitDir = join(scratch, 'git')
   const src = join(scratch, 'src')
+  // an empty home for an agent's git: curl reads the person's ~/.netrc from HOME and sends its password for a matching host
+  const home = join(scratch, 'home')
+  const allow = fromAgent
+    ? { ...AGENT_ENV, HOME: home, XDG_CONFIG_HOME: home }
+    : { GIT_ALLOW_PROTOCOL: PROTOCOLS[scheme as keyof typeof PROTOCOLS] }
   // ours, whatever the environment names: a GIT_DIR of the person's would have this write to their repository
   const here = {
     GIT_DIR: gitDir,
@@ -587,13 +601,18 @@ export async function fetchCommit(
       env,
     })
   await mkdir(src)
-  await git(['init', '-q'], local)
+  await mkdir(home)
+  // no template: GIT_TEMPLATE_DIR would copy in a config whose filter the package's .gitattributes names
+  await git(['init', '-q', '--template='], local)
   // the fetch alone uses the person's git config (their credentials); an agent's uses none
   const fetch = (what: string[]) =>
     git(
       [
         '-c',
         'protocol.ext.allow=never',
+        // the bytes come from the host the spec, and so the lock, names: a renamed repository is added by its new address
+        '-c',
+        'http.followRedirects=false',
         'fetch',
         '-q',
         '--no-tags',
@@ -613,6 +632,50 @@ export async function fetchCommit(
   const head = (await git(['rev-parse', 'HEAD'], local)).trim()
   if (head !== sha) throw new Error(`${sha} is not a commit`)
   return src
+}
+
+/**
+ * Why npm may not pack the checked-out folder, judged from the package.json npm would read, before npm starts. npm 10 runs a
+ * folder's `prepare` whatever --ignore-scripts says, and writes the archive to `<destination>/<name>-<version>.tgz` with only the
+ * first `/` made a `-`, so a name or version holding `../` writes outside it. Refusing `scripts` loses nothing: the archive's
+ * package.json is refused for it after packing anyway.
+ */
+async function folderProblem(src: string): Promise<Located | undefined> {
+  let npm: unknown
+  try {
+    npm = JSON.parse(
+      new TextDecoder().decode(await readFile(join(src, NPM_FILE))),
+    )
+  } catch {
+    return bad(
+      'The package has no package.json that npm can read.',
+      'INVALID_DOCUMENT',
+      { file: NPM_FILE },
+    )
+  }
+  if (!isObj(npm))
+    return bad(`${NPM_FILE} must be an object.`, 'INVALID_DOCUMENT', {
+      file: NPM_FILE,
+    })
+  if (Object.hasOwn(npm, 'scripts'))
+    return bad(
+      'A data package runs nothing: remove "scripts" from package.json.',
+      'UNSUPPORTED_CAPABILITY',
+      { file: NPM_FILE },
+    )
+  if (typeof npm.name !== 'string' || !whole(NPM_NAME).test(npm.name))
+    return bad(
+      'The "name" in package.json is an npm package name: lower-case letters, digits and . _ ~ -, after an optional @scope/.',
+      'INVALID_DOCUMENT',
+      { file: NPM_FILE },
+    )
+  if (typeof npm.version !== 'string' || !whole(NPM_VERSION).test(npm.version))
+    return bad(
+      'The "version" in package.json is x.y.z, for example 1.0.0.',
+      'INVALID_DOCUMENT',
+      { file: NPM_FILE },
+    )
+  return undefined
 }
 
 /**
@@ -642,6 +705,8 @@ export async function addPackage(
       } catch (e) {
         return failed('git', e)
       }
+      const why = await folderProblem(source)
+      if (why) return { ok: false, problems: [why] }
     }
     try {
       await exec(
@@ -651,8 +716,12 @@ export async function addPackage(
           '--ignore-scripts',
           '--pack-destination',
           scratch,
-          // npm 10 runs a folder's `prepare` while packing it, --ignore-scripts or not; `true` as the shell runs nothing
-          '--script-shell=true',
+          // npm's project is scratch, not the first folder above it that holds a node_modules (in a shared /tmp, anyone's)
+          '--prefix',
+          scratch,
+          // were a script run after all, this shell runs nothing; a bare `true` is looked up on a PATH that npm starts with
+          // the package's node_modules/.bin and that of every folder above it
+          '--script-shell=/usr/bin/true',
           '--',
           source,
         ],
