@@ -24,7 +24,7 @@ test('each package names the licence holder as its author and has keywords', () 
   const holder = readFileSync(join(root, 'LICENSE'), 'utf8').match(
     /^Copyright \(c\) \d{4} (.+)$/m,
   )![1]
-  for (const name of ['core', 'tools', 'surface', 'webmcp']) {
+  for (const name of ['core', 'tools', 'surface', 'webmcp', 'culmjs']) {
     const pkg = JSON.parse(
       readFileSync(join(root, 'packages', name, 'package.json'), 'utf8'),
     )
@@ -32,6 +32,24 @@ test('each package names the licence holder as its author and has keywords', () 
     assert.ok(pkg.keywords?.includes('culm'), name)
     assert.ok(pkg.keywords.length > 1, name)
   }
+})
+
+test('culmjs pins the packages it runs to the version it ships with, and nothing else', () => {
+  const read = (name: string) =>
+    JSON.parse(
+      readFileSync(join(core, '..', name, 'package.json'), 'utf8'),
+    ) as {
+      version: string
+      dependencies?: Record<string, string>
+      bin?: Record<string, string>
+    }
+  const launcher = read('culmjs')
+  assert.deepEqual(launcher.dependencies, {
+    '@culmjs/core': read('core').version,
+    '@culmjs/tools': read('tools').version,
+  })
+  assert.equal(launcher.version, read('tools').version)
+  assert.deepEqual(launcher.bin, { culmjs: 'bin/culmjs.js' })
 })
 
 test('public source GPU entry follows the fixed release loader', () => {
@@ -138,7 +156,7 @@ test('packed core installs offline, every sub-path imports, and its declarations
   }
 })
 
-test('pack:all installs core, tools, webmcp and surface; packed CLI initializes a project and builds the GPU delivery files', async () => {
+test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and the culmjs launcher initialize a project and builds the GPU delivery files', async () => {
   const root = join(import.meta.dirname, '../..')
   const tmp = mkdtempSync(join(tmpdir(), 'culm-packall-'))
   const packDir = join(tmp, 'pack')
@@ -146,7 +164,7 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
   mkdirSync(packDir)
   mkdirSync(app)
   try {
-    for (const ws of ['core', 'tools', 'webmcp', 'surface'])
+    for (const ws of ['core', 'tools', 'webmcp', 'surface', 'culmjs'])
       run(
         'npm',
         [
@@ -164,11 +182,13 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
     const tools = tars.find(f => f.startsWith('culmjs-tools-'))
     const webmcp = tars.find(f => f.startsWith('culmjs-webmcp-'))
     const surface = tars.find(f => f.startsWith('culmjs-surface-'))
+    // the launcher's tarball is culmjs-<version>.tgz: the scoped ones are culmjs-<name>-<version>.tgz
+    const launcher = tars.find(f => /^culmjs-\d/.test(f))
     assert.ok(
-      core && tools && webmcp && surface,
+      core && tools && webmcp && surface && launcher,
       `missing tarballs in packDir: ${tars.join()}`,
     )
-    for (const tar of [core, tools, webmcp, surface]) {
+    for (const tar of [core, tools, webmcp, surface, launcher]) {
       const files = run('tar', ['-tzf', join(packDir, tar)], tmp)
         .split('\n')
         .filter(Boolean)
@@ -215,6 +235,7 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
         join(packDir, tools),
         join(packDir, webmcp),
         join(packDir, surface),
+        join(packDir, launcher),
         '--prefer-offline',
         // with no registry, fail at the first refusal: npm's retries take minutes
         '--fetch-retries=0',
@@ -299,14 +320,40 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
         pkg.dependencies[`@culmjs/${n}`],
         new RegExp(`^file:.*culmjs-${n}-.*\\.tgz$`),
       )
-    for (const f of [
+    const siteFiles = [
       'culm.json',
       'site.json',
       'pages/home.json',
       'culm.schema.json',
       '.gitignore',
-    ])
-      readFileSync(join(app, 'my-site', f))
+    ]
+    for (const f of siteFiles) readFileSync(join(app, 'my-site', f))
+
+    // the launcher is the same command: --no keeps npx from fetching `culmjs` from the registry, which would hide a missing bin; after -- the flags reach culm, not npx
+    const usage = run('npx', ['--no', 'culmjs', '--', '--help'], app)
+    assert.match(usage, /^Usage: culm <command>/)
+    assert.equal(
+      run('npx', ['--no', 'culmjs', '--', '--version'], app),
+      run('npx', ['--no', 'culm', '--', '--version'], app),
+    )
+    const launched = run(
+      'npx',
+      ['--no', 'culmjs', 'init', 'launched-site', '--from', packDir],
+      app,
+    )
+    assert.match(launched, /Wrote/)
+    assert.match(
+      launched,
+      /Next: cd launched-site && npm install && npm run dev/,
+    )
+    for (const f of siteFiles) readFileSync(join(app, 'launched-site', f))
+    // the exit code of the command comes through: 2 is wrong usage
+    const wrong = spawnSync('npx', ['--no', 'culmjs', 'no-such-command'], {
+      cwd: app,
+      encoding: 'utf8',
+    })
+    assert.equal(wrong.status, 2, wrong.stdout + wrong.stderr)
+    assert.match(wrong.stderr, /Usage: culm <command>/)
     const fixture = join(tmp, 'gpu')
     cpSync(
       join(root, 'packages/tools/__tests__/fixtures/site-basic'),

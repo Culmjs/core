@@ -1,0 +1,40 @@
+{
+  "name": "culmjs",
+  "version": "0.0.1-beta.1",
+  "description": "Short name for the culm command line: npx culmjs init my-site writes a new Culm site.",
+  "keywords": [
+    "culm",
+    "cli",
+    "website",
+    "static-site-generator",
+    "ai-agents"
+  ],
+  "type": "module",
+  "license": "MIT",
+  "author": "Mehdi Yazdani",
+  "homepage": "https://culm.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Culmjs/core.git",
+    "directory": "packages/culmjs"
+  },
+  "bugs": {
+    "url": "https://github.com/Culmjs/core/issues"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "culmjs": "bin/culmjs.js"
+  },
+  "files": [
+    "bin"
+  ],
+  "dependencies": {
+    "@culmjs/core": "0.0.1-beta.1",
+    "@culmjs/tools": "0.0.1-beta.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
