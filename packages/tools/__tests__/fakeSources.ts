@@ -66,6 +66,22 @@ const SETS: Record<
       },
     },
   },
+  tabler: {
+    name: 'Tabler Icons',
+    spdx: 'MIT',
+    title: 'MIT',
+    url: 'https://github.com/tabler/tabler-icons/blob/master/LICENSE',
+    width: 24,
+    icons: { home: { body: G('<path d="M5 12l7-7 7 7"/>') } },
+  },
+  mdi: {
+    name: 'Material Design Icons',
+    spdx: 'Apache-2.0',
+    title: 'Apache 2.0',
+    url: 'https://github.com/Templarian/MaterialDesign/blob/master/LICENSE',
+    width: 24,
+    icons: { home: { body: '<path fill="currentColor" d="M10 20v-6h4v6z"/>' } },
+  },
   bad: {
     name: 'Bad',
     spdx: 'GPL-3.0',

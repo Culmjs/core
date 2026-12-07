@@ -15,6 +15,7 @@ import { isObj } from '../shared.ts'
 import { resolveImagesFor } from '../image/generate.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { readHeld } from './held.ts'
+import { APACHE_2_TEXT, ISC_TEXT, MIT_TEXT } from './licenceTexts.ts'
 
 export type FetchHosts = {
   css: string
@@ -460,17 +461,29 @@ async function fetchSet(
     )
   const about = isObj(meta) && isObj(meta.info) ? meta.info : {}
   const author = isObj(about.author) ? about.author : {}
+  const name = clean(about.name, 80) || set
+  const holder = clean(author.name, 80)
+  // MIT, ISC and Apache-2.0 ask that their text goes with every copy; for CC-BY the lines above it are the attribution
+  const notice = `Copyright (c) ${holder || `the authors of ${name}`}`
+  const text =
+    spdx === 'MIT'
+      ? ['', 'MIT License', '', notice, '', MIT_TEXT]
+      : spdx === 'ISC'
+        ? ['', 'ISC License', '', notice, '', ISC_TEXT]
+        : spdx === 'Apache-2.0'
+          ? ['', APACHE_2_TEXT]
+          : ['']
   await writeLicence(
     dir,
     set,
     [
-      `Set: ${clean(about.name, 80) || set}`,
-      `Author: ${clean(author.name, 80) || 'unknown'}`,
+      `Set: ${name}`,
+      `Author: ${holder || 'unknown'}`,
       `Licence: ${spdx}`,
       `Title: ${clean(lic!.title, 80) || spdx}`,
       `URL: ${url(lic!.url) || 'none given'}`,
       `Source: ${hosts.icons}/${set}.json`,
-      '',
+      ...text,
     ].join('\n'),
   )
   const r = await get(

@@ -347,6 +347,58 @@ test('add with an icon lucide:camera nested two deep writes LICENSE then camera.
   )
 })
 
+test('the LICENSE of an ISC, MIT or Apache-2.0 set holds the licence text and the holder; a CC-BY set holds the attribution only', async () => {
+  const { dir, doc, o } = await site()
+  const r = await fetchFor(
+    dir,
+    doc,
+    [
+      addIcon('i1', { name: 'lucide:camera' }),
+      addIcon('i2', { name: 'tabler:home' }),
+      addIcon('i3', { name: 'mdi:home' }),
+      addIcon('i4', { name: 'fa6-brands:github' }),
+    ],
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const lic = async (set: string) =>
+    (await readFile(join(dir, `assets/icons/${set}/LICENSE`), 'utf8')).replace(
+      /\s+/g,
+      ' ',
+    )
+  const isc = await lic('lucide')
+  assert.ok(isc.includes('Copyright (c) Someone'))
+  assert.ok(
+    isc.includes(
+      'Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.',
+    ),
+  )
+  assert.ok(isc.includes('THE AUTHOR DISCLAIMS ALL WARRANTIES'))
+  const mit = await lic('tabler')
+  assert.ok(mit.includes('Copyright (c) Someone'))
+  assert.ok(
+    mit.includes(
+      'The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.',
+    ),
+  )
+  assert.ok(mit.includes('WITHOUT WARRANTY OF ANY KIND'))
+  const apache = await lic('mdi')
+  assert.ok(apache.includes('Apache License Version 2.0, January 2004'))
+  assert.ok(
+    apache.includes(
+      'TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION',
+    ),
+  )
+  assert.ok(apache.includes('9. Accepting Warranty or Additional Liability.'))
+  assert.ok(apache.includes('END OF TERMS AND CONDITIONS'))
+  const cc = await lic('fa6-brands')
+  assert.ok(cc.includes('Licence: CC-BY-4.0'))
+  assert.ok(cc.includes('Author: Someone'))
+  assert.ok(
+    cc.trimEnd().endsWith(`Source: ${fake.hosts.icons}/fa6-brands.json`),
+  )
+})
+
 test('a button icon fa6-brands:github takes its width and height from the icon', async () => {
   const { dir, doc, o } = await site()
   const r = await fetchFor(
