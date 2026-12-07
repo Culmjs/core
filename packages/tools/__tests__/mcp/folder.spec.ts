@@ -425,7 +425,7 @@ test('a write or an apply after a hand edit is refused with the revision the sit
   ])
 })
 
-test('the tools marked read-only leave the folder as it was, .culm/ included', async () => {
+test('the tools marked read-only leave the folder as it was, .culm/ included', async t => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir)
   const n = (await call('describe')).json.revision as number
@@ -453,9 +453,15 @@ test('the tools marked read-only leave the folder as it was, .culm/ included', a
     ['find', { text: 'Changed' }],
     ['catalogue', { what: 'kinds' }],
     ['diff', { from: n }],
+    ['measure', { pages: ['home'] }],
   ] as const) {
     const r = await call(name, args)
-    assert.equal(r.error, false, `${name} ${JSON.stringify(r.json)}`)
+    if (
+      name === 'measure' &&
+      /No Chrome or Chromium/.test(JSON.stringify(r.json))
+    )
+      t.diagnostic('no Chrome here: measure was not run')
+    else assert.equal(r.error, false, `${name} ${JSON.stringify(r.json)}`)
   }
   assert.deepEqual(await tree(), before)
 })
