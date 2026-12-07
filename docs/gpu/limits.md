@@ -77,7 +77,7 @@ Hand ledger for these exact sources: literals/variable references/return cost 0;
 
 ### Production custom-shader cost table
 
-`checkShader(source, settings)` in `@culmjs/core/document` (also exported from `@culmjs/core`) prices one invocation of `vec4 shade(vec2)`. Source bytes include whitespace and comments as authored, before line-ending normalization; the host prelude and wrapper are excluded. The caps above are inclusive. The checker also limits settings to **16** and nested syntax to **32** levels.
+`checkShader(source, settings)` in `@culmjs/core/document` (also exported from `@culmjs/core`) prices one invocation of `vec4 shade(vec2)`. Source bytes include whitespace and comments as authored, before line-ending normalization; the host prelude and wrapper are excluded. The caps above are inclusive. The checker also limits settings to **16**, nested syntax to **32** levels and the tree of one expression to **128** levels. Each operator in a chain adds a level, so `a+a+…` may have 128 terms; parentheses and vector selections add none. Both are refused with `shader.nesting`. Chrome does not compile a shader whose tree is deeper than 256 levels, and the two limits together stay under that.
 
 The table gives **additional** cost, independent of vector width. Add every operand or argument exactly once. In the signatures, `F` is `float` or a floating vector (`vec2`, `vec3`, `vec4`); `T` is `F` or `int`. Repeating a type letter means the same type throughout that signature.
 

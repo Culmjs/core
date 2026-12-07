@@ -290,12 +290,41 @@ test('nesting is bounded; flat expressions and summarized helper chains are not 
   cost(grouped(31)) // function block is level 1
   rejects_at_source_line(grouped(32), ['shader.nesting', 2, 33, 32])
   assert.equal(
-    cost(shade(`float v=${Array(300).fill('1.').join('+')};`)).ops,
-    301,
+    cost(shade(`float v=${Array(128).fill('1.').join('+')};`)).ops,
+    129,
   )
   let helpers = 'float f0(){return u_time;}\n'
   for (let i = 1; i <= 8; i++)
     helpers += `float f${i}(){return f${i - 1}()+f${i - 1}();}\n`
   cost(helpers + minimal)
   rejects_at_source_line(helpers + shade('f8();'), ['shader.ops', 11, 513, 512])
+})
+
+test('an expression tree deeper than a driver compiles is refused, however it is grouped', () => {
+  const sum = (n: number, term = 'a') => Array(n).fill(term).join('+')
+  const body = (e: string) => shade(`float a=uv.x;\nfloat v=${e};`)
+  cost(body(sum(128)))
+  rejects_at_source_line(body(sum(129)), ['shader.nesting', 3, 129, 128])
+  rejects_at_source_line(body(sum(301)), ['shader.nesting', 3, 129, 128])
+  // Chrome refuses this one too: each chain is 100 long and only 3 groups deep
+  rejects_at_source_line(body(`((${sum(100)})+${sum(100)})+${sum(100)}`), [
+    'shader.nesting',
+    3,
+    129,
+    128,
+  ])
+  cost(body(`(${sum(64)})+(${sum(64)})+(${sum(64)})`))
+  rejects_at_source_line(body(`a+(a*(${sum(126)}))+a`), [
+    'shader.nesting',
+    3,
+    129,
+    128,
+  ])
+  rejects_at_source_line(body(`min(a,-(true?${sum(126)}:a))`), [
+    'shader.nesting',
+    3,
+    129,
+    128,
+  ])
+  cost(body(`vec4(${sum(127)}).xyzw.wzyx.x`))
 })

@@ -1058,9 +1058,23 @@ test('checker-approved GLSL links on a real WebGL2 driver with the typed inputs 
       'float tone(vec2 p){return texture(u_noise,p).r;} vec4 shade(vec2 uv){vec2 p=(uv+u_pointer)/u_resolution;return vec4(mix(u_set_tint,vec3(tone(p)),clamp(u_scroll,0.0,1.0)),1.0);}',
       { tint: { type: 'color', default: '#123456' } },
     ],
+    // The deepest tree the checker admits: every statement level, then the longest sum.
+    [
+      `vec4 shade(vec2 uv){float a=uv.x;float v=a;${'if(a<9.0)'.repeat(31)}v=${Array(128).fill('a').join('+')};return vec4(v);}`,
+      {},
+    ],
   ]
   for (const [source, settings] of fixtures)
     assert.ok(checkShader(source, settings).ok)
+  assert.equal(
+    checkShader(fixtures[3]![0].replace('if(a<9.0)', 'if(a<9.0)if(a<9.0)'), {})
+      .ok,
+    false,
+  )
+  assert.equal(
+    checkShader(fixtures[3]![0].replace('v=a+', 'v=a+a+'), {}).ok,
+    false,
+  )
   const b = await openBrowser()
   assert.ok(b.ok)
   t.after(() => b.browser.close())

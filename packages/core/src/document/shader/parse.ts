@@ -18,6 +18,9 @@ const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/
 const decimalInt = /^(?:0|[1-9][0-9]*)$/
 const intMax = 2147483647
 const maxTokenChars = 1024 // WebGL 2.0: Maximum GLSL Token Size
+// Chrome refuses a shader whose syntax tree is deeper than 256 ("Expression too
+// complex"). 128 leaves room for 32 nested statements, two tree levels each.
+const maxExprDepth = 128
 
 /** The byte gate runs first. Normalize line endings only for parsing, not pricing. */
 function tokenize(source: string): Token[] {
@@ -115,11 +118,17 @@ const precedence = new Map(
 )
 type Binding = { type: Type; counter?: boolean }
 type Target = { token: Token; access: 'writable' | 'readonly' | 'counter' }
-type Expr = { type: Type; cost: Work; target?: Target }
+type Expr = { type: Type; cost: Work; depth: number; target?: Target }
 type Flow = { cost: Work; returns?: boolean }
 type Helper = { type: Value; params: Value[]; cost: Work }
 const matchType = (t: Token, got: Type, want: Type) => {
   if (got !== want) refuse('type', t.line, got, want)
+}
+/** Depth of a tree node over its operands. Parentheses add none: the driver's tree has no node for them. */
+function over(t: Token, ...operands: Expr[]) {
+  const depth = Math.max(0, ...operands.map(e => e.depth)) + 1
+  if (depth > maxExprDepth) refuse('nesting', t.line, depth, maxExprDepth)
+  return depth
 }
 function rejectCounterWrite(target?: Target) {
   if (target?.access === 'counter')
@@ -377,10 +386,15 @@ class Parser {
       const no = this.expr()
       matchType(first, no.type, yes.type)
       if (!isValue(yes.type)) refuse('type', t.line, yes.type, 'value type')
-      return { type: yes.type, cost: branch(cond.cost, yes.cost, no.cost) }
+      return {
+        type: yes.type,
+        cost: branch(cond.cost, yes.cost, no.cost),
+        depth: over(t, cond, yes, no),
+      }
     })
   }
-  // Only strictly higher precedence recurses; a long left-associative sum is flat.
+  // Only strictly higher precedence recurses: a long left-associative sum is flat
+  // for this parser, and one level deeper per operator in the tree it describes.
   private binary(min: number): Expr {
     let left = this.unary()
     for (;;) {
@@ -397,7 +411,11 @@ class Parser {
           `${left.type} ${t.text} ${right.type}`,
           'compatible operands',
         )
-      left = { type, cost: plus(plus(left.cost, right.cost), work(1)) }
+      left = {
+        type,
+        cost: plus(plus(left.cost, right.cost), work(1)),
+        depth: over(t, left, right),
+      }
     }
   }
   private unary(): Expr {
@@ -413,7 +431,7 @@ class Parser {
         if (t.text === '!') matchType(t, e.type, 'bool')
         else if (!isValue(e.type) || e.type === 'bool')
           refuse('type', t.line, e.type, 'numeric operand')
-        return { type: e.type, cost: plus(e.cost, work(1)) }
+        return { type: e.type, cost: plus(e.cost, work(1)), depth: over(t, e) }
       })
     }
     let e = this.primary()
@@ -433,6 +451,7 @@ class Parser {
       e = {
         type,
         cost: plus(e.cost, work(1)),
+        depth: e.depth,
         target:
           e.target && new Set(s).size !== s.length
             ? { token: e.target.token, access: 'readonly' }
@@ -464,10 +483,10 @@ class Parser {
           t.text,
           integer ? 'decimal int32' : 'finite float',
         )
-      return { type: integer ? 'int' : 'float', cost: work() }
+      return { type: integer ? 'int' : 'float', cost: work(), depth: 1 }
     }
     if (this.eat('true') || this.eat('false'))
-      return { type: 'bool', cost: work() }
+      return { type: 'bool', cost: work(), depth: 1 }
     const name = this.name()
     if (this.eat('(')) return this.nested(name, () => this.call(name))
     const local = this.local(name.text)
@@ -480,6 +499,7 @@ class Parser {
     return {
       type,
       cost: work(),
+      depth: 1,
       target: {
         token: name,
         access: local?.counter ? 'counter' : local ? 'writable' : 'readonly',
@@ -487,24 +507,31 @@ class Parser {
     }
   }
   private call(t: Token): Expr {
-    const args: Type[] = []
+    const args: Type[] = [],
+      operands: Expr[] = []
     let cost = work()
     if (!this.eat(')')) {
       do {
         const arg = this.expr()
         cost = plus(cost, arg.cost)
         args.push(arg.type)
+        operands.push(arg)
       } while (this.eat(','))
       this.want(')')
     }
-    const name = t.text
+    const name = t.text,
+      depth = over(t, ...operands)
     if (isValue(name) && constructs(name, args))
-      return { type: name, cost: plus(cost, work(1)) }
+      return { type: name, cost: plus(cost, work(1)), depth }
     const ops = builtinOps.get(name)
     if (ops !== undefined) {
       const type = builtinType(name, args)
       if (type)
-        return { type, cost: plus(cost, work(ops, name === 'texture' ? 1 : 0)) }
+        return {
+          type,
+          cost: plus(cost, work(ops, name === 'texture' ? 1 : 0)),
+          depth,
+        }
     }
     const helper = this.helpers.get(name)
     if (name === this.current)
@@ -515,7 +542,11 @@ class Parser {
       args.length === helper.params.length &&
       args.every((v, i) => v === helper.params[i])
     )
-      return { type: helper.type, cost: plus(plus(cost, work(1)), helper.cost) }
+      return {
+        type: helper.type,
+        cost: plus(plus(cost, work(1)), helper.cost),
+        depth,
+      }
     if (!helper && ops === undefined && !isValue(name))
       refuse('call', t.line, name, 'defined helper or builtin')
     refuse('type', t.line, `${name}(${args.join(',')})`, 'supported signature')
