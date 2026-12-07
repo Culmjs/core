@@ -1,6 +1,6 @@
 # Culm: what it is
 
-Culm is a JavaScript framework that builds websites from data. This page says exactly what exists in the repository today. The package is `@culmjs/core`. It has no runtime dependencies and runs in Node 22+, edge workers and the browser.
+Culm is a JavaScript framework that builds websites from data. This page says exactly what exists in the repository today. The package is `@culmjs/core`. It has no runtime dependencies and runs in Node 22.18 or later, edge workers and the browser.
 
 This page describes the site document, validation, compilation and checked operations in `@culmjs/core`. `@culmjs/tools` provides folder sites, the CLI and [agent authoring over MCP](mcp.md#ordered-json-edits). `@culmjs/webmcp`, experimental, is a plug-in that supplies the tool script for [declared tools](app/actions.md) ([README](../packages/webmcp/README.md)).
 
@@ -353,14 +353,14 @@ Tokens: colours `ink #1c1917`, `canvas #fafaf9`, `brand #b45309`, `muted #57534e
 ### First run
 
 ```sh
-npx @culmjs/tools init my-site
+npx -p @culmjs/tools@beta culm init my-site
 cd my-site
 npm install
 npx culm dev     # serve the site; reloads on save
 npx culm build   # write the site to dist/
 ```
 
-Nothing is on npm yet, so until a release the steps above do not work. From a checkout of this repository, run `npm run pack:all` (it writes four tarballs to `.pack/`; `init` uses the core and tools ones), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
+The packages are a beta, published under the `beta` tag, and they need Node 22.18 or later. To use a checkout of this repository in place of npm, run `npm run pack:all` (it writes four tarballs to `.pack/`; `init` uses the core and tools ones), then `node packages/tools/bin/culm.js init my-site --from .pack`, then `npm install` in `my-site`. `--from <folder>` is a folder that holds `culmjs-core-*.tgz` and `culmjs-tools-*.tgz`; `init` then writes `file:` dependencies on them in place of version numbers. A relative `--from` is resolved against the folder you run the command in.
 
 `culm init <folder> [--from folder]` writes the blank site into a new or empty folder. A folder that holds anything, hidden files included, is refused, and the message lists up to five of the names found. It also writes a `package.json`, a `culm.schema.json` and a `.gitignore` (which excludes `node_modules`, `dist`, the `.dist-build-*` folder a build stages in, and `.culm/`).
 

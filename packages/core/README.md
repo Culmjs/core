@@ -9,7 +9,7 @@
 
 # @culmjs/core
 
-The site document, validation, checked operations and the static compiler behind [Culm](https://culm.dev), the JavaScript framework for websites that an agent builds. No runtime dependencies. It runs in Node 22 or later, edge workers and the browser.
+The site document, validation, checked operations and the static compiler behind [Culm](https://culm.dev), the JavaScript framework for websites that an agent builds. No runtime dependencies. It runs in Node 22.18 or later, edge workers and the browser.
 
 <p>
   <a href="https://www.npmjs.com/package/@culmjs/core"><img alt="npm" src="https://img.shields.io/npm/v/@culmjs/core/beta?label=npm%20beta&color=FF9400&labelColor=262626"></a>
