@@ -88,3 +88,12 @@ test('every package is built before the first publish, so a run after a partial 
   assert.ok(build > 0, 'the publishing job builds every package')
   assert.ok(build < publish.indexOf('npm publish'))
 })
+
+const scripts: Record<string, string> = JSON.parse(
+  readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8'),
+).scripts
+
+test('a test that hangs is stopped and reported: both test scripts set a limit per test', () => {
+  assert.match(scripts.test, /--test-timeout=\d+/)
+  assert.match(scripts['test:browser'], /--test-timeout=\d+/)
+})
