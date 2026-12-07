@@ -104,3 +104,27 @@ test('no root script needs a POSIX shell: no single-quoted glob, no mkdir, rm, c
     assert.doesNotMatch(text, /(^|&&\s*)(mkdir|rm|cp|mv)\s/, name)
   }
 })
+
+test('the unit tests run on the lowest Node the packages allow, on a newer line, and on macOS', () => {
+  const { check } = jobs(ci)
+  const cells = [
+    ...check.matchAll(/- \{ os: ([\w.-]+), node: '([\d.]+)' \}/g),
+  ].map(m => ({ os: m[1], node: m[2] }))
+  const floor = JSON.parse(
+    readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8'),
+  ).engines.node.replace('>=', '')
+  assert.ok(
+    cells.some(c => c.node.startsWith(`${floor}.`)),
+    `no cell on Node ${floor}`,
+  )
+  assert.ok(
+    cells.some(c => Number(c.node.split('.')[0]) > Number(floor.split('.')[0])),
+    'no cell on a newer Node line',
+  )
+  assert.ok(
+    cells.some(c => c.os.startsWith('macos')),
+    'no macOS cell',
+  )
+  assert.match(check, /runs-on: \$\{\{ matrix\.os \}\}/)
+  assert.match(check, /node-version: \$\{\{ matrix\.node \}\}/)
+})

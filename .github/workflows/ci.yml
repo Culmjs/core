@@ -1,5 +1,5 @@
 name: ci
-# release.yml calls this workflow and publishes only when both jobs pass
+# release.yml calls this workflow and publishes only when every job passes
 on:
   push:
   pull_request:
@@ -12,7 +12,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # the lowest Node the packages allow, the next even line, and macOS
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: '22.18.0' }
+          - { os: ubuntu-latest, node: '24' }
+          - { os: macos-latest, node: '22' }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -20,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - run: npm run format-check
