@@ -123,11 +123,12 @@ test('CUJ 4: a person edits a site by hand', async t => {
       { cwd: site, timeout: 60000 },
     )
   } catch (e) {
-    // npm's own words only: the command line in the message says "offline" for every failure
-    const text = (e as { stderr?: string }).stderr ?? ''
-    if (NETWORK.test(text))
+    // npm's own words only: the command line in the message says "offline" for every failure. An install killed by the
+    // limit above says nothing, and a registry that answers that slowly is as good as none.
+    const { stderr = '', killed } = e as { stderr?: string; killed?: boolean }
+    if (killed || NETWORK.test(stderr))
       return t.skip(
-        `npm install needs the npm cache or the network for external dependencies, and has neither: ${text.slice(0, 200)}`,
+        `npm install needs the npm cache or the network for external dependencies, and has neither: ${killed ? 'it did not finish in 60 s' : stderr.slice(0, 200)}`,
       )
     throw e
   }
