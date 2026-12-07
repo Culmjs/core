@@ -221,7 +221,7 @@ export const currentMarkRules =
   }
 /** `rows: lines` on a menu: each entry is its own row with a rule under it, the last without one. */
 export const rowRules = (cls: string) =>
-  `.${cls}{--dot-x:2px}.${cls} a{display:block;padding:13px 0 13px 16px;border-bottom:1px solid var(--s-line)}.${cls} a:last-child{border-bottom:0}`
+  `.${cls}{--dot-x:2px}.${cls} a{display:block;padding-block:13px;padding-inline:16px 0;border-bottom:1px solid var(--s-line)}.${cls} a:last-child{border-bottom:0}`
 
 /** Fine film grain: grey noise from the browser's own turbulence filter, no file. Blended with `overlay` over the box's fill, so it takes the colour of the box. */
 export const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`

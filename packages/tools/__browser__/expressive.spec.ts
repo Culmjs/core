@@ -371,3 +371,25 @@ test('a block hidden in dark stays hidden on a phone in dark and shows in light'
     await page.close()
   }
 })
+
+test('rows lines with a dot mark: the dot sits in the room before the entry, clear of its words, left-to-right and right-to-left', async () => {
+  const marked = (rtl: boolean): SiteDocument => {
+    const doc: SiteDocument = structuredClone(project.loaded.doc!)
+    if (rtl) doc.languages = [{ code: 'ar', dir: 'rtl' }]
+    const nav = find(doc.header, 'header.nav')!
+    nav.props = { ...nav.props, rows: 'lines', currentMark: 'dot' }
+    return doc
+  }
+  const read = `(() => { const a = document.querySelector('nav a[aria-current=page]');
+    const r = document.createRange(); r.selectNodeContents(a); const t = r.getBoundingClientRect();
+    const b = a.getBoundingClientRect(); const x = parseFloat(getComputedStyle(a, '::before').insetInlineStart);
+    const rtl = getComputedStyle(a).direction === 'rtl';
+    const dot = rtl ? [b.right - x - 6, b.right - x] : [b.left + x, b.left + x + 6];
+    return { rtl, clear: dot[1] <= t.left || dot[0] >= t.right, dot, text: [t.left, t.right] } })()`
+  type Got = { rtl: boolean; clear: boolean }
+  for (const rtl of [false, true]) {
+    const got = (await inPage<Got>(marked(rtl), [1280], read))[1280]
+    assert.equal(got.rtl, rtl)
+    assert.ok(got.clear, JSON.stringify(got))
+  }
+})
