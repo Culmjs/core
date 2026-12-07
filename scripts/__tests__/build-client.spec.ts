@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 import { renderClient } from '../build-client.ts'
@@ -26,4 +27,28 @@ test('client.js is self-contained, deterministic and at most 135,000 bytes Brotl
       .sort(),
     ['API_VERSION', 'createRegistry', 'createSurface'],
   )
+})
+
+test('client.js carries the Lucide shapes, so it and the LICENSE of core and surface carry the Lucide and Feather notices', () => {
+  const text = renderClient()
+  assert.ok(text.includes('m22 7-8.991 5.727'), 'the mail icon is bundled')
+  assert.match(
+    text.slice(0, 300),
+    /^\/\*! [^\n]*Lucide[^\n]*ISC[^\n]*Feather[^\n]*MIT[^\n]*LICENSE/,
+  )
+  for (const pkg of ['core', 'surface']) {
+    const licence = readFileSync(
+      new URL(`../../packages/${pkg}/LICENSE`, import.meta.url),
+      'utf8',
+    ).replace(/\s+/g, ' ')
+    for (const part of [
+      'Lucide Contributors 2022',
+      'Cole Bemis 2013-2022',
+      // the ISC permission notice and the MIT one, each needed in all copies
+      'provided that the above copyright notice and this permission notice appear in all copies',
+      'The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software',
+      'CC0 1.0',
+    ])
+      assert.ok(licence.includes(part), `${pkg}/LICENSE lacks: ${part}`)
+  }
 })

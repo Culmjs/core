@@ -19,6 +19,10 @@ export function renderClient(): string {
     minify: true,
     conditions: ['@culmjs/source'],
     legalComments: 'none',
+    // the bundle holds core's icon table, and products copy this one file to their own path
+    banner: {
+      js: '/*! @culmjs/surface, MIT. Includes Lucide icons (ISC) and portions from Feather (MIT): see the LICENSE file of @culmjs/surface. */',
+    },
     write: false,
   }).outputFiles[0].text
 }

@@ -128,6 +128,13 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
       assert.ok(files.includes('package/LICENSE'), `${tar} missing LICENSE`)
       assert.ok(files.includes('package/README.md'), `${tar} missing README.md`)
     }
+    // core and surface ship the Lucide icon shapes, so their LICENSE carries that notice
+    for (const tar of [core, surface])
+      assert.match(
+        run('tar', ['-xzOf', join(packDir, tar), 'package/LICENSE'], tmp),
+        /Lucide\s+Contributors 2022/,
+        `${tar} LICENSE lacks the Lucide notice`,
+      )
     const surfaceFiles = run('tar', ['-tzf', join(packDir, surface)], tmp)
       .split('\n')
       .filter(Boolean)
