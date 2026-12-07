@@ -37,6 +37,8 @@ npx culm dev
 
 `init` writes a blank one-page site. `dev` previews it and reloads on save. `npx culm check` validates every page and measures it in Chrome. `npx culm build` writes the site to `dist/`.
 
+Built pages are tested in Chromium only. [Browsers](docs/overview.md#browsers) lists the browser features a page depends on and what happens without each.
+
 ## Why Culm
 
 - **The agent edits data, not code.** A site is a versioned JSON document: pages, a shared header and footer, reusable components and the look. A change that breaks a rule is refused with the reason, and nothing is written.

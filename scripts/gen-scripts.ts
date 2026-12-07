@@ -18,7 +18,7 @@ import {
 
 const dir = new URL('../packages/core/src/scripts/', import.meta.url)
 
-/** A self-contained typed entry, minified for ES2017 and invoked with fixed arguments. */
+/** A self-contained typed entry, minified to ES2017 syntax (a syntax target: no missing API is added) and invoked with fixed arguments. */
 function shipHost(
   file = 'statesHost',
   name = 'hostStates',
