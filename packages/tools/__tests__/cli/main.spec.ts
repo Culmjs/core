@@ -560,6 +560,23 @@ test('tools index exports exactly the thirteen names', () => {
   ])
 })
 
+test('the index exports the types its functions take and return, and local is the fifth argument', async () => {
+  const dir = await copyFixture('site-basic')
+  const project: tools.Project = await tools.openProject(dir)
+  const loaded: tools.Loaded = project.loaded
+  const none: tools.LoadOptions = {}
+  const o: tools.McpOptions = await tools.folderMcpOptions(
+    dir,
+    project,
+    undefined,
+    undefined,
+    { local: true },
+  )
+  assert.ok(loaded.map)
+  assert.deepEqual(none, {})
+  assert.equal(typeof o.store.commit, 'function')
+})
+
 test('mcp locates a problem in the files as they are now, after a change to them', async () => {
   const dir = await copyFixture('site-basic')
   const client = new Client({ name: 't', version: '0' })
