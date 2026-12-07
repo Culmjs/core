@@ -10,6 +10,7 @@ const read = (name: string) =>
   )
 const ci = read('ci.yml')
 const release = read('release.yml')
+const packages = read('github-packages.yml')
 
 // the text of each job, by name: a job starts at a two-space key under `jobs:`
 const jobs = (workflow: string) => {
@@ -27,6 +28,7 @@ test('every action is pinned to a commit', () => {
   for (const [name, text] of [
     ['ci.yml', ci],
     ['release.yml', release],
+    ['github-packages.yml', packages],
   ]) {
     const uses = [...text.matchAll(/uses:\s*(\S+)/g)].map(m => m[1])
     assert.ok(uses.length > 0, name)
@@ -56,7 +58,28 @@ test('the workflows start read-only; only the publishing job may write', () => {
   const writers = Object.entries(jobs(release))
     .filter(([, text]) => /: write|secrets\./.test(text))
     .map(([name]) => name)
-  assert.deepEqual(writers, ['publish'])
+  assert.deepEqual(writers, ['publish', 'github-packages'])
+  // the second writer only calls github-packages.yml, after npm has the release, and may write packages alone
+  const call = jobs(release)['github-packages']
+  assert.match(call, /needs: publish\n/)
+  assert.match(call, /uses: \.\/\.github\/workflows\/github-packages\.yml/)
+  assert.doesNotMatch(call, /contents: write|id-token|secrets\./)
+  assert.match(top(packages), /\npermissions:\n {2}contents: read\n/)
+  assert.doesNotMatch(top(packages), /:\s*write\b/)
+})
+
+test('GitHub Packages gets the release tarballs of the four scoped packages, and runs nothing of the repository', () => {
+  const { publish } = jobs(packages)
+  assert.match(publish, /packages: write/)
+  assert.doesNotMatch(
+    publish,
+    /contents: write|id-token|actions\/checkout|npm (ci|install|run)/,
+  )
+  assert.deepEqual(loopOver(publish), ['core tools surface webmcp'])
+  assert.match(publish, /gh release download/)
+  assert.match(publish, /registry-url: https:\/\/npm\.pkg\.github\.com/)
+  // the tag input reaches the shell only through env
+  assert.doesNotMatch(publish.slice(publish.indexOf('run: |')), /\$\{\{/)
 })
 
 test('the publishing job waits for the whole of CI, the browser suite included', () => {

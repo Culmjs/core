@@ -84,3 +84,14 @@ jobs:
           else
             gh release create "$TAG" .pack/culmjs-*.tgz --verify-tag --title "$TAG" --generate-notes ${PRERELEASE:+--prerelease}
           fi
+
+  # the same tarballs again, on GitHub Packages; the launcher stays on npm only
+  github-packages:
+    if: github.repository == 'Culmjs/core'
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/github-packages.yml
+    with:
+      tag: ${{ github.ref_name }}

@@ -1,0 +1,54 @@
+name: github-packages
+
+# Publishes the four @culmjs packages of a release to GitHub Packages (npm.pkg.github.com).
+# It publishes the tarballs attached to the GitHub release, the same bytes as on npm, so it builds and runs nothing of the repository.
+# release.yml calls it after each release; run it by hand to publish a release made before it existed.
+# The unscoped culmjs launcher stays on npm only: GitHub Packages holds scoped packages alone.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag, such as v0.0.1-beta.1
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'Culmjs/core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      NODE_AUTH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+
+      - name: Publish the release's tarballs to GitHub Packages
+        run: |
+          version="${TAG#v}"
+          case "$version" in
+            *-*) pre=${version#*-}; tag=${pre%%.*} ;;
+            *) tag=latest ;;
+          esac
+          for dir in core tools surface webmcp; do
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "culmjs-$dir-$version.tgz" -D pkgs --clobber
+            if npm view "@culmjs/$dir@$version" version >/dev/null 2>&1; then
+              echo "@culmjs/$dir@$version is already on GitHub Packages"
+            else
+              npm publish "pkgs/culmjs-$dir-$version.tgz" --tag "$tag"
+            fi
+          done
