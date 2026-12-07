@@ -473,10 +473,11 @@ function oversized(
 
 test('a body past 8 MiB is answered 413 only after the client has sent all of it, so the client reads the status and not a broken pipe', async () => {
   const l = await start()
-  for (const headers of [
+  const each: Record<string, string>[] = [
     { 'content-length': String(12 * 1024 * 1024) },
     { 'transfer-encoding': 'chunked' },
-  ]) {
+  ]
+  for (const headers of each) {
     const o = oversized(l, headers)
     await o.write(11)
     await new Promise(ok => setTimeout(ok, 200))
