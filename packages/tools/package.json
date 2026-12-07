@@ -35,6 +35,11 @@
       "@culmjs/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./cli": {
+      "@culmjs/source": "./src/cli/main.ts",
+      "types": "./dist/cli/main.d.ts",
+      "default": "./dist/cli/main.js"
     }
   },
   "files": [

@@ -86,4 +86,6 @@ Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no ter
 
 It also exports four types: `Project` (what `openProject` returns), `Loaded` and `LoadOptions` (the result and the options of `loadFolder`) and `McpOptions` (what `createMcpServer` takes and `folderMcpOptions` returns).
 
+The sub-path `@culmjs/tools/cli` exports `main(argv)`, the function the `culm` command runs. The [`culmjs`](https://www.npmjs.com/package/culmjs) package calls it, so `npx culmjs init my-site` does what `culm init my-site` does.
+
 It needs `@culmjs/core` as a peer dependency. Its type declarations name Node's own types (`node:stream`, `NonSharedBuffer`), so a TypeScript project that imports it with `skipLibCheck` off also needs `@types/node`; version 22 was checked. See [folder sites](https://github.com/Culmjs/core/blob/main/docs/folder-sites.md) and [the MCP reference](https://github.com/Culmjs/core/blob/main/docs/mcp.md) for the folder format and the agent tools.
