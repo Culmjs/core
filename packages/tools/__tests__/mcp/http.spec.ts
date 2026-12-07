@@ -498,7 +498,10 @@ test('a body past 32 MiB is not read to its end: one declared that long is refus
 
   // never ended: the server stops by itself, with the status or by closing the connection
   const chunked = oversized(l, { 'transfer-encoding': 'chunked' })
-  await chunked.write(40)
+  await chunked.write(20)
+  await new Promise(ok => setTimeout(ok, 200))
+  assert.equal(chunked.state.settled, false, '20 MiB is still being read')
+  await chunked.write(20)
   const got = await chunked.answer
   assert.ok(got === 413 || got instanceof Error, String(got))
   chunked.req.destroy()
