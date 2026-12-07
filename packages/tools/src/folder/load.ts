@@ -761,6 +761,21 @@ async function build(
     bad('site.json must be an object.', 'site.json', [])
     return finish(undefined, data)
   }
+  // A folder states its schema in site.json, and one that states none is at the current schema. No step brings a folder forward yet,
+  // so only the current number loads; a newer one is refused here, before its pages are read as if they were of this schema.
+  const stated = site.schemaVersion
+  if (stated !== undefined && stated !== SCHEMA_VERSION) {
+    bad(
+      !Number.isInteger(stated) || (stated as number) < 1
+        ? '"schemaVersion" must be a whole number, from 1.'
+        : (stated as number) > SCHEMA_VERSION
+          ? `This site is written for schema ${stated as number}; this Culm reads up to ${SCHEMA_VERSION}. Upgrade @culmjs/tools to open it.`
+          : `A folder site at schema ${stated as number} cannot be read by this Culm, which reads schema ${SCHEMA_VERSION}; "schemaVersion" is ${SCHEMA_VERSION} or left out.`,
+      'site.json',
+      ['schemaVersion'],
+    )
+    return finish(undefined, data)
+  }
 
   // Every component of every approved package is part of the document, whether a page uses it or not, so the set of components never
   // depends on which pages use one (a change that removes the last use leaves the document, and what the files load to, the same).

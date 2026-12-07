@@ -1,4 +1,4 @@
-import { type Look, type SiteStyles } from '@culmjs/core'
+import { SCHEMA_VERSION, type Look, type SiteStyles } from '@culmjs/core'
 
 /** The default look of a new site. */
 export const LOOK: Look = {
@@ -217,6 +217,7 @@ export const BLANK_SITE: Record<string, string> = {
   'site.json': `// The site: its look, its text styles, the order of its pages, and its header and footer.
 ${json({
   $schema: './culm.schema.json',
+  schemaVersion: SCHEMA_VERSION,
   name: 'My site',
   centreMaxWidth: true,
   look: LOOK,

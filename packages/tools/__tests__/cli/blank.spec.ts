@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parse } from 'jsonc-parser'
 import { Ajv2020 } from 'ajv/dist/2020.js'
-import { checkLook, checkSiteStyles, compilePage } from '@culmjs/core'
+import {
+  checkLook,
+  checkSiteStyles,
+  compilePage,
+  SCHEMA_VERSION,
+} from '@culmjs/core'
 import { BLANK_SITE, LOOK, STYLES } from '../../src/cli/blank.ts'
 import { init } from '../../src/cli/init.ts'
 import { buildSite } from '../../src/build/bundle.ts'
@@ -78,6 +83,7 @@ test('the three files of BLANK_SITE load, compile and pass the schema with no pr
   ])
   assert.deepEqual(parse(BLANK_SITE['culm.json']!).plugins, [])
   assert.equal(parse(BLANK_SITE['culm.json']!).features.llms, true)
+  assert.equal(parse(BLANK_SITE['site.json']!).schemaVersion, SCHEMA_VERSION)
   const dir = await tmp()
   for (const [file, text] of Object.entries(BLANK_SITE)) {
     await mkdir(dirname(join(dir, file)), { recursive: true })

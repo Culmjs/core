@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { apply, restore } from '@culmjs/core/ops'
 import type { SiteStore } from '@culmjs/core/ops'
+import { SCHEMA_VERSION } from '@culmjs/core'
 import type { Registry, SiteDocument } from '@culmjs/core'
 import { storeContract } from '../../../core/__tests__/ops/storeContract.ts'
 import { text, twoPages } from '../../../core/__tests__/kit.ts'
@@ -908,6 +909,7 @@ test('setSiteStyles edits a site.json that writes only some of the styles, and w
     const { dir, registry } = await project(two())
     const file = join(dir, 'site.json')
     const site = JSON.parse(readFileSync(file, 'utf8'))
+    site.schemaVersion = SCHEMA_VERSION
     site.styles = { textRange: { min: 11, max: 96 } }
     writeFileSync(file, JSON.stringify(site, null, 2) + '\n')
     const store = await fileStore(dir, registry)
@@ -918,6 +920,12 @@ test('setSiteStyles edits a site.json that writes only some of the styles, and w
       req(n, 'a', [{ op: 'setSiteStyles', styles: { [key]: value } }]),
     )
     assert.ok(r.ok, `${key}: ${JSON.stringify(r)}`)
+    // a write leaves the schema version the file states where it is
+    assert.equal(
+      JSON.parse(readFileSync(file, 'utf8')).schemaVersion,
+      SCHEMA_VERSION,
+      key,
+    )
     const now = JSON.parse(readFileSync(file, 'utf8')).styles
     assert.deepEqual(Object.keys(now).sort(), [key, 'textRange'].sort(), key)
     assert.deepEqual(now.textRange, { min: 11, max: 96 }, key)

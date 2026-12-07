@@ -72,6 +72,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 ```jsonc
 {
   "$schema": "./culm.schema.json",
+  "schemaVersion": 2,
   "name": "Corner Bakery",
   "look": {
     /* a Look: id, name, family, brand, ink, bg, fonts, corners, dark */
@@ -88,6 +89,8 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 A site that reads from a web service adds these keys, each described in [app/live-data.md](app/live-data.md): `backends` (the services a page may call), `origins` (`{ "img": [...] }`, the origins images may load from), `values` (state that outlives a view, and the key), `liveSources` (the requests a page may make), `grants` (what a framed island may read, [app/islands.md](app/islands.md)) and `navigation: "swap"` (pages change in place). Each is judged and located like the rest. The sample application in `packages/tools/__browser__/fixtures/app` is a whole site that uses them.
 
 `"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
+
+`schemaVersion` is the schema version the files are written for. `culm init` writes the current one, 2, and a `site.json` without it is read as the current one. A higher number is refused with the advice to upgrade `@culmjs/tools`, so an older Culm never reads a newer folder as its own. Any other value is a problem at the key. No operation writes or changes it.
 
 The `pages` list is the order of the pages. A file in `pages/` that the list does not name is a problem, and so is a name in the list with no file.
 

@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compilePage, validateSite } from '@culmjs/core'
+import { compilePage, SCHEMA_VERSION, validateSite } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { derivedId } from '../../src/folder/ids.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
@@ -252,6 +252,45 @@ test('data/menu.json becomes rows in `data` after checkRows; a row with an unkno
     ),
   )
   assert.equal(l.data.rows.menu, undefined)
+})
+
+test('site.json may say its schema version: the current one loads, a newer one is refused with the upgrade to make, anything else is a problem at the key', async () => {
+  const withVersion = (v: unknown) =>
+    load({
+      'site.json': swap(
+        'site.json',
+        '"name": "Basic"',
+        `"name": "Basic",\n  "schemaVersion": ${JSON.stringify(v)}`,
+      ),
+    })
+  const now = await withVersion(SCHEMA_VERSION)
+  assert.deepEqual(now.problems, [])
+  assert.deepEqual(now.doc, (await load()).doc)
+
+  const cases: [unknown, RegExp][] = [
+    [
+      SCHEMA_VERSION + 1,
+      new RegExp(
+        `schema ${SCHEMA_VERSION + 1}; this Culm reads up to ${SCHEMA_VERSION}\\. Upgrade @culmjs/tools`,
+      ),
+    ],
+    [SCHEMA_VERSION - 1, /cannot be read by this Culm/],
+    ['x', /whole number/],
+    [1.5, /whole number/],
+    [0, /whole number/],
+    [null, /whole number/],
+  ]
+  for (const [v, re] of cases) {
+    const l = await withVersion(v)
+    assert.equal(l.doc, undefined, String(v))
+    assert.equal(l.problems.length, 1, JSON.stringify(l.problems))
+    assert.equal(l.problems[0]!.code, 'INVALID_DOCUMENT')
+    assert.deepEqual(
+      [l.problems[0]!.file, l.problems[0]!.line],
+      ['site.json', 5],
+    )
+    assert.match(l.problems[0]!.message, re)
+  }
 })
 
 test('a missing page file', async () => {

@@ -6,7 +6,7 @@ This page describes the site document, validation, compilation and checked opera
 
 ## The idea in three sentences
 
-A site is one versioned JSON document. People and agents change the document, never page code. Culm checks the document and compiles it to static HTML and CSS, and it compiles nothing from a document that has problems.
+A site is one versioned JSON document. A folder site states the version as `schemaVersion` in `site.json`, and a folder that states none is read as the current version. People and agents change the document, never page code. Culm checks the document and compiles it to static HTML and CSS, and it compiles nothing from a document that has problems.
 
 ## The site document
 
@@ -61,7 +61,7 @@ The site styles can also hold `textRange: { min, max }`, whole numbers from 1 to
 
 `migrate(doc)` runs registered steps from the document's version to the current one. It is pure, never changes its input, refuses a document from a newer version, and reports the path of the first node a step could not migrate. `previewMigration` is the same function under the name a tool uses to show what a migration would do.
 
-The schema version is 2. The one step, from 1 to 2, gives `required: false` to every form or field it cannot show to be visible, because version 2 refuses a hidden required node and version 1 documents could hide a form: one hidden in its own tree (`hide` or `hidden: true` on it or an ancestor), every one inside a component's master, and every one under an instance (slot content), and every one in a page, the header or the footer whose tree, expanded through its components, reaches the element or depth limit (version 2 refuses such a cut tree when it holds required content). The step cannot see what a use does, so it exempts all forms inside components; that only loosens, as version 1 had no such protection. A form on a page that nothing hides gains no field. `restore` migrates an older revision the same way before it checks it.
+The schema version is 2. The one step, from 1 to 2, gives `required: false` to every form or field it cannot show to be visible, because version 2 refuses a hidden required node and version 1 documents could hide a form: one hidden in its own tree (`hide` or `hidden: true` on it or an ancestor), every one inside a component's master, and every one under an instance (slot content), and every one in a page, the header or the footer whose tree, expanded through its components, reaches the element or depth limit (version 2 refuses such a cut tree when it holds required content). The step cannot see what a use does, so it exempts all forms inside components; that only loosens, as version 1 had no such protection. A form on a page that nothing hides gains no field. `restore` migrates an older revision the same way before it checks it, in a store that holds documents. A folder site is not migrated yet: its revisions are file contents, and a `site.json` that states another version is refused, a newer one with the advice to upgrade.
 
 ## Plug-ins
 

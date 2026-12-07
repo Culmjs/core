@@ -1,4 +1,4 @@
-import { KINDS, TOOL_NAME } from '@culmjs/core'
+import { KINDS, SCHEMA_VERSION, TOOL_NAME } from '@culmjs/core'
 import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
 
@@ -267,6 +267,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       type: 'object',
       properties: {
         $schema: str,
+        schemaVersion: { const: SCHEMA_VERSION },
         name: str,
         look: { type: 'object' },
         styles: { type: 'object' },
