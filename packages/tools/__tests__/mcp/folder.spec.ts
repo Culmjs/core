@@ -425,6 +425,41 @@ test('a write or an apply after a hand edit is refused with the revision the sit
   ])
 })
 
+test('the tools marked read-only leave the folder as it was, .culm/ included', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir)
+  const n = (await call('describe')).json.revision as number
+  const ops = [{ op: 'setText', tree: home, id: 'intro', text: 'Changed' }]
+  const first = await call('apply', { baseRevision: n, key: 'one', ops })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  /** Every file under the folder with its bytes and the time it was last written. */
+  const tree = async (rel = ''): Promise<Record<string, string>> => {
+    const out: Record<string, string> = {}
+    for (const e of await readdir(join(dir, rel), { withFileTypes: true })) {
+      const p = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) Object.assign(out, await tree(p))
+      else
+        out[p] =
+          `${(await stat(join(dir, p))).mtimeMs} ${(await readFile(join(dir, p))).toString('base64')}`
+    }
+    return out
+  }
+  const before = await tree()
+  assert.ok(Object.keys(before).some(p => p.startsWith('.culm/')))
+  for (const [name, args] of [
+    ['describe', {}],
+    ['read', { what: 'site' }],
+    ['read', { what: 'page', page: 'home' }],
+    ['find', { text: 'Changed' }],
+    ['catalogue', { what: 'kinds' }],
+    ['diff', { from: n }],
+  ] as const) {
+    const r = await call(name, args)
+    assert.equal(r.error, false, `${name} ${JSON.stringify(r.json)}`)
+  }
+  assert.deepEqual(await tree(), before)
+})
+
 test('apply with a stale base revision is REVISION_CONFLICT and fetches nothing', async () => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })
