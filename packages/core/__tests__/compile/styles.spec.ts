@@ -2347,3 +2347,14 @@ test('divide selectors keep every `of` clause inside the :nth-child parentheses'
     )
   }
 })
+
+test('every window-height rule is followed by the dynamic height, so a phone with its toolbars showing does not scroll a short page', () => {
+  const side = compileStyles(
+    { ...row, id: 'bar', style: { base: { side: 240 } } },
+    ctx(),
+  ).css
+  const rules = [...(BASE_CSS + side).matchAll(/[a-z-]*height:100vh[^}]*/g)]
+  assert.equal(rules.length, 3)
+  for (const [rule] of rules)
+    assert.match(rule, /^(min-height|height):100vh;\1:100dvh(;|$)/)
+})

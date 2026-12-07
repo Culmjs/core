@@ -40,10 +40,10 @@ test('the mixed HTML delivers the priced executable and one inert recoverable mo
 test('the final fixture budgets include all style bodies and the inert body script', async () => {
   const { makePage } = await import('../gpu-spike/pages.ts')
   for (const [name, cssBytes, bodyElements] of [
-    ['control', 7517, 41],
-    ['shader', 7920, 42],
-    ['wasm', 7920, 42],
-    ['mixed', 8416, 58],
+    ['control', 7553, 41],
+    ['shader', 7956, 42],
+    ['wasm', 7956, 42],
+    ['mixed', 8452, 58],
   ] as const) {
     const page = await makePage(name)
     assert.deepEqual(
