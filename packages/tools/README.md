@@ -52,14 +52,19 @@ culm approve <name>                 a person at a terminal approves an added pac
 culm agents on|off                  turn the site's declared tools on (a person at a terminal, who types the
                                     site's name; with no terminal it exits 2) or off
 culm expand <file> <id>             rewrite the short form <id> in <file> as its nodes
-culm render [spec.json | page] --out <file>
-                                    export a standalone node, page or shape as PNG, WebP or SVG
+culm render [spec.json | page] --out <file> [--id node] [--size name|WxH] [--scale 1-4]
+            [--format png|webp|svg] [--transparent] [--dark] [--chrome path]
+                                    export a standalone node, page or shape as PNG, WebP or SVG; --id exports one
+                                    node of the page; --size is square, og, poster, story, wide, icon or
+                                    WIDTHxHEIGHT (16 to 4096 each, default 1200x630); --dark uses the dark scheme
 culm schema                         write culm.schema.json in the project folder
 culm mcp [--port n] [--chrome path] [--full | --sections]
                                     serve 6 JSON tools by default (--full exposes all 12 tools;
                                     --sections serves 5 tools with short write receipts) over stdio;
                                     --port also opens a local port with a token; a folder server
                                     also offers add_package (it cannot approve)
+culm --version                      print the version of @culmjs/tools
+culm --help                         print the commands
 ```
 
 A package is used as `{ "use": "<package>/<component>" }` once approved. `culm.json` holds a person's words about each package, by hand:

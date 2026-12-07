@@ -76,8 +76,12 @@ Commands:
   agents on|off                turn the site's declared tools on (a person at a terminal:
                                it shows them and asks for the site's name, typed) or off
   expand <file> <id>           rewrite the short form <id> in <file> as its nodes
-  render [spec.json | page] --out <file>
-                               export a standalone node/page/shape as PNG, WebP, or SVG
+  render [spec.json | page] --out <file> [--id node] [--size name|WxH] [--scale 1-4]
+         [--format png|webp|svg] [--transparent] [--dark] [--chrome path]
+                               export a standalone node/page/shape as PNG, WebP, or SVG;
+                               --id exports one node of the page; --size is square, og,
+                               poster, story, wide, icon or WIDTHxHEIGHT (16 to 4096 each,
+                               default 1200x630); --dark uses the dark scheme
   schema                       write culm.schema.json in the project folder
   mcp [--port n] [--chrome path] [--full | --sections]
                                JSON authoring by default; --full exposes the low-level tools;

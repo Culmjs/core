@@ -1305,7 +1305,25 @@ test('--version prints the version of @culmjs/tools and needs no project', async
     out: `${version}\n`,
     err: '',
   })
-  assert.match((await run(['--help'], empty)).out, /--version/)
+  const help = (await run(['--help'], empty)).out
+  assert.match(help, /--version/)
+  // every option the command takes is in its help
+  for (const flag of [
+    'from',
+    'port',
+    'chrome',
+    'classes',
+    'full',
+    'sections',
+    'out',
+    'id',
+    'size',
+    'scale',
+    'format',
+    'transparent',
+    'dark',
+  ])
+    assert.ok(help.includes(`--${flag}`), flag)
 })
 
 test('a port another program holds is said in a line that names the port and --port', async () => {

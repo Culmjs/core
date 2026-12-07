@@ -14,7 +14,7 @@ This page is the behaviour reference for the `features.llms` setting. It makes t
 - **Existing projects stay off.** A `culm.json` without the key is the same as `false`.
 - **With it off, the build output is byte-equal to a build before the setting existed.** `packages/tools/__tests__/build/bundle.spec.ts` checks every file of the `site-basic` build against a recorded set of hashes, for no `features`, `{ "llms": false }` and `{ "llms": false, "gpu": false }`.
 - With it on, the build adds files and changes none: `culm-manifest.json` and every other file are byte-equal to the off build (same test file, "llms on").
-- `culm dev` and `culm measure` do not write them (`measure/run.ts` compiles the site without them). This is a known gap.
+- `culm dev` and `culm check` do not write them (`measure/run.ts` compiles the site without them). This is a known gap.
 
 ## The files
 
