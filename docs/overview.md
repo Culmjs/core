@@ -276,13 +276,14 @@ Each of these validates first. If the document, the rows or an option has a prob
 
 Every check and every browser test in this repository runs in Chromium. No test runs in Safari or Firefox, so what a built page does there is not measured.
 
-A built page depends on these browser features. An engine without one of them does what the right column says; no version numbers are given, because none were tested.
+A built page depends on browser features that include these. The list is not complete. An engine without one of them does what the right column says, as read from the emitted CSS and scripts; no version numbers are given, because none were tested.
 
 | Feature                                              | Used by                                                    | Without it                                              |
 | ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------- |
 | `color-mix()`                                        | the base CSS of every page (muted text, rules)             | those colours are not set; there is no fallback         |
 | `:has()`                                             | a side header, a revealed footer, `fitWidth`, a GPU region | the layout that rule sets is not applied                |
 | The `popover` attribute and `:popover-open`          | a popover layer                                            | the layer is always shown                               |
+| Container queries (`container-type`, `cqw`)          | `fitWidth`                                                 | the line is not sized to its parent                     |
 | `@property`                                          | motion that moves on both axes, and fades                  | that motion does not run as written; not tested         |
 | Scroll-driven animations (`animation-timeline`)      | motion linked to scroll                                    | the rule is inside `@supports`; the content still shows |
 | `Object.hasOwn`                                      | the live script, and one read in the islands script        | the live script stops; no value or live node works      |
