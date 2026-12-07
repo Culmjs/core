@@ -90,7 +90,7 @@ test('a newer document is refused', () => {
   const r = migrate(v(9))
   assert.ok(!r.ok)
   assert.equal(r.problem.code, 'INVALID_DOCUMENT')
-  assert.match(r.problem.message, /newer/)
+  assert.match(r.problem.message, /newer.*upgrade @culmjs\/core/)
 })
 
 test('a missing or non-integer version, or a non-object, is refused', () => {
@@ -268,7 +268,7 @@ test('a version 2 document passes through, and a version 3 document is refused',
   assert.deepEqual(ok.doc, d)
   const r = migrate({ ...d, schemaVersion: 3 })
   assert.ok(!r.ok)
-  assert.match(r.problem.message, /newer/)
+  assert.match(r.problem.message, /newer.*upgrade @culmjs\/core/)
 })
 
 test('a malformed version 1 document migrates without a throw, and validation reports it later', () => {

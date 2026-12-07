@@ -292,7 +292,7 @@ function readManifest(
     fail('The "schema" is the whole number of the schema version.', 'schema')
   else if ((v.schema as number) > SCHEMA_VERSION)
     fail(
-      `This package is written for schema ${v.schema as number}; this Culm reads up to ${SCHEMA_VERSION}.`,
+      `This package is written for schema ${v.schema as number}; this Culm reads up to ${SCHEMA_VERSION}. Upgrade @culmjs/tools to use it.`,
       'schema',
     )
   if (v.note !== undefined && typeof v.note !== 'string')

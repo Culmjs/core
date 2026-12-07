@@ -768,7 +768,7 @@ test('older_schema_migrates: a manifest with schema 1 loads through migrate in m
   assert.equal(a.ok, false)
   assert.match(
     JSON.stringify(!a.ok && a.problems),
-    /schema 99; this Culm reads up to 2/,
+    /schema 99; this Culm reads up to 2\. Upgrade @culmjs\/tools/,
   )
   const h = await withShop()
   const m = join(h, 'packages/shop/culm-package.json')

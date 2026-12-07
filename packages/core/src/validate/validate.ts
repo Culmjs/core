@@ -169,7 +169,7 @@ export function checkDocument(
   if (v !== SCHEMA_VERSION)
     return bad(
       typeof v === 'number' && v > SCHEMA_VERSION
-        ? `The document is from a newer schema version (${v}) than this one (${SCHEMA_VERSION}).`
+        ? `The document is from a newer schema version (${v}) than this one (${SCHEMA_VERSION}); upgrade @culmjs/core and @culmjs/tools to open it.`
         : 'The document has no valid schemaVersion.',
       'schemaVersion',
     )

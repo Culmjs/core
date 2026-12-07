@@ -148,7 +148,7 @@ function run(
   const from = version as number
   if (from > target) {
     return refuse(
-      `The document is from a newer schema version (${from}) than this one (${target})`,
+      `The document is from a newer schema version (${from}) than this one (${target}); upgrade @culmjs/core and @culmjs/tools to open it`,
     )
   }
   let current: unknown

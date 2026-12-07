@@ -57,7 +57,7 @@ test('INVALID_DOCUMENT: not an object, wrong version, unknown top-level field', 
     assert.ok(codes(d).includes('INVALID_DOCUMENT'), JSON.stringify(d))
   const newer = validateSite({ ...base(), schemaVersion: 3 }, reg)
   assert.equal(newer.length, 1)
-  assert.match(newer[0].message, /newer/)
+  assert.match(newer[0].message, /newer.*upgrade @culmjs\/core/)
   const extra = validateSite({ ...base(), extra: 1 }, reg)
   assert.equal(extra[0].path, 'extra')
 })
