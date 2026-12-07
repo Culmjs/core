@@ -23,7 +23,7 @@ const TOKEN: SiteValue = {
   name: 'token',
   type: 'text',
   initial: '',
-  keep: 'view',
+  keep: 'tab',
   secret: { backend: 'api' },
 }
 const LOGIN: LiveSource = {
@@ -327,6 +327,48 @@ test('a goTo names a page of the site; at most one in a list', () => {
   )
   assert.deepEqual(
     found(withLive({ ...SIGN_IN, else: [{ goTo: 'home' }] })),
+    [],
+  )
+})
+
+test('a list that stores into a view value and then goes to a page needs navigation swap: a full load would drop the value', () => {
+  const view = { values: [{ ...TOKEN, keep: 'view' as const }] }
+  const p = one(
+    site([form(SIGN_IN)], view),
+    'INVALID_NODE',
+    'live.then.0.store',
+    'f',
+  )
+  assert.match(p.message, /tab/)
+  assert.match(p.message, /swap/)
+  // with pages that change in place the value survives, and a store with no goTo never leaves the page
+  assert.deepEqual(
+    found(site([form(SIGN_IN)], { ...view, navigation: 'swap' })),
+    [],
+  )
+  assert.deepEqual(
+    found(
+      site(
+        [form({ ...SIGN_IN, then: [{ store: 'token', field: 'token' }] })],
+        view,
+      ),
+    ),
+    [],
+  )
+  // the two lists are judged apart: only one of them runs
+  assert.deepEqual(
+    found(
+      site(
+        [
+          form({
+            ...SIGN_IN,
+            then: [{ store: 'token', field: 'token' }],
+            else: [{ goTo: 'home' }],
+          }),
+        ],
+        view,
+      ),
+    ),
     [],
   )
 })

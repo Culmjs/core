@@ -19,6 +19,7 @@ import { startDev } from '../src/dev/server.ts'
 import { openProject } from '../src/folder/project.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
 import { MIME } from '../src/shared.ts'
+import { startBackend } from './fixtures/backend.ts'
 
 const registry = createRegistry({ gpu: { enabled: true } })
 const links = {
@@ -212,6 +213,70 @@ test('values_survive: a view value set on one page is still set after a swap, an
   await p.evaluate(`location.reload()`)
   await until(p, `window.__same===undefined && window.__culm`)
   assert.equal(await p.evaluate(`__culm.get('q')`), '')
+  assert.deepEqual(p.errors, [])
+})
+
+test('go_to_keeps_view_value: a sign-in that stores a view key and goes to a page arrives signed in, with no new document', async t => {
+  const api = await startBackend()
+  t.after(() => api.close())
+  const doc = site({
+    backends: [{ name: 'api', url: api.url }],
+    liveSources: [
+      { name: 'login', backend: 'api', path: '/login', method: 'POST' },
+    ],
+    values: [
+      { name: 'q', type: 'text', initial: '', keep: 'view' },
+      {
+        name: 'token',
+        type: 'text',
+        initial: '',
+        keep: 'view',
+        secret: { backend: 'api' },
+      },
+    ],
+  })
+  doc.pages[0]!.root.children!.push({
+    id: 'signin',
+    kind: 'form',
+    name: 'signin',
+    slot: {},
+    live: {
+      source: 'login',
+      load: 'submit',
+      send: { password: { field: 'pw' } },
+      then: [{ store: 'token', field: 'token' }, { goTo: 'about' }],
+    },
+    children: [
+      {
+        id: 'pw',
+        kind: 'field',
+        name: 'pw',
+        slot: {},
+        props: { key: 'pw', input: 'password' },
+      },
+    ],
+  })
+  const { p, origin } = await open(t, doc)
+  await mark(p)
+  await p.evaluate(
+    `const f=document.querySelector('[data-key=pw]');f.value='ok';f.form.requestSubmit()`,
+  )
+  await until(
+    p,
+    `document.querySelector('main').textContent.includes('About page')`,
+  )
+  assert.equal(await p.evaluate('location.href'), `${origin}/about/`)
+  assert.ok(await same(p), 'a swap, not a load')
+  assert.equal(await p.evaluate(`__culm.get('token')`), 'set')
+  assert.equal(
+    await p.evaluate(`document.documentElement.getAttribute('data-v-token')`),
+    'set',
+  )
+  // the link the script clicked is not left in the page
+  assert.equal(
+    await p.evaluate(`document.querySelectorAll('body>a').length`),
+    0,
+  )
   assert.deepEqual(p.errors, [])
 })
 

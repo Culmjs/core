@@ -30,7 +30,7 @@ These are fixed. Each one is a limit on what a site can say.
 - **`field` only on a form.** A `{ field }` entry is allowed only on a `form` node (the live setting sits on the form itself), and is read from the field whose `key` it names when the request is sent.
 - **No password in a `GET`.** A `{ field }` that names a password field on a `GET` source is refused at validation (`POLICY_VIOLATION`), so a password cannot land in a URL, a log or a history. Use a `POST` source.
 - **A live list supports `repeat.max` only.** `filter`, `exclude`, `sort`, `group`, `skip` and a nested repeat on a live list are refused (`UNSUPPORTED_CAPABILITY`): the backend does these through `send`. `repeat.source` still names a data source, which gives the field names the bindings are checked against and the sample rows an editor shows. A list also stops at the smaller of `repeat.max` and an equal share of the 2,000-element page ceiling.
-- **Replies run in the order listed, and `goTo` runs last.** A reply is one of `{ store, field }` (keep a field of the answer in a value), `{ clear }` (clear a value), `{ show, is }` (set a state) and `{ goTo }` (go to a named page of the site). There is at most one `goTo` per list, and it is not an address: it names a page, and a page that is off or has no safe address has no entry, so the script does nothing for it.
+- **Replies run in the order listed, and `goTo` runs last.** A reply is one of `{ store, field }` (keep a field of the answer in a value), `{ clear }` (clear a value), `{ show, is }` (set a state) and `{ goTo }` (go to a named page of the site). There is at most one `goTo` per list, and it is not an address: it names a page, and a page that is off or has no safe address has no entry, so the script does nothing for it. The script goes there as a click on a link does: with `navigation: "swap"` the page changes in place and a `view` value stored by the same list is still set on arrival; any full load drops it. So a list that stores into a `view` value and has a `goTo` is refused on a site without `navigation: "swap"`: keep that value for the `tab`.
 - **What an error is.** A network error, a status outside 200 to 299, a body that is not JSON, or a `rows` that is not a list sets the node's state to `error` and runs `else`. An HTML answer is an error and none of it enters the page.
 - **Superseded replies are dropped.** Each node keeps a request counter. A new request aborts the one in flight, and a reply whose counter is not the latest is ignored.
 - **A value change reloads once, after 300 ms.** A live node reloads when a value named in its `send` changes, 300 ms after the last change. A form does not: it waits for its own submit.
@@ -47,7 +47,7 @@ A live node holds the reserved state `live` with values `loading`, `ready`, `emp
 
 `keep` says how long a value lives:
 
-- **`view`**: in the page's memory. It survives an in-place page change, and is gone on a reload or a new visit.
+- **`view`**: in the page's memory. It survives an in-place page change, and is gone on a reload, a new visit or any full page load (see [Changing pages in place](#changing-pages-in-place) for when a change is not in place).
 - **`tab`**: in `sessionStorage`. It survives a reload and is gone when the tab closes.
 - **`visits`**: in `localStorage`. It survives visits.
 
@@ -91,7 +91,7 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,318 bytes, held to 2,500.
+Cost: the navigation script is 2,348 bytes, held to 2,500.
 
 ## Bytes
 
@@ -99,11 +99,11 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 | Script            | Bytes | Ceiling |
 | ----------------- | ----: | ------: |
-| live              | 5,026 |   6,000 |
-| navigation        | 2,318 |   2,500 |
-| islands (+broker) | 2,719 |   3,500 |
+| live              | 5,029 |   6,000 |
+| navigation        | 2,348 |   2,500 |
+| islands (+broker) | 2,735 |   3,500 |
 | a frame's runtime |   714 |       - |
 
-The three scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,777 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,698 by the build's own page figures (5,026 + 2,318 + 2,719 + 921 for the two modules + 714), 302 under the ceiling; the items and account pages are 10,714.
+The three scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,826 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,747 by the build's own page figures (5,029 + 2,348 + 2,735 + 921 for the two modules + 714), 253 under the ceiling; the items and account pages are 10,763.
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,000 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.

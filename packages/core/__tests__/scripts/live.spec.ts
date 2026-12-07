@@ -13,6 +13,7 @@ class El {
   ls = new Map<string, Fn[]>()
   value = ''
   text = ''
+  href = ''
   content?: El
   constructor(
     public tag: string,
@@ -44,6 +45,15 @@ class El {
     k.parent = this
     this.kids.push(k)
     return k
+  }
+  append(k: El) {
+    this.appendChild(k)
+  }
+  /** A click on a link that is in the page goes where the link says; one that is not in the page reaches nothing. */
+  click() {
+    if (this.tag !== 'a' || !this.isConnected) return
+    clicked.push(this.href)
+    log.push('goTo=' + this.href)
   }
   insertBefore(k: El, ref: El) {
     k.parent = this
@@ -113,6 +123,7 @@ class El {
   }
 }
 let log: string[] = []
+let clicked: string[] = []
 let prevented = 0
 
 type Call = {
@@ -174,20 +185,10 @@ function rig(
   }
   const session = store(o.deny === 'session', o.stored)
   const local = store(o.deny === 'local')
-  const where = { href: 'https://x.test/here' }
-  const nav: string[] = []
+  const nav: string[] = (clicked = [])
   const w = {
-    get location() {
-      return new Proxy(where, {
-        set(_t, k, v) {
-          if (k === 'href') {
-            nav.push(v)
-            log.push('goTo=' + v)
-          }
-          return true
-        },
-      })
-    },
+    // the script reads the address; a page change is a click on a link, never an address it sets
+    location: Object.freeze({ href: 'https://x.test/here' }),
     fetch: (url: string, init: Call['init']) =>
       new Promise((resolve, reject) => {
         const n = calls.length
@@ -235,6 +236,8 @@ function rig(
   }
   const doc = {
     documentElement: html,
+    body,
+    createElement: (tag: string) => new El(tag),
     getElementById: (i: string) => html.querySelector(`[id=${i}]`),
     querySelectorAll: (s: string) => html.querySelectorAll(s),
     querySelector: (s: string) => html.querySelector(s),
@@ -397,6 +400,8 @@ test('replies_run_in_order_goTo_last', async () => {
   assert.ok(at('data-v-q=') > at('data-s-done=on'))
   assert.ok(at('goTo=/next/') > at('data-v-q='))
   assert.equal(log.at(-1), 'goTo=/next/')
+  // the link it clicked does not stay in the page
+  assert.deepEqual(r.body.querySelectorAll('a'), [])
   // a secret reads only as set or unset, never as its text
   assert.equal(r.culm().get('token'), 'set')
   // a goTo with no entry in the page config does nothing

@@ -188,7 +188,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         else if (r.show != null) {
           const h = e.closest('[data-s-' + r.show + ']')
           if (h) h.setAttribute('data-s-' + r.show, r.is)
-        } else if (has(C.pages, r.goTo)) w.location.href = C.pages[r.goTo]
+        } else if (has(C.pages, r.goTo)) {
+          // a click on a link, not an address set: the navigation script, where the site has it, changes the page in place and the values stay
+          const a = d.createElement('a')
+          a.href = C.pages[r.goTo]
+          d.body.append(a)
+          a.click()
+          a.remove()
+        }
       })
 
   const run = (e: H): void => {

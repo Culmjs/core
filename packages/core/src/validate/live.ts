@@ -38,6 +38,7 @@ export const appScope = (doc: SiteDocument): AppScope => ({
   values: new Map((doc.values ?? []).map(v => [v.name, v])),
   sources: new Map((doc.liveSources ?? []).map(s => [s.name, s])),
   pages: new Set(doc.pages.map(p => p.id)),
+  swap: doc.navigation === 'swap',
 })
 
 /** The state `live` of this node or the nearest node around it that has a live setting. */
@@ -270,6 +271,7 @@ function checkReplies(
       'RESOURCE_LIMIT_EXCEEDED',
     )
   let goTos = 0
+  let viewStore: string | undefined
   list.forEach((r: unknown, i) => {
     const at = `${base}.${i}`
     if (!isObj(r)) return say('A reply must be an object.', at)
@@ -278,6 +280,8 @@ function checkReplies(
         say('A store reply is { store, field }.', at)
       else if (typeof r.store !== 'string' || !c.app.values.has(r.store))
         say('It stores into a value the site has not declared.', `${at}.store`)
+      else if (c.app.values.get(r.store)!.keep === 'view')
+        viewStore ??= `${at}.store`
     } else if ('clear' in r) {
       if (!only(r, ['clear'])) say('A clear reply is { clear }.', at)
       else if (typeof r.clear !== 'string' || !c.app.values.has(r.clear))
@@ -304,6 +308,11 @@ function checkReplies(
         say('A list of replies has one goTo at most.', `${at}.goTo`)
     } else say('A reply is store, clear, show or goTo.', at)
   })
+  if (viewStore && goTos && !c.app.swap)
+    say(
+      'It stores into a value kept for the view and then goes to a page, which loads in full and drops the value: keep the value for the "tab", or set the site\'s navigation to "swap".',
+      viewStore,
+    )
 }
 
 /** What a trigger's `value`, `clear` and `load` actions name. A message, with a code other than INVALID_NODE when it has one; null when fine. */

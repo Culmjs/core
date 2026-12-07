@@ -19,7 +19,7 @@ const TOKEN = {
   name: 'token',
   type: 'text',
   initial: 'seed-secret',
-  keep: 'view',
+  keep: 'tab',
   secret: { backend: 'api' },
 }
 const FILTER = { name: 'who', type: 'text', initial: 'you', keep: 'tab' }
@@ -249,7 +249,7 @@ test('live, values and liveSources are accepted in the full, compact and section
   const rev = (await doc(store)).revision
   const c = await sections('write', {
     baseRevision: rev,
-    jsx: `<Site liveSources={[{ name: 'login', backend: 'api', path: '/login', method: 'POST' }, { name: 'list', backend: 'api', path: '/items' }]} values={[{ name: 'token', type: 'text', initial: 'seed-secret', keep: 'view', secret: { backend: 'api' } }, { name: 'who', type: 'text', initial: 'you', keep: 'tab' }]} />
+    jsx: `<Site liveSources={[{ name: 'login', backend: 'api', path: '/login', method: 'POST' }, { name: 'list', backend: 'api', path: '/items' }]} values={[{ name: 'token', type: 'text', initial: 'seed-secret', keep: 'tab', secret: { backend: 'api' } }, { name: 'who', type: 'text', initial: 'you', keep: 'tab' }]} />
 <Page path="/" title="Home">
   <Form id="f" live={{ source: 'login', load: 'submit', send: { email: { field: 'email' } }, then: [{ clear: 'who' }] }}>
     <Field id="em" key="email" input="email" />

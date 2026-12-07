@@ -30,6 +30,8 @@ export type AppScope = {
   values: ReadonlyMap<string, SiteValue>
   sources: ReadonlyMap<string, LiveSource>
   pages: ReadonlySet<string>
+  /** Whether pages change in place (`navigation: 'swap'`), so a value kept for the view outlives a `goTo`. */
+  swap: boolean
 }
 export type Bad = { message: string; code?: Code; path?: string }
 export const bad = (message: string, code?: Code, path?: string): Bad => ({
