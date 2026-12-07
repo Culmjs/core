@@ -15,16 +15,22 @@ class BodyTooLarge extends Error {
   }
 }
 
+// A client that is still sending when the 413 arrives may see a broken pipe in place of the status,
+// so a body over the limit is read to its end and dropped; past READ_CAP the server stops reading.
+const READ_CAP = 4 * MAX_BODY
+
 const body = async (req: IncomingMessage): Promise<unknown> => {
   const declared = Number(req.headers['content-length'])
-  if (Number.isFinite(declared) && declared > MAX_BODY) throw new BodyTooLarge()
+  if (Number.isFinite(declared) && declared > READ_CAP) throw new BodyTooLarge()
   const parts: Buffer[] = []
   let size = 0
   for await (const c of req) {
     size += (c as Buffer).length
-    if (size > MAX_BODY) throw new BodyTooLarge()
-    parts.push(c as Buffer)
+    if (size > READ_CAP) throw new BodyTooLarge()
+    if (size > MAX_BODY) parts.length = 0
+    else parts.push(c as Buffer)
   }
+  if (size > MAX_BODY) throw new BodyTooLarge()
   return JSON.parse(Buffer.concat(parts).toString('utf8'))
 }
 

@@ -429,6 +429,80 @@ test('an initialize request exceeding 8 MiB is refused with 413 (both Content-Le
   assert.equal(chunkedStatus, 413)
 })
 
+// a request over the limit, open and with its headers sent; `answer` settles with the status, or with the connection's error
+function oversized(
+  l: { port: number; token: string },
+  headers: Record<string, string>,
+) {
+  const state = { settled: false }
+  let req!: http.ClientRequest
+  const answer = new Promise<number | Error>(resolve => {
+    const done = (v: number | Error) => {
+      state.settled = true
+      resolve(v)
+    }
+    req = http.request(
+      {
+        host: '127.0.0.1',
+        port: l.port,
+        method: 'POST',
+        path: '/',
+        headers: {
+          host: `127.0.0.1:${l.port}`,
+          authorization: `Bearer ${l.token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...headers,
+        },
+      },
+      res => {
+        res.resume()
+        res.on('end', () => done(res.statusCode ?? 0))
+      },
+    )
+    req.on('error', done)
+  })
+  const MIB = Buffer.alloc(1024 * 1024, 0x61)
+  // writes n MiB, each chunk handed to the socket before the next; stops when the answer is in
+  const write = async (n: number) => {
+    for (let i = 0; i < n && !state.settled; i++)
+      await new Promise<void>(ok => req.write(MIB, () => ok()))
+  }
+  return { req, answer, state, write }
+}
+
+test('a body past 8 MiB is answered 413 only after the client has sent all of it, so the client reads the status and not a broken pipe', async () => {
+  const l = await start()
+  for (const headers of [
+    { 'content-length': String(12 * 1024 * 1024) },
+    { 'transfer-encoding': 'chunked' },
+  ]) {
+    const o = oversized(l, headers)
+    await o.write(11)
+    await new Promise(ok => setTimeout(ok, 200))
+    assert.equal(o.state.settled, false, JSON.stringify(headers))
+    o.req.end(Buffer.alloc(1024 * 1024, 0x61))
+    assert.equal(await o.answer, 413, JSON.stringify(headers))
+  }
+})
+
+test('a body past 32 MiB is not read to its end: one declared that long is refused before it is sent, and a chunked one is cut off', async () => {
+  const l = await start()
+  const declared = oversized(l, {
+    'content-length': String(40 * 1024 * 1024),
+  })
+  declared.req.flushHeaders()
+  assert.equal(await declared.answer, 413)
+  declared.req.destroy()
+
+  // never ended: the server stops by itself, with the status or by closing the connection
+  const chunked = oversized(l, { 'transfer-encoding': 'chunked' })
+  await chunked.write(40)
+  const got = await chunked.answer
+  assert.ok(got === 413 || got instanceof Error, String(got))
+  chunked.req.destroy()
+})
+
 test('session eviction follows LRU order so an active first session survives past 64 sessions', async () => {
   const l = await start()
   const initSession = async () =>
