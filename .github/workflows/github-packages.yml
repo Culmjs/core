@@ -49,6 +49,6 @@ jobs:
             if npm view "@culmjs/$dir@$version" version >/dev/null 2>&1; then
               echo "@culmjs/$dir@$version is already on GitHub Packages"
             else
-              npm publish "pkgs/culmjs-$dir-$version.tgz" --tag "$tag"
+              npm publish "./pkgs/culmjs-$dir-$version.tgz" --tag "$tag"
             fi
           done
