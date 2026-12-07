@@ -35,9 +35,9 @@ Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs
 ## Server mode
 
 ```ts
-import { readFileSync } from 'node:fs'
 import { createRegistry } from '@culmjs/core'
 import { createSurface } from '@culmjs/surface'
+import { loadFolder, openProject } from '@culmjs/tools'
 
 const registry = createRegistry()
 const profile = {
@@ -48,8 +48,9 @@ const profile = {
   depth: 6,
 }
 
-// `look` is a Culm site's `look`, from its site.json
-const look = JSON.parse(readFileSync('site.json', 'utf8')).look
+// `look` is a Culm site's `look`. A site.json may hold comments, so `@culmjs/tools` reads the site's folder (here the working folder)
+const project = await openProject('.')
+const look = (await loadFolder('.', project.registry)).doc!.look
 const made = createSurface({ registry, profile, look })
 if (!made.ok) throw new Error(made.problems[0].message)
 const { surface } = made
@@ -70,7 +71,7 @@ if (result.ok) {
 }
 ```
 
-`createSurface`, `apply` and `setData` are synchronous and return problems. They never throw.
+The sample reads the look with `@culmjs/tools` (`npm install @culmjs/tools@beta`); a product that has its look from elsewhere does not need it. `createSurface`, `apply` and `setData` are synchronous and return problems. They never throw.
 
 Options of `createSurface`:
 
@@ -155,11 +156,13 @@ stream.close()
 In the browser, queue the patches and apply them in one animation frame. `view.patch` stays synchronous; the frame only groups the work:
 
 ```ts
-const queue = []
+import type { Patch } from '@culmjs/surface'
+
+const queue: Patch[] = []
 let waiting = false
 let asked = false
 
-function receive(patches) {
+function receive(patches: Patch[]) {
   queue.push(...patches)
   if (waiting) return
   waiting = true
