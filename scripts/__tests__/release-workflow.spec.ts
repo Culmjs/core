@@ -97,3 +97,10 @@ test('a test that hangs is stopped and reported: both test scripts set a limit p
   assert.match(scripts.test, /--test-timeout=\d+/)
   assert.match(scripts['test:browser'], /--test-timeout=\d+/)
 })
+
+test('no root script needs a POSIX shell: no single-quoted glob, no mkdir, rm, cp or mv', () => {
+  for (const [name, text] of Object.entries(scripts)) {
+    assert.doesNotMatch(text, /'[^']*\*[^']*'/, name)
+    assert.doesNotMatch(text, /(^|&&\s*)(mkdir|rm|cp|mv)\s/, name)
+  }
+})
