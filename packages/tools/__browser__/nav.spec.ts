@@ -188,7 +188,7 @@ async function visit(p: Page, href: string, copy: string) {
   await p.evaluate(`document.querySelector('a[href="${href}"]').click()`)
   await until(
     p,
-    `document.querySelector('main').textContent.includes(${JSON.stringify(copy)})`,
+    `document.querySelector('main')?.textContent.includes(${JSON.stringify(copy)})`,
   )
 }
 /** A mark on the window that only a swap (no new document) keeps. */
@@ -269,7 +269,7 @@ test('go_to_keeps_view_value: a sign-in that stores a view key and goes to a pag
   )
   await until(
     p,
-    `document.querySelector('main').textContent.includes('About page')`,
+    `document.querySelector('main')?.textContent.includes('About page')`,
   )
   assert.equal(await p.evaluate('location.href'), `${origin}/about/`)
   assert.ok(await same(p), 'a swap, not a load')
@@ -371,7 +371,7 @@ test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the 
   await p.evaluate(`history.back()`)
   await until(
     p,
-    `location.pathname==='/about/' && document.querySelector('main').textContent.includes('About page')`,
+    `location.pathname==='/about/' && document.querySelector('main')?.textContent.includes('About page')`,
   )
   await mark(p)
   await visit(p, '/states/', 'Flip')
@@ -403,7 +403,7 @@ test('tool_page_full_load: a link to or from a page with a tool loads in full; b
   await p.evaluate(`document.querySelector('a[href="/mail/"]').click()`)
   await until(
     p,
-    `location.pathname==='/mail/' && window.__same===undefined && document.readyState==='complete' && document.querySelector('main').textContent.includes('Mail page')`,
+    `location.pathname==='/mail/' && window.__same===undefined && document.readyState==='complete' && document.querySelector('main')?.textContent.includes('Mail page')`,
     'a new document for the tool page',
   )
   // from the tool page: a new document again
@@ -411,7 +411,7 @@ test('tool_page_full_load: a link to or from a page with a tool loads in full; b
   await p.evaluate(`document.querySelector('a[href="/about/"]').click()`)
   await until(
     p,
-    `location.pathname==='/about/' && window.__same===undefined && document.readyState==='complete' && document.querySelector('main').textContent.includes('About page')`,
+    `location.pathname==='/about/' && window.__same===undefined && document.readyState==='complete' && document.querySelector('main')?.textContent.includes('About page')`,
     'a new document from the tool page',
   )
   // between two pages without tools: a swap (the loaded page's deferred nav script has run)
@@ -436,7 +436,7 @@ test('focus_and_scroll: a swap puts focus on the new main and the scroll at the 
   await p.evaluate(`history.back()`)
   await until(
     p,
-    `location.pathname==='/' && document.querySelector('main').textContent.includes('Home page')`,
+    `location.pathname==='/' && document.querySelector('main')?.textContent.includes('Home page')`,
   )
   await until(p, `scrollY===600`)
   assert.ok(await same(p))
@@ -445,7 +445,7 @@ test('focus_and_scroll: a swap puts focus on the new main and the scroll at the 
   await p.evaluate(`history.forward()`)
   await until(
     p,
-    `document.querySelector('main').textContent.includes('About page')`,
+    `document.querySelector('main')?.textContent.includes('About page')`,
   )
   assert.equal(await p.evaluate(`scrollY`), 0)
   assert.deepEqual(p.errors, [])
@@ -462,7 +462,7 @@ test('swap_during_transition: a swap that starts while the last one is still ani
   await p.evaluate(`history.back()`)
   await until(
     p,
-    `document.querySelector('main').textContent.includes('Home page')`,
+    `document.querySelector('main')?.textContent.includes('Home page')`,
   )
   await p.evaluate(`__hold.forEach(r=>r())`)
   assert.ok(await same(p))
@@ -495,7 +495,7 @@ test('scripts_off: with JavaScript off every link still reaches its page', async
     assert.ok((await p.goto(origin + href, 10000)).ok, href)
     assert.ok(
       await p.evaluate(
-        `document.querySelector('main').textContent.includes(${JSON.stringify(want[href])})`,
+        `document.querySelector('main')?.textContent.includes(${JSON.stringify(want[href])})`,
       ),
       href,
     )
