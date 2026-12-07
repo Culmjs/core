@@ -264,3 +264,28 @@ test('find_large_section: a match too large to show whole comes back without its
   assert.equal(inside.json.total, 400)
   assert.equal(inside.json.matches[0].id, 'p0s0')
 })
+
+test('describe_pages_every_profile: the profiles whose instructions send an agent to describe for the pages get them there', async () => {
+  for (const more of [{ jsonOps: false }, { sections: true }, {}]) {
+    const call = await connect(bigSite(3, 1), more)
+    const d = await call('describe')
+    assert.equal(d.error, false, d.text)
+    assert.deepEqual(
+      d.json.pages,
+      [
+        { id: 'page0', path: '/' },
+        { id: 'page1', path: '/page-number-1' },
+        { id: 'page2', path: '/page-number-2' },
+      ],
+      JSON.stringify(more),
+    )
+  }
+  // more pages than a reply holds: the list is cut and says so
+  const many = await (
+    await connect(bigSite(2000, 0), { jsonOps: false })
+  )('describe')
+  assert.equal(many.error, false, many.text)
+  assert.equal(many.json.cut, true)
+  assert.ok(many.json.pages.length > 100, `${many.json.pages.length}`)
+  assert.equal(many.json.readCap, READ_CAP)
+})

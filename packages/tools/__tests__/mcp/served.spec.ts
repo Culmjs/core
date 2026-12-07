@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset` and when describe named the pages): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: 'a2230dc13a552e8b6b4896de07dd4aecfebbd9e5b8cf4a3a29a88871ac07829d',
-  sections: '5d713b504cd4640b60bbcca32e6448225f7a95e420d58e221c32967d7e84e799',
+  full: '8c4e85fa650f16d9370a2f45aeff4be7453f838447c1cbadfba87aefac4d7064',
+  sections: 'c51a848b09ac08874a04687765c4e36af6f3361b88c7ea0e98e480b781cb963b',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -413,7 +413,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
-    'describe.description': [122, 122, 122, 122],
+    'describe.description': [133, 133, 133, 133],
     'describe.schema': [156, 156, 147, 156],
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
@@ -439,12 +439,12 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [618, 600, 596, 575],
+    'describe reply': [653, 635, 631, 610],
     'guide reply': [4553, 4553, 4553, 4553],
   },
   sections: {
     instructions: [6473, 6473, 6473, 6473],
-    'describe.description': [122, 122, 122, 122],
+    'describe.description': [133, 133, 133, 133],
     'describe.schema': [156, 156, 147, 156],
     'write.description': [655, 655, 655, 655],
     'write.schema': [674, 674, 674, 674],
@@ -454,7 +454,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [618, 600, 596, 575],
+    'describe reply': [653, 635, 631, 610],
   },
 }
 // the same with the GPU capability: only these differ

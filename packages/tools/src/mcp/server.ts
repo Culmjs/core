@@ -248,7 +248,7 @@ const batch = (key: Obj) =>
 const TOOLS = [
   [
     'describe',
-    'Versions, site name and revision, ceilings, the read cap, the required node count and text range, folder or host-supplied.',
+    'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied.',
     schema({ example: { enum: Object.keys(examples) } }),
   ],
   [
@@ -857,32 +857,39 @@ export function createMcpServer(o: McpOptions): Server {
       }
       const s = siteOutline(h)
       if (!s.ok) return fail(s.problems)
-      return reply({
-        framework: FRAMEWORK_VERSION,
-        schema: SCHEMA_VERSION,
-        pluginApi: API_VERSION,
-        measureProfile: MEASURE_PROFILE,
-        site,
-        name: s.name,
-        revision: h.revision,
-        ceilings: {
-          page: {
-            ...BUDGETS,
-            // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
-            ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
+      // the pages are the one list of this reply: on a site with more than fit, they are cut
+      return reply(
+        fit(
+          {
+            framework: FRAMEWORK_VERSION,
+            schema: SCHEMA_VERSION,
+            pluginApi: API_VERSION,
+            measureProfile: MEASURE_PROFILE,
+            site,
+            name: s.name,
+            revision: h.revision,
+            ceilings: {
+              page: {
+                ...BUDGETS,
+                // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
+                ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
+              },
+              nodes: MAX_NODES,
+              treeDepth: MAX_DEPTH,
+              operations: 200,
+              requestChars: 1_000_000,
+            },
+            readCap: READ_CAP,
+            required: s.required,
+            textRange: s.textRange ?? null,
+            folder: o.folder === true,
+            plugins,
+            ...(o.out ? { out: o.out } : {}),
+            pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
           },
-          nodes: MAX_NODES,
-          treeDepth: MAX_DEPTH,
-          operations: 200,
-          requestChars: 1_000_000,
-        },
-        readCap: READ_CAP,
-        required: s.required,
-        textRange: s.textRange ?? null,
-        folder: o.folder === true,
-        plugins,
-        ...(o.out ? { out: o.out } : {}),
-      })
+          ['pages'],
+        ),
+      )
     },
 
     async read(a) {
