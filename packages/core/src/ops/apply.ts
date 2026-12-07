@@ -1,5 +1,5 @@
 import { canonicalJson } from '../document/hash.ts'
-import type { SiteDocument } from '../document/index.ts'
+import type { Problem, SiteDocument } from '../document/index.ts'
 import { migrate, SCHEMA_VERSION } from '../document/migrate.ts'
 import { isObj } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
@@ -69,10 +69,22 @@ async function finish(
     result,
   })
   if (c.ok) return c.result
+  const refusal = (resend: boolean, more: Problem[]): ApplyResult => ({
+    ok: false,
+    problems: [
+      {
+        code: c.code,
+        message: `The store refused the change: ${c.code}.${resend ? ' Nothing was saved; read the site again and send the change from its revision.' : ''}`,
+      },
+      ...more,
+    ],
+  })
+  // the store says what is wrong itself: sending again would not mend it
+  if (c.problems?.length) return refusal(false, c.problems)
   // The head moved between this batch's read and its commit (another writer, or files changed by hand): the refusal `begin` gives.
-  if (c.code === 'REVISION_CONFLICT' && !c.problems?.length) {
+  if (c.code === 'REVISION_CONFLICT') {
     const head = await store.head(site)
-    if ('problems' in head) return { ok: false, problems: head.problems }
+    if ('problems' in head) return refusal(false, head.problems)
     if (head.revision !== baseRevision)
       return refuse(
         'REVISION_CONFLICT',
@@ -80,16 +92,7 @@ async function finish(
         { path: 'baseRevision' },
       )
   }
-  return {
-    ok: false,
-    problems: [
-      {
-        code: c.code,
-        message: `The store refused the change: ${c.code}.${c.code === 'KEY_CONFLICT' ? '' : ' Nothing was saved; read the site again and send the change from its revision.'}`,
-      },
-      ...(c.problems ?? []),
-    ],
-  }
+  return refusal(c.code !== 'KEY_CONFLICT', [])
 }
 
 /**

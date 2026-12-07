@@ -224,6 +224,39 @@ test('a conflict from the store carries its code first', async () => {
     r.problems.map(p => p.code),
     ['REVISION_CONFLICT', 'INVALID_DOCUMENT'],
   )
+  // the store's own problem says what is wrong: the refusal gives no advice of its own ahead of it
+  assert.equal(
+    r.problems[0]!.message,
+    'The store refused the change: REVISION_CONFLICT.',
+  )
+})
+
+test('a conflict the store gives no reason for, on a head that did not move or cannot be read, keeps its code first', async () => {
+  const still = memoryStore({ s: base() })
+  still.commit = async () => ({ ok: false, code: 'SOURCE_CONFLICT' })
+  const r = await apply(still, reg, A([set('t1', 'A')]))
+  assert.ok(!r.ok)
+  assert.deepEqual(r.problems, [
+    {
+      code: 'SOURCE_CONFLICT',
+      message:
+        'The store refused the change: SOURCE_CONFLICT. Nothing was saved; read the site again and send the change from its revision.',
+    },
+  ])
+  const broken = memoryStore({ s: base() })
+  const head = broken.head
+  let reads = 0
+  broken.head = async site =>
+    reads++
+      ? { problems: [{ code: 'INVALID_DOCUMENT', message: 'unreadable' }] }
+      : head(site)
+  broken.commit = async () => ({ ok: false, code: 'REVISION_CONFLICT' })
+  const b = await apply(broken, reg, A([set('t1', 'A')]))
+  assert.ok(!b.ok)
+  assert.deepEqual(
+    b.problems.map(p => p.code),
+    ['REVISION_CONFLICT', 'INVALID_DOCUMENT'],
+  )
 })
 
 test('a batch that loses the race at commit is told the revision the site is at now', async () => {
