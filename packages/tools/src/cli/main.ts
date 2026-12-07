@@ -85,12 +85,18 @@ Commands:
                                serve the site to an agent over standard input and
                                output; --port also opens a local port with a token
 
+culm --version prints the version, culm --help this text.
 Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or approve or agents on with no terminal.
 --chrome (or CULM_CHROME) names the Chrome or Chromium that measuring opens.
 `
 
 const stdout = (text: string) => void process.stdout.write(text)
 const stderr = (text: string) => void process.stderr.write(text)
+
+/** A reader that closed its end of the pipe (`culm check | head`) is not a failure of the command; any other stream error still is. */
+const closedPipe = (e: NodeJS.ErrnoException) => {
+  if (e.code !== 'EPIPE') throw e
+}
 
 /** Resolves on the first of SIGINT, SIGTERM and `also`. */
 const untilStopped = (also: Promise<unknown> = new Promise(() => {})) =>
@@ -202,6 +208,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
   const cwd = resolve(io.cwd ?? process.cwd())
   const out = io.out ?? stdout
   const err = io.err ?? stderr
+  for (const [given, stream] of [
+    [io.out, process.stdout],
+    [io.err, process.stderr],
+  ] as const)
+    if (!given && !stream.listeners('error').includes(closedPipe))
+      stream.on('error', closedPipe)
   const usage = (why?: string) => {
     err(`${why ? `${why}\n\n` : ''}${USAGE}`)
     return 2
@@ -216,6 +228,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       allowPositionals: true,
       options: {
         help: { type: 'boolean' },
+        version: { type: 'boolean' },
         port: { type: 'string' },
         chrome: { type: 'string' },
         full: { type: 'boolean' },
@@ -237,6 +250,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
   const { values, positionals } = parsed
   if (values.help) {
     out(USAGE)
+    return 0
+  }
+  if (values.version) {
+    out(
+      `${JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')).version}\n`,
+    )
     return 0
   }
   const [command, ...args] = positionals
@@ -715,7 +734,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     await local?.close()
     return 0
   } catch (e) {
-    err(`${e instanceof Error ? e.message : String(e)}\n`)
+    err(
+      (e as NodeJS.ErrnoException).code === 'EADDRINUSE'
+        ? `Port ${port ?? 4321} is in use by another program. Stop it, or pass --port with another number (0 takes a free one).\n`
+        : `${e instanceof Error ? e.message : String(e)}\n`,
+    )
     return 1
   }
 }

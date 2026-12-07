@@ -2,6 +2,7 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { createServer } from 'node:net'
 import {
   cp,
   mkdir,
@@ -1292,3 +1293,56 @@ for (const [command, args] of [
       }
     },
   )
+
+test('--version prints the version of @culmjs/tools and needs no project', async () => {
+  const empty = await mkdtemp(join(tmpdir(), 'culm-version-'))
+  made.push(empty)
+  const { version } = JSON.parse(
+    await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
+  )
+  assert.deepEqual(await run(['--version'], empty), {
+    code: 0,
+    out: `${version}\n`,
+    err: '',
+  })
+  assert.match((await run(['--help'], empty)).out, /--version/)
+})
+
+test('a port another program holds is said in a line that names the port and --port', async () => {
+  const dir = await copyFixture('site-basic')
+  const held = createServer()
+  await new Promise<void>(r => held.listen(0, '127.0.0.1', r))
+  const { port } = held.address() as { port: number }
+  try {
+    for (const command of ['dev', 'mcp']) {
+      const r = await run([command, '--port', String(port)], dir)
+      assert.equal(r.code, 1, command)
+      assert.equal(
+        r.err,
+        `Port ${port} is in use by another program. Stop it, or pass --port with another number (0 takes a free one).\n`,
+        command,
+      )
+    }
+  } finally {
+    await new Promise(r => held.close(r))
+  }
+})
+
+test('a reader that closes the pipe early ends the command quietly, with no stack trace', async () => {
+  const dir = await copyFixture('site-basic')
+  for (const stream of ['stdout', 'stderr'] as const) {
+    // --help writes to standard output, a wrong command to standard error
+    const p = spawn(
+      process.execPath,
+      childArgs(stream === 'stdout' ? '--help' : 'nonsense'),
+      { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    // closed before the command has started, so its first write finds no reader
+    p[stream].destroy()
+    let other = ''
+    p[stream === 'stdout' ? 'stderr' : 'stdout'].on('data', d => (other += d))
+    const code = await new Promise<number | null>(r => p.on('close', c => r(c)))
+    assert.equal(other, '', stream)
+    assert.equal(code, stream === 'stdout' ? 0 : 2, stream)
+  }
+})
