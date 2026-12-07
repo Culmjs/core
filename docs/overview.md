@@ -197,7 +197,7 @@ A store is the interface the contract writes through:
 | `replay(site, key)`                                     | The request and result recorded under a key, or `undefined`                                                                                          |
 | `commit(site, { expected, doc, key, request, result })` | Writes revision `expected + 1` if the head is `expected`, as one step. Otherwise it returns `REVISION_CONFLICT`, `KEY_CONFLICT` or `SOURCE_CONFLICT` |
 
-`memoryStore({ main: doc })` is a store in memory. It keeps every revision with its key, request and result, and copies in and out, so a document it returned cannot be used to change it. A store for files or a database follows the same four methods. The folder store is part of checkpoint 2b.
+`memoryStore({ main: doc })` is a store in memory. It keeps every revision with its key, request and result, and copies in and out, so a document it returned cannot be used to change it. A store for files or a database follows the same four methods. The folder store is `fileStore` in `@culmjs/tools`.
 
 ### Reads
 
