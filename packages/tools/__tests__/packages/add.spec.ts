@@ -203,8 +203,12 @@ test('a git spec is fetched by git with no hooks, submodules, links or config of
   ])
   for (const c of [init, checkout, head])
     assert.deepEqual(
-      [c!.env!.GIT_CONFIG_GLOBAL, c!.env!.GIT_CONFIG_NOSYSTEM],
-      ['/dev/null', '1'],
+      [
+        c!.env!.GIT_CONFIG_GLOBAL,
+        c!.env!.GIT_CONFIG_NOSYSTEM,
+        c!.env!.GIT_ATTR_NOSYSTEM,
+      ],
+      ['/dev/null', '1', '1'],
     )
   for (const c of [init, checkout, head]) {
     assert.notEqual(c!.env!.HOME, process.env.HOME)
@@ -541,6 +545,47 @@ test('git_checkout_bytes_are_the_blobs: the same commit has one fingerprint what
   const files = await fixtureFiles()
   files.set('.gitattributes', '*.js text eol=crlf\n*.json text eol=crlf\n')
   assert.equal(await fingerprintOf(files), plain)
+})
+
+test('git_checkout_config_runs_nothing: a command the environment names as core.fsmonitor, through GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT, does not run at checkout (real git)', async () => {
+  const marks = await scratch('marks')
+  const hook = join(marks, 'hook.sh')
+  await writeFile(hook, `#!/bin/sh\ntouch '${join(marks, 'ran')}'\n`, {
+    mode: 0o755,
+  })
+  const repo = await bareRepo(await fixtureFiles())
+  const envs: Record<string, string>[] = [
+    { GIT_CONFIG_PARAMETERS: `'core.fsmonitor=${hook}'` },
+    {
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.fsmonitor',
+      GIT_CONFIG_VALUE_0: hook,
+    },
+  ]
+  for (const env of envs) {
+    await withEnv(env, async () =>
+      added(await addPackage(await project(), repo.spec)),
+    )
+    assert.deepEqual(await listing(marks), ['hook.sh'], JSON.stringify(env))
+  }
+})
+
+test('git_pin_is_a_commit: an annotated tag, pinned by its object id, is refused (real git)', async () => {
+  const repo = await bareRepo(await fixtureFiles())
+  const bare = repo.url.slice('git+file://'.length)
+  const git = (...a: string[]) =>
+    runProcess(
+      'git',
+      ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a],
+      { cwd: bare },
+    )
+  await git('tag', '-a', '-m', 'release', 'v1', repo.commit)
+  const tag = (await git('rev-parse', 'v1')).trim()
+  assert.notEqual(tag, repo.commit)
+  const dir = await project()
+  const problems = refused(await addPackage(dir, `${repo.url}#${tag}`))
+  assert.match(problems[0]!.message, /is not a commit/)
+  assert.deepEqual(await listing(dir), ['culm.json'])
 })
 
 test("insteadof_to_ssh: a person's url.<base>.insteadOf that rewrites the spec's https address to ssh is followed (real git, ssh played by a script)", async () => {
