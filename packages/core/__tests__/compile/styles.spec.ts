@@ -2358,3 +2358,32 @@ test('every window-height rule is followed by the dynamic height, so a phone wit
   for (const [rule] of rules)
     assert.match(rule, /^(min-height|height):100vh;\1:100dvh(;|$)/)
 })
+
+test('a picture gets height:auto and its ratio only when both sizes are set, so a height alone keeps its attribute', () => {
+  const img = (id: string, props: Node['props']): Node => ({
+    id,
+    kind: 'image',
+    name: id,
+    slot: {},
+    props,
+  })
+  const t: Node = {
+    ...page,
+    children: [
+      img('both', { width: 1200, height: 800 }),
+      img('low', { height: 40 }),
+      img('bare', {}),
+    ],
+  }
+  const { css, classOf } = compileStyles(t, ctx())
+  const ruleOf = (id: string) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(m => m[1]!.split(',').includes(`.${classOf.get(id)}`))
+      .map(m => m[2])
+      .join(';')
+  assert.match(ruleOf('both'), /height:auto;aspect-ratio:1200\/800/)
+  for (const id of ['low', 'bare']) {
+    assert.match(ruleOf(id), /display:block/)
+    assert.doesNotMatch(ruleOf(id), /height:auto|aspect-ratio/)
+  }
+})

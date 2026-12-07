@@ -865,6 +865,12 @@ export function prepareStyles(
           classOf.set(key, cls)
         }
       }
+    // A picture with both sizes keeps their ratio when its column is narrower than its `width`: without this the `height` attribute holds while max-width clamps the width. Written first, so a height or aspect style on the node wins; a `height` alone is left to the attribute.
+    const [pw, ph] = [props.width, props.height].map(v =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : 0,
+    )
+    if (w.kind === 'image' && pw > 0 && ph > 0)
+      r.base.unshift(`height:auto;aspect-ratio:${pw}/${ph}`)
     add(w.id, isCode ? 'code' : w.kind, r, extra)
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)

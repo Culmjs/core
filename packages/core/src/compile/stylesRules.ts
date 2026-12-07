@@ -25,8 +25,7 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
     'box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:6px;background-color:var(--s-bg);color:inherit;font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit',
   menu: 'display:flex;flex-wrap:wrap;gap:16px',
   table: 'border-collapse:collapse',
-  // narrower than its `width` attribute, a picture keeps its shape: the `height` attribute gives the ratio; a height style on the node wins
-  image: 'display:block;height:auto',
+  image: 'display:block',
   video: 'display:block',
   embed:
     'display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden',

@@ -206,19 +206,31 @@ test('a sidebar header whose bar says height fill is as tall as the window at 12
   assert.equal(b.h, 900)
 })
 
-test('a picture with a width and height wider than the phone keeps its shape, and a height style still sets its height', async () => {
+test('a picture with a width and height wider than the phone keeps its shape; a height style, a height alone and a crop to another shape hold', async () => {
+  const pic = (id: string, more: string) =>
+    `<Image id="${id}" assetId="hero.svg" alt="A hill" ${more}/>`
   const doc = written(
-    `<Column style={{width:"fill"}}><Image id="pic" assetId="hero.svg" alt="A hill" width={1200} height={800}/><Image id="set" assetId="hero.svg" alt="A hill" width={1200} height={800} style={{height:100}}/></Column>`,
+    `<Column style={{width:"fill"}}>` +
+      pic('pic', 'width={1200} height={800}') +
+      pic('set', 'width={1200} height={800} style={{height:100}}') +
+      pic('low', 'height={40}') +
+      pic('crop', 'width={300} height={300} fit="cover"') +
+      pic('wide', 'width={600} height={600} fit="cover"') +
+      `</Column>`,
   )
   const at = await laidOut(
     doc,
     390,
-    `document.querySelector('img').decode().then(()=>0)`,
+    `Promise.all([...document.images].map(i=>i.decode())).then(()=>0)`,
   )
-  const pic = at.box('pic')
-  assert.ok(pic.w <= 390, `width ${pic.w}`)
-  assert.ok(Math.abs(pic.w / pic.h - 1.5) < 0.01, `${pic.w}x${pic.h}`)
-  assert.equal(at.box('set').h, 100)
+  const size = (id: string) => [at.box(id).w, at.box(id).h]
+  const [w, h] = size('pic')
+  assert.ok(w! <= 390, `width ${w}`)
+  assert.ok(Math.abs(w! / h! - 1.5) < 0.01, `${w}x${h}`)
+  assert.equal(size('set')[1], 100)
+  assert.equal(size('low')[1], 40)
+  assert.deepEqual(size('crop'), [300, 300])
+  assert.deepEqual(size('wide'), [390, 390])
 })
 
 test('a field is typed at 16px or more, its edge stands out from the page in both schemes, and name and email say what they hold', async () => {
