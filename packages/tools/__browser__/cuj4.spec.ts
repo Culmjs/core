@@ -108,15 +108,23 @@ test('CUJ 4: a person edits a site by hand', async t => {
   await run('node', [culm, 'init', 'my-site', '--from', PACK], { cwd })
   assert.ok((await readdir(site)).includes('culm.json'))
 
-  // 3 npm install: the cache or the network supplies the external dependencies
+  // 3 npm install: the cache or the network supplies the external dependencies.
+  // No retries and a limit under the test's own, so a machine with neither reaches the skip below.
   try {
     await run(
       'npm',
-      ['install', '--prefer-offline', '--no-audit', '--no-fund'],
-      { cwd: site, timeout: 300000 },
+      [
+        'install',
+        '--prefer-offline',
+        '--fetch-retries=0',
+        '--no-audit',
+        '--no-fund',
+      ],
+      { cwd: site, timeout: 60000 },
     )
   } catch (e) {
-    const text = `${(e as { stderr?: string }).stderr ?? ''} ${(e as Error).message}`
+    // npm's own words only: the command line in the message says "offline" for every failure
+    const text = (e as { stderr?: string }).stderr ?? ''
     if (NETWORK.test(text))
       return t.skip(
         `npm install needs the npm cache or the network for external dependencies, and has neither: ${text.slice(0, 200)}`,

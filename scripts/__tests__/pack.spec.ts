@@ -216,6 +216,8 @@ test('pack:all installs core, tools, webmcp and surface; packed CLI initializes 
         join(packDir, webmcp),
         join(packDir, surface),
         '--prefer-offline',
+        // with no registry, fail at the first refusal: npm's retries take minutes
+        '--fetch-retries=0',
         '--no-audit',
         '--no-fund',
         '--cache',
