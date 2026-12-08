@@ -18,7 +18,9 @@ export type EmbedSpec = {
   form?: true
 }
 
-export const EMBEDS: Record<string, EmbedSpec> = {
+/** Public, so a host's frame script reads the same rows; frozen, with every row, because `sitePolicy` builds `frame-src`
+ * from them and a changed row would widen every page's policy. */
+export const EMBEDS: Readonly<Record<string, Readonly<EmbedSpec>>> = {
   youtube: {
     name: 'YouTube',
     re: '^[A-Za-z0-9_-]{11}$',
@@ -105,9 +107,12 @@ export const EMBEDS: Record<string, EmbedSpec> = {
     form: true,
   },
 }
+Object.freeze(EMBEDS)
+for (const row of Object.values(EMBEDS)) Object.freeze(row)
 
-/** The kind's `provider` choices. */
-export const EMBED_PROVIDERS = Object.keys(EMBEDS)
+/** The kind's `provider` choices. Frozen. */
+export const EMBED_PROVIDERS: string[] = Object.keys(EMBEDS)
+Object.freeze(EMBED_PROVIDERS)
 
 /** Whether `id` passes the provider's pattern. */
 export const embedIdOk = (provider: unknown, id: unknown): boolean =>
@@ -116,10 +121,11 @@ export const embedIdOk = (provider: unknown, id: unknown): boolean =>
   typeof id === 'string' &&
   new RegExp(EMBEDS[provider].re).test(id)
 
-/** The origins the embeds' frames load from, for a page that restricts where frames may come from. */
+/** The origins the embeds' frames load from, for a page that restricts where frames may come from. Frozen. */
 export const EMBED_ORIGINS: string[] = [
   ...new Set(Object.values(EMBEDS).map(s => new URL(s.src).origin)),
 ]
+Object.freeze(EMBED_ORIGINS)
 
 /** The checked URL for a provider and id, or null. `which` picks the frame address, the plain link or the poster image. */
 export function embedUrl(

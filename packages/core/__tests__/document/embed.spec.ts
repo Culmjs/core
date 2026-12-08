@@ -80,3 +80,28 @@ test('the form and booking providers refuse a path, a query, a fragment, an esca
       assert.equal(embedUrl(p, id, 'src'), null, `${p} ${JSON.stringify(id)}`)
   assert.equal(embedUrl('calendly', 'a/b/c'), null)
 })
+
+test('a host reads the provider table through the public entries, and cannot change it', async () => {
+  const doc = await import('@culmjs/core/document')
+  const root = await import('@culmjs/core')
+  for (const m of [doc, root]) {
+    assert.equal(m.EMBEDS, EMBEDS)
+    assert.equal(m.EMBED_ORIGINS, EMBED_ORIGINS)
+    assert.equal(m.embedUrl, embedUrl)
+    assert.equal(typeof m.embedIdOk, 'function')
+    assert.ok(m.EMBED_PROVIDERS.includes('calendly'))
+  }
+  const before = EMBEDS.youtube.src
+  assert.throws(() => {
+    ;(EMBEDS.youtube as { src: string }).src = 'https://evil.example/{id}'
+  }, TypeError)
+  assert.throws(() => {
+    ;(EMBEDS as Record<string, unknown>).evil = { ...EMBEDS.youtube }
+  }, TypeError)
+  assert.throws(() => {
+    delete (EMBEDS as Record<string, unknown>).youtube
+  }, TypeError)
+  assert.throws(() => (EMBED_ORIGINS as string[]).push('https://evil.example'))
+  assert.throws(() => (doc.EMBED_PROVIDERS as string[]).push('evil'))
+  assert.equal(EMBEDS.youtube.src, before)
+})
