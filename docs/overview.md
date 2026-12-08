@@ -253,11 +253,19 @@ Options: `registry` (required), `data`, `mode` (`'live'`, `'edit'` or `'measure'
 
 A product that compiles Culm pages inside its own service can add three things of its own:
 
-- `head`: tags written into every page's `<head>`, in every mode, after the title and before the style. Only inert tags are taken: a `link`, a `meta` without `http-equiv`, or a `script` whose only attribute is `type: 'application/ld+json'` and whose content is a `json` raw. Attribute names must be lower case, and none may start with `on`.
-- `hostScripts`: script texts, each written as its own `<script>` at the end of `<body>`, after Culm's own, and listed in `script-src` by its SHA-256 hash. They are written in live and measure mode only; the editing canvas has no policy and runs none. A text that contains `</script`, in any case, is refused. Their bytes are reported as `stats.scriptBytes.host` and are not part of any Culm ceiling: the product sets its own.
+- `head`: tags written into every page's `<head>`, in every mode, after the title and before the style. No head tag can run a script or replace what Culm writes. Only these are taken:
+  - a `link` whose `rel` is `canonical`, `alternate`, `icon`, `apple-touch-icon`, `me`, `author`, `license`, `privacy-policy` or `terms-of-service`. A stylesheet, `preload`, `modulepreload`, `prefetch`, `preconnect` or `dns-prefetch` link is refused.
+  - a `meta`, unless it has `http-equiv` or `charset`, or is `name="viewport"`. Culm writes the charset and the viewport itself.
+  - a `script` whose only attribute is `type: 'application/ld+json'` and whose content is a `json` raw. Its text is escaped so it cannot close its tag.
+
+  Attribute names must be lower case, and none may start with `on`. `compileSite` gives every page the same `head`; a product that needs tags of its own on each page, such as a canonical address, compiles each page with `compilePage`.
+
+- `hostScripts`: script texts, each written as its own classic inline `<script>` at the end of `<body>`, after Culm's own tags, and listed in `script-src` by its SHA-256 hash. Being inline, they run as the parser reaches them, before Culm's deferred files (`_culm/live.js`, `_culm/nav.js`, `_culm/agent.js`). They are written in live and measure mode only; the editing canvas has no policy and runs none. A text that contains `</script` (in any case), `<!--`, a carriage return or a NUL is refused: the HTML parser would end or rewrite such a script, and the browser would then block it for a hash that no longer matches. Their bytes are reported as `stats.scriptBytes.host` and are not part of any Culm ceiling: the product sets its own. Neither they nor the `head` tags count toward the page's elements.
 - `frameOrigins`: `https:` origins the product's frames load from, added to `frame-src`. Anything that is not a plain `https:` origin is refused.
 
 A bad value in any of the three refuses the whole compile, at its place (`head.0`, `hostScripts.1`, `frameOrigins.0`). `compileSite` carries the script hashes and frame origins into the site's one policy, so every page and `_headers` hold them. `compileSubtree` checks the three but writes none of them, since it returns one node; the surface compile does not take them.
+
+With `navigation: "swap"`, a page swap replaces the body and re-runs only Culm's own base script. So a page with host scripts is always loaded in full (`data-n="0"`), and a swap keeps the `head` tags of the first page loaded. A product that needs each page's own head tags in place uses full loads or `compilePage`.
 
 Each of these validates first. If the document, the rows or an option has a problem, nothing is compiled: `compilePage` and `compileSubtree` return `ok: false` with the problems, and `compileSite`, which has no `ok` field, returns them in `problems` with no files. On valid input, `compileSite` leaves a page that fails out of the files and returns that page's problems with `pages.<id>` in front of their path.
 

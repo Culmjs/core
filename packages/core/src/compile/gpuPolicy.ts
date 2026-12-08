@@ -72,7 +72,7 @@ export const policyMeta = (content: string) =>
     tag: 'meta',
     attrs: { 'http-equiv': 'Content-Security-Policy', content },
   })
-/** The policy of one page that stands alone: its own scripts and nothing the site declares. */
+/** The policy of one page that stands alone: Culm's own scripts and nothing the site declares. A host's `hostScripts` are not in `scripts`, so their hashes are not in it. */
 export const pageScriptPolicy = (scripts: PageScript[], wasm = false) =>
   sitePolicy({
     scriptHashes: executableHashes(scripts),

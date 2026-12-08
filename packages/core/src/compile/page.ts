@@ -233,14 +233,15 @@ export function optionProblems(o: CompileOptions): Problem[] {
       o.head,
       'head',
       headTagOk,
-      'head must be a list of link, meta (without http-equiv) or application/ld+json script tags.',
+      'head must be a list of link (canonical, alternate, icon, apple-touch-icon, me, author, license, privacy-policy, terms-of-service), meta (not http-equiv, charset or viewport) or application/ld+json script tags.',
     ),
     ...listProblems(
       o.hostScripts,
       'hostScripts',
-      // the rule `writeHtml` enforces on a raw script, checked here so it never throws on host input
-      s => typeof s === 'string' && !s.toLowerCase().includes('</script'),
-      'hostScripts must be a list of script texts, none containing </script.',
+      // `</script` is the rule `writeHtml` enforces, checked here so it never throws on host input; the parser rewrites
+      // the text after `<!--`, a `\r` and a NUL before the browser hashes it, so such a script would be blocked
+      s => typeof s === 'string' && !/<\/script|<!--|[\r\0]/i.test(s),
+      'hostScripts must be a list of script texts, none containing </script, <!--, a carriage return or a NUL.',
     ),
     ...listProblems(
       o.frameOrigins,
@@ -268,7 +269,20 @@ const listProblems = (
         )
 /** Lower-case names only: the browser reads names in any case, so `HTTP-EQUIV` or a second `TYPE` must not slip past. */
 const ATTR_NAME = /^[a-z][a-z0-9:-]*$/
-/** A head tag a host may add: inert (a link, a meta that is not `http-equiv`, or JSON-LD), and one `writeHtml` writes without throwing. */
+/** The link relations a host may add: each names a document or an icon, and none loads a style or a script. */
+const HEAD_RELS: ReadonlySet<unknown> = new Set([
+  'canonical',
+  'alternate',
+  'icon',
+  'apple-touch-icon',
+  'me',
+  'author',
+  'license',
+  'privacy-policy',
+  'terms-of-service',
+])
+/** A head tag a host may add: none runs a script or changes what Culm wrote (a link of a listed `rel`, a meta that is not
+ * `http-equiv`, `charset` or `viewport`, or JSON-LD), and `writeHtml` writes each without throwing. */
 function headTagOk(n: unknown): boolean {
   if (!isObj(n) || n.children !== undefined) return false
   const attrs = n.attrs === undefined ? {} : n.attrs
@@ -281,8 +295,14 @@ function headTagOk(n: unknown): boolean {
     )
   )
     return false
-  if (n.tag === 'link' || n.tag === 'meta')
-    return n.raw === undefined && !(n.tag === 'meta' && 'http-equiv' in attrs)
+  if (n.tag === 'link') return n.raw === undefined && HEAD_RELS.has(attrs.rel)
+  if (n.tag === 'meta')
+    return (
+      n.raw === undefined &&
+      !('http-equiv' in attrs) &&
+      !('charset' in attrs) &&
+      String(attrs.name).toLowerCase() !== 'viewport'
+    )
   return (
     n.tag === 'script' &&
     names.length === 1 &&
@@ -672,10 +692,7 @@ export function build(
             // the islands script and a module tag for each island
             (hasIslands ? islands.length + 1 : 0) +
             // the config and the script tag
-            2 +
-            // what the host adds to the head and the body
-            (options.head?.length ?? 0) +
-            hostScripts.length,
+            2,
           {
             used: readValues.size > 0 || islandSources.length > 0,
             sources: islandSources,
@@ -753,9 +770,9 @@ export function build(
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
-      // tools are registered once per document, so a page with them loads in full
+      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run
       'data-n': nav
-        ? motion?.timeline || gpu || tools
+        ? motion?.timeline || gpu || tools || hostScripts.length
           ? '0'
           : '1'
         : undefined,
@@ -856,7 +873,9 @@ export function build(
     },
     ...(tools && { toolTableBytes: tools.bytes }),
     // Site + inert/executable body scripts, plus one reserved live display slot.
-    elements: siteCount + body.length - 1 + Number(!!gpu?.worker),
+    // the host's scripts are its own, like its head tags: neither counts
+    elements:
+      siteCount + body.length - 1 - hostScripts.length + Number(!!gpu?.worker),
     depth: p.depth,
     ...(gpu && { gpuData: gpu.stats }),
   }
