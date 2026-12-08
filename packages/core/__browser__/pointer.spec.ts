@@ -137,3 +137,31 @@ test('under reduced motion a follow child does not move', async () => {
     true,
   )
 })
+
+test('a spotlight on a tracked container moves its glow to the pointer', async () => {
+  const lit: Node = {
+    ...stage(true, []),
+    style: {
+      base: {
+        width: px(400),
+        height: px(200),
+        spotlight: { size: 120, color: 'brand', strength: 0.5 },
+      },
+    } as Node['style'],
+  }
+  const glow = (p: Page) =>
+    p.evaluate<string>(
+      `new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(getComputedStyle(document.querySelector('[data-track]'), '::after').backgroundImage))))`,
+    )
+  await open([lit], async p => {
+    const before = await glow(p)
+    assert.match(before, /radial-gradient/)
+    // centred: the computed value leaves the default position out
+    assert.doesNotMatch(before, / at /, before)
+    const { box } = await read(p)
+    await p.pointer(box[2] - 1, box[1] + 1)
+    const after = await glow(p)
+    // near the top right corner
+    assert.match(after, / at 99\.\d+% 0\.\d+%/, after)
+  })
+})

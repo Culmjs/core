@@ -482,9 +482,14 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       'aria-label':
         w.kind === 'row' && p.as === 'breadcrumb' ? UI.breadcrumb : undefined,
       ...named,
-      // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page
-      'data-track':
-        p.track === 'page' ? 'page' : p.track === true ? true : undefined,
+      // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
+      'data-track': ctx.surface
+        ? undefined
+        : p.track === 'page'
+          ? 'page'
+          : p.track === true
+            ? true
+            : undefined,
     },
     [fill, ...b.kids()],
   )

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type SurfaceOp } from '@culmjs/core'
 import { FRAME_SOURCE } from '../src/frameSource.ts'
-import { mountSurface, typedValue } from '../src/mountHost.ts'
+import { checkPatch, mountSurface, typedValue } from '../src/mountHost.ts'
 import type { Patch, PatchElement, SurfaceEvent } from '../src/types.ts'
 import { home, make } from './kit.ts'
 
@@ -725,4 +725,28 @@ test('compileSurface with image.link produces a valid patch accepted by checkPat
   ])
   assert.equal(bad.ok, false)
   if (!bad.ok) assert.ok(bad.problems.some(p => p.rule === 'surface.src'))
+})
+
+test('a tracked container on a surface writes no data-track: a surface runs no pointer script, and its patch stays valid', () => {
+  const s = make()
+  const r = s.apply([
+    {
+      op: 'add',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'stage',
+        kind: 'column',
+        props: { track: true },
+        children: [
+          { id: 'chip', kind: 'box', style: { base: { follow: { x: 40 } } } },
+        ],
+      },
+    } as SurfaceOp,
+  ])
+  assert.ok(r.ok, JSON.stringify(r))
+  const snap = s.snapshot()
+  assert.ok(!JSON.stringify(snap).includes('data-track'))
+  assert.doesNotThrow(() => checkPatch(snap))
 })
