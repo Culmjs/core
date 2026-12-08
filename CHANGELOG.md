@@ -53,7 +53,7 @@ This release adds four compile options to `compilePage` and `compileSite`, so th
 ### Known limits
 
 - `compileSite` gives every page the same `head` and `alternates`. A product whose pages need their own head tags or their own addresses in each language compiles each page with `compilePage`.
-- With `navigation: "swap"`, a swap keeps the `head` tags and alternate links of the first page loaded.
+- With `navigation: "swap"`, a swap keeps the `head` tags and alternate links of the first page loaded, even when each page is compiled with `compilePage`. A product that needs each page's own head tags leaves `navigation` unset.
 - `culm build`, `culm dev` and the MCP tools pass none of the four new options. A languages menu therefore draws nothing there, not even on the editing canvas.
 - Culm writes no script that turns an `embed` link into a frame. A product that wants the frame passes its own script through `hostScripts`.
 
