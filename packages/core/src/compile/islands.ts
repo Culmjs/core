@@ -1,5 +1,5 @@
 import type { RegisteredIsland } from '../registry/index.ts'
-import { isKept, islandFile, runsIn } from '../registry/island.ts'
+import { integrityOf, isKept, islandFile, runsIn } from '../registry/island.ts'
 import { shownOn } from '../layout/placement.ts'
 import type { Node, Problem } from '../document/index.ts'
 import {
@@ -119,11 +119,32 @@ export function usedFrames(
  * The scripts of a page with islands: the islands script (a page with only frames has it too: it holds the broker), one module file for
  * each island in the page, and the hash of the one script of each frame document, which the site policy lists.
  */
+/**
+ * The page's import map: each module's address with its integrity. Chrome checks the islands script's `import()` against the policy even
+ * for a module the page already loaded as a tag, and a hash-only `script-src` allows a request only by the integrity it carries; the map
+ * gives the `import()` that integrity. The map is inline, so its own hash is in the policy too.
+ */
+const importMap = (used: IslandUse[]) =>
+  JSON.stringify({
+    integrity: Object.fromEntries(
+      used.map(u => [`/${u.file.path}`, u.file.integrity]),
+    ),
+  })
+
 export const islandScripts = (
   used: IslandUse[],
   frames: FrameUse[] = [],
 ): PageScript[] => [
   { name: 'islands', src: `/${ISLANDS_PATH}`, integrity: ISLANDS_INTEGRITY },
+  ...(used.length
+    ? [
+        ((map: Uint8Array): PageScript => ({
+          name: 'importmap',
+          integrity: integrityOf(map),
+          bytes: map.length,
+        }))(new TextEncoder().encode(importMap(used))),
+      ]
+    : []),
   ...used.map((u): PageScript => ({
     name: `islands/${u.def.name}`,
     src: `/${u.file.path}`,
@@ -139,9 +160,18 @@ export const islandScripts = (
   ),
 ]
 
-/** The tags that load them: each module as a module script first (it is what lets the policy allow the script's own `import()`), then the islands script. */
-export const islandTags = (used: IslandUse[]): HtmlNode[] =>
-  [
+/** The tags that load them: the import map, each module as a module script, then the islands script. */
+export const islandTags = (used: IslandUse[]): HtmlNode[] => [
+  ...(used.length
+    ? [
+        {
+          tag: 'script',
+          attrs: { type: 'importmap' },
+          raw: { kind: 'script' as const, content: importMap(used) },
+        },
+      ]
+    : []),
+  ...[
     ...used.map(u => ({
       type: 'module' as const,
       src: `/${u.file.path}`,
@@ -155,8 +185,9 @@ export const islandTags = (used: IslandUse[]): HtmlNode[] =>
   ].map(({ type, ...a }) => ({
     tag: 'script',
     attrs: { ...(type ? { type } : { defer: true }), ...a },
-    raw: { kind: 'script', content: '' },
-  }))
+    raw: { kind: 'script' as const, content: '' },
+  })),
+]
 
 /** The files these add to the site. */
 export const islandAssets = (used: IslandUse[]) => [

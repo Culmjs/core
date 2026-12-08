@@ -4,11 +4,11 @@
   "_culm/islands/chart.cc6dd84b.js": "cc6dd84b6a19c6cb0d8e8adabfb0c51259857aea104289f7adee3f5745a1f51a",
   "_culm/live.js": "5eb110cc877bb34c22af15cf7f761297e85401f5f74163851f157d93e55ab641",
   "_culm/nav.js": "84e85adffd95bf355c8e586fe7ca6fc21e9cc0f153cba859a0dcdda662d41cfb",
-  "_headers": "dce747442cb09db32a0c9aba826bd9ee31b434f806e7e023d4327a78068add89",
-  "about/index.html": "019edd02aa38461a3601a4aa572137b32e0c36f9d6fb1810397675755920542d",
-  "account/index.html": "752b2fff1e7d0fde65f34897cf702f1f13c0bbdf21cbdb76033bd61f19837828",
-  "firebase.json": "7be8fa318db778f625b79dbf2ea6f97bbaedad22a837d4098072dfec6735a326",
-  "index.html": "1a63e118d190fd782fb89ee8043c87b99b5b87b59930af5300bd0321ad0620dd",
-  "items/index.html": "e8f4212a37e10dee3895f99f7a701993dcc92e97655c2c19c19a209b89651c0a",
-  "vercel.json": "0a78e40bb933211e11e6ec170c08196d73d2079ac4adf6fe069663dfd1d73fb9"
+  "_headers": "bdc430449bddc211450b9b56470ec8cd66931b06ee75bec664ffa97b709c469f",
+  "about/index.html": "f7928ee45bb68375eb1124c94a98e7f2bde19af0d0d901e2585b34c0db3d7684",
+  "account/index.html": "0cba34b56e19a73614b573be0720bb152ed4837250de03dc0ffa18e4d02b71fb",
+  "firebase.json": "f7bf0f35c055db021520e9047481bd860ab970026932f6e2a47dced3c4309746",
+  "index.html": "06aad45ff515724193b0cbddb1b5d8f5a63435b50b02f013a0ddc7e903ca0a66",
+  "items/index.html": "91d2f8518c70fac3c071b72cdd23901bdeaa00c7010b5f9a58a335ac1696f707",
+  "vercel.json": "178b86c8b5420a226149824eff5446fdf58ba18bbe20ae3a706a72f59fd90aaa"
 }

@@ -156,7 +156,7 @@ export function compileSite(
     // a script written into the page is priced here; one the page loads is priced as the file it is, below
     for (const s of r.scripts)
       if (s.code !== undefined) price(s.name, byteLength(s.code), page.id)
-      else if (s.name.startsWith('frames/') && 'bytes' in s)
+      else if ('bytes' in s && s.bytes !== undefined)
         price(s.name, s.bytes as number, page.id)
     for (const asset of r.assets ?? []) {
       assets.set(asset.path, asset.content)
