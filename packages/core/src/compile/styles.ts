@@ -1168,9 +1168,11 @@ export function prepareStyles(
       const g = clsOf(spotty)
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::after`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:var(--s-sp)}`
     }
-    // pulse: the animation is --s-pu, set by the block's layers; it plays, with the keyframes of the kinds the page uses, only for visitors who have not asked for less motion
+    // pulse: the animation is --s-pu, set by the block's layers; it plays, with the keyframes of the kinds the page uses, only for visitors who have not asked for less motion. --s-pu does not inherit, so a block that pulses only on another layer (hover, phone) never plays the pulse of a block around it.
     if (pulsing.length)
-      css += `@media (prefers-reduced-motion: no-preference){${[...pulseKinds]
+      css += `@property --s-pu{syntax:"*";inherits:false}@media (prefers-reduced-motion: no-preference){${[
+        ...pulseKinds,
+      ]
         .map(k => PULSES[k])
         .join('')}${clsOf(pulsing)
         .map(c => `.${c}`)

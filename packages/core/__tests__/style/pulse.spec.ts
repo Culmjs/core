@@ -122,6 +122,35 @@ test('a pulse compiles to its keyframes and a looping animation, for full motion
   assert.ok(!ping.css.includes('@keyframes s-beat'), 'only the kinds used')
 })
 
+test("a pulse is not inherited: a child that pulses only on hover does not play its parent's", () => {
+  const child = {
+    id: 'c',
+    kind: 'box',
+    name: 'C',
+    slot: {},
+    style: { hover: { pulse: { kind: 'beat', ms: 900 } } },
+  } as Node
+  const parent = {
+    ...pulsing('box', { kind: 'ping', ms: 1800 }),
+    children: [child],
+  } as Node
+  const { rules, classOf } = compileStyles(parent, ctx)
+  const prop = '@property --s-pu{syntax:"*";inherits:false}'
+  assert.ok(rules.includes(prop), rules)
+  assert.ok(rules.indexOf(prop) < rules.indexOf(MOTION), 'before its use')
+  const [p, c] = [classOf.get('p')!, classOf.get('c')!]
+  assert.ok(
+    rules.includes(`.${p},.${c}{animation:var(--s-pu)}`),
+    'both still take their own pulse',
+  )
+  assert.ok(
+    rules.includes(
+      `.${c}:where(:hover){--s-pu:s-beat 900ms ease-in-out infinite}`,
+    ),
+    rules,
+  )
+})
+
 test('a drifting pattern moves its tiles by one tile per cycle, for full motion only', () => {
   const at = (more: Partial<Pattern>) => {
     const r = compileStyles(patterned('box', more), ctx)

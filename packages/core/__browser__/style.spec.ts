@@ -81,6 +81,29 @@ test('a pulse and a drifting pattern play with full motion', async () => {
   })
 })
 
+test('a block that pulses only on hover does not play the pulse of the block around it', async () => {
+  const inner: Node = {
+    ...node('inner', 'box'),
+    style: { base: sized, hover: { pulse: { kind: 'beat', ms: 900 } } },
+  }
+  const outer: Node = {
+    ...node('outer', 'box'),
+    children: [inner],
+    style: {
+      base: { padding: 40, bg: 'brand', pulse: { kind: 'ping', ms: 1800 } },
+    },
+  }
+  await open([outer], async p => {
+    // The outer box is the one painted with the brand colour; the inner box is its only child.
+    const both = JSON.parse(
+      await p.evaluate<string>(
+        `(() => { const o = [...document.querySelectorAll('*')].find(el => getComputedStyle(el).animationName === 's-ping'); return JSON.stringify(o ? [getComputedStyle(o).animationName, getComputedStyle(o.firstElementChild).animationName, o.children.length] : []) })()`,
+      ),
+    ) as [string, string, number]
+    assert.deepEqual(both, ['s-ping', 'none', 1])
+  })
+})
+
 test('under reduced motion a pulse and a drifting pattern hold still', async () => {
   await open(
     nodes,
