@@ -111,7 +111,7 @@ Object.freeze(EMBEDS)
 for (const row of Object.values(EMBEDS)) Object.freeze(row)
 
 /** The kind's `provider` choices. Frozen. */
-export const EMBED_PROVIDERS: string[] = Object.keys(EMBEDS)
+export const EMBED_PROVIDERS: readonly string[] = Object.keys(EMBEDS)
 Object.freeze(EMBED_PROVIDERS)
 
 /** Whether `id` passes the provider's pattern. */
@@ -122,7 +122,7 @@ export const embedIdOk = (provider: unknown, id: unknown): boolean =>
   new RegExp(EMBEDS[provider].re).test(id)
 
 /** The origins the embeds' frames load from, for a page that restricts where frames may come from. Frozen. */
-export const EMBED_ORIGINS: string[] = [
+export const EMBED_ORIGINS: readonly string[] = [
   ...new Set(Object.values(EMBEDS).map(s => new URL(s.src).origin)),
 ]
 Object.freeze(EMBED_ORIGINS)
