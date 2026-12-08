@@ -19,7 +19,8 @@ export type PageScript =
       integrity?: undefined
     }
   | {
-      name: 'live' | 'nav' | 'tool' | 'islands' | `islands/${string}`
+      name:
+        'live' | 'nav' | 'pointer' | 'tool' | 'islands' | `islands/${string}`
       src: string
       integrity: string
       code?: undefined

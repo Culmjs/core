@@ -44,6 +44,9 @@ import {
   NAV_SCRIPT,
   ISLANDS_SCRIPT,
   FRAME_SCRIPT,
+  POINTER_INTEGRITY,
+  POINTER_PATH,
+  POINTER_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { el } from './elementsBase.ts'
@@ -732,6 +735,11 @@ export function build(
   const hostScripts = mode === 'live' ? (options.hostScripts ?? []) : []
   // A site that swaps its pages in place: every page loads the nav script; a page with a timeline or a GPU effect is loaded in full, and says so.
   const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
+  // A tracked container: the pointer script writes the pointer's place on it. Decided from what was written, as the states script is.
+  const pointer =
+    mode === 'live' &&
+    !p.ids &&
+    anyElement(site, e => e.attrs?.['data-track'] !== undefined)
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
@@ -765,6 +773,7 @@ export function build(
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
             Number(nav) +
+            Number(pointer) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
             // the islands script, the import map and a module tag for each island
@@ -790,6 +799,12 @@ export function build(
       name: 'nav',
       src: `/${NAV_PATH}`,
       integrity: NAV_INTEGRITY,
+    })
+  if (pointer)
+    scripts.push({
+      name: 'pointer',
+      src: `/${POINTER_PATH}`,
+      integrity: POINTER_INTEGRITY,
     })
   if (tools && agent)
     scripts.push({
@@ -833,6 +848,16 @@ export function build(
       attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
       raw: { kind: 'script', content: '' },
     })
+  if (pointer)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${POINTER_PATH}`,
+        integrity: POINTER_INTEGRITY,
+      },
+      raw: { kind: 'script', content: '' },
+    })
   if (tools && agent)
     body.push(tools.node, {
       tag: 'script',
@@ -848,9 +873,10 @@ export function build(
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
-      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run
+      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
+      // and one with a tracked container, which the pointer script wires only as the page loads
       'data-n': nav
-        ? motion?.timeline || gpu || tools || hostScripts.length
+        ? motion?.timeline || gpu || tools || pointer || hostScripts.length
           ? '0'
           : '1'
         : undefined,
@@ -942,6 +968,7 @@ export function build(
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
       ...(nav && { nav: byteLength(NAV_SCRIPT) }),
+      ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
@@ -971,11 +998,12 @@ export function build(
     embeds: [...embeds],
     ...(fetchSelf && { fetch: 'self' as const }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
-    ...((gpu || live?.used || nav || tools || hasIslands) && {
+    ...((gpu || live?.used || nav || pointer || tools || hasIslands) && {
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
+        ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
       ],

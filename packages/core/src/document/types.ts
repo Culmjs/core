@@ -357,6 +357,14 @@ export type Decl = Partial<{
   unitHover: { yPx: number; color?: Color }
   // `spotlight`, on a container: a soft radial glow of `color` at `strength` (0.05 to 1) and `size` px, centred on the pointer (on the middle without it).
   spotlight: { size: number; color: Color; strength: number }
+  // `follow`, on a block inside a container with `track`: it moves by `x` and `y` px (-200 to 200) and turns by `rotate` degrees (-180 to 180) as the pointer goes from the middle of that container to its edge, and grows by `scale` (-0.9 to 2) while the pointer is inside. `lag` (0 to 1) eases it after the pointer. At least one of x, y, rotate and scale is not 0.
+  follow: {
+    x?: number
+    y?: number
+    rotate?: number
+    scale?: number
+    lag?: number
+  }
 }>
 /** A state a block holds: on or off, or one of a list. Names and values match `^[a-z0-9-]{1,32}$`; `"on-off"` has the values `on` and `off`. */
 export type StateDecl = {

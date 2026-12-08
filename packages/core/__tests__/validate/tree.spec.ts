@@ -1135,12 +1135,15 @@ test('motion and effect settings are refused until the stage that carries them',
         [['INVALID_NODE', 'm', `props.${d}`]],
         `${k} ${d}`,
       )
-  for (const k of ['box', 'row', 'column', 'grid', 'free'])
+  // `track` arrived in 0.0.1-beta.3, with the pointer script: only true or "page"
+  for (const k of ['box', 'row', 'column', 'grid', 'free']) {
+    assert.deepEqual(refused(k, { track: true }), [], k)
     assert.deepEqual(
-      refused(k, { track: true }),
+      refused(k, { track: 'window' }),
       [['INVALID_NODE', 'm', 'props.track']],
       k,
     )
+  }
   for (const [k, v] of [
     ['pause', true],
     ['action', 'theme'],

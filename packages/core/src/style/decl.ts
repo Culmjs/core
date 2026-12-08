@@ -1226,6 +1226,60 @@ export const PROPS = {
     check: (v: unknown) => int(v, 160, 480),
     css: (v: number) => `--s-sd:${v}px`,
   },
+  // The pointer script (scripts/pointerHost.ts) writes --pdx, --pdy (-1 to 1 from the middle of the nearest container with `track`) and --pin (1 while the pointer is inside); they are 0 until it does, so without it the block stands still.
+  // The individual translate, rotate and scale properties join the block's own `transform`. `lag` is a CSS transition on them, so the block trails the pointer. Before `transition`, so a transition the block sets wins.
+  follow: {
+    forms:
+      '{"x"?:-200 to 200,"y"?:-200 to 200,"rotate"?:-180 to 180,"scale"?:-0.9 to 2,"lag"?:0 to 1}, with x, y, rotate or scale not 0, inside a container with track',
+    example: { x: 40, y: 24 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['x', 'y', 'rotate', 'scale', 'lag']))
+        return undefined
+      const out: Record<string, number> = {}
+      for (const [k, lo, hi] of [
+        ['x', -200, 200],
+        ['y', -200, 200],
+        ['rotate', -180, 180],
+        ['scale', -0.9, 2],
+        ['lag', 0, 1],
+      ] as const) {
+        if (v[k] === undefined) continue
+        const n = num(v[k], lo, hi)
+        if (n === undefined) return undefined
+        out[k] = n
+      }
+      return ['x', 'y', 'rotate', 'scale'].some(k => out[k]) ? out : undefined
+    },
+    css: (v: {
+      x?: number
+      y?: number
+      rotate?: number
+      scale?: number
+      lag?: number
+    }) => {
+      const out: string[] = [],
+        on: string[] = []
+      if (v.x || v.y) {
+        out.push(
+          `translate:calc(var(--pdx,0)*${v.x ?? 0}px) calc(var(--pdy,0)*${v.y ?? 0}px)`,
+        )
+        on.push('translate')
+      }
+      if (v.rotate) {
+        out.push(`rotate:calc(var(--pdx,0)*${v.rotate}deg)`)
+        on.push('rotate')
+      }
+      if (v.scale) {
+        out.push(`scale:calc(1 + var(--pin,0)*${v.scale})`)
+        on.push('scale')
+      }
+      if (v.lag)
+        out.push(
+          `transition:${on.map(k => `${k} ${Math.round(v.lag! * 700)}ms ease-out`).join(',')}`,
+        )
+      return out.join(';')
+    },
+  },
   transition: {
     forms:
       '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear","delay"?:0 to 2000}',

@@ -1,6 +1,7 @@
 import type {
   Code,
   FontRef,
+  Frame,
   Look,
   Motion,
   MotionTrigger,
@@ -157,6 +158,7 @@ function checkProgram(c: Ctx, e: Entry): void {
         step.target = presetTarget(e.w, step.target, e.ns)
       checkTargets(e.w, steps, say)
       checkBlur(e.w, steps, say)
+      checkFollowMotion(e.w, steps, say)
       // Internal composition copy: retain the preset name (its declared tier is a floor)
       // alongside the exact checked steps, so the ordinary ID maps retarget them.
       c.effects.set(e.w, { ...e.w.motion!, steps })
@@ -170,6 +172,7 @@ function checkProgram(c: Ctx, e: Entry): void {
   if (c.out.length === before) {
     checkTargets(e.w, m.steps as Step[], say)
     checkBlur(e.w, m.steps as Step[], say)
+    checkFollowMotion(e.w, m.steps as Step[], say)
   }
 }
 
@@ -198,19 +201,63 @@ function ownFilter(n: Node | undefined): boolean {
 function checkBlur(owner: Node, steps: Step[], say: Say) {
   steps.forEach((s, i) => {
     if (!('blur' in s.from)) return
-    const t = s.target
-    const targets =
-      t === 'children'
-        ? (owner.children ?? [])
-        : typeof t === 'object'
-          ? [find(owner, t.id)]
-          : t === 'self' || t === 'path'
-            ? [owner]
-            : []
-    if (targets.some(ownFilter))
+    if (stepTargets(owner, s).some(ownFilter))
       say(
         "A blur entrance would replace this node's own filter (its filter style, a flip's blur, or a shape's shadow, blur or grain), and it stays after the motion ends.",
         `motion.steps.${i}.from.blur`,
+      )
+  })
+}
+
+/** The nodes a step moves. Split units are spans of their own. */
+const stepTargets = (owner: Node, s: Step): (Node | undefined)[] => {
+  const t = s.target
+  return t === 'children'
+    ? (owner.children ?? [])
+    : typeof t === 'object'
+      ? [find(owner, t.id)]
+      : t === 'self' || t === 'path'
+        ? [owner]
+        : []
+}
+
+/** The individual transform property each frame field animates. */
+const FRAME_PROPS: Partial<
+  Record<keyof Frame, 'translate' | 'rotate' | 'scale'>
+> = {
+  xPx: 'translate',
+  yPx: 'translate',
+  xPercent: 'translate',
+  rotateDeg: 'rotate',
+  scale: 'scale',
+  scaleX: 'scale',
+}
+
+/** A motion's fill keeps its last frame after it ends, so a step that animates a translate, rotate or scale a `follow` of its target
+ * sets would hold that property still for good. */
+function checkFollowMotion(owner: Node, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    const moved = new Set(
+      [s.from, s.to].flatMap(f =>
+        isObj(f)
+          ? Object.keys(f).flatMap(k => FRAME_PROPS[k as keyof Frame] ?? [])
+          : [],
+      ),
+    )
+    if (!moved.size) return
+    const clash = stepTargets(owner, s).some(n =>
+      declsOf(n?.style).some(
+        ({ follow: f }) =>
+          isObj(f) &&
+          ((moved.has('translate') && (f.x || f.y)) ||
+            (moved.has('rotate') && f.rotate) ||
+            (moved.has('scale') && f.scale)),
+      ),
+    )
+    if (clash)
+      say(
+        "This step animates a translate, rotate or scale that the target's follow sets, and a motion keeps its last frame after it ends.",
+        `motion.steps.${i}`,
       )
   })
 }

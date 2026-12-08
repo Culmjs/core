@@ -122,6 +122,7 @@ export type PropField = {
     | 'stroke'
     | 'marks'
     | 'record'
+    | 'track'
   min?: number
   max?: number
   int?: boolean
@@ -171,10 +172,17 @@ const FX = [
   ...EFFECTS,
   ...MOTION,
   'cursor',
+  'follow',
 ] as (keyof Decl)[]
 const prop = (w: Node, k: string) => w.props?.[k]
 const sel = (options: string[]): PropField => ({ type: 'select', options })
 const pattern: PropField = { type: 'pattern' }
+/** The pointer's place, written on the container for the `follow` and `spotlight` styles of the blocks in it (scripts/pointerHost.ts). Unlisted: the one-line kind listings and the surface description it would grow are pinned. */
+const track: PropField = {
+  type: 'track',
+  unlisted: true,
+  hint: 'true: the pointer inside this block; "page": the pointer anywhere on the page',
+}
 const ANY = { min: 0, max: Infinity }
 const AS = ['div', 'section', 'article', 'aside']
 
@@ -242,6 +250,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       cols: { type: 'number', min: 1, max: 24 },
       pattern,
+      track,
       ...LAYER_PROPS,
     },
     styles: [...BOX, ...PAINT, ...EFFECTS, ...MOTION, 'cursor', ...BOX_FX],
@@ -257,6 +266,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(AS),
       pattern,
+      track,
       content: sel(['item']),
       tabs: sel(['list', 'panel']),
       labelledBy: { type: 'id' },
@@ -283,6 +293,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       as: sel(['div', 'nav', 'breadcrumb']),
       divide: { type: 'switch' },
       pattern,
+      track,
       tabs: sel(['list', 'panel']),
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
@@ -309,6 +320,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       side: sel(['left']),
       divide: { type: 'switch' },
       pattern,
+      track,
       tabs: sel(['list', 'panel']),
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
@@ -336,6 +348,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       phoneCols: { type: 'number', min: 1, max: 12 },
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
+      track,
     },
     styles: [
       'gap',

@@ -3,12 +3,14 @@ import {
   MAX_NODES,
   type Code,
   type Component,
+  type Decl,
   type Kind,
   type Node,
   type Problem,
   type PropField,
   type SiteDocument,
   type SiteStyles,
+  type Style,
 } from '../document/index.ts'
 import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
@@ -28,7 +30,13 @@ import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
 import { checkSiteStyles } from '../style/index.ts'
-import { checkColor, checkSize, checkStyle, declsOf } from '../style/decl.ts'
+import {
+  checkColor,
+  checkSize,
+  checkStyle,
+  declsOf,
+  STATES,
+} from '../style/decl.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import {
@@ -1304,6 +1312,8 @@ export function propBad(
           )
     case 'marks':
       return marksBad(c, v)
+    case 'track':
+      return v === true || v === 'page' ? null : bad('is not true or "page".')
     case 'record':
       return isObj(v) &&
         Object.keys(v).length <= 32 &&
@@ -1605,6 +1615,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     )
       say("Side belongs on the header's top blocks only.", 'style')
     for (const b of sb) say(b.message, b.path)
+    if (!sb.length) checkFollowStyle(t, e, say)
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
@@ -1665,6 +1676,48 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       'UNKNOWN_BLOCK',
     )
   checkPlacement(w, parent, say)
+}
+
+/**
+ * A `follow` reads where the pointer is from the nearest container with `track` around it, so it needs one. A component is checked
+ * where it is used, so a follow in one passes: without a tracked container around the use it stands still. A `beat` pulse animates
+ * the `scale` a follow would set, so the two are not combined.
+ */
+function checkFollowStyle(
+  t: TCtx,
+  e: Entry,
+  say: (message: string, path?: string) => void,
+) {
+  const st = e.w.style
+  if (!isObj(st)) return
+  const layers: [string, unknown][] = [
+    ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
+    ...(Array.isArray(st.when) ? st.when : []).map(
+      (x, i) => [`style.when[${i}].decl`, x.decl] as [string, unknown],
+    ),
+  ]
+  const follows = layers.filter(([, d]) => isObj(d) && isObj(d.follow))
+  if (!follows.length) return
+  let tracked = t.which === 'component'
+  for (let a = e.parent; a && !tracked; a = a.parent) {
+    const tr = isObj(a.w.props) ? a.w.props.track : undefined
+    // a block in a component use's slot: the container around it may be in the component
+    tracked = tr === true || tr === 'page' || a.w.kind === 'instance'
+  }
+  if (!tracked)
+    say(
+      'A follow needs a container with track around it, which says where the pointer is.',
+      `${follows[0][0]}.follow`,
+    )
+  const scaled = follows.find(([, d]) => (d as Decl).follow!.scale)
+  if (
+    scaled &&
+    declsOf(st as Style).some(d => isObj(d.pulse) && d.pulse.kind === 'beat')
+  )
+    say(
+      'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.',
+      `${scaled[0]}.follow`,
+    )
 }
 
 /** Rules that tie settings together: layers, details, buttons. */
