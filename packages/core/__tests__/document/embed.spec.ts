@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { EMBED_ORIGINS, embedUrl } from '../../src/document/embed.ts'
+import { EMBEDS, EMBED_ORIGINS, embedUrl } from '../../src/document/embed.ts'
 
 test('embedUrl builds each address from the table after the id passes', () => {
   assert.equal(
@@ -31,4 +31,52 @@ test('embedUrl refuses an id outside the pattern and a provider outside the tabl
 test('the frame origins are the table origins, once each', () => {
   assert.ok(EMBED_ORIGINS.includes('https://www.youtube-nocookie.com'))
   assert.equal(new Set(EMBED_ORIGINS).size, EMBED_ORIGINS.length)
+})
+
+// Sample IDs in the vendors' shapes: Google Forms 56 characters starting 1FAIpQLS, Tally a short code.
+const FORM_IDS: Record<string, string> = {
+  'google-forms': '1FAIpQLSd9a8b7c6d5e4f3g2h1i0jKlMnOpQrStUvWxYz0123456789a',
+  tally: 'wMqXoQ',
+  calendly: 'jane-doe/30min',
+}
+
+test('the form and booking providers take an id in their vendor shape, and are marked as forms', () => {
+  assert.equal(FORM_IDS['google-forms'].length, 56)
+  assert.equal(
+    embedUrl('google-forms', FORM_IDS['google-forms'], 'src'),
+    `https://docs.google.com/forms/d/e/${FORM_IDS['google-forms']}/viewform?embedded=true`,
+  )
+  assert.equal(
+    embedUrl('google-forms', FORM_IDS['google-forms']),
+    `https://docs.google.com/forms/d/e/${FORM_IDS['google-forms']}/viewform`,
+  )
+  assert.equal(
+    embedUrl('tally', 'wMqXoQ', 'src'),
+    'https://tally.so/embed/wMqXoQ?transparentBackground=1',
+  )
+  assert.equal(embedUrl('tally', 'wMqXoQ'), 'https://tally.so/r/wMqXoQ')
+  assert.equal(
+    embedUrl('calendly', 'jane-doe/30min', 'src'),
+    'https://calendly.com/jane-doe/30min',
+  )
+  assert.equal(
+    embedUrl('calendly', 'jane-doe/30min'),
+    'https://calendly.com/jane-doe/30min',
+  )
+  for (const p of Object.keys(FORM_IDS)) {
+    assert.equal(EMBEDS[p].form, true, p)
+    assert.equal(EMBEDS[p].allow, '', p)
+    assert.equal(embedUrl(p, FORM_IDS[p], 'poster'), null, p)
+  }
+  assert.equal(EMBEDS['google-forms'].h, 800)
+  assert.equal(EMBEDS.tally.h, 500)
+  assert.equal(EMBEDS.calendly.h, 700)
+  assert.equal(EMBEDS.youtube.form, undefined)
+})
+
+test('the form and booking providers refuse a path, a query, a fragment, an escape, a line break and nothing', () => {
+  for (const p of Object.keys(FORM_IDS))
+    for (const id of ['../x', 'a?b=1', 'a#b', 'a%2Fb', 'a\nb', ''])
+      assert.equal(embedUrl(p, id, 'src'), null, `${p} ${JSON.stringify(id)}`)
+  assert.equal(embedUrl('calendly', 'a/b/c'), null)
 })

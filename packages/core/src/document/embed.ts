@@ -2,7 +2,9 @@
  * The embed kind's fixed provider table. An author supplies only a provider name and an id; every address is built from a
  * template, after the id passes the provider's strict pattern, so no author text ever reaches an attribute as an address.
  * `src` is the frame address, `page` the plain link; `{id}` is replaced by the checked id. `h` is a fixed pixel height for
- * audio players and maps; the rest are 16:9.
+ * audio players, maps, forms and scheduling pages; the rest are 16:9. `form` marks a provider whose frame holds a form the
+ * visitor submits: a host's frame script adds `allow-forms` to the sandbox for it, and only for it, and its link reads
+ * "Open …" with no poster.
  */
 export type EmbedSpec = {
   name: string
@@ -13,6 +15,7 @@ export type EmbedSpec = {
   h?: number
   q?: true
   poster?: string
+  form?: true
 }
 
 export const EMBEDS: Record<string, EmbedSpec> = {
@@ -70,6 +73,36 @@ export const EMBEDS: Record<string, EmbedSpec> = {
     allow: '',
     h: 400,
     q: true,
+  },
+  // template unconfirmed: owner confirms against the vendor's embed code before beta.2
+  'google-forms': {
+    name: 'Google Forms',
+    re: '^[A-Za-z0-9_-]{20,120}$',
+    src: 'https://docs.google.com/forms/d/e/{id}/viewform?embedded=true',
+    page: 'https://docs.google.com/forms/d/e/{id}/viewform',
+    allow: '',
+    h: 800,
+    form: true,
+  },
+  // template unconfirmed: owner confirms against the vendor's embed code before beta.2
+  tally: {
+    name: 'Tally',
+    re: '^[A-Za-z0-9]{3,12}$',
+    src: 'https://tally.so/embed/{id}?transparentBackground=1',
+    page: 'https://tally.so/r/{id}',
+    allow: '',
+    h: 500,
+    form: true,
+  },
+  // format and height from https://calendly.com/help/how-to-embed-calendly-with-an-iframe
+  calendly: {
+    name: 'Calendly',
+    re: '^[A-Za-z0-9_-]{1,64}(?:/[A-Za-z0-9_-]{1,64})?$',
+    src: 'https://calendly.com/{id}',
+    page: 'https://calendly.com/{id}',
+    allow: '',
+    h: 700,
+    form: true,
   },
 }
 

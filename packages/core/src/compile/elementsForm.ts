@@ -22,11 +22,15 @@ export function formElement(b: Build): HtmlNode | null {
   }
 }
 
-/** The static markup the embed host takes over: a play link, over the poster when the provider has one. No frame, no script. */
+/**
+ * The static markup the embed host takes over: a play link, over the poster when the provider has one, or for a form
+ * provider an open link with no poster. No frame, no script.
+ */
 function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
   const src = embedUrl(p.provider, p.id, 'page')
   if (!src) return plate('video')
-  const poster = embedUrl(p.provider, p.id, 'poster')
+  const spec = EMBEDS[p.provider as string]
+  const poster = !spec.form && embedUrl(p.provider, p.id, 'poster')
   return el('div', { ...attrs, class: cls('s-embed') }, [
     el(
       'a',
@@ -49,7 +53,7 @@ function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
               referrerpolicy: 'no-referrer',
             },
           } as HtmlNode),
-        el('span', {}, [UI.play(EMBEDS[p.provider as string].name)]),
+        el('span', {}, [(spec.form ? UI.open : UI.play)(spec.name)]),
       ],
     ),
   ])

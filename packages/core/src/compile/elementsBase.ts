@@ -104,6 +104,7 @@ export const UI = {
   message: 'Message',
   subject: 'Subject',
   play: (name: string) => `Play ${name}`,
+  open: (name: string) => `Open ${name}`,
 }
 
 /** A prop's words: a string or a finite number as text, anything else the default. */
