@@ -521,7 +521,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     display: () => 'block',
     repeatable: false,
     props: {
-      provider: { ...sel(EMBED_PROVIDERS), required: true },
+      provider: { ...sel([...EMBED_PROVIDERS]), required: true },
       id: { type: 'text', maxLength: 120, required: true },
     },
     styles: [...BOX, ...PAINT, ...FX],
@@ -568,7 +568,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     inner: ['a'],
     // `currentMark` draws the open page's entry: an arrow or a dot before it, or brackets round it; `rows: lines` sets each entry on its own ruled row
     props: {
-      which: sel(['menu', 'footer']),
+      which: sel(['menu', 'footer', 'languages']),
       half: sel(['first', 'second']),
       currentMark: sel(['arrow', 'brackets', 'dot']),
       rows: sel(['lines']),
@@ -728,9 +728,10 @@ for (const k of Object.keys(KINDS) as CoreKind[])
 
 /**
  * Freezes everything reachable from `v`. Shared objects (ANY, the option lists) are met more than once and
- * frozen once; functions are left alone. `sel()` keeps the array it is given, so LAYERS, COMMANDS and
- * EMBED_PROVIDERS are frozen too, as a side effect: they are read-only for every importer. An object that
- * was already frozen is still searched, so nothing below it stays open.
+ * frozen once; functions are left alone. `sel()` keeps the array it is given, so LAYERS and COMMANDS are
+ * frozen too, as a side effect: they are read-only for every importer. The embed kind holds a copy of
+ * EMBED_PROVIDERS, which embed.ts freezes itself. An object that was already frozen is still searched, so
+ * nothing below it stays open.
  */
 function deepFreeze(v: unknown, seen = new Set<unknown>()): void {
   if (typeof v !== 'object' || v === null || seen.has(v)) return

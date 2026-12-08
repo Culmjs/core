@@ -43,7 +43,20 @@ test('a page with an island has the islands script and its module; a page withou
   const a = compile(siteWith([island('a')]))
   assert.deepEqual(
     a.scripts.map(s => s.name),
-    ['base', 'islands', 'islands/counter'],
+    ['base', 'islands', 'importmap', 'islands/counter'],
+  )
+  // the import map gives the module's import() its integrity, and its own hash is in the policy
+  const map = /<script type="importmap">(.*?)<\/script>/.exec(a.html)![1]!
+  const mod = a.scripts.find(s => s.name === 'islands/counter')!
+  assert.deepEqual(JSON.parse(map), {
+    integrity: { [mod.src!]: mod.integrity },
+  })
+  const own = `sha256-${createHash('sha256').update(map).digest('base64')}`
+  assert.equal(a.scripts.find(s => s.name === 'importmap')!.integrity, own)
+  assert.ok(a.html.includes(`&#39;${own}&#39;`), 'the map is in the policy')
+  assert.ok(
+    a.html.indexOf('type="importmap"') < a.html.indexOf('type="module"'),
+    'the map comes before the module tags',
   )
   assert.deepEqual(
     compile(siteWith([text('t', 'Hello')])).scripts.map(s => s.name),
@@ -53,7 +66,7 @@ test('a page with an island has the islands script and its module; a page withou
   // twice on a page is one module, once
   assert.deepEqual(
     compile(siteWith([island('a'), island('b')])).scripts.map(s => s.name),
-    ['base', 'islands', 'islands/counter'],
+    ['base', 'islands', 'importmap', 'islands/counter'],
   )
 })
 
@@ -166,7 +179,7 @@ test('an island that loads from a source brings the live script and the source; 
   )
   assert.deepEqual(
     needs.scripts.map(s => s.name),
-    ['base', 'live', 'islands', 'islands/counter'],
+    ['base', 'live', 'islands', 'importmap', 'islands/counter'],
   )
   const cfg = /id="culm-live">(.*?)<\/script>/.exec(needs.html)![1]!
   assert.deepEqual(JSON.parse(cfg).s.items.slice(0, 3), [

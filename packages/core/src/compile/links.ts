@@ -10,6 +10,13 @@ export type Links = {
   fragment?(id: string): string
 }
 
+/** The page in another of the site's languages: its code (one of `doc.languages`), its address, and its name written in that language. */
+export type Alternate = {
+  code: string
+  href: string
+  name: string
+}
+
 /** Inventory keys name files. Strip literal URL suffixes before interpreting
  * escapes: an encoded '?' or '#' is still part of the filename. */
 export function knownMedia(

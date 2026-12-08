@@ -22,11 +22,15 @@ export function formElement(b: Build): HtmlNode | null {
   }
 }
 
-/** The static markup the embed host takes over: a play link, over the poster when the provider has one. No frame, no script. */
+/**
+ * The static markup the embed host takes over: a play link, over the poster when the provider has one, or for a form
+ * provider an open link with no poster. No frame, no script.
+ */
 function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
   const src = embedUrl(p.provider, p.id, 'page')
   if (!src) return plate('video')
-  const poster = embedUrl(p.provider, p.id, 'poster')
+  const spec = EMBEDS[p.provider as string]
+  const poster = !spec.form && embedUrl(p.provider, p.id, 'poster')
   return el('div', { ...attrs, class: cls('s-embed') }, [
     el(
       'a',
@@ -49,7 +53,7 @@ function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
               referrerpolicy: 'no-referrer',
             },
           } as HtmlNode),
-        el('span', {}, [UI.play(EMBEDS[p.provider as string].name)]),
+        el('span', {}, [(spec.form ? UI.open : UI.play)(spec.name)]),
       ],
     ),
   ])
@@ -94,6 +98,34 @@ function menu(b: Build): HtmlNode | null {
           ),
         ])
       : el('nav', { ...attrs, 'aria-label': aria }, items)
+  // the site's languages: every alternate the host passed, named in its own language; with none there is nothing to draw
+  if (p.which === 'languages') {
+    const alts = ctx.alternates ?? []
+    if (!alts.length) return null
+    const now = alts.find(a => a.code === ctx.lang)
+    // the page's own dir comes from the same list; a link written the other way says so, or it would inherit the page's
+    const dirOf = (code?: string) =>
+      doc.languages?.find(l => l.code === code)?.dir === 'rtl' ? 'rtl' : 'ltr'
+    const pageDir = dirOf(ctx.lang)
+    return wrap(
+      now?.name ?? UI.languages,
+      now?.code,
+      alts.map(a =>
+        el(
+          'a',
+          {
+            href: live ? a.href : undefined,
+            lang: a.code,
+            dir: dirOf(a.code) === pageDir ? undefined : dirOf(a.code),
+            hreflang: live ? a.code : undefined,
+            'aria-current': a === now ? 'page' : undefined,
+          },
+          [a.name],
+        ),
+      ),
+      UI.languages,
+    )
+  }
   const footer = p.which === 'footer'
   // href() also drops a page that is off or whose address is unsafe.
   const pages = doc.pages

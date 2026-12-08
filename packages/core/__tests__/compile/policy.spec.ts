@@ -240,3 +240,32 @@ test('the tool script’s hash is in the policy of every page, and in the header
     assert.ok(metaOf(f.content).includes(hash), f.path)
   assert.ok(s.files.find(f => f.path === '_headers')!.content.includes(hash))
 })
+
+const directive = (policy: string, name: string) =>
+  policy.split('; ').find(d => d.startsWith(`${name} `))
+
+test('a form embed opens only frame-src to its provider; scripts, requests and images stay as they were', () => {
+  const plain = compileSite(siteWith([text('a', 'Home')]), { registry }).policy
+  const doc = siteWith([text('a', 'Home'), embed('tally', 'wMqXoQ')])
+  const site = compileSite(doc, { registry })
+  assert.deepEqual(site.problems, [])
+  assert.equal(
+    directive(site.policy, 'frame-src'),
+    'frame-src https://tally.so',
+  )
+  for (const name of ['script-src', 'connect-src', 'img-src'])
+    assert.equal(directive(site.policy, name), directive(plain, name), name)
+})
+
+test('the link of a form embed reads Open and has no poster', () => {
+  const one = compilePage(
+    siteWith([text('a', 'Home'), embed('tally', 'wMqXoQ')]),
+    'home',
+    { registry },
+  )
+  assert.ok(one.ok)
+  const link = /<a class="s-embed-go"[^>]*>.*?<\/a>/.exec(one.html)![0]
+  assert.match(link, /data-embed="tally"/)
+  assert.match(link, /<span>Open Tally<\/span>/)
+  assert.doesNotMatch(link, /<img/)
+})

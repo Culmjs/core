@@ -1,4 +1,12 @@
 export { emptySite } from './empty.ts'
+export {
+  EMBEDS,
+  EMBED_ORIGINS,
+  EMBED_PROVIDERS,
+  embedIdOk,
+  embedUrl,
+} from './embed.ts'
+export type { EmbedSpec } from './embed.ts'
 export { hasSignIn } from './app.ts'
 export {
   ACT_EVENT,

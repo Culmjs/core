@@ -13,14 +13,18 @@ import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import { type HtmlNode } from './html.ts'
 import { ICONS } from './icons.ts'
 import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
-import { type Links } from './links.ts'
+import { type Alternate, type Links } from './links.ts'
 import { type SiteFonts } from '../style/fonts.ts'
 import type { RegisteredIsland } from '../registry/index.ts'
 
 export type ElementCtx = {
   classOf: ReadonlyMap<string, string>
-  doc: Pick<SiteDocument, 'pages'>
+  doc: Pick<SiteDocument, 'pages' | 'languages'>
   links: Links
+  /** The page in each of the site's languages, which a `languages` menu lists. */
+  alternates?: readonly Alternate[]
+  /** The page's language: the alternate with this code is the current one. */
+  lang?: string
   /** The fonts the site's folder holds (`up:<name>`), read by the tools; core opens no file. */
   fonts?: SiteFonts
   availableMedia?: ReadonlySet<string>
@@ -94,6 +98,7 @@ export const UI = {
   menu: 'Menu',
   siteMenu: 'Site menu',
   footerMenu: 'Footer menu',
+  languages: 'Languages',
   breadcrumb: 'Breadcrumb',
   trap: 'Leave this empty',
   name: 'Name',
@@ -101,6 +106,7 @@ export const UI = {
   message: 'Message',
   subject: 'Subject',
   play: (name: string) => `Play ${name}`,
+  open: (name: string) => `Open ${name}`,
 }
 
 /** A prop's words: a string or a finite number as text, anything else the default. */

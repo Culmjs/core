@@ -1,0 +1,554 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import test from 'node:test'
+import {
+  compilePage,
+  compileSite,
+  compileSubtree,
+  type CompileOptions,
+  type HtmlNode,
+  type Node,
+} from '../../src/index.ts'
+import {
+  projectsList,
+  sampleRegistry,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
+import { FIXTURES } from './fixtures.ts'
+
+const registry = sampleRegistry()
+const doc = siteWith([text('t', 'Hello')])
+const metaOf = (html: string) =>
+  /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
+    .exec(html)![1]
+    .replaceAll('&#39;', "'")
+const sha = (s: string) =>
+  `sha256-${createHash('sha256').update(s).digest('base64')}`
+const page = (more: Partial<CompileOptions>) =>
+  compilePage(doc, 'home', { registry, ...more })
+const html = (more: Partial<CompileOptions>) => {
+  const r = page(more)
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  return r.html
+}
+const refused = (more: Partial<CompileOptions>, path: string) => {
+  const r = page(more)
+  assert.equal(r.ok, false, `${path} was accepted`)
+  assert.ok(
+    r.problems.some(p => p.code === 'INVALID_DOCUMENT' && p.path === path),
+    JSON.stringify(r.problems),
+  )
+}
+
+test('head tags are written once in <head>, after the title and before the style, and JSON-LD cannot close its tag', () => {
+  const head: HtmlNode[] = [
+    { tag: 'link', attrs: { rel: 'canonical', href: 'https://a.example/' } },
+    {
+      tag: 'script',
+      attrs: { type: 'application/ld+json' },
+      raw: { kind: 'json', content: '{"a":"</script>"}' },
+    },
+  ]
+  for (const mode of ['live', 'edit', 'measure'] as const) {
+    const h = html({ head, mode })
+    const link = '<link rel="canonical" href="https://a.example/">'
+    assert.equal(h.split(link).length, 2, mode)
+    const at = h.indexOf(link)
+    assert.ok(h.indexOf('</title>') < at, mode)
+    assert.ok(at < h.indexOf('<style>'), mode)
+    assert.ok(at < h.indexOf('</head>'), mode)
+    const ld = h.indexOf('<script type="application/ld+json">')
+    assert.ok(at < ld && ld < h.indexOf('<style>'), mode)
+    assert.ok(!h.includes('</script>"'), mode)
+  }
+})
+
+test('a head tag that is not a link, a meta or a JSON-LD script is refused', () => {
+  const bad: unknown[] = [
+    { tag: 'script' },
+    { tag: 'base', attrs: { href: '/' } },
+    { tag: 'meta', attrs: { 'http-equiv': 'refresh' } },
+    { tag: 'meta', attrs: { 'HTTP-EQUIV': 'refresh' } },
+    {
+      tag: 'script',
+      attrs: { type: 'module' },
+      raw: { kind: 'json', content: '{}' },
+    },
+    {
+      tag: 'script',
+      attrs: { type: 'application/ld+json', TYPE: 'module' },
+      raw: { kind: 'json', content: '{}' },
+    },
+    {
+      tag: 'script',
+      attrs: { type: 'application/ld+json', src: '/x.js' },
+      raw: { kind: 'json', content: '{}' },
+    },
+    {
+      tag: 'script',
+      attrs: { type: 'application/ld+json' },
+      raw: { kind: 'script', content: '{}' },
+    },
+    { tag: 'link', attrs: { rel: 'canonical', onload: 'x()' } },
+    { tag: 'link', attrs: { rel: 'canonical', href: {} } },
+    { tag: 'link', attrs: { rel: 'canonical' }, children: ['x'] },
+    {
+      tag: 'link',
+      attrs: { rel: 'stylesheet', href: 'https://a.example/s.css' },
+    },
+    { tag: 'link', attrs: { rel: 'preconnect', href: 'https://a.example' } },
+    { tag: 'link', attrs: { rel: 'modulepreload', href: '/m.js' } },
+    { tag: 'link', attrs: { href: 'https://a.example/' } },
+    { tag: 'meta', attrs: { charset: 'utf-8' } },
+    { tag: 'meta', attrs: { name: 'viewport', content: 'width=1' } },
+    { tag: 'meta', attrs: { name: 'VIEWPORT', content: 'width=1' } },
+    { tag: 'meta', raw: { kind: 'json', content: '{}' } },
+    'link',
+    null,
+  ]
+  for (const tag of bad) refused({ head: [tag as HtmlNode] }, 'head.0')
+  refused({ head: 'x' as unknown as HtmlNode[] }, 'head')
+})
+
+test('a link of a listed rel and a plain meta are accepted', () => {
+  const ok: HtmlNode[] = [
+    { tag: 'link', attrs: { rel: 'canonical', href: 'https://a.example/' } },
+    {
+      tag: 'link',
+      attrs: { rel: 'alternate', hreflang: 'fr', href: 'https://a.example/fr' },
+    },
+    { tag: 'link', attrs: { rel: 'icon', href: '/i.png' } },
+    { tag: 'meta', attrs: { property: 'og:title', content: 'Ada' } },
+  ]
+  const h = html({ head: ok })
+  assert.ok(h.includes('<meta property="og:title" content="Ada">'))
+  assert.ok(h.includes('<link rel="alternate" hreflang="fr"'))
+})
+
+test('a host script is its own <script> after Culm’s, listed in script-src by hash, and counted apart', () => {
+  for (const mode of ['live', 'measure'] as const) {
+    const r = page({ hostScripts: ['window.a=1'], mode })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    assert.ok(r.html.includes('<script>window.a=1</script></body>'), mode)
+    assert.equal(
+      r.html.lastIndexOf('<script'),
+      r.html.indexOf('<script>window.a=1'),
+      mode,
+    )
+    assert.ok(metaOf(r.html).includes(`'${sha('window.a=1')}'`), mode)
+    assert.equal(r.stats.scriptBytes.host, 10, mode)
+    assert.ok(
+      r.problems.every(p => p.path !== 'appScripts'),
+      JSON.stringify(r.problems),
+    )
+  }
+})
+
+test('edit mode writes no host script, and a page with none reports no host bytes', () => {
+  const r = page({ hostScripts: ['window.a=1'], mode: 'edit' })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  assert.ok(!r.html.includes('window.a=1'))
+  assert.equal(r.stats.scriptBytes.host, undefined)
+  const none = page({})
+  assert.ok(none.ok)
+  assert.equal(none.stats.scriptBytes.host, undefined)
+})
+
+test('a host script that could close its tag is refused before anything is written', () => {
+  refused({ hostScripts: ['x="</script>"'] }, 'hostScripts.0')
+  refused({ hostScripts: ['ok', '</SCRIPT'] }, 'hostScripts.1')
+  // the parser rewrites these before the browser hashes the text, so the hash would not match
+  refused({ hostScripts: ['a="<!--"'] }, 'hostScripts.0')
+  refused({ hostScripts: ['a=1\r\nb=2'] }, 'hostScripts.0')
+  refused({ hostScripts: ['a="\u0000"'] }, 'hostScripts.0')
+  refused({ hostScripts: [1 as unknown as string] }, 'hostScripts.0')
+  refused({ hostScripts: 'x' as unknown as string[] }, 'hostScripts')
+})
+
+test('a frame origin goes into frame-src; anything that is not an https origin or a local dev origin is refused', () => {
+  assert.match(
+    metaOf(html({ frameOrigins: ['https://w.example'] })),
+    /frame-src https:\/\/w\.example;/,
+  )
+  for (const o of [
+    'http://w.example',
+    'https://w.example/path',
+    '*',
+    'http://example.com',
+    'http://localhost.evil.com',
+    'http://widgets.localhost:4321/x',
+    'http://user@localhost',
+    'http://localhost:4321/',
+    'http://LOCALHOST:4321',
+    'http://Widgets.localhost',
+    'http://localhost:80',
+    'http://localhost:99999',
+    'http://.localhost',
+    'http://localhost?x',
+    'http://localhost#x',
+  ])
+    refused({ frameOrigins: [o] }, 'frameOrigins.0')
+  refused({ frameOrigins: 'x' as unknown as string[] }, 'frameOrigins')
+})
+
+test('a local dev origin is a frame origin too, and reaches frame-src on the page and in _headers', () => {
+  const dev = [
+    'http://localhost:4321',
+    'http://widgets.localhost:4321',
+    'http://localhost',
+    'http://a.b-2.localhost:8080',
+  ]
+  const policy = metaOf(html({ frameOrigins: dev }))
+  assert.match(policy, new RegExp(`frame-src ${dev.join(' ')};`))
+  const site = compileSite(twoPages([text('a', 'A')], [text('b', 'B')]), {
+    registry,
+    frameOrigins: dev,
+  })
+  assert.deepEqual(site.problems, [])
+  const headers = site.files.find(f => f.path === '_headers')!.content
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  for (const p of [headers, ...pages.map(p => metaOf(p.content))])
+    assert.ok(p.includes(`frame-src ${dev.join(' ')};`), p)
+})
+
+test('compileSite carries host script hashes and frame origins into _headers and every page', () => {
+  const site = compileSite(twoPages([text('a', 'A')], [text('b', 'B')]), {
+    registry,
+    hostScripts: ['window.a=1'],
+    frameOrigins: ['https://w.example'],
+  })
+  assert.deepEqual(site.problems, [])
+  const headers = site.files.find(f => f.path === '_headers')!.content
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  assert.equal(pages.length, 2)
+  for (const policy of [headers, ...pages.map(p => metaOf(p.content))]) {
+    assert.ok(policy.includes(`'${sha('window.a=1')}'`), policy)
+    assert.match(policy, /frame-src https:\/\/w\.example;/)
+  }
+  for (const p of pages)
+    assert.ok(p.content.includes('<script>window.a=1</script></body>'))
+})
+
+test('with no host option, every fixture page is byte for byte what it was', () => {
+  const all = FIXTURES.map(([name, d, o]) => {
+    const r = compilePage(d, 'home', o)
+    assert.ok(r.ok, name)
+    return r.html
+  }).join('\n')
+  assert.equal(
+    createHash('sha256').update(all).digest('hex'),
+    'bfb489a8437168e933cfd1e47f5eaeb68b7e456e01acb5c4d755fe3f5f806a6a',
+  )
+})
+
+test('under swap navigation, a page with host scripts is loaded in full', () => {
+  const swap = siteWith([text('t', 'Hello')], { navigation: 'swap' })
+  const opts = { registry, hostScripts: ['window.a=1'] }
+  const r = compilePage(swap, 'home', opts)
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  assert.match(r.html, /<html[^>]* data-n="0"/)
+  const plain = compilePage(swap, 'home', { registry })
+  assert.ok(plain.ok)
+  assert.match(plain.html, /<html[^>]* data-n="1"/)
+})
+
+test('host head tags, alternates and scripts count toward neither the page elements nor a live list row budget', () => {
+  const list: Node = {
+    ...projectsList(),
+    live: { source: 'items', load: 'view', rows: 'rows' },
+  }
+  const app = siteWith([list], {
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+    liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+    languages: [{ code: 'en' }],
+  })
+  const compile = (more: Partial<CompileOptions>) => {
+    const r = compilePage(app, 'home', {
+      registry,
+      data: { rows: { projects: [] } },
+      ...more,
+    })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    return r
+  }
+  const max = (h: string) => /data-l-max="(\d+)"/.exec(h)?.[1]
+  const bare = compile({})
+  const host = compile({
+    hostScripts: ['window.a=1', 'window.b=2'],
+    head: [{ tag: 'meta', attrs: { name: 'author', content: 'Ada' } }],
+    alternates: [{ code: 'en', href: '/', name: 'English' }],
+  })
+  assert.ok(host.html.includes('hreflang="en"'))
+  assert.ok(max(bare.html))
+  assert.equal(max(host.html), max(bare.html))
+  assert.equal(host.stats.elements, bare.stats.elements)
+})
+
+const langs = siteWith(
+  [
+    {
+      id: 'lm',
+      kind: 'menu',
+      name: 'Languages',
+      slot: {},
+      props: { which: 'languages' },
+    },
+  ],
+  { languages: [{ code: 'en' }, { code: 'ja' }] },
+)
+const alternates: NonNullable<CompileOptions['alternates']> = [
+  { code: 'en', href: '/', name: 'English' },
+  { code: 'ja', href: '/ja/', name: '日本語' },
+]
+const inLangs = (more: Partial<CompileOptions>) =>
+  compilePage(langs, 'home', { registry, ...more })
+const navOf = (h: string) => /<nav[^>]*>.*?<\/nav>/s.exec(h)?.[0]
+
+test('alternates are written as alternate links in <head>, after the host head tags and before the style, in every mode', () => {
+  const head: HtmlNode[] = [
+    { tag: 'meta', attrs: { name: 'author', content: 'Ada' } },
+  ]
+  for (const mode of ['live', 'edit', 'measure'] as const) {
+    const r = inLangs({ alternates, head, mode })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    const en = '<link rel="alternate" hreflang="en" href="/">'
+    const ja = '<link rel="alternate" hreflang="ja" href="/ja/">'
+    assert.equal(r.html.split(en).length, 2, mode)
+    assert.equal(r.html.split(ja).length, 2, mode)
+    const meta = r.html.indexOf('<meta name="author"')
+    assert.ok(meta < r.html.indexOf(en), mode)
+    assert.ok(r.html.indexOf(en) < r.html.indexOf(ja), mode)
+    assert.ok(r.html.indexOf(ja) < r.html.indexOf('<style>'), mode)
+  }
+})
+
+test('a languages menu links each alternate with its lang and hreflang, and marks the one in the page language', () => {
+  const r = inLangs({ alternates })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const nav = navOf(r.html)
+  assert.ok(nav, r.html)
+  assert.equal(nav.match(/<a /g)?.length, 2, nav)
+  assert.match(
+    nav,
+    /<a href="\/" lang="en" hreflang="en" aria-current="page">English<\/a>/,
+  )
+  assert.match(nav, /<a href="\/ja\/" lang="ja" hreflang="ja">日本語<\/a>/)
+  // the page's lang decides which one is current, so the two never disagree
+  const ja = inLangs({ alternates, lang: 'ja' })
+  assert.ok(ja.ok, JSON.stringify(ja.problems))
+  assert.match(ja.html, /<html lang="ja"/)
+  const jaNav = navOf(ja.html)!
+  assert.match(jaNav, /<a href="\/" lang="en" hreflang="en">English<\/a>/)
+  assert.match(
+    jaNav,
+    /<a href="\/ja\/" lang="ja" hreflang="ja" aria-current="page">日本語<\/a>/,
+  )
+})
+
+test('with no alternate in the page language, no link is current and a dropdown reads the plain label', () => {
+  const drop = siteWith(
+    [
+      {
+        id: 'lm',
+        kind: 'menu',
+        name: 'Languages',
+        slot: {},
+        props: { which: 'languages', as: 'dropdown' },
+      },
+    ],
+    { languages: [{ code: 'en' }, { code: 'ja' }] },
+  )
+  const r = compilePage(drop, 'home', {
+    registry,
+    lang: 'ja',
+    alternates: [{ code: 'en', href: '/', name: 'English' }],
+  })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const nav = navOf(r.html)!
+  assert.ok(!nav.includes('aria-current'), nav)
+  assert.match(nav, /<summary>Languages<\/summary>/)
+})
+
+test('a language link whose direction differs from the page carries its own dir, both ways', () => {
+  const both = siteWith(
+    [
+      {
+        id: 'lm',
+        kind: 'menu',
+        name: 'Languages',
+        slot: {},
+        props: { which: 'languages' },
+      },
+    ],
+    { languages: [{ code: 'en' }, { code: 'ar', dir: 'rtl' }] },
+  )
+  const alts = [
+    { code: 'en', href: '/', name: 'English' },
+    { code: 'ar', href: '/ar/', name: 'العربية' },
+  ]
+  for (const mode of ['live', 'edit'] as const) {
+    const en = compilePage(both, 'home', { registry, alternates: alts, mode })
+    assert.ok(en.ok, JSON.stringify(en.problems))
+    const enNav = navOf(en.html)!
+    assert.match(enNav, /<a [^>]*lang="ar" dir="rtl"[^>]*>العربية<\/a>/, mode)
+    assert.match(
+      enNav,
+      /<a [^>]*lang="en"(?![^>]*dir=)[^>]*>English<\/a>/,
+      mode,
+    )
+    // on a right-to-left page, the left-to-right language says so, or it would inherit rtl
+    const ar = compilePage(both, 'home', {
+      registry,
+      alternates: alts,
+      mode,
+      lang: 'ar',
+    })
+    assert.ok(ar.ok, JSON.stringify(ar.problems))
+    assert.match(ar.html, /<html lang="ar" dir="rtl">/, mode)
+    const arNav = navOf(ar.html)!
+    assert.match(arNav, /<a [^>]*lang="en" dir="ltr"[^>]*>English<\/a>/, mode)
+    assert.match(
+      arNav,
+      /<a [^>]*lang="ar"(?![^>]*dir=)[^>]*>العربية<\/a>/,
+      mode,
+    )
+  }
+})
+
+test('in edit mode the languages menu still draws its links, without addresses', () => {
+  const r = inLangs({ alternates, mode: 'edit' })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const nav = navOf(r.html)
+  assert.ok(nav, r.html)
+  assert.equal(nav.match(/<a /g)?.length, 2, nav)
+  assert.ok(!nav.includes('href'), nav)
+  assert.ok(nav.includes('lang="ja"'), nav)
+  assert.ok(nav.includes('English'), nav)
+})
+
+test('a languages menu as a dropdown is named by the current language, in that language', () => {
+  const drop = siteWith(
+    [
+      {
+        id: 'lm',
+        kind: 'menu',
+        name: 'Languages',
+        slot: {},
+        props: { which: 'languages', as: 'dropdown' },
+      },
+    ],
+    { languages: [{ code: 'en' }, { code: 'ja' }] },
+  )
+  const r = compilePage(drop, 'home', { registry, lang: 'ja', alternates })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  assert.match(r.html, /<summary lang="ja">日本語<\/summary>/)
+})
+
+test('a languages menu with no alternates draws nothing, and the compile stays ok', () => {
+  for (const mode of ['live', 'edit'] as const) {
+    const r = inLangs({ mode })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    assert.equal(navOf(r.html), undefined, mode)
+    assert.ok(!r.html.includes('hreflang'), mode)
+  }
+})
+
+test('an alternate whose address is not a local path or https, or whose code the site does not list, is refused', () => {
+  const at = (a: unknown, path: string, d = langs) => {
+    const r = compilePage(d, 'home', {
+      registry,
+      alternates: [a] as CompileOptions['alternates'],
+    })
+    assert.equal(r.ok, false, `${path} was accepted`)
+    assert.ok(
+      r.problems.some(p => p.code === 'INVALID_DOCUMENT' && p.path === path),
+      JSON.stringify(r.problems),
+    )
+  }
+  for (const href of [
+    'javascript:x',
+    'http://a.example/',
+    '//a.example/',
+    '/\\a.example',
+    'mailto:a@a.example',
+    '#ja',
+    'ja/',
+    'https:ja/',
+    7,
+  ])
+    at({ code: 'ja', href, name: '日本語' }, 'alternates.0.href')
+  at({ code: 'fr', href: '/fr/', name: 'Français' }, 'alternates.0.code')
+  at({ code: 1, href: '/fr/', name: 'Français' }, 'alternates.0.code')
+  // a site with no languages cannot pass alternates
+  at({ code: 'en', href: '/', name: 'English' }, 'alternates.0.code', doc)
+  at({ code: 'ja', href: '/ja/', name: '' }, 'alternates.0.name')
+  at({ code: 'ja', href: '/ja/', name: 'x'.repeat(41) }, 'alternates.0.name')
+  at({ code: 'ja', href: '/ja/' }, 'alternates.0.name')
+  // which alternate is current follows from the page's lang, so an alternate cannot say it
+  at({ code: 'ja', href: '/ja/', name: 'J', current: true }, 'alternates.0')
+  at({ code: 'ja', href: '/ja/', name: 'J', current: false }, 'alternates.0')
+  at({ code: 'ja', href: '/ja/', name: 'J', extra: 1 }, 'alternates.0')
+  at('ja', 'alternates.0')
+  at(null, 'alternates.0')
+  const r = compilePage(langs, 'home', {
+    registry,
+    alternates: 'x' as unknown as CompileOptions['alternates'],
+  })
+  assert.equal(r.ok, false)
+  assert.ok(r.problems.some(p => p.path === 'alternates'))
+})
+
+test('alternates name each language once', () => {
+  const twice = inLangs({
+    alternates: [
+      { code: 'en', href: '/', name: 'English' },
+      { code: 'en', href: '/en/', name: 'English' },
+    ],
+  })
+  assert.equal(twice.ok, false)
+  assert.ok(twice.problems.some(p => p.path === 'alternates.1.code'))
+})
+
+test('an alternate of 40 characters at an https address is accepted', () => {
+  const r = inLangs({
+    alternates: [
+      { code: 'en', href: 'https://a.example/', name: 'x'.repeat(40) },
+    ],
+  })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+})
+
+test('compileSite writes the same alternates on every page', () => {
+  const two = {
+    ...twoPages([text('a', 'A')], [text('b', 'B')]),
+    languages: [{ code: 'en' }, { code: 'ja' }],
+  }
+  const site = compileSite(two, { registry, alternates })
+  assert.deepEqual(site.problems, [])
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  assert.equal(pages.length, 2)
+  for (const p of pages)
+    assert.ok(
+      p.content.includes('<link rel="alternate" hreflang="ja" href="/ja/">'),
+    )
+})
+
+test('compileSubtree checks alternates, and a languages menu in it draws its links without addresses', () => {
+  const sub = (more: Partial<CompileOptions>) =>
+    compileSubtree(langs, 'home', 'lm', { registry, ...more })
+  const r = sub({ alternates })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  assert.equal(r.html.match(/<a /g)?.length, 2, r.html)
+  assert.ok(!r.html.includes('href'), r.html)
+  // with no alternates the menu is not drawn, so there is no element for it
+  const none = sub({})
+  assert.ok(none.ok, JSON.stringify(none.problems))
+  assert.equal(none.html, '')
+  const bad = sub({
+    alternates: [{ code: 'ja', href: 'javascript:x', name: 'J' }],
+  })
+  assert.equal(bad.ok, false)
+  assert.ok(bad.problems.some(p => p.path === 'alternates.0.href'))
+})

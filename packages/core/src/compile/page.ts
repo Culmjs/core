@@ -7,9 +7,10 @@ import {
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
 import { nodeCanShow } from '../document/visibility.ts'
-import { isObj, originOk, urlOk } from '../document/rules.ts'
+import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
+import { integrityOf } from '../registry/island.ts'
 import { BASE_CSS } from '../style/baseCss.ts'
 import { STATES } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
@@ -53,7 +54,7 @@ import {
   type ElementCtx,
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
-import { href, knownMedia, type Links } from './links.ts'
+import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { prepareStyles } from './styles.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
@@ -99,6 +100,24 @@ export type CompileOptions = {
   limits?: Limits
   /** The file the pages name as their icon, as a `Links.file` id: `favicon.ico` is `/assets/favicon.ico` on a folder site. It must be a local address and, with `availableMedia`, a file in it. */
   favicon?: string
+  /** Tags a host adds to <head>, in every mode, after the title and before the style. Only these are taken: a `link` whose
+   * `rel` is `canonical`, `alternate`, `icon`, `apple-touch-icon`, `me`, `author`, `license`, `privacy-policy` or
+   * `terms-of-service`; a `meta`, unless it has `charset` or `http-equiv` or is `name="viewport"`; or a `script` whose only
+   * attribute is `type: 'application/ld+json'` and whose content is a `json` raw. Attribute names are lower case and none
+   * starts with `on`. No tag can run a script or change the policy, but some change page-wide behaviour: a `rel="icon"`
+   * link can override Culm's favicon link, and a `meta` named `referrer` or `color-scheme` applies to the whole page. */
+  head?: HtmlNode[]
+  /** Scripts a host runs, each written as its own inline <script> at the end of <body>, after Culm's own, and listed in
+   * `script-src` by hash. Written in live and measure modes only; the editing canvas runs none. A text containing `</script`
+   * (in any case), `<!--`, a carriage return or a NUL is refused. Under `navigation: "swap"`, a page with host scripts is
+   * always loaded in full. */
+  hostScripts?: string[]
+  /** Origins a host's frames load from, added to `frame-src`: `https:` origins, and for development `http://localhost[:port]`
+   * or `http://<labels>.localhost[:port]`. Origin form only: no path, query, fragment or credentials. */
+  frameOrigins?: string[]
+  /** The page in each of the site's languages: written as `<link rel="alternate" hreflang>` in <head>, and listed by a
+   * `languages` menu. The current one is not passed: it is the alternate whose `code` is the page's `lang`. */
+  alternates?: Alternate[]
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -139,7 +158,10 @@ export function checkedInput(
   surface?: SurfaceProfile,
 ) {
   const { registry, data } = options
-  const bad = optionProblems(options)
+  const bad = [
+    ...optionProblems(options),
+    ...alternateProblems(options.alternates, doc),
+  ]
   const checked = checkedSite(doc, registry, surface)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
@@ -221,7 +243,145 @@ export function optionProblems(o: CompileOptions): Problem[] {
             'favicon',
           ),
         ]),
+    ...listProblems(
+      o.head,
+      'head',
+      headTagOk,
+      'head must be a list of link (canonical, alternate, icon, apple-touch-icon, me, author, license, privacy-policy, terms-of-service), meta (not http-equiv, charset or viewport) or application/ld+json script tags.',
+    ),
+    ...listProblems(
+      o.hostScripts,
+      'hostScripts',
+      // `</script` is the rule `writeHtml` enforces, checked here so it never throws on host input. After `<!--`, a
+      // `<script` puts the parser in its double-escaped state, where a later `</script>` (Culm's closing tag included) does
+      // not end the element. The parser turns a `\r` into a line feed and a NUL into U+FFFD, so the hash would not match.
+      s => typeof s === 'string' && !/<\/script|<!--|[\r\0]/i.test(s),
+      'hostScripts must be a list of script texts, none containing </script, <!--, a carriage return or a NUL.',
+    ),
+    ...listProblems(
+      o.frameOrigins,
+      'frameOrigins',
+      f => typeof f === 'string' && frameOriginOk(f),
+      'frameOrigins must be a list of https origins, like https://widgets.example.com, or local development origins, like http://localhost:4321 or http://widgets.localhost:4321.',
+    ),
   ]
+}
+const ALTERNATE_KEYS: ReadonlySet<string> = new Set(['code', 'href', 'name'])
+/** Each alternate names one of the site's languages, once, at a local path or an `https:` address. Which one is current
+ * follows from the page's `lang`, so an alternate cannot say it. The document is not checked yet here, so its languages
+ * are read with care. */
+function alternateProblems(v: unknown, doc: SiteDocument): Problem[] {
+  if (v === undefined) return []
+  const bad = (message: string, path: string): Problem => ({
+    code: 'INVALID_DOCUMENT',
+    message,
+    path,
+  })
+  if (!Array.isArray(v))
+    return [
+      bad('alternates must be a list of { code, href, name }.', 'alternates'),
+    ]
+  const listed: unknown = isObj(doc) ? doc.languages : undefined
+  const codes = new Set(
+    Array.isArray(listed)
+      ? listed.flatMap(l =>
+          isObj(l) && typeof l.code === 'string' ? [l.code] : [],
+        )
+      : [],
+  )
+  const seen = new Set<string>()
+  return v.flatMap((a: unknown, i): Problem[] => {
+    const at = `alternates.${i}`
+    if (!isObj(a) || Object.keys(a).some(k => !ALTERNATE_KEYS.has(k)))
+      return [bad('An alternate is { code, href, name }.', at)]
+    const out: Problem[] = []
+    if (typeof a.code !== 'string' || !codes.has(a.code))
+      out.push(
+        bad(
+          "An alternate's code must be one of the site's languages.",
+          `${at}.code`,
+        ),
+      )
+    else if (seen.has(a.code))
+      out.push(bad('A language has one alternate.', `${at}.code`))
+    else seen.add(a.code)
+    const h = a.href
+    if (
+      typeof h !== 'string' ||
+      !urlOk(h) ||
+      !(h.startsWith('/') || /^https:\/\//i.test(h))
+    )
+      out.push(
+        bad(
+          "An alternate's href must be a local path or an https address.",
+          `${at}.href`,
+        ),
+      )
+    if (typeof a.name !== 'string' || a.name.length < 1 || a.name.length > 40)
+      out.push(bad("An alternate's name is 1 to 40 characters.", `${at}.name`))
+    return out
+  })
+}
+/** The problems of an optional list option: one at the option when it is not a list, else one per entry that fails `ok`. */
+const listProblems = (
+  v: unknown,
+  path: string,
+  ok: (x: unknown) => boolean,
+  message: string,
+): Problem[] =>
+  v === undefined
+    ? []
+    : !Array.isArray(v)
+      ? [{ code: 'INVALID_DOCUMENT', message, path }]
+      : v.flatMap((x, i) =>
+          ok(x)
+            ? []
+            : [{ code: 'INVALID_DOCUMENT', message, path: `${path}.${i}` }],
+        )
+/** Lower-case names only: the browser reads names in any case, so `HTTP-EQUIV` or a second `TYPE` must not slip past. */
+const ATTR_NAME = /^[a-z][a-z0-9:-]*$/
+/** The link relations a host may add: each names a document or an icon, and none loads a style or a script. */
+const HEAD_RELS: ReadonlySet<unknown> = new Set([
+  'canonical',
+  'alternate',
+  'icon',
+  'apple-touch-icon',
+  'me',
+  'author',
+  'license',
+  'privacy-policy',
+  'terms-of-service',
+])
+/** A head tag a host may add: none runs a script or changes the policy (a link of a listed `rel`, a meta that is not
+ * `http-equiv`, `charset` or `viewport`, or JSON-LD), and `writeHtml` writes each without throwing. */
+function headTagOk(n: unknown): boolean {
+  if (!isObj(n) || n.children !== undefined) return false
+  const attrs = n.attrs === undefined ? {} : n.attrs
+  if (!isObj(attrs)) return false
+  const names = Object.keys(attrs)
+  if (
+    !names.every(k => ATTR_NAME.test(k) && !k.startsWith('on')) ||
+    !Object.values(attrs).every(v =>
+      ['string', 'number', 'boolean', 'undefined'].includes(typeof v),
+    )
+  )
+    return false
+  if (n.tag === 'link') return n.raw === undefined && HEAD_RELS.has(attrs.rel)
+  if (n.tag === 'meta')
+    return (
+      n.raw === undefined &&
+      !('http-equiv' in attrs) &&
+      !('charset' in attrs) &&
+      String(attrs.name).toLowerCase() !== 'viewport'
+    )
+  return (
+    n.tag === 'script' &&
+    names.length === 1 &&
+    attrs.type === 'application/ld+json' &&
+    isObj(n.raw) &&
+    n.raw.kind === 'json' &&
+    typeof n.raw.content === 'string'
+  )
 }
 /** The favicon's address, or undefined when it is not a local file the site holds: the policy lets the page load images from its own origin only. */
 const faviconHref = (o: CompileOptions) => {
@@ -258,6 +418,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
     } satisfies Links,
     lang,
     rtl: doc.languages?.find(l => l.code === lang)?.dir === 'rtl',
+    alternates: o.alternates,
     fontBase: o.fontBase ?? '/_fonts',
     fonts: o.fonts,
     icons: o.icons,
@@ -391,6 +552,8 @@ export function siteElement(
     rendered,
     doc,
     links: p.links,
+    ...(p.alternates ? { alternates: p.alternates } : {}),
+    lang: p.lang,
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(missingMedia ? { missingMedia } : {}),
@@ -563,6 +726,8 @@ export function build(
   }
 
   const inline = inlineScripts(scripts)
+  // a host's scripts run on a page with a policy (live and measure); the editor's canvas runs none
+  const hostScripts = mode === 'live' ? (options.hostScripts ?? []) : []
   // A site that swaps its pages in place: every page loads the nav script; a page with a timeline or a GPU effect is loaded in full, and says so.
   const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
@@ -598,8 +763,8 @@ export function build(
             Number(nav) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
-            // the islands script and a module tag for each island
-            (hasIslands ? islands.length + 1 : 0) +
+            // the islands script, the import map and a module tag for each island
+            (hasIslands ? islands.length + (islands.length ? 2 : 1) : 0) +
             // the config and the script tag
             2,
           {
@@ -671,15 +836,17 @@ export function build(
       raw: { kind: 'script', content: '' },
     })
   if (hasIslands) body.push(...islandTags(islands))
+  for (const content of hostScripts)
+    body.push({ tag: 'script', raw: { kind: 'script', content } })
   const favicon = faviconHref(options)
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
-      // tools are registered once per document, so a page with them loads in full
+      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run
       'data-n': nav
-        ? motion?.timeline || gpu || tools
+        ? motion?.timeline || gpu || tools || hostScripts.length
           ? '0'
           : '1'
         : undefined,
@@ -709,6 +876,12 @@ export function build(
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
+          ...(options.head ?? []),
+          // Culm's own, after the host's tags, in every mode
+          ...(options.alternates ?? []).map(a => ({
+            tag: 'link',
+            attrs: { rel: 'alternate', hreflang: a.code, href: a.href },
+          })),
           { tag: 'style', raw: { kind: 'style', content: css } },
         ],
       },
@@ -716,7 +889,10 @@ export function build(
     ],
   })}`
   if (mode === 'live') {
-    const hashes = executableHashes(scripts)
+    const hashes = [
+      ...executableHashes(scripts),
+      ...hostScripts.map(s => integrityOf(new TextEncoder().encode(s))),
+    ]
     if (siteHashes) hashes.forEach(h => siteHashes.add(h))
     else
       html = withPolicy(
@@ -729,6 +905,7 @@ export function build(
           backends: doc.backends,
           origins: doc.origins,
           assetOrigins: options.assetOrigins,
+          frameOrigins: options.frameOrigins,
           embeds: [...embeds],
           // a form with no `links.form` posts to its own page
           formAction: formSource(p.links.form?.()) ?? "'self'",
@@ -769,10 +946,15 @@ export function build(
       }),
       ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
       ...(tools && agent && { tool: agent.bytes }),
+      ...(hostScripts.length && {
+        host: hostScripts.reduce((n, s) => n + byteLength(s), 0),
+      }),
     },
     ...(tools && { toolTableBytes: tools.bytes }),
     // Site + inert/executable body scripts, plus one reserved live display slot.
-    elements: siteCount + body.length - 1 + Number(!!gpu?.worker),
+    // the host's scripts are its own, like its head tags: neither counts
+    elements:
+      siteCount + body.length - 1 - hostScripts.length + Number(!!gpu?.worker),
     depth: p.depth,
     ...(gpu && { gpuData: gpu.stats }),
   }

@@ -25,9 +25,9 @@ export type PageScript =
       code?: undefined
       worker?: undefined
     }
-  /** The one inline script of a frame document, in a `srcdoc`: only its hash goes into the policy, and the manifest prices its bytes. */
+  /** The one inline script of a frame document, in a `srcdoc`, or the page's island import map: only its hash goes into the policy, and the manifest prices its bytes. */
   | {
-      name: `frames/${string}`
+      name: `frames/${string}` | 'importmap'
       integrity: string
       bytes: number
       src?: undefined
@@ -72,7 +72,7 @@ export const policyMeta = (content: string) =>
     tag: 'meta',
     attrs: { 'http-equiv': 'Content-Security-Policy', content },
   })
-/** The policy of one page that stands alone: its own scripts and nothing the site declares. */
+/** The policy of one page that stands alone: Culm's own scripts and nothing the site declares. A host's `hostScripts` are not in `scripts`, so their hashes are not in it. */
 export const pageScriptPolicy = (scripts: PageScript[], wasm = false) =>
   sitePolicy({
     scriptHashes: executableHashes(scripts),
