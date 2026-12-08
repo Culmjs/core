@@ -1,6 +1,6 @@
 {
   "name": "@culmjs/core",
-  "version": "0.0.1-beta.1",
+  "version": "0.0.1-beta.2",
   "description": "Culm core: the document model, validation, layout, style and compiler for sites made of JSON.",
   "keywords": [
     "culm",
