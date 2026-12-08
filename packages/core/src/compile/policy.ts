@@ -1,6 +1,11 @@
 import type { Backend } from '../document/index.ts'
 import { EMBEDS } from '../document/embed.ts'
-import { backendUrlOk, originOk, urlOk } from '../document/rules.ts'
+import {
+  backendUrlOk,
+  frameOriginOk,
+  originOk,
+  urlOk,
+} from '../document/rules.ts'
 
 export type PolicyInput = {
   /** The hashes of every script the site runs; a frame's script hash goes here too, because a `srcdoc` frame inherits this policy. */
@@ -12,7 +17,7 @@ export type PolicyInput = {
   origins?: { img?: string[] }
   /** Origins of a host that serves the site's own files from elsewhere: added to images, fonts and media. */
   assetOrigins?: string[]
-  /** https origins a host's frames load from: added to `frame-src`. */
+  /** Origins a host's frames load from (`https:`, or a local `http://localhost` development origin): added to `frame-src`. */
   frameOrigins?: string[]
   /** The embed providers the site uses. */
   embeds?: string[]
@@ -45,7 +50,7 @@ export function sitePolicy(input: PolicyInput): string {
   const used = unique(input.embeds ?? []).filter(e => Object.hasOwn(EMBEDS, e))
   const frames = unique([
     ...used.map(e => new URL(EMBEDS[e].src).origin),
-    ...(input.frameOrigins ?? []).map(plain),
+    ...(input.frameOrigins ?? []).map(f => (frameOriginOk(f) ? f : undefined)),
   ])
   const posters = unique(
     used.map(e => {

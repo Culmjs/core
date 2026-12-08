@@ -7,7 +7,7 @@ import {
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
 import { nodeCanShow } from '../document/visibility.ts'
-import { isObj, originOk, urlOk } from '../document/rules.ts'
+import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
@@ -105,7 +105,8 @@ export type CompileOptions = {
   head?: HtmlNode[]
   /** Scripts a host runs, each written as its own <script> at the end of <body>, after Culm's own, and listed in `script-src` by hash. */
   hostScripts?: string[]
-  /** https origins a host's frames load from; added to `frame-src`. */
+  /** Origins a host's frames load from, added to `frame-src`: `https:` origins, and for development `http://localhost[:port]`
+   * or `http://<labels>.localhost[:port]`. Origin form only: no path, query, fragment or credentials. */
   frameOrigins?: string[]
   /** The page in each of the site's languages: written as `<link rel="alternate" hreflang>` in <head>, and listed by a
    * `languages` menu. The current one is not passed: it is the alternate whose `code` is the page's `lang`. */
@@ -252,8 +253,8 @@ export function optionProblems(o: CompileOptions): Problem[] {
     ...listProblems(
       o.frameOrigins,
       'frameOrigins',
-      f => typeof f === 'string' && originOk(f) && f.startsWith('https:'),
-      'frameOrigins must be a list of https origins, like https://widgets.example.com.',
+      f => typeof f === 'string' && frameOriginOk(f),
+      'frameOrigins must be a list of https origins, like https://widgets.example.com, or local development origins, like http://localhost:4321 or http://widgets.localhost:4321.',
     ),
   ]
 }

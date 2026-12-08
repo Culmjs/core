@@ -167,7 +167,7 @@ test('a host script that could close its tag is refused before anything is writt
   refused({ hostScripts: 'x' as unknown as string[] }, 'hostScripts')
 })
 
-test('a frame origin goes into frame-src; anything that is not an https origin is refused', () => {
+test('a frame origin goes into frame-src; anything that is not an https origin or a local dev origin is refused', () => {
   assert.match(
     metaOf(html({ frameOrigins: ['https://w.example'] })),
     /frame-src https:\/\/w\.example;/,
@@ -176,10 +176,41 @@ test('a frame origin goes into frame-src; anything that is not an https origin i
     'http://w.example',
     'https://w.example/path',
     '*',
-    'http://localhost:3000',
+    'http://example.com',
+    'http://localhost.evil.com',
+    'http://widgets.localhost:4321/x',
+    'http://user@localhost',
+    'http://localhost:4321/',
+    'http://LOCALHOST:4321',
+    'http://Widgets.localhost',
+    'http://localhost:80',
+    'http://localhost:99999',
+    'http://.localhost',
+    'http://localhost?x',
+    'http://localhost#x',
   ])
     refused({ frameOrigins: [o] }, 'frameOrigins.0')
   refused({ frameOrigins: 'x' as unknown as string[] }, 'frameOrigins')
+})
+
+test('a local dev origin is a frame origin too, and reaches frame-src on the page and in _headers', () => {
+  const dev = [
+    'http://localhost:4321',
+    'http://widgets.localhost:4321',
+    'http://localhost',
+    'http://a.b-2.localhost:8080',
+  ]
+  const policy = metaOf(html({ frameOrigins: dev }))
+  assert.match(policy, new RegExp(`frame-src ${dev.join(' ')};`))
+  const site = compileSite(twoPages([text('a', 'A')], [text('b', 'B')]), {
+    registry,
+    frameOrigins: dev,
+  })
+  assert.deepEqual(site.problems, [])
+  const headers = site.files.find(f => f.path === '_headers')!.content
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  for (const p of [headers, ...pages.map(p => metaOf(p.content))])
+    assert.ok(p.includes(`frame-src ${dev.join(' ')};`), p)
 })
 
 test('compileSite carries host script hashes and frame origins into _headers and every page', () => {

@@ -64,6 +64,25 @@ export function originOk(url: string): boolean {
   }
 }
 
+/** A local development origin: `http://localhost` or `http://<labels>.localhost`, with an optional port and nothing after it. */
+const DEV_ORIGIN_RE = /^http:\/\/(?:[a-z0-9-]+\.)*localhost(?::[0-9]{1,5})?$/
+
+/**
+ * An origin a host's frames may load from: an `https:` origin, or a local development origin (`http://localhost[:port]` or
+ * `http://<labels>.localhost[:port]`, labels of lower-case letters, digits and dashes). Origin form only: no path, query,
+ * fragment or credentials, and the parse must give back the same text.
+ */
+export function frameOriginOk(url: string): boolean {
+  if (typeof url !== 'string' || url.length > 200) return false
+  if (originOk(url) && url.startsWith('https:')) return true
+  if (!DEV_ORIGIN_RE.test(url)) return false
+  try {
+    return new URL(url).origin === url
+  } catch {
+    return false
+  }
+}
+
 /** A backend address: an origin, then an optional base path of plain segments (no trailing slash, query or fragment). */
 export function backendUrlOk(url: string): boolean {
   if (typeof url !== 'string' || url.length > 200) return false
