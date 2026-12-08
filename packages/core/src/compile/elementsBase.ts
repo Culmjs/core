@@ -23,6 +23,8 @@ export type ElementCtx = {
   links: Links
   /** The page in each of the site's languages, which a `languages` menu lists. */
   alternates?: readonly Alternate[]
+  /** The page's language: the alternate with this code is the current one. */
+  lang?: string
   /** The fonts the site's folder holds (`up:<name>`), read by the tools; core opens no file. */
   fonts?: SiteFonts
   availableMedia?: ReadonlySet<string>

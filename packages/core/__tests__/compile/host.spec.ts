@@ -268,7 +268,7 @@ const langs = siteWith(
   { languages: [{ code: 'en' }, { code: 'ja' }] },
 )
 const alternates: NonNullable<CompileOptions['alternates']> = [
-  { code: 'en', href: '/', name: 'English', current: true },
+  { code: 'en', href: '/', name: 'English' },
   { code: 'ja', href: '/ja/', name: '日本語' },
 ]
 const inLangs = (more: Partial<CompileOptions>) =>
@@ -293,7 +293,7 @@ test('alternates are written as alternate links in <head>, after the host head t
   }
 })
 
-test('a languages menu links each alternate with its lang and hreflang, and marks the current one', () => {
+test('a languages menu links each alternate with its lang and hreflang, and marks the one in the page language', () => {
   const r = inLangs({ alternates })
   assert.ok(r.ok, JSON.stringify(r.problems))
   const nav = navOf(r.html)
@@ -304,6 +304,40 @@ test('a languages menu links each alternate with its lang and hreflang, and mark
     /<a href="\/" lang="en" hreflang="en" aria-current="page">English<\/a>/,
   )
   assert.match(nav, /<a href="\/ja\/" lang="ja" hreflang="ja">日本語<\/a>/)
+  // the page's lang decides which one is current, so the two never disagree
+  const ja = inLangs({ alternates, lang: 'ja' })
+  assert.ok(ja.ok, JSON.stringify(ja.problems))
+  assert.match(ja.html, /<html lang="ja"/)
+  const jaNav = navOf(ja.html)!
+  assert.match(jaNav, /<a href="\/" lang="en" hreflang="en">English<\/a>/)
+  assert.match(
+    jaNav,
+    /<a href="\/ja\/" lang="ja" hreflang="ja" aria-current="page">日本語<\/a>/,
+  )
+})
+
+test('with no alternate in the page language, no link is current and a dropdown reads the plain label', () => {
+  const drop = siteWith(
+    [
+      {
+        id: 'lm',
+        kind: 'menu',
+        name: 'Languages',
+        slot: {},
+        props: { which: 'languages', as: 'dropdown' },
+      },
+    ],
+    { languages: [{ code: 'en' }, { code: 'ja' }] },
+  )
+  const r = compilePage(drop, 'home', {
+    registry,
+    lang: 'ja',
+    alternates: [{ code: 'en', href: '/', name: 'English' }],
+  })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const nav = navOf(r.html)!
+  assert.ok(!nav.includes('aria-current'), nav)
+  assert.match(nav, /<summary>Languages<\/summary>/)
 })
 
 test('in edit mode the languages menu still draws its links, without addresses', () => {
@@ -330,13 +364,7 @@ test('a languages menu as a dropdown is named by the current language, in that l
     ],
     { languages: [{ code: 'en' }, { code: 'ja' }] },
   )
-  const r = compilePage(drop, 'home', {
-    registry,
-    alternates: [
-      { code: 'en', href: '/', name: 'English' },
-      { code: 'ja', href: '/ja/', name: '日本語', current: true },
-    ],
-  })
+  const r = compilePage(drop, 'home', { registry, lang: 'ja', alternates })
   assert.ok(r.ok, JSON.stringify(r.problems))
   assert.match(r.html, /<summary lang="ja">日本語<\/summary>/)
 })
@@ -381,10 +409,9 @@ test('an alternate whose address is not a local path or https, or whose code the
   at({ code: 'ja', href: '/ja/', name: '' }, 'alternates.0.name')
   at({ code: 'ja', href: '/ja/', name: 'x'.repeat(41) }, 'alternates.0.name')
   at({ code: 'ja', href: '/ja/' }, 'alternates.0.name')
-  at(
-    { code: 'ja', href: '/ja/', name: 'J', current: false },
-    'alternates.0.current',
-  )
+  // which alternate is current follows from the page's lang, so an alternate cannot say it
+  at({ code: 'ja', href: '/ja/', name: 'J', current: true }, 'alternates.0')
+  at({ code: 'ja', href: '/ja/', name: 'J', current: false }, 'alternates.0')
   at({ code: 'ja', href: '/ja/', name: 'J', extra: 1 }, 'alternates.0')
   at('ja', 'alternates.0')
   at(null, 'alternates.0')
@@ -396,7 +423,7 @@ test('an alternate whose address is not a local path or https, or whose code the
   assert.ok(r.problems.some(p => p.path === 'alternates'))
 })
 
-test('alternates name each language once, and at most one is current', () => {
+test('alternates name each language once', () => {
   const twice = inLangs({
     alternates: [
       { code: 'en', href: '/', name: 'English' },
@@ -405,14 +432,6 @@ test('alternates name each language once, and at most one is current', () => {
   })
   assert.equal(twice.ok, false)
   assert.ok(twice.problems.some(p => p.path === 'alternates.1.code'))
-  const two = inLangs({
-    alternates: [
-      { code: 'en', href: '/', name: 'English', current: true },
-      { code: 'ja', href: '/ja/', name: '日本語', current: true },
-    ],
-  })
-  assert.equal(two.ok, false)
-  assert.ok(two.problems.some(p => p.path === 'alternates.1.current'))
 })
 
 test('an alternate of 40 characters at an https address is accepted', () => {

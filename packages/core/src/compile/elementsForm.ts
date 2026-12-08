@@ -102,7 +102,7 @@ function menu(b: Build): HtmlNode | null {
   if (p.which === 'languages') {
     const alts = ctx.alternates ?? []
     if (!alts.length) return null
-    const now = alts.find(a => a.current)
+    const now = alts.find(a => a.code === ctx.lang)
     return wrap(
       now?.name ?? UI.languages,
       now?.code,
@@ -113,7 +113,7 @@ function menu(b: Build): HtmlNode | null {
             href: live ? a.href : undefined,
             lang: a.code,
             hreflang: live ? a.code : undefined,
-            'aria-current': a.current ? 'page' : undefined,
+            'aria-current': a === now ? 'page' : undefined,
           },
           [a.name],
         ),

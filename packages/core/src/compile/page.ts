@@ -107,7 +107,8 @@ export type CompileOptions = {
   hostScripts?: string[]
   /** https origins a host's frames load from; added to `frame-src`. */
   frameOrigins?: string[]
-  /** The page in each of the site's languages: written as `<link rel="alternate" hreflang>` in <head>, and listed by a `languages` menu. */
+  /** The page in each of the site's languages: written as `<link rel="alternate" hreflang>` in <head>, and listed by a
+   * `languages` menu. The current one is not passed: it is the alternate whose `code` is the page's `lang`. */
   alternates?: Alternate[]
 }
 
@@ -256,14 +257,10 @@ export function optionProblems(o: CompileOptions): Problem[] {
     ),
   ]
 }
-const ALTERNATE_KEYS: ReadonlySet<string> = new Set([
-  'code',
-  'href',
-  'name',
-  'current',
-])
-/** Each alternate names one of the site's languages, once, at a local path or an `https:` address; at most one is current.
- * The document is not checked yet here, so its languages are read with care. */
+const ALTERNATE_KEYS: ReadonlySet<string> = new Set(['code', 'href', 'name'])
+/** Each alternate names one of the site's languages, once, at a local path or an `https:` address. Which one is current
+ * follows from the page's `lang`, so an alternate cannot say it. The document is not checked yet here, so its languages
+ * are read with care. */
 function alternateProblems(v: unknown, doc: SiteDocument): Problem[] {
   if (v === undefined) return []
   const bad = (message: string, path: string): Problem => ({
@@ -273,10 +270,7 @@ function alternateProblems(v: unknown, doc: SiteDocument): Problem[] {
   })
   if (!Array.isArray(v))
     return [
-      bad(
-        'alternates must be a list of { code, href, name, current? }.',
-        'alternates',
-      ),
+      bad('alternates must be a list of { code, href, name }.', 'alternates'),
     ]
   const listed: unknown = isObj(doc) ? doc.languages : undefined
   const codes = new Set(
@@ -287,11 +281,10 @@ function alternateProblems(v: unknown, doc: SiteDocument): Problem[] {
       : [],
   )
   const seen = new Set<string>()
-  let current = false
   return v.flatMap((a: unknown, i): Problem[] => {
     const at = `alternates.${i}`
     if (!isObj(a) || Object.keys(a).some(k => !ALTERNATE_KEYS.has(k)))
-      return [bad('An alternate is { code, href, name, current? }.', at)]
+      return [bad('An alternate is { code, href, name }.', at)]
     const out: Problem[] = []
     if (typeof a.code !== 'string' || !codes.has(a.code))
       out.push(
@@ -317,15 +310,6 @@ function alternateProblems(v: unknown, doc: SiteDocument): Problem[] {
       )
     if (typeof a.name !== 'string' || a.name.length < 1 || a.name.length > 40)
       out.push(bad("An alternate's name is 1 to 40 characters.", `${at}.name`))
-    if (a.current !== undefined && a.current !== true)
-      out.push(
-        bad("An alternate's current is true, or left out.", `${at}.current`),
-      )
-    else if (a.current === true) {
-      if (current)
-        out.push(bad('Only one alternate is current.', `${at}.current`))
-      current = true
-    }
     return out
   })
 }
@@ -560,6 +544,7 @@ export function siteElement(
     doc,
     links: p.links,
     ...(p.alternates ? { alternates: p.alternates } : {}),
+    lang: p.lang,
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(missingMedia ? { missingMedia } : {}),

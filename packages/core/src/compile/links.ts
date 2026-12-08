@@ -15,8 +15,6 @@ export type Alternate = {
   code: string
   href: string
   name: string
-  /** The language of the page being compiled. */
-  current?: true
 }
 
 /** Inventory keys name files. Strip literal URL suffixes before interpreting
