@@ -72,6 +72,21 @@ test('islands/counter.js beside islands/counter.json load and register as a loca
   assert.ok(!plain.registry.plugins().some(x => x.name === 'local-islands'))
 })
 
+test('keep and fetch in the descriptor reach the registered island, and a wrong value is a located problem', async () => {
+  const p = await openProject(
+    await withIsland(JS, { ...DESCRIPTOR, keep: true, fetch: 'self' }),
+  )
+  assert.deepEqual(p.loaded.problems, [])
+  assert.equal(p.registry.island('counter')?.keep, true)
+  assert.equal(p.registry.island('counter')?.fetch, 'self')
+  const bad = await openProject(
+    await withIsland(JS, { ...DESCRIPTOR, fetch: 'any' }),
+  )
+  assert.equal(bad.loaded.problems[0]?.file, 'islands/counter.json')
+  assert.match(bad.loaded.problems[0]!.message, /"fetch" is "self"/)
+  assert.equal(bad.registry.island('counter'), undefined)
+})
+
 test('acts in the descriptor reach the registered island, and a bad act is a located problem', async () => {
   const acts = [{ name: 'highlight', description: 'One bar.', class: 'page' }]
   const p = await openProject(await withIsland(JS, { ...DESCRIPTOR, acts }))

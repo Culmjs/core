@@ -16,9 +16,9 @@ An island is two files in the project's `islands/` folder, `islands/<name>.js` a
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
-- `settings`, `sources`, `persistent`, `guide`: optional. `sources` are the live sources of the site its module may load.
+- `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`: optional. `sources` are the live sources of the site its module may load. `keep: true` mounts the module over its fallback, and `fetch: "self"` lets it read files of its own site: see [Keeping the fallback](#keeping-the-fallback) and [Reading the site](#reading-the-site).
 
-A page draws one with a node `{ "kind": "island", "props": { "island": "<name>", "settings": { … } } }`. Its children are the fallback, shown with scripts off, until the module mounts, and in place of the module if it throws. See `islands/chart.js` in the sample application for the shortest working one.
+A page draws one with a node `{ "kind": "island", "props": { "island": "<name>", "settings": { … } } }`. Its children are the fallback, shown with scripts off, until the module mounts, and in place of the module if it throws. The page empties the element before `mount`, so the module draws into an empty element, unless the island has `keep`. See `islands/chart.js` in the sample application for the shortest working one.
 
 The module's default export is `mount(el, settings, ctx)`. A function it returns runs when the page drops the island. A page that is built does not run a module at build time.
 
@@ -36,6 +36,16 @@ The module's default export is `mount(el, settings, ctx)`. A function it returns
 Under a hash-only `script-src`, `import()` of a same-origin module is refused (measured, even with `'strict-dynamic'`). So the compiler writes a `<script type="module" src="/_culm/islands/<name>.<8 hex>.js" integrity="sha256-…">` tag for every island a page draws and lists each hash in the site policy; before them it writes one inline `<script type="importmap">` whose `integrity` maps each module's address to its hash, and lists that map's own hash too. The islands script then `import()`s the same address. Chrome 158 checks that `import()` against the policy even though the tag already loaded the module, and a hash-only `script-src` allows the request only by the integrity it carries: the import map gives it that integrity. A module the page did not load as a tag is not in the map, and is refused. Safari and Firefox have not been run on this; treat it as a Chromium result.
 
 Module bytes count toward the page's `appScripts` ceiling of 12,000, with the live, navigation and islands scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 270 bytes and the chart is 651.
+
+### Keeping the fallback
+
+`keep: true` is for a module that adds to the markup the page already has, rather than drawing its own: a counter that animates the number the page wrote, say. The page then calls `mount` with the fallback children still in the element, and writes `data-i-keep` on it. If `mount` throws or its promise rejects, the page leaves the element as `mount` left it: the fallback, with whatever the module added before it failed. Without `keep`, the element is emptied before `mount`, and the fallback is put back whole on a failure. Either way, a module that cannot load leaves the fallback alone.
+
+`keep` is not `persistent`. `persistent` keeps the element across an in-place page change ([Persistent islands](#persistent-islands)); `keep` is only about the fallback when the island mounts. An island may have both. A framed island ignores `keep`: its frame draws its own document.
+
+### Reading the site
+
+`fetch: "self"` says the module reads files of its own site, with `fetch('/…')`. A page that draws such an island in the page puts `'self'` in `connect-src` ([policy.md](policy.md)). The policy is one text for the whole site, so every page of a site that draws one anywhere has it. It opens only the site's own origin: other origins stay closed unless the site declares them as backends. A framed island ignores `fetch`: its frame has an opaque origin, so the site is not its own, and the policy does not open for it.
 
 ### Acts
 
@@ -109,7 +119,7 @@ These are limits, stated plainly.
 
 ### Bytes
 
-The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,174 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
+The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,115 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
 
 ## What is not measured
 

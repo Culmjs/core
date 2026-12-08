@@ -131,6 +131,8 @@ export type CompiledPage =
       gpu?: { usesWasm: boolean }
       /** The embed providers the page uses. */
       embeds: string[]
+      /** Present when the page draws an in-page island that reads its own site: the site policy then has `'self'` in `connect-src`. */
+      fetch?: 'self'
       stats: PageStats
       problems: Problem[]
     }
@@ -745,6 +747,8 @@ export function build(
     }),
   )
   const hasIslands = islands.length > 0 || frames.length > 0
+  // only an island in the page can read the site: a frame's origin is opaque
+  const fetchSelf = islands.some(u => u.def.fetch === 'self')
   const islandSources = [
     ...islands.flatMap(u => u.def.sources ?? []),
     ...[...grants.values()].flat(),
@@ -900,6 +904,7 @@ export function build(
         sitePolicy({
           scriptHashes: hashes,
           navigation: nav,
+          fetchSelf,
           worker: gpu?.worker,
           wasm: gpu?.usesWasm,
           backends: doc.backends,
@@ -964,6 +969,7 @@ export function build(
     css,
     scripts,
     embeds: [...embeds],
+    ...(fetchSelf && { fetch: 'self' as const }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
     ...((gpu || live?.used || nav || tools || hasIslands) && {
       assets: [

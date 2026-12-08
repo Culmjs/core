@@ -14,7 +14,7 @@ One text, written by the compiler for the whole site. It starts from nothing all
 - `img-src`: `'self'`, `data:`, either `https:` (see "Images") or the origins in `origins.img`, and the asset origin when a host serves the site's files from elsewhere.
 - `font-src` and `media-src`: `'self'`, and that asset origin.
 - `frame-src`: the embed providers the site uses and the origins a product declares for its own frames (`frameOrigins`: `https:` origins, or a local `http://localhost` or `http://<name>.localhost` origin for development), otherwise `'none'`.
-- `connect-src`: the declared backends, plus `'self'` when the site has `navigation: "swap"` (the pages fetch each other); otherwise `'none'`.
+- `connect-src`: the declared backends, plus `'self'` when the site has `navigation: "swap"` (the pages fetch each other) or when any page draws an in-page island with `fetch: "self"` (it reads the site's own files, [islands.md](islands.md#reading-the-site)); otherwise `'none'`. Like `worker-src`, it is one text for the whole site, so one such island opens `'self'` on every page.
 - `form-action`: `'self'` or the origin a form posts to, plus the declared backends.
 - `worker-src`: `blob:` when any page of the site needs the GPU worker (the policy is one text for the whole site, so every page gets it); otherwise `'none'`.
 - `base-uri 'none'` and `object-src 'none'`.

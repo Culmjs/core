@@ -22,8 +22,9 @@ export type IslandUse = {
 /**
  * The element of an island node: its children are the fallback the page shows until the module mounts, and again if it fails. A published
  * page writes what the islands script reads: `data-i` (the name), `data-i-load` (when to mount), `data-i-m` (the module's file), the settings
- * as JSON in `data-i-c`, the live sources it may load from in `data-i-src`. A persistent island carries `data-n-keep` and an id of its own
- * name, so a change of page in place moves it instead of replacing it. Both modes reserve the island's height.
+ * as JSON in `data-i-c`, the live sources it may load from in `data-i-src`, and `data-i-keep` when its module mounts over the fallback
+ * (`keep`). A persistent island carries `data-n-keep` and an id of its own name, so a change of page in place moves it instead of replacing
+ * it. Both modes reserve the island's height.
  *
  * An island that runs in a frame (`runsIn`) is one `<iframe sandbox="allow-scripts">` whose `srcdoc` is its document; the islands script
  * brokers its messages (`data-f` names the island, `data-f-x` is the most the frame may grow to, `data-f-c` is what `init` tells it). The
@@ -47,6 +48,7 @@ export function islandElement(b: Build): HtmlNode {
       if (p.settings && Object.keys(p.settings).length)
         a['data-i-c'] = JSON.stringify(p.settings)
       if (def.sources?.length) a['data-i-src'] = def.sources.join(' ')
+      if (def.keep) a['data-i-keep'] = ''
       if (isKept(def, p)) {
         a['data-n-keep'] = ''
         a.id = `i-${def.name}`

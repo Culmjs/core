@@ -31,6 +31,8 @@ const KEYS = [
   'settings',
   'sources',
   'persistent',
+  'keep',
+  'fetch',
   'guide',
   'acts',
 ]
@@ -42,7 +44,7 @@ const here = (path: string): JsonPath =>
 
 /**
  * The islands of a folder: `islands/<name>.js` is the module and `islands/<name>.json` what the page needs to know of it
- * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `guide`, `acts` when it has them). A file of a pair that is missing, a
+ * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`, `acts` when it has them). A file of a pair that is missing, a
  * descriptor that is wrong and a module over its budget are each a problem located at the file. The module's own text is never judged:
  * a syntax error shows when the page mounts it, and the page keeps its fallback.
  */

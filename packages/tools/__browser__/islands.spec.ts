@@ -296,6 +296,87 @@ test('throwing_island_keeps_fallback: a module that throws, fails to parse or th
   )
 })
 
+test('keep_markup: a kept island mounts over its fallback; a kept island that throws or rejects is left as it is; any other is emptied first', async t => {
+  // each appends a <b>: a kept one keeps the fallback beside it
+  const append = `const b = document.createElement('b'); b.textContent = 'added'; el.append(b)`
+  const doc = siteWith([
+    place('keepadd'),
+    place('keepthrow'),
+    place('keepreject'),
+    place('plain'),
+  ])
+  const { p } = await open(t, doc, [
+    def(
+      'keepadd',
+      `export default function mount(el){ ${append}; (window.__m = window.__m || []).push('keepadd') }`,
+      { keep: true },
+    ),
+    def(
+      'keepthrow',
+      `export default function mount(el){ ${append}; throw new Error('boom-kept') }`,
+      { keep: true },
+    ),
+    def(
+      'keepreject',
+      `export default async function mount(el){ ${append}; await 0; throw new Error('boom-kept-async') }`,
+      { keep: true },
+    ),
+    def(
+      'plain',
+      `export default function mount(el){ window.__plain = el.childNodes.length; ${append} }`,
+    ),
+  ])
+  await until(p, `window.__m && __m.includes('keepadd')`)
+  for (const n of ['keepthrow', 'keepreject', 'plain'])
+    await until(p, `document.querySelector('[data-i=${n}] b')`, n)
+  await sleep(250)
+  // kept: the fallback paragraph is still there, whole, with the <b> after it
+  for (const n of ['keepadd', 'keepthrow', 'keepreject']) {
+    assert.equal(await text_(p, n), `Fallback ${n}added`, n)
+    assert.equal(
+      await p.evaluate(`document.querySelectorAll('[data-i=${n}] p').length`),
+      1,
+      n,
+    )
+    assert.equal(
+      await p.evaluate(`document.querySelectorAll('[data-i=${n}] b').length`),
+      1,
+      n,
+    )
+  }
+  // not kept: mount saw an empty element, and only what it drew is there
+  assert.equal(await p.evaluate(`window.__plain`), 0)
+  assert.equal(await text_(p, 'plain'), 'added')
+  // a kept island's rejection is handled: nothing is left as an unhandled rejection
+  assert.ok(
+    !p.errors.some(e => /boom-kept-async|in promise|unhandled/i.test(e)),
+    JSON.stringify(p.errors),
+  )
+  assert.ok(
+    p.errors.every(e => !/Content Security Policy|Refused to/i.test(e)),
+    JSON.stringify(p.errors),
+  )
+})
+
+test("fetch_self: an island with fetch 'self' reads a file of its own site under the policy; one without it is refused", async t => {
+  const read = (name: string) =>
+    `export default function mount(el){ fetch('/').then(r => r.text()).then(t => { window.__f = Object.assign(window.__f || {}, { ${name}: t.includes('<!doctype html>') ? 'read' : 'other' }) }, () => { window.__f = Object.assign(window.__f || {}, { ${name}: 'refused' }) }) }`
+  const one = await open(t, siteWith([place('reader')]), [
+    def('reader', read('reader'), { fetch: 'self' }),
+  ])
+  await until(one.p, `window.__f && __f.reader`)
+  assert.equal(await one.p.evaluate(`__f.reader`), 'read')
+  assert.ok(
+    one.p.errors.every(e => !/Content Security Policy|Refused to/i.test(e)),
+    JSON.stringify(one.p.errors),
+  )
+  const two = await open(t, siteWith([place('closed')]), [
+    def('closed', read('closed')),
+  ])
+  await until(two.p, `window.__f && __f.closed`)
+  assert.equal(await two.p.evaluate(`__f.closed`), 'refused')
+})
+
 test('the module loads under the site policy: no CSP refusal, and an import() of a module the page did not load as a tag is refused', async t => {
   const doc = siteWith([place('a')])
   doc.pages.push({
