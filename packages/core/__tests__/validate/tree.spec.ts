@@ -1278,12 +1278,13 @@ test('a page link is held to the slug grammar: a link validation lets through is
     assert.ok(codes(link(page)).length > 0, page)
 })
 
-test('a menu cannot list languages: language alternates are not carried', () => {
+test('a menu lists the pages of the menu or the footer, or the languages', () => {
   const menu = (which: string) =>
     put({ id: 'mn', kind: 'menu', name: 'M', slot: fs(), props: { which } })
   assert.deepEqual(codes(menu('menu')), [])
   assert.deepEqual(codes(menu('footer')), [])
-  assert.notDeepEqual(codes(menu('languages')), [])
+  assert.deepEqual(codes(menu('languages')), [])
+  assert.notDeepEqual(codes(menu('pages')), [])
 })
 
 test('required: "yes" is INVALID_NODE', () => {

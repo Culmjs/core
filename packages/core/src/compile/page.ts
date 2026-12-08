@@ -54,7 +54,7 @@ import {
   type ElementCtx,
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
-import { href, knownMedia, type Links } from './links.ts'
+import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { prepareStyles } from './styles.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
@@ -107,6 +107,8 @@ export type CompileOptions = {
   hostScripts?: string[]
   /** https origins a host's frames load from; added to `frame-src`. */
   frameOrigins?: string[]
+  /** The page in each of the site's languages: written as `<link rel="alternate" hreflang>` in <head>, and listed by a `languages` menu. */
+  alternates?: Alternate[]
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -147,7 +149,10 @@ export function checkedInput(
   surface?: SurfaceProfile,
 ) {
   const { registry, data } = options
-  const bad = optionProblems(options)
+  const bad = [
+    ...optionProblems(options),
+    ...alternateProblems(options.alternates, doc),
+  ]
   const checked = checkedSite(doc, registry, surface)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
@@ -251,6 +256,79 @@ export function optionProblems(o: CompileOptions): Problem[] {
     ),
   ]
 }
+const ALTERNATE_KEYS: ReadonlySet<string> = new Set([
+  'code',
+  'href',
+  'name',
+  'current',
+])
+/** Each alternate names one of the site's languages, once, at a local path or an `https:` address; at most one is current.
+ * The document is not checked yet here, so its languages are read with care. */
+function alternateProblems(v: unknown, doc: SiteDocument): Problem[] {
+  if (v === undefined) return []
+  const bad = (message: string, path: string): Problem => ({
+    code: 'INVALID_DOCUMENT',
+    message,
+    path,
+  })
+  if (!Array.isArray(v))
+    return [
+      bad(
+        'alternates must be a list of { code, href, name, current? }.',
+        'alternates',
+      ),
+    ]
+  const listed: unknown = isObj(doc) ? doc.languages : undefined
+  const codes = new Set(
+    Array.isArray(listed)
+      ? listed.flatMap(l =>
+          isObj(l) && typeof l.code === 'string' ? [l.code] : [],
+        )
+      : [],
+  )
+  const seen = new Set<string>()
+  let current = false
+  return v.flatMap((a: unknown, i): Problem[] => {
+    const at = `alternates.${i}`
+    if (!isObj(a) || Object.keys(a).some(k => !ALTERNATE_KEYS.has(k)))
+      return [bad('An alternate is { code, href, name, current? }.', at)]
+    const out: Problem[] = []
+    if (typeof a.code !== 'string' || !codes.has(a.code))
+      out.push(
+        bad(
+          "An alternate's code must be one of the site's languages.",
+          `${at}.code`,
+        ),
+      )
+    else if (seen.has(a.code))
+      out.push(bad('A language has one alternate.', `${at}.code`))
+    else seen.add(a.code)
+    const h = a.href
+    if (
+      typeof h !== 'string' ||
+      !urlOk(h) ||
+      !(h.startsWith('/') || /^https:\/\//i.test(h))
+    )
+      out.push(
+        bad(
+          "An alternate's href must be a local path or an https address.",
+          `${at}.href`,
+        ),
+      )
+    if (typeof a.name !== 'string' || a.name.length < 1 || a.name.length > 40)
+      out.push(bad("An alternate's name is 1 to 40 characters.", `${at}.name`))
+    if (a.current !== undefined && a.current !== true)
+      out.push(
+        bad("An alternate's current is true, or left out.", `${at}.current`),
+      )
+    else if (a.current === true) {
+      if (current)
+        out.push(bad('Only one alternate is current.', `${at}.current`))
+      current = true
+    }
+    return out
+  })
+}
 /** The problems of an optional list option: one at the option when it is not a list, else one per entry that fails `ok`. */
 const listProblems = (
   v: unknown,
@@ -347,6 +425,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
     } satisfies Links,
     lang,
     rtl: doc.languages?.find(l => l.code === lang)?.dir === 'rtl',
+    alternates: o.alternates,
     fontBase: o.fontBase ?? '/_fonts',
     fonts: o.fonts,
     icons: o.icons,
@@ -480,6 +559,7 @@ export function siteElement(
     rendered,
     doc,
     links: p.links,
+    ...(p.alternates ? { alternates: p.alternates } : {}),
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(missingMedia ? { missingMedia } : {}),
@@ -803,6 +883,11 @@ export function build(
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
           ...(options.head ?? []),
+          // Culm's own, after the host's tags, in every mode
+          ...(options.alternates ?? []).map(a => ({
+            tag: 'link',
+            attrs: { rel: 'alternate', hreflang: a.code, href: a.href },
+          })),
           { tag: 'style', raw: { kind: 'style', content: css } },
         ],
       },

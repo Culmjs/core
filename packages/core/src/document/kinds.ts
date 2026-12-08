@@ -568,7 +568,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     inner: ['a'],
     // `currentMark` draws the open page's entry: an arrow or a dot before it, or brackets round it; `rows: lines` sets each entry on its own ruled row
     props: {
-      which: sel(['menu', 'footer']),
+      which: sel(['menu', 'footer', 'languages']),
       half: sel(['first', 'second']),
       currentMark: sel(['arrow', 'brackets', 'dot']),
       rows: sel(['lines']),
