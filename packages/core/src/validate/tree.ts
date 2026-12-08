@@ -1261,6 +1261,8 @@ export function propBad(
           'fade',
           'cursor',
           'density',
+          'drift',
+          'driftMs',
         ]) &&
         oneOf(v.color, ['brand', 'ink', 'gradient']) &&
         isNum(v.strength, 0, 100) &&
@@ -1269,7 +1271,10 @@ export function propBad(
         (v.fade === undefined || oneOf(v.fade, ['left', 'right', 'bottom'])) &&
         (v.cursor === undefined || oneOf(v.cursor, ['glow', 'cells'])) &&
         (v.density === undefined ||
-          oneOf(v.density, ['top', 'right', 'bottom', 'left']))
+          oneOf(v.density, ['top', 'right', 'bottom', 'left'])) &&
+        (v.drift === undefined ||
+          (oneOf(v.drift, ['x', 'y', 'xy']) && v.tile !== 'rings')) &&
+        (v.driftMs === undefined || isInt(v.driftMs, 4000, 120000))
         ? null
         : bad('is not a valid pattern.')
     case 'geometry': {

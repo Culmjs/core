@@ -43,7 +43,13 @@ import { stylesOf } from '../style/siteStyles.ts'
 import { lookCss } from '../style/look.ts'
 
 import { shapeRefs } from './elementsShape.ts'
-import { DENSITY, FADE, patternBackground } from './stylesPatterns.ts'
+import {
+  DENSITY,
+  drifting,
+  driftMs,
+  FADE,
+  patternBackground,
+} from './stylesPatterns.ts'
 import {
   CODE_HEX,
   FLEX,
@@ -52,6 +58,7 @@ import {
   MARKERS,
   STATE_SEL,
   TF,
+  PULSES,
   TIP_CSS,
   VARIANTS,
   cols,
@@ -197,6 +204,9 @@ export function prepareStyles(
     toTop = false
   // the spotlight blocks
   const spotty: string[] = []
+  // the pulsing blocks, and the pulses they use (one set of keyframes per kind)
+  const pulsing: string[] = [],
+    pulseKinds = new Set<'ping' | 'beat'>()
   const boxes = new Map<string, Map<string, Box>>()
   const desktopBoxes = new Map<string, Map<string, Box>>()
   const tabletBoxes = new Map<string, Map<string, Box>>()
@@ -898,6 +908,11 @@ export function prepareStyles(
     )
       tips = true
     if (decls.some(d => d.spotlight)) spotty.push(w.id)
+    const pulses = decls.flatMap(d => d.pulse ?? [])
+    if (pulses.length) {
+      pulsing.push(w.id)
+      for (const x of pulses) pulseKinds.add(x.kind)
+    }
     const goesTop = (l: unknown) =>
       !!l && typeof l === 'object' && (l as { url?: unknown }).url === '#top'
     if (
@@ -972,7 +987,22 @@ export function prepareStyles(
         base.push(
           `-webkit-mask-image:linear-gradient(${dense},rgb(0 0 0/.06),#000);mask-image:linear-gradient(${dense},rgb(0 0 0/.06),#000)`,
         )
-      add(`${w.id}:pattern`, 'pattern', { ...noRules(), base })
+      // a drift moves the tiles by one tile per cycle, never for reduced motion
+      const drift = drifting(pattern, ctx.look.brand, ctx.look.ink)
+      if (drift) base[1] = `background:${drift.bg}`
+      const ms = driftMs(pattern)
+      add(
+        `${w.id}:pattern`,
+        'pattern',
+        { ...noRules(), base },
+        drift
+          ? {
+              key: `drift|${drift.from}|${drift.to}|${ms}`,
+              base: cls =>
+                `@media (prefers-reduced-motion: no-preference){@keyframes s-dr-${cls}{from{background-position:${drift.from}}to{background-position:${drift.to}}}.${cls}{animation:s-dr-${cls} ${ms}ms linear infinite}}`,
+            }
+          : undefined,
+      )
     }
     if (
       w.kind === 'text' &&
@@ -1138,6 +1168,13 @@ export function prepareStyles(
       const g = clsOf(spotty)
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::after`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:var(--s-sp)}`
     }
+    // pulse: the animation is --s-pu, set by the block's layers; it plays, with the keyframes of the kinds the page uses, only for visitors who have not asked for less motion
+    if (pulsing.length)
+      css += `@media (prefers-reduced-motion: no-preference){${[...pulseKinds]
+        .map(k => PULSES[k])
+        .join('')}${clsOf(pulsing)
+        .map(c => `.${c}`)
+        .join(',')}{animation:var(--s-pu)}}`
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')

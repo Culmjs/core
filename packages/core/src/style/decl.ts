@@ -1180,6 +1180,19 @@ export const PROPS = {
     check: (v: unknown) => int(v, 0, 1, 0.05),
     css: (v: number) => `--s-grain:${v}`,
   },
+  // Only the animation is named here (as --s-pu); compile/styles.ts plays it, with its keyframes, for visitors who have not asked for less motion. A halo takes the block's text colour.
+  pulse: {
+    forms: '{"kind":"ping"|"beat","ms":600 to 4000, a whole number}',
+    example: { kind: 'ping', ms: 1800 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['kind', 'ms'])) return undefined
+      const kind = oneOf('ping', 'beat')(v.kind)
+      const ms = int(v.ms, 600, 4000)
+      return kind === undefined || ms === undefined ? undefined : { kind, ms }
+    },
+    css: (v: { kind: 'ping' | 'beat'; ms: number }) =>
+      `--s-pu:s-${v.kind} ${v.ms}ms ${v.kind === 'ping' ? 'cubic-bezier(0,0,.2,1)' : 'ease-in-out'} infinite`,
+  },
   // Only the glow is written here (as --s-sp, which reads --px and --py from the nearest container with `track`); compile.ts draws it in one shared ::after rule under the content, centred in the box until the pointer script moves it.
   spotlight: {
     forms:

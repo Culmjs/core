@@ -271,6 +271,8 @@ export type Decl = Partial<{
   fitWidth: boolean
   // Containers only (box, row, column, grid, free). `grain`: a fine noise over the fill (0 to 1).
   grain: number
+  // Containers only. A looping pulse of `ms` (600 to 4000): `ping`, a halo in the block's text colour that grows and fades; `beat`, a swell. CSS only; still for reduced motion.
+  pulse: { kind: 'ping' | 'beat'; ms: number }
   // The footer's top block only, live pages only. The footer is pinned to the bottom of the window behind the page, which scrolls away to uncover it (CSS only).
   reveal: boolean
   // The header's top blocks only, live pages only. At 901 px and wider the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
@@ -513,6 +515,10 @@ export type Pattern = {
   cursor?: 'glow' | 'cells'
   /** The side where the tile is densest: the marks fade out towards the opposite side along the whole box. */
   density?: 'top' | 'right' | 'bottom' | 'left'
+  /** The tiles drift along an axis, one tile per cycle, forever; still for reduced motion. Not for rings. */
+  drift?: 'x' | 'y' | 'xy'
+  /** One drift cycle, 4000 to 120000 ms, a whole number (absent: 30000). */
+  driftMs?: number
 }
 /** The settings of a page-script effect : a small object of plain values. */
 export type FxValue = {

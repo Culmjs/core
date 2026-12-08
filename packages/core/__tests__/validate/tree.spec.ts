@@ -1218,7 +1218,7 @@ test('settings whose scripts stage 1 does not carry are refused, and the plain o
   )
 })
 
-test('pulse and a pattern drift are refused: their rules wait for a motion script', () => {
+test('pulse and a pattern drift validate on a box', () => {
   const pattern = (more: object) => ({
     id: 'x',
     kind: 'box',
@@ -1228,8 +1228,8 @@ test('pulse and a pattern drift are refused: their rules wait for a motion scrip
   })
   assert.deepEqual(codes(put(pattern({}))), [], 'control')
   for (const more of [{ drift: 'x' }, { drift: 'x', driftMs: 8000 }])
-    assert.notDeepEqual(codes(put(pattern(more))), [], JSON.stringify(more))
-  assert.notDeepEqual(
+    assert.deepEqual(codes(put(pattern(more))), [], JSON.stringify(more))
+  assert.deepEqual(
     codes(
       put({
         id: 'x',

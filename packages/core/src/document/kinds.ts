@@ -87,7 +87,7 @@ export const STYLE_GROUPS: Record<
   // Lettering effects, for a text and a button only (not for the containers that hold TYPE_MORE).
   TEXT_FX: ['textStroke', 'textFill', 'fitWidth'],
   // Surface effects, for the layout containers only.
-  BOX_FX: ['grain', 'reveal', 'side', 'spotlight'],
+  BOX_FX: ['grain', 'pulse', 'reveal', 'side', 'spotlight'],
   POSITION: ['position', 'inset', 'z'],
   TRANSFORM: ['move', 'rotate', 'scale', 'skew', 'flip', 'origin'],
   EFFECTS: [
