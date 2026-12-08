@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Added
 
 - **Looping motion.** `motion.repeat: "loop"` runs the steps again from the start each time the last one ends. Only a `load` or `enter-view` trigger takes it. A loop always runs on the timeline host, and under reduced motion it holds still.
-- **Blur frames.** A motion frame may hold `blur`, from 0 to 100 px, animated as `filter: blur()`.
+- **Blur frames.** A motion frame may hold `blur`, from 0 to 100 px, animated as `filter: blur()`. The filter stays after the motion ends, so a blur on a target with a filter of its own (a `filter` style, a `flip` blur, or a shape's shadow, blur or grain) is refused.
 - **`unitHover` style.** A text whose motion splits it into letters or words may take `style.base.unitHover: { yPx, color? }`. Each unit lifts by `yPx` (-40 to 40) and takes `color` while the pointer is over it, in CSS only, beside the entrance motion.
 
 ### Changed

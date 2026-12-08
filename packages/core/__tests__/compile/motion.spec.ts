@@ -880,3 +880,72 @@ test('a per-unit hover needs a motion that splits the text into letters or words
   // A text keeps its entrance motion beside the hover.
   assert.equal(sceneOf(plain.html).text?.letters, '')
 })
+
+test('a blur entrance is refused where it would replace the node’s own filter', () => {
+  const entrance = (target: Step['target'] = 'self'): Motion => ({
+    trigger: 'enter-view',
+    steps: [
+      {
+        target,
+        from: { opacity: 0, blur: 8 },
+        to: { opacity: 1, blur: 0 },
+        durationMs: 600,
+        ease: 'ease-out',
+        delayMs: 180,
+      },
+    ],
+  })
+  const filtered = text('title', 'Reed', {
+    style: { phone: { filter: { brightness: 1.2 } } },
+    motion: entrance(),
+  })
+  refusedAt(siteWith([filtered]), 'motion.steps.0.from.blur')
+  const flipped = {
+    ...node('panel', 'box'),
+    style: { base: { flip: { y: true, blur: 4 } } },
+    motion: entrance(),
+  }
+  refusedAt(siteWith([flipped]), 'motion.steps.0.from.blur')
+  const shadowed = {
+    ...node('dot', 'shape'),
+    props: { geometry: { type: 'ellipse' as const }, shadow: 'soft' },
+    motion: entrance(),
+  }
+  refusedAt(siteWith([shadowed]), 'motion.steps.0.from.blur')
+  // The target decides: a parent blurring a filtered child is refused too.
+  refusedAt(
+    siteWith([
+      {
+        ...node('hero', 'column', [
+          text('title', 'Reed', {
+            style: { base: { filter: { grayscale: 1 } } },
+          }),
+        ]),
+        motion: entrance({ id: 'title' }),
+      },
+    ]),
+    'motion.steps.0.from.blur',
+  )
+  // A plain text still takes it, and a filter elsewhere does not matter.
+  page(siteWith([text('title', 'Reed', { motion: entrance() })]))
+  page(
+    siteWith([
+      text('title', 'Reed', { motion: entrance() }),
+      text('other', 'Ledger', {
+        style: { base: { filter: { grayscale: 1 } } },
+      }),
+    ]),
+  )
+  // A filter of its own without a blur in the motion is fine.
+  page(
+    siteWith([
+      {
+        ...filtered,
+        motion: {
+          trigger: 'enter-view',
+          steps: [{ ...rise(), target: 'self' }],
+        },
+      },
+    ]),
+  )
+})

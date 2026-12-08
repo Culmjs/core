@@ -11,7 +11,8 @@ import { checkKeys, checkSteps, type Say } from '../document/motionSteps.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import { isObj } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
-import { templateIndex, walk } from '../document/tree.ts'
+import { find, templateIndex, walk } from '../document/tree.ts'
+import { declsOf } from '../document/layers.ts'
 import { visualChild } from '../layout/display.ts'
 import {
   add,
@@ -155,6 +156,7 @@ function checkProgram(c: Ctx, e: Entry): void {
       for (const step of steps)
         step.target = presetTarget(e.w, step.target, e.ns)
       checkTargets(e.w, steps, say)
+      checkBlur(e.w, steps, say)
       // Internal composition copy: retain the preset name (its declared tier is a floor)
       // alongside the exact checked steps, so the ordinary ID maps retarget them.
       c.effects.set(e.w, { ...e.w.motion!, steps })
@@ -165,7 +167,52 @@ function checkProgram(c: Ctx, e: Entry): void {
   if (m.host !== undefined && m.host !== true)
     say('host must be true when set.', 'motion.host')
   checkSteps(m.steps, say)
-  if (c.out.length === before) checkTargets(e.w, m.steps as Step[], say)
+  if (c.out.length === before) {
+    checkTargets(e.w, m.steps as Step[], say)
+    checkBlur(e.w, m.steps as Step[], say)
+  }
+}
+
+/** A filter of the node's own: its `filter` style, a flip's blur, or a shape's shadow, blur or grain. */
+function ownFilter(n: Node | undefined): boolean {
+  if (!n) return false
+  if (
+    declsOf(n.style).some(
+      d => d.filter !== undefined || (isObj(d.flip) && !!d.flip.blur),
+    )
+  )
+    return true
+  const p = n.props
+  return (
+    n.kind === 'shape' &&
+    isObj(p) &&
+    (typeof p.shadow === 'string' ||
+      (typeof p.blur === 'number' && p.blur > 0) ||
+      (typeof p.grain === 'number' && p.grain > 0))
+  )
+}
+
+/** An animated blur writes `filter`, and its fill keeps it after the motion ends,
+ * so it would replace a filter of the target's own for good. Split units are
+ * spans of their own and carry no filter. */
+function checkBlur(owner: Node, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    if (!('blur' in s.from)) return
+    const t = s.target
+    const targets =
+      t === 'children'
+        ? (owner.children ?? [])
+        : typeof t === 'object'
+          ? [find(owner, t.id)]
+          : t === 'self' || t === 'path'
+            ? [owner]
+            : []
+    if (targets.some(ownFilter))
+      say(
+        "A blur entrance would replace this node's own filter (its filter style, a flip's blur, or a shape's shadow, blur or grain), and it stays after the motion ends.",
+        `motion.steps.${i}.from.blur`,
+      )
+  })
 }
 
 /** Recheck slot ancestry, visual children and effective path geometry on the bounded composition

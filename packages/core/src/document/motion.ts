@@ -27,7 +27,7 @@ export type Frame = {
   scaleX?: number
   rotateDeg?: number
   draw?: number
-  /** A blur in px, 0 to 100, animated as `filter: blur()`. It replaces the node's own filter while the motion holds. */
+  /** A blur in px, 0 to 100, animated as `filter: blur()`. The filter stays after the motion ends, so a target with a filter of its own (style, flip blur, shape shadow, blur or grain) is refused. */
   blur?: number
 }
 
