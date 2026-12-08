@@ -533,5 +533,6 @@ What reads the registry's limits:
 - The site and surface rules (`validate/surface.ts`): `action` on a site, and every rule of a runtime surface, see every node down to `depth`.
 - `checkBudgets` (`compile/budgets.ts`), from `compilePage` and so `compileSite`: the `depth` and `appScripts` rows. Every row now carries `measured` and `limit`.
 - The message of a page cut while its components are filled in (`cutProblems`).
+- The operation `add` (`ops/nodes.ts`): before it is validated, the node it carries may nest 32 object levels plus two (a node and its `children` list) for each level the depth ceiling is above 12, so a subtree as deep as the host allows can be added in one operation. Under the default registry the bound stays 32, as in 0.0.1-beta.2. The other operations keep 32.
 
 `BUDGETS.depth` and `BUDGETS.appScripts` keep the defaults. The `culm mcp` `describe` reply still reports them.

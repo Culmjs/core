@@ -10,6 +10,8 @@ import { optionProblems } from '../../src/compile/page.ts'
 import type { Component, Node, SiteDocument } from '../../src/document/index.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import type { HostLimits, Registry } from '../../src/registry/index.ts'
+import { plan } from '../../src/ops/index.ts'
+import type { ChangeRequest } from '../../src/ops/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { counter, island } from '../islandKit.ts'
 import { node, siteWith, text } from '../kit.ts'
@@ -292,4 +294,55 @@ test('(g) a compile option cannot move the depth ceiling', () => {
   })
   assert.ok(!r.ok)
   assert.ok(r.problems.some(p => p.path === 'limits'))
+})
+
+/** `plan` of one `add` of a column chain `levels` deep, ending in a text, under the page root (level 1). */
+const addChain = (registry: Registry, levels: number) => {
+  const subtree =
+    levels === 1 ? text('leaf', 'x') : chain(2, levels, text('leaf', 'x'))
+  return plan(siteWith(), registry, {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [
+      {
+        op: 'add',
+        tree: { page: 'home' },
+        parent: 'homeroot',
+        index: 0,
+        node: subtree,
+      },
+    ],
+  } as unknown as ChangeRequest)
+}
+
+test('an added subtree may be as deep as the registry allows; the default registry refuses as in beta.2', () => {
+  const said = (r: ReturnType<typeof addChain>) =>
+    r.ok ? 'ok' : r.problems.map(p => [p.code, p.message].join(': ')).join('; ')
+  const deep32 = host({ depth: 32 })
+  for (const levels of [16, 20, 31])
+    assert.equal(said(addChain(deep32, levels)), 'ok', `${levels} levels`)
+  assert.match(
+    said(addChain(deep32, 32)),
+    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 32 deep\.$/,
+  )
+  const deep17 = host({ depth: 17 })
+  assert.equal(said(addChain(deep17, 16)), 'ok')
+  assert.match(
+    said(addChain(deep17, 17)),
+    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 17 deep\.$/,
+  )
+  // the default registry: as in beta.2
+  const plainHost = host()
+  assert.equal(said(addChain(plainHost, 11)), 'ok')
+  assert.match(
+    said(addChain(plainHost, 12)),
+    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 12 deep\.$/,
+  )
+  for (const levels of [16, 20])
+    assert.match(
+      said(addChain(plainHost, levels)),
+      /^INVALID_OPERATION: ".*" is nested too deep\.$/,
+      `${levels} levels`,
+    )
 })
