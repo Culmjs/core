@@ -76,7 +76,7 @@ export const EMBEDS: Readonly<Record<string, Readonly<EmbedSpec>>> = {
     h: 400,
     q: true,
   },
-  // template unconfirmed: owner confirms against the vendor's embed code before beta.2
+  // checked 2026-12-07 against the vendor's published embed code
   'google-forms': {
     name: 'Google Forms',
     re: '^[A-Za-z0-9_-]{20,120}$',
@@ -86,7 +86,7 @@ export const EMBEDS: Readonly<Record<string, Readonly<EmbedSpec>>> = {
     h: 800,
     form: true,
   },
-  // template unconfirmed: owner confirms against the vendor's embed code before beta.2
+  // checked 2026-12-07 against the vendor's published embed code
   tally: {
     name: 'Tally',
     re: '^[A-Za-z0-9]{3,12}$',

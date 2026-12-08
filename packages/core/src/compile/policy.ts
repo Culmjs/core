@@ -17,7 +17,7 @@ export type PolicyInput = {
   origins?: { img?: string[] }
   /** Origins of a host that serves the site's own files from elsewhere: added to images, fonts and media. */
   assetOrigins?: string[]
-  /** Origins a host's frames load from (`https:`, or a local `http://localhost` development origin): added to `frame-src`. */
+  /** Origins a host's frames load from (`https:`, or a local development origin: `http://localhost` or `http://*.localhost`, with an optional port): added to `frame-src`. */
   frameOrigins?: string[]
   /** The embed providers the site uses. */
   embeds?: string[]

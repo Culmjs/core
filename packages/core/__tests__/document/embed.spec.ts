@@ -40,7 +40,7 @@ const FORM_IDS: Record<string, string> = {
   calendly: 'jane-doe/30min',
 }
 
-test('the form and booking providers take an id in their vendor shape, and are marked as forms', () => {
+test('the form and scheduling providers take an id in their vendor shape, and are marked as forms', () => {
   assert.equal(FORM_IDS['google-forms'].length, 56)
   assert.equal(
     embedUrl('google-forms', FORM_IDS['google-forms'], 'src'),
@@ -74,7 +74,7 @@ test('the form and booking providers take an id in their vendor shape, and are m
   assert.equal(EMBEDS.youtube.form, undefined)
 })
 
-test('the form and booking providers refuse a path, a query, a fragment, an escape, a line break and nothing', () => {
+test('the form and scheduling providers refuse a path, a query, a fragment, an escape, a line break and nothing', () => {
   for (const p of Object.keys(FORM_IDS))
     for (const id of ['../x', 'a?b=1', 'a#b', 'a%2Fb', 'a\nb', ''])
       assert.equal(embedUrl(p, id, 'src'), null, `${p} ${JSON.stringify(id)}`)
