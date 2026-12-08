@@ -103,6 +103,10 @@ function menu(b: Build): HtmlNode | null {
     const alts = ctx.alternates ?? []
     if (!alts.length) return null
     const now = alts.find(a => a.code === ctx.lang)
+    // the page's own dir comes from the same list; a link written the other way says so, or it would inherit the page's
+    const dirOf = (code?: string) =>
+      doc.languages?.find(l => l.code === code)?.dir === 'rtl' ? 'rtl' : 'ltr'
+    const pageDir = dirOf(ctx.lang)
     return wrap(
       now?.name ?? UI.languages,
       now?.code,
@@ -112,6 +116,7 @@ function menu(b: Build): HtmlNode | null {
           {
             href: live ? a.href : undefined,
             lang: a.code,
+            dir: dirOf(a.code) === pageDir ? undefined : dirOf(a.code),
             hreflang: live ? a.code : undefined,
             'aria-current': a === now ? 'page' : undefined,
           },

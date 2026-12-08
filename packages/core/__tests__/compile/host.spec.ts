@@ -371,6 +371,52 @@ test('with no alternate in the page language, no link is current and a dropdown 
   assert.match(nav, /<summary>Languages<\/summary>/)
 })
 
+test('a language link whose direction differs from the page carries its own dir, both ways', () => {
+  const both = siteWith(
+    [
+      {
+        id: 'lm',
+        kind: 'menu',
+        name: 'Languages',
+        slot: {},
+        props: { which: 'languages' },
+      },
+    ],
+    { languages: [{ code: 'en' }, { code: 'ar', dir: 'rtl' }] },
+  )
+  const alts = [
+    { code: 'en', href: '/', name: 'English' },
+    { code: 'ar', href: '/ar/', name: 'العربية' },
+  ]
+  for (const mode of ['live', 'edit'] as const) {
+    const en = compilePage(both, 'home', { registry, alternates: alts, mode })
+    assert.ok(en.ok, JSON.stringify(en.problems))
+    const enNav = navOf(en.html)!
+    assert.match(enNav, /<a [^>]*lang="ar" dir="rtl"[^>]*>العربية<\/a>/, mode)
+    assert.match(
+      enNav,
+      /<a [^>]*lang="en"(?![^>]*dir=)[^>]*>English<\/a>/,
+      mode,
+    )
+    // on a right-to-left page, the left-to-right language says so, or it would inherit rtl
+    const ar = compilePage(both, 'home', {
+      registry,
+      alternates: alts,
+      mode,
+      lang: 'ar',
+    })
+    assert.ok(ar.ok, JSON.stringify(ar.problems))
+    assert.match(ar.html, /<html lang="ar" dir="rtl">/, mode)
+    const arNav = navOf(ar.html)!
+    assert.match(arNav, /<a [^>]*lang="en" dir="ltr"[^>]*>English<\/a>/, mode)
+    assert.match(
+      arNav,
+      /<a [^>]*lang="ar"(?![^>]*dir=)[^>]*>العربية<\/a>/,
+      mode,
+    )
+  }
+})
+
 test('in edit mode the languages menu still draws its links, without addresses', () => {
   const r = inLangs({ alternates, mode: 'edit' })
   assert.ok(r.ok, JSON.stringify(r.problems))
