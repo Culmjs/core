@@ -45,6 +45,8 @@ export type PageStats = {
     modules?: number
     /** The site's tool script, on a page that carries a tool table. Reported, and not part of `appScripts`. */
     tool?: number
+    /** The scripts a host adds, together. Reported, and not part of `appScripts`: the host sets its own ceiling. */
+    host?: number
   }
   /** The tool table's JSON as written, on a page that carries one. */
   toolTableBytes?: number

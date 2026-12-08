@@ -12,6 +12,8 @@ export type PolicyInput = {
   origins?: { img?: string[] }
   /** Origins of a host that serves the site's own files from elsewhere: added to images, fonts and media. */
   assetOrigins?: string[]
+  /** https origins a host's frames load from: added to `frame-src`. */
+  frameOrigins?: string[]
   /** The embed providers the site uses. */
   embeds?: string[]
   /** Where a form posts to: an origin, or `'self'`. */
@@ -41,7 +43,10 @@ export function sitePolicy(input: PolicyInput): string {
   )
   const assets = unique((input.assetOrigins ?? []).map(plain))
   const used = unique(input.embeds ?? []).filter(e => Object.hasOwn(EMBEDS, e))
-  const frames = unique(used.map(e => new URL(EMBEDS[e].src).origin))
+  const frames = unique([
+    ...used.map(e => new URL(EMBEDS[e].src).origin),
+    ...(input.frameOrigins ?? []).map(plain),
+  ])
   const posters = unique(
     used.map(e => {
       const p = EMBEDS[e].poster

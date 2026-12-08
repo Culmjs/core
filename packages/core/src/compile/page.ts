@@ -10,6 +10,7 @@ import { nodeCanShow } from '../document/visibility.ts'
 import { isObj, originOk, urlOk } from '../document/rules.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
+import { integrityOf } from '../registry/island.ts'
 import { BASE_CSS } from '../style/baseCss.ts'
 import { STATES } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
@@ -99,6 +100,13 @@ export type CompileOptions = {
   limits?: Limits
   /** The file the pages name as their icon, as a `Links.file` id: `favicon.ico` is `/assets/favicon.ico` on a folder site. It must be a local address and, with `availableMedia`, a file in it. */
   favicon?: string
+  /** Tags a host adds to <head>, after the title and before the style: `link`, `meta` (no `http-equiv`), or a `script`
+   * whose `type` is `application/ld+json` and whose content is a `json` raw. Nothing else. */
+  head?: HtmlNode[]
+  /** Scripts a host runs, each written as its own <script> at the end of <body>, after Culm's own, and listed in `script-src` by hash. */
+  hostScripts?: string[]
+  /** https origins a host's frames load from; added to `frame-src`. */
+  frameOrigins?: string[]
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -221,7 +229,68 @@ export function optionProblems(o: CompileOptions): Problem[] {
             'favicon',
           ),
         ]),
+    ...listProblems(
+      o.head,
+      'head',
+      headTagOk,
+      'head must be a list of link, meta (without http-equiv) or application/ld+json script tags.',
+    ),
+    ...listProblems(
+      o.hostScripts,
+      'hostScripts',
+      // the rule `writeHtml` enforces on a raw script, checked here so it never throws on host input
+      s => typeof s === 'string' && !s.toLowerCase().includes('</script'),
+      'hostScripts must be a list of script texts, none containing </script.',
+    ),
+    ...listProblems(
+      o.frameOrigins,
+      'frameOrigins',
+      f => typeof f === 'string' && originOk(f) && f.startsWith('https:'),
+      'frameOrigins must be a list of https origins, like https://widgets.example.com.',
+    ),
   ]
+}
+/** The problems of an optional list option: one at the option when it is not a list, else one per entry that fails `ok`. */
+const listProblems = (
+  v: unknown,
+  path: string,
+  ok: (x: unknown) => boolean,
+  message: string,
+): Problem[] =>
+  v === undefined
+    ? []
+    : !Array.isArray(v)
+      ? [{ code: 'INVALID_DOCUMENT', message, path }]
+      : v.flatMap((x, i) =>
+          ok(x)
+            ? []
+            : [{ code: 'INVALID_DOCUMENT', message, path: `${path}.${i}` }],
+        )
+/** Lower-case names only: the browser reads names in any case, so `HTTP-EQUIV` or a second `TYPE` must not slip past. */
+const ATTR_NAME = /^[a-z][a-z0-9:-]*$/
+/** A head tag a host may add: inert (a link, a meta that is not `http-equiv`, or JSON-LD), and one `writeHtml` writes without throwing. */
+function headTagOk(n: unknown): boolean {
+  if (!isObj(n) || n.children !== undefined) return false
+  const attrs = n.attrs === undefined ? {} : n.attrs
+  if (!isObj(attrs)) return false
+  const names = Object.keys(attrs)
+  if (
+    !names.every(k => ATTR_NAME.test(k) && !k.startsWith('on')) ||
+    !Object.values(attrs).every(v =>
+      ['string', 'number', 'boolean', 'undefined'].includes(typeof v),
+    )
+  )
+    return false
+  if (n.tag === 'link' || n.tag === 'meta')
+    return n.raw === undefined && !(n.tag === 'meta' && 'http-equiv' in attrs)
+  return (
+    n.tag === 'script' &&
+    names.length === 1 &&
+    attrs.type === 'application/ld+json' &&
+    isObj(n.raw) &&
+    n.raw.kind === 'json' &&
+    typeof n.raw.content === 'string'
+  )
 }
 /** The favicon's address, or undefined when it is not a local file the site holds: the policy lets the page load images from its own origin only. */
 const faviconHref = (o: CompileOptions) => {
@@ -563,6 +632,8 @@ export function build(
   }
 
   const inline = inlineScripts(scripts)
+  // a host's scripts run on a page with a policy (live and measure); the editor's canvas runs none
+  const hostScripts = mode === 'live' ? (options.hostScripts ?? []) : []
   // A site that swaps its pages in place: every page loads the nav script; a page with a timeline or a GPU effect is loaded in full, and says so.
   const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
@@ -601,7 +672,10 @@ export function build(
             // the islands script and a module tag for each island
             (hasIslands ? islands.length + 1 : 0) +
             // the config and the script tag
-            2,
+            2 +
+            // what the host adds to the head and the body
+            (options.head?.length ?? 0) +
+            hostScripts.length,
           {
             used: readValues.size > 0 || islandSources.length > 0,
             sources: islandSources,
@@ -671,6 +745,8 @@ export function build(
       raw: { kind: 'script', content: '' },
     })
   if (hasIslands) body.push(...islandTags(islands))
+  for (const content of hostScripts)
+    body.push({ tag: 'script', raw: { kind: 'script', content } })
   const favicon = faviconHref(options)
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
@@ -709,6 +785,7 @@ export function build(
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
+          ...(options.head ?? []),
           { tag: 'style', raw: { kind: 'style', content: css } },
         ],
       },
@@ -716,7 +793,10 @@ export function build(
     ],
   })}`
   if (mode === 'live') {
-    const hashes = executableHashes(scripts)
+    const hashes = [
+      ...executableHashes(scripts),
+      ...hostScripts.map(s => integrityOf(new TextEncoder().encode(s))),
+    ]
     if (siteHashes) hashes.forEach(h => siteHashes.add(h))
     else
       html = withPolicy(
@@ -729,6 +809,7 @@ export function build(
           backends: doc.backends,
           origins: doc.origins,
           assetOrigins: options.assetOrigins,
+          frameOrigins: options.frameOrigins,
           embeds: [...embeds],
           // a form with no `links.form` posts to its own page
           formAction: formSource(p.links.form?.()) ?? "'self'",
@@ -769,6 +850,9 @@ export function build(
       }),
       ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
       ...(tools && agent && { tool: agent.bytes }),
+      ...(hostScripts.length && {
+        host: hostScripts.reduce((n, s) => n + byteLength(s), 0),
+      }),
     },
     ...(tools && { toolTableBytes: tools.bytes }),
     // Site + inert/executable body scripts, plus one reserved live display slot.

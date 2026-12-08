@@ -179,6 +179,7 @@ export function compileSite(
     backends: doc.backends,
     origins: doc.origins,
     assetOrigins: options.assetOrigins,
+    frameOrigins: options.frameOrigins,
     embeds: [...embeds],
     // a form with no `links.form` posts to its own page
     formAction: formSource(options.links?.form?.()) ?? "'self'",

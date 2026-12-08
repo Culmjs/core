@@ -251,6 +251,14 @@ restore(store, registry, { site: 'main', to: 0, baseRevision: 3, key: 'undo-1' }
 
 Options: `registry` (required), `data`, `mode` (`'live'`, `'edit'` or `'measure'`), `links` (how page slugs and file ids become addresses), `lang` and `fontBase`.
 
+A product that compiles Culm pages inside its own service can add three things of its own:
+
+- `head`: tags written into every page's `<head>`, in every mode, after the title and before the style. Only inert tags are taken: a `link`, a `meta` without `http-equiv`, or a `script` whose only attribute is `type: 'application/ld+json'` and whose content is a `json` raw. Attribute names must be lower case, and none may start with `on`.
+- `hostScripts`: script texts, each written as its own `<script>` at the end of `<body>`, after Culm's own, and listed in `script-src` by its SHA-256 hash. They are written in live and measure mode only; the editing canvas has no policy and runs none. A text that contains `</script`, in any case, is refused. Their bytes are reported as `stats.scriptBytes.host` and are not part of any Culm ceiling: the product sets its own.
+- `frameOrigins`: `https:` origins the product's frames load from, added to `frame-src`. Anything that is not a plain `https:` origin is refused.
+
+A bad value in any of the three refuses the whole compile, at its place (`head.0`, `hostScripts.1`, `frameOrigins.0`). `compileSite` carries the script hashes and frame origins into the site's one policy, so every page and `_headers` hold them. `compileSubtree` checks the three but writes none of them, since it returns one node; the surface compile does not take them.
+
 Each of these validates first. If the document, the rows or an option has a problem, nothing is compiled: `compilePage` and `compileSubtree` return `ok: false` with the problems, and `compileSite`, which has no `ok` field, returns them in `problems` with no files. On valid input, `compileSite` leaves a page that fails out of the files and returns that page's problems with `pages.<id>` in front of their path.
 
 ### What a page contains
