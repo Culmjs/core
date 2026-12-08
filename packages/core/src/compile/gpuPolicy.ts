@@ -25,9 +25,9 @@ export type PageScript =
       code?: undefined
       worker?: undefined
     }
-  /** The one inline script of a frame document, in a `srcdoc`: only its hash goes into the policy, and the manifest prices its bytes. */
+  /** The one inline script of a frame document, in a `srcdoc`, or the page's island import map: only its hash goes into the policy, and the manifest prices its bytes. */
   | {
-      name: `frames/${string}`
+      name: `frames/${string}` | 'importmap'
       integrity: string
       bytes: number
       src?: undefined

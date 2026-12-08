@@ -598,8 +598,8 @@ export function build(
             Number(nav) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
-            // the islands script and a module tag for each island
-            (hasIslands ? islands.length + 1 : 0) +
+            // the islands script, the import map and a module tag for each island
+            (hasIslands ? islands.length + (islands.length ? 2 : 1) : 0) +
             // the config and the script tag
             2,
           {
