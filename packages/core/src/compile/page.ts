@@ -182,14 +182,14 @@ export function checkedInput(
   }
 }
 
-/** The problem for a page that expansion cut at the element or depth limit: the same for every entry point. */
-export const cutProblems = (over: boolean): Problem[] =>
+/** The problem for a page that expansion cut at the element or depth limit: the same for every entry point. `depth` is the registry's. */
+export const cutProblems = (over: boolean, depth: number): Problem[] =>
   over
     ? [
         {
           code: 'RESOURCE_LIMIT_EXCEEDED',
           path: 'elements',
-          message: `The page was cut at ${BUDGETS.elements} elements or ${BUDGETS.depth} levels.`,
+          message: `The page was cut at ${BUDGETS.elements} elements or ${depth} levels.`,
         },
       ]
     : []
@@ -976,11 +976,11 @@ export function build(
     }),
     stats,
     problems: [
-      ...cutProblems(p.over),
+      ...cutProblems(p.over, options.registry.limits.depth),
       ...missingMedia.values(),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
-      ...checkBudgets(stats, options.limits).filter(
+      ...checkBudgets(stats, options.limits, options.registry).filter(
         b => !(p.over && b.path === 'elements'),
       ),
     ],

@@ -123,7 +123,7 @@ export function compileSurface(
       // what makes the elements a surface's: keyed row ids, and no addresses or names on forms
       { sources: new Map(registry.sources().map(s => [s.name, s])) },
     )
-    if (p.over) return refused(cutProblems(p.over))
+    if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
     const tree = siteElement(site, page, p, { used: false })
     const width = LAYOUT_WIDTH[profile.layout]
     const styles: string[] = []

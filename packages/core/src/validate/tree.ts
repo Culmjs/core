@@ -1,6 +1,5 @@
 import {
   KINDS,
-  MAX_DEPTH,
   MAX_NODES,
   type Code,
   type Component,
@@ -185,7 +184,7 @@ export const CODE_CHARS = 100_000
 export const isHex6 = (v: unknown) =>
   typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
-/** Walks one tree without recursing, stopping at the node and depth limits; null if the tree is not made of nodes. */
+/** Walks one tree without recursing, stopping at the node limit and the registry's depth limit; null if the tree is not made of nodes. */
 export function collect(
   c: Ctx,
   root: unknown,
@@ -203,16 +202,17 @@ export function collect(
     say('INVALID_NODE', 'The tree is not made of nodes.')
     return null
   }
+  const depth = c.reg.limits.depth
   const entries: Entry[] = []
   const stack: Entry[] = [
     { w: root as unknown as Node, parent: null, depth: 1, items: [] },
   ]
   while (stack.length) {
     const e = stack.pop()!
-    if (e.depth > MAX_DEPTH) {
+    if (e.depth > depth) {
       say(
         'RESOURCE_LIMIT_EXCEEDED',
-        `This layout is nested more than ${MAX_DEPTH} deep.`,
+        `This layout is nested more than ${depth} deep.`,
         idOf(e.w),
       )
       return null

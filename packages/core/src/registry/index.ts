@@ -31,6 +31,7 @@ export type {
   IslandProblem,
   RegisteredIsland,
 } from './island.ts'
+export type { HostLimits } from './limits.ts'
 export { createRegistry } from './registry.ts'
 export type { PackageEntry, Plugin, Registry, ToolScript } from './registry.ts'
 export type { Rule } from './rule.ts'

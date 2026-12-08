@@ -72,6 +72,20 @@ const registry = createRegistry()
 registry.use(myPlugin)
 ```
 
+A host may raise two page ceilings for every page built with a registry: the nesting depth and `appScripts`. It passes `limits` when it makes the registry, and the registry holds the values it uses in `registry.limits`, frozen.
+
+```ts
+const registry = createRegistry({ limits: { depth: 17, appScripts: 21000 } })
+registry.limits // { depth: 17, appScripts: 21000 }
+```
+
+| Limit        | Default | Allowed                                |
+| ------------ | ------- | -------------------------------------- |
+| `depth`      | 12      | a whole number, 12 to 32               |
+| `appScripts` | 12,000  | a whole number, 12,000 to 48,000 bytes |
+
+Any other value, or another key, makes `createRegistry` throw (`Registry refused: limits.depth must be a whole number from 12 to 32.`). A limit can only be raised: the defaults are the lowest values. The validator, `compilePage`, `compileSite` and `compileSurface` all read the registry's limits, so a node nested deeper than 12 is checked like any other. The site cannot move either ceiling: `limits` in `culm.json` and `CompileOptions.limits` take `css` only. A registry made with no `limits` behaves as in 0.0.1-beta.2.
+
 A plug-in is a plain object. It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
 
 | Field        | What it adds                                                                       |
@@ -335,7 +349,9 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 | Islands script                                                                    | 3,500 bytes                 |
 | Tool script (`toolScript`), checked when its plug-in registers                    | 3,000 bytes                 |
 
-Sizes are raw minified bytes. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem and returns its real figures in `stats`.
+A host can raise the nesting depth and `appScripts` for every page it builds ([Plug-ins](#plug-ins)); the table gives the defaults.
+
+Sizes are raw minified bytes. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem, with the figure in `measured` and the ceiling in `limit`, and returns its real figures in `stats`. A page nested past the depth ceiling as written is refused by the validator instead (`This layout is nested more than 12 deep.`, at the first node past it); a page that passes it only once its components are filled in is built and reported at `depth`.
 
 The three app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm/islands.js`, each loaded with an integrity hash), loaded only on a page that opts in, and count against `appScripts`, not the shared 20,000. At the time of writing they are 5,029, 2,381 and 2,735 bytes, and a frame's runtime is 714 bytes for each frame on a page. See [app/live-data.md](app/live-data.md). The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,000 bytes when its plug-in registers.
 

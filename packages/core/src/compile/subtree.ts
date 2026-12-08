@@ -181,7 +181,7 @@ export function compileSubtree(
       html: found.map(writeHtml).join(''),
       css: split(sheet.rules, used, true),
       pageCss: pageWideCss(doc, p, sheet),
-      problems: cutProblems(p.over),
+      problems: cutProblems(p.over, options.registry.limits.depth),
     }
   } catch (e) {
     return refused(failed(pageId, e))

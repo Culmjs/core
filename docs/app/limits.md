@@ -522,3 +522,16 @@ The build with `features.llms` on; `md` is the twin file.
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Client bundle, `client.js`, Brotli       | Stage 10a adds 0 B to the client bundle: 128,818 B on this branch alone, 129,137 B once Stage 10c is merged (`scripts/__tests__/build-client.spec.ts`; the writer is not in the client) |
 | Questions: a model on `.md` against HTML | not run, see [the exit record](../stage-10a-exit.md)                                                                                                                                    |
+
+## 0.0.1-beta.3: host ceilings
+
+A host may raise two ceilings when it makes its registry: `createRegistry({ limits: { depth, appScripts } })`. `depth` is a whole number from 12 to 32 and `appScripts` a whole number from 12,000 to 48,000; anything else, or another key, makes `createRegistry` throw. The defaults are the lowest values, so a ceiling can only be raised, and a registry made without `limits` builds the same pages as 0.0.1-beta.2. `registry.limits` holds the values in use, frozen. The site keeps its one ceiling, `limits.css` in `culm.json`; neither it nor `CompileOptions.limits` can move `depth` or `appScripts`.
+
+What reads the registry's limits:
+
+- The validator (`validate/tree.ts`): a tree nested deeper than `depth` is refused at the first node past it, and every check runs on the levels above it.
+- The site and surface rules (`validate/surface.ts`): `action` on a site, and every rule of a runtime surface, see every node down to `depth`.
+- `checkBudgets` (`compile/budgets.ts`), from `compilePage` and so `compileSite`: the `depth` and `appScripts` rows. Every row now carries `measured` and `limit`.
+- The message of a page cut while its components are filled in (`cutProblems`).
+
+`BUDGETS.depth` and `BUDGETS.appScripts` keep the defaults. The `culm mcp` `describe` reply still reports them.
