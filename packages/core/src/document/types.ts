@@ -351,6 +351,8 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
+  // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
+  unitHover: { yPx: number; color?: Color }
   // `spotlight`, on a container: a soft radial glow of `color` at `strength` (0.05 to 1) and `size` px, centred on the pointer (on the middle without it).
   spotlight: { size: number; color: Color; strength: number }
 }>

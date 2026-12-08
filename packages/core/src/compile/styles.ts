@@ -61,6 +61,7 @@ import {
   divideRules,
   fitSize,
   linkHoverRules,
+  unitHoverRules,
   markerRules,
   mirror,
   mirrorStyle,
@@ -823,6 +824,12 @@ export function prepareStyles(
       more.push({
         key: `linkhover|${lh.some(x => x.radius !== undefined || x.pill)}|${lh.some(x => x.pill)}|${lh.some(x => x.lift !== undefined)}|${lh.some(x => x.ms !== undefined)}|${lh.some(x => x.bg)}|${lh.some(x => x.color)}|${lh.some(x => x.underline !== undefined)}`,
         rules: linkHoverRules(lh),
+      })
+    const uh = w.kind === 'text' ? st.base?.unitHover : undefined
+    if (uh)
+      more.push({
+        key: `unithover|${!!uh.color}`,
+        rules: unitHoverRules(!!uh.color),
       })
     const ownAll = more.reduce<typeof own>(
       (acc, x) => ({

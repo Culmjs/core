@@ -105,6 +105,7 @@ const NODE_KEYS: Record<string, Schema> = {
       settings: { type: 'object' },
       pinPx: { type: 'number' },
       scrollFallback: { const: 'timeline' },
+      repeat: { const: 'loop' },
       host: { const: true },
     },
     required: ['trigger'],

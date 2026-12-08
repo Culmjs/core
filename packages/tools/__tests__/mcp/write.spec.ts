@@ -33,6 +33,7 @@ const fakeBrowser = (probe: Probe = {}) => {
     setScheme: async () => {},
     setReducedMotion: async () => {},
     setTouch: async () => {},
+    pointer: async () => {},
     tab: async () => {},
     setScripts: async () => {},
     unblock: async () => {},

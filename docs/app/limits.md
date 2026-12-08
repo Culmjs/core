@@ -536,3 +536,9 @@ What reads the registry's limits:
 - The operation `add` (`ops/nodes.ts`): before it is validated, the node it carries may nest 32 object levels plus two (a node and its `children` list) for each level the depth ceiling is above 12, so a subtree as deep as the host allows can be added in one operation. Under the default registry the bound stays 32, as in 0.0.1-beta.2. The other operations keep 32.
 
 `BUDGETS.depth` and `BUDGETS.appScripts` keep the defaults. The `culm mcp` `describe` reply still reports them.
+
+## 0.0.1-beta.3: shared scripts
+
+A looping motion (`repeat: "loop"`) is run by the timeline host, which grew by 112 bytes: `TIMELINE_SCRIPT` from 7,214 to 7,326 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,681 to 4,793. A page that loads the timeline ships the larger inline script, so its script hash in the policy changes with it. Every build's identity changes, because it hashes the digest of the shipped scripts. Nothing else on a page that uses no new feature changes.
+
+The largest page counted in `sharedScripts` (base with open and email, states, the full timeline, the GPU loader and the GPU host, with their joiners) went from 19,986 to 20,098 bytes. Against the old ceiling of 20,000 it would have been refused, so `sharedScripts` is raised by exactly the growth, from 20,000 to 20,112, and that page keeps its 14 bytes of room. `timelineScript` stays 8,192; no other ceiling moved.

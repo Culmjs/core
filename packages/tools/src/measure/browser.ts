@@ -37,6 +37,8 @@ export type Page = {
   tab(): Promise<void>
   /** Send one trusted activation-key transition, allowing observation while held. */
   key(key: 'Enter' | ' ', down: boolean): Promise<void>
+  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it. */
+  pointer(x: number, y: number): Promise<void>
   /** Actual browser accessibility names, in tree order. */
   names(role: string): Promise<string[]>
   /** Every console error, uncaught exception and failed request the page logged, in order. */
@@ -742,6 +744,10 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
         windowsVirtualKeyCode: key === ' ' ? 32 : 13,
       })
     },
+    pointer: (x, y) =>
+      s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }).then(
+        () => {},
+      ),
     async answer(fn) {
       owner.fn = fn
       hub.last = owner

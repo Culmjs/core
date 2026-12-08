@@ -34,7 +34,12 @@ type Lookup = (
   scope: StateScope,
   name: string,
 ) => ReturnType<typeof stateIn> | 'cut'
-const common = { trigger: true, pinPx: true, scrollFallback: true } as const
+const common = {
+  trigger: true,
+  pinPx: true,
+  scrollFallback: true,
+  repeat: true,
+} as const
 const sequenceKeys = fieldsOf<Extract<Motion, { steps: Step[] }>>({
   ...common,
   host: true,
@@ -77,8 +82,30 @@ function canPin(
   return found
 }
 
-/** Check the stored program and its authored IDs. State scope and visual children require the composed tree. */
+/** Check the stored program and its authored IDs, then the style that needs its split. State scope and visual children require the composed tree. */
 export function checkMotion(c: Ctx, _t: TCtx, e: Entry): void {
+  checkProgram(c, e)
+  // The units a per-unit hover styles exist only once a motion splits the text.
+  const st: unknown = e.w.style
+  if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
+  const m: unknown = e.w.motion
+  const steps: unknown =
+    isObj(m) && Object.hasOwn(m, 'steps')
+      ? m.steps
+      : (c.effects.get(e.w) as { steps?: Step[] } | undefined)?.steps
+  if (
+    !Array.isArray(steps) ||
+    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
+  )
+    add(
+      c,
+      e.w,
+      'A per-unit hover needs a motion that splits this text into letters or words.',
+      'style.base.unitHover',
+    )
+}
+
+function checkProgram(c: Ctx, e: Entry): void {
   const m: unknown = e.w.motion
   if (m === undefined) return
   const say: Say = (message, path) => add(c, e.w, message, path)
@@ -109,6 +136,14 @@ export function checkMotion(c: Ctx, _t: TCtx, e: Entry): void {
     say(
       'Only a scroll trigger can use the timeline fallback.',
       'motion.scrollFallback',
+    )
+  if (
+    m.repeat !== undefined &&
+    (m.repeat !== 'loop' || !oneOf(tr, ['load', 'enter-view']))
+  )
+    say(
+      'repeat takes "loop", and only with a load or enter-view trigger.',
+      'motion.repeat',
     )
   if (effect) {
     const def =

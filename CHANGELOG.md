@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- **Looping motion.** `motion.repeat: "loop"` runs the steps again from the start each time the last one ends. Only a `load` or `enter-view` trigger takes it. A loop always runs on the timeline host, and under reduced motion it holds still.
+- **Blur frames.** A motion frame may hold `blur`, from 0 to 100 px, animated as `filter: blur()`.
+- **`unitHover` style.** A text whose motion splits it into letters or words may take `style.base.unitHover: { yPx, color? }`. Each unit lifts by `yPx` (-40 to 40) and takes `color` while the pointer is over it, in CSS only, beside the entrance motion.
+
+### Changed
+
+- **`sharedScripts` is 20,112 bytes, up from 20,000.** The loop grew `TIMELINE_SCRIPT` from 7,214 to 7,326 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,681 to 4,793. The largest shared-script page went from 19,986 to 20,098 bytes, so the ceiling rose by exactly the 112-byte growth. `timelineScript` stays 8,192. A page that loads the timeline gets a new inline-script hash in its policy, and every build gets a new identity.
+
 ## [0.0.1-beta.2] - 2026-12-08
 
 This release adds four compile options to `compilePage` and `compileSite`, so that a product which compiles Culm pages inside its own service can extend a page without weakening its hash-only content security policy. It also adds three form providers to `embed`, and fixes island modules being refused under Chrome 158.

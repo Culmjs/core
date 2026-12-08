@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3283
+const DESCRIBE_REPLY = 3305
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -360,7 +360,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
   ],
   motion: [
     // default: the guide in the describe reply
-    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw); pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, mask is for split text, and draw (0–1) is for stroked path shapes. ',
+    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,repeat?:"loop",steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw,blur); pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, mask is for split text, and draw (0–1) is for stroked path shapes. ',
     // default: the example name in the describe description, and the write description
     ', motion',
     'Give motion as {trigger,effect,settings?}, {trigger,steps}',
@@ -409,7 +409,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3283, 2979, 2701, 3283],
+    'describe reply': [3305, 3001, 2701, 3305],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -463,7 +463,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1018, 1012, 921, 910],
     'write.schema': [3252, 3174, 3170, 2468],
-    'describe reply': [3307, 3003, 2725, 3307],
+    'describe reply': [3329, 3025, 2725, 3329],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
@@ -475,10 +475,10 @@ Object.assign(FEATURE_SIZES, {
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the two ceilings of the describe reply
-  default: { tools: 388, motion: 778, gpu: 0 },
+  default: { tools: 388, motion: 800, gpu: 0 },
   full: { tools: 177, motion: 113, gpu: 43 },
   sections: { tools: 18, motion: 31, gpu: 43 },
-  'default gpu': { tools: 388, motion: 778, gpu: 892 },
+  'default gpu': { tools: 388, motion: 800, gpu: 892 },
   'full gpu': { tools: 177, motion: 113, gpu: 1191 },
   'sections gpu': { tools: 18, motion: 31, gpu: 43 },
 }

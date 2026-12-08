@@ -27,6 +27,8 @@ export type Frame = {
   scaleX?: number
   rotateDeg?: number
   draw?: number
+  /** A blur in px, 0 to 100, animated as `filter: blur()`. It replaces the node's own filter while the motion holds. */
+  blur?: number
 }
 
 export type Step = {
@@ -49,6 +51,8 @@ export type StepMotion = Program & {
   trigger: MotionTrigger
   pinPx?: number
   scrollFallback?: 'timeline'
+  /** After the last step ends, the steps run again from the start. `load` and `enter-view` only; it always runs on the timeline host. */
+  repeat?: 'loop'
 }
 
 export type GpuMotion = {

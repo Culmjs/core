@@ -34,6 +34,9 @@ A page is a tree of nodes. A node has:
 - `children`
 - optional `state` and `on`: declared states and the triggers that change them
 - optional `motion`: a trigger and either checked steps or a registered effect (including Stage 4 GPU/WASM effects such as `contours`, `ripple_field` or custom shaders when `gpu` is enabled). An entrance can run once on entering view; a scroll track can seek in either direction. [Motion docs](motion/replay.md) · [GPU exit summary](gpu/exit.md)
+  - `repeat: "loop"` runs the steps again from the start each time the last one ends. Only a `load` or `enter-view` trigger takes it; any other trigger, or another value, is refused at `motion.repeat`. A loop always runs on the timeline host, even when its steps alone would be CSS, and it pauses while the node is out of view or the tab is hidden. Under `prefers-reduced-motion: reduce`, or with scripts off, it holds still in its unanimated state.
+  - A frame may hold `blur`, from 0 to 100 px, animated as `filter: blur()`. While the motion holds a frame, that filter replaces the node's own `blur` or `filter` style. A blur with opacity alone does not make an inline target an inline block.
+  - A text whose motion splits it into `letters` or `words` may take the style `unitHover: { yPx, color? }` on its base layer. `yPx` runs from -40 to 40 (up is negative); `color` is any colour a style takes. Each split unit (each letter, or each word when the text is not split into letters) is lifted by `yPx` and takes `color` while the pointer is over it. It is CSS only, applies only on devices that hover, and eases over 0.2 s unless the visitor asks for less motion. The text keeps its entrance motion. The units exist only once the timeline host has split the text, so with scripts off, under reduced motion, or before an `enter-view` entrance has started, nothing lifts. With `mask: true`, a unit sits in a clipped box and its lift is cut off. Without such a split the style is refused at `style.base.unitHover`; another layer is refused as base-only. The rule uses `:has()`.
 - optional `repeat`, `bind`, `showIf`: data binding and conditional display
 - optional `tool` and `acts`: a declared tool, or the acts an in-page island offers ([app/actions.md](app/actions.md)). They are written to a built page only when tools are on and a listed plug-in supplies a tool script
 - optional `slot` and `placement`: how it sits in its parent
@@ -302,7 +305,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | --------- | ------------- | ------------------------------------------ |
 | base      | 304–688 bytes | always (includes open/mail when used)      |
 | states    | 1,678 bytes   | a node on the page uses states or triggers |
-| timeline  | 4,681–7,214 B | the rendered page needs the motion host    |
+| timeline  | 4,793–7,326 B | the rendered page needs the motion host    |
 | gpuLoader | 892 bytes     | the page renders GPU/WASM regions in main  |
 | gpuHost   | 9,513 bytes   | lazy `_culm/gpu.js` asset (loaded via SRI) |
 
@@ -316,17 +319,17 @@ Every check and every browser test in this repository runs in Chromium. No test 
 
 A built page depends on browser features that include these. The list is not complete. An engine without one of them does what the right column says, as read from the emitted CSS and scripts; no version numbers are given, because none were tested.
 
-| Feature                                              | Used by                                                    | Without it                                              |
-| ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------- |
-| `color-mix()`                                        | the base CSS of every page (muted text, rules)             | those colours are not set; there is no fallback         |
-| `:has()`                                             | a side header, a revealed footer, `fitWidth`, a GPU region | the layout that rule sets is not applied                |
-| The `popover` attribute and `:popover-open`          | a popover layer                                            | the layer is always shown                               |
-| Container queries (`container-type`, `cqw`)          | `fitWidth`                                                 | the line is not sized to its parent                     |
-| `@property`                                          | motion that moves on both axes, and fades                  | that motion does not run as written; not tested         |
-| Scroll-driven animations (`animation-timeline`)      | motion linked to scroll                                    | the rule is inside `@supports`; the content still shows |
-| `Object.hasOwn`                                      | the live script, and one read in the islands script        | the live script stops; no value or live node works      |
-| `import()`, `IntersectionObserver`, `ResizeObserver` | the islands script                                         | no island loads                                         |
-| The dynamic viewport unit (`dvh`)                    | page height, the side header                               | the `vh` line before it applies                         |
+| Feature                                              | Used by                                                                 | Without it                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------- |
+| `color-mix()`                                        | the base CSS of every page (muted text, rules)                          | those colours are not set; there is no fallback         |
+| `:has()`                                             | a side header, a revealed footer, `fitWidth`, a GPU region, `unitHover` | the layout that rule sets is not applied                |
+| The `popover` attribute and `:popover-open`          | a popover layer                                                         | the layer is always shown                               |
+| Container queries (`container-type`, `cqw`)          | `fitWidth`                                                              | the line is not sized to its parent                     |
+| `@property`                                          | motion that moves on both axes, and fades                               | that motion does not run as written; not tested         |
+| Scroll-driven animations (`animation-timeline`)      | motion linked to scroll                                                 | the rule is inside `@supports`; the content still shows |
+| `Object.hasOwn`                                      | the live script, and one read in the islands script                     | the live script stops; no value or live node works      |
+| `import()`, `IntersectionObserver`, `ResizeObserver` | the islands script                                                      | no island loads                                         |
+| The dynamic viewport unit (`dvh`)                    | page height, the side header                                            | the `vh` line before it applies                         |
 
 The inline scripts and the opt-in script files are built with esbuild's `es2017` target. That is a syntax target only: the build adds no missing API, and it leaves `import()` in the islands script as it is. [app/live-data.md](app/live-data.md) gives the floor of the live script. `@culmjs/surface` ships ES2022 modules.
 
@@ -334,7 +337,7 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 
 | What                                                                              | Ceiling                     |
 | --------------------------------------------------------------------------------- | --------------------------- |
-| All shared scripts on a page                                                      | 20,000 bytes                |
+| All shared scripts on a page                                                      | 20,112 bytes                |
 | Base script                                                                       | 10,000 bytes                |
 | States script                                                                     | 6,193 bytes                 |
 | Timeline script                                                                   | 8,192 bytes                 |
@@ -353,9 +356,9 @@ A host can raise the nesting depth and `appScripts` for every page it builds ([P
 
 Sizes are raw minified bytes. Shader source counts the final text shipped, one trailing newline per definition. The 512-byte raw / 684-byte base64 WASM module ceilings are enforced when an effect is registered, not per page. `compilePage` reports a page that passes a ceiling as a `RESOURCE_LIMIT_EXCEEDED` problem, with the figure in `measured` and the ceiling in `limit`, and returns its real figures in `stats`. A page nested past the depth ceiling as written is refused by the validator instead (`This layout is nested more than 12 deep.`, at the first node past it); a page that passes it only once its components are filled in is built and reported at `depth`.
 
-The three app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm/islands.js`, each loaded with an integrity hash), loaded only on a page that opts in, and count against `appScripts`, not the shared 20,000. At the time of writing they are 5,029, 2,381 and 2,761 bytes, and a frame's runtime is 714 bytes for each frame on a page. See [app/live-data.md](app/live-data.md). The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,000 bytes when its plug-in registers.
+The three app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm/islands.js`, each loaded with an integrity hash), loaded only on a page that opts in, and count against `appScripts`, not the shared 20,112. At the time of writing they are 5,029, 2,381 and 2,761 bytes, and a frame's runtime is 714 bytes for each frame on a page. See [app/live-data.md](app/live-data.md). The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,000 bytes when its plug-in registers.
 
-CSS-only motion ships no timeline script. The shared 20,000-byte cap applies independently of the individual script ceilings. The [stage comparison](motion/exit.md) gives measured byte totals and the desktop and phone frames the owner accepted; the Stage 3c blind recreate rerun and the matched [Culm vs. Astro & GSAP comparison](comparison/README.md) are closed.
+CSS-only motion ships no timeline script. The shared 20,112-byte cap applies independently of the individual script ceilings. It was 20,000 until 0.0.1-beta.3, when the loop added 112 bytes to the timeline script (7,214 to 7,326); it was raised by exactly that, so the largest page (base with open and email, states, the full timeline and a GPU region: 20,098 bytes) keeps the 14 bytes of room it had. The [stage comparison](motion/exit.md) gives measured byte totals and the desktop and phone frames the owner accepted; the Stage 3c blind recreate rerun and the matched [Culm vs. Astro & GSAP comparison](comparison/README.md) are closed.
 
 ## Measure
 

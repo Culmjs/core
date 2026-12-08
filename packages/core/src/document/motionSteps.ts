@@ -26,6 +26,7 @@ const bounds = {
   scaleX: [0, 8],
   rotateDeg: [-360, 360],
   draw: [0, 1],
+  blur: [0, 100],
 } satisfies Record<keyof Frame, [number, number]>
 export const split = ['lines', 'words', 'letters'] as const
 

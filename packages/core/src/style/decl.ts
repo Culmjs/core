@@ -1318,6 +1318,21 @@ export const PROPS = {
         .filter(Boolean)
         .join(';'),
   },
+  // Only custom properties are written here; compile/styles.ts turns them into the rule on the split units.
+  unitHover: {
+    forms: '{"yPx":-40 to 40,"color"?}',
+    example: { yPx: -8 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['yPx', 'color'])) return undefined
+      const yPx = num(v.yPx, -40, 40)
+      const c = v.color === undefined ? undefined : color(v.color)
+      if (yPx === undefined || (v.color !== undefined && c === undefined))
+        return undefined
+      return { yPx, ...(c !== undefined && { color: c }) }
+    },
+    css: (v: { yPx: number; color?: C }) =>
+      `--s-uh-y:${v.yPx}px` + (v.color ? `;--s-uh-c:${colorCss(v.color)}` : ''),
+  },
   cursor: map('cursor', {
     default: 'default',
     pointer: 'pointer',
@@ -1461,7 +1476,13 @@ export function checkStyle(
   for (const key of Object.keys(s))
     if (key !== 'when' && !(STATES as readonly string[]).includes(key))
       problems.push(`style.${key} is not a style state`)
-  const BASE_ONLY = new Set(['appearAfter', 'reveal', 'side', 'fitWidth'])
+  const BASE_ONLY = new Set([
+    'appearAfter',
+    'reveal',
+    'side',
+    'fitWidth',
+    'unitHover',
+  ])
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
     const clean: Record<string, unknown> = {}

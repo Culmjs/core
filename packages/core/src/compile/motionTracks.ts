@@ -21,6 +21,7 @@ function channels(f: Frame, lastScale: number) {
   if (f.rotateDeg !== undefined) out.rotate = { rotate: `${f.rotateDeg}deg` }
   if (f.scale !== undefined) out.scale = { scale: String(f.scale) }
   if (f.scaleX !== undefined) out.scale = { scale: `${f.scaleX} ${lastScale}` }
+  if (f.blur !== undefined) out.blur = { filter: `blur(${f.blur}px)` }
   return out
 }
 

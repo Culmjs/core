@@ -59,6 +59,7 @@ export function lowerMotion(
     ('host' in m && m.host === true) ||
     m.pinPx !== undefined ||
     m.scrollFallback ||
+    m.repeat ||
     m.trigger === 'enter-view' ||
     m.trigger === 'pointer-x'
       ? 2
@@ -99,8 +100,13 @@ function frame(f: Frame, last: Frame, axes: boolean, alpha: boolean): string {
     css.push(`scale:${f.scale}`)
   }
   if (f.scaleX !== undefined) css.push(`scale:${f.scaleX} ${last.scale ?? 1}`)
+  if (f.blur !== undefined) css.push(`filter:blur(${f.blur}px)`)
   return css.join(';')
 }
+
+/** A transform needs an atomic box on an inline target; opacity and a filter do not. */
+const moves = (f: Frame) =>
+  Object.keys(f).some(k => k !== 'opacity' && k !== 'blur')
 
 function classOn(e: HtmlNode, name: string) {
   const attrs = (e.attrs ??= {})
@@ -284,7 +290,7 @@ function timelines(
         // This token describes the rendered element. Split members produced
         // from it are different targets and do not carry its root-scroll reveal.
         if (appear.has(el)) reveals.add(id)
-        if (part || !Object.keys(step.from).some(k => k !== 'opacity')) continue
+        if (part || !moves(step.from)) continue
         transformBox(n, el, id)
       }
       if (targets.length) bound.push({ step, targets, part })
@@ -302,6 +308,7 @@ function timelines(
       trigger,
       ...prepareTracks(bound, reveals),
       ...(native.has(w) && { native: true }),
+      ...(m.repeat && { loop: true }),
       ...(draw.size && { draw: [...draw] }),
     }
     scene.tracks = drawTracks(scene.tracks, compound)
@@ -696,7 +703,7 @@ export function motionCss(
       }
       let inlineBox = false,
         inlineRestore = false
-      if (steps.some(s => Object.keys(s.from).some(k => k !== 'opacity')))
+      if (steps.some(s => moves(s.from)))
         for (const n of nodes) {
           const el = n && rendered.get(n)
           if (!el || !n) continue
