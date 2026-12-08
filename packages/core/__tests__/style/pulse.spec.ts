@@ -4,6 +4,7 @@ import type { Look, Node, Pattern } from '../../src/document/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import { checkStyle } from '../../src/style/decl.ts'
 import { validateSite } from '../../src/validate/index.ts'
+import { TILES } from '../../src/validate/tree.ts'
 import { reg, site } from '../validate/helpers.ts'
 
 const look = {
@@ -145,6 +146,28 @@ test('a drifting pattern moves its tiles by one tile per cycle, for full motion 
   assert.ok(xy.css.includes('to{background-position:40px 40px}'), xy.css)
   assert.ok(xy.css.includes(' 8000ms linear infinite'), xy.css)
   assert.ok(at({ drift: 'y' }).css.includes('to{background-position:0px 18px}'))
+})
+
+test('every tile but rings drifts on every axis with numbers only, a gradient layer included', () => {
+  for (const tile of TILES.filter(t => t !== 'rings'))
+    for (const drift of ['x', 'y', 'xy'] as const)
+      for (const color of ['ink', 'gradient'] as const) {
+        const { css } = compileStyles(
+          patterned('box', { tile, drift, color }),
+          ctx,
+        )
+        const frames =
+          /@keyframes s-dr-\w+\{from\{background-position:([^}]*)\}to\{background-position:([^}]*)\}\}/.exec(
+            css,
+          )
+        const at = `${tile} ${drift} ${color}`
+        assert.ok(frames, at)
+        assert.ok(!/NaN|undefined/.test(css), at)
+        // horizontal lines look the same at every x, so a drift along x leaves them where they are
+        if (tile === 'lines' && drift === 'x')
+          assert.equal(frames[1], frames[2], at)
+        else assert.notEqual(frames[1], frames[2], at)
+      }
 })
 
 test('a page with no pulse and no drift writes no animation', () => {
