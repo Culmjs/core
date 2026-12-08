@@ -100,10 +100,17 @@ export type CompileOptions = {
   limits?: Limits
   /** The file the pages name as their icon, as a `Links.file` id: `favicon.ico` is `/assets/favicon.ico` on a folder site. It must be a local address and, with `availableMedia`, a file in it. */
   favicon?: string
-  /** Tags a host adds to <head>, after the title and before the style: `link`, `meta` (no `http-equiv`), or a `script`
-   * whose `type` is `application/ld+json` and whose content is a `json` raw. Nothing else. */
+  /** Tags a host adds to <head>, in every mode, after the title and before the style. Only these are taken: a `link` whose
+   * `rel` is `canonical`, `alternate`, `icon`, `apple-touch-icon`, `me`, `author`, `license`, `privacy-policy` or
+   * `terms-of-service`; a `meta`, unless it has `charset` or `http-equiv` or is `name="viewport"`; or a `script` whose only
+   * attribute is `type: 'application/ld+json'` and whose content is a `json` raw. Attribute names are lower case and none
+   * starts with `on`. No tag can run a script or change the policy, but some change page-wide behaviour: a `rel="icon"`
+   * link can override Culm's favicon link, and a `meta` named `referrer` or `color-scheme` applies to the whole page. */
   head?: HtmlNode[]
-  /** Scripts a host runs, each written as its own <script> at the end of <body>, after Culm's own, and listed in `script-src` by hash. */
+  /** Scripts a host runs, each written as its own inline <script> at the end of <body>, after Culm's own, and listed in
+   * `script-src` by hash. Written in live and measure modes only; the editing canvas runs none. A text containing `</script`
+   * (in any case), `<!--`, a carriage return or a NUL is refused. Under `navigation: "swap"`, a page with host scripts is
+   * always loaded in full. */
   hostScripts?: string[]
   /** Origins a host's frames load from, added to `frame-src`: `https:` origins, and for development `http://localhost[:port]`
    * or `http://<labels>.localhost[:port]`. Origin form only: no path, query, fragment or credentials. */
@@ -245,8 +252,9 @@ export function optionProblems(o: CompileOptions): Problem[] {
     ...listProblems(
       o.hostScripts,
       'hostScripts',
-      // `</script` is the rule `writeHtml` enforces, checked here so it never throws on host input; the parser rewrites
-      // the text after `<!--`, a `\r` and a NUL before the browser hashes it, so such a script would be blocked
+      // `</script` is the rule `writeHtml` enforces, checked here so it never throws on host input. After `<!--`, a
+      // `<script` puts the parser in its double-escaped state, where a later `</script>` (Culm's closing tag included) does
+      // not end the element. The parser turns a `\r` into a line feed and a NUL into U+FFFD, so the hash would not match.
       s => typeof s === 'string' && !/<\/script|<!--|[\r\0]/i.test(s),
       'hostScripts must be a list of script texts, none containing </script, <!--, a carriage return or a NUL.',
     ),
@@ -344,7 +352,7 @@ const HEAD_RELS: ReadonlySet<unknown> = new Set([
   'privacy-policy',
   'terms-of-service',
 ])
-/** A head tag a host may add: none runs a script or changes what Culm wrote (a link of a listed `rel`, a meta that is not
+/** A head tag a host may add: none runs a script or changes the policy (a link of a listed `rel`, a meta that is not
  * `http-equiv`, `charset` or `viewport`, or JSON-LD), and `writeHtml` writes each without throwing. */
 function headTagOk(n: unknown): boolean {
   if (!isObj(n) || n.children !== undefined) return false
