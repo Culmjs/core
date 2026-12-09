@@ -42,7 +42,7 @@ Links are root-relative because no setting names the site's address. Characters 
 
 ## What a twin leaves out
 
-A twin is the page's text and structure: headings, paragraphs, lists, tables, links and the text of buttons and labels. It leaves out:
+A twin is the page's text and structure: headings, paragraphs, lists, tables, code blocks (a `pre`), links and the text of buttons and labels. Two links that follow each other are written with one space between them. It leaves out:
 
 - **Live content.** A node that reads a live source (a list or a table; a live form is written the same way in the code, but no test covers it) is written as a line `Live content: <source>`, naming the source and not showing any row. A published live page holds no rows anyway; they come from the backend when the page runs.
 - **Nodes hidden on every layout.** The page does not draw them, so the twin does not hold them. A node hidden on the phone only is still in the twin.
@@ -60,6 +60,8 @@ The twin has its own Markdown writer and its own escape. The HTML escape is not 
 - puts a backslash before every ASCII punctuation character;
 - writes `:` and `@` as the character references `&#58;` and `&#64;`, so no `https://` or `a@b.co` is left in the source to be read as an autolink;
 - makes each run of whitespace, line breaks included, one space, with none at either end.
+
+**A `pre` is the one exception.** It is written as a fenced code block, its text as it is (line breaks and indents kept, hidden and `raw` nodes left out), inside a fence of backticks one longer than the longest run of backticks in it, and at least three. A parser reads a fenced block as literal code, so no escape is needed or written there, and nothing in it can end the fence.
 
 So `[x](javascript:alert(1))` in a page's text is written as `\[x\]\(javascript&#58;alert\(1\)\)`, and a line that starts `# ` in the text is not a heading in the twin. Link destinations from the page are written inside `<...>` with `<`, `>`, whitespace, backslash and `|` percent-encoded.
 
