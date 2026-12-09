@@ -671,6 +671,7 @@ export function buildWrite(
       if (typeof v === 'string')
         siteRefs.add(v.startsWith('google:') ? `up:${fontSlug(v.slice(7))}` : v)
   const needs = new Map<string, FontNeed | 'cat'>()
+  const aliases = new Map<string, { count: number; first: Warning }>()
   normalise(all, {
     doc,
     registry,
@@ -679,7 +680,17 @@ export function buildWrite(
     needs,
     convert: opts.convert,
     fetchFonts: opts.fetchFonts,
+    aliases,
   })
+  if (aliases.size)
+    warns.push({
+      message:
+        `CSS names were read as style keys: ${[...aliases].map(([k, a]) => `${k} (${a.count})`).join(', ')}. Write the style keys to skip this warning.`.slice(
+          0,
+          220,
+        ),
+      jsx: [...aliases.values()][0]!.first.jsx,
+    })
 
   let site: Obj[] = []
   let siteAt: JsxError['at'] | undefined

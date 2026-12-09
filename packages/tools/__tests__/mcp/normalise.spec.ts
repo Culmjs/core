@@ -618,3 +618,45 @@ test('fetchFonts: italic is decided on the document after the whole batch, for a
     ],
   )
 })
+
+test('CSS aliases are one warning with counts, and no per-name notes', () => {
+  const css = 'background:#eee;border-radius:4px'
+  const { warnings } = imported(
+    `<section id="s"><div style="${css}">a</div><div style="${css}">b</div><div style="${css}">c</div></section>`,
+    '',
+  )
+  const alias = warnings.filter(m => m.startsWith('CSS names were read'))
+  assert.equal(alias.length, 1, JSON.stringify(warnings))
+  assert.match(
+    alias[0]!,
+    /^CSS names were read as style keys: background as bg \(3\), border-radius as radius \(3\)/,
+  )
+  assert.ok(alias[0]!.length <= 220)
+  assert.deepEqual(
+    warnings.filter(m => m.includes('is written')),
+    [],
+  )
+})
+
+test('name and required on an element with no such setting set the node name and keep', () => {
+  const { node, warnings } = one(
+    '<Text name="Big title" required={true}>Hi</Text>',
+  )
+  assert.equal(node.name, 'Big title')
+  assert.equal(node.required, true)
+  assert.ok(
+    warnings.includes("name is the node's name; written nodeName") ||
+      warnings.some(m =>
+        m.endsWith("name is the node's name; written nodeName"),
+      ),
+  )
+  assert.ok(warnings.some(m => m.endsWith('required is written keep')))
+})
+
+test('a Field keeps its own name and required settings', () => {
+  const { node } = one('<Form><Field name="email" required /></Form>')
+  const f = node.children[0]
+  assert.equal(f.props.name, 'email')
+  assert.equal(f.props.required, true)
+  assert.equal(f.name, undefined)
+})

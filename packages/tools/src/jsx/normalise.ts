@@ -42,6 +42,8 @@ export type Cx = {
   fetchFonts?: boolean
   /** True when updating an existing node in place (its kind cannot be rewritten from box to column). */
   fixedKind?: boolean
+  /** CSS names read as style keys, counted for one warning; without it each is its own note. */
+  aliases?: Map<string, { count: number; first: Warning }>
 }
 const own = <T>(m: Record<string, T>, k: string): T | undefined =>
   Object.hasOwn(m, k) ? m[k] : undefined
@@ -956,7 +958,20 @@ function layer(
       }
       continue
     }
-    if (k !== k0) x.note(`${k0} is written ${k}`)
+    if (k !== k0) {
+      const key = `${k0} as ${k}`
+      const seen = x.c.aliases?.get(key)
+      if (seen) seen.count++
+      else if (x.c.aliases)
+        x.c.aliases.set(key, {
+          count: 1,
+          first: {
+            message: key,
+            jsx: { path: w.path, line: w.at.line, column: w.at.col },
+          },
+        })
+      else x.note(`${k0} is written ${k}`)
+    }
     if (!here || !(here.styles as string[]).includes(k)) {
       if (k === 'bg' && w.kind === 'shape' && name === 'base') {
         const r = fix(x, 'bg', v)
