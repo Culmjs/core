@@ -628,3 +628,21 @@ test('remove of a required heading that has a shape behind it is still refused, 
   )
   assert.ok(!off.ok, 'setRequired false on required content is refused')
 })
+
+test('a scene rect with a stroke and no fill is not filled; with neither it keeps the brand fill', () => {
+  const scene = (mark: object) =>
+    html(
+      shape({
+        geometry: { type: 'scene' },
+        marks: [mark],
+      }),
+    )
+  assert.match(
+    scene({ rect: [12, 12, 96, 126], stroke: { color: 'ink', width: 1 } }),
+    /<rect [^>]*style="fill:none;/,
+  )
+  assert.match(
+    scene({ rect: [12, 12, 96, 126] }),
+    /<rect [^>]*style="fill:var\(--s-brand\)/,
+  )
+})

@@ -656,12 +656,14 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
     const r = rectOf.get(n.id)!
     const fill = n.fill ?? 'bg'
     const textFill: Color =
-      fill === 'ink' || fill === 'deep'
-        ? 'bg'
-        : fill === 'brand' || fill === 'accent'
-          ? 'bg'
-          : 'ink'
-    const subFill: Color = textFill === 'bg' ? 'bg' : 'muted'
+      fill === 'accent'
+        ? 'on-accent'
+        : fill === 'deep'
+          ? 'on-deep'
+          : fill === 'ink' || fill === 'brand'
+            ? 'bg'
+            : 'ink'
+    const subFill: Color = textFill === 'ink' ? 'muted' : textFill
     primitives.push({
       kind: 'rect',
       x: r.x,
@@ -820,9 +822,17 @@ function lowerContours(g: Extract<ShapeGeometry, { type: 'contours' }>): {
   return { view, primitives }
 }
 
+/** A plain colour of a shape's paint: not 'none', not a gradient. */
+const plainColor = (v: unknown): Color | undefined =>
+  (typeof v === 'string' && v !== 'none') ||
+  typeof (v as { style?: unknown } | null)?.style === 'string'
+    ? (v as Color)
+    : undefined
+
 function lowerStamp(
   g: Extract<ShapeGeometry, { type: 'stamp' }>,
   shapeId: string,
+  paint?: { fill?: unknown; stroke?: unknown },
 ): { view: [number, number]; primitives: LoweredPrimitive[] } {
   const view: [number, number] = g.view ?? [160, 160]
   const [vw, vh] = view
@@ -833,6 +843,9 @@ function lowerStamp(
   const rInner = rOuter * 0.54
   const rot = g.rotate ?? 0
   const primitives: LoweredPrimitive[] = []
+  const ring: Color =
+    plainColor((paint?.stroke as { color?: unknown } | undefined)?.color) ??
+    'brand'
   if (g.teeth && g.teeth >= 8) {
     const n = g.teeth * 2
     const pts: string[] = []
@@ -845,7 +858,7 @@ function lowerStamp(
       kind: 'path',
       d: `M${pts.join('L')}Z`,
       fill: 'none',
-      stroke: { color: 'brand', width: 2 },
+      stroke: { color: ring, width: 2 },
     })
   } else {
     primitives.push({
@@ -855,7 +868,7 @@ function lowerStamp(
       rx: rOuter,
       ry: rOuter,
       fill: 'none',
-      stroke: { color: 'brand', width: 2.2 },
+      stroke: { color: ring, width: 2.2 },
     })
   }
   if ((g.rings ?? 2) === 2)
@@ -866,7 +879,7 @@ function lowerStamp(
       rx: rInner,
       ry: rInner,
       fill: 'none',
-      stroke: { color: 'brand', width: 1.5 },
+      stroke: { color: ring, width: 1.5 },
     })
   const trackId = `${shapeId.replace(/[^a-z0-9_-]/gi, '_')}-tp`
   primitives.push({
@@ -886,7 +899,7 @@ function lowerStamp(
     size: clamp(Math.round(rOuter * 0.19), 9, 22),
     weight: 700,
     font: 'sys:mono',
-    fill: 'brand',
+    fill: ring,
   })
   if (g.center)
     primitives.push({
@@ -897,7 +910,7 @@ function lowerStamp(
       anchor: 'middle',
       size: clamp(Math.round(rOuter * 0.28), 11, 32),
       weight: 800,
-      fill: 'ink',
+      fill: plainColor(paint?.fill) ?? 'ink',
     })
   return { view, primitives }
 }
@@ -907,6 +920,7 @@ export function lowerSceneGeometry(
   g: ShapeGeometry,
   marksProp?: unknown,
   shapeId = 's',
+  paint?: { fill?: unknown; stroke?: unknown },
 ): { view: [number, number]; primitives: LoweredPrimitive[] } | null {
   switch (g.type) {
     case 'scene': {
@@ -960,7 +974,7 @@ export function lowerSceneGeometry(
     case 'contours':
       return lowerContours(g)
     case 'stamp':
-      return lowerStamp(g, shapeId)
+      return lowerStamp(g, shapeId, paint)
     default:
       return null
   }

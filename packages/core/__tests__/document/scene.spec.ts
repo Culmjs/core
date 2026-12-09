@@ -285,3 +285,42 @@ test('single-point area and line charts emit no malformed SVG paths without an M
         assert.match(p.d, /^M/, `${chart} emitted invalid path: ${p.d}`)
   }
 })
+
+test('a diagram node on an accent or deep fill reads in the look’s on-colour', () => {
+  const fills = (fill: 'accent' | 'deep' | 'ink') => {
+    const l = lowerSceneGeometry({
+      type: 'diagram',
+      nodes: [{ id: 'a', label: 'A', sub: 'sub', fill }],
+      edges: [],
+    })!
+    return l.primitives.filter(p => p.kind === 'text').map(p => p.fill)
+  }
+  assert.deepEqual(fills('accent'), ['on-accent', 'on-accent'])
+  assert.deepEqual(fills('deep'), ['on-deep', 'on-deep'])
+  assert.deepEqual(fills('ink'), ['bg', 'bg'])
+})
+
+test('a stamp takes its ring and text colour from the shape stroke, and its centre from the fill', () => {
+  const stamp = { type: 'stamp', text: 'SEAL', center: 'N' } as const
+  const colours = (paint?: { fill?: unknown; stroke?: unknown }) => {
+    const l = lowerSceneGeometry(stamp, undefined, 's', paint)!
+    return {
+      strokes: l.primitives.flatMap(p =>
+        'stroke' in p && p.stroke ? [p.stroke.color] : [],
+      ),
+      texts: l.primitives.flatMap(p => (p.kind === 'text' ? [p.fill] : [])),
+    }
+  }
+  assert.deepEqual(colours({ stroke: { color: 'ink', width: 2 } }), {
+    strokes: ['ink', 'ink'],
+    texts: ['ink', 'ink'],
+  })
+  assert.deepEqual(colours({ fill: 'accent' }).texts, ['brand', 'accent'])
+  // a gradient or 'none' is not a Color: the defaults stay
+  assert.deepEqual(colours({ fill: 'none' }).texts, ['brand', 'ink'])
+  assert.deepEqual(colours({ fill: { from: 'ink', to: 'bg' } }).texts, [
+    'brand',
+    'ink',
+  ])
+  assert.deepEqual(colours().strokes, ['brand', 'brand'])
+})

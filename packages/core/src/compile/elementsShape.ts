@@ -277,7 +277,7 @@ export function shapeRefs(p: Record<string, unknown>): string {
   const colors = [...paint('x', p, false).colors]
   const g = p.geometry as ShapeGeometry | undefined
   if (g && typeof g === 'object' && !geometryBad(g)) {
-    const scene = lowerSceneGeometry(g, p.marks, 'x')
+    const scene = lowerSceneGeometry(g, p.marks, 'x', p)
     if (scene)
       for (const m of scene.primitives) {
         if ('fill' in m && m.fill !== undefined)
@@ -387,18 +387,21 @@ function renderScenePrimitives(
       return
     }
     const isLine = m.kind === 'line'
+    const stroke =
+      'stroke' in m ? (m.stroke ?? parentPaint.stroke) : parentPaint.stroke
     const fallbackFill =
       'fill' in m && m.fill !== undefined
         ? m.fill
         : parentPaint.fill !== undefined
           ? (parentPaint.fill as ShapePaint)
-          : 'brand'
+          : stroke
+            ? 'none'
+            : 'brand'
     const mp = paint(
       pid,
       {
         fill: isLine ? 'none' : fallbackFill,
-        stroke:
-          'stroke' in m ? (m.stroke ?? parentPaint.stroke) : parentPaint.stroke,
+        stroke,
         opacity: m.opacity,
         blur: m.blur,
       },
@@ -490,7 +493,7 @@ function geometry(
     style: string[] = [],
     kids: HtmlNode[] = [],
     defs: HtmlNode[] = []
-  const scene = lowerSceneGeometry(g, p.marks, w.id)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
   if (['rect', 'ellipse', 'line'].includes(g.type)) {
     if (!size)
       style.push(`--s-ar:${(('view' in g && g.view) || [1, 1]).join('/')}`)
@@ -678,7 +681,7 @@ function groupKids(
 export function shapeElement(b: Build): HtmlNode {
   const { w, p, attrs } = b
   const g = validGeometry(p)
-  const scene = lowerSceneGeometry(g, p.marks, w.id)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
   const pt = paint(
     w.id,
     scene ? { ...p, fill: p.fill ?? 'none' } : p,
