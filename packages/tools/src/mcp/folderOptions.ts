@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import type { Allow } from '@culmjs/core/ops'
@@ -6,10 +7,10 @@ import { buildSite, fileHashes } from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
-import { parseFile } from '../folder/jsonc.ts'
+import { editFile, parseFile } from '../folder/jsonc.ts'
 import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
 import { openProject, type Project } from '../folder/project.ts'
-import { fileStore } from '../folder/store.ts'
+import { fileStore, writeAtomic } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
   opaquePackages,
@@ -140,6 +141,30 @@ export async function folderMcpOptions(
         defer,
       ),
     held: () => readHeld(cwd),
+    // culm.json is read as it is now and written back whole, so a person's comments stay; the server keeps its own `limits` current
+    // ponytail: a hand edit between the read and the rename is lost; take the store's lock if that matters
+    async setLimits({ css }: { css: number }) {
+      const next = editFile(
+        await readFile(join(cwd, 'culm.json'), 'utf8').catch(() => ''),
+        ['limits', 'css'],
+        css,
+      )
+      if (next === undefined)
+        return {
+          ok: false as const,
+          problems: [
+            {
+              code: 'INVALID_DOCUMENT',
+              file: 'culm.json',
+              path: 'limits',
+              message:
+                'culm.json cannot take limits.css here: fix its syntax or its "limits" value first.',
+            } as Problem,
+          ],
+        }
+      await writeAtomic(cwd, 'culm.json', next)
+      return { ok: true as const }
+    },
     ...(project.config.limits ? { limits: project.config.limits } : {}),
     ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
     assets: (p: string) => readAsset(cwd, p),

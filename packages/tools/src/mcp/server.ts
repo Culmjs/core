@@ -106,6 +106,10 @@ export type McpOptions = {
   held?(): ReturnType<typeof readHeld>
   /** Folder sites: the ceilings culm.json moves. */
   limits?: Limits
+  /** Folder sites: writes `limits.css` into culm.json (comments kept) and answers ok. Absent: the `limits` op is refused with UNSUPPORTED_CAPABILITY. */
+  setLimits?(next: {
+    css: number
+  }): Promise<{ ok: true } | { ok: false; problems: Problem[] }>
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
   /** Absent: `build` returns UNSUPPORTED_CAPABILITY. */
@@ -684,7 +688,7 @@ export function createMcpServer(o: McpOptions): Server {
                       baseRevision: num,
                       page: str,
                       key: str,
-                      ops: editSchema(live, gpu, true),
+                      ops: editSchema(live, gpu, true, !!o.setLimits),
                       measure: { anyOf: [bool, { type: 'object' }] },
                       read: bool,
                     },
@@ -2078,6 +2082,67 @@ export function createMcpServer(o: McpOptions): Server {
         })
   }
 
+  /** The compact `limits` op: it changes culm.json, so it is the only op of its write, and only `css` may be raised. */
+  const writeLimits = async (a: Obj): Promise<Result> => {
+    const badRev = badBase(a)
+    if (badRev) return badRev
+    const ops = a.ops as unknown[]
+    if (ops.length !== 1)
+      return fail([
+        bad(
+          'limits is written alone: it changes culm.json, not the site.',
+          'ops',
+        ),
+      ])
+    const op = ops[0] as Obj
+    if (
+      Object.keys(op).some(k => k !== 'op' && k !== 'css') ||
+      op.css === false
+    )
+      return fail([
+        {
+          code: 'POLICY_VIOLATION',
+          rule: 'limits',
+          message:
+            "Removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to culm.json.",
+          path: 'ops',
+        } as Problem,
+      ])
+    const css = op.css
+    if (typeof css !== 'number' || !Number.isInteger(css) || css < 1)
+      return fail([
+        bad('limits.css must be a whole number of 1 or more.', 'ops'),
+      ])
+    if (!o.setLimits)
+      return fail([
+        {
+          code: 'UNSUPPORTED_CAPABILITY',
+          message: 'This server cannot change culm.json.',
+          path: 'ops',
+        },
+      ])
+    const h = await headOf()
+    if ('content' in h) return h
+    if (h.revision !== a.baseRevision)
+      return fail([
+        {
+          code: 'REVISION_CONFLICT',
+          message: `The site is at revision ${h.revision}, not ${a.baseRevision}. Nothing was written; send the same write with baseRevision ${h.revision}.`,
+          path: 'baseRevision',
+          revision: h.revision,
+        } as Problem,
+      ])
+    const done = await o.setLimits({ css })
+    if (!done.ok) return fail(done.problems)
+    // describe, measure and build read the ceiling from here
+    o.limits = { ...o.limits, css }
+    // culm.json is covered by the store: the head now names the change as the next revision
+    const now = await headOf()
+    return 'content' in now
+      ? now
+      : reply({ revision: now.revision, limits: { css } })
+  }
+
   // The compact write also takes `measure` and `read`; they are not part of what a write is (its key and replay), so they are taken off first.
   const writeOps = tools.write!
   tools.write = async a => {
@@ -2094,6 +2159,11 @@ export function createMcpServer(o: McpOptions): Server {
         ? bad('read must be true or false.', 'read')
         : undefined)
     if (refused) return fail([refused])
+    if (
+      Array.isArray(rest.ops) &&
+      rest.ops.some(op => isObj(op) && op.op === 'limits')
+    )
+      return writeLimits(rest)
     if (usesLive(rest.ops) && !(await withLive())) {
       // a person may have declared a backend since the session started
       const now = await store.head(site).catch(() => undefined)

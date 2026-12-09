@@ -39,6 +39,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { copyFixture } from '../fixtures.ts'
 import { connectClient } from './serve.ts'
+import { parse } from 'jsonc-parser'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { SourceMap } from '../../src/folder/sourceMap.ts'
 import { addTarball } from '../../src/packages/add.ts'
@@ -998,4 +999,139 @@ test('a write after a hand edit and a second describe is not refused', async () 
   })
   assert.equal(w.error, false, JSON.stringify(w.json))
   assert.equal(w.json.revision, revision + 1)
+})
+
+// D2: an agent may move the CSS ceiling in culm.json, and nothing else about limits
+test('the limits op moves limits.css in culm.json, keeps its comments and is the next revision', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = {
+    ...(await folderMcpOptions(dir, await openProject(dir))),
+    jsonOps: true,
+  }
+  const call = await connectClient(createMcpServer(options))
+  // a folder with a history: the first write creates it
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const r = first.json.revision as number
+  const w = await call('write', {
+    baseRevision: r,
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.deepEqual(w.json.limits, { css: 24000 })
+  const text = readFileSync(join(dir, 'culm.json'), 'utf8')
+  assert.match(text, /^\/\/ The project file/)
+  assert.deepEqual(parse(text).limits, { css: 24000 })
+  assert.equal(w.json.revision, r + 1)
+  const d = (await call('describe')).json
+  assert.equal(w.json.revision, d.revision)
+  // the server reads the new ceiling from here, and so does a server opened on the folder afterwards (the compact describe has no ceilings)
+  assert.equal(options.limits?.css, 24000)
+  const reopened = await connectClient(
+    createMcpServer(await folderMcpOptions(dir, await openProject(dir))),
+  )
+  assert.equal((await reopened('describe')).json.ceilings.page.css, 24000)
+  // the next write goes on from the revision the reply named
+  const next = await call('write', {
+    baseRevision: w.json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'After' }],
+  })
+  assert.equal(next.error, false, JSON.stringify(next.json))
+  // a stale base is refused like any write
+  const stale = await call('write', {
+    baseRevision: r,
+    ops: [{ op: 'limits', css: 30000 }],
+  })
+  assert.equal(stale.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.deepEqual(parse(readFileSync(join(dir, 'culm.json'), 'utf8')).limits, {
+    css: 24000,
+  })
+})
+
+test("the limits op is written alone, and removing a ceiling or touching depth or appScripts is a person's change", async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const r = (await call('describe')).json.revision as number
+  const before = readFileSync(join(dir, 'culm.json'), 'utf8')
+  const alone = await call('write', {
+    baseRevision: r,
+    ops: [
+      { op: 'limits', css: 24000 },
+      { op: 'remove', id: 'x' },
+    ],
+  })
+  assert.equal(alone.error, true)
+  assert.equal(alone.json.problems[0].code, 'INVALID_OPERATION')
+  assert.equal(
+    alone.json.problems[0].message,
+    'limits is written alone: it changes culm.json, not the site.',
+  )
+  for (const op of [
+    { op: 'limits', css: false },
+    { op: 'limits', depth: 18 },
+    { op: 'limits', appScripts: 24000 },
+    { op: 'limits', css: 24000, depth: 18 },
+  ]) {
+    const x = await call('write', { baseRevision: r, ops: [op] })
+    assert.equal(x.error, true, JSON.stringify(op))
+    assert.equal(
+      x.json.problems[0].code,
+      'POLICY_VIOLATION',
+      JSON.stringify(op),
+    )
+    assert.equal(x.json.problems[0].rule, 'limits')
+    assert.equal(
+      x.json.problems[0].message,
+      "Removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to culm.json.",
+    )
+  }
+  for (const css of [0, 1.5, '9', null]) {
+    const x = await call('write', {
+      baseRevision: r,
+      ops: [{ op: 'limits', css }],
+    })
+    assert.equal(x.json.problems[0].code, 'INVALID_OPERATION', String(css))
+  }
+  assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), before)
+  // --full has no such op
+  const full = await connectClient(
+    createMcpServer(await folderMcpOptions(dir, await openProject(dir))),
+  )
+  const f = await full('apply', {
+    baseRevision: r,
+    key: 'lim',
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(f.error, true)
+  assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), before)
+})
+
+test('a server with no setLimits answers UNSUPPORTED_CAPABILITY to the limits op and does not list it', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = await folderMcpOptions(dir, await openProject(dir))
+  const call = await connectClient(
+    createMcpServer({ ...options, setLimits: undefined, jsonOps: true }),
+  )
+  const r = (await call('describe')).json.revision as number
+  const before = readFileSync(join(dir, 'culm.json'), 'utf8')
+  const x = await call('write', {
+    baseRevision: r,
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(x.error, true)
+  assert.equal(x.json.problems[0].code, 'UNSUPPORTED_CAPABILITY')
+  assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), before)
+  const { client } = await connect(base(), { jsonOps: true })
+  const w = (await client.listTools()).tools.find(t => t.name === 'write')!
+  assert.doesNotMatch(JSON.stringify(w.inputSchema), /"limits"/)
 })
