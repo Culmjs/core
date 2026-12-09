@@ -25,7 +25,7 @@ const paints = (v: unknown) =>
     .split(/\s+(?![^(]*\))/)
     .some(
       t =>
-        !/^(none|0+(\.0+)?(px|em|rem|%)?|transparent|inherit|initial|unset|currentcolor|#[0-9a-f]{6}00|#[0-9a-f]{3}0|(rgb|hsl)a?\(.*[,/]\s*0(\.0+)?%?\s*\))$/i.test(
+        !/^(none|0+(\.0+)?(px|em|rem|%)?|transparent|inherit|initial|unset|currentcolor|#[0-9a-f]{6}00|#[0-9a-f]{3}0|(rgb|hsl)a?\((?:[^,()]*,){3}\s*0(\.0+)?%?\s*\)|(rgb|hsl)a?\([^()]*\/\s*0(\.0+)?%?\s*\))$/i.test(
           t,
         ),
     )

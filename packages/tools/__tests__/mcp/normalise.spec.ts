@@ -408,6 +408,22 @@ test('a link whose reset CSS paints nothing stays a text link, and a button labe
     '.r{background-color:transparent;border:none;padding:0;color:#123456}',
   ).node.children[0]
   assert.equal(reset.kind, 'text')
+  for (const [bg, kind] of [
+    ['rgb(255,0,0)', 'button'],
+    ['rgb(255, 165, 0)', 'button'],
+    ['hsl(0, 100%, 0%)', 'button'],
+    ['rgba(0,0,0,0)', 'text'],
+    ['rgb(0 0 0 / 0)', 'text'],
+    ['hsla(0, 0%, 0%, 0.0)', 'text'],
+  ])
+    assert.equal(
+      imported(
+        '<section id="cta"><a class="c" href="/a">A</a></section>',
+        `.c{background:${bg}}`,
+      ).node.children[0].kind,
+      kind,
+      bg,
+    )
   const btn = imported(
     '<section id="cta"><a class="b" href="/a">\n   Get\n   tickets  </a></section>',
     '.b{background:#c2410c;padding:4px}',
