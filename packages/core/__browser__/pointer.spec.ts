@@ -42,10 +42,7 @@ async function open(
     )
     await p.setViewport(800, 600)
     await p.setReducedMotion(reduced)
-    // Park the mouse outside every stage (they are at the top left), before and after the load: a fresh tab's mouse sits at the origin, and Chrome may send a move there once the page has laid out, which would write the pointer variables on a stage before the test has moved anything.
-    await p.pointer(790, 590)
     assert.ok((await p.goto(url, 15000)).ok)
-    await p.pointer(790, 590)
     await run(p)
     assert.deepEqual(p.errors, [])
   } finally {
@@ -54,10 +51,14 @@ async function open(
 }
 
 const px = (n: number) => ({ n, unit: 'px' }) as const
+// Every stage sits away from the viewport origin, at (300, 200) to (700, 400): a fresh tab's mouse is at the origin, and Chrome may send a move there once the page has laid out, which must not reach a stage and write the pointer variables before a test has moved anything. Each test takes its coordinates from the stage's own box.
+const away = [200, 0, 0, 300]
 const stage = (track: true | 'page', children: Node[]): Node => ({
   ...node('stage', 'column', children),
   props: { track },
-  style: { base: { width: px(400), height: px(200) } } as Node['style'],
+  style: {
+    base: { width: px(400), height: px(200), margin: away },
+  } as Node['style'],
 })
 const chip: Node = {
   ...node('chip', 'box'),
@@ -177,6 +178,7 @@ test('a spotlight on a tracked container moves its glow to the pointer', async (
       base: {
         width: px(400),
         height: px(200),
+        margin: away,
         spotlight: { size: 120, color: 'brand', strength: 0.5 },
       },
     } as Node['style'],
