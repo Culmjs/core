@@ -342,9 +342,10 @@ export function prepareStyles(
       const basis = f.basis
         ? declCss(checkedDecl({ width: f.basis }), ctx.style)
         : ''
-      if (grow !== undefined || basis)
+      // `flex:0 1 auto` is the initial value, and no rule of lower weight sets `flex` on a node element (`main`, the one base rule with `flex`, is not a node)
+      if (grow || basis)
         r.base.push(
-          `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : grow ? '0%' : 'auto'}`,
+          `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : '0%'}`,
         )
       // a row that folds to a column on a phone has no width left to share: a grow child sizes by its content or its height, not from 0
       if (

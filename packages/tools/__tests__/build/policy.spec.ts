@@ -13,7 +13,7 @@ import { main } from '../../src/cli/main.ts'
 const META = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
 /** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; measured again when the base CSS gained its dynamic-height lines. */
 const HOME_DIGEST =
-  'b5cac331de06047ffdf48866535b63cac7f9b64074bf0000ec04efdfa406ea95'
+  'a3ce783a2aeaecd94e5d6c36511e660cc9940dc4590a2224b40b1580aa6ccf53'
 
 test('the fixture site with chrome blocks has the same HTML as at f9090f2 except the policy <meta>, and carries no stage 5 key', async () => {
   const p = await openProject(await chromeFolder())

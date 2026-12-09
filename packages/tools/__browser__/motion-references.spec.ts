@@ -304,7 +304,7 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   const site = { ...compiledSite, policy: undefined, toolPages: undefined }
   assert.equal(
     sha(control.html.replace(meta, '')),
-    '445795cf53d7e7bf8bc624b1ff7c423f1912c3616ccb085c95b7c48d3c3eebc7',
+    '33acc655c0bf4fe8dd986726f4e8a7b3e2185831f3324bb3a65e0736fdf0ccf2',
   )
   assert.equal(
     sha(
@@ -315,15 +315,15 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
           .map(f => ({ ...f, content: f.content.replace(meta, '') })),
       }),
     ),
-    '561ec29fc0826b9b962d5acc35db8923b255e6e74558d3b3e9de12ea1cb1953b',
+    '854b5c4496b2c41285ad62b0bdb127a1f1c23ac7b260ae6a251d2564ee2d7a51',
   )
   assert.equal(
     sha(control.html),
-    '3333cb0663f7932bab498da2f22e2f1e53df79cdbe3c21b59cd4cdf09c9cfc05',
+    '8c6476b97d52c626734cf8199ff4854ed3828b1bef97ee72f19d9683b0c2f471',
   )
   assert.equal(
     sha(JSON.stringify(site)),
-    '3904f6ce4f7670961d7578c3ed9cb3b4deb9fe7b46d51504743aff6915db21ad',
+    '0f0bbb95519b9a260df405ae02a81a9353eab8170da33bd8cc0b512197c6348f',
   )
   for (const scene of [
     'box',
