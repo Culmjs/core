@@ -104,8 +104,10 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
           const rest = size < m.length
           if (rest) e.removeAttribute('aria-disabled')
           else e.setAttribute('aria-disabled', 'true')
-          l.textContent =
-            !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._w
+          // only a button with words has a label span to write into
+          if (l != e)
+            l.textContent =
+              !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._w
         }
       })
     },

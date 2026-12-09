@@ -272,6 +272,21 @@ test('filter, more and turn share one state per list', async () => {
       assert.deepEqual(await shown(p), ['One', 'Three'])
     },
   )
+  // an icon with no done words: the button keeps its svg after load and after a click
+  await open(
+    [
+      rows({ chunk: 1 }),
+      btn('mo', [click({ more: 'rows' })], { icon: 'mail', iconOnly: true }),
+    ],
+    async p => {
+      const svgs = () =>
+        js<number>(p, `${at(MO)}.querySelectorAll('svg').length`)
+      assert.equal(await svgs(), 1)
+      await press(p, MO)
+      await wait(100)
+      assert.equal(await svgs(), 1)
+    },
+  )
   // (b) a window that wraps shows its rows in order
   await open(
     [rows({ chunk: 3 }), btn('pv', [click({ turn: 'rows', by: -1 })])],
