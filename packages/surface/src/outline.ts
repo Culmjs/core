@@ -35,6 +35,18 @@ const OWN_ID: Problem = {
   message:
     'An id of n and digits is the name of a node written without an id: give this node another id, for example card2.',
 }
+/** Reasons whose usual cause is text that is not in quotes, and the sentence that says what to do. */
+const QUOTE_REASONS = new Set([
+  'a word holds a "',
+  'two tokens are not separated by a space',
+  'text stands where settings go',
+  'a node line starts with a lower-case kind, #, or text',
+  'after | every word is key=value',
+  'this kind takes no text',
+  'a removal is -id alone',
+])
+const QUOTE_HINT =
+  ' Text that does not start with A to Z, a digit or $ goes in "quotes".'
 const TOO_BIG: Problem = {
   code: 'RESOURCE_LIMIT_EXCEEDED',
   path: 'line',
@@ -50,7 +62,7 @@ function tokens(t: string): Tok[] {
   const quoted = (i: number) => {
     let j = i + 1
     while (j < n && t[j] !== '"') j += t[j] === '\\' ? 2 : 1
-    if (j >= n) throw new Error('unterminated text')
+    if (j >= n) throw new Error('a quoted text has no closing "')
     return j + 1
   }
   const nested = (i: number) => {
@@ -61,7 +73,7 @@ function tokens(t: string): Tok[] {
       else if (c === '{' || c === '[') depth++
       else if ((c === '}' || c === ']') && --depth === 0) return j + 1
     }
-    throw new Error('unclosed value')
+    throw new Error('a { or [ value is not closed')
   }
   let i = 0
   for (;;) {
@@ -80,7 +92,7 @@ function tokens(t: string): Tok[] {
       let j = i
       while (j < n && t[j] !== ' ' && t[j] !== '=') j++
       const word = t.slice(i, j)
-      if (word.includes('"')) throw new Error('quote in a word')
+      if (word.includes('"')) throw new Error('a word holds a "')
       if (t[j] !== '=') {
         out.push({ word })
         e = j
@@ -94,19 +106,23 @@ function tokens(t: string): Tok[] {
           !raw ||
           (raw.includes('"') && t[v] !== '"' && t[v] !== '{' && t[v] !== '[')
         )
-          throw new Error('bad value')
+          throw new Error('a value after = is empty or holds a stray "')
         const json =
           t[v] === '"' || t[v] === '{' || t[v] === '[' || LIT.test(raw)
         out.push({ key: word, value: json ? JSON.parse(raw) : raw })
       }
     }
-    if (e < n && t[e] !== ' ') throw new Error('no space after a token')
+    if (e < n && t[e] !== ' ')
+      throw new Error('two tokens are not separated by a space')
     i = e
   }
 }
 
 const keyOf = (k: string) => {
-  if (!KEY.test(k)) throw new Error('bad key')
+  if (!KEY.test(k))
+    throw new Error(
+      'a setting name is not a letter followed by letters, digits, _ or -',
+    )
   return k
 }
 
@@ -114,7 +130,7 @@ const keyOf = (k: string) => {
 function settings(toks: Tok[]): Rec {
   const out = rec()
   for (const t of toks) {
-    if ('text' in t) throw new Error('text where settings go')
+    if ('text' in t) throw new Error('text stands where settings go')
     if ('word' in t) out[keyOf(t.word)] = true
     else out[keyOf(t.key)] = t.value
   }
@@ -124,7 +140,7 @@ function settings(toks: Tok[]): Rec {
 type Place = { parent: string; index?: number }
 const placeOf = (word: string): Place => {
   const m = new RegExp(`^\\^(${ID})?(?::(\\d+))?$`).exec(word)
-  if (!m || word === '^') throw new Error('bad place')
+  if (!m || word === '^') throw new Error('a place is ^parent or ^parent:index')
   return { parent: m[1] ?? ROOT, index: m[2] === undefined ? undefined : +m[2] }
 }
 
@@ -143,7 +159,7 @@ function nodeLine(t: string): NodeLine {
   let rest = t
   if (t[0] === '#') {
     const m = /^(#{1,6}) (.*\S.*)$/s.exec(t)
-    if (!m) throw new Error('bad heading')
+    if (!m) throw new Error('a heading is # to ###### then a space and words')
     props.level = `h${m[1]!.length}`
     props.runs = [{ text: m[2]!.trim() }]
     rest = ''
@@ -152,7 +168,8 @@ function nodeLine(t: string): NodeLine {
     rest = ''
   } else if (t[0] !== '"') {
     const m = new RegExp(`^([a-z][a-z0-9-]*)(?:\\.(${ID}))?(?= |$)`).exec(t)
-    if (!m) throw new Error('bad head')
+    if (!m)
+      throw new Error('a node line starts with a lower-case kind, #, or text')
     kind = m[1]!
     id = m[2]
     rest = t.slice(m[0].length)
@@ -166,26 +183,28 @@ function nodeLine(t: string): NodeLine {
   let text: string | undefined
   for (const tok of tokens(rest)) {
     if ('text' in tok) {
-      if (text !== undefined) throw new Error('two texts')
+      if (text !== undefined) throw new Error('a line has one text')
       text = tok.text
       continue
     }
     const name = 'word' in tok ? tok.word : tok.key
     if (name[0] === '^' && 'word' in tok) {
-      if (out.place) throw new Error('two places')
+      if (out.place) throw new Error('a line has one place')
       out.place = placeOf(name)
     } else if (name[0] === '!') {
-      if (out.action || name.length < 2) throw new Error('bad action')
+      if (out.action || name.length < 2)
+        throw new Error('an action is !name or !name="description"')
       out.action = { name: name.slice(1) }
       if ('key' in tok) {
-        if (typeof tok.value !== 'string') throw new Error('bad description')
+        if (typeof tok.value !== 'string')
+          throw new Error('an action\'s description is a "quoted" text')
         out.action.description = tok.value
       }
     } else if (name === '|' && 'word' in tok) {
-      if (out.style) throw new Error('two styles')
+      if (out.style) throw new Error('a line has one |')
       out.style = rec()
     } else if (out.style) {
-      if (!('key' in tok)) throw new Error('a style is key=value')
+      if (!('key' in tok)) throw new Error('after | every word is key=value')
       out.style[keyOf(name)] = tok.value
     } else if ('word' in tok) {
       if (kind === 'text' && /^h[1-6]$/.test(name)) props.level = name
@@ -193,12 +212,12 @@ function nodeLine(t: string): NodeLine {
     } else if (name[0] === '$') {
       const k = keyOf(name.slice(1))
       if (['id', 'kind', 'props', 'children', '__proto__'].includes(k))
-        throw new Error('reserved key')
+        throw new Error('$id, $kind, $props and $children cannot be set')
       extra[k] = tok.value
     } else props[keyOf(name)] = tok.value
   }
   if (out.style && !Object.keys(out.style).length)
-    throw new Error('empty style')
+    throw new Error('| is followed by no key=value')
   if (text !== undefined) {
     const k = PRIMARY[kind]
     if (!k) throw new Error('this kind takes no text')
@@ -220,9 +239,10 @@ function opLine(t: string): Rec | undefined {
     case '~':
       return { op: 'setProps', id, props: settings(toks()) }
     case '=': {
-      if (!rest) throw new Error('no text')
+      if (!rest) throw new Error('=id is followed by the text')
       const text: unknown = rest[0] === '"' ? JSON.parse(rest) : rest.trimEnd()
-      if (typeof text !== 'string') throw new Error('not text')
+      if (typeof text !== 'string')
+        throw new Error('=id is followed by the text')
       return { op: 'setText', id, text }
     }
     case '*': {
@@ -232,22 +252,25 @@ function opLine(t: string): Rec | undefined {
     }
     case '>': {
       const to = new RegExp(`^(${ID}) (\\d+)$`).exec(rest)
-      if (!to) throw new Error('bad move')
+      if (!to) throw new Error('a move is >id parent index')
       return { op: 'move', id, parent: to[1], index: +to[2]! }
     }
     case '-':
-      if (rest) throw new Error('bad remove')
+      if (rest) throw new Error('a removal is -id alone')
       return { op: 'remove', id }
     case '%': {
       const [k, ...more] = toks()
-      if (!k || !('key' in k) || more.length) throw new Error('bad setting')
+      if (!k || !('key' in k) || more.length)
+        throw new Error('%id is followed by one key=value')
       return { op: 'setBlockSetting', id, key: keyOf(k.key), value: k.value }
     }
     default: {
       const [a, ...more] = toks()
-      if (!a || 'text' in a || more.length) throw new Error('bad action')
+      if (!a || 'text' in a || more.length)
+        throw new Error('an action is !name or !name="description"')
       if ('word' in a) return { op: 'setAction', id, action: { name: a.word } }
-      if (typeof a.value !== 'string') throw new Error('bad description')
+      if (typeof a.value !== 'string')
+        throw new Error('an action\'s description is a "quoted" text')
       return {
         op: 'setAction',
         id,
@@ -324,11 +347,20 @@ export function openOutline(
       { op: 'add', parent, index, node: g.items[0]!.node },
       g.line,
     )
-    if (r && !r.ok)
+    if (r && !r.ok) {
       for (const p of r.problems) {
         const at = g.items.find(x => x.node.id === p.nodeId)?.line
         if (at !== undefined && at !== g.line) p.message += ` (line ${at})`
+        // a kind that is not one is most often text written without its quotes
+        if (
+          at !== undefined &&
+          (p.code === 'UNKNOWN_KIND' || p.rule === 'surface.kind')
+        )
+          p.message += QUOTE_HINT
       }
+      // the node is not on the page, so its style and action would only be refused for naming it
+      return
+    }
     for (const x of g.items) {
       if (x.style)
         sendOp(
@@ -360,14 +392,15 @@ export function openOutline(
     }
     if (t[0] === '&') {
       const m = new RegExp(`^&([a-z][a-z0-9-]*)(?:\\.(${ID}))?(?= |$)`).exec(t)
-      if (!m) throw new Error('bad block')
+      if (!m) throw new Error('a block line is &block.id look ^place')
       let look: string | undefined
       let place: Place | undefined
       for (const tok of tokens(t.slice(m[0].length))) {
-        if (!('word' in tok)) throw new Error('bad block')
+        if (!('word' in tok))
+          throw new Error('a block line is &block.id look ^place')
         if (tok.word[0] === '^' && !place) place = placeOf(tok.word)
         else if (look === undefined && tok.word[0] !== '^') look = tok.word
-        else throw new Error('bad block')
+        else throw new Error('a block line is &block.id look ^place')
       }
       flush()
       const id = named(m[2])
@@ -402,7 +435,7 @@ export function openOutline(
     if (!group || n.place || (!over && depth > group.stack.length)) {
       // a node line read is counted, refused or not, so later unnamed ids stay as the model counts them
       written++
-      throw new Error('indented under nothing')
+      throw new Error('the line is indented under nothing')
     }
     n.node.id = named(n.node.id)
     if ((group.size += text.length) > MAX) return
@@ -427,8 +460,21 @@ export function openOutline(
     } catch (e) {
       flush()
       if (e instanceof Refusal) refuse(e.problem, at)
-      // a line the decoder cannot read: the surface refuses it with its own code
-      else send(text, at)
+      else {
+        // a line the decoder cannot read is refused here with the reason, not passed on to be misread as JSON
+        const reason =
+          e instanceof SyntaxError
+            ? 'a quoted text or a JSON value is not valid JSON'
+            : (e as Error).message
+        refuse(
+          {
+            code: 'INVALID_OPERATION',
+            path: 'line',
+            message: `This is not an outline line: ${reason}.${QUOTE_REASONS.has(reason) ? QUOTE_HINT : ''}`,
+          },
+          at,
+        )
+      }
     }
   }
 

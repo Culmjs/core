@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import type { Problem } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
@@ -264,7 +265,7 @@ test('results name the model line: blank lines are not counted, a section names 
   )
   assert.deepEqual(
     codes(r).map(x => x[0]),
-    [1, 1, 5],
+    [1, 5],
   )
   assert.ok(!r.lines[0]!.ok)
   const p = r.lines[0]!.ok ? undefined : r.lines[0]!.problems[0]!
@@ -700,4 +701,51 @@ test('a second outline stream on the same surface goes on after the n<k> ids alr
   const hs = huge.stream({ spelling: 'outline' })
   const hr = [...hs.write('First\nSecond\n').lines, ...hs.close().lines]
   assert.deepEqual(ids(hr), ['n9007199254740993', 'n9007199254740994'])
+})
+
+const QUOTES = 'goes in "quotes".'
+const messages = (r: { lines: Lines }) =>
+  r.lines.flatMap(x => (x.ok ? [] : x.problems.map(p => p.message)))
+
+test('a refused section sends none of its style and action ops', () => {
+  const r = run('nosuchkind.a | color=brand !go="x"\n child.b | color=brand\n')
+  assert.equal(r.lines.length, 1)
+  assert.equal(r.lines[0]!.line, 1)
+  assert.ok(!r.lines[0]!.ok)
+  assert.deepEqual(r.counts, [0, 1])
+  assert.ok(!messages(r).some(m => /No node/.test(m)))
+})
+
+test('a line the decoder cannot read is refused with its own reason, not read as JSON', () => {
+  const two = run('text.t "a" "b"\n')
+  assert.equal(two.lines.length, 1)
+  const p = two.lines[0]!.ok ? undefined : two.lines[0]!.problems[0]
+  assert.equal(p?.code, 'INVALID_OPERATION')
+  assert.equal(p?.path, 'line')
+  assert.equal(p?.message, 'This is not an outline line: a line has one text.')
+  assert.ok(!messages(two).some(m => m.includes('JSON object')))
+  assert.deepEqual(
+    messages(run('text.pt11 | font="sys:mono" size=13 c7g-ingress\n')),
+    [
+      `This is not an outline line: after | every word is key=value. Text that does not start with A to Z, a digit or $ ${QUOTES}`,
+    ],
+  )
+  const col = run('column.c\n -12% latency\n')
+  assert.deepEqual(codes(col), [
+    [1, true],
+    [2, 'INVALID_OPERATION'],
+  ])
+  assert.ok(messages(col)[0]!.endsWith(QUOTES))
+  const bare = run('c7g-ingress\n')
+  assert.equal(bare.lines.length, 1)
+  assert.ok(!bare.lines[0]!.ok)
+  const kind = (bare.lines[0] as { problems: Problem[] }).problems.filter(
+    x => x.code === 'UNKNOWN_KIND' || x.rule === 'surface.kind',
+  )
+  assert.ok(kind.length > 0)
+  assert.ok(kind.every(x => x.message.endsWith(QUOTES)))
+  // a JSON line keeps the core's message
+  assert.deepEqual(messages(run('{"op":"add"\n')), [
+    'A line is one op written as a JSON object.',
+  ])
 })
