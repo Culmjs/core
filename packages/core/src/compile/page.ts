@@ -48,6 +48,8 @@ import {
   POINTER_INTEGRITY,
   POINTER_PATH,
   POINTER_SCRIPT,
+  SCHEME_INTEGRITY,
+  SCHEME_SCRIPT,
   TOOLS_INTEGRITY,
   TOOLS_PATH,
   TOOLS_SCRIPT,
@@ -780,6 +782,16 @@ export function build(
       const on = e.attrs?.['data-s-on']
       return typeof on === 'string' && on.split(' ').some(toolEntry)
     })
+  // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
+  const scheme =
+    listTools &&
+    anyElement(site, e => {
+      const on = e.attrs?.['data-s-on']
+      return (
+        typeof on === 'string' &&
+        on.split(' ').some(s => s.split(':')[1] === 'scheme')
+      )
+    })
   // Only a page that can be swapped to loads the nav script: a page loaded in full never swaps, so it needs none.
   const swaps =
     nav &&
@@ -826,6 +838,7 @@ export function build(
             Number(swaps) +
             Number(pointer) +
             Number(listTools) +
+            Number(scheme) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
             // the islands script, the import map and a module tag for each island
@@ -885,6 +898,11 @@ export function build(
     (motion?.css ?? '') +
     (gpu?.css ?? '')
   const body: HtmlNode[] = [site]
+  if (scheme)
+    body.push({
+      tag: 'script',
+      raw: { kind: 'script', content: SCHEME_SCRIPT },
+    })
   if (gpu) body.push(gpu.element)
   const written = inline.map(s => s.code).join(';')
   if (inline.length)
@@ -988,6 +1006,7 @@ export function build(
     const hashes = [
       ...executableHashes(scripts),
       ...hostScripts.map(s => integrityOf(new TextEncoder().encode(s))),
+      ...(scheme ? [SCHEME_INTEGRITY] : []),
     ]
     if (siteHashes) hashes.forEach(h => siteHashes.add(h))
     else
@@ -1035,7 +1054,11 @@ export function build(
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
       ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
-      ...(listTools && { tools: byteLength(TOOLS_SCRIPT) }),
+      // the scheme restore is the tools' own, so it is priced with them
+      ...(listTools && {
+        tools:
+          byteLength(TOOLS_SCRIPT) + (scheme ? byteLength(SCHEME_SCRIPT) : 0),
+      }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)

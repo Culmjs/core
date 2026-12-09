@@ -9,6 +9,10 @@ import {
   type SiteDocument,
 } from '../../src/index.ts'
 import { itemsRegistry, node, siteWith, text, twoPages } from '../kit.ts'
+import {
+  NAV_INTEGRITY,
+  SCHEME_INTEGRITY,
+} from '../../src/scripts/scriptsMin.ts'
 
 const registry = itemsRegistry()
 const btn = (id: string, d: object): Node => ({
@@ -82,5 +86,9 @@ test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
   )
   const hashes = (s: CompiledSite) =>
     new Set(file(s, '_headers').match(/'sha256-[^']+'/g))
-  assert.equal(hashes(swapping).size, hashes(s).size + 1)
+  // the scheme page's restore script adds its own hash where the swap site adds nav's, so the two sets are as large
+  assert.ok(hashes(swapping).has(`'${NAV_INTEGRITY}'`))
+  assert.ok(!hashes(s).has(`'${NAV_INTEGRITY}'`))
+  assert.ok(hashes(s).has(`'${SCHEME_INTEGRITY}'`))
+  assert.equal(hashes(swapping).size, hashes(s).size)
 })

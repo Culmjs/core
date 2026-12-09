@@ -167,6 +167,8 @@ export function render(checked = RELEASE_CHECKED): string {
   const ISLANDS_SCRIPT = shipHost('islandsHost', 'hostIslands')
   const POINTER_SCRIPT = shipHost('pointerHost', 'hostPointer')
   const TOOLS_SCRIPT = shipHost('toolsHost', 'hostTools')
+  // an inline script of its own, right after the site, so the choice is on the page before it paints: its hash goes in the page policy
+  const SCHEME_SCRIPT = shipHost('schemeHost', 'hostScheme', 'document')
   // not a file and not one of the inline hashes: it ends the one inline script of each frame document, whose hash goes in the site policy
   const FRAME_SCRIPT = shipHost(
     'frameHost',
@@ -199,6 +201,8 @@ export function render(checked = RELEASE_CHECKED): string {
     TOOLS_PATH: '_culm/tools.js',
     TOOLS_SCRIPT,
     TOOLS_INTEGRITY: hash(TOOLS_SCRIPT),
+    SCHEME_SCRIPT,
+    SCHEME_INTEGRITY: hash(SCHEME_SCRIPT),
     FRAME_SCRIPT,
   }
   // 0..31 preserve full/no-timeline selections. 32..47 are playback-only:

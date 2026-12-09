@@ -25,7 +25,11 @@ const ITEMS = [
   { title: 'Five', themes: ['ml'] },
 ]
 
-async function open(nodes: Node[], run: (p: Page) => Promise<void>) {
+async function open(
+  nodes: Node[],
+  run: (p: Page, reload: (without?: string) => Promise<void>) => Promise<void>,
+  b: Browser = browser,
+) {
   const r = compilePage(siteWith(nodes), 'home', {
     registry: itemsRegistry(),
     mode: 'live',
@@ -34,22 +38,26 @@ async function open(nodes: Node[], run: (p: Page) => Promise<void>) {
   assert.ok(r.ok, JSON.stringify(r.problems))
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
   assert.ok(files.has(url + '_culm/tools.js'))
-  const p = await browser.newPage()
-  try {
+  const p = await b.newPage()
+  // the page again, with one of its files not answered
+  const reload = async (without?: string) => {
     await p.answer(async u =>
       u === url
         ? { type: 'text/html', body: r.html }
-        : files.has(u)
+        : files.has(u) && u !== url + without
           ? { type: 'text/javascript', body: files.get(u)! }
           : u === url + 'favicon.ico'
             ? { type: 'image/x-icon', body: '' }
             : undefined,
     )
+    assert.ok((await p.goto(url, 15000)).ok)
+  }
+  try {
     await p.setViewport(800, 600)
     await p.setScheme('light')
     await p.setReducedMotion(false)
-    assert.ok((await p.goto(url, 15000)).ok)
-    await run(p)
+    await reload()
+    await run(p, reload)
     assert.deepEqual(p.errors, [])
   } finally {
     await p.close()
@@ -365,6 +373,58 @@ test('scheme toggle flips the colour scheme of the page and survives a reload', 
       assert.match((await scheme(p))[1], /s-scheme-auto/)
     },
   )
+})
+
+const schemeState = (p: Page) =>
+  js<string>(
+    p,
+    `JSON.stringify([document.querySelector('.s-site').className, getComputedStyle(document.documentElement).colorScheme])`,
+  ).then(s => JSON.parse(s) as [string, string])
+
+test('the chosen scheme is on the page before tools.js is there', async () => {
+  // (b) the inline restore script reads the choice; the tools file is not answered, so the one failed request is expected
+  await open(
+    [btn('flip', [click({ scheme: 'toggle' })])],
+    async (p, reload) => {
+      await js(p, `localStorage.setItem('culm-scheme', 'dark')`)
+      await reload('_culm/tools.js')
+      const [cls, cs] = await schemeState(p)
+      assert.match(cls, /s-scheme-dark/)
+      assert.equal(cs, 'dark')
+      assert.equal(p.blocked.at(-1), url + '_culm/tools.js')
+      p.errors.length = 0
+      await js(p, 'localStorage.clear()')
+    },
+  )
+})
+
+test('a stored value that is no scheme, or storage that throws, leaves the compiled scheme', async () => {
+  // (c)
+  const nodes = [btn('flip', [click({ scheme: 'toggle' })])]
+  await open(nodes, async (p, reload) => {
+    await js(p, `localStorage.setItem('culm-scheme', 'sepia')`)
+    await reload('_culm/tools.js')
+    assert.match((await schemeState(p))[0], /s-scheme-auto/)
+    p.errors.length = 0
+    await js(p, 'localStorage.clear()')
+  })
+  const denied = await openBrowser({
+    initScript: `Object.defineProperty(window,'localStorage',{get(){throw Error('unavailable')}})`,
+  })
+  assert.ok(denied.ok, JSON.stringify(denied))
+  try {
+    await open(
+      nodes,
+      async (p, reload) => {
+        await reload('_culm/tools.js')
+        assert.match((await schemeState(p))[0], /s-scheme-auto/)
+        p.errors.length = 0
+      },
+      denied.browser,
+    )
+  } finally {
+    await denied.browser.close()
+  }
 })
 
 test('progress sizes a bar to how far the reader is through the page', async () => {

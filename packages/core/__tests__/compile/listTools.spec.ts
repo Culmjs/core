@@ -12,6 +12,12 @@ import {
   type SiteDocument,
 } from '../../src/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
+import {
+  INLINE_HASHES,
+  SCHEME_INTEGRITY,
+  SCHEME_SCRIPT,
+  TOOLS_SCRIPT,
+} from '../../src/scripts/scriptsMin.ts'
 
 const registry = itemsRegistry()
 const plain = JSON.parse(
@@ -304,4 +310,44 @@ test('a filter or scheme button shows its current layer while pressed; a more bu
     /\[aria-pressed="true"\]\)\{background/,
   )
   assert.doesNotMatch(sel([click({ more: 'rows' })]) ?? '', /aria-pressed/)
+})
+
+test('a scheme action puts its restore script right after .s-site, listed in the policy, and priced in tools', () => {
+  const r = compile(siteWith([btn('b', [click({ scheme: 'toggle' })])]))
+  assert.equal(SCHEME_INTEGRITY, sha(SCHEME_SCRIPT))
+  // the next sibling of the site, before the base script
+  const site = r.html.indexOf('</div><script>')
+  assert.ok(site > 0)
+  assert.equal(
+    r.html
+      .slice(site + '</div>'.length)
+      .indexOf(`<script>${SCHEME_SCRIPT}</script>`),
+    0,
+  )
+  // the policy lists its hash together with the base script's, unchanged
+  assert.ok(r.html.includes(`&#39;${SCHEME_INTEGRITY}&#39;`))
+  assert.ok(r.html.includes(`&#39;${INLINE_HASHES[0]}&#39;`))
+  assert.equal(r.stats.scriptBytes.base, 304)
+  assert.equal(
+    r.stats.scriptBytes.tools,
+    Buffer.byteLength(TOOLS_SCRIPT) + Buffer.byteLength(SCHEME_SCRIPT),
+  )
+  // it is not in `scripts`: the host reads the shipped hashes from the site policy
+  assert.ok(!r.scripts.some(s => 'code' in s && s.code === SCHEME_SCRIPT))
+  // the element count grows by the one script
+  const copy = compile(siteWith([btn('b', [click({ copy: 'address' })])]))
+  assert.equal(r.stats.elements, copy.stats.elements + 1)
+})
+
+test('a page with a list, copy or progress action and no scheme has no restore script', () => {
+  for (const nodes of [
+    [btn('b', [click({ copy: 'address' })])],
+    [bar],
+    [rows(), btn('b', [click({ filter: 'rows' })])],
+  ]) {
+    const r = compile(siteWith(nodes))
+    assert.ok(!r.html.includes(SCHEME_SCRIPT))
+    assert.ok(!r.html.includes(SCHEME_INTEGRITY))
+    assert.equal(r.stats.scriptBytes.tools, Buffer.byteLength(TOOLS_SCRIPT))
+  }
 })
