@@ -42,7 +42,10 @@ async function open(
     )
     await p.setViewport(800, 600)
     await p.setReducedMotion(reduced)
+    // Park the mouse outside every stage (they are at the top left), before and after the load: a fresh tab's mouse sits at the origin, and Chrome may send a move there once the page has laid out, which would write the pointer variables on a stage before the test has moved anything.
+    await p.pointer(790, 590)
     assert.ok((await p.goto(url, 15000)).ok)
+    await p.pointer(790, 590)
     await run(p)
     assert.deepEqual(p.errors, [])
   } finally {
@@ -84,6 +87,15 @@ const read = async (p: Page) =>
     pin: string
     translate: string
   }
+/** Reads again, a frame or two at a time, until `ok` holds (at most about 3 s), so a slow machine does not fail a read that is merely early. The last read is returned even when it never held, for the assertion to show. */
+async function until<T>(
+  get: () => Promise<T>,
+  ok: (v: T) => boolean,
+): Promise<T> {
+  let v = await get()
+  for (let i = 0; i < 50 && !ok(v); i++) v = await get()
+  return v
+}
 const shift = (t: string) => (t === 'none' ? 0 : parseFloat(t))
 
 test('the pointer at the right edge of a tracked container moves a follow child by about x', async () => {
@@ -94,7 +106,10 @@ test('the pointer at the right edge of a tracked container moves a follow child 
     assert.equal(shift(still.translate), 0)
     const [l, t, r, b] = still.box
     await p.pointer(r - 1, (t + b) / 2)
-    const at = await read(p)
+    const at = await until(
+      () => read(p),
+      v => Number(v.pdx) > 0.95,
+    )
     assert.ok(Number(at.pdx) > 0.95, JSON.stringify(at))
     assert.ok(Math.abs(Number(at.pdy)) < 0.05, JSON.stringify(at))
     assert.equal(at.pin, '1')
@@ -102,11 +117,17 @@ test('the pointer at the right edge of a tracked container moves a follow child 
     assert.ok(Math.abs(shift(at.translate) - 40) < 2, JSON.stringify(at))
     // the left edge moves it the other way
     await p.pointer(l + 1, (t + b) / 2)
-    const left = await read(p)
+    const left = await until(
+      () => read(p),
+      v => Number(v.pdx) < -0.95,
+    )
     assert.ok(Math.abs(shift(left.translate) + 40) < 2, JSON.stringify(left))
     // leaving the container puts it back
     await p.pointer(790, 590)
-    const gone = await read(p)
+    const gone = await until(
+      () => read(p),
+      v => v.pin === '0',
+    )
     assert.equal(gone.pin, '0')
     assert.equal(Number(gone.pdx), 0)
     assert.equal(shift(gone.translate), 0)
@@ -117,7 +138,10 @@ test('a page-wide track follows the pointer outside the container, clamped', asy
   await open([stage('page', [chip])], async p => {
     const { box } = await read(p)
     await p.pointer(790, (box[1] + box[3]) / 2)
-    const out = await read(p)
+    const out = await until(
+      () => read(p),
+      v => Number(v.pdx) === 1,
+    )
     assert.equal(out.pin, '0')
     assert.equal(Number(out.pdx), 1)
     assert.ok(Math.abs(shift(out.translate) - 40) < 0.5, JSON.stringify(out))
@@ -130,6 +154,14 @@ test('under reduced motion a follow child does not move', async () => {
     async p => {
       const { box } = await read(p)
       await p.pointer(box[2] - 1, (box[1] + box[3]) / 2)
+      // the absence only means something where the visitor asked for less motion; the right-edge test is the positive control
+      assert.equal(
+        await p.evaluate<boolean>(
+          "matchMedia('(prefers-reduced-motion: reduce)').matches",
+        ),
+        true,
+      )
+      await p.evaluate<void>('new Promise(done => setTimeout(done, 300))')
       const at = await read(p)
       assert.equal(at.pdx, '')
       assert.equal(shift(at.translate), 0)
@@ -160,7 +192,10 @@ test('a spotlight on a tracked container moves its glow to the pointer', async (
     assert.doesNotMatch(before, / at /, before)
     const { box } = await read(p)
     await p.pointer(box[2] - 1, box[1] + 1)
-    const after = await glow(p)
+    const after = await until(
+      () => glow(p),
+      v => / at 99\.\d+% 0\.\d+%/.test(v),
+    )
     // near the top right corner
     assert.match(after, / at 99\.\d+% 0\.\d+%/, after)
   })
