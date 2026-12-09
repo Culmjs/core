@@ -1328,11 +1328,63 @@ export function propBad(
         Object.keys(v).every(k => !UNSAFE_FIELDS.includes(k))
         ? null
         : bad('is not an object of at most 32 settings.')
+    case 'options':
+      return Array.isArray(v) &&
+        v.length > 0 &&
+        v.length <= 50 &&
+        v.every(
+          o =>
+            isObj(o) &&
+            only(o, ['value', 'label']) &&
+            isStr(o.value) &&
+            /^[\w .-]{1,64}$/u.test(o.value) &&
+            isStr(o.label, 80) &&
+            o.label,
+        ) &&
+        new Set(v.map(o => o.value)).size === v.length
+        ? null
+        : bad(
+            'is not 1 to 50 { "value", "label" } choices: values different, of A-Z a-z 0-9 _ . - or a space (1 to 64), labels 1 to 80 characters.',
+          )
+    case 'bound':
+      return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
     case 'list':
       return listBad(c, f, v, key, refs, code)
     default:
       return bad('has a type this site does not know.')
   }
+}
+
+const boundOk = (v: unknown) =>
+  typeof v === 'number'
+    ? Number.isFinite(v)
+    : typeof v === 'string' &&
+      /^\d{4}-\d\d-\d\d$/.test(v) &&
+      new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
+
+/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. */
+function checkField(w: Node, say: (message: string, path?: string) => void) {
+  const p = isObj(w.props) ? w.props : {}
+  if (
+    (p.input === 'select' || p.input === 'radio') ===
+    (p.options === undefined)
+  )
+    say(
+      'Only a select or radio field has options, and it needs them.',
+      'props.options',
+    )
+  const want = (k: string) =>
+    p.input === 'number'
+      ? 'number'
+      : p.input === 'date' && k !== 'step'
+        ? 'string'
+        : ''
+  for (const k of ['min', 'max', 'step'])
+    if (boundOk(p[k]) && typeof p[k] !== want(k))
+      say(`Its ${k} does not fit its input.`, `props.${k}`)
+  if (typeof p.min === typeof p.max && p.min! > p.max!)
+    say('Its min is above its max.', 'props.min')
+  if ((p.step as number) <= 0) say('Its step is not above 0.', 'props.step')
 }
 
 export function listBad(
@@ -1597,6 +1649,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       !c.styles.shadows.some(x => x.id === pr.shadow)
     )
       say('Its shadow is not one this site has.', 'props.shadow')
+    if (w.kind === 'field') checkField(w, say)
     checkSettings(c, t, e, pr, say)
   }
 

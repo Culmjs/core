@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compilePage } from '../../src/compile/index.ts'
 import type { Node, SiteDocument } from '../../src/document/index.ts'
+import { LIVE_INTEGRITY } from '../../src/scripts/scriptsMin.ts'
 import { slotFor } from '../../src/document/tree.ts'
 import { LOOK, node, projectsList, sampleRegistry, siteWith } from '../kit.ts'
 
@@ -22,11 +23,15 @@ export function styleOf(html: string): string {
   return all[0][1]
 }
 
+const BETA3_LIVE = 'sha256-XrEQzId7s0wirxXPf3YSl+hUAfX3QWOFHxV9k+VatkE='
+
 /** Asserts two pages hold the same element tree: equal once the `<style>` is removed and every class value is blanked, since class numbering may shift when rules change. */
 export function sameTree(a: string, b: string): void {
   const bare = (h: string) =>
     h
       .replace(/<style>[\s\S]*?<\/style>/, '')
+      // A16 (R15 exception): the live script now reads a checkbox, radio and select, so its hash moved from beta.3's
+      .replaceAll(BETA3_LIVE, LIVE_INTEGRITY)
       .replace(/class="[^"]*"/g, 'class=""')
   assert.equal(bare(a), bare(b))
 }

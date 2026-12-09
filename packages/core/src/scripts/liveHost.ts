@@ -104,12 +104,18 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   }
 
   const read = (f: Element | null, k: string, noPass?: 1): J => {
+    // a radio group is read from its chosen radio; a checkbox gives true or false
     const i =
-      f && (f.querySelector('[data-key=' + k + ']') as HTMLInputElement | null)
+      f &&
+      (
+        [...f.querySelectorAll('[data-key=' + k + ']')] as HTMLInputElement[]
+      ).find(x => x.type != 'radio' || x.checked)
     return i && !(noPass && i.type == 'password')
       ? i.type == 'number' && i.value
         ? +i.value
-        : i.value
+        : i.type == 'checkbox'
+          ? i.checked
+          : i.value
       : undefined
   }
 

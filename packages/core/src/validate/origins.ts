@@ -46,6 +46,8 @@ export type Reason =
   | 'undescribed'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
+  /** The same, for a checkbox or radio `field`, which a tool cannot fill. */
+  | 'choice'
   | 'actsNotIsland'
   | 'actsAndTool'
   | 'actUndeclared'
@@ -206,6 +208,18 @@ const passwordBy = (spot: Spot, spots: Spot[]) =>
   fieldsBy(spot, spots, chain(spot).findLast(isFormSpot)).find(
     s => fieldType({ ...s.node.props }) === 'refused',
   )?.node
+// a checkbox or radio is ticked by a visitor: a tool's `fill` would only write its value
+const choiceBy = (spot: Spot, spots: Spot[]) =>
+  fieldsBy(spot, spots, chain(spot).findLast(isFormSpot)).find(s =>
+    ['checkbox', 'radio'].includes(s.node.props?.input as string),
+  )?.node
+/** A password first, then a checkbox or radio, in the form around a node. */
+const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {
+  const password = passwordBy(spot, spots)
+  if (password) return { reason: 'password', field: password }
+  const choice = choiceBy(spot, spots)
+  return choice ? { reason: 'choice', field: choice } : undefined
+}
 
 /** Whether a click on the node does more than its one trigger `d`: it follows a link, or runs a command of its own. */
 const alsoActs = (n: Node, d: unknown) =>
@@ -224,8 +238,8 @@ function originOf(
   const { node } = spot
   // the fields of the form the node is on or inside
   const inForm = fieldsBy(spot, spots)
-  const secret = passwordBy(spot, spots)
-  if (secret) return { reason: 'password', field: secret }
+  const refused = refusedBy(spot, spots)
+  if (refused) return refused
 
   if (node.acts !== undefined) {
     if (node.tool !== undefined) return { reason: 'actsAndTool' }
@@ -288,8 +302,8 @@ function originOf(
       )
     const fires = spots.filter(s => s.node !== node && loads(s.node))
     // the tool is run through the fire node, so its form counts too
-    const there = fires.map(s => passwordBy(s, spots)).find(Boolean)
-    if (there) return { reason: 'password', field: there }
+    const there = fires.map(s => refusedBy(s, spots)).find(Boolean)
+    if (there) return there
     if (fires.length !== 1)
       return { reason: fires.length ? 'manyFires' : 'noFire' }
     const fire = fires[0]!.node
@@ -439,13 +453,24 @@ function entries(f: Found): ToolEntry[] {
             : 'send',
       node: node.id,
       input: schema(
-        paramsOf(o).map(({ name, field }) => ({
-          name,
-          // a password field has already refused the whole declaration
-          type: fieldType({ ...field.props }) as Param['type'],
-          description: describe(field)!,
-          required: !!field.props!.required,
-        })),
+        paramsOf(o).map(({ name, field }) => {
+          const { input, options, min, max } = field.props!
+          return {
+            name,
+            // a password, checkbox or radio field has already refused the whole declaration
+            type: fieldType({ ...field.props }) as Param['type'],
+            description: describe(field)!,
+            required: !!field.props!.required,
+            ...(input === 'select' &&
+              Array.isArray(options) && {
+                enum: (options as { value: string }[]).map(x => x.value),
+              }),
+            ...(input === 'number' &&
+              typeof min === 'number' && { minimum: min }),
+            ...(input === 'number' &&
+              typeof max === 'number' && { maximum: max }),
+          }
+        }),
       ),
       ...(o.kind === 'triggerLoaded' ? { fire: o.fire.id } : {}),
       ...(isForm && tool.confirm === 'visitor'

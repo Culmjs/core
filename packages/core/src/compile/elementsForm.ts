@@ -65,6 +65,7 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   password: { type: 'password', autocomplete: 'current-password' },
   search: { type: 'search' },
   number: { type: 'number' },
+  date: { type: 'date' },
 }
 
 const TOGGLES = ['icon', 'box', 'outline']
@@ -232,7 +233,10 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
 function unname(nodes: (HtmlNode | string)[], keep?: string): void {
   for (const n of nodes)
     if (typeof n !== 'string') {
-      if (n.attrs && n.tag !== keep) delete n.attrs.name
+      // a radio group needs one name to stay a group: its key, which a native submit never sends
+      if (n.attrs?.type === 'radio')
+        n.attrs.name = n.attrs['data-key'] ?? n.attrs.name
+      else if (n.attrs && n.tag !== keep) delete n.attrs.name
       if (n.children) unname(n.children, keep)
     }
 }
@@ -240,10 +244,14 @@ function unname(nodes: (HtmlNode | string)[], keep?: string): void {
 function field({ p, attrs, ctx, w }: Build): HtmlNode {
   const name = postedName(p)
   const bare = !str(p.label) && !!str(p.placeholder)
+  const choice =
+    p.input === 'select' || p.input === 'checkbox' || p.input === 'radio'
+      ? p.input
+      : undefined
   const input: Attrs = {
     name,
     class: ctx.classOf.get(`${w.id}:control`),
-    placeholder: str(p.placeholder) || undefined,
+    placeholder: choice ? undefined : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
     required: p.required ? '' : undefined,
@@ -251,12 +259,52 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
+  const label = bare ? '' : str(p.label, UI[name])
+  const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
+  if (choice === 'select')
+    return el('label', attrs, [
+      label,
+      // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
+      el('select', input, [
+        el('option', { value: '' }, [str(p.placeholder)]),
+        ...options.map(o =>
+          el('option', { value: str(o.value) }, [str(o.label)]),
+        ),
+      ]),
+    ])
+  if (choice === 'checkbox')
+    return el('label', attrs, [
+      { tag: 'input', attrs: { ...input, type: 'checkbox' } },
+      label,
+    ])
+  if (choice === 'radio')
+    return el('fieldset', { ...attrs, 'aria-label': input['aria-label'] }, [
+      label && el('legend', {}, [label]),
+      ...options.map(o =>
+        el('label', { class: ctx.classOf.get(`${w.id}:opt`) }, [
+          {
+            tag: 'input',
+            attrs: {
+              ...input,
+              'aria-label': undefined,
+              type: 'radio',
+              value: str(o.value),
+            },
+          },
+          str(o.label),
+        ]),
+      ),
+    ])
   const kind =
     typeof p.input === 'string' && Object.hasOwn(INPUT, p.input)
       ? INPUT[p.input]
       : undefined
+  const bound = (k: string) =>
+    kind && (p.input === 'number' || p.input === 'date') && p[k] !== undefined
+      ? str(p[k])
+      : undefined
   return el('label', attrs, [
-    bare ? '' : str(p.label, UI[name]),
+    label,
     name === 'message'
       ? el('textarea', { ...input, rows: 3 })
       : {
@@ -264,6 +312,9 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           attrs: {
             ...input,
             type: kind?.type ?? (name === 'email' ? 'email' : undefined),
+            min: bound('min'),
+            max: bound('max'),
+            step: bound('step'),
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined

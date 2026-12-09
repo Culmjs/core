@@ -934,6 +934,111 @@ test('a field the author named name or email says so to the browser; a field wit
   assert.equal(auto({ name: 'name', input: 'number' }), undefined)
 })
 
+const opts = [
+  { value: 'a', label: 'Alpha' },
+  { value: 'b b', label: 'Beta <b>' },
+]
+
+test('a select is a select with a blank first choice that holds the placeholder, then each option', () => {
+  assert.equal(
+    html(
+      n('f', 'field', {
+        name: 'subject',
+        label: 'Topic',
+        input: 'select',
+        options: opts,
+        placeholder: 'Pick one',
+        required: true,
+        key: 'topic',
+      }),
+      'live',
+      {},
+      [['f:control', 'k']],
+    ),
+    '<label>Topic<select name="subject" class="k" required="" data-key="topic"><option value="">Pick one</option><option value="a">Alpha</option><option value="b b">Beta &lt;b&gt;</option></select></label>',
+  )
+  assert.match(
+    html(n('f', 'field', { input: 'select', options: opts }), 'edit'),
+    /<select[^>]* disabled=""/,
+  )
+})
+
+test('a checkbox is a label with its box before the words; a radio is a fieldset with a legend and a radio for each option', () => {
+  const box = html(
+    n('f', 'field', { name: 'name', label: 'Agree', input: 'checkbox' }),
+    'live',
+    {},
+    [
+      ['f', 'f0'],
+      ['f:control', 'k'],
+    ],
+  )
+  assert.equal(
+    box,
+    '<label class="f0"><input name="name" class="k" type="checkbox">Agree</label>',
+  )
+  const radio = html(
+    n('f', 'field', {
+      name: 'subject',
+      label: 'Size',
+      input: 'radio',
+      options: opts,
+      required: true,
+      key: 'size',
+    }),
+    'live',
+    {},
+    [
+      ['f:control', 'k'],
+      ['f:opt', 'o0'],
+    ],
+  )
+  assert.equal(
+    radio,
+    '<fieldset><legend>Size</legend><label class="o0"><input name="subject" class="k" required="" data-key="size" type="radio" value="a">Alpha</label><label class="o0"><input name="subject" class="k" required="" data-key="size" type="radio" value="b b">Beta &lt;b&gt;</label></fieldset>',
+  )
+  // no label: no legend
+  assert.ok(
+    !html(
+      n('f', 'field', { input: 'radio', options: opts, placeholder: 'Size' }),
+    ).includes('<legend'),
+  )
+})
+
+test('a date is an input of type date; a number and a date take their bounds, and no other input does', () => {
+  assert.match(
+    html(
+      n('f', 'field', { input: 'date', min: '2026-01-01', max: '2026-12-31' }),
+    ),
+    /<input[^>]* type="date" min="2026-01-01" max="2026-12-31">/,
+  )
+  assert.match(
+    html(n('f', 'field', { input: 'number', min: 0, max: 10, step: 0.5 })),
+    /<input[^>]* type="number" min="0" max="10" step="0.5"/,
+  )
+  assert.ok(!html(n('f', 'field', { input: 'text', min: 3 })).includes('min='))
+})
+
+test('a live form keeps a radio group together under its key, and every other control loses its name', () => {
+  const radio = n('r', 'field', {
+    name: 'subject',
+    input: 'radio',
+    options: opts,
+    key: 'size',
+  })
+  const text = n('t', 'field', { name: 'name', key: 'who' })
+  const out = html(
+    n('fm', 'form', undefined, { children: [radio, text], live: {} as never }),
+  )
+  assert.equal(
+    out.match(
+      /<input[^>]*type="radio"[^>]*name="size"|name="size"[^>]*type="radio"/g,
+    )?.length,
+    2,
+  )
+  assert.ok(!/name="subject"|name="who"/.test(out))
+})
+
 test('details: summary, marker class, open, a group name', () => {
   const d = n(
     'd',

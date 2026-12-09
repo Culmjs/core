@@ -123,6 +123,8 @@ export type PropField = {
     | 'marks'
     | 'record'
     | 'track'
+    | 'options'
+    | 'bound'
   min?: number
   max?: number
   int?: boolean
@@ -675,9 +677,24 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       required: { type: 'switch' },
       // `key` names the field for a live node's `send` (a lower-case letter, then up to 31 letters or digits); `input` is the kind of input
       key: { type: 'text', maxLength: 32 },
-      input: sel(['text', 'email', 'password', 'search', 'number']),
+      input: sel([
+        'text',
+        'email',
+        'password',
+        'search',
+        'number',
+        'date',
+        'select',
+        'checkbox',
+        'radio',
+      ]),
+      // the choices of a `select` or `radio` (1 to 50, each { value, label }), and the bounds of a `number` or `date`: checked with `input` in validate/tree.ts
+      options: { type: 'options', hint: 'a list of {"value","label"}' },
+      min: { type: 'bound' },
+      max: { type: 'bound' },
+      step: { type: 'bound' },
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
+    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, 'input'],
     states: ['focus', 'checked', 'invalid'],
     bindable: [],
     label: 'Field',

@@ -70,8 +70,20 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`). */
-const REFUSED = new Set(['layer', 'opens', 'command', 'tabs', 'src'])
+/** Settings a surface refuses (`surface.overlay`, `surface.src`, `surface.control`), or that a working use of needs state the text does not teach (`tabs`). */
+const REFUSED = new Set([
+  'layer',
+  'opens',
+  'command',
+  'tabs',
+  'src',
+  'options',
+  'min',
+  'max',
+  'step',
+])
+/** The `field.input` choices a surface refuses: a password (`surface.password`), and a select, checkbox or radio (`surface.control`). */
+const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio'])
 /** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold. */
 const left = (key: string, keys: string[]) =>
   REFUSED.has(key) || (key === 'open' && keys.includes('layer'))
@@ -372,9 +384,8 @@ export function describeSurface(
     const rows = d.ok ? (d.rows ?? []) : []
     const keys = rows.map(r => r.key)
     for (const r of rows) {
-      // a password field is refused on a surface (`surface.password`)
       const options = r.options?.filter(
-        o => !(k === 'field' && r.key === 'input' && o === 'password'),
+        o => !(k === 'field' && r.key === 'input' && NO_INPUT.has(o)),
       )
       if (
         r.type === 'select' &&

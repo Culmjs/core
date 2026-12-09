@@ -217,6 +217,7 @@ const map = <T extends string>(name: string, values: Record<T, string>) => ({
   css: (v: T) => `${name}:${values[v]}`,
 })
 
+const INPUT_KEYS = ['bg', 'color', 'border', 'radius']
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
@@ -559,6 +560,34 @@ export const PROPS = {
     },
     css: (v: number | number[] | { n: number | number[]; unit: '%' }) =>
       `border-radius:${typeof v === 'object' && !Array.isArray(v) ? (Array.isArray(v.n) ? v.n : [v.n]).map(n => `${n}%`).join(' ') : box4Css(v as number | number[])}`,
+  },
+  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox or radio.
+  input: {
+    forms:
+      '{"bg"?,"color"?,"border"?,"radius"?:0 to 999}, at least one; a field only',
+    example: { bg: 'bg', border: 'brand', radius: 8 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
+        return undefined
+      const out: Record<string, unknown> = {}
+      for (const k of INPUT_KEYS) {
+        if (v[k] === undefined) continue
+        const x = k === 'radius' ? num(v[k], 0, 999) : color(v[k])
+        if (x === undefined) return undefined
+        out[k] = x
+      }
+      return out
+    },
+    css: (v: { bg?: C; color?: C; border?: C; radius?: number }) =>
+      [
+        v.bg && `background-color:${colorCss(v.bg)}`,
+        v.color &&
+          `color:${colorCss(v.color)};accent-color:${colorCss(v.color)}`,
+        v.border && `border-color:${colorCss(v.border)}`,
+        v.radius !== undefined && `border-radius:${v.radius}px`,
+      ]
+        .filter(Boolean)
+        .join(';'),
   },
   gradient: {
     forms: `{"angle":0 to 360,"stops":[{"color":${COLOR_FORMS},"at":0 to 100,"alpha"?:0 to 1}] (2 to 4 stops),"shape"?:"linear"|"radial","at"?:a point}`,

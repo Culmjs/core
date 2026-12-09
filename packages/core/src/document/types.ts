@@ -359,6 +359,8 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
+  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px). The field's other styles stay on its label.
+  input: { bg?: Color; color?: Color; border?: Color; radius?: number }
   // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
   unitHover: { yPx: number; color?: Color }
   // `spotlight`, on a container: a soft radial glow of `color` at `strength` (0.05 to 1) and `size` px, centred on the pointer (on the middle without it).
@@ -477,6 +479,9 @@ export type Repeat = {
 
 export type Link =
   { page: string } | { file: string } | { url: string } | { email: string }
+/** One choice of a field that is a `select` or a `radio`: `value` is what it posts, `label` what the visitor reads. */
+export type FieldOption = { value: string; label: string }
+
 export type Run = {
   /** `{ br: true }` is a line break and has no other field */
   br?: true

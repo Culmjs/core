@@ -2531,6 +2531,88 @@ test("a field's control takes the ink, the pair of its background", () => {
   )
 })
 
+test("a field's input style is the control's own rule, after the field's paint, and never on the label; a checkbox gets the tick-box kind", () => {
+  const field = (props: object, style: object): Node => ({
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: props as never,
+    style,
+  })
+  const run = (f: Node) => {
+    const { css, classOf } = compileStyles({ ...page, children: [f] }, ctx())
+    return { css, k: classOf.get('f')!, c: classOf.get('f:control')! }
+  }
+  const sel = run(
+    field(
+      { name: 'name', input: 'select', options: [{ value: 'a', label: 'A' }] },
+      {
+        base: {
+          bg: 'ink',
+          input: { bg: 'bg', color: 'ink', border: 'brand', radius: 9 },
+        },
+        hover: { input: { border: 'ink' } },
+      },
+    ),
+  )
+  assert.ok(
+    sel.css.includes(
+      `.${sel.c}{background-color:var(--s-ink);background-color:var(--s-bg);color:var(--s-ink);accent-color:var(--s-ink);border-color:var(--s-brand);border-radius:9px}`,
+    ),
+    sel.css,
+  )
+  assert.ok(
+    sel.css.includes(`.${sel.c}:where(:hover){border-color:var(--s-ink)}`),
+  )
+  assert.ok(
+    !new RegExp(`\\.${sel.k}\\{[^}]*(border-color|accent-color)`).test(sel.css),
+  )
+  assert.match(sel.css, new RegExp(`\\.${sel.c}\\{[^}]*min-height:44px`))
+  const box = run(field({ name: 'name', input: 'checkbox' }, {}))
+  assert.match(
+    box.css,
+    new RegExp(`\\.${box.c}\\{flex:none;[^}]*accent-color:var\\(--s-brand\\)`),
+  )
+  assert.ok(!box.css.includes('min-height:44px'))
+  assert.match(
+    box.css,
+    new RegExp(`\\.${box.k}\\{display:flex;align-items:center;gap:\\.6em\\}`),
+  )
+  const radio = compileStyles(
+    {
+      ...page,
+      children: [
+        field(
+          {
+            name: 'name',
+            input: 'radio',
+            options: [{ value: 'a', label: 'A' }],
+          },
+          {},
+        ),
+      ],
+    },
+    ctx(),
+  )
+  const g = radio.classOf.get('f')!
+  assert.ok(
+    radio.css.includes(
+      `.${g}{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;border:0}`,
+    ),
+  )
+  assert.ok(
+    radio.css.includes(
+      `.${radio.classOf.get('f:opt')}{display:flex;align-items:center;gap:.6em}`,
+    ),
+  )
+  // no input style on a plain field: its CSS holds none of these rules
+  assert.ok(
+    !sel.css.includes('field-opt') &&
+      !run(field({ name: 'name' }, {})).css.includes('accent-color'),
+  )
+})
+
 test('the dot mark of a menu hangs 11 px out, in the middle of the gap; rows: lines keeps 2 px', () => {
   const menu = (props: Node['props'] & object): Node => ({
     id: 'm',

@@ -35,6 +35,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   undescribed: 'A field of it has no description, label or placeholder',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
+  choice: 'A tool cannot fill a checkbox or radio field; a visitor fills it',
 }
 
 export const textBad = (v: unknown) =>

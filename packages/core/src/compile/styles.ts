@@ -121,6 +121,8 @@ const classStart = (p: string) => {
 }
 
 /** The styles of a field that sit on its input, not the label round it (under `centreMaxWidth`). */
+/** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
+const FIELD_WRAPS = new Set<CompileKind>(['field', 'field-row', 'field-group'])
 const FIELD_INPUT = ['height', 'minHeight', 'padding'] as const
 const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
 /** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
@@ -456,6 +458,7 @@ export function prepareStyles(
           ? KINDS.field.styles.filter(
               k =>
                 !STYLE_GROUPS.PAINT.includes(k) &&
+                k !== 'input' &&
                 !(ctx.centre && FIELD_INPUT.some(f => f === k)),
             )
           : spec.styles,
@@ -711,6 +714,7 @@ export function prepareStyles(
         ? KINDS.field.styles.filter(
             k =>
               !STYLE_GROUPS.PAINT.includes(k) &&
+              k !== 'input' &&
               !(ctx.centre && FIELD_INPUT.some(f => f === k)),
           )
         : spec.styles,
@@ -958,7 +962,13 @@ export function prepareStyles(
       r.base.unshift(`height:auto;aspect-ratio:${pw}/${ph}`)
     add(
       w.id,
-      isCode ? 'code' : w.kind,
+      isCode
+        ? 'code'
+        : w.kind === 'field' && props.input === 'checkbox'
+          ? 'field-row'
+          : w.kind === 'field' && props.input === 'radio'
+            ? 'field-group'
+            : w.kind,
       r,
       extra,
       // a filter or scheme button the tools script marks aria-pressed
@@ -1001,12 +1011,15 @@ export function prepareStyles(
 
     if (w.kind === 'field') {
       const control = noRules()
+      const ticked = props.input === 'checkbox' || props.input === 'radio'
+      if (props.input === 'radio') add(`${w.id}:opt`, 'field-opt', noRules())
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
         const keys = [
           ...STYLE_GROUPS.PAINT,
           'nowrap',
           ...(ctx.centre ? FIELD_INPUT : []),
+          'input',
         ] as (keyof Decl)[]
         // an author's background and no line of its own: no border, as in a reset stylesheet
         if (
@@ -1029,12 +1042,13 @@ export function prepareStyles(
           ...STYLE_GROUPS.PAINT,
           'nowrap',
           ...(ctx.centre ? FIELD_INPUT : []),
+          'input',
         ] as (keyof Decl)[],
         false,
       )
       add(
         `${w.id}:control`,
-        'field-control',
+        ticked ? 'field-check' : 'field-control',
         control,
         cw.length
           ? { key: JSON.stringify(cw), when: whenFn(cw, false) }
@@ -1158,7 +1172,7 @@ export function prepareStyles(
           ? `.${c} ${tail}`
           : v === 'current' && pressed
             ? `.${c}${PRESSED_SEL}`
-            : v === 'focus' && k === 'field'
+            : v === 'focus' && FIELD_WRAPS.has(k)
               ? `.${c}:where(:focus-within)`
               : `.${c}${tail}`,
       )

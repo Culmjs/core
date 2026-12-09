@@ -169,6 +169,85 @@ test('a password in the form is a policy violation, on whichever node carries th
   assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
 })
 
+test('a checkbox or radio in the form refuses the tool with its own message, not the password one; a select and a number keep their choices and bounds', () => {
+  for (const input of ['checkbox', 'radio'])
+    for (const kids of [
+      [
+        field('c', {
+          input,
+          label: 'Agree',
+          ...(input === 'radio'
+            ? { options: [{ value: 'a', label: 'A' }] }
+            : {}),
+        }),
+        press('peek'),
+      ],
+    ]) {
+      const doc = site([x, form('f', kids, { tool: tool('go') })])
+      const got = validateSite(doc, reg).filter(p => p.nodeId === 'f')
+      assert.deepEqual(
+        got.map(p => [p.code, p.message]),
+        [
+          [
+            'INVALID_NODE',
+            'A tool cannot fill a checkbox or radio field; a visitor fills it (field "c").',
+          ],
+        ],
+        input,
+      )
+    }
+  // a password beside a checkbox still says password
+  const both = site([
+    x,
+    form(
+      'f',
+      [
+        field('c', { input: 'checkbox', label: 'Agree' }),
+        field('p', { input: 'password', label: 'Password' }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(
+    validateSite(both, reg).map(p => p.code),
+    ['POLICY_VIOLATION'],
+  )
+  const ok = site([
+    x,
+    form(
+      'f',
+      [
+        field('s', {
+          name: 'subject',
+          input: 'select',
+          label: 'Topic',
+          options: [
+            { value: 'a', label: 'A' },
+            { value: 'b', label: 'B' },
+          ],
+        }),
+        field('n', {
+          name: 'message',
+          input: 'number',
+          label: 'Count',
+          min: 1,
+          max: 9,
+        }),
+        field('d', { input: 'date', label: 'Day', min: '2026-01-01' }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(ok), [])
+  const input = toolsOf(ok, reg, 'home')[0]!.input as {
+    properties: Record<string, Record<string, unknown>>
+  }
+  assert.deepEqual(input.properties.subject!.enum, ['a', 'b'])
+  assert.equal(input.properties.message!.minimum, 1)
+  assert.equal(input.properties.message!.maximum, 9)
+  assert.deepEqual(Object.keys(input.properties.name!), ['type', 'description'])
+})
+
 test('a password in any enclosing form refuses the tool, through nested forms', () => {
   const password = field('p', { input: 'password', label: 'Password' })
   const outer = (kids: Node[]) =>

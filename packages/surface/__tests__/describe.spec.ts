@@ -371,6 +371,11 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     assert.ok(!/^- [a-z]+\.(layer|tabs):/m.test(r.text))
     const input = r.text.split('\n').find(l => l.startsWith('- field.input:'))!
     assert.ok(input && !input.includes('password'), input)
+    assert.ok(
+      !/select|checkbox|radio/.test(input) && input.includes('date'),
+      input,
+    )
+    assert.ok(!/[ ,](options|min|max|step)(,|$)/.test(r.text), spelling)
   }
   assert.ok(
     await refused({
@@ -387,6 +392,27 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     }),
   )
   assert.ok(await refused({ id: 'b', kind: 'box', props: { layer: 'dialog' } }))
+  for (const input of ['select', 'checkbox', 'radio'])
+    assert.ok(
+      await refused({
+        id: 'f',
+        kind: 'form',
+        children: [
+          { id: 'b', kind: 'button', props: { label: 'x' } },
+          {
+            id: 'i',
+            kind: 'field',
+            props: {
+              name: 'name',
+              input,
+              key: 'k',
+              options: [{ value: 'a', label: 'A' }],
+            },
+          },
+        ],
+      }),
+      input,
+    )
 })
 
 test('both spellings hold the styles line, and each example is accepted on the kind it names', () => {

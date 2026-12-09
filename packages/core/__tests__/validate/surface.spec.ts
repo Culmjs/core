@@ -203,6 +203,20 @@ const rows: Row[] = [
     'surface.password',
     'x',
   ],
+  ...(
+    [
+      { input: 'select', options: [{ value: 'a', label: 'A' }] },
+      { input: 'checkbox' },
+      { input: 'radio', options: [{ value: 'a', label: 'A' }] },
+      { input: 'number', min: 1 },
+      { input: 'date', max: '2026-01-01' },
+    ] as object[]
+  ).map((more, i): [string, ReturnType<typeof one>, string, string] => [
+    `control ${i}`,
+    one('field', { props: { name: 'name', label: 'C', ...more } }),
+    'surface.control',
+    'x',
+  ]),
   [
     'math',
     one('text', { props: { runs: [{ text: 'a' }, { math: '<math/>' }] } }),
@@ -366,6 +380,22 @@ test('a surface refuses what a generated panel must not hold', () => {
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('a date field with no bound is allowed on a surface', () => {
+  const doc = surfaceDoc(
+    n('fm', 'form', {
+      children: [
+        n('x', 'field', {
+          props: { name: 'name', label: 'Day', input: 'date' },
+        }),
+      ],
+    }),
+  )
+  assert.deepEqual(
+    validateSite(doc, surfaceRegistry(), PROFILE).map(p => p.message),
+    [],
+  )
 })
 
 test('pulse and a pattern drift are CSS, and stay allowed', () => {

@@ -323,6 +323,16 @@ export function surfaceProblems(
     const runs = objects(p.runs)
     if (kind === 'field' && p.input === 'password')
       no('password', 'a password field')
+    // the surface host draws no select, fieldset or option, and takes no value, min, max or step
+    if (
+      kind === 'field' &&
+      (['select', 'checkbox', 'radio'].includes(p.input as string) ||
+        ['min', 'max', 'step'].some(k => p[k] !== undefined))
+    )
+      no(
+        'control',
+        'a select, checkbox or radio field, or a field with a bound',
+      )
     if (runs.some(r => r.math !== undefined)) no('math', 'math')
     if (
       p.src !== undefined ||
