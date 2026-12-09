@@ -166,6 +166,17 @@ test('CUJ 2: sendContact fills the form, focuses its button and waits for the vi
   assert.deepEqual(site.posts, [])
 })
 
+test('sendContact with a bad email is invalid: the form that waits is checked, and posts nothing', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/about/')
+  assert.deepEqual(
+    await run(p, 'sendContact', { email: 'not-an-email', message: 'hi' }),
+    failed('invalid'),
+  )
+  await sleep(500)
+  assert.deepEqual(site.posts, [])
+})
+
 for (const [name, button, result, settled] of [
   [
     'toggleMenu',

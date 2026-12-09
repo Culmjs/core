@@ -40,8 +40,15 @@ export function hostAgent(d: Document, w: Window) {
       if (!Object.hasOwn(input, r)) return false
     for (const k in input) {
       if (!Object.hasOwn(input, k) || !Object.hasOwn(props, k)) return false
-      const t = props[k].type
-      if (typeof input[k] != t || (t == 'number' && !Number.isFinite(input[k])))
+      const p = props[k],
+        v = input[k]
+      if (
+        typeof v != p.type ||
+        (p.type == 'number' && !Number.isFinite(v)) ||
+        (p.enum && !p.enum.includes(v)) ||
+        v < p.minimum ||
+        v > p.maximum
+      )
         return false
     }
     return true
@@ -134,13 +141,12 @@ export function hostAgent(d: Document, w: Window) {
     }
     const form = (e.k == 't' ? x.closest('form') : x) as HTMLFormElement | null
     if (form) {
-      if (!fill(form, e, input)) return fail('invalid')
+      if (!fill(form, e, input) || !form.checkValidity()) return fail('invalid')
       if (e.w) {
         const b = form.querySelector('[type=submit]') as HTMLElement | null
         if (b) b.focus()
         return { pending: 'visitor' }
       }
-      if (!form.checkValidity()) return fail('invalid')
     } else if (e.p) return fail('invalid')
     const go = () =>
       press.tagName == 'FORM' ? press.requestSubmit() : press.click()

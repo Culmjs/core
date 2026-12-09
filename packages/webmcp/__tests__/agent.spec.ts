@@ -404,13 +404,25 @@ test('a visible field is preferred, one that is not is still filled', async () =
 
 test('a confirm form: fields set, the submit button focused, nothing sent', async () => {
   const f = formPage('name')
-  f.form.valid = false
   const page = boot([save({ w: 1 })], [f.form])
   assert.deepEqual(await page.call('save', { title: 'Hello' }), {
     pending: 'visitor',
   })
   assert.equal(f.field.value, 'Hello')
   assert.equal(f.submit.focused, true)
+  assert.deepEqual(page.log, [])
+})
+
+test('a confirm form that fails its validity check is invalid: not focused, nothing sent', async () => {
+  const f = formPage('name')
+  f.form.valid = false
+  const page = boot([save({ w: 1 })], [f.form])
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    ok: false,
+    reason: 'invalid',
+  })
+  assert.equal(f.field.value, 'Hello')
+  assert.equal(f.submit.focused, false)
   assert.deepEqual(page.log, [])
 })
 
@@ -812,6 +824,43 @@ test('invalid: arrays, non-finite numbers, inherited properties, and schemas wit
   assert.deepEqual(await page.call('bare', {}), {})
   assert.deepEqual(await page.call('bare', { extra: 1 }), invalid)
   assert.deepEqual(page.log, ['click button'])
+})
+
+test('invalid: an act input outside its enum or bounds never reaches the island', async () => {
+  const invalid = { ok: false, reason: 'invalid' }
+  const island = h('div', { 'data-t': 'pick' })
+  const seen: unknown[] = []
+  island.addEventListener('culm-act', e => {
+    e.preventDefault()
+    seen.push((e as CustomEvent).detail.input)
+    ;(e as CustomEvent).detail.reply({ ok: true })
+  })
+  const page = boot(
+    [
+      entry('pick', 'a', {
+        i: {
+          type: 'object',
+          properties: {
+            tone: { type: 'string', enum: ['calm', 'bold'] },
+            start: { type: 'number', minimum: 0, maximum: 10 },
+          },
+        },
+      }),
+    ],
+    [island],
+  )
+  for (const bad of [
+    { tone: 'loud' },
+    { start: -1 },
+    { start: 11 },
+    { start: Number.NaN },
+    { start: '5' },
+  ])
+    assert.deepEqual(await page.call('pick', bad), invalid)
+  assert.deepEqual(seen, [])
+  for (const good of [{ tone: 'bold', start: 10 }, { start: 0 }])
+    assert.deepEqual(await page.call('pick', good), { ok: true })
+  assert.deepEqual(seen, [{ tone: 'bold', start: 10 }, { start: 0 }])
 })
 
 test('not-ready: a trigger-loaded tool whose target data-t element is missing does not throw', async () => {

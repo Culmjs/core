@@ -429,6 +429,8 @@ Counts after that change: `npm test` 2,881 pass / 2 skipped; `npm run test:brows
 
 2026-12-09, Chrome 158 (a full Chrome, `/Applications/Google Chrome.app`): `--enable-features=WebMCPTesting` alone leaves `document.modelContext` undefined. The tests now launch with `--enable-features=WebMCPTesting,WebMCP`, which turns the API on in both 158 and HeadlessChrome 156. The table above, measured on 156, is unchanged.
 
+2026-12-09, the tool script changed: a form that waits is checked with `checkValidity()` before it waits, and an input is held to its parameter's `enum`, `minimum` and `maximum`. `byteLength(AGENT_SOURCE)` is 2,928 B (ceiling 3,000); the earlier rows above are history.
+
 ## `@culmjs/surface`
 
 Measured 2026-12-02 at `b5e3b73`, on a shared, loaded machine (not confirmed to be the reference machine): the one-minute load average was 7.5 to 10.0 during the time runs. Browser **HeadlessChrome/156.0.8078.4** (the one `openBrowser()` picks with no executable), Node 26.13.1. Commands: `wc -c packages/surface/src/mount.js`; `node --conditions=@culmjs/source --import tsx --test scripts/__tests__/build-client.spec.ts`; `CULM_REFERENCE=1 node --conditions=@culmjs/source --import tsx --test packages/surface/__browser__/time.spec.ts`, run alone.
