@@ -35,7 +35,8 @@ const beta3Base = () => {
 }
 const all = new Set(BASE_GROUPS)
 const FORM_LINK =
-  ':where(.s-embed-form){background:var(--s-ink);color:var(--s-bg)}'
+  ':where(.s-embed-form){background:var(--s-ink);color:var(--s-bg)}' +
+  ':where(.s-embed-form) :where(span){background:none}'
 
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))
@@ -53,7 +54,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   const was = beta3Base()
   assert.equal(Buffer.byteLength(was), 4505)
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
-  // the one rule beta.4 adds to the embed group, right after the link's rules
+  // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
   assert.equal(baseCss(all), was.slice(0, at) + FORM_LINK + was.slice(at))
   assert.equal(baseCss(all).length, was.length + FORM_LINK.length)

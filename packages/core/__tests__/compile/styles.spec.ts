@@ -2457,21 +2457,45 @@ test('a form embed is a compact link until a frame arrives, then takes its provi
   )
   const c = classOf.get('e')!
   assert.ok(css.includes(`.${c}{aspect-ratio:auto;min-height:120px}`))
-  const has = `.${c}:has(iframe){height:500px}`
+  const has = `:where(.${c}:has(iframe)){height:500px}`
   assert.ok(css.includes(has))
   assert.ok(!css.replace(has, '').includes('height:500px'))
 })
 
-test('a youtube embed keeps its beta.3 rule', () => {
+test("an author's height on a form embed still wins over the provider height", () => {
+  const { css, classOf } = compileStyles(
+    {
+      ...page,
+      children: [
+        {
+          ...embedNode('tally', 'wMqXoQ'),
+          style: { base: { height: { n: 300, unit: 'px' } } },
+        },
+      ],
+    },
+    ctx(),
+  )
+  const c = classOf.get('e')!
+  assert.ok(
+    css.includes(`.${c}{aspect-ratio:auto;min-height:120px;height:300px}`),
+  )
+  // the provider's :has rule weighs nothing, so the (0,1,0) class rule above wins
+  assert.ok(css.includes(`:where(.${c}:has(iframe)){height:500px}`))
+})
+
+test('a youtube embed keeps its beta.3 rules, all of them', () => {
   const { css, classOf } = compileStyles(
     { ...page, children: [embedNode('youtube', 'dQw4w9WgXcQ')] },
     ctx(),
   )
   const c = classOf.get('e')!
-  assert.ok(
-    css.includes(
-      `.${c}{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden}`,
-    ),
+  const own = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m =>
+    m[1]!.includes(`.${c}`),
   )
-  assert.doesNotMatch(css, /has\(iframe\)|min-height:120px/)
+  assert.deepEqual(
+    own.map(m => m[0]),
+    [
+      `.${c}{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden}`,
+    ],
+  )
 })

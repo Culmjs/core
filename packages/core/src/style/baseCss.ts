@@ -78,6 +78,8 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   // A form embed's link without a host: the page's own ink, not a dark box.
   [':where(.s-embed-form){background:var(--s-ink);color:var(--s-bg)}', 'embed'],
+  // The label sits on the link's own colours, not the dark pill: ink and bg are a pair on every look.
+  [':where(.s-embed-form) :where(span){background:none}', 'embed'],
   [
     ':where(.s-embed) :where(iframe){position:absolute;inset:0;width:100%;height:100%;border:0}',
     'embed',

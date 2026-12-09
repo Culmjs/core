@@ -863,7 +863,8 @@ export function prepareStyles(
     if (embed?.form && embed.h)
       more.push({
         key: `embed-form|${embed.h}`,
-        rules: cls => `.${cls}:has(iframe){height:${embed.h}px}`,
+        // zero specificity, so a height the author set on the embed still wins
+        rules: cls => `:where(.${cls}:has(iframe)){height:${embed.h}px}`,
       })
     const lh =
       w.kind === 'menu' ? declsOf(st).flatMap(d => d.linkHover ?? []) : []
