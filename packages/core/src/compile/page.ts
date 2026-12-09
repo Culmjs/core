@@ -64,6 +64,7 @@ import {
 import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { prepareStyles } from './styles.ts'
+import { TOOLS_CSS } from './stylesRules.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -880,6 +881,7 @@ export function build(
         : baseGroups(site),
     ) +
     p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
+    (listTools ? TOOLS_CSS : '') +
     (motion?.css ?? '') +
     (gpu?.css ?? '')
   const body: HtmlNode[] = [site]

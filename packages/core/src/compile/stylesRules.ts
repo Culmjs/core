@@ -66,6 +66,13 @@ export const STATE_SEL: readonly [Variant, string][] = [
   ['checked', ':where(:checked)'],
   ['invalid', ':where(:user-invalid)'],
 ]
+/** The current layer of a filter or scheme button: it also shows while the button is pressed (the tools script sets `aria-pressed`). */
+export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
+/** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
+export const TOOLS_CSS =
+  '[aria-busy=true][data-s-busy]::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:8px;vertical-align:-1px;border:2px solid var(--s-line);border-top-color:var(--s-brand);border-radius:50%;animation:s-spin .7s linear infinite}' +
+  '[data-s-on*=":turn:"][aria-disabled=true]{opacity:.35;cursor:default}' +
+  '@keyframes s-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion: reduce){[aria-busy=true][data-s-busy]::before{animation:none}}'
 /** A layer every kind has, or one the kind lists in `states`; checkStyle refuses the rest at save. */
 export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'base' ||

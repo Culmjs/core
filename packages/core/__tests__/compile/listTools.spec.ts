@@ -266,3 +266,42 @@ test('toolsScript is its own row and counts in appScripts', () => {
     JSON.stringify(app),
   )
 })
+
+test('a page with a list action carries the busy ring and the end cue; every other page carries neither', () => {
+  const r = compile(
+    siteWith([rows('rows', { chunk: 2 }), btn('b', [click({ more: 'rows' })])]),
+  )
+  assert.ok(r.css.includes('[aria-busy=true][data-s-busy]::before'))
+  assert.ok(r.css.includes('@keyframes s-spin'))
+  assert.match(
+    r.css,
+    /\[data-s-on\*=":turn:"\]\[aria-disabled=true\]\{opacity:\.35/,
+  )
+  const plainCss = compile(siteWith(plain.children)).css
+  assert.ok(!plainCss.includes('s-spin'))
+  assert.ok(!plainCss.includes('data-s-busy'))
+})
+
+test('a filter or scheme button shows its current layer while pressed; a more button does not (the menu rule is pinned in styles.spec)', () => {
+  const style = { current: { bg: 'brand' } } as Node['props']
+  const sel = (on: unknown[]) => {
+    const css = compile(
+      siteWith([
+        rows('rows', { chunk: 2 }),
+        { ...btn('b', on), style: style as never },
+      ]),
+    ).css
+    return css.match(
+      /\.[\w-]+:where\(\[aria-current="page"\][^)]*\)\{background/,
+    )?.[0]
+  }
+  assert.match(
+    sel([click({ filter: 'rows' })]) ?? '',
+    /\[aria-pressed="true"\]\)\{background/,
+  )
+  assert.match(
+    sel([click({ scheme: 'toggle' })]) ?? '',
+    /\[aria-pressed="true"\]\)\{background/,
+  )
+  assert.doesNotMatch(sel([click({ more: 'rows' })]) ?? '', /aria-pressed/)
+})

@@ -56,6 +56,7 @@ import {
   GRAIN,
   KIND_CSS,
   MARKERS,
+  PRESSED_SEL,
   STATE_SEL,
   TF,
   PULSES,
@@ -201,6 +202,7 @@ export function prepareStyles(
       r: Record<Variant, string>
       inline?: Partial<Record<Variant, string>>
       extra?: Extra
+      pressed?: boolean
     }
   >()
   const byKind = new Map<CompileKind, string[]>()
@@ -228,7 +230,13 @@ export function prepareStyles(
   const desktopBoxes = new Map<string, Map<string, Box>>()
   const tabletBoxes = new Map<string, Map<string, Box>>()
 
-  const add = (id: string, kind: CompileKind, rules: Rules, extra?: Extra) => {
+  const add = (
+    id: string,
+    kind: CompileKind,
+    rules: Rules,
+    extra?: Extra,
+    pressed = false,
+  ) => {
     const r = Object.fromEntries(
       VARIANTS.map(v => [v, rules[v].join(';')]),
     ) as Record<Variant, string>
@@ -239,10 +247,18 @@ export function prepareStyles(
       kind,
       ...VARIANTS.map(v => r[v]),
       extra?.key ?? '',
+      // only a class that has a current layer differs by it
+      pressed && !!r.current,
     ])
     let e = classes.get(key)
     if (!e) {
-      e = { cls: `${prefix}c${classes.size.toString(36)}`, kind, r, extra }
+      e = {
+        cls: `${prefix}c${classes.size.toString(36)}`,
+        kind,
+        r,
+        extra,
+        pressed: pressed && !!r.current,
+      }
       // Keep explicit show/restore declarations in their original cascade positions.
       // An actual inline motion target can opt into an atomic box at these points.
       for (const v of VARIANTS)
@@ -926,7 +942,15 @@ export function prepareStyles(
     )
     if (w.kind === 'image' && pw > 0 && ph > 0)
       r.base.unshift(`height:auto;aspect-ratio:${pw}/${ph}`)
-    add(w.id, isCode ? 'code' : w.kind, r, extra)
+    add(
+      w.id,
+      isCode ? 'code' : w.kind,
+      r,
+      extra,
+      // a filter or scheme button the tools script marks aria-pressed
+      w.kind === 'button' &&
+        !!w.on?.some(t => 'filter' in t.do || 'scheme' in t.do),
+    )
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (st.base?.textFill) filled.push(w.id)
@@ -1083,12 +1107,15 @@ export function prepareStyles(
   // Classes are needed to render the elements. Finish the sheet once the page
   // knows which of those elements actually received transform motion.
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
-    const rules = (v: Variant, sel: (c: string, kind: CompileKind) => string) =>
+    const rules = (
+      v: Variant,
+      sel: (c: string, kind: CompileKind, pressed?: boolean) => string,
+    ) =>
       all
         .map(
           e =>
             (e.r[v]
-              ? `${sel(e.cls, e.kind)}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
+              ? `${sel(e.cls, e.kind, e.pressed)}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
               : '') + (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : ''),
         )
         .join('')
@@ -1110,12 +1137,14 @@ export function prepareStyles(
     // A menu's current layer styles its current link, the one place a menu renders aria-current.
     // A Form field's wrapper is never focused itself: its focus layer applies while the control inside has focus.
     for (const [v, tail] of STATE_SEL)
-      css += rules(v, (c, k) =>
+      css += rules(v, (c, k, pressed) =>
         v === 'current' && k === 'menu'
           ? `.${c} ${tail}`
-          : v === 'focus' && k === 'field'
-            ? `.${c}:where(:focus-within)`
-            : `.${c}${tail}`,
+          : v === 'current' && pressed
+            ? `.${c}${PRESSED_SEL}`
+            : v === 'focus' && k === 'field'
+              ? `.${c}:where(:focus-within)`
+              : `.${c}${tail}`,
       )
     const dark = rules('dark', c => `:where(.s-site.s-scheme-dark) .${c}`)
     if (dark)
