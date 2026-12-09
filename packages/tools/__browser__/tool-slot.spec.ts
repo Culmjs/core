@@ -61,6 +61,11 @@ const META = /<meta http-equiv="Content-Security-Policy" content="[^"]*">/
 const strip = (html: string) =>
   html
     .replace(META, '')
+    // a page that loads the tool script keeps every base rule group (beta.4 B2): the tools-off page may hold fewer
+    .replace(
+      /:where\(\*,\*::before,\*::after\)\{box-sizing:border-box\}.*?font:500 14px\/1\.4 system-ui,sans-serif\}/,
+      '',
+    )
     .replace(/ data-l-max="\d+"/g, ' data-l-max=""')
     .replace(/ data-n="[^"]*"/, ' data-n=""')
     .replace(TABLE, '')

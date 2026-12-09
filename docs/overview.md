@@ -311,7 +311,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 ### What a page contains
 
 - All static content is in the HTML. A page with no live node, no island, no declared state and no popover that starts open is complete with scripts off. With scripts off, a block that only a declared state shows (a tab panel other than the first, for example) stays hidden, because only the states script changes a state, and a popover that starts open stays closed. Its words are still in the HTML. On a page with a live node or an island, a live list has no rows, a live form sends nothing and a framed island is blank until its script runs ([app/live-data.md](app/live-data.md)).
-- One `<style>` element: font faces, the base rules the page's markup uses (the core rules always; the rules for patterns, embeds, popovers and dialogs, placeholders, details markers and forms only on a page with one), the look and the page's own rules. A page with an island or a host script has every group, since that script may add markup the page does not hold. Nodes with the same rules share one class.
+- One `<style>` element: font faces, the base rules the page's markup uses (the core rules always; the rules for patterns, embeds, popovers and dialogs, placeholders, details markers and forms only on a page with one), the look and the page's own rules. A page with an island, a host script or a plug-in's tool script has every group, since that script may add markup the page does not hold. Nodes with the same rules share one class.
 - With `favicon` in `culm.json`, one `<link rel="icon">` to that file. Without it the head names no icon.
 - In live mode, one inline script made of the parts the page needs:
 

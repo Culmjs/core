@@ -1,6 +1,7 @@
 import type { BaseGroup } from '../style/baseCss.ts'
 import type { HtmlNode } from './html.ts'
 
+// `:where(.s-pattern)` is in the pattern group but triggers only on `data-s-pattern`, never on the class, since core has no emitter of that class.
 const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-embed': 'embed',
   's-embed-go': 'embed',

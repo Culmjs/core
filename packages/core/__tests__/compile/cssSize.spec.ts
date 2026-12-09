@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compilePage } from '../../src/index.ts'
 import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
-import { siteWith, text } from '../kit.ts'
+import { agentRegistry, pressTool, siteWith, text, twoPages } from '../kit.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
 import {
   beta3,
@@ -121,4 +121,25 @@ test('a page with no group writes the core only', () => {
   ])
     assert.ok(!core.includes(gone), gone)
   assert.ok(core.includes('.s-vh') && core.includes('.s-sent'))
+})
+
+test("a page that loads a plug-in's tool script keeps every base group", () => {
+  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
+  const page = (tools: boolean, nodes = [pressTool('go')]) => {
+    const r = compilePage(
+      twoPages(nodes, [text('t', 'Hi')], tools ? { agents: { tools } } : {}),
+      'home',
+      { registry: agentRegistry('void 0'), mode: 'live' },
+    )
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return { css: styleOf(r.html), loads: r.html.includes('_culm/agent.js') }
+  }
+  const on = page(true)
+  assert.ok(on.loads)
+  for (const g of grouped) assert.ok(on.css.includes(g), g)
+  // tools off, or a page with no tool: the script is not loaded, and the groups follow the markup
+  for (const off of [page(false), page(true, [text('x', 'Hi')])]) {
+    assert.ok(!off.loads)
+    for (const g of grouped) assert.ok(!off.css.includes(g), g)
+  }
 })

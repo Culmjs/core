@@ -862,9 +862,9 @@ export function build(
 
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    // an island or a host script may add markup the page does not hold, so it gets every group
+    // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
     baseCss(
-      hasIslands || hostScripts.length
+      hasIslands || hostScripts.length || (tools && agent)
         ? new Set(BASE_GROUPS)
         : baseGroups(site),
     ) +
