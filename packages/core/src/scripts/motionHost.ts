@@ -133,7 +133,7 @@ export function hostMotion(
         duration = s.duration,
         restore: (() => void) | void,
         sizes: ResizeObserver | undefined
-      let resume = entered ? Infinity : -1,
+      let resume = entered && !s.loop ? Infinity : -1,
         runs = 0
       const animations: Animation[] = [],
         owned = new Map<number[] | Animation, Animation>(),
@@ -214,12 +214,12 @@ export function hostMotion(
             if (w0 !== owner.clientWidth) re()
             w0 = -1
           }, [owner, owner.parentElement!, ...words.keys()])
-          if (!ok) return
           duration = 0
+          // a text that cannot be split moves as one block
           parts.forEach(p => {
             const o = (duration += p.delay)
-            apply(p.clip, o)
-            if (p.unit)
+            if (ok) apply(p.clip, o)
+            if (p.unit && ok)
               groups(p.unit).forEach((i, e) =>
                 apply(p.tracks, (duration = o + i * p.stagger!), e),
               )
@@ -312,7 +312,7 @@ export function hostMotion(
         scrub && syncView())
       if (parts && !RO) return
       if (fonts) on(fonts, 'loadingdone', re)
-      if (entered)
+      if (entered && !s.loop)
         return (parts && on(doc, 'visibilitychange', drive), void play())
       let intersecting: boolean | undefined,
         active = tr === 'enter-view' || tr === 'load',

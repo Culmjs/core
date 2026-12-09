@@ -24,16 +24,19 @@ async function open(
   nodes: Node[],
   run: (p: Page) => Promise<void>,
   reduced = false,
+  edit: (html: string) => string = h => h,
 ) {
   const r = compilePage(siteWith(nodes), 'home', {
     registry: sampleRegistry(),
     mode: 'live',
   })
   assert.ok(r.ok, JSON.stringify(r.problems))
-  const html = r.html.replace(
-    '</head>',
-    () =>
-      `<style>html,body{margin:0}h2{font:48px/1.4 Arial;margin:0}</style></head>`,
+  const html = edit(
+    r.html.replace(
+      '</head>',
+      () =>
+        `<style>html,body{margin:0}h2{font:48px/1.4 Arial;margin:0}</style></head>`,
+    ),
   )
   const p = await browser.newPage()
   try {
@@ -198,6 +201,211 @@ test('a per-unit hover lifts only the letter under the pointer', async () => {
     const back = await p.evaluate<[number, number, number][]>(tops)
     back.forEach(([, , top], i) =>
       assert.ok(Math.abs(top - before[i][2]) < 0.5),
+    )
+  })
+})
+
+const split = (
+  words: string,
+  target: 'words' | 'letters' | 'lines',
+  more: {
+    mask?: boolean
+    style?: object
+    trigger?: 'load' | 'enter-view'
+  } = {},
+) =>
+  text('title', '', {
+    props: { level: 'h2', runs: [{ text: words }] },
+    motion: {
+      trigger: more.trigger ?? 'enter-view',
+      steps: [
+        {
+          target,
+          from: { opacity: 0, yPx: 12 },
+          to: { opacity: 1, yPx: 0 },
+          durationMs: 100,
+          staggerMs: 10,
+          ease: 'ease-out',
+          ...(more.mask ? { mask: true } : {}),
+        },
+      ],
+    },
+    style: { base: { ...more.style } },
+  })
+
+// Every leaf stands within 0.5 px of the same characters in a hidden, unsplit clone;
+// the result also counts the leaves, the line tops of both, and the worst glyph clip.
+const placed = (original: string) => `(()=>{
+  const h=document.querySelector('h2'),box=h.getBoundingClientRect(),
+    leaves=[...h.querySelectorAll('.cm-frag:not(:has(.cm-frag))')],
+    c=h.cloneNode(false),
+    ref=document.createElement('div')
+  ;[...c.attributes].forEach(a=>a.name.startsWith('data-cm')&&c.removeAttribute(a.name))
+  c.textContent=${JSON.stringify(original)}
+  ref.style.cssText='position:absolute;visibility:hidden;left:'+box.left+'px;top:'+box.top+'px;width:'+box.width+'px'
+  ref.append(c)
+  document.body.append(ref)
+  const t=c.firstChild,r=document.createRange(),q=document.createRange()
+  let at=0,drift=0,clip=0,clippers=0
+  const lines=new Set()
+  for(const leaf of leaves){
+    const s=leaf.textContent.trim(),i=t.data.indexOf(s,at)
+    if(i<0||!s){drift=1e9;continue}
+    at=i+s.length
+    r.setStart(t,i);r.setEnd(t,i+s.length);q.selectNodeContents(leaf)
+    const a=r.getClientRects()[0],b=q.getClientRects()[0]
+    drift=Math.max(drift,Math.abs(a.left-b.left),Math.abs(a.top-b.top))
+    lines.add(Math.round(b.top))
+    for(let p=leaf.parentElement;p&&p!==h;p=p.parentElement){
+      if(getComputedStyle(p).overflow==='hidden'){clippers++;const o=p.getBoundingClientRect()
+        clip=Math.max(clip,o.left-b.left,b.right-o.right,o.top-b.top,b.bottom-o.bottom)}}
+  }
+  const cloneTops=new Set()
+  for(let i=0;i<t.data.length;i++){if(!t.data[i].trim())continue;r.setStart(t,i);r.setEnd(t,i+1);cloneTops.add(Math.round(r.getClientRects()[0].top))}
+  ref.remove()
+  return {count:leaves.length,drift,clip,clippers,lines:lines.size,cloneLines:cloneTops.size}
+})()`
+type Placed = {
+  count: number
+  drift: number
+  clip: number
+  clippers: number
+  lines: number
+  cloneLines: number
+}
+const ARCH = 'Architecture After Permanence'
+
+for (const [name, target, count, mask] of [
+  ['words', 'words', 3, false],
+  ['letters', 'letters', 27, false],
+  ['masked letters', 'letters', 27, true],
+] as const)
+  test(`a ${name} split keeps every leaf where the text stood`, async () => {
+    await open([split(ARCH, target, { mask })], async p => {
+      await p.evaluate(wait(1200))
+      const r = await p.evaluate<Placed>(placed(ARCH))
+      assert.ok(r.count >= count, `${r.count} leaves`)
+      assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
+      if (mask) {
+        assert.ok(r.clippers > 0, 'no clipping parent found')
+        assert.ok(r.clip <= 0.5, `clip ${r.clip}`)
+      }
+    })
+  })
+
+const LONG =
+  'Architecture After Permanence, Toward a Year of Wavy AVA Type and Typography'
+const centred = {
+  width: { n: 700, unit: 'px' },
+  textAlign: 'center',
+  balance: true,
+}
+
+test('a centred, balanced heading splits into letters on the lines it had', async () => {
+  await open([split(LONG, 'letters', { style: centred })], async p => {
+    await p.evaluate(wait(1500))
+    const r = await p.evaluate<Placed>(placed(LONG))
+    assert.ok(r.count >= 60, `${r.count} leaves`)
+    assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
+    assert.equal(r.lines, r.cloneLines)
+  })
+})
+
+test('a right-to-left words split keeps every word in place', async () => {
+  const HE = 'שלום עולם זה טקסט ארוך בעברית עם הרבה מילים'
+  await open(
+    [split(HE, 'words')],
+    async p => {
+      await p.evaluate(wait(1200))
+      const r = await p.evaluate<Placed>(placed(HE))
+      assert.ok(r.count >= 5, `${r.count} leaves`)
+      assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
+    },
+    false,
+    h => h.replace('<h2', '<h2 dir="rtl"'),
+  )
+})
+
+for (const mask of [false, true])
+  test(`a lines split ${mask ? 'with' : 'without'} a mask keeps the lines and clips no glyph`, async () => {
+    await open([split(LONG, 'lines', { mask, style: centred })], async p => {
+      await p.evaluate(wait(1500))
+      const r = await p.evaluate<Placed>(placed(LONG))
+      assert.ok(r.count >= 1, `${r.count} leaves`)
+      assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
+      if (mask) assert.ok(r.clippers > 0, 'no clipping parent found')
+      assert.ok(r.clip <= 0.5, `clip ${r.clip}`)
+    })
+  })
+
+test('a text that cannot be split moves as one block', async () => {
+  const AR = 'مرحبا بالعالم'
+  const title = text('title', '', {
+    props: { level: 'h2', runs: [{ text: AR }] },
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'letters',
+          from: { opacity: 0, yPx: 12 },
+          to: { opacity: 1, yPx: 0 },
+          durationMs: 600,
+          ease: 'linear',
+        },
+      ],
+    },
+  })
+  await open([title], async p => {
+    const alpha = `+getComputedStyle(document.querySelector('h2')).opacity`
+    assert.ok(await p.evaluate<boolean>(`document.getAnimations().length>0`))
+    assert.ok((await p.evaluate<number>(alpha)) < 0.1)
+    await p.evaluate(wait(900))
+    assert.equal(await p.evaluate<number>(alpha), 1)
+    assert.equal(
+      await p.evaluate<number>(`document.querySelectorAll('.cm-frag').length`),
+      0,
+    )
+  })
+})
+
+test('a loop that remounts pauses again while it is off-screen', async () => {
+  const far: Node = {
+    ...node('spacer', 'box'),
+    style: { base: { height: { n: 100, unit: 'vh' } } },
+  }
+  const far2 = { ...far, id: 'spacer2', name: 'spacer2' }
+  await open([slider(), far, far2], async p => {
+    await p.evaluate(wait(500))
+    await p.evaluate(`scrollTo(0,1200)`)
+    await p.evaluate(wait(300))
+    await p.setReducedMotion(true)
+    await p.setReducedMotion(false)
+    await p.evaluate(wait(500))
+    const states = `document.getAnimations().map(a=>a.playState)`
+    const off = await p.evaluate<string[]>(states)
+    // Off-screen the loop holds no running animation (it may hold none at all)...
+    assert.ok(!off.includes('running'), `${off}`)
+    // ...and a loop that was only dead would pass that: back in view it runs.
+    await p.evaluate(`scrollTo(0,0)`)
+    await p.evaluate(wait(500))
+    assert.ok((await p.evaluate<string[]>(states)).includes('running'))
+  })
+})
+
+test('a per-unit hover lifts the third word of a words split', async () => {
+  const title = split(ARCH, 'words', {
+    style: { unitHover: { yPx: -8 } },
+  })
+  await open([title], async p => {
+    const tops = `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')].map(e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.top]})`
+    await p.evaluate(wait(1000))
+    const before = await p.evaluate<[number, number, number][]>(tops)
+    assert.equal(before.length, 3)
+    await p.pointer(before[2][0], before[2][1])
+    await p.evaluate(wait(600))
+    const lifted = await p.evaluate<[number, number, number][]>(tops)
+    lifted.forEach(([, , top], i) =>
+      assert.ok(Math.abs(top - before[i][2] - (i === 2 ? -8 : 0)) < 0.5),
     )
   })
 })

@@ -544,3 +544,9 @@ What reads the registry's limits:
 A looping motion (`repeat: "loop"`) is run by the timeline host, which grew by 112 bytes: `TIMELINE_SCRIPT` from 7,214 to 7,326 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,681 to 4,793. A page that loads the timeline ships the larger inline script, so its script hash in the policy changes with it. Every build's identity changes, because it hashes the digest of the shipped scripts. Nothing else on a page that uses no new feature changes.
 
 The largest page counted in `sharedScripts` (base with open and email, states, the full timeline, the GPU loader and the GPU host, with their joiners) went from 19,986 to 20,098 bytes. Against the old ceiling of 20,000 it would have been refused, so `sharedScripts` is raised by exactly the growth, from 20,000 to 20,112, and that page keeps its 14 bytes of room. `timelineScript` stays 8,192; no other ceiling moved.
+
+## 0.0.1-beta.4: shared scripts
+
+A split text keeps its kerning, and a split that is refused moves as one block, so the timeline host grew by 331 bytes: `TIMELINE_SCRIPT` from 7,326 to 7,657 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,793 to 5,123. A loop that is restarted (a reduced-motion change, for one) now pauses off-screen again.
+
+The largest page counted in `sharedScripts` (base with open and email, states, the full timeline, the GPU loader and the GPU host, with their joiners) went from 20,098 to 20,429 bytes. Against the ceiling of 20,112 it would have been refused, so `sharedScripts` is raised by exactly the growth, from 20,112 to 20,443, and that page keeps its 14 bytes of room. `timelineScript` stays 8,192; no other ceiling moved.
