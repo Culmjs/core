@@ -415,7 +415,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
   const L = o.links
   const lang = o.lang ?? doc.languages?.[0]?.code ?? 'en'
   return {
-    // measure is live in every branch; `ids` is the one place it differs
+    // measure is live in every branch but two: `ids`, and pulse and drift hold still (`still` in prepare)
     mode: o.mode === 'edit' ? ('edit' as const) : ('live' as const),
     ids: o.mode === 'measure',
     availableMedia: o.availableMedia,
@@ -479,6 +479,7 @@ export function prepare(
     look: doc.look,
     centre: doc.centreMaxWidth === true,
     mode: r.mode,
+    still: r.ids && !surface,
     styles: doc.styles,
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,

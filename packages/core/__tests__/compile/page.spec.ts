@@ -1019,6 +1019,27 @@ test('measure mode is live mode plus data-id', () => {
   }
 })
 
+test('pulse and drift animate on a live page only: edit and measure hold still, the pattern stays', () => {
+  const doc = siteWith([
+    {
+      ...node('p', 'box', []),
+      style: { base: { pulse: { kind: 'ping', ms: 1800 } } },
+      props: {
+        pattern: { tile: 'dots', color: 'brand', strength: 40, drift: 'x' },
+      },
+    },
+  ])
+  const live = page(doc, { mode: 'live' }).css
+  assert.ok(live.includes('animation:var(--s-pu)'))
+  assert.ok(live.includes('@keyframes s-dr-'))
+  for (const mode of ['edit', 'measure'] as const) {
+    const css = page(doc, { mode }).css
+    assert.ok(!css.includes('animation:var(--s-pu)'), mode)
+    assert.ok(!css.includes('@keyframes s-dr-'), mode)
+    assert.ok(css.includes('background:'), `${mode}: the pattern stays`)
+  }
+})
+
 test('measure mode writes data-id on every node element, and a repeated node carries its id once per row', () => {
   const doc = siteWith([text('t', 'Hello'), stateful()])
   const r = page(doc, { mode: 'measure' })

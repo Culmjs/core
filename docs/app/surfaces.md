@@ -103,7 +103,7 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at
 | `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, a list, clipboard, scheme or progress action, a style that reacts to scrolling, and a `tag`, `bind.tag`, `chunk`, `showFirst`, `done` or `busy` setting |
 | `surface.value`        | Site values                                                                                                                                                                                                                    |
 
-`pulse`, a pattern `drift` and `transition` are CSS, so a surface allows them, and they hold still under reduced motion.
+`pulse`, a pattern `drift` and `transition` are CSS, so a surface allows them, and they hold still under reduced motion. A surface compiles in measure mode, yet it plays them: a site page holds a `pulse` and a `drift` still in the editor and under `culm check`, a surface does not.
 
 ## Required content
 

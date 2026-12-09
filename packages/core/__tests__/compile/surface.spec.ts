@@ -396,6 +396,23 @@ test('what a surface cannot hold gives problems and no output', () => {
   }
 })
 
+test('a surface keeps pulse and drift: they play, although it compiles in measure mode', () => {
+  const r = okay(
+    compile(
+      surfaceDoc(
+        n('p', 'box', {
+          style: { base: { pulse: { kind: 'ping', ms: 1800 } } },
+          props: {
+            pattern: { tile: 'dots', color: 'brand', strength: 40, drift: 'x' },
+          },
+        }),
+      ),
+    ),
+  )
+  assert.ok(r.css.includes('s-ping'))
+  assert.ok(r.css.includes('s-dr-'))
+})
+
 test('a throw that cannot be printed is still a problem', () => {
   const r = compileSurface(
     surfaceDoc(n('im', 'image', { props: { assetId: 'abc', alt: 'x' } })),

@@ -159,6 +159,8 @@ export function prepareStyles(
     /** The site's `centreMaxWidth`: a block with a max width and no slot align of its own centres in its parent. */
     centre?: boolean
     mode: 'edit' | 'live'
+    /** Live output that holds still: a measured site page (a surface plays its own). */
+    still?: boolean
     style: StyleCtx
     styles?: SiteStyles
     dir?: 'rtl'
@@ -168,6 +170,8 @@ export function prepareStyles(
   },
 ) {
   const classOf = new Map<string, string>()
+  // pulse and drift play on a live page, never in the editor or under a measure
+  const moves = ctx.mode === 'live' && !ctx.still
   const prefix = classStart(ctx.prefix ?? '')
   // A class rule names a look font by the look's variable, which holds the same stack; the look block itself keeps `ctx.style`, or it would write `--s-head:var(--s-head)`.
   const { headingFont, bodyFont, labelFont } = ctx.look
@@ -971,7 +975,7 @@ export function prepareStyles(
       tips = true
     if (decls.some(d => d.spotlight)) spotty.push(w.id)
     const pulses = decls.flatMap(d => d.pulse ?? [])
-    if (pulses.length) {
+    if (pulses.length && moves) {
       pulsing.push(w.id)
       for (const x of pulses) pulseKinds.add(x.kind)
     }
@@ -1050,7 +1054,9 @@ export function prepareStyles(
           `-webkit-mask-image:linear-gradient(${dense},rgb(0 0 0/.06),#000);mask-image:linear-gradient(${dense},rgb(0 0 0/.06),#000)`,
         )
       // a drift moves the tiles by one tile per cycle, never for reduced motion
-      const drift = drifting(pattern, ctx.look.brand, ctx.look.ink)
+      const drift = moves
+        ? drifting(pattern, ctx.look.brand, ctx.look.ink)
+        : undefined
       if (drift) base[1] = `background:${drift.bg}`
       const ms = driftMs(pattern)
       add(
