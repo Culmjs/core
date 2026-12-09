@@ -6,8 +6,9 @@ import type {
 import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
-import { BASE_CSS } from '../style/baseCss.ts'
+import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
+import { baseGroups } from './baseGroups.ts'
 import type { HtmlNode } from './html.ts'
 import type { Links } from './links.ts'
 import { countElements } from './live.ts'
@@ -129,7 +130,7 @@ export function compileSurface(
     const styles: string[] = []
     finish(tree, width, styles)
     const css = vwToPx(
-      forLayout(BASE_CSS + p.sheet().css, profile.layout),
+      forLayout(baseCss(baseGroups(tree)) + p.sheet().css, profile.layout),
       width,
     )
     return {

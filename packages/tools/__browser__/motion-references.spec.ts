@@ -296,6 +296,7 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   // Preserve the original goldens (pre-motion commit a1ca779). Removing only
   // the two delivery policy artifacts must recover the *entire* previous result.
   // The four digests moved once since, for a reason outside motion: the page and the body gained min-height:100dvh.
+  // They moved again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), and again when a page began to write only the base groups its markup uses (beta.4 B2).
   const meta = /<meta http-equiv="Content-Security-Policy" content="[^"]+">/
   const control = compiled(plain)
   // `policy` is a third delivery artifact: it leaves the digest like the two it repeats; `toolPages` is a report, written nowhere
@@ -304,7 +305,7 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   const site = { ...compiledSite, policy: undefined, toolPages: undefined }
   assert.equal(
     sha(control.html.replace(meta, '')),
-    '33acc655c0bf4fe8dd986726f4e8a7b3e2185831f3324bb3a65e0736fdf0ccf2',
+    '55e4fdd7aaae489543653ee6ed01078db573a575601620cab6a2081e2a844e41',
   )
   assert.equal(
     sha(
@@ -315,15 +316,15 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
           .map(f => ({ ...f, content: f.content.replace(meta, '') })),
       }),
     ),
-    '854b5c4496b2c41285ad62b0bdb127a1f1c23ac7b260ae6a251d2564ee2d7a51',
+    '7d764b78c713fc3a33e53be650cf6896677deeeb720b1eee98f161d2294f3774',
   )
   assert.equal(
     sha(control.html),
-    '8c6476b97d52c626734cf8199ff4854ed3828b1bef97ee72f19d9683b0c2f471',
+    'be40adc7b720d75019f5262cf297d61dcafc2650badd2a1032d5659e6cd0a8c0',
   )
   assert.equal(
     sha(JSON.stringify(site)),
-    '0f0bbb95519b9a260df405ae02a81a9353eab8170da33bd8cc0b512197c6348f',
+    '229b9c4ea12b8576fd067b8f7bbf7ec3a53a830ad01d81c154f689599f69b4cf',
   )
   for (const scene of [
     'box',

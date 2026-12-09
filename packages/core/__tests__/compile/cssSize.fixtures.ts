@@ -1,6 +1,60 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { compilePage } from '../../src/compile/index.ts'
 import type { Node, SiteDocument } from '../../src/document/index.ts'
 import { slotFor } from '../../src/document/tree.ts'
-import { LOOK, node, siteWith } from '../kit.ts'
+import { LOOK, node, projectsList, sampleRegistry, siteWith } from '../kit.ts'
+
+/** A page of a document, compiled with the sample registry: the live page unless `mode` says the editor's. */
+export function pageOf(
+  doc: SiteDocument,
+  mode: 'live' | 'edit' = 'live',
+): string {
+  const r = compilePage(doc, 'home', { registry: sampleRegistry(), mode })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  return r.html
+}
+
+/** The text of the page's one `<style>`. */
+export function styleOf(html: string): string {
+  const all = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)]
+  assert.equal(all.length, 1)
+  return all[0][1]
+}
+
+/** Asserts two pages hold the same element tree: equal once the `<style>` is removed and every class value is blanked, since class numbering may shift when rules change. */
+export function sameTree(a: string, b: string): void {
+  const bare = (h: string) =>
+    h
+      .replace(/<style>[\s\S]*?<\/style>/, '')
+      .replace(/class="[^"]*"/g, 'class=""')
+  assert.equal(bare(a), bare(b))
+}
+
+/** A page as beta.3 wrote it, from `cssSize-<name>.beta3.html.txt`. */
+export const beta3 = (name: string): string =>
+  readFileSync(
+    new URL(`./cssSize-${name}.beta3.html.txt`, import.meta.url),
+    'utf8',
+  )
+
+/** The pages of this file with the drawing each is compared in: the mode it compiles in, and the script that brings its run-time markup to the page. */
+export const PAGES = {
+  plain: { doc: plainDoc, mode: 'live' as const },
+  features: {
+    doc: featuresDoc,
+    mode: 'live' as const,
+    // the dialog and the popover opened, as a click on their button does
+    open: "document.querySelector('dialog').showModal();document.querySelector('[popover]').showPopover()",
+  },
+  list: {
+    doc: listDoc,
+    mode: 'live' as const,
+    // the live script clones the row template into the list; so does this
+    open: "const t = document.querySelector('template'); t.parentElement.append(t.content.cloneNode(true), t.content.cloneNode(true))",
+  },
+  placeholder: { doc: placeholderDoc, mode: 'edit' as const },
+}
 
 /** Gives every child with no slot of a row or a column the slot the editor gives it, `{ grow: 0, align: 'stretch' }`. */
 const withSlots = (n: Node): Node => ({
@@ -126,6 +180,38 @@ export function featuresDoc(): SiteDocument {
         ...node('plain', 'details'),
         props: { summary: 'Plain', marker: 'none' },
       },
+    ]),
+  )
+}
+
+/** A live list whose row template holds a form, which is not required, since a required form may not sit in repeated rows. */
+export function listDoc(): SiteDocument {
+  const list: Node = {
+    ...projectsList(),
+    live: { source: 'items', load: 'view', rows: 'rows' },
+  }
+  list.children![0]!.children!.push({
+    ...node('rowform', 'form', [
+      { ...node('rf1', 'field'), props: { name: 'email', label: 'Email' } },
+      button('rsend', {}),
+    ]),
+    required: false,
+  } as Node)
+  return slotted(
+    siteWith([list], {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+    }),
+  )
+}
+
+/** The editor's page: a photo and a video with nothing chosen, which are drawn as placeholders. */
+export function placeholderDoc(): SiteDocument {
+  return slotted(
+    siteWith([
+      node('photo', 'image'),
+      node('clip', 'video'),
+      words('after', 'sys:sans'),
     ]),
   )
 }

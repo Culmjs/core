@@ -1,41 +1,29 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { compilePage, type SiteDocument } from '../../src/index.ts'
-import { sampleRegistry } from '../kit.ts'
-import { featuresDoc, plainDoc } from './cssSize.fixtures.ts'
+import { compilePage } from '../../src/index.ts'
+import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
+import { siteWith, text } from '../kit.ts'
+import { counter, island, registryWith } from '../islandKit.ts'
+import {
+  beta3,
+  featuresDoc,
+  listDoc,
+  PAGES,
+  pageOf,
+  placeholderDoc,
+  plainDoc,
+  sameTree,
+  styleOf,
+} from './cssSize.fixtures.ts'
 
-/** The live page of a document, compiled with the sample registry. */
-export function pageOf(doc: SiteDocument): string {
-  const r = compilePage(doc, 'home', {
-    registry: sampleRegistry(),
-    mode: 'live',
-  })
-  assert.ok(r.ok, JSON.stringify(r.problems))
-  return r.html
+const CORE_FIRST = ':where(*,*::before,*::after)'
+/** beta.3's `BASE_CSS`: its 4,505 B, from its first rule, in the plain page. */
+const beta3Base = () => {
+  const css = styleOf(beta3('plain'))
+  const at = css.indexOf(CORE_FIRST)
+  return css.slice(at, at + 4505)
 }
-
-/** The text of the page's one `<style>`. */
-export function styleOf(html: string): string {
-  const all = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)]
-  assert.equal(all.length, 1)
-  return all[0][1]
-}
-
-/** Asserts two pages hold the same element tree: equal once the `<style>` is removed and every class value is blanked, since class numbering may shift when rules change. */
-export function sameTree(a: string, b: string): void {
-  const bare = (h: string) =>
-    h
-      .replace(/<style>[\s\S]*?<\/style>/, '')
-      .replace(/class="[^"]*"/g, 'class=""')
-  assert.equal(bare(a), bare(b))
-}
-
-const beta3 = (name: string) =>
-  readFileSync(
-    new URL(`./cssSize-${name}.beta3.html.txt`, import.meta.url),
-    'utf8',
-  )
+const all = new Set(BASE_GROUPS)
 
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))
@@ -44,7 +32,93 @@ test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or s
   assert.ok(css.includes('flex:0 1 200px'))
 })
 
-test("the two pages keep beta.3's element tree", () => {
-  sameTree(pageOf(plainDoc()), beta3('plain'))
-  sameTree(pageOf(featuresDoc()), beta3('features'))
+test("every page keeps beta.3's element tree", () => {
+  for (const [name, { doc, mode }] of Object.entries(PAGES))
+    sameTree(pageOf(doc(), mode), beta3(name))
+})
+
+test("baseCss with every group equals beta.3's BASE_CSS", () => {
+  const was = beta3Base()
+  assert.equal(Buffer.byteLength(was), 4505)
+  assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
+  assert.equal(baseCss(all), was)
+})
+
+test('a page writes only the base groups its markup uses', () => {
+  const plain = styleOf(pageOf(plainDoc()))
+  assert.ok(plain.includes('form button[type=submit]'))
+  assert.ok(plain.includes('.s-mk-end'))
+  for (const gone of [
+    's-embed-go',
+    'data-s-pattern=glow',
+    'dialog:not([open])',
+    's-placeholder',
+  ])
+    assert.ok(!plain.includes(gone), gone)
+  const features = styleOf(pageOf(featuresDoc()))
+  for (const kept of [
+    's-embed-go',
+    'data-s-pattern=glow',
+    'data-s-pattern=cells',
+    'dialog:not([open])',
+    '[popover]:not(:popover-open)',
+    '.s-mk-none',
+  ])
+    assert.ok(features.includes(kept), kept)
+  // it has no form, and no placeholder
+  assert.ok(
+    !features.includes('.s-trap') && !features.includes('.s-placeholder'),
+  )
+})
+
+test("a form inside a live list's row template keeps the form rules", () => {
+  const css = styleOf(pageOf(listDoc()))
+  assert.ok(css.includes('.s-trap') && css.includes('form button[type=submit]'))
+  assert.ok(!styleOf(pageOf(siteWith([text('t', 'x')]))).includes('.s-trap'))
+})
+
+test('edit mode writes the placeholder rule for a sample image, and the live page does not', () => {
+  const doc = placeholderDoc()
+  assert.ok(styleOf(pageOf(doc, 'edit')).includes(':where(.s-placeholder)'))
+  assert.ok(!styleOf(pageOf(doc, 'live')).includes('.s-placeholder'))
+})
+
+test('a page that draws an island, or carries a host script, keeps every base group', () => {
+  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
+  const page = (doc: ReturnType<typeof siteWith>, hostScripts?: string[]) => {
+    const r = compilePage(doc, 'home', {
+      registry: registryWith(counter()),
+      mode: 'live',
+      ...(hostScripts && { hostScripts }),
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return styleOf(r.html)
+  }
+  const bare = page(siteWith([text('t', 'x')]))
+  for (const g of grouped) assert.ok(!bare.includes(g), g)
+  for (const css of [
+    page(siteWith([island('a')])),
+    page(siteWith([text('t', 'x')]), ['window.a=1']),
+  ])
+    for (const g of grouped) assert.ok(css.includes(g), g)
+})
+
+test('a page with no group writes the core only', () => {
+  const css = styleOf(pageOf(siteWith([])))
+  const core = baseCss(new Set())
+  assert.equal(Buffer.byteLength(core), 4505 - 2392)
+  assert.equal(Buffer.byteLength(core), 2113)
+  // no font faces on this page: the style starts with the core rules
+  assert.ok(css.startsWith(core))
+  assert.ok(css.indexOf(CORE_FIRST) === 0)
+  for (const gone of [
+    '.s-trap',
+    's-mk-',
+    's-embed',
+    'data-s-pattern',
+    'popover',
+    's-placeholder',
+  ])
+    assert.ok(!core.includes(gone), gone)
+  assert.ok(core.includes('.s-vh') && core.includes('.s-sent'))
 })

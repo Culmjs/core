@@ -12,7 +12,7 @@ import { isListTool } from '../document/listTools.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { BASE_CSS } from '../style/baseCss.ts'
+import { BASE_GROUPS, baseCss } from '../style/baseCss.ts'
 import { STATES } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
@@ -53,6 +53,7 @@ import {
   TOOLS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
+import { baseGroups } from './baseGroups.ts'
 import { el } from './elementsBase.ts'
 import {
   stateAttrs,
@@ -861,7 +862,12 @@ export function build(
 
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    BASE_CSS +
+    // an island or a host script may add markup the page does not hold, so it gets every group
+    baseCss(
+      hasIslands || hostScripts.length
+        ? new Set(BASE_GROUPS)
+        : baseGroups(site),
+    ) +
     p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
     (motion?.css ?? '') +
     (gpu?.css ?? '')

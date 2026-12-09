@@ -312,6 +312,25 @@ test('what is planned is the request as it was written, not the ops as they read
   )
 })
 
+test('a surface patch that adds the first form brings the form base rules', () => {
+  const surface = make()
+  assert.ok(!surface.snapshot().css!.includes('.s-trap'))
+  const r = accepted(surface, [
+    {
+      op: 'insertBlock',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      block: 'plainform',
+      look: 'default',
+      id: 'f',
+    },
+  ])
+  assert.ok(r.patch.css!.includes('.s-trap'))
+  const next = accepted(surface, [text('t', 'Hi')])
+  assert.ok(!('css' in next.patch) || next.patch.css!.includes('.s-trap'))
+})
+
 test('a block is inserted and set in one batch, if the profile lists it', () => {
   const ops = [
     {

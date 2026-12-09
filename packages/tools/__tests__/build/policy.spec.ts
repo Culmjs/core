@@ -11,9 +11,9 @@ import { buildSite, slugProblems } from '../../src/build/bundle.ts'
 import { main } from '../../src/cli/main.ts'
 
 const META = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
-/** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; measured again when the base CSS gained its dynamic-height lines. */
+/** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; measured again when the base CSS gained its dynamic-height lines, again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), and again when a page began to write only the base groups its markup uses (beta.4 B2). */
 const HOME_DIGEST =
-  'a3ce783a2aeaecd94e5d6c36511e660cc9940dc4590a2224b40b1580aa6ccf53'
+  '897e66f335d4ca115bf4eebcbd4ba136738802721b5c01f71b29404351afc499'
 
 test('the fixture site with chrome blocks has the same HTML as at f9090f2 except the policy <meta>, and carries no stage 5 key', async () => {
   const p = await openProject(await chromeFolder())
