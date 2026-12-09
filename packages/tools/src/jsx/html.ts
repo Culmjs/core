@@ -414,6 +414,27 @@ export function htmlElements(
         ...(c.attribs.id ? { id: nodeId(c.attribs.id) } : {}),
         ...ls,
       }
+      const href = n === 'a' ? c.attribs.href : undefined
+      // A link with a box of its own (fill, border or padding) is a button; body() never sees a link inside paragraph text.
+      if (
+        href &&
+        !c.children.some(tag) &&
+        Object.keys(base).some(k =>
+          /^(background(-color|-image)?|border(-[a-z-]+)?|padding(-[a-z]+)?)$/.test(
+            k,
+          ),
+        )
+      ) {
+        attrs(c, ['href'])
+        for (const [l, d] of Object.entries(ls)) p[l] = layoutDecl(d)
+        return [
+          element('Button', at, {
+            ...p,
+            label: c.children.map(text).join('').trim(),
+            link: anchor(href),
+          }),
+        ]
+      }
       if (
         /^h[1-6]$/.test(n) ||
         ['p', 'span', 'a', 'strong', 'em', 'b', 'i', 'u', 's'].includes(n)
@@ -426,8 +447,9 @@ export function htmlElements(
         })
         el.parts = runs(
           c.children,
-          mark[n],
-          n === 'a' && c.attribs.href ? anchor(c.attribs.href) : undefined,
+          // The link run carries the colour itself, so the base `a` rule cannot override it.
+          href && base.color ? { ...mark[n], color: base.color } : mark[n],
+          href ? anchor(href) : undefined,
         )
         return [el]
       }

@@ -369,3 +369,65 @@ test('HTML-style element names map to Culm elements with a warning', () => {
   assert.equal((r.node.children as Obj[])[0]!.props.level, 'h1')
   assert.match(r.warnings[0]!, /<Div> is not a Culm element; used as <Column>/)
 })
+
+/** Writes HTML and CSS to a page of the empty site; returns the added node and the warnings. */
+function imported(html: string, css: string) {
+  const b = buildWrite(doc, registry, { page: 'home', html, css })
+  assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+  const add = b.ops.find(o => o.op === 'add')!.node as Obj
+  return { node: add, warnings: b.warnings.map(w => w.message) }
+}
+
+test('a painted link imports as a button; an unpainted link keeps its own colour', () => {
+  const { node } = imported(
+    '<section id="cta"><a class="btn" href="/tickets">Get tickets</a></section>',
+    '.btn{background:#c2410c;color:#ffffff;padding:12px 24px}',
+  )
+  const btn = node.children[0]
+  assert.equal(btn.kind, 'button')
+  assert.equal(btn.props.label, 'Get tickets')
+  assert.deepEqual(btn.props.link, { page: '/tickets' })
+  assert.equal(btn.style.base.bg, '#c2410c')
+  assert.equal(btn.style.base.color, '#ffffff')
+
+  const plain = imported(
+    '<section id="cta"><a class="plain" href="/about">About</a></section>',
+    '.plain{color:#111111}',
+  ).node.children[0]
+  assert.equal(plain.kind, 'text')
+  assert.deepEqual(plain.props.runs[0], {
+    text: 'About',
+    style: { color: '#111111' },
+    link: { page: '/about' },
+  })
+})
+
+test('translate becomes move in any layer, and JSX transform strings are read', () => {
+  const hover = imported(
+    '<section id="cta"><a class="btn" href="/t">Go</a></section>',
+    '.btn{background:#c2410c;padding:4px}.btn:hover{transform:translate(0,-2px)}',
+  ).node.children[0]
+  assert.deepEqual(hover.style.hover.move, {
+    x: { n: 0, unit: 'px' },
+    y: { n: -2, unit: 'px' },
+  })
+  const div = imported(
+    '<section id="cta"><div id="d">x</div></section>',
+    '#d{transform:translate(-3px,-3px)}',
+  )
+  const col = div.node.children[0]
+  assert.deepEqual(col.style.base.move, {
+    x: { n: -3, unit: 'px' },
+    y: { n: -3, unit: 'px' },
+  })
+  assert.ok(!div.warnings.some(w => /transform/.test(w)), div.warnings.join())
+
+  const t = one(
+    '<Text style={{transform:"rotate(-2deg)"}} hover={{transform:"translate(-2px,-2px)"}}>Hi</Text>',
+  )
+  assert.equal(t.node.style.base.rotate, -2)
+  assert.deepEqual(t.node.style.hover.move, {
+    x: { n: -2, unit: 'px' },
+    y: { n: -2, unit: 'px' },
+  })
+})

@@ -14,6 +14,7 @@ import {
 import { isObj } from '../shared.ts'
 import type { Want } from './tree.ts'
 import { linkOf } from './parse.ts'
+import { transformDecl } from './css-layout.ts'
 
 type Obj = Record<string, unknown>
 export type Warning = {
@@ -915,7 +916,14 @@ function layer(
   }
   let dividerColor: unknown
   const here = kindDef(w.kind, c.registry)
-  for (const [k0, v0] of Object.entries(decl)) {
+  // A CSS `transform` string is Culm's `rotate` and `move`.
+  const entries = Object.entries(decl).flatMap(
+    ([k, v]): [string, unknown][] => {
+      const t = k === 'transform' && typeof v === 'string' && transformDecl(v)
+      return t ? Object.entries(t) : [[k, v]]
+    },
+  )
+  for (const [k0, v0] of entries) {
     const camel = k0.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase())
     const k = own(ALIAS, k0) ?? own(ALIAS, camel) ?? camel
     let v = v0

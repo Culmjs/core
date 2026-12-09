@@ -19,6 +19,23 @@ const track = (s: string) => {
     : undefined
 }
 
+/** A single CSS transform function (rotate, translate, translateX or translateY) as Culm's `rotate` and `move`. */
+export function transformDecl(value: string) {
+  const m = /^\s*(rotate|translate[XY]?)\(([^)]*)\)\s*$/i.exec(value)
+  if (!m) return undefined
+  const fn = m[1]!.toLowerCase()
+  if (fn === 'rotate') {
+    const r = /^\s*(-?(?:\d+|\d*\.\d+))deg\s*$/i.exec(m[2]!)
+    return r && Math.abs(+r[1]!) <= 360 ? { rotate: +r[1]! } : undefined
+  }
+  const v = m[2]!.split(',').map(length)
+  if (v.length > (fn === 'translate' ? 2 : 1) || v.some(x => !x))
+    return undefined
+  const zero = { n: 0, unit: 'px' }
+  const [x, y] = fn === 'translatey' ? [zero, v[0]!] : [v[0]!, v[1] ?? zero]
+  return { move: { x, y } }
+}
+
 export function layoutDecl(input: Record<string, string>) {
   const d: Record<string, unknown> = { ...input }
   const inset: Record<string, unknown> = {}
@@ -37,19 +54,9 @@ export function layoutDecl(input: Record<string, string>) {
     d.columns = tracks
     delete d['grid-template-columns']
   }
-  const rotate = /^rotate\((-?[\d.]+)deg\)$/i.exec(input.transform ?? '')
-  if (rotate && Math.abs(+rotate[1]!) <= 360) {
-    d.rotate = +rotate[1]!
-    delete d.transform
-  }
-  const shift = /^translate([XY])\(([^)]+)\)$/i.exec(input.transform ?? '')
-  const offset = shift && length(shift[2]!)
-  if (shift && offset) {
-    const zero = { n: 0, unit: 'px' }
-    d.move =
-      shift[1]!.toLowerCase() === 'x'
-        ? { x: offset, y: zero }
-        : { x: zero, y: offset }
+  const tf = transformDecl(input.transform ?? '')
+  if (tf) {
+    Object.assign(d, tf)
     delete d.transform
   }
   const bg = input.background || input['background-image']
