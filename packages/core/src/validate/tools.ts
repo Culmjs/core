@@ -22,7 +22,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   manyOrigins:
     'It could run a tool in more than one way; it needs exactly one.',
   notOffered:
-    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page, or a form that posts with no submit trigger or live part.',
+    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, filter, more, turn or scheme), or a form that posts with no submit trigger or live part.',
   secondTrigger:
     'It does more than the one thing the tool runs: a second trigger on the event, a link or a command of its own (on a live form, any submit trigger).',
   noFire: 'No trigger loads it, so nothing can run the tool.',

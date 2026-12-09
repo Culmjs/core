@@ -48,7 +48,7 @@ A class `read` tool carries the read-only hint and a class `send` tool the conse
 | Trigger-loaded node | Sets and checks the form on or around the node, if any, then presses the firing element                            | `{ "state": … }`           |
 | Act of an island    | Dispatches [`culm-act`](https://github.com/Culmjs/core/blob/main/docs/app/islands.md#acts) on the island's element | The island's reply         |
 
-- A click on a tool that changes a state returns `{ "state": … }`, the state's new value (`null` if no element around the button holds it). Any other click returns `{}`.
+- A click on a tool that changes a state returns `{ "state": … }`, the state's new value (`null` if no element around the button holds it). Any other click returns `{}`, as do the `filter`, `more`, `turn` and `scheme` buttons (a `copy` button is not offered as a tool).
 - A live result's state is `ready`, `empty` or `error`, written by the live script when the request settles. A click, form or trigger result holds no text the backend sent. An act's result is whatever the island replies.
 - An island's reply is copied through JSON. A reply that cannot be copied is `null`.
 - A form that waits (`confirm: "visitor"`) is checked for validity like any other form. One that fails is `invalid` and its submit button is not focused.

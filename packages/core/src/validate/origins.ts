@@ -351,7 +351,19 @@ function originOf(
 /** Whether a click doing `d` only changes the page. */
 function offered(d: unknown, node: Node, spots: Spot[]): boolean {
   if (!isObj(d)) return false
-  if (['set', 'toggle', 'step', 'scrollTo'].some(k => k in d)) return true
+  if (
+    [
+      'set',
+      'toggle',
+      'step',
+      'scrollTo',
+      'filter',
+      'more',
+      'turn',
+      'scheme',
+    ].some(k => k in d)
+  )
+    return true
   // `open` and `close`: only as the browser's own command on a button (see `nativeCommand` in compile)
   const id = d.open ?? d.close
   if (node.kind !== 'button' || node.props?.command !== undefined) return false

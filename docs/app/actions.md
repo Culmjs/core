@@ -24,14 +24,14 @@ A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full 
 
 A `tool` needs exactly one of these origins. An island node carries `acts` and no `tool`.
 
-| Origin                                                                                       | The declaration is on      | Parameters                                                            | Class            |
-| -------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------- | ---------------- |
-| Live form (`live.load: "submit"`)                                                            | The `form`                 | One for each visible field its `send` reads, named as `send` names it | `send`           |
-| Static form (posts to the deploy host's form address)                                        | The `form`                 | One for each visible field, by the name it posts under                | `send`           |
-| Trigger-loaded live node (`live.load: "trigger"`)                                            | The live node              | One for each visible field its `send` reads, named as `send` names it | `read` or `send` |
-| Click trigger doing `set`, `toggle`, `step` or `scrollTo`                                    | The node with the trigger  | None                                                                  | `page`           |
-| Click trigger doing `open` or `close` of a layer, on a `button` with no `command` of its own | The button                 | None                                                                  | `page`           |
-| An act of an in-page island                                                                  | The island node, in `acts` | The act's declared inputs                                             | As declared      |
+| Origin                                                                                        | The declaration is on      | Parameters                                                            | Class            |
+| --------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------- | ---------------- |
+| Live form (`live.load: "submit"`)                                                             | The `form`                 | One for each visible field its `send` reads, named as `send` names it | `send`           |
+| Static form (posts to the deploy host's form address)                                         | The `form`                 | One for each visible field, by the name it posts under                | `send`           |
+| Trigger-loaded live node (`live.load: "trigger"`)                                             | The live node              | One for each visible field its `send` reads, named as `send` names it | `read` or `send` |
+| Click trigger doing `set`, `toggle`, `step`, `scrollTo`, `filter`, `more`, `turn` or `scheme` | The node with the trigger  | None                                                                  | `page`           |
+| Click trigger doing `open` or `close` of a layer, on a `button` with no `command` of its own  | The button                 | None                                                                  | `page`           |
+| An act of an in-page island                                                                   | The island node, in `acts` | The act's declared inputs                                             | As declared      |
 
 A static form posts under at most four names (`name`, `email`, `subject`, `message`); two fields with one name refuse the tool. A live form names its parameters by `send` and has no such cap.
 

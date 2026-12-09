@@ -464,3 +464,24 @@ test('a tool inside a closed details is neither listed nor callable', async t =>
   assert.deepEqual(await run(p, 'toggleMenu'), failed('not-ready'))
   assert.equal(await p.evaluate(attr('[data-s-menu]', 'data-s-menu')), 'off')
 })
+
+test('a scheme button with a tool sets the scheme as the visitor’s press does, and returns {}', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      // appended to the about page's top-level children, after the sample's own
+      edit(dir, 'pages/about.json', ['root', 'children', 99], {
+        id: 'darkbtn',
+        kind: 'button',
+        props: { label: 'Dark' },
+        tool: { name: 'goDark', description: 'Make the site dark.' },
+        on: [{ on: 'click', do: { scheme: 'dark' } }],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/about/')
+  const scheme = `document.querySelector('.s-site').className.match(/s-scheme-\\w+/)[0]`
+  assert.notEqual(await p.evaluate(scheme), 's-scheme-dark')
+  await untilTrue(p, `!!document.querySelector('[data-t=goDark]')`)
+  assert.deepEqual(await run(p, 'goDark'), {})
+  assert.equal(await p.evaluate(scheme), 's-scheme-dark')
+  assert.equal(await p.evaluate(`localStorage.getItem('culm-scheme')`), 'dark')
+})
