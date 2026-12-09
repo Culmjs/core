@@ -72,7 +72,7 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 | An operation outside the list                                                                                              | `INVALID_OPERATION`                 |
 | Retries                                                                                                                    | `KEY_CONFLICT`, `REVISION_CONFLICT` |
 
-Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at fault. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn.
+Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at fault. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn. With a profile, the `surface.*` problems come first, in the order found.
 
 | Rule                   | What is refused                                                                                                                                                                                                      |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

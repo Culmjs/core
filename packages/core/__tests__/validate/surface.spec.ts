@@ -930,3 +930,41 @@ test('a profile whose pieces is not a list of texts names nothing', () => {
     false,
   )
 })
+
+test('on a surface, the surface.* problems come before the generic ones', () => {
+  const piece = found(
+    withPieces([], use(), n('z', 'column', { nonsense: 1 })),
+    { ...PROFILE, pieces: [] },
+  )
+  assert.equal(piece[0][1], 'surface.piece')
+  assert.ok(piece.some(x => x[0] === 'INVALID_NODE'))
+  const tool = found(
+    surfaceDoc(
+      n('d', 'details', {
+        props: { summary: 's' },
+        tool: { name: 'go', description: 'Go.' },
+      }),
+    ),
+  )
+  assert.equal(tool[0][1], 'surface.tool')
+  const kind = found(surfaceDoc(n('k', 'nosuchkind')))
+  assert.equal(kind[0][1], 'surface.kind')
+  assert.ok(kind.some(x => x[0] === 'UNKNOWN_KIND'))
+})
+
+test('a site keeps its action problems after the tree problems', () => {
+  const p = validateSite(
+    surfaceDoc(
+      n('b', 'button', { action: go, props: { label: 'x' } }),
+      n('z', 'column', { nonsense: 1 }),
+    ),
+    surfaceRegistry(),
+  )
+  assert.deepEqual(
+    p.map(x => [x.code, x.nodeId]),
+    [
+      ['INVALID_NODE', 'z'],
+      ['POLICY_VIOLATION', 'b'],
+    ],
+  )
+})

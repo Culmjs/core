@@ -232,7 +232,7 @@ test('default indexes follow what the surface accepted: a refused add does not s
   )
   assert.deepEqual(codes(r), [
     [1, true],
-    [2, 'UNKNOWN_KIND'],
+    [2, 'POLICY_VIOLATION'],
     [3, true],
     [4, true],
     [5, true],

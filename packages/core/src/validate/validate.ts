@@ -349,6 +349,7 @@ export function checkDocument(
   if (!hasSiteShape) return
   for (const [name, d] of custom) effects.set(name, d)
   const definitionsOk = !out.length
+  const firstTree = out.length
   const projected = checkTrees(
     doc as unknown as SiteDocument,
     registry,
@@ -357,11 +358,14 @@ export function checkDocument(
   )
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return
-  out.push(
-    ...(surface
-      ? surfaceProblems(doc as unknown as SiteDocument, registry, surface)
-      : siteActionProblems(doc as unknown as SiteDocument, registry)),
-  )
+  // On a surface, its refusals lead the tree's own problems.
+  if (surface)
+    out.splice(
+      firstTree,
+      0,
+      ...surfaceProblems(doc as unknown as SiteDocument, registry, surface),
+    )
+  else out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))
