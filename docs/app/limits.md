@@ -527,7 +527,7 @@ The build with `features.llms` on; `md` is the twin file.
 
 ## 0.0.1-beta.3: host ceilings
 
-A host may raise two ceilings when it makes its registry: `createRegistry({ limits: { depth, appScripts } })`. `depth` is a whole number from 12 to 32 and `appScripts` a whole number from 12,000 to 48,000; anything else, or another key, makes `createRegistry` throw. The defaults are the lowest values, so a ceiling can only be raised, and a registry made without `limits` builds the same pages as 0.0.1-beta.2. `registry.limits` holds the values in use, frozen. The site keeps its one ceiling, `limits.css` in `culm.json`; neither it nor `CompileOptions.limits` can move `depth` or `appScripts`.
+A host may raise two ceilings when it makes its registry: `createRegistry({ limits: { depth, appScripts } })`. `depth` is a whole number from 12 to 32 and `appScripts` a whole number from 12,000 to 48,000; anything else, or another key, makes `createRegistry` throw. The defaults are the lowest values, so a ceiling can only be raised, and a registry made without `limits` builds the same pages as 0.0.1-beta.2. `registry.limits` holds the values in use, frozen. A folder site sets them in `culm.json` as `limits.depth` and `limits.appScripts`, with the same ranges; the folder loader passes them to `createRegistry`. `limits.css` stays the site's ceiling for CSS. `CompileOptions.limits` cannot move `depth` or `appScripts`, and `culm mcp` changes only `css`.
 
 What reads the registry's limits:
 

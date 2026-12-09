@@ -1,4 +1,4 @@
-import { KINDS, SCHEMA_VERSION, TOOL_NAME } from '@culmjs/core'
+import { HOST_LIMITS, KINDS, SCHEMA_VERSION, TOOL_NAME } from '@culmjs/core'
 import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
 
@@ -415,11 +415,21 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           properties: { gpu: { type: 'boolean' }, llms: { type: 'boolean' } },
           additionalProperties: false,
         },
-        // the one ceiling a site may move: the CSS of a page, in bytes, or false for none
+        // the ceilings a site may move: the CSS of a page, in bytes, or false for none; its nesting depth; its app scripts, in bytes
         limits: {
           type: 'object',
           properties: {
             css: { anyOf: [{ type: 'integer', minimum: 1 }, { const: false }] },
+            depth: {
+              type: 'integer',
+              minimum: HOST_LIMITS.depth.from,
+              maximum: HOST_LIMITS.depth.to,
+            },
+            appScripts: {
+              type: 'integer',
+              minimum: HOST_LIMITS.appScripts.from,
+              maximum: HOST_LIMITS.appScripts.to,
+            },
           },
           additionalProperties: false,
         },
