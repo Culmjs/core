@@ -363,22 +363,28 @@ for (const loop of [false, true])
     )
   })
 
-// Hebrew in a system font has no kerning, so this checks only that the mend does no harm
-// under rtl; it does not cover the rtl branch (a Latin split in an rtl block is refused).
-test('a right-to-left words split does no harm', async () => {
-  const HE = 'שלום עולם זה טקסט ארוך בעברית עם הרבה מילים'
-  await open(
-    [split(HE, 'words')],
-    async p => {
-      await p.evaluate(wait(1200))
-      const r = await p.evaluate<Placed>(placed(HE))
-      assert.ok(r.count >= 5, `${r.count} leaves`)
-      assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
-    },
-    false,
-    h => h.replace('<h2', '<h2 dir="rtl"'),
-  )
-})
+// As built the Hebrew drift is 0.016 px; with the rtl branch forced off, words and lines drift
+// 0.625 px and the letters split is refused, so 0.1 px tells the two apart.
+const HE =
+  'שלום עולם זה טקסט ארוך בעברית עם הרבה מילים שלום עולם זה טקסט ארוך בעברית עם הרבה מילים'
+for (const [target, count] of [
+  ['words', 10],
+  ['letters', 40],
+  ['lines', 2],
+] as const)
+  test(`a right-to-left ${target} split keeps every unit in place`, async () => {
+    await open(
+      [split(HE, target)],
+      async p => {
+        await p.evaluate(wait(1200))
+        const r = await p.evaluate<Placed>(placed(HE))
+        assert.ok(r.count >= count, `${r.count} leaves`)
+        assert.ok(r.drift <= 0.1, `drift ${r.drift}`)
+      },
+      false,
+      h => h.replace('<h2', '<h2 dir="rtl"'),
+    )
+  })
 
 for (const mask of [false, true])
   test(`a lines split ${mask ? 'with' : 'without'} a mask keeps the lines and clips no glyph`, async () => {
