@@ -2387,3 +2387,57 @@ test('a picture gets height:auto and its ratio only when both sizes are set, so 
     assert.doesNotMatch(ruleOf(id), /height:auto|aspect-ratio/)
   }
 })
+
+test("a centred button's reset writes border:0 and font-weight:inherit only where the author leaves them unset", () => {
+  const baseRule = (base: object) => {
+    const btn = {
+      id: 'btn',
+      kind: 'button',
+      name: 'B',
+      slot: {},
+      props: { label: 'Go' },
+      style: { base },
+    } as Node
+    const { css, classOf } = compileStyles(lpage(btn), {
+      ...ctx(),
+      centre: true,
+    })
+    const cls = classOf.get('btn')!
+    // the class's rules before the first media query, joined
+    return [
+      ...css
+        .split('@media')[0]
+        .matchAll(new RegExp(`\\.${cls}\\{([^}]*)\\}`, 'g')),
+    ]
+      .map(m => m[1])
+      .join(';')
+  }
+  const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0
+  // (a) the author's border and weight are the only ones
+  const a = baseRule({
+    bg: 'brand',
+    border: { width: 1, color: 'line' },
+    weight: 600,
+  })
+  assert.equal(count(a, /(^|;)border:/g), 1)
+  assert.equal(count(a, /(^|;)font-weight:/g), 1)
+  assert.match(a, /(^|;)border:1px/)
+  assert.match(a, /font-weight:600/)
+  // (b) a sided border only writes per-side declarations, so `border:0` stays, and before them
+  const b = baseRule({
+    bg: 'brand',
+    border: { width: 1, color: 'line', sides: ['top'] },
+  })
+  assert.ok(b.includes('border:0'))
+  assert.ok(b.indexOf('border:0') < b.indexOf('border-top:'))
+  // (c) an author weight alone keeps the border reset and does not repeat the weight
+  const c = baseRule({ bg: 'brand', weight: 600 })
+  assert.equal(count(c, /(^|;)font-weight:/g), 1)
+  assert.match(c, /(^|;)border:0/)
+  // (d) the reset as in beta.3
+  const d = baseRule({ bg: 'brand' })
+  assert.match(d, /(^|;)border:0;font-weight:inherit/)
+  assert.equal(count(d, /(^|;)font-weight:/g), 1)
+  // no paint, no reset
+  assert.doesNotMatch(baseRule({}), /border:0|font-weight:inherit/)
+})

@@ -324,11 +324,13 @@ export function prepareStyles(
       else if (!st.phone?.direction && !ctx.centre)
         r.phone.push('flex-direction:column')
     }
+    // where the centred button's reset goes, before the author's declarations; -1 for none
+    let resetAt = -1
     if (ctx.centre && w.kind === 'button') {
       // a button centres its label; an author's paint wins over the form button's line and weight
       r.base.push('justify-content:center')
       if (st.base?.bg !== undefined || st.base?.color !== undefined)
-        r.base.push('border:0;font-weight:inherit')
+        resetAt = r.base.length
     }
     const pattern = props.pattern as Pattern | undefined
     if (pattern && w.kind !== 'free')
@@ -450,6 +452,15 @@ export function prepareStyles(
         r[v].push(
           `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
         )
+    }
+    if (resetAt >= 0) {
+      // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
+      const own = r.base.join(';')
+      const reset = [
+        !/(^|;)border:/.test(own) && 'border:0',
+        !/(^|;)font-weight:/.test(own) && 'font-weight:inherit',
+      ].filter(Boolean)
+      if (reset.length) r.base.splice(resetAt, 0, reset.join(';'))
     }
     if (st.base?.fitWidth) {
       r.base.push(
