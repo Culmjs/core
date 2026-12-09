@@ -40,11 +40,11 @@ This release adds features that a page or a host has to ask for: host ceilings f
 
 ### Compatibility
 
-A page that uses none of the new features compiles to the same HTML, CSS and policy as under beta.2. Two things move: the build identity, and the hash or integrity of a shared host script the page loads (the timeline script grew by 112 bytes and the islands host by 26). Beta.2 already refused a tree 13 deep, so the default depth is the same.
+A page that uses none of the new features compiles to the same HTML, CSS and policy as under beta.2. Two things move: the build identity, and the hash or integrity of a shared host script the page loads (the timeline script grew by 112 bytes and the islands host by 26). A page with in-page islands counts those 26 bytes against `appScripts`, so a beta.2 page within 26 bytes of the 12,000 default now gets the budget problem. Beta.2 already refused a tree 13 deep, so the default depth is the same.
 
 ### Known limits
 
-- The five opt-in app scripts total 14,136 bytes, and live, navigation, islands and tools together are 13,153, so both are over the default `appScripts` of 12,000 before any island module. On the default registry, a page with swap navigation, a live list, an island and a copy button is refused with `RESOURCE_LIMIT_EXCEEDED`. A host that offers such pages raises `limits.appScripts`.
+- The five opt-in app scripts total 14,136 bytes, and live, navigation, islands and tools together are 13,153, so both are over the default `appScripts` of 12,000 before any island module. On the default registry, a page with swap navigation, a live list, an island and a copy button is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` (`compilePage` still returns the page, and `culm build` refuses it). A host that offers such pages raises `limits.appScripts`.
 - A page with a tracked container or a list tool is loaded in full under `navigation: "swap"`, because the pointer and tools scripts wire their nodes only as the page loads. One in the header or footer is on every page, so no page of that site is swapped.
 
 ## [0.0.1-beta.2] - 2026-12-08
