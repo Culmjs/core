@@ -14,7 +14,7 @@ A profile is `{ kinds, blocks, layout, elements, depth }`, and may add `pieces` 
 | `blocks`   | A list of block names the surface may hold                                                                                                                |
 | `layout`   | `desktop`, `tablet` or `phone`, drawn 1200, 800 or 390 px wide. Every `vw` length is rewritten to pixels of that width                                    |
 | `elements` | A whole number from 1 to 160                                                                                                                              |
-| `depth`    | A whole number from 1 to 8                                                                                                                                |
+| `depth`    | A whole number from 1 to the registry's `limits.depth` minus 4: 8 by default, 28 at most                                                                  |
 
 A profile that breaks the `column`, `layout`, `elements` and `depth` rules is refused with `INVALID_DOCUMENT`, path `profile`. The drawn result is then held to the profile's own numbers: more elements or more depth than the profile allows is `RESOURCE_LIMIT_EXCEEDED`, path `elements` or `depth`, and the batch is not kept.
 

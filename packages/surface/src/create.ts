@@ -78,18 +78,19 @@ const thrown = (e: unknown) => {
 }
 
 /** What `compileSurface` does not check: the lists of strings and the layout are its own. */
-function profileProblems(p: unknown): Problem[] {
+function profileProblems(p: unknown, registry: Registry): Problem[] {
+  const top = registry.limits.depth - 4
   const { kinds, elements, depth } = (p ?? {}) as Partial<SurfaceProfile>
   const upTo = (v: unknown, max: number) =>
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max
   return Array.isArray(kinds) &&
     kinds.includes('column') &&
     upTo(elements, 160) &&
-    upTo(depth, 8)
+    upTo(depth, top)
     ? []
     : [
         invalid(
-          'A surface profile lists the kind column and has whole numbers elements (1 to 160) and depth (1 to 8).',
+          `A surface profile lists the kind column and has whole numbers elements (1 to 160) and depth (1 to ${top}).`,
           'profile',
         ),
       ]
@@ -172,7 +173,7 @@ export function createSurface(
       options.fonts === undefined ? undefined : structuredClone(options.fonts)
     // `setLayout` replaces it; every read goes through `draw` or `apply`
     let profile = structuredClone(options.profile)
-    const wrongProfile = profileProblems(profile)
+    const wrongProfile = profileProblems(profile, registry)
     if (wrongProfile.length) return refused(wrongProfile)
 
     if (id !== undefined && (typeof id !== 'string' || !id))

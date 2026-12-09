@@ -8,7 +8,7 @@ import {
   PROFILE,
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
-import { plan } from '../../core/src/index.ts'
+import { createRegistry, plan } from '../../core/src/index.ts'
 import { createSurface } from '../src/index.ts'
 import type { Surface } from '../src/index.ts'
 import { home, listDoc, make, merge, P, registry, rows, text } from './kit.ts'
@@ -195,6 +195,30 @@ test('a stored document is checked as a surface', () => {
     'surface.rowKey',
   )
   assert.deepEqual([dup.code, dup.path], ['INVALID_DOCUMENT', 'tasks.1.id'])
+})
+
+test('a host-raised registry depth raises the profile depth ceiling', () => {
+  const raised = (depth: number) => {
+    const registry = createRegistry({ limits: { depth: 24 } })
+    return create({ registry, profile: { ...P, depth } })
+  }
+  const refused = problems(create({ profile: { ...P, depth: 9 } }))[0]!
+  assert.match(refused.message, /depth \(1 to 8\)/)
+  assert.ok(raised(20).ok)
+  const over = problems(raised(21))[0]!
+  assert.deepEqual([over.code, over.path], ['INVALID_DOCUMENT', 'profile'])
+  assert.match(over.message, /depth \(1 to 20\)/)
+
+  let tree = n('d12', 'box')
+  for (let i = 11; i > 0; i--) tree = n(`d${i}`, 'box', { children: [tree] })
+  const registry = createRegistry({ limits: { depth: 24 } })
+  const deep = createSurface({
+    registry,
+    profile: { ...P, depth: 20 },
+    look: undefined,
+    document: surfaceDoc(tree),
+  } as never)
+  assert.ok(deep.ok, JSON.stringify(!deep.ok && deep.problems))
 })
 
 test('the ceilings hold at creation', () => {
