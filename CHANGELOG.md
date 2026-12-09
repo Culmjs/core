@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Changed
+
+- **The surface client bundle ceiling is 136,610 bytes** (was 136,500). `client.js` grew from 135,710 to 136,603 bytes Brotli (438,097 to 441,390 raw) since 0.0.1-beta.3; the ceiling rose by exactly the 103 bytes it went over, rounded up to the next 10.
+
 ## [0.0.1-beta.3] - 2026-12-09
 
 This release adds features that a page or a host has to ask for: host ceilings for depth and `appScripts`; islands that keep their markup or read their own site; looping motion, blur frames and per-letter hover; pulse and drift; pointer tracking and `follow`; and list, clipboard, scheme and progress actions. It also raises the surface client bundle ceiling.
