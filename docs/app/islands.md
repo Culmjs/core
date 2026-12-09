@@ -10,9 +10,9 @@ There are three kinds, by where the code can run:
 
 ## Making an island
 
-An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. The descriptor holds:
+An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. When the folder is loaded, in `build`, `dev`, `check` and the MCP server alike, Culm minifies it with esbuild (comments go, a licence comment stays, `export default` stays). The minified text is the module: its budget, the page's `appScripts` count, its hash, its integrity and the file served are all of it, and the build identity is of the file as written. A module that does not parse is kept as it is. The descriptor holds:
 
-- `budget`: the most bytes the module may be, at most 20,000.
+- `budget`: the most bytes the module may be once minified, at most 20,000.
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
@@ -111,7 +111,7 @@ These are limits, stated plainly.
 
 ### What a framed module looks like
 
-`export default function mount(el, settings, ctx)`, standalone: **no `import`**, and the default export as `export default <expression>` or `export { name as default }` (a function declaration named elsewhere and used elsewhere breaks, because the compiler takes the export as `var __m = …`; an `/u` regular expression or a bare `a<!--b` in the module also breaks, and harms only that module). A module with no default export is refused at validation. Here `el` is the frame's body and `ctx` is `{ look, size, load(source), height(px), on('size', fn) }`.
+`export default function mount(el, settings, ctx)`, standalone: **no `import`**, and the default export as `export default <expression>` or `export { name as default }`, which may list other entries as a minifier writes it (`export{t as default,r as helper}`; the others are dropped, as nothing imports a framed module) (a function declaration named elsewhere and used elsewhere breaks, because the compiler takes the export as `var __m = …`; an `/u` regular expression or a bare `a<!--b` in the module also breaks, and harms only that module). A module with no default export is refused at validation. Here `el` is the frame's body and `ctx` is `{ look, size, load(source), height(px), on('size', fn) }`.
 
 `ctx.load(source)` returns the rows. `ctx.height(px)` asks the page to make the frame taller; the page lets a frame grow, never shrink, to a cap of `min(max(size.h, 900), maxH)`. That is the one channel a page can read, and it is how the sample application's test sees what a frame shows.
 

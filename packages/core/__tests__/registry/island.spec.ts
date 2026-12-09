@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { transformSync } from 'esbuild'
 import { islandProblems } from '../../src/index.ts'
+import { withMountAsValue } from '../../src/registry/island.ts'
 import { counter } from '../islandKit.ts'
 
 const act = (more: Record<string, unknown> = {}) => ({
@@ -150,4 +152,24 @@ test('an act description and input labels are non-blank text, and an act has no 
     ),
     [],
   )
+})
+
+test('withMountAsValue takes the default from an export list that holds other entries, as a minifier writes it', () => {
+  const out = withMountAsValue(
+    'const r=1;function t(e){return 1}export{t as default,r as helper};',
+  )
+  assert.ok(out?.includes('var __m = t;'))
+  assert.ok(!out?.includes('export'))
+  const out2 = withMountAsValue('var a=1,b=2;export{a as helper,b as default};')
+  assert.equal(out2, 'var a=1,b=2;var __m = b;')
+})
+
+test('the esbuild output of a module with a named export and a default round-trips', () => {
+  const min = transformSync(
+    'export const helper = 1\nexport default function (el) { return helper }',
+    { minify: true, format: 'esm' },
+  ).code
+  const out = withMountAsValue(min)
+  assert.ok(out?.includes('var __m = '))
+  assert.ok(!out?.includes('export'))
 })

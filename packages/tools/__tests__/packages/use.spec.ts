@@ -8,6 +8,7 @@ import { buildSite } from '../../src/build/bundle.ts'
 import { fileEdits } from '../../src/folder/write.ts'
 import { init } from '../../src/cli/init.ts'
 import { main } from '../../src/cli/main.ts'
+import { minifyModule } from '../../src/folder/islands.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { addTarball } from '../../src/packages/add.ts'
@@ -259,7 +260,7 @@ test('the project is read again for each change of the package: unapproved, appr
   assert.deepEqual(await problemsOf(dir), [])
   assert.equal(
     (await openProject(dir)).registry.island('stock')!.module,
-    'export default () => 1\n',
+    minifyModule('export default () => 1\n'),
   )
 })
 

@@ -12,6 +12,7 @@ const pkg = JSON.parse(
 test('the dependencies are pinned to exact versions, and playwright is not one', () => {
   assert.deepEqual(pkg.dependencies, {
     '@modelcontextprotocol/sdk': '1.32.2',
+    esbuild: '0.28.2',
     htmlparser2: '12.0.0',
     'jsonc-parser': '3.3.1',
     postcss: '8.5.33',

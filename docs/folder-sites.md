@@ -16,7 +16,7 @@ my-site/
   pieces/**/*.json   reusable subtrees with named settings
   blocks/*.json      blocks written as data
   data/<source>.json rows for a data source
-  islands/<name>.js  an island's module, and <name>.json its descriptor (see app/islands.md)
+  islands/<name>.js  an island's module (minified when loaded), and <name>.json its descriptor (see app/islands.md)
   packages/<name>/   a package, copied by `culm add` and approved by a person (see app/packages.md)
   culm.lock.json     what each package is, and whether a person approved it
   assets/            files the pages use (copied to assets/ in the output)

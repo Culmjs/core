@@ -14,6 +14,7 @@ import {
 } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
+import { minifyModule } from '../src/folder/islands.ts'
 import { MIME } from '../src/shared.ts'
 import { startBackend } from './fixtures/backend.ts'
 
@@ -608,5 +609,51 @@ test('cleanup_runs for an async mount: the function its promise resolved to runs
   await visit(p, '/about/', 'About page')
   assert.equal(await p.evaluate(`window.__same`), 1)
   await until(p, `(window.__cleaned || []).includes('aclock')`)
+  assert.deepEqual(p.errors, [])
+})
+
+test('minified modules mount: an in-page island answers an act, and a framed island built from the same kind of module mounts', async t => {
+  const source = (name: string) => `
+    // a comment the minifier drops
+    export const helper = (el, text) => { el.textContent = text }
+    export default function mount(element, settings) {
+      helper(element, 'mounted-${name}')
+      if (parent !== window) parent.postMessage({ culm: 1, t: 'height', h: 107 }, '*')
+      element.addEventListener('culm-act', event => {
+        if (event.detail.name !== 'ping') return
+        event.preventDefault()
+        event.detail.reply({ pong: settings.label })
+      })
+    }`
+  const min = (name: string) => minifyModule(source(name))
+  assert.ok(min('page').length < source('page').length)
+  assert.match(min('page'), /export\{[^}]*as default/)
+  const doc = siteWith([
+    place('page', 'ipage', { settings: { label: 'Hi' } }),
+    place('boxed', 'iboxed', { run: 'framed' }),
+  ])
+  const { p } = await open(t, doc, [
+    def('page', min('page')),
+    def('boxed', min('boxed')),
+  ])
+  await until(
+    p,
+    `document.querySelector('[data-i=page]').textContent === 'mounted-page'`,
+  )
+  assert.deepEqual(
+    await p.evaluate(`(() => {
+      const el = document.querySelector('[data-i=page]'), said = []
+      const detail = { name: 'ping', reply: r => said.push(r) }
+      const taken = !el.dispatchEvent(new CustomEvent('culm-act', { cancelable: true, detail }))
+      return [taken, said]
+    })()`),
+    [true, [{ pong: 'Hi' }]],
+  )
+  // the frame's module, minified, mounts and reports its own height through the one channel a frame has
+  await until(
+    p,
+    `+document.querySelector('iframe[data-f=boxed]').getAttribute('height') === 107`,
+    'the report of the frame',
+  )
   assert.deepEqual(p.errors, [])
 })

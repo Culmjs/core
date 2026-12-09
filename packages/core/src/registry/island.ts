@@ -315,14 +315,15 @@ export const isKept = (
   props: { run?: unknown } = {},
 ): boolean => def.persistent === true && runsIn(def, props) === 'page'
 
+// an export list that holds `name as default`, alone or among others (a minifier writes `export{t as default,r as helper}`)
 const DEFAULT_NAMED =
-  /\bexport\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}\s*;?/
+  /\bexport\s*\{(?:[^}]*,)?\s*([\w$]+)\s+as\s+default\b[^}]*\}\s*;?/
 const DEFAULT_EXPR = /\bexport\s+default\b/
 
 /**
  * A module's text with its default export taken as an assignment to `__m`, or undefined when it has none. A frame runs the module as one
  * inline script (a policy of hashes allows no other way to run it), where nothing can import it: so the two forms of a default export
- * are rewritten, `export default <expression>` and `export { name as default }`, and any other text is its own.
+ * are rewritten, `export default <expression>` and `export { name as default }` (the list may hold other entries, which nothing imports, so they are dropped), and any other text is its own.
  */
 export function withMountAsValue(module: string): string | undefined {
   if (DEFAULT_NAMED.test(module))
