@@ -205,6 +205,42 @@ test('a per-unit hover lifts only the letter under the pointer', async () => {
   })
 })
 
+test('a per-unit hover without a split takes its colour and does not lift', async () => {
+  const title = text('title', '', {
+    props: { level: 'h2', runs: [{ text: 'Reed' }] },
+    motion: {
+      trigger: 'enter-view',
+      steps: [
+        {
+          target: 'letters',
+          from: { opacity: 0, yPx: 12 },
+          to: { opacity: 1, yPx: 0 },
+          durationMs: 100,
+          staggerMs: 30,
+          ease: 'ease-out',
+        },
+      ],
+    },
+    style: { base: { unitHover: { yPx: -8, color: 'accent' } } },
+  })
+  await open(
+    [title],
+    async p => {
+      const read = `(()=>{const e=document.querySelector('h2');return [getComputedStyle(e).color,e.getBoundingClientRect().top,e.querySelectorAll('.cm-frag').length]})()`
+      await p.evaluate(wait(300))
+      const [colour, top, frags] =
+        await p.evaluate<[string, number, number]>(read)
+      assert.equal(frags, 0)
+      await p.pointer(20, top + 20)
+      await p.evaluate(wait(400))
+      const [after, topAfter] = await p.evaluate<[string, number, number]>(read)
+      assert.notEqual(after, colour)
+      assert.equal(topAfter, top)
+    },
+    true,
+  )
+})
+
 const split = (
   words: string,
   target: 'words' | 'letters' | 'lines',

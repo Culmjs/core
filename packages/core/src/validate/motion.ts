@@ -157,7 +157,7 @@ function checkProgram(c: Ctx, e: Entry): void {
       for (const step of steps)
         step.target = presetTarget(e.w, step.target, e.ns)
       checkTargets(e.w, steps, say)
-      checkBlur(e.w, steps, say)
+      checkBlur(c, e.w, steps, say)
       checkFollowMotion(e.w, steps, say)
       // Internal composition copy: retain the preset name (its declared tier is a floor)
       // alongside the exact checked steps, so the ordinary ID maps retarget them.
@@ -171,7 +171,7 @@ function checkProgram(c: Ctx, e: Entry): void {
   checkSteps(m.steps, say)
   if (c.out.length === before) {
     checkTargets(e.w, m.steps as Step[], say)
-    checkBlur(e.w, m.steps as Step[], say)
+    checkBlur(c, e.w, m.steps as Step[], say)
     checkFollowMotion(e.w, m.steps as Step[], say)
   }
 }
@@ -197,11 +197,21 @@ function ownFilter(n: Node | undefined): boolean {
 
 /** An animated blur writes `filter`, and its fill keeps it after the motion ends,
  * so it would replace a filter of the target's own for good. Split units are
- * spans of their own and carry no filter. */
-function checkBlur(owner: Node, steps: Step[], say: Say) {
+ * spans of their own and carry no filter, and a path target blurs the path, not
+ * the shape. A use is as filtered as its component's root, with the use's own
+ * overrides of it. */
+function checkBlur(c: Ctx, owner: Node, steps: Step[], say: Say) {
+  const filtered = (n: Node | undefined) => {
+    const r = n?.kind === 'instance' && c.comps.get(n.component as string)?.root
+    return r
+      ? ownFilter(r) || ownFilter({ ...r, ...n.overrides?.[r.id] })
+      : ownFilter(n)
+  }
   steps.forEach((s, i) => {
     if (!('blur' in s.from)) return
-    if (stepTargets(owner, s).some(ownFilter))
+    const t = s.target
+    if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
+    if (stepTargets(owner, s).some(filtered))
       say(
         "A blur entrance would replace this node's own filter (its filter style, a flip's blur, or a shape's shadow, blur or grain), and it stays after the motion ends.",
         `motion.steps.${i}.from.blur`,

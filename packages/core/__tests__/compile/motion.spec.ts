@@ -881,6 +881,73 @@ test('a per-unit hover needs a motion that splits the text into letters or words
   assert.equal(sceneOf(plain.html).text?.letters, '')
 })
 
+test('a blur entrance on a path, or on an instance with a filtered root, follows the target', () => {
+  const blurTo = (target: Step['target']): Motion => ({
+    trigger: 'enter-view',
+    steps: [
+      {
+        target,
+        from: { opacity: 0, blur: 8 },
+        to: { opacity: 1, blur: 0 },
+        durationMs: 600,
+        ease: 'ease-out',
+      },
+    ],
+  })
+  // The blur lands on the path, not on the shape's own filter.
+  const dot = (target: Step['target']) => ({
+    ...node('dot', 'shape'),
+    props: { geometry: { type: 'path' as const, d: 'M0 0L10 10' }, blur: 2 },
+    motion: blurTo(target),
+  })
+  page(siteWith([dot('path')]))
+  const inner = {
+    ...node('wrap', 'shape', [
+      { ...dot('self'), slot: { x: 0, y: 0, w: 20, h: 20 } },
+    ]),
+    props: { geometry: { type: 'group' as const } },
+  }
+  inner.children![0].motion = undefined
+  page(
+    siteWith([
+      {
+        ...inner,
+        motion: blurTo({ id: 'dot', part: 'path' }),
+      },
+    ]),
+  )
+  refusedAt(siteWith([dot('self')]), 'motion.steps.0.from.blur')
+  // A use is as filtered as its component's root.
+  const root = node('panel', 'column', [text('title', 'Reed')])
+  root.style = { base: { filter: { grayscale: 1 } } }
+  const doc = (r: Node, use: Partial<Node> = {}) =>
+    siteWith(
+      [
+        {
+          ...node('hero', 'column', [
+            { ...node('use', 'instance'), component: 'card', ...use },
+          ]),
+          motion: blurTo({ id: 'use' }),
+        },
+      ],
+      {
+        components: [
+          { id: 'card', name: 'Card', root: r, props: [], variants: [] },
+        ],
+      },
+    )
+  refusedAt(doc(root), 'motion.steps.0.from.blur')
+  const plain = node('panel', 'column', [text('title', 'Reed')])
+  page(doc(plain))
+  // An override on the use sets the filter.
+  refusedAt(
+    doc(plain, {
+      overrides: { panel: { style: { base: { filter: { grayscale: 1 } } } } },
+    }),
+    'motion.steps.0.from.blur',
+  )
+})
+
 test('a blur entrance is refused where it would replace the node’s own filter', () => {
   const entrance = (target: Step['target'] = 'self'): Motion => ({
     trigger: 'enter-view',
