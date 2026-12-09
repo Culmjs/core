@@ -303,14 +303,17 @@ export function prepareStyles(
     const reversed = props.reversed === true
     // `expand` runs before compiling, so the children are the real items.
     const count = w.children?.length ?? 0
-    if (w.kind === 'embed') {
-      const h =
-        typeof props.provider === 'string' &&
-        Object.hasOwn(EMBEDS, props.provider)
-          ? EMBEDS[props.provider].h
-          : undefined
-      if (h) r.base.push(`aspect-ratio:auto;height:${h}px`)
-    }
+    const embed =
+      w.kind === 'embed' &&
+      typeof props.provider === 'string' &&
+      Object.hasOwn(EMBEDS, props.provider)
+        ? EMBEDS[props.provider]
+        : undefined
+    // A form has no frame until a host's script adds one, so it is a compact link until then (the frame's height is the `more` rule below).
+    if (embed?.h)
+      r.base.push(
+        `aspect-ratio:auto;${embed.form ? 'min-height:120px' : `height:${embed.h}px`}`,
+      )
     if (
       w.kind === 'image' &&
       typeof props.fit === 'string' &&
@@ -856,6 +859,11 @@ export function prepareStyles(
       more.push({
         key: 'icon-fill',
         rules: cls => `.${cls}>svg{width:100%;height:100%}`,
+      })
+    if (embed?.form && embed.h)
+      more.push({
+        key: `embed-form|${embed.h}`,
+        rules: cls => `.${cls}:has(iframe){height:${embed.h}px}`,
       })
     const lh =
       w.kind === 'menu' ? declsOf(st).flatMap(d => d.linkHover ?? []) : []

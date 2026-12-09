@@ -35,7 +35,7 @@ function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
     el(
       'a',
       {
-        class: 's-embed-go',
+        class: spec.form ? 's-embed-go s-embed-form' : 's-embed-go',
         href: src,
         target: '_blank',
         rel: 'noopener noreferrer',

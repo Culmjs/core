@@ -2441,3 +2441,37 @@ test("a centred button's reset writes border:0 and font-weight:inherit only wher
   // no paint, no reset
   assert.doesNotMatch(baseRule({}), /border:0|font-weight:inherit/)
 })
+
+const embedNode = (provider: string, id: string): Node => ({
+  id: 'e',
+  kind: 'embed',
+  name: 'e',
+  slot: {},
+  props: { provider, id },
+})
+
+test('a form embed is a compact link until a frame arrives, then takes its provider height', () => {
+  const { css, classOf } = compileStyles(
+    { ...page, children: [embedNode('tally', 'wMqXoQ')] },
+    ctx(),
+  )
+  const c = classOf.get('e')!
+  assert.ok(css.includes(`.${c}{aspect-ratio:auto;min-height:120px}`))
+  const has = `.${c}:has(iframe){height:500px}`
+  assert.ok(css.includes(has))
+  assert.ok(!css.replace(has, '').includes('height:500px'))
+})
+
+test('a youtube embed keeps its beta.3 rule', () => {
+  const { css, classOf } = compileStyles(
+    { ...page, children: [embedNode('youtube', 'dQw4w9WgXcQ')] },
+    ctx(),
+  )
+  const c = classOf.get('e')!
+  assert.ok(
+    css.includes(
+      `.${c}{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden}`,
+    ),
+  )
+  assert.doesNotMatch(css, /has\(iframe\)|min-height:120px/)
+})

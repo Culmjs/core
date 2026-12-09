@@ -76,6 +76,8 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
     ':where(.s-embed-go) :where(span){position:relative;padding:8px 14px;border-radius:999px;background:rgb(0 0 0/.65)}',
     'embed',
   ],
+  // A form embed's link without a host: the page's own ink, not a dark box.
+  [':where(.s-embed-form){background:var(--s-ink);color:var(--s-bg)}', 'embed'],
   [
     ':where(.s-embed) :where(iframe){position:absolute;inset:0;width:100%;height:100%;border:0}',
     'embed',

@@ -34,6 +34,8 @@ const beta3Base = () => {
   return css.slice(at, at + 4505)
 }
 const all = new Set(BASE_GROUPS)
+const FORM_LINK =
+  ':where(.s-embed-form){background:var(--s-ink);color:var(--s-bg)}'
 
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))
@@ -47,11 +49,14 @@ test("every page keeps beta.3's element tree", () => {
     sameTree(pageOf(doc(), mode), beta3(name))
 })
 
-test("baseCss with every group equals beta.3's BASE_CSS", () => {
+test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rule", () => {
   const was = beta3Base()
   assert.equal(Buffer.byteLength(was), 4505)
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
-  assert.equal(baseCss(all), was)
+  // the one rule beta.4 adds to the embed group, right after the link's rules
+  const at = was.indexOf(':where(.s-embed) :where(iframe)')
+  assert.equal(baseCss(all), was.slice(0, at) + FORM_LINK + was.slice(at))
+  assert.equal(baseCss(all).length, was.length + FORM_LINK.length)
 })
 
 test('a page writes only the base groups its markup uses', () => {
