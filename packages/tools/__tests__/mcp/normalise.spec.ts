@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRegistry, emptySite } from '@culmjs/core'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { buildWrite, diagnose } from '../../src/jsx/write.ts'
+import { buildRequest } from '../../src/jsx/batch.ts'
 
 type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const registry = createRegistry()
@@ -459,4 +460,77 @@ test('translate becomes move in any layer, and JSX transform strings are read', 
     x: { n: -2, unit: 'px' },
     y: { n: -2, unit: 'px' },
   })
+})
+
+test('fetchFonts: a bare family name on a folder site is a Google family, with italics when the site holds italic text', () => {
+  const theme = [
+    { op: 'theme', value: { headingFont: 'Newsreader', bodyFont: 'DM Sans' } },
+  ]
+  const fontsOf = (d: typeof doc, opts: Obj) => {
+    const b = buildRequest(d, registry, { ops: theme }, opts)
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    return b.ops.find(o => o.op === 'setFonts')!.fonts as unknown[]
+  }
+  assert.deepEqual(
+    fontsOf(doc, { convert: true, fetchFonts: true }).slice(0, 2),
+    [
+      { google: 'Newsreader', weights: [400, 600, 700] },
+      { google: 'DM Sans', weights: [400, 600, 700] },
+    ],
+  )
+  assert.deepEqual(fontsOf(doc, { convert: true }).slice(0, 2), [
+    'cat:newsreader',
+    'cat:dm-sans',
+  ])
+  // italic text anywhere in the site asks for the italic faces
+  const home = doc.pages.find(p => p.id === 'home')!
+  const withItalic = {
+    ...doc,
+    pages: doc.pages.map(p =>
+      p === home
+        ? {
+            ...p,
+            root: {
+              ...p.root,
+              children: [
+                {
+                  id: 'it',
+                  kind: 'text',
+                  props: {
+                    level: 'p',
+                    runs: [{ text: 'x', style: { italic: true } }],
+                  },
+                },
+              ],
+            },
+          }
+        : p,
+    ),
+  } as typeof doc
+  assert.deepEqual(
+    fontsOf(withItalic, { convert: true, fetchFonts: true }).slice(0, 2),
+    [
+      { google: 'Newsreader', weights: [400, 600, 700], italic: true },
+      { google: 'DM Sans', weights: [400, 600, 700], italic: true },
+    ],
+  )
+  // a node's bare family is `up:` too, and italic text written in the same batch counts
+  const b = buildWrite(
+    doc,
+    registry,
+    {
+      page: 'home',
+      jsx: '<Text level="p" style={{ font: "Open Sans", italic: true }}>d</Text>',
+    },
+    { convert: true, fetchFonts: true },
+  )
+  assert.ok(b.ok)
+  assert.equal(
+    (b.ops.find(o => o.op === 'add')!.node as Obj).style.base.font,
+    'up:open-sans',
+  )
+  assert.deepEqual(
+    (b.ops.find(o => o.op === 'setFonts')!.fonts as unknown[]).slice(-1),
+    [{ google: 'Open Sans', weights: [400, 700], italic: true }],
+  )
 })

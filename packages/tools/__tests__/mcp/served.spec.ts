@@ -308,14 +308,14 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
-      write: { description: 915, schema: 2602 },
+      write: { description: 967, schema: 2602 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6549,
+    codexListing: 6601,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -337,7 +337,7 @@ test('first_write_facts: the write description says what a first write needs, an
   )
   assert.match(
     write,
-    /theme\.value keys: brand, ink, bg, headingFont, bodyFont, corners \(px number or "square"\), dark\./,
+    /theme\.value keys: brand, ink, bg, headingFont, bodyFont \("google:Family"; a bare name too on a folder site\), corners \(px number or "square"\), dark\./,
   )
 })
 
@@ -397,7 +397,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [156, 156, 147, 156],
-    'write.description': [915, 909, 818, 915],
+    'write.description': [967, 961, 870, 967],
     'write.schema': [2602, 2524, 2520, 2602],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
@@ -461,7 +461,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1023, 1017, 926, 915],
+    'write.description': [1075, 1069, 978, 967],
     'write.schema': [3386, 3308, 3304, 2602],
     'describe reply': [3329, 3025, 2725, 3329],
   },

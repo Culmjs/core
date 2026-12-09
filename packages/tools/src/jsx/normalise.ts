@@ -38,6 +38,8 @@ export type Cx = {
   needs: Map<string, FontNeed | 'cat'>
   /** The compact write: values the full profile refuses are converted, with a warning. */
   convert?: boolean
+  /** A folder site fetches Google families: a bare family name of the built-in catalogue is a Google family (`up:`), not `cat:`. */
+  fetchFonts?: boolean
   /** True when updating an existing node in place (its kind cannot be rewritten from box to column). */
   fixedKind?: boolean
 }
@@ -487,8 +489,14 @@ function fontValue(x: Ctx, v: unknown): Out {
     return DROP
   }
   slug = fontSlug(family)
-  if (Object.hasOwn(FONTS, slug)) {
-    const ref = `cat:${slug}`
+  const catRef = `cat:${slug}`
+  if (
+    Object.hasOwn(FONTS, slug) &&
+    (!c.fetchFonts ||
+      (c.doc.fonts as string[]).includes(catRef) ||
+      c.siteRefs.has(catRef))
+  ) {
+    const ref = catRef
     if (
       !(c.doc.fonts as string[]).includes(ref) &&
       !c.siteRefs.has(ref) &&

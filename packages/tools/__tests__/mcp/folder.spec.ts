@@ -273,6 +273,21 @@ test('apply with a google font commits up:roboto-slab; plan with the same batch 
   assert.equal(site.look.headingFont, 'up:roboto-slab')
 })
 
+test('write theme with a bare family name fetches it from Google on a folder site, and build is ok', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const w = await call('write', {
+    baseRevision: n,
+    theme: { headingFont: 'Lato' },
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.ok(await isDir(join(dir, 'fonts/lato')))
+  assert.ok((await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')).length)
+  const b = await call('build')
+  assert.equal(b.error, false, JSON.stringify(b.json))
+})
+
 test('a failed fetch leaves the revision as it was, and the retry against a healthy fake succeeds', async () => {
   const dir = await copyFixture('site-basic')
   const { call, project } = await serve(dir, undefined, { hosts: fake.hosts })

@@ -89,7 +89,13 @@ export function buildRequest(
   registry: Registry,
   a: Input,
   /** `convert`: the compact write, which turns values the full profile refuses into the ones it accepts, with a warning. `live` and `gpu`: false where the write is not offered those ops, so a refusal does not name them. */
-  opts: { convert?: boolean; live?: boolean; gpu?: boolean } = {},
+  opts: {
+    convert?: boolean
+    live?: boolean
+    gpu?: boolean
+    /** A folder site fetches Google families: a bare family name is written as `google:`. */
+    fetchFonts?: boolean
+  } = {},
 ): Built {
   const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
   const hasSource =
@@ -456,6 +462,7 @@ export function buildRequest(
       needs,
       warns: out.warnings,
       convert: opts.convert,
+      fetchFonts: opts.fetchFonts,
       fixedKind: true,
     })
     if (inheritedLevel) delete w.props.level

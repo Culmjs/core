@@ -125,7 +125,11 @@ function siteOps(
     refs: Record<string, 'heading' | 'body'>,
   ) => Record<'heading' | 'body', number[]>,
   theme?: unknown,
-  conv: { convert?: boolean; say?: (message: string) => void } = {},
+  conv: {
+    convert?: boolean
+    fetchFonts?: boolean
+    say?: (message: string) => void
+  } = {},
 ): Obj[] {
   if (el.children.length || el.text !== undefined || el.parts)
     throw new JsxError('<Site /> holds nothing between the tags.', el.at)
@@ -158,7 +162,7 @@ function siteOps(
       const family = firstFamily(value)
       fonts[role] = family.startsWith('sys:')
         ? family
-        : Object.hasOwn(FONTS, fontSlug(family))
+        : Object.hasOwn(FONTS, fontSlug(family)) && !conv.fetchFonts
           ? `cat:${fontSlug(family)}`
           : `google:${family}`
     }
@@ -385,6 +389,27 @@ const findParent = (n: Node, id: string): Node | undefined => {
   }
 }
 
+/** Whether the site holds italic text after the ops: a run or a decl layer with `italic: true`, in the document or in the ops (a font entry's own `italic` is not text). */
+export function usesItalic(doc: SiteDocument, ops: Obj[]): boolean {
+  const walk = (v: unknown): boolean =>
+    Array.isArray(v)
+      ? v.some(walk)
+      : isObj(v) && (v.italic === true || Object.values(v).some(walk))
+  return walk(doc) || ops.some(o => o.op !== 'setFonts' && walk(o))
+}
+
+/** The Google families a write adds get their italic faces when the site uses italic text. shortcut: italic text added later, under a family fetched earlier, does not refetch its italic face; upgrade when the writer can read held fonts. */
+export function italicFonts(ops: Obj[], doc: SiteDocument): void {
+  if (!ops.some(o => o.op === 'setFonts') || !usesItalic(doc, ops)) return
+  for (const o of ops)
+    if (o.op === 'setFonts')
+      o.fonts = (o.fonts as unknown[]).map(f =>
+        isObj(f) && typeof f.google === 'string' && f.italic === undefined
+          ? { ...f, italic: true }
+          : f,
+      )
+}
+
 export function buildWrite(
   doc: SiteDocument,
   registry: Registry,
@@ -396,7 +421,7 @@ export function buildWrite(
     target?: string
     append?: boolean
   },
-  opts: { convert?: boolean } = {},
+  opts: { convert?: boolean; fetchFonts?: boolean } = {},
 ): Built {
   let els: El[]
   /** What the site's palette and text presets are synced to: the theme as written, or as converted. */
@@ -653,6 +678,7 @@ export function buildWrite(
     warns,
     needs,
     convert: opts.convert,
+    fetchFonts: opts.fetchFonts,
   })
 
   let site: Obj[] = []
@@ -667,6 +693,7 @@ export function buildWrite(
     try {
       site = siteOps(first, base, weightsByRole(all, doc), theme, {
         convert: opts.convert,
+        fetchFonts: opts.fetchFonts,
         say: message =>
           warns.push({
             message,
@@ -827,9 +854,11 @@ export function buildWrite(
     made.byId.forEach((w, id) => byId.set(id, w))
     made.kinds.forEach((k, id) => kinds.set(id, k))
   }
+  const ops = entries.map(e => e.op)
+  if (opts.fetchFonts) italicFonts(ops, doc)
   return {
     ok: true,
-    ops: entries.map(e => e.op),
+    ops,
     trees: specs.map(sp => sp.tree),
     ...(target !== undefined ? { target } : {}),
     plan: { entries, byId, kinds },
