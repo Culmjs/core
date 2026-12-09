@@ -235,6 +235,28 @@ export function checkStates(
       }
     }
   }
+  // The list tools' settings are written as `data-s-<name>`, which a state of that name on this node or around it also writes, and the states
+  // script finds a state by the nearest such attribute. A button's words are written in a `data-s-label` span as well.
+  const claims: [string, string, string[]][] = [
+    ['props.tag', 'tag', ['tag']],
+    ['bind.tag', 'tag', ['tag']],
+    ['props.chunk', 'chunk', ['chunk']],
+    ['props.done', 'done', ['done', 'label']],
+    ['props.busy', 'busy', ['busy', 'label']],
+  ]
+  for (const [path, prop, names] of claims) {
+    const [from, key] = path.split('.')
+    const set = isObj(w[from as 'props' | 'bind'])
+      ? w[from as 'props' | 'bind']!
+      : {}
+    if (set[key!] === undefined) continue
+    const name = names.find(n => stateIn(c, t, e, n))
+    if (name)
+      say(
+        `Its ${prop} is written as data-s-${name}, which the state "${name}" held here also uses; rename the state.`,
+        path,
+      )
+  }
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
       say(`Its triggers are not a list of at most ${MAX_TRIGGERS}.`, 'on')

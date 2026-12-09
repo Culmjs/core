@@ -283,3 +283,56 @@ test('a surface runs no page script, so it refuses the new actions', () => {
     )
   }
 })
+
+test('a tool prop is refused next to a state of the name it is written as, on the node or under a holder', () => {
+  const state = (name: string) => [
+    { name, values: 'on-off' as const, initial: 'off' as const },
+  ]
+  const holder = (name: string, ...kids: Node[]): Node => ({
+    ...node('hold', 'column', kids),
+    state: state(name),
+  })
+  const here = (n: Node, name: string): Node => ({ ...n, state: state(name) })
+  const rule = (name: string, prop: string) =>
+    new RegExp(`${prop}.*${name}|${name}.*${prop}`)
+  const refused = (doc: SiteDocument, id: string, path: string, re: RegExp) => {
+    refusedAt(doc, id, path)
+    const hit = validateSite(doc, reg).find(
+      p => p.nodeId === id && p.path === path,
+    )
+    assert.match(hit!.message, re)
+    assert.match(hit!.message, /rename/i)
+  }
+  const list = (props: Node['props']): Node => rows('rows', props)
+  // [state name, node that carries the prop, its path, the prop's name]
+  const cases: [string, () => Node, string, string][] = [
+    ['tag', () => btn('x', [], { tag: 'ai' }), 'props.tag', 'tag'],
+    [
+      'tag',
+      () => ({
+        ...node('x', 'box'),
+        bind: { tag: { from: 'site', field: 'a' } },
+      }),
+      'bind.tag',
+      'tag',
+    ],
+    ['done', () => btn('x', [], { done: 'Done' }), 'props.done', 'done'],
+    ['label', () => btn('x', [], { done: 'Done' }), 'props.done', 'done'],
+    ['busy', () => btn('x', [], { busy: 'Busy' }), 'props.busy', 'busy'],
+    ['label', () => btn('x', [], { busy: 'Busy' }), 'props.busy', 'busy'],
+    ['chunk', () => list({ chunk: 2 }), 'props.chunk', 'chunk'],
+  ]
+  for (const [name, make, path, prop] of cases) {
+    const target = make()
+    const id = target.id === 'rows' ? 'rows' : 'x'
+    // on the same node
+    refused(siteWith([here(target, name)]), id, path, rule(name, prop))
+    // under a holder
+    refused(siteWith([holder(name, make())]), id, path, rule(name, prop))
+  }
+  // an unrelated state beside the same props is fine
+  for (const [, make] of cases)
+    passes(siteWith([holder('mode', make())]), 'mode')
+  // and so is the state alone, with no such prop
+  passes(siteWith([holder('tag', text('t', 'Words'))]), 'state only')
+})

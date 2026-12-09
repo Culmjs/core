@@ -68,20 +68,25 @@ test('a page with no new action loads no tools script, and its HTML equals beta.
 })
 
 test('a state named like a tool setting is still a state: its attribute and the states script stay as in beta.2', () => {
-  // captured from v0.0.1-beta.2: a holder of the state `busy` and nothing else loads the states script
-  const f = JSON.parse(
+  // captured from v0.0.1-beta.2: a holder of that state and nothing else loads the states script
+  const all = JSON.parse(
     readFileSync(new URL('./listTools-state.json', import.meta.url), 'utf8'),
-  ) as { children: Node[] }
-  const before = readFileSync(
-    new URL('./listTools-state.html.txt', import.meta.url),
-    'utf8',
-  )
-  const r = compile(siteWith(f.children))
-  assert.equal(r.html, before)
-  assert.deepEqual(
-    r.scripts.map(s => s.name),
-    ['base', 'states'],
-  )
+  ) as Record<string, { children: Node[] }>
+  assert.deepEqual(Object.keys(all), ['tag', 'done', 'busy', 'chunk', 'label'])
+  for (const [name, f] of Object.entries(all)) {
+    const before = readFileSync(
+      new URL(`./listTools-state-${name}.html.txt`, import.meta.url),
+      'utf8',
+    )
+    const r = compile(siteWith(f.children))
+    assert.equal(r.html, before, name)
+    assert.ok(r.html.includes(`data-s-${name}="on"`), name)
+    assert.deepEqual(
+      r.scripts.map(s => s.name),
+      ['base', 'states'],
+      name,
+    )
+  }
 })
 
 test('a page with a new action loads _culm/tools.js by hash, listed in its policy', () => {

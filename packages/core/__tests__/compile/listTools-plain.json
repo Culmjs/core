@@ -168,6 +168,16 @@
           "name": "tag",
           "values": ["a", "b"],
           "initial": "a"
+        },
+        {
+          "name": "chunk",
+          "values": "on-off",
+          "initial": "off"
+        },
+        {
+          "name": "label",
+          "values": ["a", "b"],
+          "initial": "b"
         }
       ]
     }
