@@ -48,6 +48,7 @@ export const PAGE_KEYS = fieldsOf<Page>({
   title: true,
   slug: true,
   icon: true,
+  navLabel: true,
   on: true,
   inMenu: true,
   inFooter: true,
@@ -190,6 +191,16 @@ export function checkDocument(
           )
       for (const k of ['title', 'icon'] as const)
         if (!isStr(p[k])) bad(`A page ${k} must be text.`, `${at}.${k}`)
+      if (
+        p.navLabel !== undefined &&
+        (!isStr(p.navLabel, 60) ||
+          !p.navLabel ||
+          p.navLabel !== p.navLabel.trim())
+      )
+        bad(
+          'A page navLabel is 1 to 60 characters of text, with no space at either end.',
+          `${at}.navLabel`,
+        )
       for (const k of ['on', 'inMenu', 'inFooter'] as const)
         if (typeof p[k] !== 'boolean')
           bad(`A page ${k} must be on or off.`, `${at}.${k}`)

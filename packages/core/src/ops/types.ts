@@ -113,6 +113,7 @@ export type Op =
       inMenu?: boolean
       inFooter?: boolean
       icon?: string
+      navLabel?: string
     }
   | { op: 'removePage'; page: string }
   | {
@@ -124,6 +125,8 @@ export type Op =
       inMenu?: boolean
       inFooter?: boolean
       icon?: string
+      /** `null` takes it away. */
+      navLabel?: string | null
     }
   | { op: 'movePage'; page: string; index: number }
   | {

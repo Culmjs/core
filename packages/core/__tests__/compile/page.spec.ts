@@ -82,6 +82,19 @@ test('the head holds the charset, the script policy, the viewport, the title and
   assert.ok(head.includes('.s-site{--s-brand:'), 'the look')
 })
 
+test('a menu entry shows the page navLabel while the title stays the page title', () => {
+  const mn = { ...node('mn', 'menu'), props: { which: 'menu' } }
+  const doc = siteWith([mn], {
+    name: 'Ada',
+    title: 'Selected writing 2010–2026',
+  })
+  doc.pages[0] = { ...doc.pages[0], inMenu: true, navLabel: 'Writing' }
+  const r = page(doc)
+  assert.match(r.html, /<a[^>]*>Writing<\/a>/)
+  assert.ok(!/<a[^>]*>Selected writing/.test(r.html))
+  assert.ok(r.html.includes('<title>Selected writing 2010–2026 · Ada</title>'))
+})
+
 test('a favicon is one icon link in the head at the file address; without one the page is the same bytes', () => {
   const doc = siteWith([text('t', 'Hi')])
   const links = {

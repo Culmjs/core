@@ -128,6 +128,16 @@ test('INVALID_DOCUMENT: a slug is a site path beginning with a slash', () => {
     assert.equal(at(slug)[0]?.path, 'pages.0.slug', JSON.stringify(slug))
 })
 
+test('INVALID_DOCUMENT: a page navLabel is 1 to 60 trimmed characters', () => {
+  const p = base().pages[0]
+  const at = (navLabel: unknown) =>
+    validateSite({ ...base(), pages: [{ ...p, navLabel } as never] }, reg)
+  for (const ok of ['Writing', 'x', 'a'.repeat(60)])
+    assert.deepEqual(at(ok), [], ok)
+  for (const bad of ['', ' ', ' Writing', 'Writing ', 'a'.repeat(61), 3])
+    assert.equal(at(bad)[0]?.path, 'pages.0.navLabel', JSON.stringify(bad))
+})
+
 test('INVALID_DOCUMENT: name, header, footer, components, fonts, look, styles and languages', () => {
   const bad = (more: object) => codes({ ...base(), ...more })
   assert.ok(bad({ name: 3 }).includes('INVALID_DOCUMENT'))

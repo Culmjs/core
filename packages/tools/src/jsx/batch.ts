@@ -843,6 +843,7 @@ export function buildRequest(
             'inMenu',
             'inFooter',
             'icon',
+            'navLabel',
           ],
           path,
         )
@@ -858,7 +859,17 @@ export function buildRequest(
       case 'setPage': {
         fields(
           edit,
-          ['op', 'page', 'title', 'slug', 'on', 'inMenu', 'inFooter', 'icon'],
+          [
+            'op',
+            'page',
+            'title',
+            'slug',
+            'on',
+            'inMenu',
+            'inFooter',
+            'icon',
+            'navLabel',
+          ],
           path,
         )
         project([{ ...edit }], path)

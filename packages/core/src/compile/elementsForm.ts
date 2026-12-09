@@ -163,7 +163,7 @@ function menu(b: Build): HtmlNode | null {
         'aria-current': pg.id === ctx.current ? 'page' : undefined,
       },
       // `icons: on` draws each page's own icon above its name; the name stays the link's words
-      [p.icons === 'on' && glyph(pg.icon), pg.title],
+      [p.icons === 'on' && glyph(pg.icon), pg.navLabel ?? pg.title],
     ),
   )
   if (all !== undefined)
@@ -179,7 +179,9 @@ function menu(b: Build): HtmlNode | null {
         [
           typeof p.viewAllLabel === 'string' && p.viewAllLabel
             ? p.viewAllLabel
-            : (allPage?.title ?? 'View all'),
+            : allPage
+              ? (allPage.navLabel ?? allPage.title)
+              : 'View all',
         ],
       ),
     )

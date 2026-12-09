@@ -837,6 +837,8 @@ export type Page = {
   title: string
   slug: string
   icon: string
+  /** The words of its menu entries, 1 to 60 characters; `title` when unset. The `<title>`, breadcrumbs and llms.txt keep `title`. */
+  navLabel?: string
   on: boolean
   inMenu: boolean
   inFooter: boolean

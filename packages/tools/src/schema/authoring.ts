@@ -494,6 +494,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         inMenu: { type: 'boolean' },
         inFooter: { type: 'boolean' },
         icon: str,
+        navLabel: { type: 'string', minLength: 1, maxLength: 60 },
         root: ref('node'),
       },
       required: ['root'],

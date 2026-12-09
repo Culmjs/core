@@ -12,15 +12,15 @@ A site is one versioned JSON document. A folder site states the version as `sche
 
 The document holds the pages and what they share.
 
-| Part                      | Holds                                                                                          |
-| ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `schemaVersion`           | Which stored structure the document uses. Today it is 2                                        |
-| `pages`                   | Each page has an id, a title, a slug and a root node                                           |
-| `header`, `footer`        | A node tree each, shared by every page                                                         |
-| `components`              | Reusable trees. An `instance` node points at one                                               |
-| `fonts`, `styles`, `look` | Fonts in use, named styles (colours, text styles, spacing, shadows) and the site's look tokens |
-| `languages`               | Language codes and direction                                                                   |
-| `agents`                  | Optional: whether the site's declared tools are on ([app/actions.md](app/actions.md))          |
+| Part                      | Holds                                                                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion`           | Which stored structure the document uses. Today it is 2                                                                                      |
+| `pages`                   | Each page has an id, a title, a slug and a root node; `navLabel` (1 to 60 characters) is the words of its menu entries in place of the title |
+| `header`, `footer`        | A node tree each, shared by every page                                                                                                       |
+| `components`              | Reusable trees. An `instance` node points at one                                                                                             |
+| `fonts`, `styles`, `look` | Fonts in use, named styles (colours, text styles, spacing, shadows) and the site's look tokens                                               |
+| `languages`               | Language codes and direction                                                                                                                 |
+| `agents`                  | Optional: whether the site's declared tools are on ([app/actions.md](app/actions.md))                                                        |
 
 A page slug is a site path. It begins with `/`, the home page is exactly `/`, and each segment uses lowercase letters, digits and dashes. `compileSite` reports a problem when no page that is switched on has the slug `/`, and still returns the files, so a preview can show a site that has no home page yet.
 

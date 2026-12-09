@@ -123,6 +123,8 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 }
 ```
 
+A page may also hold `"navLabel"`, 1 to 60 characters with no space at either end. Its menu entries (header and footer) show it in place of `title`; the `<title>`, breadcrumbs and `llms.txt` keep `title`.
+
 File names are free. When `addPage` creates a page file, it names it from the slug with each `/` after the first replaced by `-` (`/a/b` becomes `a-b.json`), and `home.json` for `/`. A name already taken gets `-2`.
 
 A page that is on and whose first slug segment is `assets`, `_fonts` or `culm-manifest.json` would collide with what a build writes, and is refused with the file and line of the slug.

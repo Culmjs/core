@@ -398,6 +398,31 @@ test('setInstance edits the keys of that one use', async () => {
   assert.ok(k.edits.write['pages/home.json']!.includes('"note": "Early"'))
 })
 
+test('navLabel round-trips through setPage, the file and a null that removes it', async () => {
+  const fileOf = async (dir: string) =>
+    parseFile(await read(dir, 'pages/menu.json')).value as { navLabel?: string }
+  const pageOf = (r: Awaited<ReturnType<typeof run>>) =>
+    r.again.doc!.pages.find(p => p.id === 'menu')!
+  const set = await run([{ op: 'setPage', page: 'menu', navLabel: 'Eat' }])
+  assert.equal((await fileOf(set.dir)).navLabel, 'Eat')
+  assert.equal(pageOf(set).navLabel, 'Eat')
+  const gone = await run(
+    [{ op: 'setPage', page: 'menu', navLabel: null }],
+    async dir => {
+      const f = join(dir, 'pages/menu.json')
+      await writeFile(
+        f,
+        (await readFile(f, 'utf8')).replace(
+          '"id"',
+          '"navLabel": "Eat",\n  "id"',
+        ),
+      )
+    },
+  )
+  assert.ok(!('navLabel' in (await fileOf(gone.dir))))
+  assert.equal(pageOf(gone).navLabel, undefined)
+})
+
 test('addPage writes pages/<slug>.json ("/a/b" -> pages/a-b.json, "/" -> pages/home.json) and adds it to the pages list; a name that exists gets -2', async () => {
   const a = await run([
     { op: 'addPage', title: 'Deep', slug: '/a/b', page: 'ab' },

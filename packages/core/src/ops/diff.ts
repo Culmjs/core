@@ -188,7 +188,15 @@ function treeRows(t: Tree, a: Tree | undefined, b: Tree | undefined): Row[] {
   ]
 }
 
-const PAGE_FIELDS = ['title', 'slug', 'on', 'inMenu', 'inFooter', 'icon']
+const PAGE_FIELDS = [
+  'title',
+  'slug',
+  'on',
+  'inMenu',
+  'inFooter',
+  'icon',
+  'navLabel',
+]
 const COMPONENT_FIELDS = ['name', 'props', 'variants']
 
 /** Each id once, first one wins. */
