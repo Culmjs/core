@@ -88,7 +88,7 @@ column.card | color=brand
 - A setting is `key=value`, the value a bare word, a `"quoted"` text or JSON, or a bare `key` for `true`. `h1` to `h6` on a text node is its level. `$key=json` sets a node field other than `props`, such as `repeat` or `action`.
 - The text is last on the line and fills the kind's main setting: a text node's words, a button's or field's label, a details summary, an image's alt, an icon's name. It is bare when it starts with a letter from A to Z, a digit or `$` (but not `$key=`), and quoted otherwise (so `"Über uns"`).
 - `# Title` to `###### Title` is a heading. A line that is only text, bare or quoted, is a text node.
-- On a node line, `!name="description"` gives the node an action and `| key=value ...` at the end gives it a base style; both are sent as their own ops after the node's add. `^parent` or `^parent:index` on a top-level line puts it somewhere other than the end of the page.
+- On a node line, `!name="description"` gives the node an action and `| key=value ...`, written after the settings and before the text (`text.t | color=brand Hello`), gives it a base style; both are sent as their own ops after the node's add. `^parent` or `^parent:index` on a top-level line puts it somewhere other than the end of the page.
 - Other lines: `~id key=value` (setProps), `=id Text` (setText), `*id [@layer] key=value` (setStyle), `>id parent index` (move), `-id` (remove), `&block.id look [^parent[:index]]` (insertBlock), `%id key=value` (setBlockSetting), `!id name="description"` (setAction).
 - A line that starts with `{` is one op as JSON and is passed on as written.
 - Where an add or a block has no index, it goes after the parent's children as the surface holds them now, so a refused add does not shift the lines after it.
@@ -111,7 +111,7 @@ The ceilings are the same numbers. The 500 counts the ops sent to the surface, a
 
 ### Description
 
-`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, 1; the default text and `DESCRIBE_VERSION` do not change. A product that caches the text should key it on the spelling and the version together.
+`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, `OUTLINE_VERSION`, 2 (the default text has `DESCRIBE_VERSION`, also 2). A product that caches the text should key it on the spelling and the version together.
 
 ## Drawing the patches: one frame
 
@@ -132,12 +132,14 @@ To restore a surface, do not replay its stream. Use `surface.snapshot()` for a n
 
 The text holds, in order:
 
-1. `Culm surface description, version 1.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes).
+1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, and the `password` option of `field.input`. The Stage 9 figures were measured on version 1.
 2. The grammar: one op per line, a JSON object, one of the nine, with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
 3. The id rule: 1 to 20 lower-case letters or digits.
 4. The order rules (`ORDER_RULES`, exported), as above.
 5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`.
 6. The ceilings: the profile's elements and depth, and 500 ops in one stream.
+
+After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row or a column, with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the data line is dropped first, then the styles line.
 
 Example lines for blocks and settings are chosen by trying them on a fresh surface with the profile, so each example is one the surface accepts.
 

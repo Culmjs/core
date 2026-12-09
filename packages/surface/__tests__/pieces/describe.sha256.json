@@ -1,10 +1,10 @@
 {
-  "at": "cfa98ef",
+  "at": "beta.4 D5 (version 2 of both texts)",
   "of": "describeSurface(registry(), P, { spelling })",
   "length": {
-    "core": 4211,
-    "outline": 5251
+    "core": 4700,
+    "outline": 5668
   },
-  "core": "e5a5308949444c63dfc4a02b1c42686dfe59d4e087dac682302d389a28eb5a3c",
-  "outline": "f4ae7fa18b05f601b0ef2a69070b5067014c25fa87a0cebf9ddc8c24a7aa3d09"
+  "core": "8f316a50a09802c4fd10fce116e17ab01d3ca58df33afc419733482ae56a94d0",
+  "outline": "0848a9a8954955ce022a19f70471d5fb4d148e182bee7a775c021cbd5a5570b4"
 }
