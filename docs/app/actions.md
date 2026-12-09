@@ -33,6 +33,8 @@ A `tool` needs exactly one of these origins. An island node carries `acts` and n
 | Click trigger doing `open` or `close` of a layer, on a `button` with no `command` of its own | The button                 | None                                                                  | `page`           |
 | An act of an in-page island                                                                  | The island node, in `acts` | The act's declared inputs                                             | As declared      |
 
+A static form posts under at most four names (`name`, `email`, `subject`, `message`); two fields with one name refuse the tool. A live form names its parameters by `send` and has no such cap.
+
 - **A trigger-loaded tool is class `read`** when its live source is read with `GET` (the default) and none of the node's `then` or `else` replies stores a value, clears one or navigates. Otherwise it is `send`.
 - **A trigger-loaded live node needs exactly one firing node**: one other node whose `click` or `submit` trigger does `load` of it. `toolsOf` reports it as `fire`.
 - **A trigger-loaded tool has parameters only when the live node is itself a form**, because only a form can send a field. A form cannot also be the list that draws the rows, so today no document can both send a field's value and draw what comes back.
@@ -58,7 +60,7 @@ A `tool` needs exactly one of these origins. An island node carries `acts` and n
 | `select`, `text`, `textarea`, `color`, `asset` | `string`                          |
 | `link`                                         | no row: it cannot be an act input |
 
-A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`.
+A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`. A `select` input also lists its option values as `enum`, and a `number` input lists a finite `min` as `minimum` and a finite `max` as `maximum`; no other input carries these keys.
 
 ## What a built page carries
 

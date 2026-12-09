@@ -755,3 +755,31 @@ test('an element with several acts keeps the names its table lists', () => {
   assert.equal(lowerTools(none, [plan('q')]), undefined)
   assert.equal(writeHtml(none), '<div><div></div></div>')
 })
+
+test("an act input's enum and bounds reach the table", () => {
+  const [, start, , tone] = counter().settings!
+  const reg = registryWith(
+    counter({
+      acts: [
+        {
+          name: 'pick',
+          description: 'Picks.',
+          class: 'page',
+          input: [tone!, start!],
+        },
+      ],
+    }),
+  )
+  const doc = twoPages([island('chart', {}, { acts: ['pick'] })], [], {
+    agents: { tools: true },
+  })
+  const plans = toolPlans(doc, reg, 'home')
+  const out = lowerTools(tree(marked('pick')), plans)
+  assert.deepEqual(read(out)[0]!.i, {
+    type: 'object',
+    properties: {
+      tone: { type: 'string', description: 'Tone', enum: ['calm', 'bold'] },
+      start: { type: 'number', description: 'Start', minimum: 0, maximum: 10 },
+    },
+  })
+})

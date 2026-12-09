@@ -560,3 +560,46 @@ test('header and footer tools are validated even when the site has no pages, and
   ])
   assert.deepEqual(found(wsField), [bad('f')])
 })
+
+// An act's input schema lists a select's values and a number's bounds.
+const picking = (input: object[], name = 'pick') =>
+  registryWith(
+    counter({
+      acts: [
+        { name, description: 'Picks.', class: 'page', input: input as never },
+      ],
+    }),
+  )
+const pickDoc = () => site([island('chart', {}, { acts: ['pick'] })])
+const inputOf = (input: object[]) => {
+  const doc = pickDoc()
+  return toolsOf(doc, picking(input), doc.pages[0]!.id)[0]!.input
+}
+const settings = counter().settings!
+
+test('an act input gives a select its values and a number its bounds', () => {
+  const [, start, , tone] = settings
+  assert.deepEqual(inputOf([tone!, start!]), {
+    type: 'object',
+    properties: {
+      tone: { type: 'string', description: 'Tone', enum: ['calm', 'bold'] },
+      start: { type: 'number', description: 'Start', minimum: 0, maximum: 10 },
+    },
+  })
+})
+
+test('an act number without bounds and a text input carry neither key', () => {
+  assert.deepEqual(
+    inputOf([
+      { key: 'row', label: 'Row number, from 0', type: 'number' },
+      { key: 'label', label: 'Label', type: 'text' },
+    ]),
+    {
+      type: 'object',
+      properties: {
+        row: { type: 'number', description: 'Row number, from 0' },
+        label: { type: 'string', description: 'Label' },
+      },
+    },
+  )
+})

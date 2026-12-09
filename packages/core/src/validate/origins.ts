@@ -67,7 +67,13 @@ export type JsonSchema = {
   type: 'object'
   properties: Record<
     string,
-    { type: 'string' | 'number' | 'boolean'; description: string }
+    {
+      type: 'string' | 'number' | 'boolean'
+      description: string
+      enum?: string[]
+      minimum?: number
+      maximum?: number
+    }
   >
   required?: string[]
 }
@@ -367,6 +373,9 @@ type Param = {
   type: 'string' | 'number' | 'boolean'
   description: string
   required?: boolean
+  enum?: string[]
+  minimum?: number
+  maximum?: number
 }
 
 function schema(params: Param[]): JsonSchema {
@@ -374,7 +383,16 @@ function schema(params: Param[]): JsonSchema {
   return {
     type: 'object',
     properties: Object.fromEntries(
-      params.map(p => [p.name, { type: p.type, description: p.description }]),
+      params.map(p => [
+        p.name,
+        {
+          type: p.type,
+          description: p.description,
+          ...(p.enum && { enum: p.enum }),
+          ...(p.minimum !== undefined && { minimum: p.minimum }),
+          ...(p.maximum !== undefined && { maximum: p.maximum }),
+        },
+      ]),
     ),
     ...(required.length ? { required } : {}),
   }
@@ -395,6 +413,13 @@ function entries(f: Found): ToolEntry[] {
           name: s.key,
           type: settingType(s.type) as Param['type'],
           description: s.label,
+          ...(s.type === 'select' && {
+            enum: (s.options ?? []).map(o => o.value),
+          }),
+          ...(s.type === 'number' &&
+            Number.isFinite(s.min) && { minimum: s.min }),
+          ...(s.type === 'number' &&
+            Number.isFinite(s.max) && { maximum: s.max }),
         })),
       ),
     }))
