@@ -1,6 +1,6 @@
 {
   "name": "@culmjs/tools",
-  "version": "0.0.1-beta.2",
+  "version": "0.0.1-beta.3",
   "description": "The culm command line and tools: dev server, build, check, MCP server for Culm sites.",
   "keywords": [
     "culm",
@@ -56,7 +56,7 @@
     "postcss": "8.5.33"
   },
   "peerDependencies": {
-    "@culmjs/core": "0.0.1-beta.2"
+    "@culmjs/core": "0.0.1-beta.3"
   },
   "publishConfig": {
     "access": "public",
