@@ -13,7 +13,13 @@ import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, type FontNeed } from './normalise.ts'
 import type { Want } from './tree.ts'
-import { buildWrite, locate, previewOps, type Built } from './write.ts'
+import {
+  buildWrite,
+  italicFonts,
+  locate,
+  previewOps,
+  type Built,
+} from './write.ts'
 
 type Obj = Record<string, unknown>
 type Input = Parameters<typeof buildWrite>[2] & {
@@ -870,5 +876,7 @@ export function buildRequest(
     return !role || (!roles.has(role[1]!) && !!roles.add(role[1]!))
   })
   out.trees.push(tree)
+  // once, on the document after the whole batch: every op of the batch is seen
+  if (opts.fetchFonts) italicFonts(out.ops, doc)
   return out.errors.length ? { ok: false, problems: out.errors } : out
 }

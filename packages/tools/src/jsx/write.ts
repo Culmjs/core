@@ -398,14 +398,14 @@ export function usesItalic(doc: SiteDocument, ops: Obj[]): boolean {
   return walk(doc) || ops.some(o => o.op !== 'setFonts' && walk(o))
 }
 
-/** The Google families a write adds get their italic faces when the site uses italic text. shortcut: italic text added later, under a family fetched earlier, does not refetch its italic face; upgrade when the writer can read held fonts. */
+/** The Google families a write adds get their italic faces when the site uses italic text; `autoItalic` marks the request as Culm's own, so a family with no italic keeps its upright faces. shortcut: italic text added later, under a family fetched earlier, does not refetch its italic face; upgrade when the writer can read held fonts. */
 export function italicFonts(ops: Obj[], doc: SiteDocument): void {
   if (!ops.some(o => o.op === 'setFonts') || !usesItalic(doc, ops)) return
   for (const o of ops)
     if (o.op === 'setFonts')
       o.fonts = (o.fonts as unknown[]).map(f =>
         isObj(f) && typeof f.google === 'string' && f.italic === undefined
-          ? { ...f, italic: true }
+          ? { ...f, italic: true, autoItalic: true }
           : f,
       )
 }

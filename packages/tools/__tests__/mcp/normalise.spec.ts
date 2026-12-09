@@ -510,8 +510,18 @@ test('fetchFonts: a bare family name on a folder site is a Google family, with i
   assert.deepEqual(
     fontsOf(withItalic, { convert: true, fetchFonts: true }).slice(0, 2),
     [
-      { google: 'Newsreader', weights: [400, 600, 700], italic: true },
-      { google: 'DM Sans', weights: [400, 600, 700], italic: true },
+      {
+        google: 'Newsreader',
+        weights: [400, 600, 700],
+        italic: true,
+        autoItalic: true,
+      },
+      {
+        google: 'DM Sans',
+        weights: [400, 600, 700],
+        italic: true,
+        autoItalic: true,
+      },
     ],
   )
   // a node's bare family is `up:` too, and italic text written in the same batch counts
@@ -531,6 +541,80 @@ test('fetchFonts: a bare family name on a folder site is a Google family, with i
   )
   assert.deepEqual(
     (b.ops.find(o => o.op === 'setFonts')!.fonts as unknown[]).slice(-1),
-    [{ google: 'Open Sans', weights: [400, 700], italic: true }],
+    [
+      {
+        google: 'Open Sans',
+        weights: [400, 700],
+        italic: true,
+      },
+    ],
+  )
+})
+
+test('fetchFonts: italic is decided on the document after the whole batch, for a theme before the italic text and for an update', () => {
+  const italicRun = {
+    id: 'it',
+    kind: 'text',
+    props: { level: 'p', runs: [{ text: 'x', style: { italic: true } }] },
+  }
+  const fonts = (b: ReturnType<typeof buildRequest>) => {
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    return b.ops.flatMap(o => (o.op === 'setFonts' ? o.fonts : [])) as Obj[]
+  }
+  const opts = { convert: true, fetchFonts: true }
+  const theme = { op: 'theme', value: { headingFont: 'Newsreader' } }
+  const insert = { op: 'insert', node: italicRun }
+  for (const ops of [
+    [theme, insert],
+    [insert, theme],
+  ])
+    assert.deepEqual(
+      fonts(buildRequest(doc, registry, { page: 'home', ops }, opts)).filter(
+        f => f.google === 'Newsreader',
+      ),
+      [
+        {
+          google: 'Newsreader',
+          weights: [400, 600, 700],
+          italic: true,
+          autoItalic: true,
+        },
+      ],
+    )
+  // an update that names a font, on a site that already holds italic text
+  const home = doc.pages.find(p => p.id === 'home')!
+  const held = {
+    ...doc,
+    pages: doc.pages.map(p =>
+      p === home
+        ? {
+            ...p,
+            root: {
+              ...p.root,
+              children: [italicRun, ...(p.root.children ?? [])],
+            },
+          }
+        : p,
+    ),
+  } as typeof doc
+  const u = buildRequest(
+    held,
+    registry,
+    {
+      page: 'home',
+      ops: [{ op: 'update', id: 'it', style: { font: 'Open Sans' } }],
+    },
+    opts,
+  )
+  assert.deepEqual(
+    fonts(u).filter(f => f.google === 'Open Sans'),
+    [
+      {
+        google: 'Open Sans',
+        weights: [400, 700],
+        italic: true,
+        autoItalic: true,
+      },
+    ],
   )
 })

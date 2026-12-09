@@ -575,6 +575,8 @@ type Want = {
   family: string
   weights: number[]
   italic: boolean
+  /** The italic is Culm's own request (`autoItalic`), not the author's. */
+  auto: boolean
 }
 
 /**
@@ -662,6 +664,7 @@ export async function fetchFor(
         family: google,
         weights: weights as number[],
         italic,
+        auto: italic && f.autoItalic === true,
       })
     })
   })
@@ -736,14 +739,19 @@ export async function fetchFor(
         for (const wt of w.weights)
           for (const i of w.italic ? [0, 1] : [0])
             asked.set(`${i},${wt}`, [i as 0 | 1, wt])
+      const ask = (ps: Pair[]) =>
+        fetchFamily(ws[0]!.family, ps, held[slug], hosts, get)
       try {
-        const g = await fetchFamily(
-          ws[0]!.family,
-          [...asked.values()],
-          held[slug],
-          hosts,
-          get,
-        )
+        let g: Fetched | undefined
+        try {
+          g = await ask([...asked.values()])
+        } catch (e) {
+          // an italic Culm asked for itself, on a family with none, is dropped; the author's own is refused
+          if (!ws.every(w => !w.italic || w.auto)) throw e
+          const upright = [...asked.values()].filter(p => p[0] === 0)
+          if (upright.length === asked.size) throw e
+          g = await ask(upright)
+        }
         if (g) got.push(g)
       } catch (e) {
         return [

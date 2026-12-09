@@ -135,6 +135,19 @@ test('an italic the family lacks is FETCH_FAILED naming the family and status 40
   assert.deepEqual(await fontsDir(dir), [])
 })
 
+test('an italic Culm asked for itself (autoItalic) on a family with none keeps the upright faces', async () => {
+  const { dir, doc, o } = await site()
+  const r = await fetchFor(
+    dir,
+    doc,
+    set({ google: 'Mono Only', italic: true, autoItalic: true }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.deepEqual(r.ops, set('up:mono-only'))
+  assert.deepEqual(await fontsDir(dir), ['mono-only'])
+})
+
 test('a held family is not fetched again; asking 300 fetches only 300 and swaps the folder whole', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set(slab()), o)

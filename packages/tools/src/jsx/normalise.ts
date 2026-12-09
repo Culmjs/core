@@ -489,14 +489,8 @@ function fontValue(x: Ctx, v: unknown): Out {
     return DROP
   }
   slug = fontSlug(family)
-  const catRef = `cat:${slug}`
-  if (
-    Object.hasOwn(FONTS, slug) &&
-    (!c.fetchFonts ||
-      (c.doc.fonts as string[]).includes(catRef) ||
-      c.siteRefs.has(catRef))
-  ) {
-    const ref = catRef
+  if (Object.hasOwn(FONTS, slug) && !c.fetchFonts) {
+    const ref = `cat:${slug}`
     if (
       !(c.doc.fonts as string[]).includes(ref) &&
       !c.siteRefs.has(ref) &&
