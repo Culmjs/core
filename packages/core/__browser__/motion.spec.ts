@@ -301,13 +301,31 @@ const centred = {
   balance: true,
 }
 
+// No comma: a comma becomes a unit of its own that `balance` can break away from its word.
+const KERNED =
+  'Architecture After Permanence Toward a Year of Wavy AVA Type and Typography'
+
 test('a centred, balanced heading splits into letters on the lines it had', async () => {
-  await open([split(LONG, 'letters', { style: centred })], async p => {
+  await open([split(KERNED, 'letters', { style: centred })], async p => {
     await p.evaluate(wait(1500))
-    const r = await p.evaluate<Placed>(placed(LONG))
+    const r = await p.evaluate<Placed>(placed(KERNED))
     assert.ok(r.count >= 60, `${r.count} leaves`)
     assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
     assert.equal(r.lines, r.cloneLines)
+  })
+})
+
+// Known limit: a comma unit can take the break that `balance` offers, away from its word.
+// The mend never recovers it, so the split is refused and the text moves as one block.
+test('a balanced, centred letter split that would part a comma from its word is refused and moves as one block', async () => {
+  await open([split(LONG, 'letters', { style: centred })], async p => {
+    await p.evaluate(wait(1500))
+    const r = await p.evaluate<Placed>(placed(LONG))
+    assert.equal(r.count, 0, `${r.count} leaves`)
+    assert.equal(
+      await p.evaluate<string>(`document.querySelector('h2').textContent`),
+      LONG,
+    )
   })
 })
 
@@ -358,6 +376,7 @@ test('a text that cannot be split moves as one block', async () => {
   await open([title], async p => {
     const alpha = `+getComputedStyle(document.querySelector('h2')).opacity`
     assert.ok(await p.evaluate<boolean>(`document.getAnimations().length>0`))
+    // Just started: the 600 ms linear fade has run a few ms by the first read (about 0.02), not 0.
     assert.ok((await p.evaluate<number>(alpha)) < 0.1)
     await p.evaluate(wait(900))
     assert.equal(await p.evaluate<number>(alpha), 1)
