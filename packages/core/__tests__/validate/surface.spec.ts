@@ -306,6 +306,54 @@ const rows: Row[] = [
     'surface.trigger',
     'x',
   ],
+  ['track', one('box', { props: { track: true } }), 'surface.cursor', 'x'],
+  [
+    'track page',
+    one('box', { props: { track: 'page' } }),
+    'surface.cursor',
+    'x',
+  ],
+  [
+    'follow',
+    one('box', {
+      props: { track: true },
+      style: { base: { follow: { x: 12, y: 12 } } },
+    }),
+    'surface.cursor',
+    'x',
+  ],
+  [
+    'follow in a state layer',
+    styled({
+      when: [{ state: 'm', is: 'on', decl: { follow: { x: 4 } } }],
+    }),
+    'surface.cursor',
+    'x',
+  ],
+  [
+    'spotlight',
+    styled({
+      base: { spotlight: { size: 300, color: 'brand', strength: 0.5 } },
+    }),
+    'surface.cursor',
+    'x',
+  ],
+  ['tag', one('box', { props: { tag: 'ai' } }), 'surface.trigger', 'x'],
+  ['chunk', one('list', { props: { chunk: 3 } }), 'surface.trigger', 'x'],
+  [
+    'showFirst',
+    one('list', { props: { showFirst: true } }),
+    'surface.trigger',
+    'x',
+  ],
+  ['done', button({ done: 'saved' }), 'surface.trigger', 'x'],
+  ['busy', button({ busy: 'saving' }), 'surface.trigger', 'x'],
+  [
+    'bind tag',
+    one('box', { bind: { tag: { from: 'site', field: 'a' } } }),
+    'surface.trigger',
+    'x',
+  ],
 ]
 
 test('a surface refuses what a generated panel must not hold', () => {
@@ -318,6 +366,24 @@ test('a surface refuses what a generated panel must not hold', () => {
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('pulse and a pattern drift are CSS, and stay allowed', () => {
+  assert.deepEqual(
+    found(
+      surfaceDoc(
+        n('p', 'box', {
+          style: { base: { pulse: { kind: 'ping', ms: 1600 } } },
+        }),
+        n('q', 'box', {
+          props: {
+            pattern: { tile: 'dots', color: 'brand', strength: 20, drift: 'x' },
+          },
+        }),
+      ),
+    ),
+    [],
+  )
 })
 
 test('plain asset ids stay allowed', () => {

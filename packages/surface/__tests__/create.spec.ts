@@ -185,6 +185,11 @@ test('a stored document is checked as a surface', () => {
   two.pages.push({ ...structuredClone(two.pages[0]!), id: 'b', slug: '/b' })
   two.pages[1]!.root.id = 'broot'
   has(stored(two), 'surface.document')
+  has(
+    stored(surfaceDoc(n('t', 'box', { props: { track: true } }))),
+    'surface.cursor',
+    't',
+  )
   const dup = has(
     stored(listDoc(), { data: rows(['a', 'A'], ['a', 'B']) }),
     'surface.rowKey',

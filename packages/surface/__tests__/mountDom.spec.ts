@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type SurfaceOp } from '@culmjs/core'
 import { FRAME_SOURCE } from '../src/frameSource.ts'
-import { checkPatch, mountSurface, typedValue } from '../src/mountHost.ts'
+import { mountSurface, typedValue } from '../src/mountHost.ts'
 import type { Patch, PatchElement, SurfaceEvent } from '../src/types.ts'
 import { home, make } from './kit.ts'
 
@@ -727,7 +727,7 @@ test('compileSurface with image.link produces a valid patch accepted by checkPat
   if (!bad.ok) assert.ok(bad.problems.some(p => p.rule === 'surface.src'))
 })
 
-test('a tracked container on a surface writes no data-track: a surface runs no pointer script, and its patch stays valid', () => {
+test('a tracked container, a follow and a spotlight are refused on a surface: it runs no pointer script', () => {
   const s = make()
   const r = s.apply([
     {
@@ -745,13 +745,11 @@ test('a tracked container on a surface writes no data-track: a surface runs no p
       },
     } as SurfaceOp,
   ])
-  assert.ok(r.ok, JSON.stringify(r))
-  const snap = s.snapshot()
-  assert.ok(!JSON.stringify(snap).includes('data-track'))
-  assert.doesNotThrow(() => checkPatch(snap))
+  assert.equal(r.ok, false)
+  if (!r.ok) assert.ok(r.problems.some(p => p.rule === 'surface.cursor'))
 })
 
-test('a list that draws its first rows only and tagged rows write nothing for the tools script on a surface, and the patch stays valid', () => {
+test('a list that draws its first rows only and tagged rows are refused on a surface: it runs no tools script', () => {
   const s = make()
   const r = s.apply([
     {
@@ -770,9 +768,6 @@ test('a list that draws its first rows only and tagged rows write nothing for th
       },
     } as SurfaceOp,
   ])
-  assert.ok(r.ok, JSON.stringify(r))
-  const snap = JSON.stringify(s.snapshot().nodes)
-  for (const attr of ['hidden', 'aria-live', 'data-s-tag', 'data-s-chunk'])
-    assert.ok(!snap.includes(`"${attr}":`), attr)
-  assert.doesNotThrow(() => checkPatch(s.snapshot()))
+  assert.equal(r.ok, false)
+  if (!r.ok) assert.ok(r.problems.some(p => p.rule === 'surface.trigger'))
 })

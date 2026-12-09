@@ -101,6 +101,10 @@ const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
 const pinned = (decl: unknown) =>
   isObj(decl) && (decl.pin !== undefined || decl.position === 'fixed')
 
+/** A decl that reads the pointer, which a surface does not track. */
+const followsPointer = (decl: unknown) =>
+  isObj(decl) && (decl.follow !== undefined || decl.spotlight !== undefined)
+
 /** A decl driven by the page's scroll. */
 const scrolls = (decl: unknown) => isObj(decl) && decl.appearAfter !== undefined
 /** A file named by anything but a plain asset id could reach the host as an address. */
@@ -336,6 +340,14 @@ export function surfaceProblems(
       no('overlay', 'a layer or a command that opens one')
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
       no('cursor', 'a pattern that follows the pointer')
+    // a surface runs no pointer or list-tools script, so these would do nothing
+    if (
+      [p.tag, p.chunk, p.showFirst, p.done, p.busy].some(
+        v => v !== undefined,
+      ) ||
+      (isObj(w.bind) && w.bind.tag !== undefined)
+    )
+      no('trigger', 'a list, clipboard, scheme or progress setting')
 
     for (const t of objects(w.on)) {
       if (t.on !== 'click') no('trigger', 'a trigger other than a click')
@@ -350,14 +362,17 @@ export function surfaceProblems(
         no('trigger', 'a list, clipboard, scheme or progress action')
     }
 
+    let cursor = p.track !== undefined
     if (isObj(w.style))
       for (const [layer, v] of Object.entries(w.style))
         for (const decl of layer === 'when'
           ? objects(v).map(x => x.decl)
           : [v]) {
+          if (followsPointer(decl)) cursor = true
           if (pinned(decl)) no('overlay', 'a pinned or fixed block')
           if (scrolls(decl)) no('trigger', 'a style that reacts to scrolling')
         }
+    if (cursor) no('cursor', 'a block that follows the pointer')
   }
   eachNode(doc, depth, check)
   // an instance's overrides and settings are not stored nodes: check what it draws
