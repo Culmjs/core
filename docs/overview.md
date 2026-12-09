@@ -389,6 +389,8 @@ The `measure` layer of the core says what is wrong with a rendered page, in a fo
 
 `isRequired(node, form?)` is also public: the rule that decides whether a node is required, so a product's guard cannot drift from core's.
 
+`targetOf(action)` and `TARGET_KEYS` are public too: the one list of the trigger actions that name a node by id (a list tool's own word, `copy: "address"` or `progress: "page"`, names none), which the folder loader and writer read instead of keeping a copy.
+
 ## Tools
 
 `@culmjs/tools` depends on `@culmjs/core` (a peer dependency), `@modelcontextprotocol/sdk`, `jsonc-parser`, `htmlparser2` and `postcss`. It adds what needs files, a browser or a port.

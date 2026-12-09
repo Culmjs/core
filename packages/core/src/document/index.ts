@@ -60,6 +60,8 @@ export {
   parentOf,
   remove,
   replace,
+  TARGET_KEYS,
+  targetOf,
   walk,
 } from './tree.ts'
 export type {
