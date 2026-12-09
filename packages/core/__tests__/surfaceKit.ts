@@ -95,6 +95,45 @@ export function surfaceDoc(...children: Node[]): SiteDocument {
   return doc
 }
 
+/** Every node that writes a `style` attribute in a surface: an icon button, a stroked path, a gradient ellipse. */
+export const styledNodes = (): Node[] => [
+  n('go', 'button', {
+    props: { label: 'Go', icon: 'arrow-right', link: { url: '/x' } },
+  }),
+  n('line', 'shape', {
+    props: {
+      geometry: { type: 'path', d: 'M0 0L10 10' },
+      stroke: { color: 'accent', width: 2 },
+    },
+  }),
+  n('blob', 'shape', {
+    props: {
+      geometry: { type: 'ellipse' },
+      fill: { from: 'brand', to: 'accent', angle: 90 },
+    },
+  }),
+]
+
+/** Nodes that reach the rest of the style sources: a linked image and a diagram whose edge ends in an arrow. */
+export const linkedNodes = (): Node[] => [
+  n('pic', 'image', {
+    props: { assetId: 'pic', alt: 'a', link: { url: '/y' } },
+  }),
+  n('flow', 'shape', {
+    props: {
+      geometry: {
+        type: 'diagram',
+        dir: 'LR',
+        nodes: [
+          { id: 'a', label: 'In' },
+          { id: 'b', label: 'Out', fill: 'brand' },
+        ],
+        edges: [['a', 'b', 'then']],
+      },
+    },
+  }),
+]
+
 export const found = (
   doc: unknown,
   profile = PROFILE,

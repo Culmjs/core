@@ -49,9 +49,11 @@ test('the lists are exactly what the compiler writes', () => {
   }
   walk(c.tree)
   assert.deepEqual([...TAGS].sort(), [...tags].sort())
+  // the compiler writes no `style`; the mount still lets it through, as it did, so `mount.js` does not change
+  assert.ok(!attrs.has('style'))
   assert.deepEqual(
     [...ATTRS].sort(),
-    [...attrs].filter(a => !STATE_ATTR.test(a)).sort(),
+    [...attrs, 'style'].filter(a => !STATE_ATTR.test(a)).sort(),
   )
   for (const k of Object.keys(SVG_CASE))
     assert.ok(tags.has(k) || attrs.has(k), k)

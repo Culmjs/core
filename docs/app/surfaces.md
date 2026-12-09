@@ -213,4 +213,3 @@ A patch must come from the product's own code, over its own transport.
 - Safari and Firefox. The browser tests drive Chromium only.
 - A real middle click. The test dispatches a synthetic `auxclick`.
 - IME composition while a patch lands.
-- A page policy that blocks `style` attributes. See the [package README](../../packages/surface/README.md).

@@ -13,7 +13,14 @@ import { countElements } from '../../src/compile/live.ts'
 import type { Data } from '../../src/data/index.ts'
 import { find, type Node, type SiteDocument } from '../../src/document/index.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
-import { n, PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
+import { declarations } from '../../src/compile/surfaceCss.ts'
+import {
+  n,
+  PROFILE,
+  styledNodes,
+  surfaceDoc,
+  surfaceRegistry,
+} from '../surfaceKit.ts'
 
 const prepared = (doc: SiteDocument, data?: Data, form?: () => string) => {
   const registry = surfaceRegistry()
@@ -507,4 +514,80 @@ test('the counts are of what was drawn, and a cut tree is a problem', () => {
   assert.deepEqual(!cut.ok && cut.problems.map(p => p.code), [
     'RESOURCE_LIMIT_EXCEEDED',
   ])
+})
+
+/** The `s-at<n>` classes of the tree in the order met, and the declarations of each rule. */
+const atRules = (r: CompiledSurface & { ok: true }) =>
+  elements(r.tree)
+    .flatMap(e => String(e.attrs?.class ?? '').split(' '))
+    .filter(c => /^s-at\d+$/.test(c))
+    .map(c => ({
+      c,
+      rules: [...r.css.matchAll(new RegExp(`\\.${c}\\{([^}]*)\\}`, 'g'))],
+    }))
+
+test('a surface writes no style attribute: each style is a class with one rule', () => {
+  const r = okay(compile(surfaceDoc(...styledNodes())))
+  assert.deepEqual(
+    elements(r.tree).filter(e => e.attrs && 'style' in e.attrs),
+    [],
+  )
+  const used = atRules(r)
+  assert.deepEqual(
+    used.map(u => u.c),
+    ['s-at0', 's-at1', 's-at2', 's-at3', 's-at4'],
+  )
+  // the style attributes the tree held before, in tree order, each declaration with `!important`
+  const was = [
+    'margin-inline-end:0.5em;flex:none',
+    'fill:var(--s-brand);stroke:var(--s-accent,var(--s-brand));stroke-width:2',
+    '--s-ar:1/1;fill:url(#w-blob-g)',
+    'stop-color:var(--s-brand)',
+    'stop-color:var(--s-accent,var(--s-brand))',
+  ]
+  used.forEach((u, i) => {
+    assert.equal(u.rules.length, 1, u.c)
+    assert.equal(
+      u.rules[0]![1],
+      was[i]!.split(';')
+        .map(d => `${d}!important`)
+        .join(';'),
+    )
+  })
+  assert.ok(
+    r.css.endsWith(
+      '.s-at4{stop-color:var(--s-accent,var(--s-brand))!important}.s-site{min-height:0}',
+    ),
+  )
+  // the reset still reads the fallbacks of the styles
+  assert.ok(r.css.startsWith(':where(.s-site){all:initial'))
+  assert.match(r.css.slice(0, r.css.indexOf('}')), /--s-accent:initial/)
+})
+
+test('two elements with the same style share one class, added to the class they have', () => {
+  const go = (id: string) =>
+    n(id, 'button', { props: { label: id, icon: 'arrow-right' } })
+  const r = okay(compile(surfaceDoc(go('a'), go('b'))))
+  const used = atRules(r)
+  assert.deepEqual(
+    used.map(u => u.c),
+    ['s-at0', 's-at0'],
+  )
+  assert.equal(r.css.split('.s-at0{').length, 2)
+  const classes = elements(r.tree).map(e => String(e.attrs?.class))
+  assert.ok(classes.some(c => /\S s-at0$/.test(c)) || classes.includes('s-at0'))
+})
+
+test('a style is split at the semicolons outside quotes and parentheses', () => {
+  assert.deepEqual(
+    declarations(
+      'a:b; background:url("data:image/svg+xml;base64,AA;B")  ;;font-family:"x;y", \'z;\';c:var(--k,calc(1px;2px))',
+    ),
+    [
+      'a:b',
+      'background:url("data:image/svg+xml;base64,AA;B")',
+      'font-family:"x;y", \'z;\'',
+      'c:var(--k,calc(1px;2px))',
+    ],
+  )
 })
