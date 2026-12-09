@@ -212,12 +212,14 @@ const split = (
     mask?: boolean
     style?: object
     trigger?: 'load' | 'enter-view'
+    loop?: boolean
   } = {},
 ) =>
   text('title', '', {
     props: { level: 'h2', runs: [{ text: words }] },
     motion: {
       trigger: more.trigger ?? 'enter-view',
+      ...(more.loop ? { repeat: 'loop' } : {}),
       steps: [
         {
           target,
@@ -315,11 +317,18 @@ test('a centred, balanced heading splits into letters on the lines it had', asyn
   })
 })
 
-// Known limit: a comma unit can take the break that `balance` offers, away from its word.
-// The mend never recovers it, so the split is refused and the text moves as one block.
+// Known limit: under `balance` a punctuation unit can take a break away from its word (it depends
+// on the width). The mend never recovers it, so the split is refused and the text moves as one block.
 test('a balanced, centred letter split that would part a comma from its word is refused and moves as one block', async () => {
   await open([split(LONG, 'letters', { style: centred })], async p => {
-    await p.evaluate(wait(1500))
+    await p.evaluate(wait(50))
+    // The block itself moves: an animation on the heading, not on a leaf.
+    assert.ok(
+      await p.evaluate<boolean>(
+        `document.querySelector('h2').getAnimations().length>0`,
+      ),
+    )
+    await p.evaluate(wait(1450))
     const r = await p.evaluate<Placed>(placed(LONG))
     assert.equal(r.count, 0, `${r.count} leaves`)
     assert.equal(
@@ -329,7 +338,34 @@ test('a balanced, centred letter split that would part a comma from its word is 
   })
 })
 
-test('a right-to-left words split keeps every word in place', async () => {
+// Without a width, `balance` refuses the split at 800 px and takes it at 600 px.
+for (const loop of [false, true])
+  test(`a ${loop ? 'looping ' : ''}split refused at one width and taken at another animates every leaf`, async () => {
+    await open(
+      [split(LONG, 'letters', { style: { balance: true }, loop })],
+      async p => {
+        const leaves = `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')]`
+        await p.evaluate(wait(600))
+        assert.equal(
+          await p.evaluate<number>(`${leaves}.length`),
+          0,
+          'not refused',
+        )
+        await p.setViewport(600, 600)
+        await p.evaluate(wait(150))
+        const n = await p.evaluate<number>(`${leaves}.length`)
+        assert.ok(n >= 60, `${n} leaves`)
+        const animated = await p.evaluate<number>(
+          `${leaves}.filter(l=>l.getAnimations().length).length`,
+        )
+        assert.equal(animated, n, `${animated} of ${n} leaves animate`)
+      },
+    )
+  })
+
+// Hebrew in a system font has no kerning, so this checks only that the mend does no harm
+// under rtl; it does not cover the rtl branch (a Latin split in an rtl block is refused).
+test('a right-to-left words split does no harm', async () => {
   const HE = 'שלום עולם זה טקסט ארוך בעברית עם הרבה מילים'
   await open(
     [split(HE, 'words')],
@@ -351,6 +387,7 @@ for (const mask of [false, true])
       const r = await p.evaluate<Placed>(placed(LONG))
       assert.ok(r.count >= 1, `${r.count} leaves`)
       assert.ok(r.drift <= 0.5, `drift ${r.drift}`)
+      assert.equal(r.lines, r.cloneLines)
       if (mask) assert.ok(r.clippers > 0, 'no clipping parent found')
       assert.ok(r.clip <= 0.5, `clip ${r.clip}`)
     })
@@ -376,8 +413,12 @@ test('a text that cannot be split moves as one block', async () => {
   await open([title], async p => {
     const alpha = `+getComputedStyle(document.querySelector('h2')).opacity`
     assert.ok(await p.evaluate<boolean>(`document.getAnimations().length>0`))
-    // Just started: the 600 ms linear fade has run a few ms by the first read (about 0.02), not 0.
-    assert.ok((await p.evaluate<number>(alpha)) < 0.1)
+    assert.equal(
+      await p.evaluate<string>(
+        `String(document.querySelector('h2').getAnimations()[0].effect.getKeyframes()[0].opacity)`,
+      ),
+      '0',
+    )
     await p.evaluate(wait(900))
     assert.equal(await p.evaluate<number>(alpha), 1)
     assert.equal(

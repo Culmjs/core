@@ -223,7 +223,7 @@ export function hostMotion(
               groups(p.unit).forEach((i, e) =>
                 apply(p.tracks, (duration = o + i * p.stagger!), e),
               )
-            else apply(p.tracks, o)
+            else apply(p.tracks, o, p.unit && owner)
             duration += p.duration
           })
           s.tracks.forEach(t => (t[2].duration = duration))
