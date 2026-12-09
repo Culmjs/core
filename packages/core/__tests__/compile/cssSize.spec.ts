@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compilePage } from '../../src/index.ts'
 import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
-import { agentRegistry, pressTool, siteWith, text, twoPages } from '../kit.ts'
+import { SYSTEM_STACKS } from '../../src/style/fonts.ts'
+import {
+  agentRegistry,
+  pressTool,
+  sampleRegistry,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
 import {
   beta3,
@@ -142,4 +150,57 @@ test("a page that loads a plug-in's tool script keeps every base group", () => {
     assert.ok(!off.loads)
     for (const g of grouped) assert.ok(!off.css.includes(g), g)
   }
+})
+
+const STACKS = Object.values(SYSTEM_STACKS)
+
+test('a style that names a look font writes its variable', () => {
+  const css = styleOf(pageOf(plainDoc()))
+  for (const v of ['head', 'body', 'label'])
+    assert.match(
+      css,
+      new RegExp(`\\.c\\d+\\{[^}]*font-family:var\\(--s-${v}\\)`),
+      v,
+    )
+  // the look block holds the stacks; no class rule repeats one
+  for (const stack of STACKS)
+    assert.ok(!css.includes(`font-family:${stack}`), stack)
+})
+
+test('a font the look does not use stays literal', () => {
+  const doc = siteWith([
+    {
+      ...text('t', 'Hi'),
+      style: { base: { font: 'sys:mono' } },
+    },
+  ])
+  const css = styleOf(pageOf(doc))
+  assert.ok(css.includes(`font-family:${SYSTEM_STACKS.mono}`))
+  assert.ok(!css.includes('font-family:var(--s-label)'))
+})
+
+test('the look block still defines the variables with the stacks', () => {
+  const css = styleOf(pageOf(plainDoc()))
+  assert.ok(css.includes(`--s-head:${SYSTEM_STACKS.serif}`))
+  assert.ok(css.includes(`--s-body:${SYSTEM_STACKS.sans}`))
+  assert.ok(css.includes(`--s-label:${SYSTEM_STACKS.mono}`))
+  assert.ok(!css.includes('--s-head:var('))
+})
+
+test('a font ref with no family writes nothing, as before', () => {
+  const doc = siteWith([
+    {
+      ...text('t', 'Hi'),
+      style: { base: { font: 'cat:NoSuchFont' as never } },
+    },
+  ])
+  const r = compilePage(doc, 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  const css = r.ok ? styleOf(r.html) : ''
+  assert.ok(!css.includes('NoSuchFont'))
+  assert.ok(
+    !/\.s-\w+\{[^}]*font-family/.test(css.replace(/:root\{[^}]*\}/g, '')),
+  )
 })

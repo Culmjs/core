@@ -168,6 +168,23 @@ export function prepareStyles(
 ) {
   const classOf = new Map<string, string>()
   const prefix = classStart(ctx.prefix ?? '')
+  // A class rule names a look font by the look's variable, which holds the same stack; the look block itself keeps `ctx.style`, or it would write `--s-head:var(--s-head)`.
+  const { headingFont, bodyFont, labelFont } = ctx.look
+  const declStyle: StyleCtx = {
+    ...ctx.style,
+    fontFamily: ref => {
+      const stack = ctx.style.fontFamily(ref)
+      return stack === undefined
+        ? stack
+        : ref === headingFont
+          ? 'var(--s-head)'
+          : ref === bodyFont
+            ? 'var(--s-body)'
+            : labelFont !== undefined && ref === labelFont
+              ? 'var(--s-label)'
+              : stack
+    },
+  }
   const rtl = ctx.dir === 'rtl'
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const siteStyles = stylesOf({
@@ -340,7 +357,7 @@ export function prepareStyles(
       )
       const grow = Number.isFinite(f.grow) && f.grow! >= 0 ? f.grow : undefined
       const basis = f.basis
-        ? declCss(checkedDecl({ width: f.basis }), ctx.style)
+        ? declCss(checkedDecl({ width: f.basis }), declStyle)
         : ''
       // `flex:0 1 auto` is the initial value, and no rule of lower weight sets `flex` on a node element (`main`, the one base rule with `flex`, is not a node)
       if (grow || basis)
@@ -419,7 +436,7 @@ export function prepareStyles(
       // The divider's border is its top edge, so a `sides` list has no meaning there.
       if (w.kind === 'divider' && d.border)
         d.border = { ...d.border, sides: undefined }
-      let s = declCss(d, ctx.style, v !== 'base')
+      let s = declCss(d, declStyle, v !== 'base')
       // A divider is one rule: its border is the top edge only, or an hr draws it twice as thick.
       if (w.kind === 'divider')
         s = s.replace(/(^|;)border:/, '$1border:0;border-top:')
@@ -513,7 +530,7 @@ export function prepareStyles(
             w.kind === 'shape')
         )
           target.push(
-            `width:${declCss({ width: size('width') ?? 'fill' }, ctx.style).slice(6)};height:${declCss({ height: size('height') ?? 'fit' }, ctx.style).slice(7)}`,
+            `width:${declCss({ width: size('width') ?? 'fill' }, declStyle).slice(6)};height:${declCss({ height: size('height') ?? 'fit' }, declStyle).slice(7)}`,
           )
         if (!wrapping(w, layout)) {
           target.push('float:none')
@@ -625,7 +642,7 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
-        const css = declCss(d, ctx.style, true),
+        const css = declCss(d, declStyle, true),
           at = site
             ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
             : `[data-s-${x.state}="${x.is}"]`
@@ -945,7 +962,7 @@ export function prepareStyles(
           control[v].push('border:0')
         if (ctx.centre && v === 'base' && st.base?.height !== undefined)
           control[v].push('min-height:0')
-        const s = declCss(pick(st[v], keys), ctx.style, v !== 'base')
+        const s = declCss(pick(st[v], keys), declStyle, v !== 'base')
         if (s) control[v].push(s)
       }
       // A field's paint reacts to states on its control.
@@ -1015,7 +1032,7 @@ export function prepareStyles(
         const rs = rtl ? mirror(safe) : safe
         const s =
           rs &&
-          declCss(pick(rs, [...STYLE_GROUPS.TYPE, 'bg', 'radius']), ctx.style)
+          declCss(pick(rs, [...STYLE_GROUPS.TYPE, 'bg', 'radius']), declStyle)
         // An explicit phone Text setting wins over only the same run-level typography.
         const override =
           safe &&
@@ -1026,7 +1043,7 @@ export function prepareStyles(
                 STYLE_GROUPS.TYPE.includes(key as keyof Decl),
               ) as (keyof Decl)[],
             ),
-            ctx.style,
+            declStyle,
             true,
           )
         if (s || override)
