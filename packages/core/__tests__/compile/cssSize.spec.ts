@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compilePage } from '../../src/index.ts'
+import { compileStyles } from '../../src/compile/styles.ts'
+import type { Look, Node } from '../../src/document/index.ts'
 import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
 import { SYSTEM_STACKS } from '../../src/style/fonts.ts'
 import {
   agentRegistry,
+  LOOK,
   pressTool,
-  sampleRegistry,
   siteWith,
   text,
   twoPages,
@@ -188,19 +190,29 @@ test('the look block still defines the variables with the stacks', () => {
 })
 
 test('a font ref with no family writes nothing, as before', () => {
-  const doc = siteWith([
+  // compileStyles takes the stored values as they are; the page compiler refuses a font the site lacks. The look's own ref is the one the guard must not turn into var(--s-head), whose stack would fall back to sans.
+  const ref = 'cat:nosuch'
+  const look = {
+    ...LOOK,
+    headingFont: ref,
+    bodyFont: ref,
+  } as Look
+  const node: Node = {
+    id: 't',
+    kind: 'text',
+    name: 't',
+    slot: {},
+    props: { level: 'p', runs: [] },
+    style: { base: { font: ref, padding: 8 } } as Node['style'],
+  }
+  const { css } = compileStyles(
+    { id: 'root', kind: 'free', name: 'P', slot: {}, children: [node] },
     {
-      ...text('t', 'Hi'),
-      style: { base: { font: 'cat:NoSuchFont' as never } },
+      look,
+      mode: 'live',
+      style: { fileUrl: () => undefined, fontFamily: () => undefined },
     },
-  ])
-  const r = compilePage(doc, 'home', {
-    registry: sampleRegistry(),
-    mode: 'live',
-  })
-  const css = r.ok ? styleOf(r.html) : ''
-  assert.ok(!css.includes('NoSuchFont'))
-  assert.ok(
-    !/\.s-\w+\{[^}]*font-family/.test(css.replace(/:root\{[^}]*\}/g, '')),
   )
+  assert.match(css, /\.c\d+\{[^}]*padding/, 'the class rule is written')
+  assert.ok(!/\.c\d+\{[^}]*font-family/.test(css))
 })
