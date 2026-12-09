@@ -16,7 +16,7 @@ import { sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
 import { openProject, type Project } from '../folder/project.ts'
-import type { Located } from '../folder/plugins.ts'
+import { agentsMayTurnToolsOn, type Located } from '../folder/plugins.ts'
 import { runMeasure } from '../measure/run.ts'
 import { folderMcpOptions } from '../mcp/folderOptions.ts'
 import { createMcpServer } from '../mcp/server.ts'
@@ -73,8 +73,10 @@ Commands:
                                into packages/ and wait for approval
   approve <name>               a person at a terminal approves a package that was added:
                                it shows what the package is and asks for its name, typed
-  agents on|off                turn the site's declared tools on (a person at a terminal:
-                               it shows them and asks for the site's name, typed) or off
+  agents on|off [--name text]  turn the site's declared tools on (a person at a terminal:
+                               it shows them and asks for the site's name, typed; with
+                               --name, no terminal, but culm.json must say
+                               "agents": { "mayTurnToolsOn": true }) or off
   expand <file> <id>           rewrite the short form <id> in <file> as its nodes
   render [spec.json | page] --out <file> [--id node] [--size name|WxH] [--scale 1-4]
          [--format png|webp|svg] [--transparent] [--dark] [--chrome path]
@@ -91,7 +93,8 @@ Commands:
                                a folder server also offers add_package (it cannot approve)
 
 culm --version prints the version, culm --help this text.
-Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or approve or agents on with no terminal.
+Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or approve or agents on with no terminal
+(or, with --name, no consent in culm.json).
 --chrome (or CULM_CHROME) names the Chrome or Chromium that measuring opens.
 `
 
@@ -148,6 +151,8 @@ async function setTools(
   out: (text: string) => void,
   show: (problems: Located[]) => void,
   err: (text: string) => void,
+  /** `--name`: the site's name given in place of a person at a terminal, which culm.json must have allowed. */
+  given?: string,
 ): Promise<number> {
   const store = await fileStore(cwd, project.registry)
   const head = await store.head('site')
@@ -164,17 +169,25 @@ async function setTools(
       )
       return 1
     }
-    const confirm = terminalConfirm(
-      name,
-      terminal.input,
-      terminal.output,
-      `Type the site's name (${line(name, Infinity)}) to turn tools on, anything else to decline: `,
-    )!
     // the count last, directly above the question
     const shown = `${toolsText(head.doc, project.registry)}${toolsCount(head.doc, project.registry)}`
-    if (!(await confirm(shown))) {
-      err('Tools were not turned on. Nothing was changed.\n')
-      return 1
+    if (given !== undefined) {
+      if (given !== name) {
+        err('The name does not match the site name. Nothing was changed.\n')
+        return 1
+      }
+      out(shown)
+    } else {
+      const confirm = terminalConfirm(
+        name,
+        terminal.input,
+        terminal.output,
+        `Type the site's name (${line(name, Infinity)}) to turn tools on, anything else to decline: `,
+      )!
+      if (!(await confirm(shown))) {
+        err('Tools were not turned on. Nothing was changed.\n')
+        return 1
+      }
     }
     // a hand edit makes no new revision, so the revision check alone would not see it
     const now = await store.head('site')
@@ -273,6 +286,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         format: { type: 'string' },
         transparent: { type: 'boolean' },
         dark: { type: 'boolean' },
+        name: { type: 'string' },
       },
     })
   } catch (e) {
@@ -299,6 +313,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       from?: true
       classes?: true
       render?: true
+      name?: true
     }
   > = {
     dev: { args: 0, port: true },
@@ -306,7 +321,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     check: { args: 0, chrome: true, classes: true },
     add: { args: 1 },
     approve: { args: 1 },
-    agents: { args: 1 },
+    agents: { args: 1, name: true },
     expand: { args: 2 },
     render: { args: [0, 1], chrome: true, render: true },
     schema: { args: 0 },
@@ -339,6 +354,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return usage(`culm ${command} has no --from.`)
   if (values.classes !== undefined && !want.classes)
     return usage(`culm ${command} has no --classes.`)
+  if (values.name !== undefined && !(want.name && args[0] === 'on'))
+    return usage('--name is for culm agents on.')
   for (const flag of [
     'out',
     'id',
@@ -389,13 +406,23 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return 2
   }
   // the same check for turning tools on; the word to type, the site's name, is not known yet
-  if (
-    command === 'agents' &&
-    args[0] === 'on' &&
-    !terminalConfirm('', terminal.input, terminal.output)
-  ) {
-    err('Turning tools on needs a person at a terminal.\n')
-    return 2
+  if (command === 'agents' && args[0] === 'on') {
+    if (values.name !== undefined) {
+      // a person's written consent stands in for the terminal; nothing else is read first
+      const consent = await readFile(join(cwd, 'culm.json'), 'utf8').then(
+        agentsMayTurnToolsOn,
+        () => false,
+      )
+      if (!consent) {
+        err(
+          'culm agents on --name needs "agents": { "mayTurnToolsOn": true } in culm.json; without it, run culm agents on at a terminal.\n',
+        )
+        return 2
+      }
+    } else if (!terminalConfirm('', terminal.input, terminal.output)) {
+      err('Turning tools on needs a person at a terminal.\n')
+      return 2
+    }
   }
 
   if (command === 'init') {
@@ -617,6 +644,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         out,
         show,
         err,
+        values.name,
       )
 
     if (command === 'schema') {

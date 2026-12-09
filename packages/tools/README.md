@@ -49,8 +49,9 @@ culm add <spec>                     copy a package, name@1.2.3 or git+https://ho
 culm approve <name>                 a person at a terminal approves an added package: it prints what the package
                                     holds and asks for its name, typed; with no terminal it exits 2 (no flag skips it;
                                     a shell with a pseudo-terminal could still type the name, see docs/app/packages.md)
-culm agents on|off                  turn the site's declared tools on (a person at a terminal, who types the
-                                    site's name; with no terminal it exits 2) or off
+culm agents on|off [--name text]    turn the site's declared tools on (a person at a terminal, who types the
+                                    site's name; with no terminal it exits 2, unless --name gives the site's
+                                    name and culm.json holds "agents": { "mayTurnToolsOn": true }) or off
 culm expand <file> <id>             rewrite the short form <id> in <file> as its nodes
 culm render [spec.json | page] --out <file> [--id node] [--size name|WxH] [--scale 1-4]
             [--format png|webp|svg] [--transparent] [--dark] [--chrome path]

@@ -140,6 +140,7 @@ createMcpServer({
 ## The command line
 
 - `culm agents on` prints every declared tool and a count, then asks for the site's name, typed. With input or output not a terminal it exits 2 and changes nothing. The change is a recorded revision. If the site changes while the question is open, nothing is turned on.
+- `culm agents on --name <text>` needs no terminal, only `"agents": { "mayTurnToolsOn": true }` in `culm.json`; without it, it exits 2 and reads nothing else. The name must equal the site's name, or it exits 1 and changes nothing. It prints the tools and the count, then makes the same recorded revision. `--name` with `agents off` or any other command is usage, exit 2.
 - `culm agents off` asks nothing and needs no terminal.
 - `culm check` prints, for each page that declares one, each tool's name, class, whether it waits for the visitor, and description, on or off, and says which. It does not change the exit code. Long texts are cut and unprintable characters are shown as `\u{hex}`.
 - `culm approve` lists the acts a package's islands declare ([packages.md](packages.md)).
@@ -153,7 +154,7 @@ Over MCP, `find` returns a node's tool entry with its input schema, and `update`
 Accepted by the owner:
 
 - **Once tools are on, an agent can declare a `send` tool that submits without the visitor**, even with the project setting off. `culm check` shows every tool and whether it waits; `confirm: "visitor"` makes a form's tool wait.
-- **With `mayTurnToolsOn` on, an agent can turn tools on**, with no person involved at either end. It is off by default and never honoured for a remote caller ([hosting the MCP server](../hosting-mcp.md)).
+- **With `mayTurnToolsOn` on, an agent can turn tools on**, with no person involved at either end; `culm agents on --name <site name>` does it from a shell with no terminal. It is off by default and never honoured for a remote caller ([hosting the MCP server](../hosting-mcp.md)).
 - **No limit on tools per page or on description length**, and a name valid today may be refused once a protocol's limits are applied.
 
 Also true, and not prevented:
