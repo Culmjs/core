@@ -603,6 +603,53 @@ test('setData answers with what changed and keeps the revision', () => {
   assert.equal(surface.state().revision, 0)
 })
 
+test('setLayout redraws for another layout and keeps the revision', () => {
+  const document = listDoc()
+  const plain =
+    document.pages[0]!.root.children![0]!.children![0]!.children![1]!
+  plain.hide = { phone: true }
+  const surface = listed({ document })
+  const r = surface.setLayout('phone')
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(r.revision, 0)
+  assert.equal(surface.state().revision, 0)
+  const fresh = make({
+    look: undefined,
+    document: surface.state().document,
+    data: three(),
+    profile: { ...P, layout: 'phone' },
+  }).snapshot()
+  const now = surface.snapshot()
+  assert.equal(now.css, fresh.css)
+  assert.deepEqual(now.nodes, fresh.nodes)
+  assert.notEqual(now.css, listed({ document }).snapshot().css)
+  // the profile is kept: a later batch is drawn for the phone too
+  const later = make({
+    look: undefined,
+    document: surface.state().document,
+    data: three(),
+    profile: { ...P, layout: 'phone' },
+  })
+  accepted(surface, [text('u', 'U')])
+  accepted(later, [text('u', 'U')])
+  assert.equal(surface.snapshot().css, later.snapshot().css)
+  assert.deepEqual(surface.snapshot().nodes, later.snapshot().nodes)
+})
+
+test('setLayout refuses another word and changes nothing', () => {
+  const surface = listed()
+  const before = [surface.state(), surface.snapshot()]
+  for (const layout of ['watch', undefined, 5]) {
+    const r = surface.setLayout(layout as never)
+    assert.ok(!r.ok, 'expected a refusal')
+    assert.deepEqual(
+      [r.problems[0]!.code, r.problems[0]!.path],
+      ['INVALID_OPERATION', 'layout'],
+    )
+  }
+  assert.deepEqual([surface.state(), surface.snapshot()], before)
+})
+
 test('refused rows leave the old rows', () => {
   const surface = listed({ profile: { ...P, elements: 12 } })
   const dup = refusedData(surface, rows(['a', 'A'], ['a', 'B']))

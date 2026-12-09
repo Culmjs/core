@@ -71,7 +71,7 @@ if (result.ok) {
 }
 ```
 
-The sample reads the look with `@culmjs/tools` (`npm install @culmjs/tools@beta`); a product that has its look from elsewhere does not need it. `createSurface`, `apply` and `setData` are synchronous and return problems. They never throw.
+The sample reads the look with `@culmjs/tools` (`npm install @culmjs/tools@beta`); a product that has its look from elsewhere does not need it. `createSurface`, `apply`, `setData` and `setLayout` are synchronous and return problems. They never throw.
 
 Options of `createSurface`:
 
@@ -92,6 +92,8 @@ Options of `createSurface`:
 - `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered.
 
 `setData(data)` replaces all the rows. `setData({ rows: {} })` clears them. A call made while a change is being drawn (from code of yours that the drawing calls) is refused.
+
+`setLayout('desktop' | 'tablet' | 'phone')` redraws the same document and rows for another layout of the profile, for a host whose width changes. It returns `{ ok, revision, patch }` like `setData`, and the revision stays. Another word is refused with `INVALID_OPERATION` (path `layout`), and so is a redraw that passes the profile's `elements` or `depth`; nothing changes then.
 
 ## In the browser
 

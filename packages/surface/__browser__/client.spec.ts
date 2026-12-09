@@ -228,6 +228,8 @@ test('client mode: patches and state are byte-equal to Node', async () => {
       JSON.stringify(s.apply(${lit(invalid())})),
       JSON.stringify(s.setData({ rows: { tasks: [rows[1]] } })),
       JSON.stringify(s.setData({ rows: { tasks: [...rows].reverse() } })),
+      JSON.stringify(s.setLayout('phone')),
+      JSON.stringify(s.setLayout('watch')),
       JSON.stringify(s.state()),
     ]`
   const reg = createRegistry()
@@ -240,12 +242,15 @@ test('client mode: patches and state are byte-equal to Node', async () => {
   const page = await inPage<string[]>(seq)
 
   // both sides must have done the work, not refused alike
-  assert.equal(node.length, 7)
-  const flags = [0, 2, 3, 4, 5].map(i => JSON.parse(node[i]!).ok as boolean)
-  assert.deepEqual(flags, [true, true, false, true, true])
+  assert.equal(node.length, 9)
+  const flags = [0, 2, 3, 4, 5, 6, 7].map(
+    i => JSON.parse(node[i]!).ok as boolean,
+  )
+  assert.deepEqual(flags, [true, true, false, true, true, true, false])
+  assert.ok(JSON.parse(node[6]!).patch.css, 'the phone layout redraws the CSS')
   assert.ok(
     Object.keys(JSON.parse(node[5]!).patch.nodes).length > 0,
     'the reordering sends something',
   )
-  for (let i = 0; i < 7; i++) assert.equal(page[i], node[i], `step ${i + 1}`)
+  for (let i = 0; i < 9; i++) assert.equal(page[i], node[i], `step ${i + 1}`)
 })

@@ -153,12 +153,16 @@ A data source may declare `key`, naming a text or number field. Key values are c
 - A key value is a non-empty text or a finite number, compared as text, at most 128 UTF-8 bytes. A missing or duplicate value is refused (`surface.rowKey`, `INVALID_DOCUMENT`, with the path `<source>.<row index>.<key>`).
 - In a top-level, ungrouped repeat over a keyed source, the id of each copy ends in `~k` plus the hex of the key's UTF-8 bytes. Every other copy keeps its position. Site builds are unchanged.
 
+## Layout
+
+`surface.setLayout(layout)` redraws the held document and rows for `desktop`, `tablet` or `phone`, and keeps that layout for later batches and `setData`. It returns `{ ok: true, revision, patch }` with the revision unchanged, like `setData`. A layout of another word is refused with `INVALID_OPERATION`, path `layout`. A redraw past the profile's `elements` or `depth` is refused as a batch is. A refused call changes nothing. The client entry has it too.
+
 ## The patch
 
 A patch is `{ surface, from, v, css?, fonts?, nodes }`.
 
 - `surface` is an id fixed for one `createSurface` instance.
-- `v` counts drawn states. It goes up on every batch or `setData` that changes the output, and it is separate from the document revision.
+- `v` counts drawn states. It goes up on every batch, `setData` or `setLayout` that changes the output, and it is separate from the document revision.
 - `from: 0` marks a full state, so the first `v` is 1. A call that changes nothing returns `from` equal to `v` and no nodes.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
 - `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `css` and `fonts` hold only what changed. A full state holds everything.
