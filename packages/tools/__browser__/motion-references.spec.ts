@@ -296,7 +296,7 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   // Preserve the original goldens (pre-motion commit a1ca779). Removing only
   // the two delivery policy artifacts must recover the *entire* previous result.
   // The four digests moved once since, for a reason outside motion: the page and the body gained min-height:100dvh.
-  // They moved again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), and again when a page began to write only the base groups its markup uses (beta.4 B2).
+  // They moved again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), again when a page began to write only the base groups its markup uses (beta.4 B2), and again when a box with equal sides took its short form (beta.4 B4).
   const meta = /<meta http-equiv="Content-Security-Policy" content="[^"]+">/
   const control = compiled(plain)
   // `policy` is a third delivery artifact: it leaves the digest like the two it repeats; `toolPages` is a report, written nowhere
@@ -305,7 +305,7 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   const site = { ...compiledSite, policy: undefined, toolPages: undefined }
   assert.equal(
     sha(control.html.replace(meta, '')),
-    '55e4fdd7aaae489543653ee6ed01078db573a575601620cab6a2081e2a844e41',
+    '1ddde7da24cb5414d8a3271ad1780583acfa25b337c2fe2c1d0c3bd4a03fec86',
   )
   assert.equal(
     sha(
@@ -316,15 +316,15 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
           .map(f => ({ ...f, content: f.content.replace(meta, '') })),
       }),
     ),
-    '7d764b78c713fc3a33e53be650cf6896677deeeb720b1eee98f161d2294f3774',
+    '84a7cff771fe4f9f6e9a99cbeaf58e36795646688d8f17556789f510103f9e95',
   )
   assert.equal(
     sha(control.html),
-    'be40adc7b720d75019f5262cf297d61dcafc2650badd2a1032d5659e6cd0a8c0',
+    'd5bd42032181fd9a357eb3751f6e4922a383fc65a1d14f11c372dfdc43675704',
   )
   assert.equal(
     sha(JSON.stringify(site)),
-    '229b9c4ea12b8576fd067b8f7bbf7ec3a53a830ad01d81c154f689599f69b4cf',
+    '18bc63d2dff663256fb7d25bb1a75b6256fe18f14856ebed66a2c022e9961620',
   )
   for (const scene of [
     'box',
