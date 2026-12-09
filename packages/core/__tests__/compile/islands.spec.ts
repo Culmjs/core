@@ -476,3 +476,24 @@ test('keep and fetch take one value each: keep: false and fetch: "any" are refus
   })
   assert.ok(!r.ok || r.problems.length > 0, 'refused')
 })
+
+test("a kept island's fallback carries stable ids; another island and a page without islands do not", () => {
+  const fb = (id: string) => island('a', {}, { children: [text(id, 'x')] })
+  const kept = compile(siteWith([fb('total')]), counter({ keep: true }))
+  assert.match(kept.html, /<p [^>]*id="w-total"/)
+  // the island's own element is not inside its fallback
+  assert.ok(!/id="w-a"/.test(kept.html))
+  // without keep, in the editor, and framed: no id
+  assert.ok(!/id="w-total"/.test(compile(siteWith([fb('total')])).html))
+  assert.ok(
+    !/id="w-total"/.test(
+      compile(siteWith([fb('total')]), counter({ keep: true }), 'edit').html,
+    ),
+  )
+  // a page without islands writes no stable id
+  assert.ok(
+    !/id="w-/.test(
+      compile(siteWith([text('total', 'x')]), counter({ keep: true })).html,
+    ),
+  )
+})

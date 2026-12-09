@@ -337,7 +337,10 @@ function draw(
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
     // editor only: a sample line is marked on the canvas, since the published page leaves it out until the owner writes over it
     'data-sample': mode === 'edit' && isSample(w) ? '' : undefined,
-    id: ctx.targets?.has(w.id) && SAFE_ID.test(w.id) ? domId(w.id) : undefined,
+    id:
+      (ctx.targets?.has(w.id) || ctx.stableIds) && SAFE_ID.test(w.id)
+        ? domId(w.id)
+        : undefined,
     ...dataAttrs(w, ctx),
     ...ctx.tabs?.get(w.id),
     // a surface host reads which action was pressed here; only validated surfaces have one
@@ -399,6 +402,12 @@ function draw(
   const inner: Inner = {
     ...ctx,
     holds: undefined,
+    // a framed island draws no fallback, so `keep` alone decides
+    stableIds:
+      ctx.stableIds ||
+      (mode === 'live' &&
+        w.kind === 'island' &&
+        !!ctx.islands?.get(String(p.island))?.keep),
     inForm: w.kind === 'form' || ctx.inForm,
     inActionForm:
       (w.kind === 'form' && w.action !== undefined) || ctx.inActionForm,

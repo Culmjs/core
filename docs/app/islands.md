@@ -41,6 +41,8 @@ Module bytes count toward the page's `appScripts` ceiling of 12,000, with the li
 
 `keep: true` is for a module that adds to the markup the page already has, rather than drawing its own: a counter that animates the number the page wrote, say. The page then calls `mount` with the fallback children still in the element, and writes `data-i-keep` on it. If `mount` throws or its promise rejects, the page leaves the element as `mount` left it: the fallback, with whatever the module added before it failed. Without `keep`, the element is emptied before `mount`, and the fallback is put back whole on a failure. Either way, a module that cannot load leaves the fallback alone.
 
+In a kept island, every element of the fallback whose node id is plain (lowercase letters, digits, dots) carries `id="w-<node id>"`, so the module finds it with `el.querySelector('#w-total')`. The ids are written only for an island with `keep`; any other island, and the island's own element, are as before.
+
 `keep` is not `persistent`. `persistent` keeps the element across an in-place page change ([Persistent islands](#persistent-islands)); `keep` is only about the fallback when the island mounts. An island may have both. A framed island ignores `keep`: its frame draws its own document.
 
 ### Reading the site

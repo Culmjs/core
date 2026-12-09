@@ -63,6 +63,8 @@ export type ElementCtx = {
 /** The context inside the walk: the tree's tab attributes are worked out once. */
 export type Inner = ElementCtx & {
   tabs?: ReadonlyMap<string, TabAttrs>
+  /** Inside a kept island's fallback: every node whose id is safe carries its DOM id, so the module finds it. */
+  stableIds?: boolean
   inForm?: boolean
 }
 export type Attrs = NonNullable<HtmlNode['attrs']>
