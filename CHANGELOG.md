@@ -6,8 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [0.0.1-beta.3] - 2026-12-09
+
+This release adds features that a page or a host has to ask for: host ceilings for depth and `appScripts`; islands that keep their markup or read their own site; looping motion, blur frames and per-letter hover; pulse and drift; pointer tracking and `follow`; and list, clipboard, scheme and progress actions. It also raises the surface client bundle ceiling.
+
 ### Added
 
+- **Host ceilings.** `createRegistry({ limits: { depth, appScripts } })` lets a host raise the nesting depth (a whole number from 12 to 32) and the `appScripts` ceiling (a whole number from 12,000 to 48,000 bytes) for every page built with that registry. Any other value, or another key, makes `createRegistry` throw. The registry holds the values it uses in `registry.limits`, frozen; `HostLimits` is exported from `@culmjs/core` and `@culmjs/core/registry`. The validator, the site and surface rules, the budget check and the `add` operation read it, so every check runs down to the raised depth. `CompileOptions.limits` still takes only `css`.
+- **Islands that keep their markup.** An island may set `keep: true`. The host then calls `mount` with the fallback children still in the element, and if `mount` throws or rejects it leaves the element as `mount` left it. The element carries `data-i-keep`. Without `keep`, the element is emptied before `mount` and the fallback is put back on a failure, as before. `keep` is for an in-page island; a framed one ignores it.
+- **Islands that read their own site.** An island may set `fetch: "self"`. A page that draws it in the page has `'self'` in `connect-src`, in its `<meta>` policy and, with `compileSite`, in the one site policy and `_headers` for every page, as `worker-src` is. A framed island ignores `fetch`. A compiled page that has one reports `fetch: "self"`. `islands/<name>.json` accepts both keys.
 - **Looping motion.** `motion.repeat: "loop"` runs the steps again from the start each time the last one ends. Only a `load` or `enter-view` trigger takes it. A loop always runs on the timeline host, and under reduced motion it holds still.
 - **Blur frames.** A motion frame may hold `blur`, from 0 to 100 px, animated as `filter: blur()`. The filter stays after the motion ends, so a blur on a target with a filter of its own (a `filter` style, a `flip` blur, or a shape's shadow, blur or grain) is refused.
 - **`unitHover` style.** A text whose motion splits it into letters or words may take `style.base.unitHover: { yPx, color? }`. Each unit lifts by `yPx` (-40 to 40) and takes `color` while the pointer is over it, in CSS only, beside the entrance motion.
@@ -19,8 +26,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
-- The surface client bundle ceiling is 136,500 bytes (was 135,000). The list tools' validation and element code grew `client.js` from 134,548 to 135,477 bytes Brotli.
-- **`sharedScripts` is 20,112 bytes, up from 20,000.** The loop grew `TIMELINE_SCRIPT` from 7,214 to 7,326 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,681 to 4,793. The largest shared-script page went from 19,986 to 20,098 bytes, so the ceiling rose by exactly the 112-byte growth. `timelineScript` stays 8,192. A page that loads the timeline gets a new inline-script hash in its policy, and every build gets a new identity.
+- **The surface client bundle ceiling is 136,500 bytes** (was 135,000). `client.js` grew from 132,088 to 135,710 bytes Brotli (426,601 to 438,097 raw).
+- **`sharedScripts` is 20,112 bytes, up from 20,000.** The loop grew `TIMELINE_SCRIPT` from 7,214 to 7,326 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,681 to 4,793. The largest shared-script page went from 19,986 to 20,098 bytes, so the ceiling rose by exactly the 112-byte growth. `timelineScript` stays 8,192.
+- **`pointerScript` (1,500) and `toolsScript` (4,500) are new rows of `BUDGETS`.** Both scripts count in `appScripts`, and the `islandsScript` row stays 3,500 (the host grew from 2,735 to 2,761 bytes). `depth` and `appScripts` keep their defaults, 12 and 12,000, and a host may raise them.
+- **Type changes.**
+  - `Registry.limits` is a required member, so a host that builds its own `Registry` object must add it.
+  - `Page.pointer` is a required member in `@culmjs/tools`, so a host that builds its own `Page` must add it.
+  - `TriggerEvent` gained `scroll`, and `TriggerDo` gained `copy`, `progress`, `filter`, `more`, `turn` and `scheme`.
+  - `PropField.type` gained `'track'`, and `PropField.minLength` is new.
+  - `CompiledPage` gained `fetch`, present when the page draws an island with `fetch: "self"`.
+  - Every `RESOURCE_LIMIT_EXCEEDED` problem from the budget check carries `measured` and `limit`.
+- **`connect-src 'self'`** is in the policy of a page that draws an island with `fetch: "self"`; without one, `connect-src` is as it was.
+
+### Compatibility
+
+A page that uses none of the new features compiles to the same HTML, CSS and policy as under beta.2. Two things move: the build identity, and the hash or integrity of a shared host script the page loads (the timeline script grew by 112 bytes and the islands host by 26). Beta.2 already refused a tree 13 deep, so the default depth is the same.
+
+### Known limits
+
+- The five opt-in app scripts total 14,136 bytes, and live, navigation, islands and tools together are 13,153, so both are over the default `appScripts` of 12,000 before any island module. On the default registry, a page with swap navigation, a live list, an island and a copy button is refused with `RESOURCE_LIMIT_EXCEEDED`. A host that offers such pages raises `limits.appScripts`.
+- A page with a tracked container or a list tool is loaded in full under `navigation: "swap"`, because the pointer and tools scripts wire their nodes only as the page loads. One in the header or footer is on every page, so no page of that site is swapped.
 
 ## [0.0.1-beta.2] - 2026-12-08
 
@@ -81,6 +106,7 @@ Nothing to change: every new option is optional. A site compiled without the new
 
 The first beta published to npm by the release workflow.
 
-[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.2...HEAD
+[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.3...HEAD
+[0.0.1-beta.3]: https://github.com/Culmjs/core/compare/v0.0.1-beta.2...v0.0.1-beta.3
 [0.0.1-beta.2]: https://github.com/Culmjs/core/compare/v0.0.1-beta.1...v0.0.1-beta.2
 [0.0.1-beta.1]: https://github.com/Culmjs/core/compare/v0.0.1-beta.0...v0.0.1-beta.1

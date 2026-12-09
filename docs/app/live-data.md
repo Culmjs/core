@@ -85,7 +85,7 @@ With `navigation: "swap"`, a click on a link to another page of the site fetches
 It is taken over only when all of these hold; otherwise the browser does an ordinary load:
 
 - The link is on the same origin, no modifier key is down, the button is the main one, `target` is not another window, and it is not a download.
-- The fetched page answers 200 as HTML, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline, a GPU effect, a tool table ([actions.md](actions.md)) a container with `track` or a list tool (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`) is not: the pointer and tools scripts wire their nodes only as the page loads.
+- The fetched page answers 200 as HTML, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline, a GPU effect, a tool table ([actions.md](actions.md)), a container with `track` or a list tool (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`) is not: the pointer and tools scripts wire their nodes only as the page loads. A `track` or a list tool in the header or footer is on every page, so no page of that site is swappable.
 - **Every `_culm/` script of the fetched page is already loaded on this page.** A swap never adds a script. So to move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
 - **The fetched page carries the same policy text.** A page of another build, after a redeploy, has other hashes; the visitor gets a full load ([policy.md](policy.md)).
 
@@ -107,5 +107,7 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 | a frame's runtime  |   714 |       - |
 
 The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,885 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,806 by the build's own page figures (5,029 + 2,381 + 2,761 + 921 for the two modules + 714), 194 under the ceiling; the items and account pages are 10,822.
+
+The five scripts together are 14,136 bytes, over the 12,000 default before any island module or frame. Live, navigation, islands and tools alone are 13,153. So a site on the default registry whose page has swap navigation, a live list, an island and a copy button is refused with `RESOURCE_LIMIT_EXCEEDED` at `appScripts`. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,000 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.
