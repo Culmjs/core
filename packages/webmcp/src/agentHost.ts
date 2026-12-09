@@ -161,10 +161,6 @@ export function hostAgent(d: Document, w: Window) {
     ctl = new AbortController()
     last = names()
     for (const e of list.filter(shown)) {
-      const a: any = {}
-      if (e.c == 'r') a.readOnlyHint = true
-      if (e.c == 's') a.consequentialHint = true
-      if (e.k == 'a') a.untrustedContentHint = true
       try {
         Promise.resolve(
           mc.registerTool(
@@ -172,7 +168,11 @@ export function hostAgent(d: Document, w: Window) {
               name: e.n,
               description: e.d,
               inputSchema: e.i,
-              annotations: a,
+              annotations: {
+                readOnlyHint: e.c == 'r',
+                consequentialHint: e.c == 's',
+                untrustedContentHint: e.k == 'a',
+              },
               execute: (input: any) => call(e, input),
             },
             { signal: ctl.signal },

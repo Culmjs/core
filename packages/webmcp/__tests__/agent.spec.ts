@@ -295,10 +295,26 @@ test('each class and kind registers its hints', () => {
   assert.deepEqual(
     page.tools.map(t => t.annotations),
     [
-      { readOnlyHint: true },
-      { consequentialHint: true },
-      {},
-      { untrustedContentHint: true },
+      {
+        readOnlyHint: true,
+        consequentialHint: false,
+        untrustedContentHint: false,
+      },
+      {
+        readOnlyHint: false,
+        consequentialHint: true,
+        untrustedContentHint: false,
+      },
+      {
+        readOnlyHint: false,
+        consequentialHint: false,
+        untrustedContentHint: false,
+      },
+      {
+        readOnlyHint: false,
+        consequentialHint: false,
+        untrustedContentHint: true,
+      },
     ],
   )
 })

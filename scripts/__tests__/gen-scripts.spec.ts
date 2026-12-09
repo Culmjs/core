@@ -9,6 +9,7 @@ import { shareScriptKeys } from '../share-script-keys.ts'
 import {
   render,
   renderAgentSource,
+  plainAgentCode,
   renderProbe,
   renderGpuWorker,
   renderMount,
@@ -64,6 +65,15 @@ test('agentSource.ts is up to date', () => {
     ),
     renderAgentSource(),
     'run `npm run gen:scripts`',
+  )
+})
+
+test('AGENT_SOURCE is never longer than its key-shared form', () => {
+  const shared = shareScriptKeys(plainAgentCode(), ['defaults', 'vars'])
+  const src = renderAgentSource()
+  assert.ok(
+    Buffer.byteLength(JSON.parse(src.slice(src.indexOf('= ') + 2))) <=
+      Buffer.byteLength(shared),
   )
 })
 
