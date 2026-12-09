@@ -316,14 +316,10 @@ test('a scheme action puts its restore script right after .s-site, listed in the
   const r = compile(siteWith([btn('b', [click({ scheme: 'toggle' })])]))
   assert.equal(SCHEME_INTEGRITY, sha(SCHEME_SCRIPT))
   // the next sibling of the site, before the base script
-  const site = r.html.indexOf('</div><script>')
-  assert.ok(site > 0)
-  assert.equal(
-    r.html
-      .slice(site + '</div>'.length)
-      .indexOf(`<script>${SCHEME_SCRIPT}</script>`),
-    0,
-  )
+  const at = r.html.indexOf(`<script>${SCHEME_SCRIPT}</script>`)
+  assert.ok(at > 6)
+  assert.equal(r.html.slice(at - 6, at), '</div>')
+  assert.ok(r.html.lastIndexOf('s-site', at) > 0)
   // the policy lists its hash together with the base script's, unchanged
   assert.ok(r.html.includes(`&#39;${SCHEME_INTEGRITY}&#39;`))
   assert.ok(r.html.includes(`&#39;${INLINE_HASHES[0]}&#39;`))

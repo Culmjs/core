@@ -381,6 +381,13 @@ const schemeState = (p: Page) =>
     `JSON.stringify([document.querySelector('.s-site').className, getComputedStyle(document.documentElement).colorScheme])`,
   ).then(s => JSON.parse(s) as [string, string])
 
+// the one failed tools.js request is expected; anything else in p.errors (an uncaught throw) fails
+const expectOnlyBlockedTools = (p: Page) => {
+  assert.equal(p.errors.length, 1, JSON.stringify(p.errors))
+  assert.match(p.errors[0], /ERR_BLOCKED_BY_CLIENT.*_culm\/tools\.js/)
+  p.errors.length = 0
+}
+
 test('the chosen scheme is on the page before tools.js is there', async () => {
   // (b) the inline restore script reads the choice; the tools file is not answered, so the one failed request is expected
   await open(
@@ -392,7 +399,7 @@ test('the chosen scheme is on the page before tools.js is there', async () => {
       assert.match(cls, /s-scheme-dark/)
       assert.equal(cs, 'dark')
       assert.equal(p.blocked.at(-1), url + '_culm/tools.js')
-      p.errors.length = 0
+      expectOnlyBlockedTools(p)
       await js(p, 'localStorage.clear()')
     },
   )
@@ -405,7 +412,7 @@ test('a stored value that is no scheme, or storage that throws, leaves the compi
     await js(p, `localStorage.setItem('culm-scheme', 'sepia')`)
     await reload('_culm/tools.js')
     assert.match((await schemeState(p))[0], /s-scheme-auto/)
-    p.errors.length = 0
+    expectOnlyBlockedTools(p)
     await js(p, 'localStorage.clear()')
   })
   const denied = await openBrowser({
@@ -418,7 +425,7 @@ test('a stored value that is no scheme, or storage that throws, leaves the compi
       async (p, reload) => {
         await reload('_culm/tools.js')
         assert.match((await schemeState(p))[0], /s-scheme-auto/)
-        p.errors.length = 0
+        expectOnlyBlockedTools(p)
       },
       denied.browser,
     )
