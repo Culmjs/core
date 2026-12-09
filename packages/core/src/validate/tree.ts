@@ -1737,6 +1737,12 @@ function checkFollowStyle(
   const layers = styleLayers(st)
   const follows = layers.filter(([, d]) => isObj(d) && isObj(d.follow))
   if (!follows.length) return
+  const own = isObj(e.w.props) ? e.w.props.track : undefined
+  if (own === true || own === 'page')
+    return say(
+      'A follow cannot be on the container with track itself; put it on a block inside it.',
+      `${follows[0][0]}.follow`,
+    )
   let tracked = t.which === 'component'
   for (let a = e.parent; a && !tracked; a = a.parent) {
     const tr = isObj(a.w.props) ? a.w.props.track : undefined

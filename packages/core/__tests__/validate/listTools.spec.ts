@@ -336,3 +336,48 @@ test('a tool prop is refused next to a state of the name it is written as, on th
   // and so is the state alone, with no such prop
   passes(siteWith([holder('tag', text('t', 'Words'))]), 'state only')
 })
+
+test('a state is refused below a node that writes a tool prop of its name, and the wording covers a holder around it', () => {
+  const holder = (name: string, ...kids: Node[]): Node => ({
+    ...node('hold', 'column', kids),
+    state: [{ name, values: 'on-off' as const, initial: 'off' as const }],
+  })
+  const message = (doc: SiteDocument, id: string, path: string) =>
+    validateSite(doc, reg).find(p => p.nodeId === id && p.path === path)
+      ?.message
+  // [state name, outer node that writes the prop, the prop's name]; a button is a leaf, so `done` and `busy` have no inner node to refuse
+  const outers: [string, Node, string][] = [
+    ['tag', { ...node('out', 'box'), props: { tag: 'ai' } }, 'tag'],
+    [
+      'tag',
+      { ...node('out', 'box'), bind: { tag: { from: 'site', field: 'a' } } },
+      'tag',
+    ],
+    ['chunk', rows('out', { chunk: 2 }), 'chunk'],
+  ]
+  for (const [name, outer, prop] of outers) {
+    const inner = {
+      ...node('in', 'column'),
+      state: [{ name, values: 'on-off' as const, initial: 'off' as const }],
+    }
+    const doc = siteWith([{ ...outer, children: [inner] }])
+    refusedAt(doc, 'in', 'state')
+    assert.equal(
+      message(doc, 'in', 'state'),
+      `The state "${name}" would read the data-s-${name} an ancestor writes for its ${prop}; rename the state.`,
+    )
+    // an unrelated name below the same node is fine
+    passes(siteWith([{ ...outer, children: [holder('mode')] }]), 'mode')
+  }
+  // a holder around the prop keeps its problem, with the wider wording
+  const around = siteWith([
+    holder('tag', { ...node('x', 'box'), props: { tag: 'ai' } }),
+  ])
+  refusedAt(around, 'x', 'props.tag')
+  assert.equal(
+    message(around, 'x', 'props.tag'),
+    'Its tag is written as data-s-tag, which the state "tag" held here or around it also uses; rename the state.',
+  )
+  // a bound tag inside a repeat template, under a holder of that name
+  refusedAt(siteWith([holder('tag', rows())]), 'rowsit', 'bind.tag')
+})

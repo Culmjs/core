@@ -47,6 +47,19 @@ const tracked = (
 const sha = (s: string) =>
   `sha256-${createHash('sha256').update(s).digest('base64')}`
 
+test('a follow on the container with track itself is named as such, whether or not a container tracks around it', () => {
+  const own = (more: Partial<Node>) =>
+    follower({ x: 40 }, { props: { track: true } as Node['props'], ...more })
+  for (const doc of [siteWith([own({})]), siteWith([tracked([own({})])])]) {
+    const r = compile(doc)
+    assert.ok(!r.ok)
+    assert.equal(
+      r.problems.find(p => p.path === 'style.base.follow')?.message,
+      'A follow cannot be on the container with track itself; put it on a block inside it.',
+    )
+  }
+})
+
 test('a follow needs a tracked container around it, a move, and numbers in range', () => {
   // no tracked ancestor
   refusedAt(siteWith([follower({ x: 40 })]), 'style.base.follow')
