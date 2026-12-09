@@ -156,7 +156,7 @@ const hand = (
   writeFileSync(p, t.replace(from, to))
 }
 
-test('a hand edit becomes one outside revision on the next apply, and that apply is REVISION_CONFLICT', async () => {
+test('a hand edit is named by head as the next revision and recorded as outside by the next apply', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision
   assert.ok(
@@ -164,21 +164,91 @@ test('a hand edit becomes one outside revision on the next apply, and that apply
   )
   hand(dir, 'Mine', 'Hand')
   const seen = await headOf(store)
-  assert.equal(seen.revision, r0 + 1, 'head does not record the edit')
+  assert.equal(
+    seen.revision,
+    r0 + 2,
+    'head names the edit as the next revision',
+  )
+  assert.ok(!existsSync(join(dir, `.culm/revisions/${r0 + 2}.json`)))
+  // before any apply, that revision reads as the document head holds
+  assert.deepEqual(await store.get(SITE, r0 + 2), seen.doc)
   const r = await apply(
     store,
     registry,
     req(r0 + 1, 'b', [set('a1', 'X', { page: 'about' })]),
   )
   assert.equal(codeOf(r), 'REVISION_CONFLICT')
-  const now = await headOf(store)
-  assert.equal(now.revision, r0 + 2)
+  assert.equal(await store.replay(SITE, 'b'), undefined)
+  assert.equal((await headOf(store)).revision, r0 + 2)
+  const ok = await apply(
+    store,
+    registry,
+    req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === r0 + 3)
   const rec = JSON.parse(
     readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
   )
   assert.equal(rec.by, 'outside')
-  assert.equal(await store.replay(SITE, 'b'), undefined)
-  assert.deepEqual(await store.get(SITE, r0 + 2), now.doc)
+  assert.deepEqual(await store.get(SITE, r0 + 2), seen.doc)
+})
+
+test('the base head named for a hand edit is applied on top of it', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  assert.equal(named, r0 + 2)
+  const ok = await apply(
+    store,
+    registry,
+    req(named, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === r0 + 3, JSON.stringify(ok))
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
+  )
+  assert.equal(rec.by, 'outside')
+  assert.ok(readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'))
+})
+
+test('a second hand edit after head named the first one makes the apply REVISION_CONFLICT', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  assert.equal((await headOf(store)).revision, r0 + 2)
+  hand(dir, 'Hand', 'Again')
+  const r = await apply(
+    store,
+    registry,
+    req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.equal(codeOf(r), 'REVISION_CONFLICT')
+  assert.deepEqual(r.ok ? [] : r.problems.slice(1), [
+    {
+      code: 'REVISION_CONFLICT',
+      message: 'The folder changed again after it was read; read it again.',
+      path: 'baseRevision',
+    },
+  ])
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
+  )
+  assert.equal(rec.by, 'outside')
+  assert.ok(
+    Object.values(rec.files).some(h =>
+      readFileSync(join(dir, '.culm/blobs', h as string), 'utf8').includes(
+        'Again',
+      ),
+    ),
+  )
+  assert.equal((await headOf(store)).revision, r0 + 2)
   const ok = await apply(
     store,
     registry,
@@ -201,9 +271,11 @@ test('several hand saves between two batches are one outside revision', async ()
     'REVISION_CONFLICT',
   )
   assert.equal((await headOf(store)).revision, r0 + 2)
+  const ok = await apply(store, registry, req(r0 + 2, 'b', [set('t1', 'Z')]))
+  assert.ok(ok.ok && ok.revision === r0 + 3)
   assert.deepEqual(
     readdirSync(join(dir, '.culm/revisions')).sort(),
-    [r0, r0 + 1, r0 + 2].map(n => `${n}.json`),
+    [r0, r0 + 1, r0 + 2, r0 + 3].map(n => `${n}.json`),
   )
 })
 

@@ -36,6 +36,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openProject } from '../../src/folder/project.ts'
+import { folderMcpOptions } from '../../src/cli/main.ts'
+import { copyFixture } from '../fixtures.ts'
+import { connectClient } from './serve.ts'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { SourceMap } from '../../src/folder/sourceMap.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { opaquePackages } from '../../src/packages/agent.ts'
@@ -964,4 +968,34 @@ test("find's tool entry holds no words of a package: a field inside one of its c
   assert.deepEqual(Object.keys(seen.matches[0].tool.input.properties), [
     'email',
   ])
+})
+
+test('a write after a hand edit and a second describe is not refused', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const start = (await call('describe')).json.revision
+  // a folder with a history: the first write creates it
+  const first = await call('write', {
+    baseRevision: start,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  await call('describe')
+  const file = join(dir, 'pages/home.json')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('Mine', 'By hand'))
+  const { revision } = (await call('describe')).json
+  assert.equal(revision, first.json.revision + 1)
+  const w = await call('write', {
+    baseRevision: revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Open studio' }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.equal(w.json.revision, revision + 1)
 })

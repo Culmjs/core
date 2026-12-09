@@ -397,14 +397,13 @@ test('a write or an apply after a hand edit is refused with the revision the sit
   assert.equal(lost.error, true)
   assert.equal(lost.json.problems[0].code, 'REVISION_CONFLICT')
   assert.equal(lost.json.problems[0].path, 'baseRevision')
-  assert.equal(lost.json.revision, n + 1)
   assert.equal(lost.json.problems[0].revision, n + 1)
   assert.ok(
     lost.json.problems[0].message.includes(`baseRevision ${n + 1}`),
     lost.json.problems[0].message,
   )
   const again = await call('write', {
-    baseRevision: lost.json.revision,
+    baseRevision: lost.json.problems[0].revision,
     ...insert('two'),
   })
   assert.equal(again.error, false, JSON.stringify(again.json))

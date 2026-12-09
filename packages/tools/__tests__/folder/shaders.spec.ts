@@ -506,6 +506,16 @@ test('an edit already visible at the apply head is an outside revision, includin
   })
   assert.ok(!outside.ok)
   assert.equal(outside.problems[0].code, 'REVISION_CONFLICT')
+  // head names the edit as the next revision; the apply from it records the edit as an outside revision
+  const named = await store.head('site')
+  assert.ok('doc' in named && named.revision === first.revision + 1)
+  const attached = await apply(store, registry, {
+    site: 'site',
+    baseRevision: named.revision,
+    key: 'attach',
+    ops: [attach],
+  })
+  assert.ok(attached.ok, JSON.stringify(attached))
   const rec = JSON.parse(
     await readFile(
       join(dir, `.culm/revisions/${first.revision + 1}.json`),

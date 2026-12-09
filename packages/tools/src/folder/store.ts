@@ -266,6 +266,8 @@ export async function fileStore(
   let last = -1
   /** The number, and the files, that `head` reported for a folder with no history yet, until the first commit creates it. */
   let pending: { n: number; files: Record<string, string> } | undefined
+  /** The number, and the files, that `head` named for a hand edit as the next revision, until the next commit records it. */
+  let outside: { n: number; files: Record<string, string> } | undefined
   const seen = (n: number) => (last = Math.max(last, n))
   const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
 
@@ -575,8 +577,17 @@ export async function fileStore(
         : {}
       if (st.kind === 'ok') {
         pending = undefined
-        seen(st.revision)
-        return { revision: st.revision, doc: loaded.doc, ...readSet }
+        const files = hashes(mineOf(loaded))
+        if (sameFiles(files, st.rec.files)) {
+          outside = undefined
+          seen(st.revision)
+          return { revision: st.revision, doc: loaded.doc, ...readSet }
+        }
+        // a hand edit: named as the next revision, which the next commit records; nothing is written here
+        if (outside?.n !== st.revision + 1)
+          outside = { n: st.revision + 1, files }
+        seen(outside.n)
+        return { revision: outside.n, doc: loaded.doc, ...readSet }
       }
       pending ??= { n: fresh(), files: hashes(mineOf(loaded)) }
       seen(pending.n)
@@ -589,6 +600,10 @@ export async function fileStore(
       if (st.kind === 'bad') return undefined
       if (st.kind === 'fresh') {
         if (revision !== pending?.n) return undefined
+        const h = await store.head('')
+        return 'doc' in h ? h.doc : undefined
+      }
+      if (revision === outside?.n && revision === st.revision + 1) {
         const h = await store.head('')
         return 'doc' in h ? h.doc : undefined
       }
@@ -669,7 +684,24 @@ export async function fileStore(
           if (!sameFiles(hashes(mine), st.rec.files)) {
             head += 1
             await record(head, mine, 'outside')
+            // the files changed again after `head` named the first edit: the caller read an older document
+            const named = outside
+            outside = undefined
+            if (named && !sameFiles(hashes(mine), named.files))
+              return end<Refusal>({
+                ok: false,
+                code: 'REVISION_CONFLICT',
+                problems: [
+                  {
+                    code: 'REVISION_CONFLICT',
+                    message:
+                      'The folder changed again after it was read; read it again.',
+                    path: 'baseRevision',
+                  },
+                ],
+              })
           }
+          outside = undefined
         }
         seen(head)
         hook(2)
