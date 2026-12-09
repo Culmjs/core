@@ -30,9 +30,12 @@ test('a darkValue is written in both dark rules, the value in light', () => {
 })
 
 test('without a darkValue the dark entry is the beta.3 lightening', () => {
-  const out = css(LOOK, {})
   assert.equal(darkOf(LOOK, '#efe8da'), '#f6f2eb')
-  assert.match(out, /s-scheme-dark\{[^}]*--s-c-paper:#f6f2eb/)
+  // captured from the beta.3 parent (56fcea1): a colour without darkValue is byte-equal
+  assert.equal(
+    css(LOOK, {}),
+    '.s-site{--s-brand-l:#2255aa;--s-ink-l:#111111;--s-bg-l:#ffffff;--s-brand-d:#85a2d0;--s-ink-d:#ecebf0;--s-bg-d:#16151b;--s-head:Georgia, "Times New Roman", serif;--s-body:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;--s-radius:4px;--s-c-paper:#efe8da}.s-site.s-scheme-dark{--s-c-paper:#f6f2eb}@media (prefers-color-scheme: dark){.s-site.s-scheme-auto{--s-c-paper:#f6f2eb}}',
+  )
 })
 
 test('on a dark look a darkValue is written, and none means no dark entry', () => {
@@ -44,6 +47,7 @@ test('on a dark look a darkValue is written, and none means no dark entry', () =
 })
 
 test('a darkValue equal to the value writes no dark entry', () => {
+  assert.doesNotMatch(css(LOOK, { darkValue: '#EFE8DA' }), /s-scheme-dark/)
   assert.doesNotMatch(css(darkLook, { darkValue: '#EFE8DA' }), /s-scheme-dark/)
 })
 
@@ -69,7 +73,14 @@ test('validateSite refuses a bad darkValue and an unknown entry key', () => {
     JSON.stringify(bad),
   )
   assert.deepEqual(validateSite(doc({ darkValue: '#231b16' }), reg), [])
-  assert.ok(validateSite(doc({ darkVal: '#231b16' }), reg).length > 0)
+  const unknown = validateSite(doc({ darkVal: '#231b16' }), reg)
+  assert.ok(
+    unknown.some(
+      p =>
+        p.path === 'styles.colors.0.darkVal' && p.code === 'INVALID_DOCUMENT',
+    ),
+    JSON.stringify(unknown),
+  )
 })
 
 test('setSiteStyles keeps a darkValue and a following compile uses it', () => {
