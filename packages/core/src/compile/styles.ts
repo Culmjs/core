@@ -359,7 +359,10 @@ export function prepareStyles(
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
     if (ctx.centre && isCode)
       r.base.push(
-        `min-width:0;contain:inline-size${st.base?.width === undefined ? ';width:100%' : ''}`,
+        // a width of any layer sizes the box itself: containment would zero the size `fit` works from
+        [st.base, st.tablet, st.phone].some(x => x?.width !== undefined)
+          ? 'min-width:0;max-width:100%'
+          : 'min-width:0;contain:inline-size;width:100%',
       )
     const pattern = props.pattern as Pattern | undefined
     if (pattern && w.kind !== 'free')
@@ -381,11 +384,13 @@ export function prepareStyles(
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
       // under `centreMaxWidth` a text item never shrinks below its longest word
-      r.base.push(
-        ctx.centre && w.kind === 'text' && !isCode
-          ? 'min-width:min-content'
-          : 'min-width:0',
-      )
+      // (a code text under `centreMaxWidth` has its `min-width:0` from the rule above)
+      if (!(ctx.centre && isCode))
+        r.base.push(
+          ctx.centre && w.kind === 'text'
+            ? 'min-width:min-content'
+            : 'min-width:0',
+        )
       const grow = Number.isFinite(f.grow) && f.grow! >= 0 ? f.grow : undefined
       const basis = f.basis
         ? declCss(checkedDecl({ width: f.basis }), declStyle)

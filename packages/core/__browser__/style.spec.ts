@@ -175,6 +175,23 @@ test('a code text of one long line fits a 390 px page wherever it sits, and scro
     })
 })
 
+test('a code text of width fit keeps its content width under centreMaxWidth and does not scroll', async () => {
+  const code: Node = {
+    ...node('code', 'text'),
+    props: { level: 'code', runs: [{ text: 'x = 1' }] },
+    style: { base: { width: 'fit' } },
+  }
+  await phone([node('col', 'column', [code])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => { const e = document.querySelector('pre'); return JSON.stringify({ w: e.getBoundingClientRect().width, scroll: e.scrollWidth > e.clientWidth }) })()`,
+      ),
+    ) as { w: number; scroll: boolean }
+    assert.ok(m.w > 60, `pre ${m.w} wide`)
+    assert.ok(!m.scroll, 'a short line does not scroll')
+  })
+})
+
 test("a field's text reads against its own background inside a deep box in the light scheme", async () => {
   const field: Node = {
     ...node('f', 'field'),
