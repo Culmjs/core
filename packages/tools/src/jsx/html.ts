@@ -18,6 +18,17 @@ type Tag = Extract<Child, { attribs: unknown }>
 type Decl = Record<string, string>
 const tag = (c: Child): c is Tag => 'attribs' in c
 const text = (c: Child) => (c.type === 'text' ? c.data : '')
+// A reset rule (`a{border:none;padding:0}`) names a paint property without painting.
+const paints = (v: unknown) =>
+  String(v)
+    .trim()
+    .split(/\s+(?![^(]*\))/)
+    .some(
+      t =>
+        !/^(none|0+(\.0+)?(px|em|rem|%)?|transparent|inherit|initial|unset|currentcolor|#[0-9a-f]{6}00|#[0-9a-f]{3}0|(rgb|hsl)a?\(.*[,/]\s*0(\.0+)?%?\s*\))$/i.test(
+          t,
+        ),
+    )
 const mark: Record<string, Record<string, unknown>> = {
   span: {},
   a: {},
@@ -419,10 +430,11 @@ export function htmlElements(
       if (
         href &&
         !c.children.some(tag) &&
-        Object.keys(base).some(k =>
-          /^(background(-color|-image)?|border(-[a-z-]+)?|padding(-[a-z]+)?)$/.test(
-            k,
-          ),
+        Object.entries(base).some(
+          ([k, v]) =>
+            /^(background(-color|-image)?|border(-[a-z-]+)?|padding(-[a-z]+)?)$/.test(
+              k,
+            ) && paints(v),
         )
       ) {
         attrs(c, ['href'])
@@ -430,7 +442,7 @@ export function htmlElements(
         return [
           element('Button', at, {
             ...p,
-            label: c.children.map(text).join('').trim(),
+            label: c.children.map(text).join('').replace(/\s+/g, ' ').trim(),
             link: anchor(href),
           }),
         ]
@@ -469,7 +481,7 @@ export function htmlElements(
         return [
           element('Button', at, {
             ...p,
-            label: c.children.map(text).join('').trim(),
+            label: c.children.map(text).join('').replace(/\s+/g, ' ').trim(),
           }),
         ]
       }

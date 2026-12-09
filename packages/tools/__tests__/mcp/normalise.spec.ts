@@ -402,6 +402,19 @@ test('a painted link imports as a button; an unpainted link keeps its own colour
   })
 })
 
+test('a link whose reset CSS paints nothing stays a text link, and a button label collapses whitespace', () => {
+  const reset = imported(
+    '<section id="cta"><a class="r" href="/a">A</a></section>',
+    '.r{background-color:transparent;border:none;padding:0;color:#123456}',
+  ).node.children[0]
+  assert.equal(reset.kind, 'text')
+  const btn = imported(
+    '<section id="cta"><a class="b" href="/a">\n   Get\n   tickets  </a></section>',
+    '.b{background:#c2410c;padding:4px}',
+  ).node.children[0]
+  assert.equal(btn.props.label, 'Get tickets')
+})
+
 test('translate becomes move in any layer, and JSX transform strings are read', () => {
   const hover = imported(
     '<section id="cta"><a class="btn" href="/t">Go</a></section>',
