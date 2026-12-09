@@ -86,11 +86,11 @@ const at = (entry: string) => `document.querySelector('[data-s-on="${entry}"]')`
 const press = (p: Page, entry: string) => js(p, `${at(entry)}.click()`)
 const label = (p: Page, entry: string) =>
   js<string>(p, `${at(entry)}.textContent`)
-/** The titles of the rows the visitor sees. */
+/** The titles of the rows the visitor sees, top to bottom. */
 const shown = (p: Page) =>
   js<string>(
     p,
-    `JSON.stringify([...document.getElementById('w-rows').children].filter(r => r.offsetParent !== null).map(r => r.textContent))`,
+    `JSON.stringify([...document.getElementById('w-rows').children].filter(r => r.offsetParent !== null).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(r => r.textContent))`,
   ).then(s => JSON.parse(s) as string[])
 const CP = 'click:copy:w-quote'
 const MO = 'click:more:w-rows'
@@ -214,6 +214,111 @@ test('turn moves a chunked list one row, wrapping at the end', async () => {
         assert.deepEqual(await shown(p), ['Five'])
       },
     )
+})
+
+const FI = 'click:filter:w-rows'
+const pressed = (p: Page, entry: string, i = 0) =>
+  js<string | null>(
+    p,
+    `document.querySelectorAll('[data-s-on="${entry}"]')[${i}].getAttribute('aria-pressed')`,
+  )
+const pressNth = (p: Page, entry: string, i: number) =>
+  js(p, `document.querySelectorAll('[data-s-on="${entry}"]')[${i}].click()`)
+
+test('filter, more and turn share one state per list', async () => {
+  const filters = [
+    btn('fai', [click({ filter: 'rows' })], { tag: 'ai' }),
+    btn('fall', [click({ filter: 'rows' })]),
+  ]
+  // (a) a filter with more: the first chunk of the matches, aria-pressed, the address
+  await open(
+    [
+      rows({ chunk: 1 }),
+      ...filters,
+      btn('mo', [click({ more: 'rows' })], { done: 'All shown' }),
+    ],
+    async p => {
+      // the address opens the list on the filter (a page opened on it is the same list)
+      assert.ok((await p.goto('about:blank', 15000)).ok)
+      assert.ok((await p.goto(url + '#tag=ai', 15000)).ok)
+      assert.deepEqual(await shown(p), ['One'])
+      assert.equal(await pressed(p, FI, 0), 'true')
+      assert.equal(await pressed(p, FI, 1), 'false')
+      await press(p, MO)
+      await wait(100)
+      assert.deepEqual(await shown(p), ['One', 'Three'])
+      assert.equal(
+        await js<string>(p, `${at(MO)}.getAttribute('aria-disabled')`),
+        'true',
+      )
+      await pressNth(p, FI, 1)
+      assert.deepEqual(await shown(p), ['One'])
+      assert.equal(
+        await js<string | null>(p, `${at(MO)}.getAttribute('aria-disabled')`),
+        null,
+      )
+      assert.equal(await label(p, MO), 'mo')
+      assert.equal(await js<string>(p, 'location.hash'), '')
+      await js(p, `location.hash = '#tag=ai'`)
+      await wait(100)
+      assert.deepEqual(await shown(p), ['One'])
+      assert.equal(await pressed(p, FI, 0), 'true')
+      // (e) an address that points at a place on the page is not a filter
+      await press(p, MO)
+      await wait(100)
+      assert.deepEqual(await shown(p), ['One', 'Three'])
+      await js(p, `location.hash = '#x'`)
+      await wait(100)
+      assert.deepEqual(await shown(p), ['One', 'Three'])
+    },
+  )
+  // (b) a window that wraps shows its rows in order
+  await open(
+    [rows({ chunk: 3 }), btn('pv', [click({ turn: 'rows', by: -1 })])],
+    async p => {
+      await press(p, 'click:turn:w-rows:-1')
+      assert.deepEqual(await shown(p), ['Five', 'One', 'Two'])
+    },
+  )
+  // (c) a turn moves through the rows the filter keeps
+  await open(
+    [
+      rows({ chunk: 1 }),
+      btn('fml', [click({ filter: 'rows' })], { tag: 'ml' }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+    ],
+    async p => {
+      await press(p, FI)
+      assert.deepEqual(await shown(p), ['One'])
+      await press(p, 'click:turn:w-rows:1')
+      assert.deepEqual(await shown(p), ['Five'])
+      await press(p, 'click:turn:w-rows:1')
+      assert.deepEqual(await shown(p), ['One'])
+    },
+  )
+})
+
+test('a scheme button says whether it is the chosen one, a toggle does not', async () => {
+  // (d)
+  await open(
+    [
+      btn('dk', [click({ scheme: 'dark' })]),
+      btn('lt', [click({ scheme: 'light' })]),
+      btn('flip', [click({ scheme: 'toggle' })]),
+    ],
+    async p => {
+      const both = () =>
+        js<string>(
+          p,
+          `JSON.stringify([...document.querySelectorAll('[data-s-on^="click:scheme:"]')].map(b => b.getAttribute('aria-pressed')))`,
+        ).then(s => JSON.parse(s) as (string | null)[])
+      assert.deepEqual(await both(), ['false', 'false', null])
+      await press(p, 'click:scheme:dark')
+      assert.deepEqual(await both(), ['true', 'false', null])
+      // the choice is kept for the origin, so it must not reach the next test
+      await js(p, 'localStorage.clear()')
+    },
+  )
 })
 
 test('scheme toggle flips the colour scheme of the page and survives a reload', async () => {
