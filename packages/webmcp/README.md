@@ -19,7 +19,7 @@ Experimental. A Culm plug-in whose one content is a script that registers a page
 
 [Website](https://culm.dev) · [Documentation](https://docs.culm.dev) · [Source](https://github.com/Culmjs/core) · [Issues](https://github.com/Culmjs/core/issues)
 
-The tools are proved only in Chromium launched with `--enable-features=WebMCPTesting` (HeadlessChrome 156). No trial token has been tried. Safari and Firefox were not run.
+The tools are proved only in Chromium launched with `--enable-features=WebMCPTesting,WebMCP`: HeadlessChrome 156 (CI) and Chrome 158. On Chrome 158, `WebMCPTesting` alone leaves `document.modelContext` undefined. `--enable-experimental-web-platform-features` also turns it on. No trial token has been tried. Safari and Firefox were not run.
 
 ## Set up
 
