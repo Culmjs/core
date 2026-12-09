@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- The surface client bundle ceiling is 136,500 bytes (was 135,000). The list tools' validation and element code grew `client.js` from 134,548 to 135,477 bytes Brotli.
 - **`sharedScripts` is 20,112 bytes, up from 20,000.** The loop grew `TIMELINE_SCRIPT` from 7,214 to 7,326 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,681 to 4,793. The largest shared-script page went from 19,986 to 20,098 bytes, so the ceiling rose by exactly the 112-byte growth. `timelineScript` stays 8,192. A page that loads the timeline gets a new inline-script hash in its policy, and every build gets a new identity.
 
 ## [0.0.1-beta.2] - 2026-12-08
