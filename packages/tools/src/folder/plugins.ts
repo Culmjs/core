@@ -429,7 +429,7 @@ export async function loadPlugins(
         else {
           const host: { depth?: number; appScripts?: number } = {}
           for (const key of Object.keys(limits))
-            if (key !== 'css' && !(key in HOST_LIMITS))
+            if (key !== 'css' && !Object.hasOwn(HOST_LIMITS, key))
               bad(
                 'INVALID_DOCUMENT',
                 'Unknown limit. A site can change css, depth and appScripts.',

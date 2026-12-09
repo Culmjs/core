@@ -721,6 +721,7 @@ async function deep(levels: number, culm?: string) {
 }
 
 test('a page nested past the depth ceiling is refused, and builds when culm.json raises limits.depth', async () => {
+  // deep(16) makes the page 18 deep: refused at 12 and at 17, built at 18
   const refused = await buildSite(await openProject(await deep(16)))
   assert.equal(refused.ok, false)
   assert.ok(
@@ -732,6 +733,15 @@ test('a page nested past the depth ceiling is refused, and builds when culm.json
       ),
     JSON.stringify(!refused.ok && refused.problems),
   )
+  const one = await buildSite(
+    await openProject(
+      await deep(
+        16,
+        '{ "plugins": [], "out": "dist", "limits": { "depth": 17 } }',
+      ),
+    ),
+  )
+  assert.equal(one.ok, false)
   const ok = await buildSite(
     await openProject(
       await deep(

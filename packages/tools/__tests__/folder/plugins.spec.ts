@@ -922,6 +922,14 @@ test('limits.css is a whole number from 1 or false; anything else is a problem a
       other.problems[0]!.message,
       'Unknown limit. A site can change css, depth and appScripts.',
     )
+    for (const key of ['toString', 'constructor', 'hasOwnProperty']) {
+      const inherited = await read(`{ "${key}": 1 }`)
+      assert.equal(inherited.problems.length, 1, key)
+      assert.equal(
+        inherited.problems[0]!.message,
+        'Unknown limit. A site can change css, depth and appScripts.',
+      )
+    }
     const flat = await read('5')
     assert.match(flat.problems[0]!.message, /^limits must be an object/)
   } finally {
@@ -962,6 +970,12 @@ test('limits.depth and limits.appScripts reach the registry; a value out of rang
       )
       assert.equal(r.problems[0]!.code, 'INVALID_DOCUMENT')
       assert.equal(r.problems[0]!.line, 1, text)
+      // the problem sits at the key's value, not at `limits`
+      assert.equal(
+        r.problems[0]!.column,
+        `{ "plugins": [], "limits": ${text}`.indexOf(`"${key}"`) + 1,
+        text,
+      )
       assert.equal(r.config.hostLimits, undefined, text)
     }
   } finally {
