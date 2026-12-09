@@ -15,6 +15,7 @@ import { memoryStore } from '@culmjs/core/ops'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { main } from '../../src/cli/main.ts'
+import { renderImage } from '../../src/render/render.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { LOOK } from '../../../core/__tests__/kit.ts'
 
@@ -301,4 +302,31 @@ test('the note echoes at most 120 characters of a long scratch path', async () =
   } finally {
     await client.close()
   }
+})
+
+test('render of a shape by id lifts it out of a grid', async () => {
+  const doc = emptySite('R', LOOK)
+  doc.pages[0]!.root.children = [
+    {
+      id: 'g1',
+      kind: 'grid',
+      name: 'G',
+      slot: {},
+      props: { cols: 2 } as never,
+      children: [
+        {
+          id: 'dot',
+          kind: 'shape',
+          name: 'dot',
+          slot: { cols: 2 },
+          props: { geometry: { type: 'ellipse' }, fill: 'brand' } as never,
+        },
+      ],
+    },
+  ]
+  const r = await renderImage(
+    { page: 'home', id: 'dot', format: 'svg', size: '200x200' },
+    { doc, registry: createRegistry() },
+  )
+  assert.equal(r.ok, true, JSON.stringify(!r.ok && r.problems))
 })
