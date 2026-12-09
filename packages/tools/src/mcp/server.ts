@@ -13,7 +13,6 @@ import {
   BUDGETS,
   type Limits,
   FRAMEWORK_VERSION,
-  MAX_DEPTH,
   MAX_NODES,
   MEASURE_PROFILE,
   SCHEMA_VERSION,
@@ -679,13 +678,13 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
                       page: str,
                       key: str,
-                      ops: editSchema(live, gpu),
+                      ops: editSchema(live, gpu, true),
                       measure: { anyOf: [bool, { type: 'object' }] },
                       read: bool,
                     },
@@ -877,11 +876,13 @@ export function createMcpServer(o: McpOptions): Server {
             ceilings: {
               page: {
                 ...BUDGETS,
+                depth: registry.limits.depth,
+                appScripts: registry.limits.appScripts,
                 // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
                 ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
               },
               nodes: MAX_NODES,
-              treeDepth: MAX_DEPTH,
+              treeDepth: registry.limits.depth,
               operations: 200,
               requestChars: 1_000_000,
             },

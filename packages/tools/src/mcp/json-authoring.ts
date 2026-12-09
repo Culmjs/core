@@ -215,8 +215,8 @@ const operation = (
   required: ['op', ...required],
   additionalProperties: false,
 })
-/** The ordered operations; `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. */
-export const editSchema = (live: boolean, gpu: boolean) => ({
+/** The ordered operations; `site` adds the site-name op, which only the compact `write` lists (`--full` refuses it); `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. */
+export const editSchema = (live: boolean, gpu: boolean, site = false) => ({
   type: 'array',
   minItems: 1,
   maxItems: 32,
@@ -280,6 +280,7 @@ export const editSchema = (live: boolean, gpu: boolean) => ({
       ]),
       operation('remove', { id: str }, ['id']),
       operation('theme', { value: obj }, ['value']),
+      ...(site ? [operation('site', { name: str }, ['name'])] : []),
       operation(
         'addPage',
         {

@@ -168,6 +168,39 @@ test('describe reports the versions, the revision, the ceilings, READ_CAP, the r
   assert.equal(f.json.folder, true)
 })
 
+test('the compact write lists the site op; --full does not', async () => {
+  const ops = async (jsonOps: boolean) => {
+    const { client } = await connect(base(), { jsonOps })
+    const w = (await client.listTools()).tools.find(t => t.name === 'write')!
+    const items = (
+      w.inputSchema.properties as {
+        ops: { items: { oneOf: { properties: { op: { const: string } } }[] } }
+      }
+    ).ops.items.oneOf
+    return items.map(i => i.properties.op.const)
+  }
+  assert.ok((await ops(true)).includes('site'))
+  assert.ok(!(await ops(false)).includes('site'))
+})
+
+test('describe states the registry depth and appScripts ceilings', async () => {
+  const at = async (limits?: { depth: number; appScripts: number }) => {
+    const { call } = await connect(base(), {
+      registry: kitRegistry(limits && { limits }),
+    })
+    return (await call('describe')).json.ceilings
+  }
+  const raised = await at({ depth: 18, appScripts: 24000 })
+  assert.equal(raised.page.depth, 18)
+  assert.equal(raised.page.appScripts, 24000)
+  assert.equal(raised.treeDepth, 18)
+  const plain = await at()
+  assert.deepEqual(
+    [plain.page.depth, plain.page.appScripts, plain.treeDepth],
+    [12, 12000, 12],
+  )
+})
+
 test('folder sites pass locate, so problems carry file and line', async () => {
   const locate = <P extends Problem>(p: P): P =>
     ({ ...p, file: 'pages/home.json', line: 3 }) as P

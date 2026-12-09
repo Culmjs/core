@@ -616,10 +616,9 @@ export function buildRequest(
       (typeof e.name === 'string' ||
         (isObj(e.value) && typeof e.value.name === 'string'))
     ) {
-      say(
-        'op "site" is not an op; the site name was set. The header text is a node; see find.',
-        path,
-      )
+      // a name beside op is the compact write's own form; only the value form is a guess
+      if ('value' in e)
+        say('op "site" takes name beside op; read value.name.', path)
       // every other key stays, so the check on `site` refuses what is not the name instead of dropping it
       const { value, ...beside } = e
       const inner = isObj(value) ? value : undefined
