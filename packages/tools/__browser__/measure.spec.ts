@@ -379,3 +379,35 @@ test('a state declared inside a component definition is listed in skipped', asyn
   )
   assert.deepEqual(r.skipped, ['state:flap=b'])
 })
+
+test('a split-word load fade gives the same findings on every run and no contrast finding', async () => {
+  const d = clone()
+  const n = find(d, 'intro')
+  n.style = { base: { size: 18, color: '#111111', bg: '#ffffff' } }
+  n.motion = {
+    trigger: 'load',
+    steps: [
+      {
+        target: 'words',
+        from: { opacity: 0, yPx: 18 },
+        to: { opacity: 1, yPx: 0 },
+        durationMs: 5000,
+        staggerMs: 80,
+      },
+    ],
+  }
+  const keys: string[][] = []
+  for (let k = 0; k < 3; k++) {
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280] }),
+    )
+    assert.equal(
+      r.findings.some(x => x.check === 'contrast' && x.nodes[0] === 'intro'),
+      false,
+      JSON.stringify(r.findings.map(x => [x.check, x.nodes])),
+    )
+    keys.push(r.findings.map(f => f.key))
+  }
+  assert.deepEqual(keys[1], keys[0])
+  assert.deepEqual(keys[2], keys[0])
+})

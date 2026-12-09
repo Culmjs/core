@@ -7,11 +7,16 @@ import type { SiteDocument } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { copyFixture } from '../fixtures.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { openBrowser } from '../../src/measure/browser.ts'
+import {
+  openBrowser,
+  type Browser,
+  type Page,
+} from '../../src/measure/browser.ts'
 import {
   ids,
   measureSince,
   runMeasure,
+  SETTLE,
   skippedStates,
 } from '../../src/measure/run.ts'
 
@@ -162,4 +167,43 @@ test('runMeasure rejects prototype keys passed in widths instead of matching LAY
     r.incomplete.some(i => i.problem.message.includes('The width toString')),
     JSON.stringify(r.incomplete),
   )
+})
+
+test('measure loads every page under reduced motion and settles it before each probe', async () => {
+  const p = await openProject(await copyFixture('site-basic'))
+  const log: string[] = []
+  const page = {
+    blocked: [],
+    setReducedMotion: async (r: boolean) =>
+      void log.push(`setReducedMotion:${r}`),
+    answer: async () => {},
+    goto: async () => (log.push('goto'), { ok: true }),
+    setScheme: async (s: string) => void log.push(`setScheme:${s}`),
+    setViewport: async (w: number) => void log.push(`setViewport:${w}`),
+    evaluate: async (src: string) => {
+      if (src === SETTLE) return void log.push('evaluate:settle')
+      if (src.includes('document.fonts')) return true
+      log.push('evaluate:probe')
+      throw new Error('stop')
+    },
+    close: async () => {},
+  } as unknown as Page
+  const browser = {
+    newPage: async () => page,
+    close: async () => {},
+  } as unknown as Browser
+  await runMeasure({
+    doc: p.loaded.doc!,
+    registry: p.registry,
+    data: p.loaded.data,
+    revision: 0,
+    pages: ['home'],
+    widths: [1280],
+    browser,
+  })
+  assert.deepEqual(log.slice(0, 2), ['setReducedMotion:true', 'goto'])
+  const scheme = log.findIndex(x => x.startsWith('setScheme'))
+  const settle = log.indexOf('evaluate:settle')
+  assert.ok(scheme >= 0 && settle > scheme, log.join(' '))
+  assert.ok(settle < log.indexOf('evaluate:probe'), log.join(' '))
 })
