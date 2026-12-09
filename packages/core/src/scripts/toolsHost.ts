@@ -1,4 +1,10 @@
-type E = HTMLElement & { _u?: 1; _f?: number }
+type E = HTMLElement & {
+  _u?: 1
+  _f?: number
+  _q?: string
+  _k?: number
+  _b?: [E, string][]
+}
 
 /**
  * The list tools: copy, progress, filter, more, turn and scheme (document/types.ts `TriggerDo`). It ships as `(hostTools)(document, window)`
@@ -8,12 +14,14 @@ type E = HTMLElement & { _u?: 1; _f?: number }
  * - copy: a click puts the words of the node (or the page's address) on the clipboard, then shows the button's `data-s-done` words for two
  *   seconds; the button is a live region, so they are said too. A clipboard that is missing or refuses leaves the button as it was.
  * - progress: scrolling sizes this node's width to how far the reader is through the node (or the page's `main`).
- * - filter: a click shows only the rows of the list whose `data-s-tag` has the button's tag (a button with none shows all); the address keeps
- *   `#tag=<word>` so a filtered view can be shared, and opens on it.
+ * - filter: a click shows only the rows of the list whose `data-s-tag` has the button's tag (a button with none shows all), and marks the chosen
+ *   button `aria-pressed`; the address keeps `#tag=<word>` so a filtered view can be shared, and opens on it (and follows it when it changes).
  * - more: the list shows `data-s-chunk` rows at first; a click shows the next ones (after a short beat of its `data-s-busy` words, when it has
  *   them and the visitor has not asked for less motion); at the end the button says its `data-s-done` words and rests (`aria-disabled`).
  * - turn: with a `data-s-chunk` the list shows that many rows from one place and the button moves the place one row, wrapping round; without,
  *   the list is scrolled by one row and the arrow at an end of the strip is `aria-disabled`.
+ * Filter, more and turn of one list share its state (`_q` the tag, `_k` the chunks shown, `_f` the place): `draw` is the only writer of which
+ * rows show, so a filter keeps the chunk and the place of the rows it keeps, and a new filter starts again at the first chunk.
  * - scheme: a click makes the site light, dark or automatic (`s-scheme-<which>` on `.s-site`, and `color-scheme` on the root), or flips it, and
  *   remembers the choice in `localStorage` under `culm-scheme`, which the script applies again when a page that has a scheme button opens.
  * A button's words are written into its `[data-s-label]` span, so an icon stays. Each trigger is wired once, however often the script runs.
@@ -42,7 +50,6 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
       return c.textContent || ''
     },
     label = (e: Element) => (e.querySelector('[data-s-label]') || e) as E,
-    hash = /^#tag=([a-z0-9-]*)$/.exec(w.location.hash),
     site = d.querySelector('.s-site'),
     store = (v?: string) => {
       try {
@@ -56,6 +63,70 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
       if (!site) return
       site.className = site.className.replace(/s-scheme-\w+/, 's-scheme-' + c)
       d.documentElement.style.colorScheme = c == 'auto' ? 'light dark' : c
+      // a button that names one of the three says whether it is the chosen one; a toggle names none
+      d.querySelectorAll('[data-s-on*=":scheme:"]').forEach(e =>
+        ga(e, 'data-s-on')
+          .split(' ')
+          .forEach(s => {
+            const [, v, a] = s.split(':')
+            if (v == 'scheme' && a != 'toggle')
+              e.setAttribute('aria-pressed', '' + (a == c))
+          }),
+      )
+    },
+    lists = new Set<E>(),
+    // the one writer of which rows of a list show: the rows with the filter's tag, from the place, as many as the chunks shown allow
+    draw = (t: E) => {
+      const all = rows(t),
+        q = t._q || '',
+        m = all.filter(r => !q || tags(r).includes(' ' + q + ' ')),
+        n = +ga(t, 'data-s-chunk'),
+        b = t._b!,
+        size = Math.min(
+          m.length,
+          n && b.some(x => x[1] == 'more' || x[1] == 'turn')
+            ? n * (t._k || 1)
+            : m.length,
+        )
+      all.forEach(r => sh(r, true))
+      for (let i = 0; i < size; i++) {
+        const r = m[((t._f || 0) + i) % m.length]
+        sh(r, false)
+        // the window that wraps round shows its rows in its own order
+        r.style.order = t._f ? '' + i : ''
+      }
+      b.forEach(([e, v]) => {
+        const l = label(e) as E & { _w?: string | null }
+        if (l._w === undefined) l._w = l.textContent
+        if (v == 'filter')
+          e.setAttribute('aria-pressed', '' + (ga(e, 'data-s-tag') == q))
+        if (v == 'more') {
+          const rest = size < m.length
+          if (rest) e.removeAttribute('aria-disabled')
+          else e.setAttribute('aria-disabled', 'true')
+          l.textContent =
+            !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._w
+        }
+      })
+    },
+    // the address's tag, on the lists that have a filter button with it (or with none, for a cleared address)
+    fromHash = () => {
+      const x = w.location.hash,
+        h = /^#tag=([a-z0-9-]*)$/.exec(x)
+      // an address that points at a place on the page is not a filter
+      if (x && !h) return
+      const g = h ? h[1] : ''
+      lists.forEach(t => {
+        if (
+          t._b!.some(x => x[1] == 'filter' && ga(x[0], 'data-s-tag') == g) &&
+          t._q != g
+        ) {
+          t._q = g
+          t._k = 1
+          t._f = 0
+          draw(t)
+        }
+      })
     }
   const list = Array.from(d.querySelectorAll<E>('[data-s-on]'))
   if (site && list.some(e => ga(e, 'data-s-on').includes(':scheme:'))) {
@@ -126,84 +197,72 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
           }
           w.addEventListener('scroll', f, { passive: true })
           f()
-        } else if (v == 'filter' && t) {
-          const go = () => {
-            const g = ga(el, 'data-s-tag')
-            rows(t).forEach(r => {
-              sh(r, !!g && !tags(r).includes(' ' + g + ' '))
-            })
-            w.history.replaceState(
-              null,
-              '',
-              g ? '#tag=' + g : w.location.pathname + w.location.search,
-            )
+        } else if ((v == 'filter' || v == 'more' || v == 'turn') && t) {
+          if (!t._b) {
+            t._b = []
+            lists.add(t)
           }
-          el.addEventListener('click', go)
-          if (hash && hash[1] == ga(el, 'data-s-tag')) go()
-        } else if (v == 'more' && t) {
-          const n = +ga(t, 'data-s-chunk') || 3,
-            left = () => rows(t).filter(r => r.hidden),
-            l = label(el),
-            was = l.textContent,
-            busy = ga(el, 'data-s-busy'),
-            done = ga(el, 'data-s-done'),
-            end = () => {
-              if (left().length) return
-              el.setAttribute('aria-disabled', 'true')
-              if (done) l.textContent = done
-            }
-          rows(t).forEach((r, i) => {
-            sh(r, i >= n)
-          })
-          el.addEventListener('click', () => {
-            if (ga(el, 'aria-disabled') || ga(el, 'aria-busy')) return
-            const next = left().slice(0, n),
-              go = () => {
-                next.forEach(r => {
-                  sh(r, false)
-                })
+          t._b.push([el, v])
+          if (v == 'filter')
+            el.addEventListener('click', () => {
+              const g = ga(el, 'data-s-tag')
+              t._q = g
+              t._k = 1
+              t._f = 0
+              draw(t)
+              w.history.replaceState(
+                null,
+                '',
+                g ? '#tag=' + g : w.location.pathname + w.location.search,
+              )
+            })
+          else if (v == 'more') {
+            const l = label(el),
+              busy = ga(el, 'data-s-busy')
+            el.addEventListener('click', () => {
+              if (ga(el, 'aria-disabled') || ga(el, 'aria-busy')) return
+              const go = () => {
+                const was = rows(t).filter(r => !r.hidden)
+                t._k = (t._k || 1) + 1
+                draw(t)
                 // the keyboard follows the new rows, and the button stays where it is so focus is never lost when it rests
-                if (next[0]) {
-                  next[0].tabIndex = -1
-                  next[0].focus()
+                const next = rows(t).find(r => !r.hidden && !was.includes(r))
+                if (next) {
+                  next.tabIndex = -1
+                  next.focus()
                 }
                 el.removeAttribute('aria-busy')
-                if (busy) l.textContent = was
-                end()
               }
-            // a short beat of the busy words (none for a reader who asked for less motion), so the button says something is coming
-            if (busy && !rm) {
-              el.setAttribute('aria-busy', 'true')
-              l.textContent = busy
-              w.setTimeout(go, 400)
-            } else go()
-          })
-          end()
-        } else if (v == 'turn' && t) {
-          // a list with a chunk shows that many rows from one place and the button moves the place; any other list is scrolled by one row
-          const r = rows(t),
-            n = +ga(t, 'data-s-chunk'),
-            show = (f: number) => {
-              t._f = f
-              r.forEach((x, i) => {
-                sh(x, (i - f + r.length) % r.length >= n)
-              })
-            }
-          if (n && t._f == null) show(0)
-          el.addEventListener('click', () => {
-            if (n) show((t._f! + by + r.length) % r.length)
-            else if (r[0])
-              t.scrollBy({
-                left:
-                  (w.getComputedStyle(t).direction == 'rtl' ? -1 : 1) *
-                  by *
-                  (r[0].offsetWidth + 16),
-                behavior: rm ? 'auto' : 'smooth',
-              })
-          })
+              // a short beat of the busy words (none for a reader who asked for less motion), so the button says something is coming
+              if (busy && !rm) {
+                el.setAttribute('aria-busy', 'true')
+                l.textContent = busy
+                w.setTimeout(go, 400)
+              } else go()
+            })
+          } else {
+            // a list with a chunk shows that many rows from one place and the button moves the place; any other list is scrolled by one row
+            const r = rows(t)
+            el.addEventListener('click', () => {
+              if (+ga(t, 'data-s-chunk')) {
+                const k = r.filter(
+                  x => !t._q || tags(x).includes(' ' + t._q + ' '),
+                ).length
+                t._f = ((((t._f || 0) + by) % k) + k) % k
+                draw(t)
+              } else if (r[0])
+                t.scrollBy({
+                  left:
+                    (w.getComputedStyle(t).direction == 'rtl' ? -1 : 1) *
+                    by *
+                    (r[0].offsetWidth + 16),
+                  behavior: rm ? 'auto' : 'smooth',
+                })
+            })
+          }
           // a strip that scrolls has two ends: the arrow that cannot go further says so; right to left, scrollLeft counts down from 0.
           // The check runs again on resize and when a picture loads.
-          if (!n) {
+          if (v == 'turn' && !+ga(t, 'data-s-chunk')) {
             const end = () => {
               const x = Math.abs(t.scrollLeft)
               if (by < 0 ? x <= 2 : x >= t.scrollWidth - t.clientWidth - 2)
@@ -219,4 +278,12 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         }
       })
   })
+  fromHash()
+  lists.forEach(draw)
+  // once per document, however often the script runs
+  const dd = d as Document & { _h?: 1 }
+  if (!dd._h) {
+    dd._h = 1
+    w.addEventListener('hashchange', fromHash)
+  }
 }
