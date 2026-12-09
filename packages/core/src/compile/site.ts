@@ -91,6 +91,7 @@ export function compileSite(
   let worker = false
   let wasm = false
   let fetchSelf = false
+  let loadedNav = false
   const embeds = new Set<string>()
   const wasmModules = new Map<
     string,
@@ -138,6 +139,7 @@ export function compileSite(
     worker ||= r.scripts.some(s => s.worker)
     wasm ||= !!r.gpu?.usesWasm
     fetchSelf ||= r.fetch === 'self'
+    loadedNav ||= r.scripts.some(s => s.name === 'nav')
     r.embeds.forEach(e => embeds.add(e))
     // a slug is a validated site path, so distinct slugs are distinct files
     const path =
@@ -175,7 +177,8 @@ export function compileSite(
   if (wasmModules.size) manifest.wasmModules = [...wasmModules.values()]
   const policy = sitePolicy({
     scriptHashes: hashes,
-    navigation: doc.navigation === 'swap',
+    // only a page that loaded nav can swap, and only then does a page fetch its neighbours
+    navigation: loadedNav,
     fetchSelf,
     worker,
     wasm,

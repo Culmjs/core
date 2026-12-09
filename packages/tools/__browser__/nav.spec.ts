@@ -521,10 +521,12 @@ test('no_nav_no_bytes: a site without navigation has no nav file, and a site wit
   const swap = compileSite(site(), { registry, links })
   assert.deepEqual(swap.problems, [])
   assert.ok(swap.files.some(f => f.path === '_culm/nav.js'))
+  // six pages, one of them loaded in full: it never swaps, so it does not load the file
   assert.deepEqual(
     swap.manifest.scripts.find(s => s.name === 'nav')?.pages.length,
-    6,
+    5,
   )
+  assert.equal(swap.files.filter(f => /data-n="0"/.test(f.content)).length, 1)
   assert.match(swap.policy, /connect-src 'self'/)
 })
 

@@ -414,7 +414,7 @@ test('emission: a page with no tool, on a site whose other page has one, differs
   )
 })
 
-test('the tool tag sits after the live and nav tags and before the island tags', () => {
+test('the tool tag sits after the live tag and before the island tags', () => {
   const reg = registryWith(counter(), 'in-page', {
     runs: ['build', 'browser'],
     toolScript: { code: SCRIPT },
@@ -440,15 +440,15 @@ test('the tool tag sits after the live and nav tags and before the island tags',
       /<script[^>]*(?:id="culm-[a-z]+"|src="([^"]+)")/g,
     ),
   ].map(m => m[1] ?? m[0].match(/id="([^"]+)"/)![1])
-  assert.deepEqual(srcs.slice(0, 5), [
+  // the page loads in full, so it carries no nav tag
+  assert.deepEqual(srcs.slice(0, 4), [
     'culm-live',
     '/_culm/live.js',
-    '/_culm/nav.js',
     'culm-tools',
     '/_culm/agent.js',
   ])
   assert.ok(
-    srcs.slice(5).length > 0 && srcs.slice(5).every(x => x!.includes('island')),
+    srcs.slice(4).length > 0 && srcs.slice(4).every(x => x!.includes('island')),
     String(srcs),
   )
 })

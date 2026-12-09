@@ -764,7 +764,7 @@ export function build(
   const inline = inlineScripts(scripts)
   // a host's scripts run on a page with a policy (live and measure); the editor's canvas runs none
   const hostScripts = mode === 'live' ? (options.hostScripts ?? []) : []
-  // A site that swaps its pages in place: every page loads the nav script; a page with a timeline or a GPU effect is loaded in full, and says so.
+  // A site that swaps its pages in place: a page with a timeline or a GPU effect is loaded in full, and says so.
   const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
   // A tracked container: the pointer script writes the pointer's place on it. Decided from what was written, as the states script is.
   const pointer =
@@ -779,6 +779,17 @@ export function build(
       const on = e.attrs?.['data-s-on']
       return typeof on === 'string' && on.split(' ').some(toolEntry)
     })
+  // Only a page that can be swapped to loads the nav script: a page loaded in full never swaps, so it needs none.
+  const swaps =
+    nav &&
+    !(
+      motion?.timeline ||
+      gpu ||
+      tools ||
+      pointer ||
+      listTools ||
+      hostScripts.length
+    )
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
@@ -811,7 +822,7 @@ export function build(
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
-            Number(nav) +
+            Number(swaps) +
             Number(pointer) +
             Number(listTools) +
             // the tool table and the tool script tag
@@ -834,7 +845,7 @@ export function build(
       src: `/${LIVE_PATH}`,
       integrity: LIVE_INTEGRITY,
     })
-  if (nav)
+  if (swaps)
     scripts.push({
       name: 'nav',
       src: `/${NAV_PATH}`,
@@ -893,7 +904,7 @@ export function build(
         raw: { kind: 'script', content: '' },
       },
     )
-  if (nav)
+  if (swaps)
     body.push({
       tag: 'script',
       attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
@@ -932,16 +943,7 @@ export function build(
       dir: p.rtl ? 'rtl' : undefined,
       // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
       // and one with a tracked container or a list tool, which their scripts wire only as the page loads
-      'data-n': nav
-        ? motion?.timeline ||
-          gpu ||
-          tools ||
-          pointer ||
-          listTools ||
-          hostScripts.length
-          ? '0'
-          : '1'
-        : undefined,
+      'data-n': nav ? (swaps ? '1' : '0') : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(
         [...readValues].flatMap(name => {
@@ -991,7 +993,7 @@ export function build(
         html,
         sitePolicy({
           scriptHashes: hashes,
-          navigation: nav,
+          navigation: swaps,
           fetchSelf,
           worker: gpu?.worker,
           wasm: gpu?.usesWasm,
@@ -1029,7 +1031,7 @@ export function build(
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
-      ...(nav && { nav: byteLength(NAV_SCRIPT) }),
+      ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
       ...(listTools && { tools: byteLength(TOOLS_SCRIPT) }),
       ...(hasIslands && {
@@ -1063,7 +1065,7 @@ export function build(
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
     ...((gpu ||
       live?.used ||
-      nav ||
+      swaps ||
       pointer ||
       listTools ||
       tools ||
@@ -1071,7 +1073,7 @@ export function build(
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
-        ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
+        ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
