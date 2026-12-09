@@ -47,11 +47,13 @@ const QUOTE_REASONS = new Set([
 ])
 const QUOTE_HINT =
   ' Text that does not start with A to Z, a digit or $ goes in "quotes".'
-const TOO_BIG: Problem = {
+const tooBig = (measured: number): Problem => ({
   code: 'RESOURCE_LIMIT_EXCEEDED',
   path: 'line',
+  measured,
+  limit: MAX,
   message: `A section holds at most ${MAX} characters.`,
-}
+})
 
 type Tok = { text: string } | { word: string } | { key: string; value: unknown }
 
@@ -340,7 +342,7 @@ export function openOutline(
     const g = group
     group = undefined
     if (!g) return
-    if (g.size > MAX) return refuse(TOO_BIG, g.line)
+    if (g.size > MAX) return refuse(tooBig(g.size), g.line)
     const parent = g.place?.parent ?? ROOT
     const index = g.place?.index ?? childCount(parent)
     const r = sendOp(

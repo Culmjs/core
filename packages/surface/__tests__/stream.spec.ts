@@ -121,6 +121,7 @@ test('refused lines count toward the limit, blank and whitespace-only lines do n
     [out.stopped!.code, out.stopped!.path],
     ['RESOURCE_LIMIT_EXCEEDED', 'stream'],
   )
+  assert.deepEqual([out.stopped!.measured, out.stopped!.limit], [501, 500])
   const later = s.write(readStream('summary')[0] + '\n')
   assert.deepEqual(
     [later.lines, later.patches, later.stopped!.code],
@@ -192,6 +193,10 @@ test('an endless line, whitespace or not, is refused once, and the next line app
     assert.deepEqual(
       [all[0]!.problems[0]!.code, all[0]!.problems[0]!.path, all[1]!.line],
       ['RESOURCE_LIMIT_EXCEEDED', 'line', 2],
+    )
+    assert.deepEqual(
+      [all[0]!.problems[0]!.measured, all[0]!.problems[0]!.limit],
+      [MAX_REQUEST_CHARS + 1, MAX_REQUEST_CHARS],
     )
   }
   // a whole line past the cap is refused the same way

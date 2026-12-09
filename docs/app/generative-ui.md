@@ -107,7 +107,7 @@ A top-level line and the lines below it are one section, sent as one `add` when 
 
 ### Ceilings
 
-The ceilings are the same numbers. The 500 counts the ops sent to the surface, applied or refused, so a section with a style and an action counts three. The 1,000,000-character cap holds for each line the model writes and for each op line sent; a section whose lines pass 1,000,000 characters in all is refused whole with `RESOURCE_LIMIT_EXCEEDED`, path `line`, and its lines are not held. The element and depth ceilings hold per section.
+The ceilings are the same numbers. The 500 counts the ops sent to the surface, applied or refused, so a section with a style and an action counts three. The 1,000,000-character cap holds for each line the model writes and for each op line sent; a section whose lines pass 1,000,000 characters in all is refused whole with `RESOURCE_LIMIT_EXCEEDED`, path `line`, and its lines are not held. The element and depth ceilings hold per section. Every `RESOURCE_LIMIT_EXCEEDED` here carries `measured` and `limit`: the 501st line gives `stopped` with 501 and 500, a long line its length and 1,000,000, and a section its characters and 1,000,000.
 
 ### Description
 

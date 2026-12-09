@@ -781,7 +781,11 @@ test('too many ops are refused before they are written as JSON', () => {
   const ops = Array.from({ length: 201 }, () => ({
     toJSON: () => ++written,
   }))
-  assert.deepEqual(refusal(surface, ops), planned.problems[0])
+  assert.deepEqual(refusal(surface, ops), {
+    ...planned.problems[0],
+    measured: 201,
+    limit: 200,
+  })
   assert.equal(written, 0)
 })
 
@@ -855,4 +859,29 @@ test('caller mutations to icons or fonts do not reach the surface, and malformed
     const p = problems(create({ pieces }))[0]!
     assert.deepEqual([p.code, p.path], ['INVALID_DOCUMENT', 'pieces'])
   }
+})
+
+test('every ceiling refusal carries measured and limit', () => {
+  const boxed = add('homeroot', {
+    id: 'b',
+    kind: 'box',
+    children: [{ id: 't', kind: 'text', props: { runs: [{ text: 'x' }] } }],
+  })
+  const elements = refusal(make({ profile: { ...P, elements: 3 } }), [boxed])
+  assert.deepEqual(
+    [elements.path, elements.measured, elements.limit],
+    ['elements', 5, 3],
+  )
+  const depth = refusal(make({ profile: { ...P, depth: 2 } }), [boxed])
+  assert.deepEqual([depth.path, depth.measured, depth.limit], ['depth', 3, 2])
+  const data = refusedData(make(), { a: 'x'.repeat(999_993) })
+  assert.deepEqual(
+    [data.path, data.measured, data.limit],
+    ['data', 1_000_001, 1_000_000],
+  )
+  const ops = refusal(
+    make(),
+    Array.from({ length: 201 }, () => setText('homeroot', 'x')),
+  )
+  assert.deepEqual([ops.path, ops.measured, ops.limit], ['ops', 201, 200])
 })

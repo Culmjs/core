@@ -18,7 +18,9 @@ A profile is `{ kinds, blocks, layout, elements, depth }`, and may add `pieces` 
 
 A profile that breaks the `column`, `layout`, `elements` and `depth` rules is refused with `INVALID_DOCUMENT`, path `profile`. The drawn result is then held to the profile's own numbers: more elements or more depth than the profile allows is `RESOURCE_LIMIT_EXCEEDED`, path `elements` or `depth`, and the batch is not kept.
 
-A batch holds at most 200 operations. `data` and `setData` hold at most 1,000,000 characters of JSON. Past either, the call is refused with `RESOURCE_LIMIT_EXCEEDED`. The measured figures are in [limits.md](limits.md#culmjssurface).
+Every drawn element counts, the parts of a `shape` and of an icon included: a stroked path shape is 2 elements.
+
+A batch holds at most 200 operations. `data` and `setData` hold at most 1,000,000 characters of JSON. Past either, the call is refused with `RESOURCE_LIMIT_EXCEEDED`. Every such refusal for a ceiling (`elements`, `depth`, `data`, `ops`) carries `measured` and `limit`. The measured figures are in [limits.md](limits.md#culmjssurface).
 
 ## Package pieces
 

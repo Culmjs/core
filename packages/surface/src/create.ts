@@ -59,8 +59,12 @@ const invalid = (message: string, path?: string): Problem => ({
   message,
   ...(path !== undefined && { path }),
 })
-const rejected = (code: Problem['code'], path: string, message: string) =>
-  refused([{ code, path, message }])
+const rejected = (
+  code: Problem['code'],
+  path: string,
+  message: string,
+  more?: Partial<Problem>,
+) => refused([{ code, path, message, ...more }])
 
 const thrown = (e: unknown) => {
   let why = 'unknown error'
@@ -131,6 +135,8 @@ function readData(
         {
           code: 'RESOURCE_LIMIT_EXCEEDED',
           path: 'data',
+          measured: text.length,
+          limit: MAX_DATA_CHARS,
           message: `The data is longer than ${MAX_DATA_CHARS} characters of JSON.`,
         },
       ])
@@ -257,6 +263,7 @@ export function createSurface(
           code: 'RESOURCE_LIMIT_EXCEEDED',
           path: k,
           measured: compiled[k],
+          limit: profile[k],
           message: `${k} is ${compiled[k]}, the profile's ceiling is ${profile[k]}`,
         }))
       if (over.length) return refused(over)
@@ -345,6 +352,7 @@ export function createSurface(
             'RESOURCE_LIMIT_EXCEEDED',
             'ops',
             `At most ${MAX_OPS} operations in one batch.`,
+            { measured: ops.length, limit: MAX_OPS },
           )
         let request: string
         try {

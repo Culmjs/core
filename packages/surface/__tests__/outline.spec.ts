@@ -483,6 +483,10 @@ test('the per-line cap holds for each model line, each emitted line, and a secti
     [1, 'RESOURCE_LIMIT_EXCEEDED'],
     [1202, true],
   ])
+  const sect = long.lines[0]!
+  assert.ok(!sect.ok)
+  assert.equal(sect.problems[0]!.limit, MAX_REQUEST_CHARS)
+  assert.ok(Number(sect.problems[0]!.measured) > MAX_REQUEST_CHARS)
 })
 
 test('3000-deep indentation is refused, never thrown', () => {
