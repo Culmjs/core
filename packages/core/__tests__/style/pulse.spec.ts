@@ -190,12 +190,13 @@ test('every tile but rings drifts on every axis with numbers only, a gradient la
             css,
           )
         const at = `${tile} ${drift} ${color}`
-        assert.ok(frames, at)
         assert.ok(!/NaN|undefined/.test(css), at)
-        // horizontal lines look the same at every x, so a drift along x leaves them where they are
-        if (tile === 'lines' && drift === 'x')
-          assert.equal(frames[1], frames[2], at)
-        else assert.notEqual(frames[1], frames[2], at)
+        // horizontal lines look the same at every x, so a drift along x writes no keyframes
+        if (tile === 'lines' && drift === 'x') assert.ok(!frames, at)
+        else {
+          assert.ok(frames, at)
+          assert.notEqual(frames[1], frames[2], at)
+        }
       }
 })
 

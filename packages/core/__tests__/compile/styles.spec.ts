@@ -508,7 +508,7 @@ test('field paint targets the control while layout and type stay on the label in
       assert.ok(css.includes(`:where(.s-site--phone) .${c}{border-radius:4px}`))
     assert.match(
       css,
-      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:6px;background-color:var\(--s-bg\);color:inherit;font:inherit;font-size:max\(16px,1em\)/,
+      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:6px;background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit;font-size:max\(16px,1em\)/,
     )
     assert.ok(
       !css.includes('outline:none') && !css.includes('outline:0'),
@@ -2498,4 +2498,94 @@ test('a youtube embed keeps its beta.3 rules, all of them', () => {
       `.${c}{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden}`,
     ],
   )
+})
+
+test('a lines pattern drifting along x writes no keyframes; along y it does', () => {
+  const lines = (drift: 'x' | 'y'): Node => ({
+    id: 'p',
+    kind: 'box',
+    name: 'P',
+    slot: {},
+    props: {
+      pattern: { tile: 'lines', color: 'ink', strength: 20, size: 20, drift },
+    },
+  })
+  const css = (drift: 'x' | 'y') =>
+    compileStyles({ ...page, children: [lines(drift)] }, ctx()).css
+  assert.ok(!css('x').includes('@keyframes s-dr-'))
+  assert.ok(css('x').includes('repeating-linear-gradient'))
+  assert.match(css('y'), /@keyframes s-dr-/)
+})
+
+test("a field's control takes the ink, the pair of its background", () => {
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'name', label: 'Name' },
+  }
+  assert.match(
+    compileStyles({ ...page, children: [f] }, ctx()).css,
+    /background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit/,
+  )
+})
+
+test('the dot mark of a menu hangs 11 px out, in the middle of the gap; rows: lines keeps 2 px', () => {
+  const menu = (props: Node['props'] & object): Node => ({
+    id: 'm',
+    kind: 'menu',
+    name: 'M',
+    slot: {},
+    props,
+  })
+  const css = (props: Node['props'] & object) =>
+    compileStyles(
+      { ...page, children: [menu({ currentMark: 'dot', ...props })] },
+      ctx(),
+    ).css
+  assert.ok(css({}).includes('var(--dot-x,-11px)'))
+  assert.ok(css({ rows: 'lines' }).includes('--dot-x:2px'))
+})
+
+test('a flow slot on a form field and on a list row compiles', () => {
+  const css = compileStyles(
+    {
+      ...page,
+      children: [
+        {
+          id: 'fm',
+          kind: 'form',
+          name: 'F',
+          slot: {},
+          children: [
+            {
+              id: 'f',
+              kind: 'field',
+              name: 'F',
+              slot: { align: 'start' },
+              props: { name: 'name', label: 'Name' },
+            },
+          ],
+        },
+        {
+          id: 'l',
+          kind: 'list',
+          name: 'L',
+          slot: {},
+          children: [
+            {
+              id: 'r',
+              kind: 'column',
+              name: 'R',
+              slot: { grow: 1 },
+            },
+          ],
+        },
+      ],
+    },
+    ctx(),
+  ).css
+  assert.ok(css.includes('align-self:start'))
+  assert.ok(css.includes('flex:1 1 0%'))
 })

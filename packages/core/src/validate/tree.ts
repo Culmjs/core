@@ -690,6 +690,8 @@ export function slotBad(
     }
     case 'row':
     case 'column':
+    case 'list':
+    case 'form':
       if (keys.some(k => !['grow', 'basis', 'align'].includes(k)))
         return 'has a position that does not fit a row or column.'
       if (s.grow !== undefined && !isNum(s.grow, 0, 12))
@@ -1598,6 +1600,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     checkSettings(c, t, e, pr, say)
   }
 
+  checkAfterEffects(w, say)
+
   // Style.
   const ts = isObj(props) ? props.textStyle : undefined
   if (
@@ -1684,6 +1688,40 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   checkPlacement(w, parent, say)
 }
 
+/** The layers of a style with their paths: the states, then each `when` layer's decl. */
+const styleLayers = (st: unknown): [string, unknown][] =>
+  isObj(st)
+    ? [
+        ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
+        ...(Array.isArray(st.when) ? st.when : []).map(
+          (x, i) => [`style.when[${i}].decl`, x?.decl] as [string, unknown],
+        ),
+      ]
+    : []
+
+/** A tip, a spotlight (in any layer) and a pattern that follows the pointer each draw in the node's `::after`, so a node takes one of them. */
+function checkAfterEffects(
+  w: Node,
+  say: (message: string, path?: string) => void,
+) {
+  const pr = isObj(w.props) ? w.props : {}
+  const spot = styleLayers(w.style).find(
+    ([, d]) => isObj(d) && d.spotlight !== undefined,
+  )
+  const effects = [
+    typeof pr.tip === 'string' && pr.tip !== '' && 'props.tip',
+    spot && `${spot[0]}.spotlight`,
+    isObj(pr.pattern) &&
+      (pr.pattern as Obj).cursor !== undefined &&
+      'props.pattern',
+  ].filter(Boolean)
+  if (effects.length > 1)
+    say(
+      'A tip, a spotlight and a pattern that follows the pointer each use the same layer of a block: it can have only one.',
+      effects[0] as string,
+    )
+}
+
 /**
  * A `follow` reads where the pointer is from the nearest container with `track` around it, so it needs one. A component is checked
  * where it is used, so a follow in one passes: without a tracked container around the use it stands still. A `beat` pulse animates
@@ -1696,12 +1734,7 @@ function checkFollowStyle(
 ) {
   const st = e.w.style
   if (!isObj(st)) return
-  const layers: [string, unknown][] = [
-    ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
-    ...(Array.isArray(st.when) ? st.when : []).map(
-      (x, i) => [`style.when[${i}].decl`, x.decl] as [string, unknown],
-    ),
-  ]
+  const layers = styleLayers(st)
   const follows = layers.filter(([, d]) => isObj(d) && isObj(d.follow))
   if (!follows.length) return
   let tracked = t.which === 'component'

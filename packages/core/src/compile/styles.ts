@@ -355,6 +355,12 @@ export function prepareStyles(
       if (st.base?.bg !== undefined || st.base?.color !== undefined)
         resetAt = r.base.length
     }
+    const isCode = w.kind === 'text' && props.level === 'code'
+    // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
+    if (ctx.centre && isCode)
+      r.base.push(
+        `min-width:0;contain:inline-size${st.base?.width === undefined ? ';width:100%' : ''}`,
+      )
     const pattern = props.pattern as Pattern | undefined
     if (pattern && w.kind !== 'free')
       r.base.push('position:relative;isolation:isolate')
@@ -376,7 +382,7 @@ export function prepareStyles(
       const f = w.slot as FlowSlot
       // under `centreMaxWidth` a text item never shrinks below its longest word
       r.base.push(
-        ctx.centre && w.kind === 'text'
+        ctx.centre && w.kind === 'text' && !isCode
           ? 'min-width:min-content'
           : 'min-width:0',
       )
@@ -919,7 +925,6 @@ export function prepareStyles(
             show: whenFn(whens, true),
           }
         : undefined
-    const isCode = w.kind === 'text' && props.level === 'code'
     if (isCode)
       for (const run of (Array.isArray(props.runs)
         ? props.runs

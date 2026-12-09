@@ -22,7 +22,7 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   field: 'display:flex;flex-direction:column;gap:4px',
   // the control's edge is all that marks it on the page, so it is half ink (3:1 or more against the page, where `--s-line` is about 1.3:1); under 16px iOS zooms the page when the control takes focus
   'field-control':
-    'box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:6px;background-color:var(--s-bg);color:inherit;font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit',
+    'box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:6px;background-color:var(--s-bg);color:var(--s-ink);font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit',
   menu: 'display:flex;flex-wrap:wrap;gap:16px',
   table: 'border-collapse:collapse',
   image: 'display:block',
@@ -215,7 +215,7 @@ export const currentMarkRules =
     const glyph = (side: 'before' | 'after', c: string) =>
       `${a}::${side}{content:"${c}";content:"${c}" / ""}`
     // The dot hangs in the margin, so the entries keep one left edge.
-    const dot = `${a}{position:relative}${a}::before{content:"";position:absolute;inset-inline-start:var(--dot-x,-16px);top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:currentColor}`
+    const dot = `${a}{position:relative}${a}::before{content:"";position:absolute;inset-inline-start:var(--dot-x,-11px);top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:currentColor}`
     return (
       `${a}{text-decoration:none;font-weight:700}` +
       (mark === 'arrow'

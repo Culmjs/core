@@ -117,3 +117,89 @@ test('under reduced motion a pulse and a drifting pattern hold still', async () 
     true,
   )
 })
+
+/** A page of `nodes` under `centreMaxWidth`, opened 390 px wide in the given scheme; `run` reads it. */
+async function phone(
+  nodes: Node[],
+  run: (p: Page) => Promise<void>,
+  scheme: 'light' | 'dark' = 'light',
+) {
+  const r = compilePage(siteWith(nodes, { centreMaxWidth: true }), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const p = await browser.newPage()
+  try {
+    await p.answer(async u =>
+      u === url
+        ? { type: 'text/html', body: r.html }
+        : u === url + 'favicon.ico'
+          ? { type: 'image/x-icon', body: '' }
+          : undefined,
+    )
+    await p.setViewport(390, 800)
+    await p.setScheme(scheme)
+    assert.ok((await p.goto(url, 15000)).ok)
+    await run(p)
+  } finally {
+    await p.close()
+  }
+}
+
+test('a code text of one long line fits a 390 px page wherever it sits, and scrolls inside its own box', async () => {
+  const code = (): Node => ({
+    ...node('code', 'text'),
+    props: { level: 'code', runs: [{ text: 'x'.repeat(100) }] },
+  })
+  const grid = (kids: Node[]): Node => ({
+    ...node('grid', 'grid', kids),
+    props: { cols: 2, phoneCols: 1 },
+  })
+  const placed: [string, Node][] = [
+    ['in a grid', grid([code()])],
+    ['in a column in a grid', grid([node('col', 'column', [code()])])],
+    ['in a column', node('col', 'column', [code()])],
+    ['in a row', node('row', 'row', [code()])],
+  ]
+  for (const [where, tree] of placed)
+    await phone([tree], async p => {
+      const m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const e = document.querySelector('pre'); const b = e.getBoundingClientRect(), q = e.parentElement.getBoundingClientRect(); return JSON.stringify({ w: b.width, parent: q.width, scroll: e.scrollWidth > e.clientWidth, page: document.documentElement.scrollWidth }) })()`,
+        ),
+      ) as { w: number; parent: number; scroll: boolean; page: number }
+      assert.ok(m.w <= m.parent + 0.5, `${where}: pre ${m.w} in ${m.parent}`)
+      assert.ok(m.scroll, `${where}: the line scrolls inside the pre`)
+      assert.equal(m.page, 390, `${where}: the page does not scroll sideways`)
+    })
+})
+
+test("a field's text reads against its own background inside a deep box in the light scheme", async () => {
+  const field: Node = {
+    ...node('f', 'field'),
+    props: { name: 'name', label: 'Name', key: 'name' },
+  }
+  const deep: Node = {
+    ...node('deep', 'box', [field]),
+    style: { base: { bg: 'deep', color: 'on-deep' } },
+  }
+  await phone([node('form', 'form', [deep])], async p => {
+    const [ink, bg] = JSON.parse(
+      await p.evaluate<string>(
+        `(() => { const s = getComputedStyle(document.querySelector('input[data-key]')); return JSON.stringify([s.color, s.backgroundColor]) })()`,
+      ),
+    ) as [string, string]
+    const lum = (c: string) => {
+      const v = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+      const [r, g, b] = v.map(x => {
+        const s = x / 255
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const [hi, lo] = [lum(ink), lum(bg)].sort((a, b) => b - a)
+    assert.notEqual(ink, bg)
+    assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, `${ink} on ${bg}`)
+  })
+})

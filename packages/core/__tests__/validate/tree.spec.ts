@@ -1360,3 +1360,58 @@ test('a bad gradient and a bad stroke each give one example', () => {
     ),
   )
 })
+
+test('a form takes a field with an align, and a list takes a row with a grow, as a column does', () => {
+  const field = n({
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: { align: 'start' },
+    props: { name: 'name', label: 'Name' },
+  })
+  assert.deepEqual(
+    validateSite(site(col(node('form', 'form', [field]))), reg),
+    [],
+  )
+  const row = n({ id: 'w', kind: 'column', name: 'W', slot: { grow: 1 } })
+  assert.deepEqual(
+    validateSite(site(col(node('list', 'list', [row]))), reg),
+    [],
+  )
+  const bad = n({ ...row, id: 'x', slot: { x: 0, y: 0, w: 6, h: 4, z: 0 } })
+  assert.deepEqual(
+    validateSite(site(col(node('list', 'list', [bad]))), reg).map(p => p.code),
+    ['INVALID_NODE'],
+  )
+})
+
+test('one node carries at most one of a tip, a spotlight and a cursor pattern, each needing the ::after', () => {
+  const spot = { size: 200, color: 'brand', strength: 0.5 }
+  const pat = { tile: 'dots', color: 'ink', strength: 20, cursor: 'glow' }
+  const box = (props: object, style?: object) =>
+    n({
+      id: 'b',
+      kind: 'box',
+      name: 'B',
+      slot: {},
+      props,
+      ...(style ? { style } : {}),
+    })
+  const at = (b: Node) =>
+    validateSite(site(col(b)), reg).map(p => [p.code, p.nodeId, p.path])
+  assert.deepEqual(at(box({ tip: 'Hi' })), [])
+  assert.deepEqual(at(box({}, { base: { spotlight: spot } })), [])
+  assert.deepEqual(at(box({ pattern: pat })), [])
+  assert.deepEqual(at(box({ tip: 'Hi' }, { base: { spotlight: spot } })), [
+    ['INVALID_NODE', 'b', 'props.tip'],
+  ])
+  assert.deepEqual(at(box({ tip: 'Hi' }, { hover: { spotlight: spot } })), [
+    ['INVALID_NODE', 'b', 'props.tip'],
+  ])
+  assert.deepEqual(at(box({ tip: 'Hi', pattern: pat })), [
+    ['INVALID_NODE', 'b', 'props.tip'],
+  ])
+  assert.deepEqual(at(box({ pattern: pat }, { base: { spotlight: spot } })), [
+    ['INVALID_NODE', 'b', 'style.base.spotlight'],
+  ])
+})
