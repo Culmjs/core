@@ -167,8 +167,20 @@ const box4 =
         : undefined
     return num(v, lo, hi)
   }
+/** Four box values (top, right, bottom, left; for a radius the corners clockwise from top-left) in their shortest CSS form. */
+const shortBox = (p: string[]) => {
+  if (p.length !== 4) return p.join(' ')
+  const [t, r, b, l] = p
+  return r !== l
+    ? p.join(' ')
+    : t !== b
+      ? `${t} ${r} ${b}`
+      : t !== r
+        ? `${t} ${r}`
+        : t
+}
 const box4Css = (v: number | number[]) =>
-  typeof v === 'number' ? `${v}px` : v.map(x => `${x}px`).join(' ')
+  typeof v === 'number' ? `${v}px` : shortBox(v.map(x => `${x}px`))
 /** Like box4, but each side may be a spacing step. */
 const spaceBox =
   (hi: number, lo = 0) =>
@@ -182,7 +194,7 @@ const spaceBox =
     return space(hi, lo)(v)
   }
 const spaceBoxCss = (v: SpaceV | SpaceV[]) =>
-  Array.isArray(v) ? v.map(spaceCss).join(' ') : spaceCss(v)
+  Array.isArray(v) ? shortBox(v.map(spaceCss)) : spaceCss(v)
 
 const px = (name: string, lo: number, hi: number, example = lo) => ({
   forms: `px from ${lo} to ${hi}`,

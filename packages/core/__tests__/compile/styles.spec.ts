@@ -1655,7 +1655,7 @@ test('gap {step:"l"} is var(--s-space-l), written once, even with no site styles
   for (const c of [cx(), cx(styles())]) {
     const { css } = compileStyles(tree, c)
     assert.match(css, /gap:var\(--s-space-l\)/)
-    assert.match(css, /padding:var\(--s-space-s\) 4px var\(--s-space-s\) 4px/)
+    assert.match(css, /padding:var\(--s-space-s\) 4px/)
     assert.match(css, /--s-space-l:20px/)
     assert.match(css, /--s-space-s:8px/)
     assert.ok(!css.includes('--s-space-xl:'), 'unused steps are not written')
