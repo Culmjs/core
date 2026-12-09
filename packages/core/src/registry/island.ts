@@ -212,6 +212,11 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
   })
 }
 
+const ACT_KEYS = ['name', 'description', 'class', 'input']
+// the rule of `textBad` in validate/tools.ts, which this layer cannot import
+const blank = (v: unknown) =>
+  typeof v !== 'string' || !v.trim() || !isPlainText(v)
+
 function actProblems(acts: unknown, bad: Bad) {
   if (!Array.isArray(acts)) return bad('Its acts are a list.', 'acts')
   const seen = new Set<unknown>()
@@ -219,11 +224,15 @@ function actProblems(acts: unknown, bad: Bad) {
     const at = `acts.${i}`
     if (!isObj(x))
       return bad('An act needs a "name", a "description" and a "class".', at)
-    if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
-    const d = x.description
-    if (typeof d !== 'string' || !d || !isPlainText(d))
+    if (Object.keys(x).some(k => !ACT_KEYS.includes(k)))
       bad(
-        'An act "description" is text with no "<" or ">".',
+        'An act is a name, a description, a class and an input, and nothing else.',
+        at,
+      )
+    if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
+    if (blank(x.description))
+      bad(
+        'An act "description" is text with no "<" or ">", and not empty.',
         `${at}.description`,
       )
     if (seen.has(x.name)) bad('Two of its acts have one name.', `${at}.name`)
@@ -234,6 +243,11 @@ function actProblems(acts: unknown, bad: Bad) {
     settingProblems(x.input, `${at}.input`, 'An act input is', bad)
     if (Array.isArray(x.input))
       x.input.forEach((s: unknown, j) => {
+        if (isObj(s) && typeof s.label === 'string' && blank(s.label))
+          bad(
+            'An act input "label" is text with no "<" or ">", and not empty.',
+            `${at}.input.${j}.label`,
+          )
         // a type that is no setting type at all is already reported above
         if (
           isObj(s) &&

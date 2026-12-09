@@ -62,7 +62,7 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 ]
 ```
 
-`name` follows the [tool name grammar](actions.md), `description` is plain text, names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`.
+`name` follows the [tool name grammar](actions.md), `description` is plain text with no `<` or `>`, and not empty (a blank one is refused), names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`, each with a `label` of the same kind of text. An act has these four keys and no other, so there is no key that asks the visitor to confirm: an island that needs the visitor's confirmation asks for it itself.
 
 **The event an island answers.** The contract is below. The tool script of [`@culmjs/webmcp`](../../packages/webmcp/README.md) sends it when an offered act is called; a page's own code or a test can send it too.
 

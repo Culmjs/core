@@ -72,3 +72,82 @@ test('acts of the wrong shape or class are refused without throwing', () => {
     ['INVALID_NODE', 'acts.0.class'],
   ])
 })
+
+test('an act description and input labels are non-blank text, and an act has no other keys', () => {
+  for (const description of ['   ', '\n\t', 'a<b'])
+    assert.deepEqual(
+      islandProblems(counter({ acts: [act({ description })] as never })).map(
+        p => [p.path, p.message],
+      ),
+      [
+        [
+          'acts.0.description',
+          'An act "description" is text with no "<" or ">", and not empty.',
+        ],
+      ],
+      JSON.stringify(description),
+    )
+  for (const [label, type] of [
+    ['  ', 'select'],
+    ['<x>', 'number'],
+  ])
+    assert.deepEqual(
+      islandProblems(
+        counter({
+          acts: [
+            act({
+              input: [
+                {
+                  key: 'k',
+                  label,
+                  type,
+                  ...(type === 'select'
+                    ? { options: [{ value: 'a', label: 'A' }] }
+                    : {}),
+                },
+              ],
+            }),
+          ] as never,
+        }),
+      ).map(p => [p.path, p.message]),
+      [
+        [
+          'acts.0.input.0.label',
+          'An act input "label" is text with no "<" or ">", and not empty.',
+        ],
+      ],
+      label,
+    )
+  for (const more of [{ confirm: 'visitor' }, { extra: 1 }])
+    assert.deepEqual(
+      islandProblems(counter({ acts: [act(more)] as never })).map(p => [
+        p.path,
+        p.message,
+      ]),
+      [
+        [
+          'acts.0',
+          'An act is a name, a description, a class and an input, and nothing else.',
+        ],
+      ],
+      JSON.stringify(more),
+    )
+  assert.deepEqual(
+    check([
+      {
+        name: 'highlight',
+        description: 'Highlight the bar of one row.',
+        class: 'page',
+        input: [{ key: 'row', label: 'Row number, from 0', type: 'number' }],
+      },
+    ]),
+    [],
+  )
+  // the rule is for act inputs only
+  assert.deepEqual(
+    islandProblems(
+      counter({ settings: [{ key: 'k', label: '  ', type: 'text' }] }),
+    ),
+    [],
+  )
+})
