@@ -29,7 +29,7 @@ Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs
 | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
 | `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                  |
-| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                                                                                                                      |
+| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                       |
 | `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)               |
 
 ## Server mode
@@ -123,6 +123,7 @@ const { createSurface, createRegistry } =
 Then make the surface with the same calls as in server mode, and send each patch to `view.patch` as above.
 
 - Use the `createRegistry` this module exports, not a second copy of `@culmjs/core`.
+- To start from a document, for example to seed one with a `required` node, build it from `emptySite(name, look)` (this module exports it, with `SCHEMA_VERSION`) and pass it as `document`.
 - The module is large ([limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md#culmjssurface)), so load it only when needed.
 - It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
 - Values from `onAction` must still be checked by your server.

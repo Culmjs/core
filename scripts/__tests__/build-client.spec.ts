@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { SCHEMA_VERSION } from '@culmjs/core'
 import { test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
+import { LOOK } from '../../packages/core/__tests__/kit.ts'
 import { renderClient } from '../build-client.ts'
 
 test('client.js is self-contained, deterministic and at most 136,500 bytes Brotli', t => {
@@ -25,8 +30,39 @@ test('client.js is self-contained, deterministic and at most 136,500 bytes Brotl
       .split(',')
       .map(s => s.split(' as ').pop()!.trim())
       .sort(),
-    ['API_VERSION', 'createRegistry', 'createSurface'],
+    [
+      'API_VERSION',
+      'SCHEMA_VERSION',
+      'createRegistry',
+      'createSurface',
+      'emptySite',
+    ],
   )
+})
+
+test('client.js exports emptySite and the core SCHEMA_VERSION, and a surface seeds from emptySite', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'culm-client-'))
+  try {
+    const file = join(dir, 'client.js')
+    writeFileSync(file, renderClient())
+    const m = await import(pathToFileURL(file).href)
+    assert.equal(typeof m.emptySite, 'function')
+    assert.equal(m.SCHEMA_VERSION, SCHEMA_VERSION)
+    const made = m.createSurface({
+      document: m.emptySite('surface', LOOK),
+      registry: m.createRegistry(),
+      profile: {
+        kinds: ['column', 'text'],
+        blocks: [],
+        layout: 'desktop',
+        elements: 40,
+        depth: 6,
+      },
+    })
+    assert.equal(made.ok, true, JSON.stringify(made))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('client.js carries the Lucide shapes, so it and the THIRD_PARTY_NOTICES of core and surface carry the Lucide and Feather notices', () => {
