@@ -456,6 +456,9 @@ export const HEX = /^#[0-9a-f]{6}$/i
 /** The optional tokens a look can carry, in one place for the type's other readers (the save check, the catalog import, the merge of an edited look). */
 export const LOOK_TOKENS = [
   'accent',
+  'darkBg',
+  'darkInk',
+  'darkBrand',
   'labelFont',
   'edge',
   'shadow',
@@ -515,6 +518,8 @@ export function badTokens(look: Record<string, unknown>): string[] {
     if (v === undefined) return false
     if (k in LOOK_VOCAB)
       return !LOOK_VOCAB[k as keyof typeof LOOK_VOCAB].includes(v as string)
+    if (k === 'darkBg' || k === 'darkInk' || k === 'darkBrand')
+      return typeof v !== 'string' || !HEX.test(v)
     if (k === 'labelFont') return !isFontRef(v)
     if (k === 'edge')
       return !(
@@ -542,6 +547,9 @@ export function checkLook(look: Look): string[] {
     ink: look.ink,
     bg: look.bg,
     ...(look.accent !== undefined ? { accent: look.accent } : {}),
+    ...(look.darkBg !== undefined ? { darkBg: look.darkBg } : {}),
+    ...(look.darkInk !== undefined ? { darkInk: look.darkInk } : {}),
+    ...(look.darkBrand !== undefined ? { darkBrand: look.darkBrand } : {}),
   }
   const bad = Object.entries(colors)
     .filter(([, v]) => typeof v !== 'string' || !HEX.test(v))

@@ -18,6 +18,12 @@ export type Look = {
   // Optional tokens: absent means today's behaviour.
   /** A second colour; text on it uses ink. */
   accent?: `#${string}`
+  /** The page background in the dark scheme. Absent: #16151b on a light look, `bg` on a dark one. */
+  darkBg?: `#${string}`
+  /** The text colour in the dark scheme. Absent: #ecebf0 on a light look, `ink` on a dark one. */
+  darkInk?: `#${string}`
+  /** The brand colour in the dark scheme. Absent: the brand mixed 45% toward white on a light look, `brand` on a dark one. */
+  darkBrand?: `#${string}`
   /** Dates, venues, menus, buttons. */
   labelFont?: FontRef
   /** Absent: a hairline in the line colour. */

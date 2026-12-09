@@ -75,7 +75,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
   "schemaVersion": 2,
   "name": "Corner Bakery",
   "look": {
-    /* a Look: id, name, family, brand, ink, bg, fonts, corners, dark */
+    /* a Look: id, name, family, brand, ink, bg, fonts, corners, dark; optional darkBg, darkInk, darkBrand (#rrggbb), the dark scheme's page, text and brand colours, which default to #16151b, #ecebf0 and the brand lightened 45% on a light look, and to bg, ink and brand on a dark one; checkLook checks their contrast */
   },
   "styles": {
     "colors": [

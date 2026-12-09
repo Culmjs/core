@@ -80,6 +80,8 @@ The site styles can also hold `textRange: { min, max }`, whole numbers from 1 to
 
 A site colour follows the scheme. In dark, a colour on a light look is lightened 45% toward white, unless the entry has `darkValue` (`#rrggbb` or `#rrggbbaa`), which is used as it is; on a dark look an entry with no `darkValue` has no dark value. A colour used as a background (a card, a panel) needs `darkValue`, because lightening a background makes it harder to read ink on. A `darkValue` equal to `value` writes nothing extra, and a malformed one is refused at `styles`. A document with `darkValue` is refused by a beta.3 reader, which does not know the key.
 
+A look sets its own dark page colours with `darkBg`, `darkInk` and `darkBrand`, each `#rrggbb`. Without them, a light look's dark scheme uses `#16151b` for the page, `#ecebf0` for the text and the brand lightened 45% toward white, and a dark look uses its own `bg`, `ink` and `brand` (a token on a dark look changes the dark scheme only). `checkLook` checks the contrast of the dark palette they make, as it does for light, and a value that is not a six-digit hex colour is refused. A document with these keys is refused by a beta.3 reader.
+
 ### Versions and migration
 
 `migrate(doc)` runs registered steps from the document's version to the current one. It is pure, never changes its input, refuses a document from a newer version, and reports the path of the first node a step could not migrate. `previewMigration` is the same function under the name a tool uses to show what a migration would do.

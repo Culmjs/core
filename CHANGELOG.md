@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- **`look.darkBg`, `look.darkInk` and `look.darkBrand`**, each `#rrggbb`, replace the dark scheme's `#16151b`, `#ecebf0` and lightened brand. `checkLook` checks their contrast, and `LOOK_TOKENS` lists them. A document that uses them is refused by beta.3.
+
 ### Changed
 
 - **A split text keeps its kerning.** After a `lines`, `words` or `letters` split, each unit is nudged back by the width the split took away, so the text stands where it stood; beta.3 refused such a split (and with it the motion and `unitHover`) whenever a unit drifted by more than 1 px. A split that is still refused (math, SVG, a decorated run other than a plain solid underline, Arabic or Mongolian letters, more than 2,000 elements, a split of Latin text inside a `dir="rtl"` block, or a unit that would change line) now moves the text as one block instead of dropping the motion; `unitHover` lifts nothing then. A looping `enter-view` motion that a reduced-motion change restarts pauses off-screen again. `TIMELINE_SCRIPT` grew from 7,326 to 7,667 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,793 to 5,133, so every build gets a new identity. A words or letters split (more often under `balance`) may be refused when a punctuation mark after a word would end a line; it depends on the width, and the text then moves as one block.
