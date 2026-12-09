@@ -126,7 +126,13 @@ export type Space =
 export type SpaceBox = Space | [Space, Space, Space, Space]
 /** Named colours, text styles, spacing steps and shadows kept on the site; every style field can point at them. */
 export type SiteStyles = {
-  colors: { id: string; name: string; value: `#${string}` }[]
+  colors: {
+    id: string
+    name: string
+    value: `#${string}`
+    /** The colour in the dark scheme. Absent: the value, lightened as the brand is when the look's background is light. */
+    darkValue?: `#${string}`
+  }[]
   text: {
     id: string
     name: string

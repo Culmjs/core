@@ -125,10 +125,13 @@ function siteVars(
     /var\(--s-c-([a-z0-9-]+)\)/g,
   )
   for (const c of s.colors.filter(
-    x => colorIds.has(x.id) && SITE_HEX.test(x.value),
+    x =>
+      colorIds.has(x.id) &&
+      SITE_HEX.test(x.value) &&
+      (x.darkValue === undefined || SITE_HEX.test(x.darkValue)),
   )) {
     light.push(`--s-c-${c.id}:${c.value}`)
-    const d = darkOf(look, c.value)
+    const d = c.darkValue ?? darkOf(look, c.value)
     if (d.toLowerCase() !== c.value.toLowerCase())
       dark.push(`--s-c-${c.id}:${d}`)
   }

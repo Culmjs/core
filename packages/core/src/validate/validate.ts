@@ -93,6 +93,7 @@ export const STYLE_ENTRY_KEYS = {
     id: true,
     name: true,
     value: true,
+    darkValue: true,
   }),
   text: fieldsOf<SiteStyles['text'][number]>({
     id: true,

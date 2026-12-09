@@ -77,6 +77,8 @@ To take required content out on purpose, change the mark first, in the same batc
 
 The site styles can also hold `textRange: { min, max }`, whole numbers from 1 to 400. A text size outside the range, in a node layer, a run style, a named text style or either end of a fluid size (`fluidSize.min` and `fluidSize.max`), is refused with a `POLICY_VIOLATION` whose `rule` is `textRange` and whose `allowed` is the range as two texts, such as `['11', '96']`. Node sizes are judged on the same unrolled tree, so that includes a size an instance or a component gives a part: in an override, in a look in use, or as the value of a `fontSize` property; a component nobody uses is not judged. With no `textRange`, no size is refused. `setSiteStyles` sets it, and `null` removes it.
 
+A site colour follows the scheme. In dark, a colour on a light look is lightened 45% toward white, unless the entry has `darkValue` (`#rrggbb` or `#rrggbbaa`), which is used as it is; on a dark look an entry with no `darkValue` has no dark value. A colour used as a background (a card, a panel) needs `darkValue`, because lightening a background makes it harder to read ink on. A `darkValue` equal to `value` writes nothing extra, and a malformed one is refused at `styles`. A document with `darkValue` is refused by a beta.3 reader, which does not know the key.
+
 ### Versions and migration
 
 `migrate(doc)` runs registered steps from the document's version to the current one. It is pure, never changes its input, refuses a document from a newer version, and reports the path of the first node a step could not migrate. `previewMigration` is the same function under the name a tool uses to show what a migration would do.

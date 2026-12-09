@@ -77,7 +77,17 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
   "look": {
     /* a Look: id, name, family, brand, ink, bg, fonts, corners, dark */
   },
-  "styles": { "textRange": { "min": 11, "max": 96, "displayMax": 240 } },
+  "styles": {
+    "colors": [
+      {
+        "id": "paper",
+        "name": "Paper",
+        "value": "#efe8da",
+        "darkValue": "#231b16",
+      },
+    ],
+    "textRange": { "min": 11, "max": 96, "displayMax": 240 },
+  },
   "fonts": ["sys:sans"],
   "languages": [{ "code": "en" }],
   "pages": ["home.json", "menu.json"], // order of pages; file names in pages/

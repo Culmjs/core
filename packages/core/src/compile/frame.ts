@@ -85,7 +85,9 @@ function tokenMap(
   }
   const resolved = stylesOf({ styles, look })
   for (const c of resolved.colors)
-    vars[`--s-c-${c.id}`] = dark ? darkOf(look, c.value) : c.value
+    vars[`--s-c-${c.id}`] = dark
+      ? (c.darkValue ?? darkOf(look, c.value))
+      : c.value
   for (const sh of resolved.shadows)
     vars[`--s-shd-${sh.id}`] = dropShadowText(sh.value)
   return vars
