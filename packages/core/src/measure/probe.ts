@@ -78,6 +78,11 @@ export function measureNodes(
         ['hidden', 'clip'].includes(cs.overflowY),
       fixedOrSticky: cs.position === 'fixed' || cs.position === 'sticky',
     }
+    if (
+      ['auto', 'scroll'].includes(cs.overflowX) ||
+      ['auto', 'scroll'].includes(cs.overflowY)
+    )
+      node.scroll = true
     if (shown) {
       node.visible =
         !!(el.textContent || '').trim() ||
@@ -142,7 +147,9 @@ export function measureNodes(
           range.setStart(t, i)
           range.setEnd(t, i + step)
           const q = range.getClientRects()[0]
-          const gap = /[\s-]/.test(s.slice(i, i + step)) // a space or a hyphen may end a line without splitting a word
+          const ch = s.slice(i, i + step)
+          const gap = /[\s\-\u2010\u2013\u2014]/.test(ch) // a space, a hyphen or a dash may end a line without splitting a word
+          const dash = /[\u2013\u2014]/.test(ch) // a dash may also start one
           i += step
           if (!q || q.width < 0.1) {
             if (gap) wordTop = null
@@ -151,7 +158,11 @@ export function measureNodes(
           chars++
           ink0 = Math.min(ink0, q.left)
           ink1 = Math.max(ink1, q.right)
-          if (wordTop !== null && Math.abs(q.top - wordTop) > q.height / 2)
+          if (
+            !dash &&
+            wordTop !== null &&
+            Math.abs(q.top - wordTop) > q.height / 2
+          )
             broken = true
           wordTop = gap ? null : (wordTop ?? q.top)
           const last = lines[lines.length - 1]
@@ -238,6 +249,7 @@ export function measureNodes(
     prev.visible = prev.visible || node.visible
     prev.bg = prev.bg ?? node.bg
     prev.clip = prev.clip || node.clip
+    if (node.scroll) prev.scroll = true
     prev.fixedOrSticky = prev.fixedOrSticky || node.fixedOrSticky
     if (node.text)
       prev.text = prev.text
