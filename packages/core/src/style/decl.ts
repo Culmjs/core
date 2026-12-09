@@ -169,15 +169,10 @@ const box4 =
   }
 /** Four box values (top, right, bottom, left; for a radius the corners clockwise from top-left) in their shortest CSS form. */
 const shortBox = (p: string[]) => {
-  if (p.length !== 4) return p.join(' ')
   const [t, r, b, l] = p
-  return r !== l
-    ? p.join(' ')
-    : t !== b
-      ? `${t} ${r} ${b}`
-      : t !== r
-        ? `${t} ${r}`
-        : t
+  return (
+    p.length !== 4 ? p : p.slice(0, r !== l ? 4 : t !== b ? 3 : t !== r ? 2 : 1)
+  ).join(' ')
 }
 const box4Css = (v: number | number[]) =>
   typeof v === 'number' ? `${v}px` : shortBox(v.map(x => `${x}px`))

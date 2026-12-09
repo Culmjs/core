@@ -277,6 +277,7 @@ test('a four-value box is written in its shortest form', () => {
   assert.equal(css({ padding: [10, 16, 10, 16] }), 'padding:10px 16px')
   assert.equal(css({ margin: [8, 8, 8, 8] }), 'margin:8px')
   assert.equal(css({ padding: [1, 2, 3, 2] }), 'padding:1px 2px 3px')
+  assert.equal(css({ padding: [1, 2, 1, 3] }), 'padding:1px 2px 1px 3px')
   assert.equal(css({ radius: [4, 4, 4, 4] }), 'border-radius:4px')
   assert.equal(
     css({
