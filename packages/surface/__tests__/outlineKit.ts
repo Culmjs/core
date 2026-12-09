@@ -1,6 +1,7 @@
-// An encoder from core op lines to the outline spelling, for round-trip tests only. Each core line becomes exactly one
-// emitted op again (an add is never folded into an earlier section), so results line up op for op; a line it cannot
-// spell stays a JSON line, which the outline spelling passes through.
+// An encoder from core op lines to the outline spelling, for round-trip tests only. An add is never folded into an
+// earlier section. With `inline` false each core line is exactly one emitted op, so results line up op for op; with it
+// true a style or action the shadow surface applied goes on its node's line and travels in that node's add. A line it
+// cannot spell stays a JSON line, which the outline spelling passes through.
 import { find } from '@culmjs/core'
 import { make } from './kit.ts'
 
@@ -79,7 +80,7 @@ export function encode(lines: string[], inline = true): string[] {
   const out: string[] = []
   let written = 0
   // the section last written, kept open for a style or action that follows it
-  let open: { entries: Entry[]; last: number } | undefined
+  let open: { entries: Entry[] } | undefined
 
   const childCount = (parent: string) =>
     find(shadow.state().document.pages[0]!.root, parent)?.children?.length ?? 0
@@ -181,13 +182,11 @@ export function encode(lines: string[], inline = true): string[] {
     open = undefined
   }
 
-  /** A style or action on a node of the open section, kept in the order the decoder sends them. */
+  /** A style or action on a node of the open section. */
   const inlined = (o: Rec) => {
     if (!inline || !open) return false
-    const i = open.entries.findIndex(x => x.id === o.id)
-    const e = open.entries[i]
-    const at = i * 2 + (o.op === 'setStyle' ? 0 : 1)
-    if (!e || at <= open.last) return false
+    const e = open.entries.find(x => x.id === o.id)
+    if (!e) return false
     try {
       if (o.op === 'setStyle') {
         if (
@@ -207,7 +206,6 @@ export function encode(lines: string[], inline = true): string[] {
     } catch {
       return false
     }
-    open.last = at
     return true
   }
 
@@ -271,6 +269,11 @@ export function encode(lines: string[], inline = true): string[] {
   }
 
   for (const line of lines) {
+    // written to the shadow surface once, before the spelling for a style or action (it needs no page state), after it
+    // for every other op (an add's default place reads the page before the add)
+    let result: { ok: boolean } | undefined
+    const shadow1 = () =>
+      (result ??= applied.write(line + '\n').lines[0] ?? { ok: false })
     let op: unknown
     try {
       op = JSON.parse(line)
@@ -284,14 +287,20 @@ export function encode(lines: string[], inline = true): string[] {
     ) {
       const o = { ...op }
       delete o.tree
-      if (inlined(o)) done = true
+      // a style or action the shadow surface refused stays its own line: inlined, it would refuse its whole section
+      if (
+        (o.op === 'setStyle' || o.op === 'setAction') &&
+        shadow1().ok &&
+        inlined(o)
+      )
+        done = true
       else {
         const saved = written
         try {
           const got = spell(o)
           close()
           if (typeof got[0] === 'string') out.push(...(got as string[]))
-          else open = { entries: got as Entry[], last: -1 }
+          else open = { entries: got as Entry[] }
           done = true
         } catch {
           written = saved
@@ -302,7 +311,7 @@ export function encode(lines: string[], inline = true): string[] {
       close()
       out.push(line)
     }
-    applied.write(line + '\n')
+    shadow1()
   }
   close()
   return out

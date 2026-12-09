@@ -345,11 +345,22 @@ export function openOutline(
     if (g.size > MAX) return refuse(tooBig(g.size), g.line)
     const parent = g.place?.parent ?? ROOT
     const index = g.place?.index ?? childCount(parent)
+    // a style and an action travel in the node's add: `style.base` is what a later base setStyle merges into
+    for (const x of g.items) {
+      if (x.style) {
+        const style = x.node.style as Rec | undefined
+        x.node.style = {
+          ...style,
+          base: { ...(style?.base as Rec), ...x.style },
+        }
+      }
+      if (x.action) x.node.action = x.action
+    }
     const r = sendOp(
       { op: 'add', parent, index, node: g.items[0]!.node },
       g.line,
     )
-    if (r && !r.ok) {
+    if (r && !r.ok)
       for (const p of r.problems) {
         const at = g.items.find(x => x.node.id === p.nodeId)?.line
         if (at !== undefined && at !== g.line) p.message += ` (line ${at})`
@@ -360,18 +371,6 @@ export function openOutline(
         )
           p.message += QUOTE_HINT
       }
-      // the node is not on the page, so its style and action would only be refused for naming it
-      return
-    }
-    for (const x of g.items) {
-      if (x.style)
-        sendOp(
-          { op: 'setStyle', id: x.node.id, layer: 'base', decl: x.style },
-          x.line,
-        )
-      if (x.action)
-        sendOp({ op: 'setAction', id: x.node.id, action: x.action }, x.line)
-    }
   }
 
   const named = (id: string | undefined) => {

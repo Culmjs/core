@@ -62,12 +62,14 @@ function both(core: string[], outline: string) {
       patches: [...ra.patches, ...ca.patches],
       counts: [ca.applied, ca.refused],
       doc: a.state().document,
+      snap: a.snapshot(),
     },
     outline: {
       did: did([...rb.lines, ...cb.lines]),
       patches: [...rb.patches, ...cb.patches],
       counts: [cb.applied, cb.refused],
       doc: b.state().document,
+      snap: b.snapshot(),
     },
   }
 }
@@ -92,10 +94,17 @@ test('every fixture and recorded output gives the same ops, patches, refusals an
       all += outline.length
       json += outline.filter(l => l.startsWith('{')).length
       const r = both(lines, outline.join('\n') + '\n')
-      assert.deepEqual(r.outline.did, r.core.did, `${name} inline=${inline}`)
-      assert.deepEqual(r.outline.patches, r.core.patches, name)
-      assert.deepEqual(r.outline.counts, r.core.counts, name)
-      assert.deepEqual(r.outline.doc, r.core.doc, name)
+      const at = `${name} inline=${inline}`
+      assert.deepEqual(r.outline.doc, r.core.doc, at)
+      if (inline) {
+        // a style or action travels in its node's add, so the ops, patches and counts differ; the page drawn does not
+        assert.deepEqual(r.outline.snap.css, r.core.snap.css, at)
+        assert.deepEqual(r.outline.snap.nodes, r.core.snap.nodes, at)
+      } else {
+        assert.deepEqual(r.outline.did, r.core.did, at)
+        assert.deepEqual(r.outline.patches, r.core.patches, at)
+        assert.deepEqual(r.outline.counts, r.core.counts, at)
+      }
     }
   // the encoder spells nearly every line as outline: the comparison is of the outline, not of JSON passed through
   console.log(`outline fixtures: ${json} JSON lines of ${all}`)
@@ -142,11 +151,9 @@ test('a section is one add of the node and the lines below it, sent when the nex
     [2, true],
   ])
   const next = s.write(CONTACT.slice(5).join('\n') + '\n')
-  // the form's add, then its action; the card's add, then its style; then the setText
+  // the form's add with its action, the card's add with its style, then the setText
   assert.deepEqual(codes(next), [
     [3, true],
-    [3, true],
-    [6, true],
     [6, true],
     [9, true],
   ])
@@ -155,6 +162,7 @@ test('a section is one add of the node and the lines below it, sent when the nex
   assert.deepEqual(form.ok && form.op.op === 'add' && form.op.node, {
     id: 'f',
     kind: 'form',
+    action: { name: 'contact', description: 'Send a message' },
     children: [
       {
         id: 'n4',
@@ -170,14 +178,12 @@ test('a section is one add of the node and the lines below it, sent when the nex
       { id: 'n5', kind: 'button', props: { label: 'Send' } },
     ],
   })
-  assert.deepEqual(next.lines[1]!.ok && next.lines[1]!.op, {
-    op: 'setAction',
-    tree: { page: 'home' },
-    id: 'f',
-    action: { name: 'contact', description: 'Send a message' },
+  const card = next.lines[1]!
+  assert.deepEqual(card.ok && card.op.op === 'add' && card.op.node.style, {
+    base: { color: 'brand' },
   })
   const end = s.close()
-  assert.deepEqual([end.lines, end.applied, end.refused], [[], 7, 0])
+  assert.deepEqual([end.lines, end.applied, end.refused], [[], 5, 0])
 })
 
 test('unnamed nodes are n1, n2, ... counting every node and block written; an id of n and digits is refused', () => {
@@ -710,6 +716,93 @@ test('a second outline stream on the same surface goes on after the n<k> ids alr
 const QUOTES = 'goes in "quotes".'
 const messages = (r: { lines: Lines }) =>
   r.lines.flatMap(x => (x.ok ? [] : x.problems.map(p => p.message)))
+
+test('a section with a style on every node is one result, one patch and a few kilobytes', () => {
+  const rows = Array.from(
+    { length: 16 },
+    (_, i) =>
+      ` text.c${i} | size=${12 + i} weight=${100 * (1 + (i % 9))} C${i}`,
+  )
+  const src = ['column.t | gap=8', ...rows, 'text.after Done'].join('\n') + '\n'
+  const r = run(src)
+  assert.deepEqual(codes(r), [
+    [1, true],
+    [18, true],
+  ])
+  assert.equal(r.patches.length, 2)
+  assert.deepEqual(r.counts, [2, 0])
+  assert.ok(JSON.stringify(r.patches).length < 20000)
+  // the same page as the two JSON adds
+  const node = (id: string, text: string, size: number, weight: number) => ({
+    id,
+    kind: 'text',
+    props: { runs: [{ text }] },
+    style: { base: { size, weight } },
+  })
+  const json = make({ id: 's' })
+  const jr = json.apply([
+    {
+      op: 'add',
+      tree: { page: 'home' },
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 't',
+        kind: 'column',
+        style: { base: { gap: 8 } },
+        children: rows.map((_, i) =>
+          node(`c${i}`, `C${i}`, 12 + i, 100 * (1 + (i % 9))),
+        ),
+      },
+    },
+    {
+      op: 'add',
+      tree: { page: 'home' },
+      parent: 'homeroot',
+      index: 1,
+      node: { id: 'after', kind: 'text', props: { runs: [{ text: 'Done' }] } },
+    },
+  ])
+  assert.ok(jr.ok, JSON.stringify(jr))
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write(src)
+  s.close()
+  assert.deepEqual(mine.state().document, json.state().document)
+})
+
+test('a bad style or action refuses the whole section, naming the node', () => {
+  const bad = run('text.t | color=nope Hi\n')
+  assert.deepEqual(codes(bad), [[1, 'INVALID_NODE']])
+  const p = bad.lines[0]!.ok ? undefined : bad.lines[0]!.problems[0]
+  assert.equal(p?.nodeId, 't')
+  assert.equal(p?.path, 'style.base.color')
+  assert.deepEqual(bad.counts, [0, 1])
+  const surface = make({ id: 's' })
+  const t = surface.stream({ spelling: 'outline' })
+  t.write('text.t | color=nope Hi\n')
+  t.close()
+  assert.ok(!JSON.stringify(surface.state().document).includes('"t"'))
+})
+
+test('a form with an action carries it in its add', () => {
+  const ok = run(
+    'form.f !contact="Send"\n field key=email name=email input=email Email\n button Send\n',
+  )
+  assert.deepEqual(codes(ok), [[1, true]])
+  const l = ok.lines[0]!
+  assert.deepEqual(l.ok && l.op.op === 'add' && l.op.node.action, {
+    name: 'contact',
+    description: 'Send',
+  })
+  const no = run('form.f !go="Go"\n button.b !press="P" Go\n')
+  assert.equal(no.lines.length, 1)
+  assert.ok(!no.lines[0]!.ok)
+  assert.ok(
+    no.lines[0]!.problems.some(p => p.rule?.startsWith('surface.')),
+    JSON.stringify(no.lines[0]),
+  )
+})
 
 test('a refused section sends none of its style and action ops', () => {
   const r = run('nosuchkind.a | color=brand !go="x"\n child.b | color=brand\n')

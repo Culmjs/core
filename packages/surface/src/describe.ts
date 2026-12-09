@@ -34,7 +34,7 @@ export const WRITING_RULES: readonly string[] = [
 
 /** ORDER_RULES for the outline spelling. */
 export const OUTLINE_ORDER_RULES: readonly string[] = [
-  "A form with an action must arrive with its submit button in the same section: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, on a line below the form. The form's !action is sent after its section, so it comes in time.",
+  "A form with an action must arrive with its submit button in the same section: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, on a line below the form. The form's !action travels in the same add.",
   'A list must arrive with its row, at least one line below it. An empty list is refused.',
   'A field can only be added inside a form: on a line below the form, or with ^form on a form that is already there.',
   'A top-level line and the lines below it are one section, sent when the next top-level line, op line or the end arrives: it is applied one line late. A node whose section was refused is not in the page: every later line that names it is refused.',

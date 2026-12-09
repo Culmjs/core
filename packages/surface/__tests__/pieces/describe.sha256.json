@@ -1,10 +1,10 @@
 {
-  "at": "beta.4 A16 (field.input lists date; select, checkbox and radio are refused on a surface)",
+  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed)",
   "of": "describeSurface(registry(), P, { spelling })",
   "length": {
     "core": 4706,
-    "outline": 5674
+    "outline": 5651
   },
   "core": "2302894ea0e2dd94d0ea9417f0ec91b09c1f01440053336e33c80f7384d58633",
-  "outline": "211f16775f788af3db48782b5da71b89d4dc2edfd37a81eb280e90292f4f723f"
+  "outline": "c4ec4e76ecb0205b827b0501bfd250da9c7da6e4b584594be7ef414a38d39c98"
 }
