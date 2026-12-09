@@ -7,9 +7,16 @@ import {
 import { LAYERS } from '../document/kinds.ts'
 import { panelShows, tabSets, tabsOf } from '../document/tabs.ts'
 import { isObj } from '../document/rules.ts'
+import {
+  isListTool,
+  SCHEMES,
+  toolEvent,
+  type ListTool,
+} from '../document/listTools.ts'
 import { RESERVED, STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
   add,
+  isInt,
   oneOf,
   only,
   type Ctx,
@@ -21,7 +28,14 @@ import {
 import { linkBad } from './tree.ts'
 import { valueTriggerBad } from './live.ts'
 
-export const EVENTS = ['click', 'hover', 'enter-view', 'leave-view', 'submit']
+export const EVENTS = [
+  'click',
+  'hover',
+  'enter-view',
+  'leave-view',
+  'submit',
+  'scroll',
+]
 export const MAX_STATES = 8
 export const MAX_TRIGGERS = 8
 export const MAX_STATE_VALUES = 16
@@ -228,7 +242,8 @@ export function checkStates(
       w.on.forEach((trig, i) => {
         const m = triggerBad(c, t, e, trig)
         if (typeof m === 'string') say(m, `on.${i}`)
-        else if (m) say(m.message, `on.${i}`, m.code)
+        else if (m)
+          say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
       })
   }
 }
@@ -238,7 +253,7 @@ export function triggerBad(
   t: TCtx,
   e: Entry,
   trig: unknown,
-): string | { message: string; code: Code } | null {
+): string | { message: string; code?: Code; path?: string } | null {
   const { w } = e
   if (
     !isObj(trig) ||
@@ -260,6 +275,9 @@ export function triggerBad(
     return 'Open and close work on a click.'
   if (verb === 'goTo' && trig.on !== 'click' && trig.on !== 'submit')
     return 'Going to another page works on a click or when a form is sent.'
+  if (trig.on === 'scroll' && verb !== 'progress')
+    return 'Scrolling only sizes a progress bar.'
+  if (isListTool(verb)) return listToolBad(t, trig.on, verb, d)
   const target = (id: unknown) =>
     typeof id === 'string' ? t.targets.get(id) : undefined
   switch (verb) {
@@ -343,6 +361,62 @@ export function triggerBad(
       return valueTriggerBad(c, t, e, d)
     default:
       return 'A trigger has an action this site does not know.'
+  }
+}
+
+/**
+ * The list tools (scripts/toolsHost.ts). Each has its one event; the action itself is refused at `do`: a node that does not exist, a list that
+ * does not repeat (or repeats live rows, which arrive after the script has wired the page), a `more` with no `chunk`, or a field it does not take.
+ */
+function listToolBad(
+  t: TCtx,
+  on: unknown,
+  verb: ListTool,
+  d: Obj,
+): string | { message: string; path: string } | null {
+  if (on !== toolEvent(verb))
+    return verb === 'progress'
+      ? 'A progress bar follows scrolling.'
+      : `A ${verb} action works on a click.`
+  const at = (message: string) => ({ message, path: 'do' })
+  const node = typeof d[verb] === 'string' ? t.targets.get(d[verb]) : undefined
+  const list =
+    node?.kind === 'list' &&
+    node.repeat !== undefined &&
+    node.live === undefined
+      ? node
+      : undefined
+  switch (verb) {
+    case 'copy':
+      return only(d, ['copy']) && (d.copy === 'address' || node)
+        ? null
+        : at('A copy button copies a node of this page, or its "address".')
+    case 'progress':
+      return only(d, ['progress']) && (d.progress === 'page' || node)
+        ? null
+        : at('A progress bar follows a node of this page, or the "page".')
+    case 'filter':
+      return only(d, ['filter']) && list
+        ? null
+        : at('A filter button filters a list that repeats its rows.')
+    case 'turn':
+      return only(d, ['turn', 'by']) && (d.by === 1 || d.by === -1) && list
+        ? null
+        : at(
+            'A turn button moves a list that repeats its rows one row forward or back (by 1 or -1).',
+          )
+    case 'more':
+      return only(d, ['more']) && list && isInt(list.props?.chunk, 1, 50)
+        ? null
+        : at(
+            'A more button needs a list that repeats its rows and has a chunk: how many it shows at a time.',
+          )
+    case 'scheme':
+      return only(d, ['scheme']) && oneOf(d.scheme, SCHEMES)
+        ? null
+        : at(
+            'A scheme button makes the site light, dark or auto, or toggles it.',
+          )
   }
 }
 

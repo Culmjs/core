@@ -10,7 +10,15 @@ import {
 import { LAYERS } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
-import { isObj, urlOk } from '../document/rules.ts'
+import { isInt, isObj, urlOk } from '../document/rules.ts'
+import {
+  LIST_TOOLS,
+  SCHEMES,
+  tagWords,
+  toolEvent,
+  toolWord,
+  type ListTool,
+} from '../document/listTools.ts'
 import { isSample } from '../document/samples.ts'
 import { tabInfo } from '../document/tabs.ts'
 import { shownOn } from '../layout/placement.ts'
@@ -38,7 +46,14 @@ import { href, knownMedia } from './links.ts'
 
 export { stateAttrs, type ElementCtx } from './elementsBase.ts'
 
-const EVENTS = new Set(['click', 'hover', 'enter-view', 'leave-view', 'submit'])
+const EVENTS = new Set([
+  'click',
+  'hover',
+  'enter-view',
+  'leave-view',
+  'submit',
+  'scroll',
+])
 
 /** The nodes a trigger points at, by id, across every tree given. They get a DOM id so the script and the browser can find them. */
 export function triggerTargets(...trees: Node[]): Map<string, Node> {
@@ -99,10 +114,47 @@ const ROW_ATTR: Record<string, string> = {
   label: 'data-l-text',
 }
 
+/** A list tool's arm of `data-s-on` (after the event): `<verb>:<dom id>` or the verb's own word, `turn:<dom id>:<1|-1>`, `scheme:<which>`. */
+function toolArm(verb: ListTool, d: Record<string, unknown>) {
+  const v = d[verb]
+  if (verb === 'scheme')
+    return typeof v === 'string' && SCHEMES.includes(v)
+      ? `scheme:${v}`
+      : undefined
+  if (toolWord(verb, v)) return `${verb}:${v as string}`
+  if (typeof v !== 'string' || !SAFE_ID.test(v)) return undefined
+  return verb === 'turn'
+    ? `turn:${domId(v)}:${d.by === -1 ? -1 : 1}`
+    : `${verb}:${domId(v)}`
+}
+
+/** What the list tools read besides `data-s-on`: the words a row or a filter button is matched by, how many rows a list shows at a time, and a button's words. */
+function toolAttrs(w: Node): Attrs {
+  const p = w.props ?? {}
+  const said = (v: unknown) =>
+    w.kind === 'button' && typeof v === 'string' && v && v.length <= 60
+      ? v
+      : undefined
+  const tag = ['box', 'row', 'column', 'grid', 'button'].includes(w.kind)
+    ? tagWords(p.tag)
+    : ''
+  return {
+    'data-s-tag': tag || undefined,
+    'data-s-chunk':
+      w.kind === 'list' && isInt(p.chunk, 1, 50) ? String(p.chunk) : undefined,
+    'data-s-done': said(p.done),
+    'data-s-busy': said(p.busy),
+  }
+}
+
 /** `data-s-on` is `<event>:<verb>:<arg>[:<value>]`, entries separated by spaces. Live pages only. */
 function dataAttrs(w: Node, ctx: Inner): Attrs {
   const out: Attrs = ctx.holds ? {} : stateAttrs(w)
   if (ctx.mode !== 'live') return out
+  // a surface runs no page script, so it carries none of the list tools; a state of the same name keeps its attribute
+  if (!ctx.surface)
+    for (const [k, v] of Object.entries(toolAttrs(w)))
+      if (v !== undefined && out[k] === undefined) out[k] = v
   const entries: string[] = []
   const own: string[] = []
   const id = (v: unknown) =>
@@ -150,9 +202,19 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
         ? href(d.goTo as Link, ctx.doc, ctx.links)
         : undefined
       rest = to === undefined ? undefined : `goTo:${encodeURIComponent(to)}`
-    } else
-      for (const verb of ['scrollTo', 'open', 'close', 'play', 'pause'])
-        if (verb in d && id(d[verb])) rest = `${verb}:${id(d[verb])}`
+    } else {
+      const tool = LIST_TOOLS.find(v => v in d)
+      if (tool)
+        rest =
+          !ctx.surface && t.on === toolEvent(tool)
+            ? toolArm(tool, d)
+            : undefined
+      else
+        for (const verb of ['scrollTo', 'open', 'close', 'play', 'pause'])
+          if (verb in d && id(d[verb])) rest = `${verb}:${id(d[verb])}`
+    }
+    // scrolling only sizes a progress bar
+    if (t.on === 'scroll' && !rest?.startsWith('progress:')) rest = undefined
     if (rest) entries.push(`${t.on}:${rest}`)
   }
   if (entries.length) out['data-s-on'] = entries.join(' ')
@@ -405,7 +467,33 @@ function draw(
     case 'list': {
       if (!children.length)
         return w.id.includes('~') ? null : b.note('Nothing to show yet.')
-      return el(tagOf(spec, b), attrs, kids())
+      // `showFirst` with a `chunk`: only the first rows are drawn until the tools script turns the list, so with no script it is an ordinary
+      // list of those rows. A hidden row carries the attribute and the display, as a row's own display would win over `hidden`; the rows that
+      // change are announced. A live list's rows come later, and a surface runs no page script.
+      const first =
+        p.showFirst === true &&
+        isInt(p.chunk, 1, 50) &&
+        !rowTemplate &&
+        !ctx.surface
+          ? (p.chunk as number)
+          : 0
+      const rows = kids()
+      if (first)
+        rows
+          .filter(r => !String(r.attrs?.class ?? '').includes('s-ghost'))
+          .slice(first)
+          .forEach(r => {
+            const a = (r.attrs ??= {})
+            a.hidden = true
+            a.style = `${a.style ? a.style + ';' : ''}display:none`
+          })
+      return el(
+        tagOf(spec, b),
+        first
+          ? { ...attrs, 'aria-live': 'polite', 'aria-atomic': 'true' }
+          : attrs,
+        rows,
+      )
     }
     case 'free':
     case 'box':

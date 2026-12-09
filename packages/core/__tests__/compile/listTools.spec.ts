@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import {
+  BUDGETS,
+  checkBudgets,
+  compilePage,
+  compileSite,
+  type Node,
+  type PageStats,
+  type SiteDocument,
+} from '../../src/index.ts'
+import { itemsRegistry, node, siteWith, text } from '../kit.ts'
+
+const registry = itemsRegistry()
+const plain = JSON.parse(
+  readFileSync(new URL('./listTools-plain.json', import.meta.url), 'utf8'),
+) as { rows: Record<string, unknown[]>; children: Node[] }
+const data = { rows: plain.rows as never }
+const compile = (doc: SiteDocument, mode: 'live' | 'edit' = 'live') => {
+  const r = compilePage(doc, 'home', { registry, mode, data })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  return r
+}
+const sha = (s: string) =>
+  `sha256-${createHash('sha256').update(s).digest('base64')}`
+
+const rows = (id = 'rows', props: Node['props'] = {}): Node => ({
+  ...node(id, 'list', [
+    {
+      ...node(`${id}it`, 'column', [
+        text(`${id}tt`, '', {
+          props: {
+            level: 'p',
+            runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+          },
+        }),
+      ]),
+      bind: { tag: { from: 'item', field: 'themes' } },
+    },
+  ]),
+  repeat: { source: 'items' },
+  props,
+})
+const btn = (id: string, on: unknown[], props: Node['props'] = {}): Node => ({
+  ...node(id, 'button'),
+  props: { label: id, ...props },
+  on: on as Node['on'],
+})
+const click = (d: object) => ({ on: 'click', do: d })
+const bar: Node = {
+  ...node('bar', 'box'),
+  on: [{ on: 'scroll', do: { progress: 'page' } }],
+}
+
+test('a page with no new action loads no tools script, and its HTML equals beta.2', () => {
+  // captured from v0.0.1-beta.2 with the same document, rows and registry
+  const before = readFileSync(
+    new URL('./listTools-plain.html.txt', import.meta.url),
+    'utf8',
+  )
+  const r = compile(siteWith(plain.children))
+  assert.equal(r.html, before)
+  assert.ok(!r.html.includes('_culm/tools.js'))
+  assert.equal(r.stats.scriptBytes.tools, undefined)
+  assert.ok(!r.scripts.some(s => s.name === 'tools'))
+})
+
+test('a state named like a tool setting is still a state: its attribute and the states script stay as in beta.2', () => {
+  // captured from v0.0.1-beta.2: a holder of the state `busy` and nothing else loads the states script
+  const f = JSON.parse(
+    readFileSync(new URL('./listTools-state.json', import.meta.url), 'utf8'),
+  ) as { children: Node[] }
+  const before = readFileSync(
+    new URL('./listTools-state.html.txt', import.meta.url),
+    'utf8',
+  )
+  const r = compile(siteWith(f.children))
+  assert.equal(r.html, before)
+  assert.deepEqual(
+    r.scripts.map(s => s.name),
+    ['base', 'states'],
+  )
+})
+
+test('a page with a new action loads _culm/tools.js by hash, listed in its policy', () => {
+  for (const [what, nodes] of [
+    ['copy', [text('q', 'Words'), btn('b', [click({ copy: 'q' })])]],
+    ['address', [btn('b', [click({ copy: 'address' })])]],
+    ['progress', [bar]],
+    ['filter', [rows(), btn('b', [click({ filter: 'rows' })])]],
+    ['more', [rows('rows', { chunk: 2 }), btn('b', [click({ more: 'rows' })])]],
+    ['turn', [rows(), btn('b', [click({ turn: 'rows', by: -1 })])]],
+    ['scheme', [btn('b', [click({ scheme: 'toggle' })])]],
+  ] as [string, Node[]][]) {
+    const r = compile(siteWith(nodes))
+    const tools = r.scripts.find(s => s.name === 'tools')
+    assert.ok(tools, what)
+    assert.equal(tools.src, '/_culm/tools.js')
+    const file = r.assets?.find(a => a.path === '_culm/tools.js')
+    assert.ok(file, what)
+    assert.equal(tools.integrity, sha(file.content))
+    assert.ok(
+      r.html.includes(
+        `<script defer src="/_culm/tools.js" integrity="${tools.integrity}"></script>`,
+      ),
+      what,
+    )
+    assert.ok(r.html.includes(`&#39;${tools.integrity}&#39;`), what)
+    assert.ok(r.stats.scriptBytes.tools! > 0)
+    assert.ok(r.stats.scriptBytes.tools! <= 4500)
+    // the states script ignores the list tools, so a page with only those does not load it
+    assert.deepEqual(
+      r.scripts.map(s => s.name),
+      ['base', 'tools'],
+      what,
+    )
+  }
+  // the editor canvas runs no script
+  const edit = compile(
+    siteWith([text('q', 'Words'), btn('b', [click({ copy: 'q' })])]),
+    'edit',
+  )
+  assert.ok(!edit.html.includes('_culm/tools.js'))
+})
+
+test('the actions are written as data-s-on entries naming their targets by DOM id', () => {
+  const r = compile(
+    siteWith([
+      text('q', 'Words'),
+      rows('rows', { chunk: 2 }),
+      btn('cp', [click({ copy: 'q' })], { done: 'Copied' }),
+      btn('ca', [click({ copy: 'address' })]),
+      btn('fi', [click({ filter: 'rows' })], { tag: 'AI' }),
+      btn('mo', [click({ more: 'rows' })], { busy: 'Loading', done: 'All' }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+      btn('pv', [click({ turn: 'rows', by: -1 })]),
+      btn('sc', [click({ scheme: 'dark' })]),
+      bar,
+      {
+        ...node('bar2', 'box'),
+        on: [{ on: 'scroll', do: { progress: 'q' } }],
+      },
+    ]),
+  )
+  const h = r.html
+  for (const entry of [
+    'click:copy:w-q',
+    'click:copy:address',
+    'click:filter:w-rows',
+    'click:more:w-rows',
+    'click:turn:w-rows:1',
+    'click:turn:w-rows:-1',
+    'click:scheme:dark',
+    'scroll:progress:page',
+    'scroll:progress:w-q',
+  ])
+    assert.ok(h.includes(`data-s-on="${entry}"`), entry)
+  // the targets carry the id the script finds them by
+  assert.match(h, /<p [^>]*id="w-q"/)
+  assert.match(h, /<ul [^>]*id="w-rows"/)
+  // a list's chunk, a button's words, the tags (lower-cased, a bound list joined by spaces)
+  assert.match(h, /<ul [^>]*data-s-chunk="2"/)
+  assert.match(h, /data-s-done="Copied"/)
+  assert.match(h, /data-s-busy="Loading"/)
+  assert.match(h, /data-s-tag="ai"/)
+  assert.match(h, /<li [^>]*data-s-tag="ai ml"/)
+  assert.match(h, /<li [^>]*data-s-tag="web"/)
+  // a button with words to show holds its label in a span the script rewrites, so an icon stays
+  assert.ok(h.includes('<span data-s-label>cp</span>'))
+  // no pressed state is written (dropped in review)
+  assert.ok(!h.includes('aria-pressed'))
+})
+
+test('tool settings alone load neither the states nor the tools script', () => {
+  const r = compile(
+    siteWith([
+      rows('rows', { chunk: 2 }),
+      { ...node('bx', 'box'), props: { tag: 'ai' } },
+      btn('b', [], { done: 'Done', busy: 'Busy', tag: 'x' }),
+    ]),
+  )
+  assert.deepEqual(
+    r.scripts.map(s => s.name),
+    ['base'],
+  )
+})
+
+test('showFirst draws only the first chunk of rows, hidden in the markup, until a turn', () => {
+  const r = compile(
+    siteWith([
+      rows('rows', { chunk: 1, showFirst: true }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+    ]),
+  )
+  const list = /<ul [^>]*>(.*?)<\/ul>/.exec(r.html)!
+  assert.match(list[0], /aria-live="polite"/)
+  const lis = [...list[1].matchAll(/<li([^>]*)>/g)].map(m => m[1])
+  assert.equal(lis.length, 3)
+  assert.ok(!/hidden/.test(lis[0]), lis[0])
+  for (const li of lis.slice(1)) {
+    assert.match(li, / hidden(?=[ >=])/)
+    assert.match(li, /style="[^"]*display:none/)
+  }
+  // without showFirst every row is drawn
+  const all = compile(
+    siteWith([
+      rows('rows', { chunk: 1 }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+    ]),
+  )
+  assert.ok(!/<li[^>]* hidden/.test(all.html))
+})
+
+test('a page with a new action is loaded in full under swap navigation', () => {
+  const swap = (nodes: Node[]) =>
+    compile(siteWith(nodes, { navigation: 'swap' }))
+  assert.match(swap([bar]).html, /<html[^>]* data-n="0"/)
+  assert.match(swap([text('a', 'Hello')]).html, /<html[^>]* data-n="1"/)
+})
+
+test('a site lists the tools file once, priced, with its hash in the one policy', () => {
+  const doc = siteWith([btn('b', [click({ scheme: 'toggle' })])])
+  const r = compileSite(doc, { registry, mode: 'live', data })
+  assert.deepEqual(r.problems, [])
+  const file = r.files.find(f => f.path === '_culm/tools.js')
+  assert.ok(file)
+  const headers = r.files.find(f => f.path === '_headers')!.content
+  assert.ok(headers.includes(`'${sha(file.content)}'`))
+  assert.deepEqual(
+    r.manifest.scripts.find(s => s.name === 'tools'),
+    { name: 'tools', bytes: Buffer.byteLength(file.content), pages: ['home'] },
+  )
+})
+
+test('toolsScript is its own row and counts in appScripts', () => {
+  assert.equal(BUDGETS.toolsScript, 4500)
+  const base: PageStats = {
+    bytes: 1,
+    styleBytes: 1,
+    scriptBytes: { base: 1, states: 0 },
+    elements: 1,
+    depth: 1,
+  }
+  const over = checkBudgets({
+    ...base,
+    scriptBytes: { ...base.scriptBytes, tools: 4501 },
+  })
+  assert.ok(over.some(p => p.path === 'toolsScript'))
+  const app = checkBudgets({
+    ...base,
+    scriptBytes: {
+      ...base.scriptBytes,
+      tools: 1000,
+      live: BUDGETS.appScripts - 999,
+    },
+  })
+  assert.ok(
+    app.some(p => p.path === 'appScripts'),
+    JSON.stringify(app),
+  )
+})

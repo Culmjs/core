@@ -20,7 +20,13 @@ export type PageScript =
     }
   | {
       name:
-        'live' | 'nav' | 'pointer' | 'tool' | 'islands' | `islands/${string}`
+        | 'live'
+        | 'nav'
+        | 'pointer'
+        | 'tools'
+        | 'tool'
+        | 'islands'
+        | `islands/${string}`
       src: string
       integrity: string
       code?: undefined

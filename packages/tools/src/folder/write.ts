@@ -598,7 +598,23 @@ export function fileEdits(
   }
 
   // ---- pin unwritten ids that are newly referenced in after
-  const TARGET_KEYS = ['scrollTo', 'open', 'close', 'play', 'pause']
+  // the trigger actions that name a node by id (core's document/tree.ts); a list tool's own word names none
+  const TARGET_KEYS = [
+    'scrollTo',
+    'open',
+    'close',
+    'play',
+    'pause',
+    'copy',
+    'progress',
+    'filter',
+    'more',
+    'turn',
+  ]
+  const TOOL_WORD: Record<string, string> = {
+    copy: 'address',
+    progress: 'page',
+  }
   const pinReferenced = (tree: TreeRef, root: Node) => {
     const inAfter = new Set<string>()
     walk(root, n => {
@@ -611,7 +627,9 @@ export function fileEdits(
         targets.push(n.props.labelledBy)
       for (const t of Array.isArray(n.on) ? n.on : []) {
         const d = (t?.do ?? {}) as Record<string, unknown>
-        const k = TARGET_KEYS.find(x => typeof d[x] === 'string')
+        const k = TARGET_KEYS.find(
+          x => typeof d[x] === 'string' && TOOL_WORD[x] !== d[x],
+        )
         if (k) targets.push(d[k] as string)
       }
       if (n.motion && 'steps' in n.motion)

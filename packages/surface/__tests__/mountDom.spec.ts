@@ -750,3 +750,29 @@ test('a tracked container on a surface writes no data-track: a surface runs no p
   assert.ok(!JSON.stringify(snap).includes('data-track'))
   assert.doesNotThrow(() => checkPatch(snap))
 })
+
+test('a list that draws its first rows only and tagged rows write nothing for the tools script on a surface, and the patch stays valid', () => {
+  const s = make()
+  const r = s.apply([
+    {
+      op: 'add',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'deck',
+        kind: 'list',
+        props: { chunk: 1, showFirst: true },
+        children: [
+          { id: 'c1', kind: 'box', props: { tag: 'ai' } },
+          { id: 'c2', kind: 'box', props: { tag: 'web' } },
+        ],
+      },
+    } as SurfaceOp,
+  ])
+  assert.ok(r.ok, JSON.stringify(r))
+  const snap = JSON.stringify(s.snapshot().nodes)
+  for (const attr of ['hidden', 'aria-live', 'data-s-tag', 'data-s-chunk'])
+    assert.ok(!snap.includes(`"${attr}":`), attr)
+  assert.doesNotThrow(() => checkPatch(s.snapshot()))
+})

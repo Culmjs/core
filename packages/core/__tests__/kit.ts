@@ -136,6 +136,22 @@ export function sampleRegistry(): Registry {
   return r
 }
 
+/** A registry with one source, `items`: a title and a list of theme words. */
+export function itemsRegistry(): Registry {
+  const r = createRegistry()
+  r.use({
+    name: 'items',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [
+      { name: 'items', fields: { title: 'text', themes: 'list' }, sample: [] },
+    ],
+  })
+  return r
+}
+
 /** A text node holding one line. */
 export const text = (
   id: string,

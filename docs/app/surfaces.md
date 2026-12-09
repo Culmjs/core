@@ -98,7 +98,7 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at
 | `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                    |
 | `surface.submit`       | A form with an action and no button that presses it: a button with no action, trigger or link, outside repeated rows and show conditions                                                                             |
 | `surface.tool`         | Tools, acts and `agents`                                                                                                                                                                                             |
-| `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, and a style that reacts to scrolling                                                                                                          |
+| `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, a list, clipboard, scheme or progress action, and a style that reacts to scrolling                                                            |
 | `surface.value`        | Site values                                                                                                                                                                                                          |
 
 ## Required content

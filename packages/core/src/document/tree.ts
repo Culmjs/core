@@ -1,5 +1,6 @@
 import type { Component, FreeSlot, Kind, Node, Slot } from './types.ts'
 import { isObj } from './rules.ts'
+import { TOOL_TARGETS, toolWord } from './listTools.ts'
 
 const s = (w: Node) => w.slot as FreeSlot
 
@@ -185,11 +186,21 @@ export function localTarget(
   return node ? { node, path } : null
 }
 
-const TARGET_KEYS = ['scrollTo', 'open', 'close', 'play', 'pause'] as const
+/** The actions that name a node by id. A list tool's own word (`copy: "address"`, `progress: "page"`) names none. */
+export const TARGET_KEYS = [
+  'scrollTo',
+  'open',
+  'close',
+  'play',
+  'pause',
+  ...TOOL_TARGETS,
+] as const
+const named = (o: Record<string, unknown>, k: string) =>
+  typeof o[k] === 'string' && !toolWord(k, o[k])
 /** The block a trigger's action points at, if it points at one. */
 export const targetOf = (d: unknown): string | undefined => {
   const o = (d ?? {}) as Record<string, unknown>
-  const k = TARGET_KEYS.find(x => typeof o[x] === 'string')
+  const k = TARGET_KEYS.find(x => named(o, x))
   return k ? (o[k] as string) : undefined
 }
 
@@ -215,7 +226,7 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d = t?.do as Record<string, unknown> | undefined
     for (const k of TARGET_KEYS)
-      if (d && typeof d[k] === 'string' && ids.has(d[k] as string))
+      if (d && named(d, k) && ids.has(d[k] as string))
         d[k] = ids.get(d[k] as string)
     if (d) swapHash(d.goTo)
     // a live node a trigger reloads

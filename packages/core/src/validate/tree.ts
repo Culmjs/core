@@ -1242,9 +1242,15 @@ export function propBad(
         : bad('is not an allowed web address.')
     case 'text':
     case 'textarea':
-      return typeof v === 'string' && v.length <= (f.maxLength ?? 5000)
+      return typeof v === 'string' &&
+        v.length >= (f.minLength ?? 0) &&
+        v.length <= (f.maxLength ?? 5000)
         ? null
-        : bad('is not text, or is too long.')
+        : bad(
+            f.minLength
+              ? 'is not text, or is empty or too long.'
+              : 'is not text, or is too long.',
+          )
     case 'date':
       return typeof v === 'string' && !Number.isNaN(Date.parse(v))
         ? null

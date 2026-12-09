@@ -126,6 +126,8 @@ export type PropField = {
   min?: number
   max?: number
   int?: boolean
+  /** A text's fewest characters; absent, an empty text passes. */
+  minLength?: number
   maxLength?: number
   options?: string[]
   required?: boolean
@@ -182,6 +184,15 @@ const track: PropField = {
   type: 'track',
   unlisted: true,
   hint: 'true: the pointer inside this block; "page": the pointer anywhere on the page',
+}
+/** The words `filter` matches a row or a button by (scripts/toolsHost.ts): a text, or bound to a field that holds a list of words. Unlisted, like `track`. */
+const tag: PropField = { type: 'text', maxLength: 200, unlisted: true }
+/** The words a button shows once `copy` or `more` has done its job, and while `more` works. */
+const said: PropField = {
+  type: 'text',
+  minLength: 1,
+  maxLength: 60,
+  unlisted: true,
 }
 const ANY = { min: 0, max: Infinity }
 const AS = ['div', 'section', 'article', 'aside']
@@ -267,6 +278,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       as: sel(AS),
       pattern,
       track,
+      tag,
       content: sel(['item']),
       tabs: sel(['list', 'panel']),
       labelledBy: { type: 'id' },
@@ -274,7 +286,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     },
     styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, ...BOX_FX],
     states: ['open'],
-    bindable: [],
+    bindable: ['tag'],
     label: 'Box',
     icon: 'square',
   }),
@@ -294,6 +306,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       divide: { type: 'switch' },
       pattern,
       track,
+      tag,
       tabs: sel(['list', 'panel']),
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
@@ -308,7 +321,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...BOX_FX,
     ],
     states: ['open'],
-    bindable: [],
+    bindable: ['tag'],
     label: 'Side by side',
     icon: 'columns',
   }),
@@ -321,6 +334,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       divide: { type: 'switch' },
       pattern,
       track,
+      tag,
       tabs: sel(['list', 'panel']),
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
@@ -335,7 +349,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...BOX_FX,
     ],
     states: ['open'],
-    bindable: [],
+    bindable: ['tag'],
     label: 'Stack',
     icon: 'rows',
   }),
@@ -349,6 +363,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
       track,
+      tag,
     },
     styles: [
       'gap',
@@ -363,7 +378,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'areas',
       ...BOX_FX,
     ],
-    bindable: [],
+    bindable: ['tag'],
     label: 'Grid',
     icon: 'grid',
   }),
@@ -396,6 +411,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       reversed: { type: 'switch' },
       start: { type: 'number', min: 1, max: 9999, int: true },
       divide: { type: 'switch' },
+      // How many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn.
+      chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
+      showFirst: { type: 'switch', unlisted: true },
     },
     styles: [...LAYOUT, ...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
     bindable: [],
@@ -519,12 +537,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       iconAfter: { type: 'switch' },
       // Provenance (a default label the owner has not written over yet).
       sample: { type: 'switch' },
+      tag,
+      done: said,
+      busy: said,
     },
     // Up to 4 shapes drawn behind the label (each `behind` at every layout).
     children: { min: 0, max: 4, kinds: ['shape'] },
     styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, ...TEXT_FX],
     states: ['pressed', 'focus', 'current'],
-    bindable: ['label', 'link'],
+    bindable: ['label', 'link', 'tag'],
     label: 'Button',
     icon: 'mouse-pointer',
   }),

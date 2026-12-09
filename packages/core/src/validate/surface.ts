@@ -9,6 +9,7 @@ import type {
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
+import { isListTool } from '../document/listTools.ts'
 import { isToolName } from '../document/tools.ts'
 import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE } from '../style/decl.ts'
@@ -344,6 +345,9 @@ export function surfaceProblems(
       if (badFile(t.do.goTo)) no('src', 'an image or file address')
       if ('open' in t.do || 'close' in t.do)
         no('overlay', 'a trigger that opens or closes a layer')
+      // the list tools are a page script of their own, which a surface does not run
+      if (Object.keys(t.do).some(isListTool))
+        no('trigger', 'a list, clipboard, scheme or progress action')
     }
 
     if (isObj(w.style))

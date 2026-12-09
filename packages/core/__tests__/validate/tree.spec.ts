@@ -1172,17 +1172,13 @@ test('settings whose scripts stage 1 does not carry are refused, and the plain o
   pass('button', { label: 'Go' })
   pass('menu', { which: 'menu' })
   pass('form', { formId: 'contact' })
+  // the list tools' settings arrived in 0.0.1-beta.3, with their script (__tests__/validate/listTools.spec.ts)
+  pass('list', { chunk: 3 })
+  pass('list', { showFirst: true })
+  pass('button', { label: 'Go', done: 'a', busy: 'b', tag: 'a' })
+  for (const kind of ['box', 'row', 'column', 'grid']) pass(kind, { tag: 'a' })
   for (const [kind, props] of [
-    ['list', { chunk: 3 }],
-    ['list', { showFirst: true }],
     ['button', { copyText: 'a' }],
-    ['button', { done: 'a' }],
-    ['button', { busy: 'a' }],
-    ['button', { tag: 'a' }],
-    ['box', { tag: 'a' }],
-    ['row', { tag: 'a' }],
-    ['column', { tag: 'a' }],
-    ['grid', { tag: 'a' }],
     ['form', { feedback: true }],
     ['form', { done: 'a' }],
     ['form', { statusMs: 2000 }],
@@ -1208,7 +1204,8 @@ test('settings whose scripts stage 1 does not carry are refused, and the plain o
     [],
     'follow',
   )
-  assert.notDeepEqual(
+  // a button's tag may be bound
+  assert.deepEqual(
     codes(
       withProps(
         'button',

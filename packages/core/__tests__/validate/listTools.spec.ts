@@ -1,0 +1,285 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Node, SiteDocument } from '../../src/document/index.ts'
+import { validateSite } from '../../src/validate/index.ts'
+import { itemsRegistry, node, siteWith, text } from '../kit.ts'
+import { found, n as sn, surfaceDoc } from '../surfaceKit.ts'
+
+const reg = itemsRegistry()
+
+/** A repeating list over `items`: one column per row, tagged by the row's themes. */
+const rows = (id = 'rows', props: Node['props'] = {}): Node => ({
+  ...node(id, 'list', [
+    {
+      ...node(`${id}it`, 'column', [
+        text(`${id}tt`, '', {
+          props: {
+            level: 'p',
+            runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+          },
+        }),
+      ]),
+      bind: { tag: { from: 'item', field: 'themes' } },
+    },
+  ]),
+  repeat: { source: 'items' },
+  props,
+})
+const btn = (id: string, on: unknown[], props: Node['props'] = {}): Node => ({
+  ...node(id, 'button'),
+  props: { label: id, ...props },
+  on: on as Node['on'],
+})
+const click = (d: object) => ({ on: 'click', do: d })
+const problems = (doc: SiteDocument) =>
+  validateSite(doc, reg).map(p => [p.code, p.nodeId, p.path])
+const passes = (doc: SiteDocument, what: string) =>
+  assert.deepEqual(problems(doc), [], what)
+const refusedAt = (doc: SiteDocument, id: string, path: string) =>
+  assert.ok(
+    problems(doc).some(
+      ([c, i, p]) => c === 'INVALID_NODE' && i === id && p === path,
+    ),
+    `${id} at ${path}: ${JSON.stringify(problems(doc))}`,
+  )
+
+test('the shapes a host upgrade emits validate unchanged', () => {
+  // copy a block's words, or the page's own address, with done words
+  passes(
+    siteWith([
+      text('quote', 'Words to copy'),
+      btn('cp', [click({ copy: 'quote' })], { done: 'Copied' }),
+      btn('ca', [click({ copy: 'address' })], { done: 'Copied' }),
+    ]),
+    'copy',
+  )
+  // filter a repeating list by the button's tag; the rows bind theirs
+  passes(
+    siteWith([
+      rows(),
+      btn('fai', [click({ filter: 'rows' })], { tag: 'ai' }),
+      btn('fall', [click({ filter: 'rows' })]),
+    ]),
+    'filter',
+  )
+  // more rows of a chunked list, with busy and done words
+  passes(
+    siteWith([
+      rows('rows', { chunk: 10 }),
+      btn('mo', [click({ more: 'rows' })], {
+        busy: 'Loading',
+        done: 'All shown',
+      }),
+    ]),
+    'more',
+  )
+  // turn a chunked list, or one that draws its first rows only
+  for (const props of [
+    { chunk: 1 },
+    { chunk: 3, showFirst: true },
+    {},
+  ] as Node['props'][])
+    passes(
+      siteWith([
+        rows('rows', props),
+        btn('nx', [click({ turn: 'rows', by: 1 })]),
+        btn('pv', [click({ turn: 'rows', by: -1 })]),
+      ]),
+      `turn ${JSON.stringify(props)}`,
+    )
+  // the colour scheme
+  passes(
+    siteWith(
+      (['toggle', 'light', 'dark', 'auto'] as const).map(s =>
+        btn(`s${s}`, [click({ scheme: s })]),
+      ),
+    ),
+    'scheme',
+  )
+  // a bar sized by scrolling through the page or a block
+  passes(
+    siteWith([
+      {
+        ...node('bar', 'box'),
+        on: [{ on: 'scroll', do: { progress: 'page' } }],
+      },
+      text('essay', 'Long words'),
+      {
+        ...node('bar2', 'box'),
+        on: [{ on: 'scroll', do: { progress: 'essay' } }],
+      },
+    ]),
+    'progress',
+  )
+})
+
+test('a list action that names a node that is not a repeating list is refused at the trigger', () => {
+  const plain = node('plain', 'list', [node('pi', 'column')])
+  for (const d of [
+    { filter: 'quote' },
+    { more: 'quote' },
+    { turn: 'quote', by: 1 },
+    { filter: 'plain' },
+    { more: 'plain' },
+    { turn: 'plain', by: 1 },
+    { filter: 'nowhere' },
+  ])
+    refusedAt(
+      siteWith([text('quote', 'Words'), plain, btn('b', [click(d)])]),
+      'b',
+      'on.0.do',
+    )
+  // a repeating table is not a list
+  const table: Node = {
+    ...node('tbl', 'table', [node('tr', 'table-row')]),
+    repeat: { source: 'items' },
+  }
+  refusedAt(
+    siteWith([table, btn('b', [click({ turn: 'tbl', by: 1 })])]),
+    'b',
+    'on.0.do',
+  )
+})
+
+test('more needs a list with a chunk, and the actions take only their own fields', () => {
+  refusedAt(
+    siteWith([rows(), btn('b', [click({ more: 'rows' })])]),
+    'b',
+    'on.0.do',
+  )
+  const list = rows('rows', { chunk: 2 })
+  for (const d of [
+    { turn: 'rows', by: 2 },
+    { turn: 'rows' },
+    { filter: 'rows', by: 1 },
+    { scheme: 'blue' },
+    { scheme: true },
+    { copy: 'nowhere' },
+    { copy: 3 },
+    { more: 'rows', extra: 1 },
+  ])
+    refusedAt(
+      siteWith([text('quote', 'Words'), list, btn('b', [click(d)])]),
+      'b',
+      'on.0.do',
+    )
+  refusedAt(
+    siteWith([
+      { ...node('bar', 'box'), on: [{ on: 'scroll', do: { progress: 'x' } }] },
+    ]),
+    'bar',
+    'on.0.do',
+  )
+})
+
+test('each action has its one event: scroll is for progress only', () => {
+  const doc = (on: unknown) =>
+    siteWith([
+      text('quote', 'Words'),
+      rows('rows', { chunk: 2 }),
+      { ...node('bx', 'box'), on: [on] as Node['on'] },
+      btn('b', [on]),
+    ])
+  for (const d of [
+    { copy: 'quote' },
+    { copy: 'address' },
+    { filter: 'rows' },
+    { more: 'rows' },
+    { turn: 'rows', by: 1 },
+    { scheme: 'dark' },
+    { scrollTo: 'quote' },
+  ])
+    refusedAt(doc({ on: 'scroll', do: d }), 'b', 'on.0')
+  for (const event of ['click', 'hover', 'enter-view'])
+    refusedAt(doc({ on: event, do: { progress: 'page' } }), 'b', 'on.0')
+  // a click goes on a button only
+  refusedAt(doc({ on: 'click', do: { copy: 'quote' } }), 'bx', 'on.0')
+  // outline and the load event stay out
+  refusedAt(doc({ on: 'load', do: { progress: 'page' } }), 'b', 'on.0')
+  refusedAt(doc({ on: 'click', do: { outline: 'page' } }), 'b', 'on.0')
+})
+
+test('chunk, showFirst, done, busy and tag are checked', () => {
+  const list = (props: object) =>
+    siteWith([rows('rows', props as Node['props'])])
+  for (const chunk of [0, 51, 2.5, '3'])
+    refusedAt(list({ chunk }), 'rows', 'props.chunk')
+  passes(list({ chunk: 50 }), 'chunk 50')
+  refusedAt(list({ showFirst: 'yes' }), 'rows', 'props.showFirst')
+  const b = (props: object) => siteWith([btn('b', [], props as Node['props'])])
+  for (const k of ['done', 'busy']) {
+    refusedAt(b({ [k]: '' }), 'b', `props.${k}`)
+    refusedAt(b({ [k]: 'x'.repeat(61) }), 'b', `props.${k}`)
+    passes(b({ [k]: 'x'.repeat(60) }), `${k} 60`)
+  }
+  for (const k of ['box', 'row', 'column', 'grid'])
+    passes(
+      siteWith([{ ...node('t', k as Node['kind']), props: { tag: 'ai ml' } }]),
+      `${k} tag`,
+    )
+  passes(b({ tag: 'ai' }), 'button tag')
+  refusedAt(
+    siteWith([{ ...node('t', 'box'), props: { tag: 'x'.repeat(201) } }]),
+    't',
+    'props.tag',
+  )
+  // a text has no tag, bound or written
+  refusedAt(
+    siteWith([
+      {
+        ...rows(),
+        children: [
+          {
+            ...node('rowsit', 'column', [
+              text('tx', 'x', {
+                bind: { tag: { from: 'item', field: 'themes' } },
+              }),
+            ]),
+          },
+        ],
+      },
+    ]),
+    'tx',
+    'bind.tag',
+  )
+  refusedAt(
+    siteWith([text('tx', 'x', { props: { tag: 'a' } })]),
+    'tx',
+    'props.tag',
+  )
+  // chunk and showFirst belong to a list, done and busy to a button
+  refusedAt(
+    siteWith([{ ...node('bx', 'box'), props: { chunk: 2 } }]),
+    'bx',
+    'props.chunk',
+  )
+  refusedAt(
+    siteWith([{ ...node('bx', 'box'), props: { done: 'x' } }]),
+    'bx',
+    'props.done',
+  )
+})
+
+test('a surface runs no page script, so it refuses the new actions', () => {
+  const quote = sn('q', 'text', {
+    props: { level: 'p', runs: [{ text: 'Words' }] },
+  })
+  for (const d of [{ copy: 'q' }, { scheme: 'dark' }, { copy: 'address' }]) {
+    const doc = surfaceDoc(
+      quote,
+      sn('b', 'button', {
+        props: { label: 'Go' },
+        on: [{ on: 'click', do: d }],
+      }),
+    )
+    assert.ok(
+      found(doc).some(
+        ([code, rule, id]) =>
+          code === 'POLICY_VIOLATION' &&
+          rule === 'surface.trigger' &&
+          id === 'b',
+      ),
+      JSON.stringify(found(doc)),
+    )
+  }
+})

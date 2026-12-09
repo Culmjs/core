@@ -1,0 +1,33 @@
+{
+  "rows": {
+    "items": [
+      {
+        "title": "One",
+        "themes": ["ai", "ml"]
+      },
+      {
+        "title": "Two",
+        "themes": ["web"]
+      },
+      {
+        "title": "Three",
+        "themes": []
+      }
+    ]
+  },
+  "children": [
+    {
+      "id": "only",
+      "kind": "column",
+      "name": "only",
+      "slot": {},
+      "state": [
+        {
+          "name": "busy",
+          "values": "on-off",
+          "initial": "on"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "rows": {
+    "items": [
+      {
+        "title": "One",
+        "themes": ["ai", "ml"]
+      },
+      {
+        "title": "Two",
+        "themes": ["web"]
+      },
+      {
+        "title": "Three",
+        "themes": []
+      }
+    ]
+  },
+  "children": [
+    {
+      "id": "hold",
+      "kind": "column",
+      "name": "hold",
+      "slot": {},
+      "state": [
+        {
+          "name": "more",
+          "values": "on-off",
+          "initial": "off"
+        }
+      ],
+      "children": [
+        {
+          "id": "tg",
+          "kind": "button",
+          "name": "tg",
+          "slot": {},
+          "props": {
+            "label": "Show"
+          },
+          "on": [
+            {
+              "on": "click",
+              "do": {
+                "toggle": "more"
+              }
+            }
+          ]
+        },
+        {
+          "id": "jump",
+          "kind": "button",
+          "name": "jump",
+          "slot": {},
+          "props": {
+            "label": "Jump",
+            "icon": "star"
+          },
+          "on": [
+            {
+              "on": "click",
+              "do": {
+                "scrollTo": "rows"
+              }
+            }
+          ]
+        },
+        {
+          "id": "hovered",
+          "kind": "box",
+          "name": "hovered",
+          "slot": {},
+          "on": [
+            {
+              "on": "enter-view",
+              "do": {
+                "set": "more",
+                "to": "on"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rows",
+      "kind": "list",
+      "name": "rows",
+      "slot": {},
+      "repeat": {
+        "source": "items"
+      },
+      "props": {
+        "marker": "none"
+      },
+      "children": [
+        {
+          "id": "rowsit",
+          "kind": "column",
+          "name": "rowsit",
+          "slot": {},
+          "children": [
+            {
+              "id": "rowstt",
+              "kind": "text",
+              "name": "rowstt",
+              "slot": {},
+              "props": {
+                "level": "p",
+                "runs": [
+                  {
+                    "text": "",
+                    "bind": {
+                      "from": "item",
+                      "field": "title"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "rowsgo",
+              "kind": "button",
+              "name": "rowsgo",
+              "slot": {},
+              "props": {
+                "label": "Open",
+                "link": {
+                  "url": "https://example.com/"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "static",
+      "kind": "list",
+      "name": "static",
+      "slot": {},
+      "children": [
+        {
+          "id": "s1",
+          "kind": "box",
+          "name": "s1",
+          "slot": {}
+        },
+        {
+          "id": "s2",
+          "kind": "row",
+          "name": "s2",
+          "slot": {}
+        }
+      ]
+    },
+    {
+      "id": "donehold",
+      "kind": "box",
+      "name": "donehold",
+      "slot": {},
+      "state": [
+        {
+          "name": "done",
+          "values": "on-off",
+          "initial": "off"
+        },
+        {
+          "name": "tag",
+          "values": ["a", "b"],
+          "initial": "a"
+        }
+      ]
+    }
+  ]
+}

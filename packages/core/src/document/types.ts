@@ -372,8 +372,9 @@ export type StateDecl = {
   values: string[] | 'on-off'
   initial: string
 }
+/** `scroll` takes `progress` only. */
 export type TriggerEvent =
-  'click' | 'hover' | 'enter-view' | 'leave-view' | 'submit'
+  'click' | 'hover' | 'enter-view' | 'leave-view' | 'submit' | 'scroll'
 export type TriggerDo =
   | { set: string; to: string }
   | { toggle: string }
@@ -389,6 +390,17 @@ export type TriggerDo =
   | { value: string; by: 1 | -1 }
   | { clear: string }
   | { load: string }
+  // The list tools (scripts/toolsHost.ts, loaded only on a page that uses one). `copy` puts the words of a node on the clipboard ("address": the
+  // page's own address); `progress` (on scroll) sizes this node's width to how far the reader is through a node or the "page"; `filter` shows the
+  // rows of a repeating list whose `tag` includes this button's `tag` (none: all of them); `more` shows the next `chunk` rows of a repeating list;
+  // `turn` moves a repeating list one row forward or back, wrapping (with no `chunk`, it scrolls the strip by one row).
+  | { copy: string }
+  | { progress: string }
+  | { filter: string }
+  | { more: string }
+  | { turn: string; by: 1 | -1 }
+  // `scheme` makes the site light, dark or automatic (the visitor's own setting), or flips it, and remembers the choice.
+  | { scheme: 'light' | 'dark' | 'auto' | 'toggle' }
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
 /** A layer that applies while a state held by this block or an ancestor has the value `is`. */

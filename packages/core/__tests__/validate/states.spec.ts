@@ -688,14 +688,16 @@ test('actions and events whose scripts stage 1 does not carry are refused', () =
   const ok = (trigger: unknown) =>
     okPage(holder({}, [btn('b1', [trigger]), btn('b2', undefined)]))
   assert.ok(ok({ on: 'click', do: { scrollTo: 'b2' } }), 'control')
+  // the list tools arrived in 0.0.1-beta.3 (__tests__/validate/listTools.spec.ts): copy and scheme take no list
+  assert.ok(ok({ on: 'click', do: { copy: 'address' } }), 'copy')
+  assert.ok(ok({ on: 'click', do: { scheme: 'dark' } }), 'scheme')
+  // progress goes on scroll; filter, more and turn need a repeating list; outline is not carried
   for (const [verb, value] of [
-    ['copy', 'address'],
     ['progress', 'page'],
     ['outline', 'page'],
     ['filter', 'b2'],
     ['more', 'b2'],
     ['turn', 'b2'],
-    ['scheme', 'dark'],
   ] as const)
     assert.ok(
       !ok({
@@ -704,6 +706,7 @@ test('actions and events whose scripts stage 1 does not carry are refused', () =
       }),
       verb,
     )
+  // scroll takes progress only; load is not carried
   for (const event of ['scroll', 'load'])
     assert.ok(!ok({ on: event, do: { scrollTo: 'b2' } }), event)
 })

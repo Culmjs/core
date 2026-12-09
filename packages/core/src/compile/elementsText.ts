@@ -283,14 +283,24 @@ function button(b: Build): HtmlNode {
         },
     ctx.icons,
   )
+  // A button with words to show once it has done its job, or while it works (scripts/toolsHost.ts), holds its label in a span the
+  // script rewrites, so an icon or a shape stays. A surface runs no page script.
+  const said =
+    mode === 'live' && !ctx.surface && (str(p.done) || str(p.busy))
+      ? true
+      : undefined
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
   const words: HtmlNode | string =
-    only && svg ? el('span', { class: 's-vh' }, [name]) : name
+    only && svg
+      ? el('span', { class: 's-vh', 'data-s-label': said }, [name])
+      : said
+        ? el('span', { 'data-s-label': said }, [name])
+        : name
   // Shapes behind the label are written first, inside the same element.
   const shapes = w.children?.length ? b.kids() : []
   const label: (HtmlNode | string)[] = [
     ...shapes,
-    ...(svg ? (p.iconAfter === true ? [words, svg] : [svg, words]) : [name]),
+    ...(svg ? (p.iconAfter === true ? [words, svg] : [svg, words]) : [words]),
   ]
   const real = (more: Attrs = {}) =>
     el('button', { ...attrs, ...more, type: 'button', disabled }, label)

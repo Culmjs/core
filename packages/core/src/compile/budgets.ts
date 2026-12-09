@@ -6,13 +6,15 @@ import type { Registry } from '../registry/registry.ts'
 export const BUDGETS = {
   /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, raised by the 112 bytes the timeline grew (the loop), so the largest page keeps its room. */
   sharedScripts: 20_112,
-  /** Live, nav, islands and pointer together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
+  /** Live, nav, islands, pointer and tools together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
   appScripts: HOST_LIMITS.appScripts.from,
   liveScript: 6_000,
   navScript: 2_500,
   islandsScript: 3_500,
   /** The pointer script (`track`), on a page with a tracked container. */
   pointerScript: 1_500,
+  /** The list tools script (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`), on a page that uses one. */
+  toolsScript: 4_500,
   /** One island module, unless it declares less. */
   islandModule: ISLAND_MODULE_MAX,
   /** The one tool script of a site; checked when its plug-in registers, so `checkBudgets` has no row for it. */
@@ -46,6 +48,8 @@ export type PageStats = {
     islands?: number
     /** The pointer script, on a page with a tracked container. */
     pointer?: number
+    /** The list tools script, on a page with a list, clipboard, scheme or progress action. */
+    tools?: number
     /** The runtime of the frame documents, once for each frame the page draws: every iframe carries its own copy. */
     frame?: number
     /** The bytes of the island modules the page loads, together. */
@@ -90,6 +94,7 @@ export function checkBudgets(
     nav = 0,
     islands = 0,
     pointer = 0,
+    tools = 0,
     frame = 0,
     modules = 0,
   } = stats.scriptBytes
@@ -103,8 +108,9 @@ export function checkBudgets(
     ['navScript', nav],
     ['islandsScript', islands],
     ['pointerScript', pointer],
+    ['toolsScript', tools],
     ['sharedScripts', base + states + timeline + gpuLoader + gpuHost],
-    ['appScripts', live + nav + islands + pointer + frame + modules],
+    ['appScripts', live + nav + islands + pointer + tools + frame + modules],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],
     ['elements', stats.elements],
     ['depth', stats.depth],
