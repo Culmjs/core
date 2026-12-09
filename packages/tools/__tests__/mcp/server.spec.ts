@@ -1053,6 +1053,30 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   })
 })
 
+test('the limits op on a folder with no history names the next revision, and the next page write takes it', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const r = (await call('describe')).json.revision as number
+  const w = await call('write', {
+    baseRevision: r,
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.notEqual(w.json.revision, r)
+  assert.equal(w.json.revision, (await call('describe')).json.revision)
+  const next = await call('write', {
+    baseRevision: w.json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'After' }],
+  })
+  assert.equal(next.error, false, JSON.stringify(next.json))
+})
+
 test("the limits op is written alone, and removing a ceiling or touching depth or appScripts is a person's change", async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(

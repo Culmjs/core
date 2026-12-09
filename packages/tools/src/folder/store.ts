@@ -589,7 +589,10 @@ export async function fileStore(
         seen(outside.n)
         return { revision: outside.n, doc: loaded.doc, ...readSet }
       }
-      pending ??= { n: fresh(), files: hashes(mineOf(loaded)) }
+      // a file changed since this number was named (culm.json by the limits op, or a hand edit): name the next one, as commit expects
+      const files = hashes(mineOf(loaded))
+      if (!pending || !sameFiles(files, pending.files))
+        pending = { n: fresh(), files }
       seen(pending.n)
       return { revision: pending.n, doc: loaded.doc, ...readSet }
     },

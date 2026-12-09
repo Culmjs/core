@@ -142,13 +142,27 @@ export async function folderMcpOptions(
       ),
     held: () => readHeld(cwd),
     // culm.json is read as it is now and written back whole, so a person's comments stay; the server keeps its own `limits` current
-    // ponytail: a hand edit between the read and the rename is lost; take the store's lock if that matters
+    // shortcut: not under the store lock, so a hand edit between the read and the rename is lost; take the lock if that matters
     async setLimits({ css }: { css: number }) {
-      const next = editFile(
-        await readFile(join(cwd, 'culm.json'), 'utf8').catch(() => ''),
-        ['limits', 'css'],
-        css,
-      )
+      let text = ''
+      try {
+        text = await readFile(join(cwd, 'culm.json'), 'utf8')
+      } catch (e) {
+        // only a missing file starts a new one; any other read error must not overwrite what is there
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+          return {
+            ok: false as const,
+            problems: [
+              {
+                code: 'INVALID_DOCUMENT',
+                file: 'culm.json',
+                path: 'limits',
+                message: `culm.json cannot be read (${(e as NodeJS.ErrnoException).code ?? 'error'}), so limits.css was not changed.`,
+              } as Problem,
+            ],
+          }
+      }
+      const next = editFile(text, ['limits', 'css'], css)
       if (next === undefined)
         return {
           ok: false as const,
