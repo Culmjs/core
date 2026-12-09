@@ -204,9 +204,20 @@ test('follow compiles to the individual transform properties, reading the tracke
   const lag = css({ x: 40, rotate: 5, scale: 0.1, lag: 0.5 })
   assert.match(
     lag,
-    /transition:translate 350ms ease-out,rotate 350ms ease-out,scale 350ms ease-out/,
+    /transition-property:translate,rotate,scale;transition-duration:350ms;transition-timing-function:ease-out/,
   )
-  assert.doesNotMatch(css({ x: 40 }), /transition:translate/)
+  // longhands, so the reduced-motion rule (written whenever `transition-property:` is) turns the lag off
+  const lagged = ok(siteWith([tracked([follower({ x: 20, lag: 0.5 })])])).css
+  assert.match(
+    lagged,
+    /transition-property:translate;transition-duration:350ms;transition-timing-function:ease-out/,
+  )
+  assert.ok(
+    lagged.includes(
+      '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+    ),
+  )
+  assert.doesNotMatch(css({ x: 40 }), /transition/)
   // only the properties it moves are written
   assert.doesNotMatch(css({ x: 40 }), /rotate:calc|scale:calc/)
   // a transition the block sets is written after the lag, so it wins
@@ -226,7 +237,7 @@ test('follow compiles to the individual transform properties, reading the tracke
     ]),
   ).css
   assert.ok(
-    own.indexOf('transition:translate 350ms') <
+    own.indexOf('transition-property:translate;') <
       own.indexOf('transition-property:all'),
   )
 })
