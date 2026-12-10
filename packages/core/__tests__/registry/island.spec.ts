@@ -245,6 +245,10 @@ test('withMountAsValue reads a regular expression after the parentheses of if, w
     '(a) / b / "/".length;',
     'f(a) / 2 / "/".length;',
     'o.if(a) / 2 / "/".length;',
+    // a comment between is not what the / follows
+    'x=1; // c;\n/"/.test(s);',
+    'if (a) /* why */ /"/.test(s);',
+    'n = a /* half */ / 2 / "/".length;',
   ])
     assert.equal(
       withMountAsValue(`${fake}${mid}export default m;const r="x"`),

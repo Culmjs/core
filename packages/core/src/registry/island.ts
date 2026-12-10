@@ -359,6 +359,8 @@ function masked(module: string) {
       out += module.slice(at, m.index) + '#'.repeat(t.length)
       at = m.index + t.length
     }
+    // a comment is not what the next token follows
+    if (/^\/[/*]/.test(t)) continue
     if (t === '(') parens.push(CONTROL.test(prev) && before !== '.')
     else if (t === ')') control = parens.pop() ?? false
     before = prev
