@@ -210,3 +210,16 @@ test('withMountAsValue rewrites the real default export, not one that a string, 
   // text with no real export is read as before, so what was taken is still taken
   assert.equal(withMountAsValue('// export default x'), '// var __m = x')
 })
+
+test('withMountAsValue reads a division after ++ or -- and a regular expression after else as code does', () => {
+  const fake = 'const f="export default no";'
+  for (const mid of [
+    'n++/2;const q="/";',
+    'n-- / 2;const q="/";',
+    'if(a)b();else/"/.test(s);',
+  ])
+    assert.equal(
+      withMountAsValue(`${fake}${mid}export default m;const r="x"`),
+      `${fake}${mid}var __m = m;const r="x"`,
+    )
+})
