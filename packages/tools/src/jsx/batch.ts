@@ -484,7 +484,7 @@ export function buildRequest(
               : {
                   google: v.family,
                   weights: [...v.weights],
-                  ...(v.italic ? { italic: true } : {}),
+                  ...(v.italic ? { italic: true, autoItalic: true } : {}),
                 },
           ),
         ],

@@ -42,7 +42,10 @@ function mergeFonts(list: unknown[]) {
     )
       merged.set(ref, {
         ...before,
-        ...(before.italic || f.italic ? { italic: true } : {}),
+        // an italic the author asked for stays strict; one only the compiler asked for stays automatic
+        ...(!before.italic && f.italic
+          ? { italic: true, autoItalic: f.autoItalic }
+          : {}),
         weights: [...new Set([...before.weights, ...f.weights])].sort(
           (a, b) => a - b,
         ),
@@ -733,7 +736,8 @@ export function buildWrite(
         : {
             google: n.family,
             weights: [...n.weights].sort((x, y) => x - y),
-            ...(n.italic ? { italic: true } : {}),
+            // inferred from the text, so a family with no italic keeps its upright faces
+            ...(n.italic ? { italic: true, autoItalic: true } : {}),
           },
     )
     const op = pre.find(o => o.op === 'setFonts')

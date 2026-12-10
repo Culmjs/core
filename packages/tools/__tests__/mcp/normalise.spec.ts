@@ -560,6 +560,7 @@ test('fetchFonts: a bare family name on a folder site is a Google family, with i
         google: 'Open Sans',
         weights: [400, 700],
         italic: true,
+        autoItalic: true,
       },
     ],
   )
