@@ -450,19 +450,20 @@ export function prepareStyles(
 
     if (w.hide?.desktop || w.hide?.tablet)
       r.phone.push(`display:${displayOf(spec, w)}`)
+    // A field's paint and (under `centre`) its sizing belong to its control; a tick box is 1.25em, so its row or group takes them all.
+    const ticked =
+      w.kind === 'field' &&
+      (props.input === 'checkbox' || props.input === 'radio')
+    const labelKeys = KINDS.field.styles.filter(
+      k =>
+        k !== 'input' &&
+        (ticked ||
+          (!STYLE_GROUPS.PAINT.includes(k) &&
+            !(ctx.centre && FIELD_INPUT.some(f => f === k)))),
+    )
     for (const v of VARIANTS) {
       if (!OWN(spec, v)) continue
-      const d = pick(
-        st[v],
-        w.kind === 'field'
-          ? KINDS.field.styles.filter(
-              k =>
-                !STYLE_GROUPS.PAINT.includes(k) &&
-                k !== 'input' &&
-                !(ctx.centre && FIELD_INPUT.some(f => f === k)),
-            )
-          : spec.styles,
-      )
+      const d = pick(st[v], w.kind === 'field' ? labelKeys : spec.styles)
       // The three layouts write z-index themselves, below.
       if (v === 'base' || v === 'tablet' || v === 'phone') delete d.z
       // Dark's hiding is written late (see `Extra.dark`), after the tablet and phone display restores that would otherwise show it again.
@@ -709,17 +710,7 @@ export function prepareStyles(
               ]),
         ]
       })
-    const whens = whenRules(
-      w.kind === 'field'
-        ? KINDS.field.styles.filter(
-            k =>
-              !STYLE_GROUPS.PAINT.includes(k) &&
-              k !== 'input' &&
-              !(ctx.centre && FIELD_INPUT.some(f => f === k)),
-          )
-        : spec.styles,
-      true,
-    )
+    const whens = whenRules(w.kind === 'field' ? labelKeys : spec.styles, true)
     // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself.
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
@@ -1011,41 +1002,43 @@ export function prepareStyles(
 
     if (w.kind === 'field') {
       const control = noRules()
-      const ticked = props.input === 'checkbox' || props.input === 'radio'
       if (props.input === 'radio') add(`${w.id}:opt`, 'field-opt', noRules())
+      const ctlKeys = (
+        ticked
+          ? ['input']
+          : [
+              ...STYLE_GROUPS.PAINT,
+              'nowrap',
+              ...(ctx.centre ? FIELD_INPUT : []),
+              'input',
+            ]
+      ) as (keyof Decl)[]
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
-        const keys = [
-          ...STYLE_GROUPS.PAINT,
-          'nowrap',
-          ...(ctx.centre ? FIELD_INPUT : []),
-          'input',
-        ] as (keyof Decl)[]
         // an author's background and no line of its own: no border, as in a reset stylesheet
         if (
+          !ticked &&
           ctx.centre &&
           v === 'base' &&
           st.base?.bg !== undefined &&
+          st.base?.input?.border === undefined &&
           !STYLE_GROUPS.PAINT.some(
             k => k.startsWith('border') && st.base?.[k] !== undefined,
           )
         )
           control[v].push('border:0')
-        if (ctx.centre && v === 'base' && st.base?.height !== undefined)
+        if (
+          !ticked &&
+          ctx.centre &&
+          v === 'base' &&
+          st.base?.height !== undefined
+        )
           control[v].push('min-height:0')
-        const s = declCss(pick(st[v], keys), declStyle, v !== 'base')
+        const s = declCss(pick(st[v], ctlKeys), declStyle, v !== 'base')
         if (s) control[v].push(s)
       }
       // A field's paint reacts to states on its control.
-      const cw = whenRules(
-        [
-          ...STYLE_GROUPS.PAINT,
-          'nowrap',
-          ...(ctx.centre ? FIELD_INPUT : []),
-          'input',
-        ] as (keyof Decl)[],
-        false,
-      )
+      const cw = whenRules(ctlKeys, false)
       add(
         `${w.id}:control`,
         ticked ? 'field-check' : 'field-control',
@@ -1176,9 +1169,12 @@ export function prepareStyles(
               (v === 'checked' || v === 'invalid') &&
                 (k === 'field-row' || k === 'field-group')
               ? `.${c}:where(:has(input${tail.slice(7, -1)}))`
-              : v === 'focus' && FIELD_WRAPS.has(k)
-                ? `.${c}:where(:focus-within)`
-                : `.${c}${tail}`,
+              : // a text field's label is never invalid itself: its control inside is
+                v === 'invalid' && k === 'field'
+                ? `.${c}:where(:has(:user-invalid))`
+                : v === 'focus' && FIELD_WRAPS.has(k)
+                  ? `.${c}:where(:focus-within)`
+                  : `.${c}${tail}`,
       )
     const dark = rules('dark', c => `:where(.s-site.s-scheme-dark) .${c}`)
     if (dark)

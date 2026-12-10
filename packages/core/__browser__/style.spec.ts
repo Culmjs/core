@@ -360,3 +360,45 @@ test("a required checkbox's invalid layer shows on its row after a blocked submi
     assert.deepEqual(m, { before: '1', after: '0.5', ticked: '1' })
   })
 })
+
+test("a radio group's bg and radius paint its fieldset, and a text field's invalid layer shows on its label", async () => {
+  const radio: Node = {
+    ...node('r', 'field'),
+    props: {
+      name: 'subject',
+      label: 'Size',
+      key: 'size',
+      input: 'radio',
+      options: [
+        { value: 's', label: 'Small' },
+        { value: 'l', label: 'Large' },
+      ],
+    } as never,
+    style: { base: { bg: 'brand', radius: 12 } },
+  }
+  const text: Node = {
+    ...node('t', 'field'),
+    props: { name: 'email', label: 'Email', key: 'email', required: true },
+    style: { invalid: { opacity: 0.5 } },
+  }
+  await phone([node('form', 'form', [radio, text])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => {
+          const fs = document.querySelector('fieldset'), cs = getComputedStyle(fs)
+          const f = document.querySelector('form'), lab = f.querySelector('input[name=email]').closest('label')
+          const before = getComputedStyle(lab).opacity
+          f.requestSubmit()
+          return JSON.stringify({
+            bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
+            brand: getComputedStyle(document.documentElement).getPropertyValue('--s-brand'),
+            before, after: getComputedStyle(lab).opacity,
+          })
+        })()`,
+      ),
+    ) as { bg: string; radius: string; before: string; after: string }
+    assert.notEqual(m.bg, 'rgba(0, 0, 0, 0)', 'the fieldset is painted')
+    assert.equal(m.radius, '12px')
+    assert.deepEqual([m.before, m.after], ['1', '0.5'])
+  })
+})

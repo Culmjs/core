@@ -939,7 +939,7 @@ test('open, checked and invalid selectors', () => {
     style: { checked: { padding: 2 }, invalid: { padding: 3 } },
   })
   assert.match(f, /:where\(:checked\)/)
-  assert.match(f, /:where\(:user-invalid\)/)
+  assert.match(f, /:where\(:has\(:user-invalid\)\)/)
 })
 
 test("a menu's current layer lands on its current link", () => {
@@ -2729,8 +2729,78 @@ test("a checkbox or radio field's invalid layer applies while its control is inv
       css({ name: 'name', required: true, ...props }),
       /\.c\d+:where\(:has\(input:user-invalid\)\)\{opacity:0\.5\}/,
     )
+  // a text field's label is never invalid itself: its control inside is
   assert.match(
     css({ name: 'name' }),
-    /\.c\d+:where\(:user-invalid\)\{opacity:0\.5\}/,
+    /\.c\d+:where\(:has\(:user-invalid\)\)\{opacity:0\.5\}/,
+  )
+})
+
+test("a checkbox or radio field's paint lands on its row or group, and the tick box keeps only the input style", () => {
+  const options = [{ value: 'a', label: 'A' }]
+  for (const props of [{ input: 'checkbox' }, { input: 'radio', options }]) {
+    const { css, classOf } = compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: { name: 'name', ...props } as never,
+            style: {
+              base: { bg: 'brand', radius: 8, input: { bg: 'bg' } },
+            },
+          },
+        ],
+      },
+      ctx(),
+    )
+    const [k, c] = [classOf.get('f')!, classOf.get('f:control')!]
+    const rule = (cls: string) =>
+      [...css.matchAll(new RegExp(`\\.${cls}\\{([^}]*)\\}`, 'g'))]
+        .map(m => m[1])
+        .join(';')
+    assert.match(rule(k), /background-color:var\(--s-brand\)/)
+    assert.match(rule(k), /border-radius:8px/)
+    assert.doesNotMatch(
+      rule(c),
+      /background-color:var\(--s-brand\)|border-radius/,
+    )
+    assert.match(rule(c), /background-color:var\(--s-bg\)/)
+  }
+})
+
+test("a field's input border survives a centred base bg", () => {
+  const control = (style: object) => {
+    const { css, classOf } = compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: { name: 'name' },
+            style,
+          },
+        ],
+      },
+      { ...ctx(), centre: true },
+    )
+    return [
+      ...css.matchAll(
+        new RegExp(`\\.${classOf.get('f:control')}\\{([^}]*)\\}`, 'g'),
+      ),
+    ]
+      .map(m => m[1])
+      .join(';')
+  }
+  assert.match(control({ base: { bg: 'brand' } }), /(^|;)border:0/)
+  assert.doesNotMatch(
+    control({ base: { bg: 'brand', input: { border: 'ink' } } }),
+    /border:0/,
   )
 })
