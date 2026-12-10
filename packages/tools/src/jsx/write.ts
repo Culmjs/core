@@ -42,9 +42,16 @@ function mergeFonts(list: unknown[]) {
     )
       merged.set(ref, {
         ...before,
-        // an italic the author asked for stays strict; one only the compiler asked for stays automatic
-        ...(!before.italic && f.italic
-          ? { italic: true, autoItalic: f.autoItalic }
+        // an italic the author asked for stays strict, whichever entry comes first; one only the compiler asked for stays automatic
+        ...(before.italic || f.italic
+          ? {
+              italic: true,
+              autoItalic:
+                (!before.italic || before.autoItalic) &&
+                (!f.italic || f.autoItalic)
+                  ? true
+                  : undefined,
+            }
           : {}),
         weights: [...new Set([...before.weights, ...f.weights])].sort(
           (a, b) => a - b,
