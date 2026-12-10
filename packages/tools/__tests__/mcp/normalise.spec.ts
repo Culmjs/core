@@ -476,6 +476,38 @@ test('translate becomes move in any layer, and JSX transform strings are read', 
   })
 })
 
+test('a translate past the offset range of core is dropped with a warning, not refused', () => {
+  for (const t of [
+    'translateX(2001px)',
+    'translate(0, -101%)',
+    'translateY(201ch)',
+  ]) {
+    for (const source of [
+      { jsx: `<Column style={{ transform: "${t}" }} />` },
+      { html: `<section><div style="transform:${t}">a</div></section>` },
+    ]) {
+      const b = buildWrite(
+        doc,
+        registry,
+        { page: 'home', ...source },
+        { convert: true },
+      )
+      assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+      assert.deepEqual(diagnose(b, doc, registry), [], t)
+      assert.ok(
+        b.warnings.some(w => /transform/.test(w.message)),
+        JSON.stringify(b.warnings),
+      )
+    }
+  }
+  // the ends of the range still move
+  assert.deepEqual(
+    one('<Column style={{ transform: "translate(2000px, -100%)" }} />').node
+      .style.base.move,
+    { x: { n: 2000, unit: 'px' }, y: { n: -100, unit: '%' } },
+  )
+})
+
 test('fetchFonts: a bare family name on a folder site is a Google family, with italics when the site holds italic text', () => {
   const theme = [
     { op: 'theme', value: { headingFont: 'Newsreader', bodyFont: 'DM Sans' } },

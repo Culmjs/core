@@ -74,7 +74,7 @@ This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text
 - **`culm mcp`.**
   - The compact `write` lists `site` in its schema and no longer warns about it. `describe` states the depth and app-script ceilings of the registry in use.
   - On a folder site, a bare font family name is fetched from Google Fonts instead of becoming a `cat:` font with no file, with its italic faces when the site has italic text. A family with no italic keeps its upright faces. `italic: true` on a `{ google }` entry is documented.
-- **HTML and CSS import.** A link with a background, border or padding imports as a `button`, and a link's own colour holds. `translate(x, y)` becomes `move`, and a JSX `transform` is read. CSS names read as style keys give one warning per write. JSX `name` and `required` set the node's name and `keep`.
+- **HTML and CSS import.** A link with a background, border or padding imports as a `button`, and a link's own colour holds. `translate(x, y)` becomes `move`, and a JSX `transform` is read. A shift past `move`'s range is dropped with a warning. CSS names read as style keys give one warning per write. JSX `name` and `required` set the node's name and `keep`.
 - **`culm render --id`** draws a node that sits in a grid, or that follows the pointer, on its own as SVG.
 - **Surfaces.**
   - A section whose `add` is refused sends none of its ops, so it no longer adds a `No node` refusal for each. A line the outline decoder cannot read is refused with `INVALID_OPERATION` at `line`, with a message that names what it could not read. A refused section of an unknown kind adds a hint to quote lower-case text.

@@ -14,7 +14,7 @@ import {
 import { isObj } from '../shared.ts'
 import type { Want } from './tree.ts'
 import { linkOf } from './parse.ts'
-import { transformDecl } from './css-layout.ts'
+import { OFFSET, transformDecl } from './css-layout.ts'
 
 type Obj = Record<string, unknown>
 export type Warning = {
@@ -152,13 +152,6 @@ const RANGE: Record<string, [number, number]> = {
   ch: [1, 200],
   vh: [0, 100],
   vw: [0, 100],
-}
-const OFFSET: Record<string, [number, number]> = {
-  px: [-2000, 2000],
-  '%': [-100, 100],
-  ch: [-200, 200],
-  vh: [-100, 100],
-  vw: [-100, 100],
 }
 const SIZE_KEYS = new Set([
   'width',

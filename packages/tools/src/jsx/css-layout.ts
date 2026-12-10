@@ -6,6 +6,14 @@ const length = (s: string) => {
     ? { n: +m[1]!, unit: m[2] ? m[2].toLowerCase() : 'px' }
     : undefined
 }
+/** The range core takes for an offset, by unit. */
+export const OFFSET: Record<string, [number, number]> = {
+  px: [-2000, 2000],
+  '%': [-100, 100],
+  ch: [-200, 200],
+  vh: [-100, 100],
+  vw: [-100, 100],
+}
 const track = (s: string) => {
   const m = /^([\d.]+)fr$/.exec(s)
   if (m && +m[1]! >= 0.1 && +m[1]! <= 12) return { fr: +m[1]! }
@@ -29,8 +37,10 @@ export function transformDecl(value: string) {
     return r && Math.abs(+r[1]!) <= 360 ? { rotate: +r[1]! } : undefined
   }
   const v = m[2]!.split(',').map(length)
-  if (v.length > (fn === 'translate' ? 2 : 1) || v.some(x => !x))
-    return undefined
+  // a shift core would refuse stays a `transform`, which is dropped with a warning
+  const bad = (x: ReturnType<typeof length>) =>
+    !x || !(x.n >= OFFSET[x.unit]![0] && x.n <= OFFSET[x.unit]![1])
+  if (v.length > (fn === 'translate' ? 2 : 1) || v.some(bad)) return undefined
   const zero = { n: 0, unit: 'px' }
   const [x, y] = fn === 'translatey' ? [zero, v[0]!] : [v[0]!, v[1] ?? zero]
   return { move: { x, y } }
