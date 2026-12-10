@@ -45,7 +45,7 @@ This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text
 - **Ceilings.**
   - `sharedScripts` is 20,427 bytes, up from 20,112. `TIMELINE_SCRIPT` grew from 7,335 to 7,655 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,802 to 5,121 (a split keeps its kerning). The largest shared-script page went from 20,107 to 20,427 bytes, at the ceiling. `timelineScript` stays 8,192.
   - The tool script ceiling (`toolScript`, `TOOL_SCRIPT_MAX`) is 3,200 bytes, up from 3,000. The script grew from 2,918 to 3,128 bytes.
-  - The surface client bundle ceiling is 140,120 bytes, up from 136,500. `client.js` grew from 136,274 to 140,120 bytes Brotli (440,400 to 453,065 raw).
+  - The surface client bundle ceiling is 140,020 bytes, up from 136,500. `client.js` grew from 136,274 to 140,012 bytes Brotli (440,400 to 453,132 raw).
 - **Script sizes.** `_culm/live.js` grew from 5,029 to 5,099 bytes; `_culm/tools.js` went from 3,758 to 3,666 (with 275 more on a page with a scheme button). Every build gets a new identity, because the scripts digest moved.
 - **Type changes.**
   - `Surface.setLayout` is a required member, so a host that builds its own `Surface` object must add it.
@@ -109,7 +109,7 @@ This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text
 - **`describeSurface`** lists every block the profile names, also one whose looks hold a setting a surface refuses.
 - **Component instances.** The refusal of a state named like a tool prop above it does not look through a component instance or its overrides. Such a state still passes validation, and collides when the page runs, as in beta.3.
 - **`culm check`** does not see a stroke that crosses only the head or foot of a stamp's ring glyphs.
-- **Client bundle.** `client.js` is 140,120 bytes Brotli against a ceiling of 140,120: no room.
+- **Client bundle.** `client.js` is 140,012 bytes Brotli against a ceiling of 140,020: 8 bytes of room.
 
 ## [0.0.1-beta.3] - 2026-12-09
 

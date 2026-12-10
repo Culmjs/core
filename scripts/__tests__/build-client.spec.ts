@@ -9,7 +9,7 @@ import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
 import { renderClient } from '../build-client.ts'
 
-test('client.js is self-contained, deterministic and at most 140,120 bytes Brotli', t => {
+test('client.js is self-contained, deterministic and at most 140,020 bytes Brotli', t => {
   const text = renderClient()
   assert.equal(text, renderClient())
   const brotli = brotliCompressSync(text).length
@@ -17,8 +17,8 @@ test('client.js is self-contained, deterministic and at most 140,120 bytes Brotl
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
   assert.ok(
-    brotli <= 140_120,
-    `${brotli} B Brotli is over 140,120 B (ruling 11, raised fifteen times, last on 2026-12-10 for review fixes): shrink core or ask the owner`,
+    brotli <= 140_020,
+    `${brotli} B Brotli is over 140,020 B (ruling 11, raised fifteen times, last on 2026-12-10 for review fixes): shrink core or ask the owner`,
   )
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
