@@ -102,8 +102,8 @@ const shift = (t: string) => (t === 'none' ? 0 : parseFloat(t))
 test('the pointer at the right edge of a tracked container moves a follow child by about x', async () => {
   await open([stage(true, [chip])], async p => {
     const still = await read(p)
-    // before the pointer comes, nothing is written and the chip stands still
-    assert.equal(still.pdx, '')
+    // before the pointer comes, the container holds its resting values and the chip stands still
+    assert.equal(still.pdx, '0')
     assert.equal(shift(still.translate), 0)
     const [l, t, r, b] = still.box
     await p.pointer(r - 1, (t + b) / 2)
@@ -200,5 +200,42 @@ test('a spotlight on a tracked container moves its glow to the pointer', async (
     )
     // near the top right corner
     assert.match(after, / at 99\.\d+% 0\.\d+%/, after)
+  })
+})
+
+test('a tracked container inside another one rests until the pointer enters it', async () => {
+  const inner: Node = {
+    ...node('inner', 'column', [chip]),
+    props: { track: true },
+    style: { base: { width: px(100), height: px(60) } } as Node['style'],
+  }
+  await open([stage(true, [inner])], async p => {
+    const [, , r, b] = (await read(p)).box
+    // inside the outer stage, well clear of the inner one
+    await p.pointer(r - 1, b - 1)
+    await until(
+      () => read(p),
+      v => Number(v.pdx) > 0.95,
+    )
+    assert.equal(
+      await p.evaluate<string>(
+        `getComputedStyle(document.querySelector('[data-track] [data-track]').firstElementChild).translate`,
+      ),
+      '0px',
+    )
+  })
+})
+
+test('a leave before the next frame cancels the queued write', async () => {
+  await open([stage(true, [chip])], async p => {
+    await p.evaluate(`(() => {
+      const s = document.querySelector('[data-track]'), r = s.getBoundingClientRect()
+      const at = { clientX: r.right - 1, clientY: r.top + 1, pointerType: 'mouse' }
+      s.dispatchEvent(new PointerEvent('pointermove', at))
+      s.dispatchEvent(new PointerEvent('pointerleave', at))
+    })()`)
+    const gone = await read(p)
+    assert.equal(gone.pin, '0', JSON.stringify(gone))
+    assert.equal(shift(gone.translate), 0)
   })
 })
