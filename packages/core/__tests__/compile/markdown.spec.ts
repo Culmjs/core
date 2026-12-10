@@ -310,11 +310,15 @@ test('writeMarkdown fences code with more backtick runs than a call takes argume
 })
 
 test('writeMarkdown writes a table with more rows than a call takes arguments', () => {
-  const rows = Array.from({ length: 200_000 }, () =>
-    el('tr', null, el('td', null, 'x')),
+  const rows = Array.from({ length: 200_000 }, (_, i) =>
+    el('tr', null, el('td', null, i === 199_999 ? 'last' : 'x')),
   )
   const t = el('table', null, el('tr', null, el('th', null, 'H')))
   t.children = t.children!.concat(rows)
   const md = write(t)
   assert.ok(md.includes('| H |\n| --- |\n| x |'))
+  // every row, once, the last one included
+  assert.equal(md.match(/^\| x \|$/gm)?.length, 199_999)
+  assert.equal(md.match(/^\| last \|$/gm)?.length, 1)
+  assert.ok(md.trimEnd().endsWith('| last |'))
 })

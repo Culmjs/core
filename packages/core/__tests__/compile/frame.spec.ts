@@ -256,6 +256,16 @@ test('compileFrame takes an absent style layer, and leaves a malformed one to va
       { registry: reg },
     )
   assert.equal(frame({ base: undefined }).ok, true)
-  for (const style of [{ base: null }, { when: 5 }, { when: [null] }])
-    assert.equal(frame(style).ok, false, JSON.stringify(style))
+  for (const [style, path] of [
+    [{ base: null }, 'style.base'],
+    [{ when: 5 }, 'style.when'],
+    [{ when: [null] }, 'style.when[0]'],
+  ] as const) {
+    const f = frame(style)
+    assert.deepEqual(
+      !f.ok && f.problems.map(p => [p.code, p.nodeId, p.path]),
+      [['INVALID_NODE', 't', path]],
+      JSON.stringify(style),
+    )
+  }
 })
