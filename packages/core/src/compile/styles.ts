@@ -1172,9 +1172,10 @@ export function prepareStyles(
           ? `.${c} ${tail}`
           : v === 'current' && pressed
             ? `.${c}${PRESSED_SEL}`
-            : // a tick box's or radio group's wrapper is never `:checked` itself; a select's `option` always is
-              v === 'checked' && (k === 'field-row' || k === 'field-group')
-              ? `.${c}:where(:has(input:checked))`
+            : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
+              (v === 'checked' || v === 'invalid') &&
+                (k === 'field-row' || k === 'field-group')
+              ? `.${c}:where(:has(input${tail.slice(7, -1)}))`
               : v === 'focus' && FIELD_WRAPS.has(k)
                 ? `.${c}:where(:focus-within)`
                 : `.${c}${tail}`,

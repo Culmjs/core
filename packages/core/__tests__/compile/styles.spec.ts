@@ -2704,3 +2704,33 @@ test("a checkbox or radio field's checked layer applies while its box is ticked;
       /\.c\d+:where\(:checked\)\{opacity:0\.5\}/,
     )
 })
+
+test("a checkbox or radio field's invalid layer applies while its control is invalid; a text field keeps its selector", () => {
+  const css = (props: object) =>
+    compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: props as never,
+            style: { invalid: { opacity: 0.5 } },
+          },
+        ],
+      },
+      ctx(),
+    ).css
+  const options = [{ value: 'a', label: 'A' }]
+  for (const props of [{ input: 'checkbox' }, { input: 'radio', options }])
+    assert.match(
+      css({ name: 'name', required: true, ...props }),
+      /\.c\d+:where\(:has\(input:user-invalid\)\)\{opacity:0\.5\}/,
+    )
+  assert.match(
+    css({ name: 'name' }),
+    /\.c\d+:where\(:user-invalid\)\{opacity:0\.5\}/,
+  )
+})

@@ -331,3 +331,32 @@ test('a checkbox sits beside its words, and a radio group is a frameless fieldse
     assert.deepEqual(m.names, ['subject', 'subject'])
   })
 })
+
+test("a required checkbox's invalid layer shows on its row after a blocked submit", async () => {
+  const box: Node = {
+    ...node('c', 'field'),
+    props: {
+      name: 'name',
+      label: 'Agree',
+      key: 'agree',
+      input: 'checkbox',
+      required: true,
+    } as never,
+    style: { invalid: { opacity: 0.5 } },
+  }
+  await phone([node('form', 'form', [box])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => {
+          const f = document.querySelector('form'), i = f.querySelector('input[type=checkbox]'), row = i.closest('label')
+          const before = getComputedStyle(row).opacity
+          f.requestSubmit()
+          const after = getComputedStyle(row).opacity
+          i.click()
+          return JSON.stringify({ before, after, ticked: getComputedStyle(row).opacity })
+        })()`,
+      ),
+    ) as { before: string; after: string; ticked: string }
+    assert.deepEqual(m, { before: '1', after: '0.5', ticked: '1' })
+  })
+})
