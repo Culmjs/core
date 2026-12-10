@@ -401,6 +401,12 @@ test('a split-word load fade gives the same findings on every run and no contras
     const r = await runMeasure(
       input({ doc: d, pages: ['home'], widths: [1280] }),
     )
+    // a run that measured nothing would have no contrast finding, and the same findings as the next
+    assert.deepEqual(r.incomplete, [])
+    assert.deepEqual(
+      r.measured.map(m => m.theme),
+      ['light', 'dark'],
+    )
     assert.equal(
       r.findings.some(x => x.check === 'contrast' && x.nodes[0] === 'intro'),
       false,
