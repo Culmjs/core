@@ -888,15 +888,21 @@ export async function fileStore(
           // 6. blobs, then each file through a temporary name and a rename
           await blobs(next)
           let hooked = false
+          /** What culm.json holds now: as loaded, or this commit's own edit once it is renamed. */
+          let cfg = was.get('culm.json') ?? null
           for (const [p, t] of steps) {
             // A save since the load, of this file or of culm.json (which may withdraw a consent the change rests on), refuses the
-            // commit: what it renamed already is put back, the save is kept. shortcut: a save between this read and the rename is still lost; a rename cannot compare and swap.
-            for (const q of [p, 'culm.json'])
-              if ((await current(q)) !== (was.get(q) ?? null)) {
-                await undo()
-                return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
-              }
+            // commit: what it renamed already is put back, the save is kept. shortcut: a save between this read and the rename is
+            // still lost, since a rename cannot compare and swap; an editor that saves through a lock Culm can take would close it.
+            if (
+              (await current(p)) !== (was.get(p) ?? null) ||
+              (await current('culm.json')) !== cfg
+            ) {
+              await undo()
+              return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
+            }
             await projectFile(p, t, p === c.own?.path)
+            if (p === 'culm.json') cfg = t ?? null
             if (!hooked) {
               hooked = true
               hook(6)
