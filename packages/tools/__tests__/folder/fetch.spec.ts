@@ -86,6 +86,103 @@ test('only the latin block is kept', async () => {
   ])
 })
 
+/** The site's first page with one more text on it. */
+const saying = (doc: Awaited<ReturnType<typeof site>>['doc'], said: string) => {
+  const d = structuredClone(doc)
+  d.pages[0]!.root.children = [
+    ...(d.pages[0]!.root.children ?? []),
+    {
+      id: 'said',
+      kind: 'text',
+      name: 'said',
+      slot: {},
+      props: { runs: [{ text: said }] },
+    },
+  ]
+  return d
+}
+
+test('arabic text gets its subset: the arabic face carries its unicode-range and the latin one none', async () => {
+  const { dir, doc, o } = await site()
+  const r = await fetchFor(
+    dir,
+    saying(doc, 'مرحبا بالعالم'),
+    set({ google: 'Amiri', weights: [400, 700] }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const j = checkSiteFont(
+    JSON.parse(await readFile(join(dir, 'fonts/amiri/font.json'), 'utf8')),
+  )!
+  assert.deepEqual(
+    j.files.map(f => [f.weight, f.style, f.file, f.range?.slice(0, 11)]),
+    [
+      [400, 'normal', '400-arabic.woff2', 'U+0600-06FF'],
+      [400, 'normal', '400.woff2', undefined],
+      [700, 'normal', '700-arabic.woff2', 'U+0600-06FF'],
+      [700, 'normal', '700.woff2', undefined],
+    ],
+  )
+  assert.deepEqual((await readdir(join(dir, 'fonts/amiri'))).sort(), [
+    '400-arabic.woff2',
+    '400.woff2',
+    '700-arabic.woff2',
+    '700.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+  assert.equal(ofType(fake.hits, /woff2$/).length, 4)
+})
+
+test('text in no other script than latin fetches the latin face alone, and latin-ext only when the text touches it', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)
+  assert.deepEqual((await readdir(join(dir, 'fonts/amiri'))).sort(), [
+    '400.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+  const again = await site()
+  await fetchFor(
+    again.dir,
+    saying(again.doc, 'Łódź'),
+    set({ google: 'Amiri', weights: [400] }),
+    again.o,
+  )
+  assert.deepEqual((await readdir(join(again.dir, 'fonts/amiri'))).sort(), [
+    '400-latin-ext.woff2',
+    '400.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+})
+
+test('a held latin-only font is fetched again when the text now needs another script, and left alone when it already has it', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)
+  const said = saying(doc, 'مرحبا')
+  fake.hits.length = 0
+  const r = await fetchFor(
+    dir,
+    said,
+    set({ google: 'Amiri', weights: [400] }),
+    o,
+  )
+  assert.ok(r.ok)
+  assert.ok(
+    (await readdir(join(dir, 'fonts/amiri'))).includes('400-arabic.woff2'),
+  )
+  fake.hits.length = 0
+  const r2 = await fetchFor(
+    dir,
+    said,
+    set({ google: 'Amiri', weights: [400] }),
+    o,
+  )
+  assert.ok(r2.ok)
+  assert.equal(ofType(fake.hits, /^\/css2/).length, 0)
+})
+
 test('a css2 src on another host, a file without wOF2, a 3 MB file and a dropped connection are FETCH_FAILED with op, and fonts/ holds no new folder', async () => {
   const cases: [string, (f: typeof fake) => void][] = [
     ['another host', f => f.fail('/css2', 'foreign')],

@@ -214,6 +214,7 @@ async function measurePage(
       registry,
       loaded,
       problems,
+      ...(i.fonts ? { fonts: i.fonts } : {}),
     })
 
   const compiled = compilePage(doc, pageId, {

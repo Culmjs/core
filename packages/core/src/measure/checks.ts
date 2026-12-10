@@ -5,6 +5,8 @@ import { walk } from '../document/tree.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import type { Registry } from '../registry/index.ts'
 import { docDesign } from './designDoc.ts'
+import { heldFont, type SiteFonts } from '../style/fonts.ts'
+import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
 import { unrolledTrees } from './unrolled.ts'
 import type {
@@ -101,6 +103,7 @@ type CheckId =
   | 'gradient-text'
   | 'glow'
   | 'emoji-icon'
+  | 'fonts'
 const CLASS: Record<CheckId, 1 | 2 | 3> = {
   invalid: 1,
   'off-screen': 2,
@@ -137,6 +140,7 @@ const CLASS: Record<CheckId, 1 | 2 | 3> = {
   'gradient-text': 2,
   glow: 2,
   'emoji-icon': 2,
+  fonts: 2,
 }
 
 /** The advice that goes with each class 2 finding. */
@@ -174,6 +178,8 @@ export const FIX: Partial<Record<CheckId, string>> = {
     'Set the text in one site colour; for emphasis use weight or size, or a shape behind it.',
   glow: 'Use a shadow with an offset, such as soft, or none.',
   'emoji-icon': 'Use the icon kind or a small shape in its place, or drop it.',
+  fonts:
+    'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs.',
 }
 
 export function findingKey(
@@ -222,6 +228,8 @@ type Input = {
   doc: SiteDocument
   registry: Registry
   loaded: { fonts: boolean; assets: boolean }
+  /** the fonts the folder holds, as `readHeld` reads them; without them no held font is known to cover a script */
+  fonts?: SiteFonts
   /** the page's compile problems: each becomes one class 1 finding, check 'invalid' */
   problems?: Problem[]
 }
@@ -435,6 +443,28 @@ export function runChecks(input: Input): Finding[] {
         'a name for the link',
         `${label(w.id)} has no name for a screen reader, which says only "link" or "button"${w.kind === 'icon' ? ", or the icon's id" : ''}.`,
       )
+  }
+
+  // Text in a script that none of the site's fonts has a face for: the browser then uses another font. A site with system fonts only has none to miss.
+  const own = doc.fonts.filter(
+    r => r.startsWith('cat:') || heldFont(r, input.fonts)?.font,
+  )
+  if (own.length) {
+    const said = new Map<string, string[]>()
+    for (const n of widgets.values())
+      for (const s of scriptsIn(textOf(n)))
+        said.set(s, [...(said.get(s) ?? []), n.id])
+    for (const [s, ids] of said)
+      if (!refsCover(own, input.fonts, s))
+        push(
+          'fonts',
+          2,
+          docCell,
+          ids,
+          s,
+          `a font with a face for ${s}`,
+          `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and no font the site holds has a face for it, so the browser uses another font.`,
+        )
   }
 
   // The design findings of the document. `chrome-as-inserted` waits until the layouts are read.

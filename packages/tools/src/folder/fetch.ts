@@ -3,10 +3,14 @@ import { lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   checkSiteFont,
+  coversScript,
   fontSlug,
   ICON_LICENCES,
   ICON_NAME_RE,
+  scriptsIn,
   siteIcon,
+  textOf,
+  walk,
   type Problem,
   type SiteDocument,
   type SiteFont,
@@ -108,18 +112,31 @@ function under(url: string, base: string): boolean {
   }
 }
 
-type Face = { style: 'normal' | 'italic'; lo: number; hi: number; url: string }
+type Face = {
+  style: 'normal' | 'italic'
+  lo: number
+  hi: number
+  url: string
+  subset: string
+  /** The block's `unicode-range`; none on latin. */
+  range?: string
+}
 type Pair = [ital: 0 | 1, weight: number]
 
-/** The latin `@font-face` blocks of a css2 reply. Anything it cannot read as such is a refusal. */
-function latinFaces(css: string, files: string): Face[] {
+/** The `@font-face` blocks of a css2 reply for the subsets in `need`. Anything it cannot read as such is a refusal. */
+export function subsetFaces(
+  css: string,
+  files: string,
+  need: ReadonlySet<string>,
+): Face[] {
   const out: Face[] = []
   let blocks = 0
   for (const m of css.matchAll(
     /\/\*\s*([a-z0-9-]+)\s*\*\/\s*@font-face\s*\{([^}]*)\}/g,
   )) {
     blocks++
-    if (m[1] !== 'latin') continue
+    const subset = m[1]!
+    if (!need.has(subset)) continue
     const body = m[2]!
     const style = /font-style:\s*(normal|italic)\s*;/.exec(body)?.[1]
     const w = /font-weight:\s*(\d{3})(?:\s+(\d{3}))?\s*;/.exec(body)
@@ -131,15 +148,19 @@ function latinFaces(css: string, files: string): Face[] {
       return refuse('its stylesheet has a block Culm cannot read')
     if (!under(url, files))
       return refuse('its stylesheet points at a file on another host')
+    const range = /unicode-range:\s*([^;]+);/.exec(body)?.[1]?.trim()
     out.push({
       style: style as Face['style'],
       lo: +w[1]!,
       hi: +(w[2] ?? w[1]!),
       url,
+      subset,
+      ...(subset !== 'latin' && range ? { range } : {}),
     })
   }
   if (!blocks) return refuse('its stylesheet has no font blocks')
-  if (!out.length) return refuse('it has no latin subset')
+  if (!out.some(f => f.subset === 'latin'))
+    return refuse('it has no latin subset')
   return out
 }
 
@@ -169,10 +190,16 @@ async function fetchFamily(
   family: string,
   asked: Pair[],
   held: SiteFont | undefined,
+  need: ReadonlySet<string>,
   hosts: FetchHosts,
   get: Get,
 ): Promise<Fetched | undefined> {
-  if (held && asked.every(p => covers(held, p))) return undefined
+  if (
+    held &&
+    asked.every(p => covers(held, p)) &&
+    [...need].every(s => s === 'latin' || coversScript(held, s))
+  )
+    return undefined
   const pairs = new Map<string, Pair>()
   for (const p of [...asked, ...(held ? heldPairs(held) : [])])
     pairs.set(p.join(','), p)
@@ -207,8 +234,11 @@ async function fetchFamily(
     )
   if (!under(css.url, hosts.css))
     refuse('its stylesheet came from another host')
-  // ponytail: latin only; add latin-ext and unicode-range when a site writes in another script
-  const faces = latinFaces(new TextDecoder().decode(css.bytes), hosts.files)
+  const faces = subsetFaces(
+    new TextDecoder().decode(css.bytes),
+    hosts.files,
+    need,
+  )
   // a weight the family lacks is skipped (the browser then uses the nearest face); the family is refused only when none matches
   const has = (p: Pair) =>
     faces.some(
@@ -219,7 +249,7 @@ async function fetchFamily(
     refuse(`it has no latin file for any of the weights asked`)
   const group = new Map<string, Face>()
   for (const f of faces) {
-    const k = `${f.style}|${f.url}`
+    const k = `${f.style}|${f.subset}|${f.url}`
     const g = group.get(k)
     group.set(
       k,
@@ -230,7 +260,7 @@ async function fetchFamily(
   const files: SiteFont['files'] = []
   const bytesOf = new Map<string, Uint8Array>()
   for (const f of group.values()) {
-    const file = `${f.lo}${f.hi === f.lo ? '' : `-${f.hi}`}${f.style === 'italic' ? '-italic' : ''}.woff2`
+    const file = `${f.lo}${f.hi === f.lo ? '' : `-${f.hi}`}${f.style === 'italic' ? '-italic' : ''}${f.subset === 'latin' ? '' : `-${f.subset}`}.woff2`
     if (woff2.has(file)) return refuse('two files would have the same name')
     let bytes = bytesOf.get(f.url)
     if (!bytes) {
@@ -247,6 +277,7 @@ async function fetchFamily(
       weight: f.lo === f.hi ? f.lo : [f.lo, f.hi],
       style: f.style,
       file,
+      ...(f.range ? { range: f.range } : {}),
     })
   }
   // licence and kind sit in the folder of the family in the Google Fonts repository
@@ -686,6 +717,16 @@ export async function fetchFor(
         },
       ],
     }
+  // latin always; the other subsets only where the site's text touches them (text written later is for `culm check`)
+  const said: string[] = []
+  for (const r of [
+    ...doc.pages.map(p => p.root),
+    doc.header,
+    doc.footer,
+    ...(doc.components ?? []).map(c => c.root),
+  ])
+    walk(r, n => said.push(textOf(n)))
+  const need = new Set(['latin', ...scriptsIn(said.join(' '))])
   const wantIcons = [...iconNames(doc, ops)].filter(
     ([n]) => !Object.hasOwn(heldAll.icons, n),
   )
@@ -740,7 +781,7 @@ export async function fetchFor(
           for (const i of w.italic ? [0, 1] : [0])
             asked.set(`${i},${wt}`, [i as 0 | 1, wt])
       const ask = (ps: Pair[]) =>
-        fetchFamily(ws[0]!.family, ps, held[slug], hosts, get)
+        fetchFamily(ws[0]!.family, ps, held[slug], need, hosts, get)
       try {
         let g: Fetched | undefined
         try {

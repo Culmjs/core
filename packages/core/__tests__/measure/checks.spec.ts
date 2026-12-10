@@ -18,6 +18,7 @@ import type {
   NodeRaw,
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
+import type { SiteFonts } from '../../src/style/fonts.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 type Box = MeasuredBox
@@ -68,6 +69,7 @@ const page = (...children: Node[]): Node => w('column', 'root', children)
 type Extra = {
   contrast?: ContrastRaw[]
   fonts?: boolean
+  held?: SiteFonts
   problems?: Problem[]
   doc?: SiteDocument
   dir?: 'ltr' | 'rtl'
@@ -87,6 +89,7 @@ const run = (layouts: LayoutRaw[], root: Node, x: Extra = {}) =>
     doc: x.doc ?? docOf(root),
     registry: sampleRegistry(),
     loaded: { fonts: x.fonts ?? true, assets: true },
+    ...(x.held ? { fonts: x.held } : {}),
     ...(x.problems ? { problems: x.problems } : {}),
   })
 /** [class, width, nodes] of the findings of one check. */
@@ -891,6 +894,58 @@ test('fonts: false is carried into every finding of the call', () => {
   assert.ok(f.every(x => x.fonts === false && x.assets === true))
   assert.ok(
     run([layout('phone', 390, [], [], 512)], root).every(x => x.fonts === true),
+  )
+})
+
+const heldFont = (...ranges: (string | undefined)[]): SiteFonts => ({
+  amiri: {
+    family: 'Amiri',
+    kind: 'serif',
+    licence: 'OFL-1.1',
+    source: 'https://fonts.googleapis.com/css2?family=Amiri',
+    files: ranges.map((range, i) => ({
+      weight: 400,
+      style: 'normal' as const,
+      file: range ? `400-x${i}.woff2` : '400.woff2',
+      ...(range ? { range } : {}),
+    })),
+  },
+})
+
+test('check names text no held face covers: Latin-only fonts and Arabic text is a fonts finding that names the script, once, with the nodes', () => {
+  const root = page(
+    text('a', 'مرحبا بالعالم'),
+    text('b', 'مرحبا مرة أخرى'),
+    text('c', 'Plain English'),
+  )
+  const doc = docOf(root, { fonts: ['up:amiri'] })
+  const f = run([], root, { doc, held: heldFont(undefined) })
+  const hit = one(f, 'fonts')
+  assert.equal(hit.class, 2)
+  assert.deepEqual([...hit.nodes].sort(), ['a', 'b'])
+  assert.match(hit.message, /arabic/)
+  assert.match(hit.fix ?? '', /setFonts/)
+})
+
+test('fonts finding: none when a held face covers the script, when the site holds no font of its own, or when the text is Latin', () => {
+  const root = page(text('a', 'مرحبا'))
+  const arabic = heldFont(undefined, 'U+0600-06FF, U+0750-077F')
+  const doc = docOf(root, { fonts: ['up:amiri'] })
+  assert.deepEqual(only(run([], root, { doc, held: arabic }), 'fonts'), [])
+  assert.deepEqual(
+    only(run([], root, { doc: docOf(root, { fonts: ['sys:sans'] }) }), 'fonts'),
+    [],
+  )
+  const latin = page(text('a', 'Hello'))
+  assert.deepEqual(
+    only(
+      run([], latin, {
+        doc: docOf(latin, { fonts: ['up:amiri'] }),
+        held: heldFont(undefined),
+      }),
+      'fonts',
+    ),
+    [],
   )
 })
 

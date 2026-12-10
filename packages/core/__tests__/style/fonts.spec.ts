@@ -10,6 +10,7 @@ import {
   isFontRef,
   type SiteFonts,
 } from '../../src/style/fonts.ts'
+import { coversScript, scriptsIn } from '../../src/style/scripts.ts'
 import { lookCss } from '../../src/style/look.ts'
 import type { Look } from '../../src/document/index.ts'
 
@@ -86,11 +87,11 @@ test('fontSlug("Roboto Slab") is roboto-slab and fontSlug("M PLUS 1p") is m-plus
   assert.equal(fontSlug('M PLUS 1p'), 'm-plus-1p')
 })
 
-test('checkSiteFont refuses a family with ", ; or }, a file outside the grammar, 19 files and an unknown kind', () => {
+test('checkSiteFont refuses a family with ", ; or }, a file outside the grammar, 73 files and an unknown kind', () => {
   assert.ok(checkSiteFont(slab))
   for (const family of ['A"b', 'A;b', 'A}b', '', 'x'.repeat(65)])
     assert.equal(checkSiteFont({ ...slab, family }), undefined, family)
-  for (const file of ['../x.woff2', 'a/400.woff2', '400.woff', '4000.woff2'])
+  for (const file of ['../x.woff2', 'a/400.woff2', '400.woff', '40000.woff2'])
     assert.equal(
       checkSiteFont({ ...slab, files: [{ ...slab.files[0], file }] }),
       undefined,
@@ -104,18 +105,109 @@ test('checkSiteFont refuses a family with ", ; or }, a file outside the grammar,
   assert.ok(
     checkSiteFont({
       ...slab,
-      files: Array.from({ length: 18 }, (_, i) => f(i)),
+      files: Array.from({ length: 72 }, (_, i) => f(i)),
     }),
   )
   assert.equal(
     checkSiteFont({
       ...slab,
-      files: Array.from({ length: 19 }, (_, i) => f(i)),
+      files: Array.from({ length: 73 }, (_, i) => f(i)),
     }),
     undefined,
   )
   assert.equal(checkSiteFont({ ...slab, kind: 'comic' }), undefined)
   assert.equal(checkSiteFont(null), undefined)
+})
+
+test('checkSiteFont accepts 100-1000.woff2 and a subset in the file name', () => {
+  for (const file of [
+    '100-1000.woff2',
+    '1000.woff2',
+    '400-arabic.woff2',
+    '400-700-italic-latin-ext.woff2',
+  ])
+    assert.ok(
+      checkSiteFont({
+        ...slab,
+        files: [{ weight: [100, 1000], style: 'normal', file }],
+      }),
+      file,
+    )
+})
+
+test('checkSiteFont keeps a valid range and refuses "U+0600-06FF;}"', () => {
+  const at = (range: string) =>
+    checkSiteFont({
+      ...slab,
+      files: [
+        { weight: 400, style: 'normal', file: '400-arabic.woff2', range },
+      ],
+    })
+  const ok = 'U+0600-06FF, U+0750-077F,U+FB50-FDFF, U+200C, U+4??'
+  assert.equal(at(ok)?.files[0]?.range, ok)
+  for (const bad of [
+    'U+0600-06FF;}',
+    'U+0600-06FF}',
+    '',
+    'U+',
+    'U+0600-',
+    'url(x)',
+    7,
+  ])
+    assert.equal(at(bad as string), undefined, String(bad))
+})
+
+test('a face with a range writes unicode-range, one without writes none', () => {
+  const font = checkSiteFont({
+    ...slab,
+    files: [
+      {
+        weight: 400,
+        style: 'normal',
+        file: '400-arabic.woff2',
+        range: 'U+0600-06FF',
+      },
+      { weight: 400, style: 'normal', file: '400.woff2' },
+    ],
+  })!
+  const faces = fontFaceCss(['up:roboto-slab'], '/_fonts', {
+    'roboto-slab': font,
+  }).split('@font-face')
+  assert.match(
+    faces[1]!,
+    /font-style:normal;unicode-range:U\+0600-06FF;font-display:swap/,
+  )
+  assert.doesNotMatch(faces[2]!, /unicode-range/)
+})
+
+test('scriptsIn names the scripts a text touches, latin and punctuation none', () => {
+  assert.deepEqual(scriptsIn('Hello, world 123 — “quoted”'), [])
+  assert.deepEqual(scriptsIn('مرحبا Привет'), ['cyrillic', 'arabic'])
+  assert.deepEqual(scriptsIn('Łódź'), ['latin-ext'])
+  assert.deepEqual(scriptsIn('Việt'), ['latin-ext', 'vietnamese'])
+  assert.deepEqual(scriptsIn('שלום α ก नमस्ते'), [
+    'greek',
+    'hebrew',
+    'devanagari',
+    'thai',
+  ])
+})
+
+test('coversScript is true for a font with a face whose range holds the script, false for latin faces', () => {
+  const font = (range?: string) =>
+    checkSiteFont({
+      ...slab,
+      files: [
+        { weight: 400, style: 'normal', file: '400.woff2' },
+        ...(range
+          ? [{ weight: 400, style: 'normal', file: '400-arabic.woff2', range }]
+          : []),
+      ],
+    })!
+  assert.equal(coversScript(font(), 'arabic'), false)
+  assert.equal(coversScript(font('U+0600-06FF, U+0750-077F'), 'arabic'), true)
+  assert.equal(coversScript(font('U+0600-06FF'), 'hebrew'), false)
+  assert.equal(coversScript(font('U+06??'), 'arabic'), true)
 })
 
 test('up:roboto-slab with fonts gives "Roboto Slab", Georgia… and @font-face src url(/_fonts/roboto-slab/400-700.woff2)', () => {
