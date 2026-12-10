@@ -13,9 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`culm check` no longer reports a code block that scrolls as `off-screen`.** A `text` of `level: "code"` (or any element with `overflow-x` of `auto`, `scroll`, `hidden` or `clip`) clips the text it holds, so a 200-character line at 390 px is cut by its own box instead of counting as 1,433 px past the screen. An element with `overflow-x: visible` whose text spills is still reported.
 - **A `message` field keeps its `input`.** `{ name: "message", input: "password" }` was drawn as a cleartext `<textarea>`. A `message` is a textarea only when it has no `input` or `input: "text"`; any other input (`password`, `email`, `search`, `number`, `date`) is drawn as that input.
 - **Fonts cover the scripts a site writes in.** A Google family named in `setFonts` is fetched with the `latin-ext`, `vietnamese`, `cyrillic`, `greek`, `arabic`, `hebrew`, `devanagari` and `thai` subsets that the site's text touches, each as `<weight>[-italic]-<subset>.woff2` with its `unicode-range` in `font.json` (`range`) and in the font face; a held font is fetched again when a script the text now touches has no face. `culm check` reports text in a script no font of the site has a face for as a `fonts` finding (35 checks), and `checkSiteFont` reads four-digit weights (`100-1000.woff2`) and up to 72 files. `scriptsIn`, `coversScript` and `textOf` are exported from `@culmjs/core`.
+- **A date field takes a `step`.** `{ "input": "date", "step": 7 }` was refused with "Its step does not fit its input", although the beta.4 notes said a date takes `min`, `max` and `step`. A date's `step` is a whole number of days, 1 or more.
 
 ### Changed
 
+- **An act or island setting is refused when a number has `min` above `max`, or a select has an empty value or two options of one value.** A setting that beta.4 accepted with either is now an `INVALID_NODE` problem at `settings.<i>.min` or `.options` (and at `acts.<i>.input.<j>` for an act input).
 - **The surface client bundle ceiling is 140,050 bytes**, up from 139,900. `client.js` is 140,033 bytes Brotli after a field's invalid layer and a tick box's paint moved to the box that shows them.
 - **The surface client bundle ceiling is 139,900 bytes**, up from 139,810. `client.js` is 139,883 bytes Brotli after a `message` field kept its `input`.
 

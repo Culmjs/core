@@ -1380,7 +1380,7 @@ const boundOk = (v: unknown) =>
       // `toJSON` is null for a month or day no date has, where `toISOString` throws
       !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
-/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. The names a static form posts are checked on the composed page (`postNameProblems`). */
+/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number (for a date, a whole number of days). The names a static form posts are checked on the composed page (`postNameProblems`). */
 function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const w = e.w
   const p = isObj(w.props) ? w.props : {}
@@ -1395,8 +1395,10 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const want = (k: string) =>
     p.input === 'number'
       ? 'number'
-      : p.input === 'date' && k !== 'step'
-        ? 'string'
+      : p.input === 'date'
+        ? k === 'step'
+          ? 'number'
+          : 'string'
         : ''
   for (const k of ['min', 'max', 'step'])
     if (boundOk(p[k]) && typeof p[k] !== want(k))
@@ -1404,6 +1406,14 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   if (typeof p.min === typeof p.max && p.min! > p.max!)
     say('Its min is above its max.', 'props.min')
   if ((p.step as number) <= 0) say('Its step is not above 0.', 'props.step')
+  // a date's step is in days
+  else if (
+    p.input === 'date' &&
+    typeof p.step === 'number' &&
+    boundOk(p.step) &&
+    !Number.isInteger(p.step)
+  )
+    say('Its step is a whole number of days.', 'props.step')
 }
 
 export function listBad(
