@@ -371,7 +371,7 @@ test('a centred, balanced heading splits into letters on the lines it had', asyn
 })
 
 // Known limit: under `balance` a punctuation unit can take a break away from its word (it depends
-// on the width). The mend never recovers it, so the split is refused and the text moves as one block.
+// on the width). The mend never recovers it, so the split is refused and the text stays static.
 test('a balanced, centred letter split that would part a comma from its word is refused and stays static', async () => {
   await open([split(LONG, 'letters', { style: centred })], async p => {
     await p.evaluate(wait(50))
