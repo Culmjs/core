@@ -364,12 +364,12 @@ for (const loop of [false, true])
   })
 
 // As built the Hebrew drift is 0.016 px; with the rtl branch forced off, words and lines drift
-// 0.625 px and the letters split is refused, so 0.1 px tells the two apart.
+// 0.625 px, so 0.1 px tells the two apart. A Hebrew letters split is not asserted: whether it is
+// made or refused depends on the installed Hebrew font.
 const HE =
   'שלום עולם זה טקסט ארוך בעברית עם הרבה מילים שלום עולם זה טקסט ארוך בעברית עם הרבה מילים'
 for (const [target, count] of [
   ['words', 10],
-  ['letters', 40],
   ['lines', 2],
 ] as const)
   test(`a right-to-left ${target} split keeps every unit in place`, async () => {
