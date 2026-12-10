@@ -257,7 +257,7 @@ export async function fileStore(
     now?(): number
     onHead?(loaded: Loaded): Located | void
   } = {},
-): Promise<SiteStore & { adopt(): void }> {
+): Promise<SiteStore & { adopt(path: string, text: string): void }> {
   const now = options.now ?? Date.now
   const hook = (n: number) => options.after?.(n)
   const culm = join(dir, '.culm')
@@ -562,10 +562,10 @@ export async function fileStore(
   }
 
   // ------------------------------------------------------------------- store
-  const store: SiteStore & { adopt(): void } = {
-    /** The server changed a file itself (culm.json by the limits op): the next head names the folder as it is now, under the number it would name anyway. */
-    adopt() {
-      outside = pending = undefined
+  const store: SiteStore & { adopt(path: string, text: string): void } = {
+    /** The server wrote this file itself (culm.json by the limits op): the named hand edit takes its new text, so only another file's unread change still conflicts. A fresh folder's `pending` is left: its next head names a new number, and a second save before the op already moved it. */
+    adopt(path, text) {
+      if (outside) outside.files[path] = sha(text)
     },
     async head() {
       if (await exists(journalPath)) await recover() // another process's half-written commit

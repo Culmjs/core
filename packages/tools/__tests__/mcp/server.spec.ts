@@ -1100,6 +1100,58 @@ test('after a second limits op, or a limits op after a hand edit, the write at t
   assert.equal(wb.error, false, JSON.stringify(wb.json))
 })
 
+test('a hand save the agent never read, made before its limits op, still refuses the write after it', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const file = join(dir, 'pages/home.json')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('Mine', 'By hand'))
+  const seen = (await call('describe')).json.revision as number
+  writeFileSync(
+    file,
+    readFileSync(file, 'utf8').replace('By hand', 'Saved again'),
+  )
+  const l = await call('write', {
+    baseRevision: seen,
+    ops: [{ op: 'limits', css: 31000 }],
+  })
+  assert.equal(l.error, false, JSON.stringify(l.json))
+  const w = await call('write', {
+    baseRevision: l.json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Agent' }],
+  })
+  assert.equal(w.error, true, JSON.stringify(w.json))
+  assert.match(readFileSync(file, 'utf8'), /Saved again/)
+  // a folder with no history: the second save moves the number before the limits op
+  const fresh = await copyFixture('site-basic')
+  const c2 = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(fresh, await openProject(fresh))),
+      jsonOps: true,
+    }),
+  )
+  const f2 = join(fresh, 'pages/home.json')
+  writeFileSync(f2, readFileSync(f2, 'utf8').replace('"intro"', '"intro" '))
+  const read = (await c2('describe')).json.revision as number
+  writeFileSync(f2, readFileSync(f2, 'utf8') + '\n')
+  const l2 = await c2('write', {
+    baseRevision: read,
+    ops: [{ op: 'limits', css: 31000 }],
+  })
+  assert.equal(l2.error, true, JSON.stringify(l2.json))
+})
+
 test('the limits op on a folder with no history names the next revision, and the next page write takes it', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
