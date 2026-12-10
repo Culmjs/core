@@ -191,12 +191,22 @@ export function hostMotion(
                 if (!len) return
                 keys.forEach(f => (f['--cm-length'] = len + 'px'))
               }
-              const saved = owned.get(ref),
-                a = saved || el.animate(keys, timing),
+              // a refused split's fade plays on the text itself: scale it by the text's own opacity
+              const own =
+                  member == owner &&
+                  keys[0].opacity != null &&
+                  +w.getComputedStyle(el).opacity,
+                k = own
+                  ? keys.map(f =>
+                      Object.assign({}, f, { opacity: +f.opacity! * own }),
+                    )
+                  : keys,
+                saved = owned.get(ref),
+                a = saved || el.animate(k, timing),
                 fx = a.effect as KeyframeEffect
               if (saved) {
                 fx.target = el
-                fx.setKeyframes(keys)
+                fx.setKeyframes(k)
                 fx.updateTiming(timing)
               }
               // a refused split's tracks move the text itself: add them to its own filter, rotate or follow rather than replace them
@@ -507,8 +517,11 @@ export function hostMotion(
           const [id, at, val] = tr,
             h = locate(id, true)
           if (!h) return
+          // a refused split a state starts unseen moves itself off-screen, where no observer change would come: the observer's last answer stops it, unmoved
           const sync = () =>
-              (active = h.getAttribute(at) === val) ? play() : stop(),
+              (active = h.getAttribute(at) === val)
+                ? (play(), held === false && schedule(syncView))
+                : stop(),
             mo = new MO(sync)
           mo.observe(h, { attributeFilter: [at] })
           abort(scope, () => disc(mo))

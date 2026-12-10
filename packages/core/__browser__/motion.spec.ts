@@ -538,6 +538,59 @@ for (const trigger of ['load', 'enter-view'] as const)
       })
     })
 
+for (const from of [{ xPx: 2000 }, {}] as Record<string, number>[])
+  test(`a refused split whose state turns on out of view plays once it is scrolled to (${JSON.stringify(from)})`, async () => {
+    const n = refused(from)
+    n.state = [
+      { name: 'mode', values: 'on-off', initial: 'off' },
+    ] as Node['state']
+    n.motion!.trigger = { state: 'mode', is: 'on' } as never
+    await open([below('g1'), n, below('g2')], async p => {
+      await p.evaluate(wait(300))
+      await p.evaluate(
+        `document.querySelector('[data-s-mode]').setAttribute('data-s-mode','on')`,
+      )
+      await p.evaluate(wait(300))
+      await p.evaluate(`document.querySelector('h2').scrollIntoView()`)
+      await p.evaluate(wait(1500))
+      shown(JSON.parse(await p.evaluate<string>(settled)), 'state on')
+    })
+  })
+
+test('a refused split that fades in ends at the text’s own opacity', async () => {
+  for (const [to, end] of [
+    [1, 0.5],
+    [0.6, 0.3],
+  ])
+    await open(
+      [
+        text('title', '', {
+          props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
+          style: { base: { opacity: 0.5 } },
+          motion: {
+            trigger: 'load',
+            steps: [
+              {
+                target: 'letters',
+                from: { opacity: 0 },
+                to: { opacity: to },
+                durationMs: 300,
+                ease: 'linear',
+              },
+            ],
+          },
+        } as Partial<Node>),
+      ],
+      async p => {
+        await p.evaluate(wait(900))
+        const op = await p.evaluate<string>(
+          `getComputedStyle(document.querySelector('h2')).opacity`,
+        )
+        assert.ok(Math.abs(Number(op) - end) < 0.01, `to ${to}: ${op}`)
+      },
+    )
+})
+
 test('a refused split with a load entrance below the fold plays once it is scrolled to', async () => {
   await open([below(), refused({ xPx: 2000 })], async p => {
     await p.evaluate(wait(500))
