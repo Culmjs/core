@@ -617,9 +617,15 @@ export function fileEdits(
   }
   const pinReferenced = (tree: TreeRef, root: Node) => {
     const inAfter = new Set<string>()
-    walk(root, n => {
-      inAfter.add(n.id)
-    })
+    // a node of a page may name one in the header or the footer as well; a component names only its own
+    const around =
+      typeof tree === 'object' && 'component' in tree
+        ? [root]
+        : [root, after.header, after.footer]
+    for (const r of around)
+      walk(r, n => {
+        inAfter.add(n.id)
+      })
     walk(root, n => {
       const targets: string[] = []
       if (typeof n.props?.opens === 'string') targets.push(n.props.opens)
@@ -642,7 +648,10 @@ export function fileEdits(
             targets.push(s.target.id)
       for (const target of targets) {
         if (!inAfter.has(target)) continue
-        const o = map.origin(tree, target)
+        const o =
+          map.origin(tree, target) ??
+          map.origin('header', target) ??
+          map.origin('footer', target)
         if (!o || o.written || o.form === 'in-short') continue
         const raw = rawAt(o.file, o.path)
         if (isObj(raw) && raw.id === undefined)

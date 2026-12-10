@@ -42,6 +42,7 @@ const TAG_WORD = /^[a-z0-9-]{1,32}$/
 /** A tag as the words `filter` matches by: a text or a list of texts, lower-cased, anything that is not a plain word dropped, at most 12. */
 export const tagWords = (v: unknown): string =>
   (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : [])
+    .filter(x => typeof x === 'string' || typeof x === 'number')
     .map(x => String(x).toLowerCase().trim())
     .filter(x => TAG_WORD.test(x))
     .slice(0, 12)

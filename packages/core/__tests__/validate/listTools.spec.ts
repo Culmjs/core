@@ -336,3 +336,67 @@ test('a tool prop is refused next to a state of the name it is written as, on th
   // and so is the state alone, with no such prop
   passes(siteWith([holder('tag', text('t', 'Words'))]), 'state only')
 })
+
+test('what an action reads off its own button is refused next to a state of that name, set or not', () => {
+  const held = (n: Node, name: string): Node => ({
+    ...n,
+    state: [{ name, values: 'on-off', initial: 'off' }],
+  })
+  const cp = btn('x', [click({ copy: 'address' })])
+  const more = btn('x', [click({ more: 'rows' })])
+  const filter = btn('x', [click({ filter: 'rows' })])
+  const list = rows('rows', { chunk: 2 })
+  refusedAt(siteWith([held(cp, 'done')]), 'x', 'on.0.do')
+  refusedAt(siteWith([list, held(more, 'done')]), 'x', 'on.0.do')
+  refusedAt(siteWith([list, held(more, 'busy')]), 'x', 'on.0.do')
+  refusedAt(siteWith([list, held(filter, 'tag')]), 'x', 'on.0.do')
+  passes(siteWith([held(cp, 'busy')]), 'copy reads no busy words')
+})
+
+test('a filter button takes one word as its tag: the address holds one', () => {
+  const filter = (tag: unknown) =>
+    siteWith([
+      rows(),
+      btn('x', [click({ filter: 'rows' })], { tag } as Node['props']),
+    ])
+  refusedAt(filter('ai web'), 'x', 'props.tag')
+  passes(filter('ai'), 'one word')
+})
+
+test("a list action cannot sit in a live list's row, a component's included", () => {
+  const copy = btn('cp', [click({ copy: 'address' })])
+  const live = (row: Node): Node => ({
+    ...node('feed', 'list', [row]),
+    live: { source: 'feed', load: 'view' },
+    repeat: { source: 'items' },
+  })
+  const site = (children: Node[], more: Partial<SiteDocument> = {}) =>
+    siteWith(children, {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [
+        { name: 'feed', backend: 'api', path: '/feed', method: 'GET' },
+      ],
+      ...more,
+    })
+  refusedAt(site([live(node('row', 'column', [copy]))]), 'cp', 'on.0.do')
+  // outside the row it is wired as the page loads
+  passes(site([live(node('row', 'column')), copy]), 'beside the list')
+  const used = site(
+    [live({ ...node('use', 'instance'), component: 'card', slot: {} } as Node)],
+    {
+      components: [
+        {
+          id: 'card',
+          name: 'Card',
+          root: node('top', 'column', [copy]),
+          props: [],
+          variants: [],
+        },
+      ],
+    },
+  )
+  assert.ok(
+    problems(used).some(([, , path]) => /on\.0\.do$/.test(path as string)),
+    JSON.stringify(problems(used)),
+  )
+})

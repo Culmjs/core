@@ -548,6 +548,14 @@ function checkComposedTrees(
           )
       }
       if (w.style !== undefined) {
+        // a use's override can add the follow or the pulse to a part that holds the other
+        const from = authored.get(w.id)
+        if (
+          (!from || from.kind === 'instance') &&
+          declsOf(w.style).some(d => d?.follow?.scale) &&
+          beats(w.style)
+        )
+          say(BEAT_FOLLOW, 'style')
         if (
           declsOf(w.style).some(d => d?.reveal) &&
           !(t.which === 'footer' && !parent)
@@ -1716,15 +1724,13 @@ function checkFollowStyle(
       `${follows[0][0]}.follow`,
     )
   const scaled = follows.find(([, d]) => (d as Decl).follow!.scale)
-  if (
-    scaled &&
-    declsOf(st as Style).some(d => isObj(d.pulse) && d.pulse.kind === 'beat')
-  )
-    say(
-      'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.',
-      `${scaled[0]}.follow`,
-    )
+  if (scaled && beats(st as Style)) say(BEAT_FOLLOW, `${scaled[0]}.follow`)
 }
+
+const BEAT_FOLLOW =
+  'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
+const beats = (st: Style) =>
+  declsOf(st).some(d => isObj(d.pulse) && d.pulse.kind === 'beat')
 
 /** Rules that tie settings together: layers, details, buttons. */
 export function checkSettings(

@@ -10,6 +10,7 @@ import { isObj } from '../document/rules.ts'
 import {
   isListTool,
   SCHEMES,
+  tagWords,
   toolEvent,
   type ListTool,
 } from '../document/listTools.ts'
@@ -263,11 +264,41 @@ export function checkStates(
     else
       w.on.forEach((trig, i) => {
         const m = triggerBad(c, t, e, trig)
+        const off = ownRead(c, w, trig)
+        if (off)
+          say(
+            `This action reads data-s-${off} on its own button, which the state "${off}" held here also writes; rename the state.`,
+            `on.${i}.do`,
+          )
+        if (isObj(trig) && isObj(trig.do) && 'filter' in trig.do) {
+          if (tagWords(isObj(w.props) ? w.props.tag : undefined).includes(' '))
+            say('A filter button takes one word as its tag.', 'props.tag')
+        }
         if (typeof m === 'string') say(m, `on.${i}`)
         else if (m)
           say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
       })
   }
+}
+
+/** What each action reads off its own button (scripts/toolsHost.ts), so a state of that name there is misread even when the setting is absent. */
+const READS: Record<string, string[]> = {
+  copy: ['done'],
+  more: ['done', 'busy'],
+  filter: ['tag'],
+}
+
+/** The first of those names a state on `w` also writes. A setting that is there is refused above, at the setting. */
+function ownRead(c: Ctx, w: Node, trig: unknown): string | undefined {
+  const verb = isObj(trig) && isObj(trig.do) ? Object.keys(trig.do)[0]! : ''
+  const set = { ...(isObj(w.props) ? w.props : {}), ...w.bind } as Obj
+  return READS[verb]?.find(
+    name =>
+      set[name] === undefined &&
+      (declIn(w.state, name) !== undefined ||
+        (w.kind === 'instance' &&
+          masterStates(c, c.comps.get(w.component as string)).names.has(name))),
+  )
 }
 
 export function triggerBad(

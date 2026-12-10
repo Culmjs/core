@@ -266,3 +266,32 @@ test('toolsScript is its own row and counts in appScripts', () => {
     JSON.stringify(app),
   )
 })
+
+test('the editing canvas draws every row of a showFirst list: it runs no script to turn it', () => {
+  const r = compile(
+    siteWith([
+      rows('rows', { chunk: 1, showFirst: true }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+    ]),
+    'edit',
+  )
+  assert.ok(!/<li[^>]* hidden/.test(r.html))
+})
+
+test('a member of a bound tag list that is no text or number is dropped, not coerced', () => {
+  const r = compilePage(
+    siteWith([rows(), btn('f', [click({ filter: 'rows' })])]),
+    'home',
+    {
+      registry,
+      mode: 'live',
+      data: {
+        rows: {
+          items: [{ title: 'A', themes: [{ toString: null }, 'ai', 7] }],
+        } as never,
+      },
+    },
+  )
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  assert.match(r.html, /data-s-tag="ai 7"/)
+})
