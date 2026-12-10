@@ -40,7 +40,7 @@ import { folderMcpOptions } from '../../src/cli/main.ts'
 import { copyFixture } from '../fixtures.ts'
 import { connectClient } from './serve.ts'
 import { parse } from 'jsonc-parser'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { SourceMap } from '../../src/folder/sourceMap.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { opaquePackages } from '../../src/packages/agent.ts'
@@ -1100,7 +1100,37 @@ test('after a second limits op, or a limits op after a hand edit, the write at t
   assert.equal(wb.error, false, JSON.stringify(wb.json))
 })
 
-test('a hand save the agent never read, made before its limits op, still refuses the write after it', async () => {
+test('each limits op is a recorded revision of its own, so an op from an earlier reply is refused', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const limits = (at: number, css: number) =>
+    call('write', { baseRevision: at, ops: [{ op: 'limits', css }] })
+  const one = await limits(first.json.revision as number, 24000)
+  assert.equal(one.error, false, JSON.stringify(one.json))
+  const two = await limits(one.json.revision as number, 30000)
+  assert.equal(two.error, false, JSON.stringify(two.json))
+  assert.equal(two.json.revision, (one.json.revision as number) + 1)
+  for (const n of [one.json.revision, two.json.revision])
+    assert.ok(existsSync(join(dir, `.culm/revisions/${n}.json`)), `${n}`)
+  const stale = await limits(one.json.revision as number, 20000)
+  assert.equal(stale.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.deepEqual(parse(readFileSync(join(dir, 'culm.json'), 'utf8')).limits, {
+    css: 30000,
+  })
+})
+
+test('a hand save the agent never read, made before its limits op, refuses the op and is kept', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
     createMcpServer({
@@ -1121,18 +1151,22 @@ test('a hand save the agent never read, made before its limits op, still refuses
     file,
     readFileSync(file, 'utf8').replace('By hand', 'Saved again'),
   )
+  const before = readFileSync(join(dir, 'culm.json'), 'utf8')
   const l = await call('write', {
     baseRevision: seen,
     ops: [{ op: 'limits', css: 31000 }],
   })
-  assert.equal(l.error, false, JSON.stringify(l.json))
-  const w = await call('write', {
-    baseRevision: l.json.revision,
-    page: 'home',
-    ops: [{ op: 'update', id: 'intro', text: 'Agent' }],
+  assert.equal(l.error, true, JSON.stringify(l.json))
+  assert.equal(l.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(readFileSync(file, 'utf8'), /Saved again/)
+  assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), before)
+  // read again, the op is taken and the save stays
+  const now = (await call('describe')).json.revision as number
+  const again = await call('write', {
+    baseRevision: now,
+    ops: [{ op: 'limits', css: 31000 }],
   })
-  assert.equal(w.error, true, JSON.stringify(w.json))
-  assert.equal(w.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.equal(again.error, false, JSON.stringify(again.json))
   assert.match(readFileSync(file, 'utf8'), /Saved again/)
   // a folder with no history: the second save moves the number before the limits op
   const fresh = await copyFixture('site-basic')

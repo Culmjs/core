@@ -107,9 +107,12 @@ export type McpOptions = {
   /** Folder sites: the ceilings culm.json moves. */
   limits?: Limits
   /** Folder sites: writes `limits.css` into culm.json (comments kept) and answers ok. Absent: the `limits` op is refused with UNSUPPORTED_CAPABILITY. */
-  setLimits?(next: {
-    css: number
-  }): Promise<{ ok: true } | { ok: false; problems: Problem[] }>
+  setLimits?(
+    next: { css: number },
+    head: { revision: number; doc: SiteDocument; readStamp?: string },
+  ): Promise<
+    { ok: true; revision: number } | { ok: false; problems: Problem[] }
+  >
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
   /** Absent: `build` returns UNSUPPORTED_CAPABILITY. */
@@ -2132,15 +2135,11 @@ export function createMcpServer(o: McpOptions): Server {
           revision: h.revision,
         } as Problem,
       ])
-    const done = await o.setLimits({ css })
+    const done = await o.setLimits({ css }, h)
     if (!done.ok) return fail(done.problems)
     // describe, measure and build read the ceiling from here
     o.limits = { ...o.limits, css }
-    // culm.json is covered by the store: the head now names the change as the next revision
-    const now = await headOf()
-    return 'content' in now
-      ? now
-      : reply({ revision: now.revision, limits: { css } })
+    return reply({ revision: done.revision, limits: { css } })
   }
 
   // The compact write also takes `measure` and `read`; they are not part of what a write is (its key and replay), so they are taken off first.

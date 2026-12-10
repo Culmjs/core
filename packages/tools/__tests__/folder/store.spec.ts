@@ -1103,3 +1103,51 @@ test('a revision head named for a hand edit that was undone reads as nothing', a
   assert.equal(await s2.get(SITE, n1), undefined)
   assert.ok(await s2.get(SITE, n2))
 })
+
+test("the server's own file is edited under the lock from the file as it is, and a save after that read refuses the commit", async () => {
+  let save = false
+  const { dir, store } = await open(two(), {
+    after: n => {
+      if (save && n === 3)
+        writeFileSync(
+          join(dir, 'culm.json'),
+          '{\n  "plugins": [],\n  "out": "site"\n}\n',
+        )
+    },
+  })
+  const own = (css: number) => ({
+    path: 'culm.json',
+    edit: (t: string) =>
+      t.replace('"out"', `"limits": { "css": ${css} },\n  "out"`),
+  })
+  const commit = async (key: string, css: number) => {
+    const h = await headOf(store)
+    return store.commit(SITE, {
+      expected: h.revision,
+      doc: h.doc,
+      key,
+      request: key,
+      result: {
+        ok: true,
+        revision: 0,
+        created: [],
+        changed: [],
+        pages: [],
+        notes: [],
+      },
+      own: own(css),
+    } as Parameters<SiteStore['commit']>[1])
+  }
+  const r0 = (await headOf(store)).revision
+  const ok = await commit('l1', 24000)
+  assert.ok(ok.ok && ok.revision === r0 + 1, JSON.stringify(ok))
+  assert.match(readFileSync(join(dir, 'culm.json'), 'utf8'), /"css": 24000/)
+  assert.equal((await headOf(store)).revision, r0 + 1)
+  save = true
+  const late = await commit('l2', 30000)
+  assert.equal(late.ok ? 'ok' : late.code, 'SOURCE_CONFLICT')
+  assert.equal(
+    readFileSync(join(dir, 'culm.json'), 'utf8'),
+    '{\n  "plugins": [],\n  "out": "site"\n}\n',
+  )
+})

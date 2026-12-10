@@ -162,7 +162,8 @@ An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). A
 - It is the only op of its write. With any other op in the batch the write is refused with `INVALID_OPERATION` (`limits is written alone: it changes culm.json, not the site.`) and nothing is written.
 - `css` is a whole number of 1 or more. `css: false`, and any other key (`depth`, `appScripts`), are refused with `POLICY_VIOLATION`, rule `limits`: removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to `culm.json`.
 - `baseRevision` must be the head, as for any write.
-- The reply is `{ revision, limits: { css } }`. `culm.json` is covered by the history, so the change is the next revision and the reply names it; the next write sends that number.
+- The reply is `{ revision, limits: { css } }`. `culm.json` is covered by the history, so each op is recorded as the next revision and the reply names it; the next write sends that number, and an op sent from an earlier reply is `REVISION_CONFLICT`.
+- The store edits `culm.json` under its lock, from the file as it is then, so other keys a person saved stay. A hand save the agent did not read refuses the op with `REVISION_CONFLICT`, and a save of `culm.json` during the op refuses it with `SOURCE_CONFLICT`; nothing is written, and the save is kept.
 - `measure` and `build` on this server read the new ceiling at once; `describe` (`ceilings.page.css`) shows it on a `--full` server started afterwards. A larger ceiling makes blocking CSS larger on every page that uses it (see [folder-sites.md](folder-sites.md)).
 
 #### Measure and read on a write

@@ -249,6 +249,14 @@ export async function writeAtomic(
  * files back as they were; any other change is planned by `fileEdits`.
  * ponytail: a reader does not take the lock, so it can see a folder halfway through a commit; take it for reads if that matters.
  */
+/** A commit that also writes one file of the server's own, edited from its text under the lock (`undefined`: the text cannot take the edit, and nothing is written). */
+type OwnCommit = Parameters<SiteStore['commit']>[1] & {
+  own?: { path: string; edit(text: string): string | undefined }
+}
+export type FileStore = SiteStore & {
+  commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
+}
+
 export async function fileStore(
   dir: string,
   registry: Registry,
@@ -257,7 +265,7 @@ export async function fileStore(
     now?(): number
     onHead?(loaded: Loaded): Located | void
   } = {},
-): Promise<SiteStore & { adopt(path: string, text: string): void }> {
+): Promise<FileStore> {
   const now = options.now ?? Date.now
   const hook = (n: number) => options.after?.(n)
   const culm = join(dir, '.culm')
@@ -302,8 +310,9 @@ export async function fileStore(
     }
     return true
   }
-  async function projectFile(path: string, body?: string) {
-    if (await isCulmJson(path))
+  /** `own`: the server's own edit of culm.json (the limits op), which recovery leaves as it is, like any culm.json. */
+  async function projectFile(path: string, body?: string, own = false) {
+    if (!own && (await isCulmJson(path)))
       throw new Error('Cannot write or remove culm.json through the store.')
     if (!(await realFolders(path)))
       throw new Error(
@@ -562,11 +571,7 @@ export async function fileStore(
   }
 
   // ------------------------------------------------------------------- store
-  const store: SiteStore & { adopt(path: string, text: string): void } = {
-    /** The server wrote this file itself (culm.json by the limits op): the named hand edit takes its new text, so only another file's unread change still conflicts. A fresh folder's `pending` is left: its next head names a new number, and a second save before the op already moved it. */
-    adopt(path, text) {
-      if (outside) outside.files[path] = sha(text)
-    },
+  const store: FileStore = {
     async head() {
       if (await exists(journalPath)) await recover() // another process's half-written commit
       const st = await state()
@@ -649,7 +654,7 @@ export async function fileStore(
       return undefined
     },
 
-    async commit(_site, c) {
+    async commit(_site, c: OwnCommit) {
       const release = await takeLock()
       hook(1)
       /** Step 9's hook for a commit that ends early, then the lock is released. */
@@ -747,6 +752,13 @@ export async function fileStore(
           })
         const writes = { ...edits.write }
         const was = new Map(loaded.files.map(f => [f.path, f.text]))
+        // a file the server writes itself (culm.json by the limits op): edited from its text as loaded here, under the lock, and checked like any other write below
+        const own = c.own && c.own.edit(was.get(c.own.path) ?? '')
+        if (c.own) {
+          if (own === undefined)
+            return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
+          writes[c.own.path] = own
+        }
         if (registry.gpu?.enabled) {
           const scan = await readFolder(dir)
           if (
@@ -790,6 +802,7 @@ export async function fileStore(
             })
         const next = new Map(mine)
         for (const [p, t] of Object.entries(edits.write)) next.set(p, t)
+        if (c.own) next.set(c.own.path, own!)
         for (const p of edits.remove) next.delete(p)
         if (restored && !(await restoreLinksSafe(dir, next.keys(), paths, was)))
           return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
@@ -838,7 +851,7 @@ export async function fileStore(
           await blobs(next)
           let hooked = false
           for (const [p, t] of Object.entries(writes)) {
-            await projectFile(p, t)
+            await projectFile(p, t, p === c.own?.path)
             if (!hooked) {
               hooked = true
               hook(6)
