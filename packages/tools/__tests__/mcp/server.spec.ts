@@ -1132,6 +1132,7 @@ test('a hand save the agent never read, made before its limits op, still refuses
     ops: [{ op: 'update', id: 'intro', text: 'Agent' }],
   })
   assert.equal(w.error, true, JSON.stringify(w.json))
+  assert.equal(w.json.problems[0].code, 'REVISION_CONFLICT')
   assert.match(readFileSync(file, 'utf8'), /Saved again/)
   // a folder with no history: the second save moves the number before the limits op
   const fresh = await copyFixture('site-basic')
@@ -1149,7 +1150,9 @@ test('a hand save the agent never read, made before its limits op, still refuses
     baseRevision: read,
     ops: [{ op: 'limits', css: 31000 }],
   })
+  assert.equal(typeof read, 'number')
   assert.equal(l2.error, true, JSON.stringify(l2.json))
+  assert.equal(l2.json.problems[0].code, 'REVISION_CONFLICT')
 })
 
 test('the limits op on a folder with no history names the next revision, and the next page write takes it', async () => {
