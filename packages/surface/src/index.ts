@@ -29,4 +29,9 @@ export type {
   SurfaceEvent,
   SurfaceStream,
 } from './types.ts'
-export { DESCRIBE_VERSION, ORDER_RULES, describeSurface } from './describe.ts'
+export {
+  DESCRIBE_VERSION,
+  OUTLINE_VERSION,
+  ORDER_RULES,
+  describeSurface,
+} from './describe.ts'
