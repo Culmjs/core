@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A `message` field keeps its `input`.** `{ name: "message", input: "password" }` was drawn as a cleartext `<textarea>`. A `message` is a textarea only when it has no `input` or `input: "text"`; any other input (`password`, `email`, `search`, `number`, `date`) is drawn as that input.
 - **Fonts cover the scripts a site writes in.** A Google family named in `setFonts` is fetched with the `latin-ext`, `vietnamese`, `cyrillic`, `greek`, `arabic`, `hebrew`, `devanagari` and `thai` subsets that the site's text touches, each as `<weight>[-italic]-<subset>.woff2` with its `unicode-range` in `font.json` (`range`) and in the font face; a held font is fetched again when a script the text now touches has no face. `culm check` reports text in a script no font of the site has a face for as a `fonts` finding (35 checks), and `checkSiteFont` reads four-digit weights (`100-1000.woff2`) and up to 72 files. `scriptsIn`, `coversScript` and `textOf` are exported from `@culmjs/core`.
 
+### Changed
+
+- **The surface client bundle ceiling is 139,900 bytes**, up from 139,810. `client.js` is 139,883 bytes Brotli after a `message` field kept its `input`.
+
 ## [0.0.1-beta.4] - 2026-12-10
 
 This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text, surfaces, WebMCP on Chrome 158, dark colours, `culm check`, MCP authoring and the HTML import. Most pages' CSS is smaller, and every page draws the same. It adds form controls, menu labels, a site's own dark colours, ceilings a folder site can raise, minified island modules, read tools that return text, and surface layouts. It raises three ceilings: `sharedScripts`, the tool script and the surface client bundle. Some documents that beta.3 accepted are now refused; they are listed under **Compatibility**.
