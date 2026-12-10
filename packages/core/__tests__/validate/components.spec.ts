@@ -931,3 +931,67 @@ test('a radio is refused when a component use in its form posts under the same n
   // different posted names stay valid
   assert.deepEqual(v(RADIO, { name: 'email' }), [])
 })
+
+test('a use that puts two of a tip, a spotlight and a cursor pattern on one part is refused, as an authored node is', () => {
+  const spot = { size: 300, color: 'brand', strength: 0.5 }
+  const pat = { tile: 'dots', color: 'ink', strength: 20, cursor: 'glow' }
+  const part = (props: object, style?: object) =>
+    n({
+      id: 'b',
+      kind: 'box',
+      name: 'b',
+      slot: {},
+      props,
+      ...(style && { style }),
+    })
+  const v = (root: Node, use: object, extra: Partial<Comp> = {}) =>
+    pc(
+      validateSite(
+        withComps(
+          [using(use)],
+          comp('card', node('root', 'box', [root]), {
+            props: [],
+            variants: [],
+            ...extra,
+          }),
+        ),
+        reg,
+      ),
+    )
+  // an override adds the second
+  assert.deepEqual(
+    v(part({ tip: 'Help' }), {
+      overrides: { b: { style: { base: { spotlight: spot } } } },
+    }),
+    [['INVALID_NODE', 'i1', 'parts.b.props.tip']],
+  )
+  assert.deepEqual(
+    v(part({ pattern: pat }), { overrides: { b: { props: { tip: 'Help' } } } }),
+    [['INVALID_NODE', 'i1', 'parts.b.props.tip']],
+  )
+  // a variant a set value picks adds the second
+  const glow = {
+    props: [
+      { key: 'glow', label: 'Glow', type: 'choice', options: ['off', 'on'] },
+    ],
+    variants: [
+      {
+        when: { glow: 'on' },
+        patch: { b: { style: { hover: { spotlight: spot } } } },
+      },
+    ],
+  } as Partial<Comp>
+  assert.deepEqual(v(part({ tip: 'Help' }), { set: { glow: 'on' } }, glow), [
+    ['INVALID_NODE', 'i1', 'parts.b.props.tip'],
+  ])
+  assert.deepEqual(v(part({ tip: 'Help' }), {}, glow), [])
+  // one effect stays valid, whichever side brings it
+  assert.deepEqual(
+    v(part({}), { overrides: { b: { style: { base: { spotlight: spot } } } } }),
+    [],
+  )
+  assert.deepEqual(
+    v(part({ tip: 'Help' }), { overrides: { b: { props: { tip: 'Other' } } } }),
+    [],
+  )
+})

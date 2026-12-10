@@ -92,7 +92,7 @@ This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text
 - The Markdown twin of an `llms: true` site with a `pre` or two adjacent links changes.
 - **Documents that beta.3 accepts and beta.4 refuses:**
   - on a surface: `props.track`, `follow` and `spotlight` (`surface.cursor`); `tag`, `bind.tag`, `chunk`, `showFirst`, `done` and `busy` (`surface.trigger`). A stored surface document that holds one of them no longer restores. `pulse`, a pattern `drift` and `transition` stay allowed;
-  - a node with two of `props.tip`, `spotlight` and a `pattern.cursor`, which all draw in the node's `::after`;
+  - a node with two of `props.tip`, `spotlight` and a `pattern.cursor`, which all draw in the node's `::after`, also when a component use brings the second: its overrides, its set values or a variant they pick, beside an effect the component's part holds;
   - a state named `tag` under a node that sets `props.tag` or `bind.tag`, and a state named `chunk` under a list that sets `chunk`;
   - a `follow` on a node that has its own `props.track` that sits under a tracked container or is a component root (beta.3 already refused it elsewhere);
   - an island act with a blank `description`, a blank input `label` or one with `<` or `>`, or a key other than `name`, `description`, `class` and `input`. An act's `confirm` was silently dropped before; it is now refused;
@@ -107,7 +107,7 @@ This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text
 - **Split text.** A text that cannot be split plays no motion and stays static, as in 0.0.1-beta.3, and `unitHover` lifts nothing on it. A split is refused for math, SVG, a decorated run other than a plain solid underline, Arabic or Mongolian letters, more than 2,000 elements, Latin text inside a `dir="rtl"` block, or a unit that would change line; a words or letters split (more often under `balance`) may be refused when a punctuation mark after a word would end a line, which depends on the width.
 - **Forms.** A form with a `checkbox` or `radio` field is not a WebMCP tool. A static form posts under four names only (`name`, `email`, `subject` and `message`), and a checkbox or radio needs one to itself, so a static form holds at most four such fields. Surfaces refuse `select`, `checkbox`, `radio`, `min`, `max` and `step` (`surface.control`); a `date` field is allowed.
 - **`describeSurface`** lists every block the profile names, also one whose looks hold a setting a surface refuses.
-- **Component instances.** The refusals of two of `tip`, `spotlight` and `pattern.cursor`, and of a state named like a tool prop above it, do not look through a component instance or its overrides. Those forms still pass validation, and collide when the page runs, as in beta.3.
+- **Component instances.** The refusal of a state named like a tool prop above it does not look through a component instance or its overrides. Such a state still passes validation, and collides when the page runs, as in beta.3.
 - **`culm check`** does not see a stroke that crosses only the head or foot of a stamp's ring glyphs.
 - **Client bundle.** `client.js` is 139,819 bytes Brotli against a ceiling of 139,820: 1 byte of room.
 
