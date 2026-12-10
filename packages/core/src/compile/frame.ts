@@ -245,10 +245,11 @@ export function compileFrame(
   walk(input.node, n => {
     if (typeof n.id === 'string') usedIds.add(n.id)
     const { when, ...layers } = n.style ?? {}
+    // not validated yet: a malformed style is left to `compilePage` below
     follows ||= [
       ...Object.values(layers),
-      ...(when ?? []).map(w => w.decl),
-    ].some(d => d.follow)
+      ...(Array.isArray(when) ? when : []).map(w => w?.decl),
+    ].some(d => d?.follow)
   })
   let rootId = 'homeroot'
   for (let i = 0; usedIds.has(rootId); i++)

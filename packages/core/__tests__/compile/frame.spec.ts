@@ -243,3 +243,19 @@ test('compileFrame lifts a node from a grid and lets a follow stand in a frame o
   const plain = frame(dot())
   assert.equal(plain.ok && plain.svg, PLAIN_DOT_SVG)
 })
+
+test('compileFrame takes an absent style layer, and leaves a malformed one to validation', () => {
+  const frame = (style: unknown) =>
+    compileFrame(
+      {
+        node: { ...text('t', 'x'), style: style as Node['style'] },
+        width: 100,
+        height: 100,
+        look: LOOK,
+      },
+      { registry: reg },
+    )
+  assert.equal(frame({ base: undefined }).ok, true)
+  for (const style of [{ base: null }, { when: 5 }, { when: [null] }])
+    assert.equal(frame(style).ok, false, JSON.stringify(style))
+})
