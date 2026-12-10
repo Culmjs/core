@@ -256,3 +256,20 @@ test('withMountAsValue reads a regular expression after the parentheses of if, w
       mid,
     )
 })
+
+test('withMountAsValue reads parentheses as before inside a template that nests one in ${}', () => {
+  for (const [head, tail] of [
+    [
+      "if(g(`${`)`}`)/2>0)globalThis.x='/';",
+      ";globalThis.s='export default 1';",
+    ],
+    ["while(g(`${`)${v}`}`)/2>9){x=1}p='/';", ";s='export default 1/';"],
+  ])
+    assert.equal(
+      withMountAsValue(
+        `${head}export default function m(){return 'MOUNT'}${tail}`,
+      ),
+      `${head}var __m = function m(){return 'MOUNT'}${tail}`,
+      head,
+    )
+})
