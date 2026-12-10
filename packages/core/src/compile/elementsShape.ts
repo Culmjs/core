@@ -394,7 +394,8 @@ function renderScenePrimitives(
         ? m.fill
         : parentPaint.fill !== undefined
           ? (parentPaint.fill as ShapePaint)
-          : stroke
+          : // only a mark's own stroke leaves it unfilled; a shape's stroke keeps the brand fill of its arc, wave or closed curve
+            'stroke' in m && m.stroke
             ? 'none'
             : 'brand'
     const mp = paint(
