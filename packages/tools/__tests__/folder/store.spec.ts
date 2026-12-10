@@ -1151,3 +1151,55 @@ test("the server's own file is edited under the lock from the file as it is, and
     '{\n  "plugins": [],\n  "out": "site"\n}\n',
   )
 })
+
+test("a commit of the server's own file that fails after the write puts the file back, unless a person saved it since", async () => {
+  for (const later of [false, true]) {
+    let fail = false
+    let dir = ''
+    const o = await open(two(), {
+      after: n => {
+        if (!fail || n !== 7) return
+        fail = false
+        if (later)
+          writeFileSync(
+            join(dir, 'culm.json'),
+            '{\n  "plugins": [],\n  "out": "site"\n}\n',
+          )
+        throw new Error('disk full')
+      },
+    })
+    dir = o.dir
+    const before = readFileSync(join(dir, 'culm.json'), 'utf8')
+    const h = await headOf(o.store)
+    fail = true
+    await assert.rejects(
+      o.store.commit(SITE, {
+        expected: h.revision,
+        doc: h.doc,
+        key: 'l',
+        request: 'l',
+        result: {
+          ok: true,
+          revision: 0,
+          created: [],
+          changed: [],
+          pages: [],
+          notes: [],
+        },
+        own: {
+          path: 'culm.json',
+          edit: (t: string) =>
+            t.replace('"out"', '"limits": { "css": 24000 },\n  "out"'),
+        },
+      } as Parameters<SiteStore['commit']>[1]),
+      /disk full/,
+    )
+    assert.equal(
+      readFileSync(join(dir, 'culm.json'), 'utf8'),
+      later ? '{\n  "plugins": [],\n  "out": "site"\n}\n' : before,
+      later ? 'the later save is kept' : 'the ceiling is put back',
+    )
+    // the save is a hand edit, named as the next revision
+    assert.equal((await headOf(o.store)).revision, h.revision + (later ? 1 : 0))
+  }
+})

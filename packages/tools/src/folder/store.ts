@@ -500,13 +500,12 @@ export async function fileStore(
     for (const n of await numbers())
       if (n > now2.revision) await rm(recPath(n), { force: true })
     if (await exists(journalPath)) {
-      let paths: unknown
+      let paths: unknown, own: unknown
       try {
-        paths = (
-          JSON.parse(await readFile(journalPath, 'utf8')) as {
-            paths: unknown
-          }
-        ).paths
+        ;({ paths, own } = JSON.parse(await readFile(journalPath, 'utf8')) as {
+          paths: unknown
+          own?: unknown
+        })
       } catch {
         return // a journal that does not parse is not guessed at
       }
@@ -519,11 +518,19 @@ export async function fileStore(
           'Cannot recover shader files through an unsafe effects/ folder.',
         )
       for (const p of Array.isArray(paths) ? paths : []) {
-        // culm.json is the person's (it says which plugins run): recovery never writes or removes it, whatever path lands on it
-        if (typeof p !== 'string' || !safe(p) || (await isCulmJson(p))) continue
-        if (!(await realFolders(p))) continue
+        if (typeof p !== 'string' || !safe(p)) continue
         const h = now2.rec.files[p]
-        await projectFile(p, h ? await blobText(h) : undefined)
+        const cfg = await isCulmJson(p)
+        // culm.json is the person's (it says which plugins run): recovery puts it back only while it still holds the server's own edit (the limits op), so a later save is kept, and never removes it
+        if (
+          cfg &&
+          (p !== 'culm.json' ||
+            !h ||
+            own !== sha(await readFile(join(dir, p), 'utf8').catch(() => '')))
+        )
+          continue
+        if (!(await realFolders(p))) continue
+        await projectFile(p, h ? await blobText(h) : undefined, cfg)
       }
       await rm(journalPath, { force: true })
     }
@@ -845,7 +852,10 @@ export async function fileStore(
           : c.result
         try {
           // 5. the journal
-          await put(journalPath, JSON.stringify({ paths }))
+          await put(
+            journalPath,
+            JSON.stringify({ paths, ...(c.own && { own: sha(own!) }) }),
+          )
           hook(5)
           // 6. blobs, then each file through a temporary name and a rename
           await blobs(next)
