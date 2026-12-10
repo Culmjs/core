@@ -199,6 +199,9 @@ export function hostMotion(
                 fx.setKeyframes(keys)
                 fx.updateTiming(timing)
               }
+              // a refused split's tracks move the text itself: add them to its own filter, rotate or follow rather than replace them
+              if (member == owner && keys[0].opacity == null)
+                fx.composite = 'add'
               if (interactive && !id && timing.id) shifts.push(fx)
               if (origin != null) a.startTime = origin
               if (scrub || !visible) a.pause()

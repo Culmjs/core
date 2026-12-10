@@ -38,14 +38,17 @@ async function open(
         `<style>html,body{margin:0}h2{font:48px/1.4 Arial;margin:0}</style></head>`,
     ),
   )
+  const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
   const p = await browser.newPage()
   try {
     await p.answer(async u =>
       u === url
         ? { type: 'text/html', body: html }
-        : u === url + 'favicon.ico'
-          ? { type: 'image/x-icon', body: '' }
-          : undefined,
+        : files.has(u)
+          ? { type: 'text/javascript', body: files.get(u)! }
+          : u === url + 'favicon.ico'
+            ? { type: 'image/x-icon', body: '' }
+            : undefined,
     )
     await p.setViewport(800, 600)
     await p.setReducedMotion(reduced)
@@ -577,6 +580,92 @@ test('a scroll-scrubbed refused split keeps its animations as the page scrolls',
       assert.ok(ops[0] < ops[2], JSON.stringify(ops))
     },
   )
+})
+
+test('a refused split that blurs in keeps the text’s own filter', async () => {
+  const title = text('title', '', {
+    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
+    style: { base: { filter: { grayscale: 1 } } },
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'letters',
+          from: { blur: 8 },
+          to: { blur: 0 },
+          durationMs: 300,
+          ease: 'linear',
+        },
+      ],
+    },
+  } as Partial<Node>)
+  await open([title], async p => {
+    await p.evaluate(wait(900))
+    const f = await p.evaluate<string>(
+      `getComputedStyle(document.querySelector('h2')).filter`,
+    )
+    assert.match(f, /grayscale\(1\)/)
+  })
+})
+
+test('a refused split that grows in ends at its own size', async () => {
+  const title = text('title', '', {
+    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'letters',
+          from: { scale: 0.5 },
+          to: { scale: 1 },
+          durationMs: 300,
+          ease: 'linear',
+        },
+      ],
+    },
+  } as Partial<Node>)
+  await open([title], async p => {
+    await p.evaluate(wait(900))
+    const w = await p.evaluate<string>(
+      `(() => { const h = document.querySelector('h2'); return h.getBoundingClientRect().width / h.offsetWidth })()`,
+    )
+    assert.ok(Math.abs(Number(w) - 1) < 0.01, w)
+  })
+})
+
+test('a refused split that rotates in keeps the text’s own follow rotate', async () => {
+  const title = text('title', '', {
+    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
+    style: { base: { follow: { rotate: 20 } } },
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'letters',
+          from: { rotateDeg: 0 },
+          to: { rotateDeg: 20 },
+          durationMs: 300,
+          ease: 'linear',
+        },
+      ],
+    },
+  } as Partial<Node>)
+  const stage: Node = {
+    ...node('stage', 'column', [title]),
+    props: { track: true },
+    style: {
+      base: { width: { n: 400, unit: 'px' }, margin: [200, 0, 0, 300] },
+    },
+  } as Node
+  await open([stage], async p => {
+    await p.evaluate(wait(900))
+    // the pointer host writes --pdx on the tracked container; set it as the host would at the right edge
+    const r = await p.evaluate<string>(
+      `(() => { document.querySelector('[data-track]').style.setProperty('--pdx', '1'); return getComputedStyle(document.querySelector('h2')).rotate })()`,
+    )
+    // the follow adds its 20deg on top of the entrance's 20deg
+    assert.ok(parseFloat(r) > 30, r)
+  })
 })
 
 test('a loop that remounts pauses again while it is off-screen', async () => {
