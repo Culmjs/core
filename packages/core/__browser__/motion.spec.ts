@@ -201,3 +201,27 @@ test('a per-unit hover lifts only the letter under the pointer', async () => {
     )
   })
 })
+
+test('a loop that remounts pauses again while it is off-screen', async () => {
+  const far: Node = {
+    ...node('spacer', 'box'),
+    style: { base: { height: { n: 100, unit: 'vh' } } },
+  }
+  const far2 = { ...far, id: 'spacer2', name: 'spacer2' }
+  await open([slider(), far, far2], async p => {
+    await p.evaluate(wait(500))
+    await p.evaluate(`scrollTo(0,1200)`)
+    await p.evaluate(wait(300))
+    await p.setReducedMotion(true)
+    await p.setReducedMotion(false)
+    await p.evaluate(wait(500))
+    const states = `document.getAnimations().map(a=>a.playState)`
+    const off = await p.evaluate<string[]>(states)
+    // Off-screen the loop holds no running animation (it may hold none at all)...
+    assert.ok(!off.includes('running'), `${off}`)
+    // ...and a loop that was only dead would pass that: back in view it runs.
+    await p.evaluate(`scrollTo(0,0)`)
+    await p.evaluate(wait(500))
+    assert.ok((await p.evaluate<string[]>(states)).includes('running'))
+  })
+})

@@ -133,7 +133,7 @@ export function hostMotion(
         duration = s.duration,
         restore: (() => void) | void,
         sizes: ResizeObserver | undefined
-      let resume = entered ? Infinity : -1,
+      let resume = entered && !s.loop ? Infinity : -1,
         runs = 0
       const animations: Animation[] = [],
         owned = new Map<number[] | Animation, Animation>(),
@@ -312,7 +312,7 @@ export function hostMotion(
         scrub && syncView())
       if (parts && !RO) return
       if (fonts) on(fonts, 'loadingdone', re)
-      if (entered)
+      if (entered && !s.loop)
         return (parts && on(doc, 'visibilitychange', drive), void play())
       let intersecting: boolean | undefined,
         active = tr === 'enter-view' || tr === 'load',
