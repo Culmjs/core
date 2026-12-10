@@ -176,7 +176,7 @@ async function setTools(
         err('The name does not match the site name. Nothing was changed.\n')
         return 1
       }
-      out(shown)
+      out(`${shown}\n`)
     } else {
       const confirm = terminalConfirm(
         name,

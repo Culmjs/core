@@ -868,7 +868,8 @@ test('culm agents on --name: culm.json’s consent stands in for the terminal; t
   const on = await named(dir, 'Sample app')
   assert.equal(on.code, 0, on.err)
   assert.match(on.out, /highlight {2}page .*Highlight the bar of one row\./)
-  assert.match(on.out, /Tools are on\./)
+  // the count ends its own line
+  assert.match(on.out, /^Tools are on\./m)
   assert.match(await siteText(dir), /"tools": true/)
   assert.ok((await revisions(dir)).length > had)
 
