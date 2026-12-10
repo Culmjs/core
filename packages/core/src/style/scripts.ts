@@ -1,19 +1,51 @@
 import type { FontRef, Node } from '../document/index.ts'
 import { heldFont, type SiteFont, type SiteFonts } from './fonts.ts'
 
+const hex = (s: string, fill: string) => parseInt(s.replaceAll('?', fill), 16)
+/** True when the code point is in a CSS `unicode-range` list. */
+const inRange = (ranges: string, cp: number): boolean =>
+  ranges.split(',').some(r => {
+    const [lo, hi] = r.trim().slice(2).split('-') as [string, string?]
+    return hex(lo, '0') <= cp && cp <= hex(hi ?? lo, 'F')
+  })
+
+// The `unicode-range` of Google's `latin` and `latin-ext` blocks (copied from a css2 reply). The two overlap (U+0131, U+0152-0153 and more are in
+// latin), so text needs latin-ext only for what is in its range and not in latin's.
+const LATIN =
+  'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD'
+const LATIN_EXT =
+  'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF'
+const ext = (text: string) =>
+  [...text].some(c => {
+    const cp = c.codePointAt(0)!
+    return inRange(LATIN_EXT, cp) && !inRange(LATIN, cp)
+  })
+const within = (re: RegExp) => (text: string) => re.test(text)
+
 /**
- * The scripts a Google family comes split into besides latin, in the order of the stylesheet's subsets: the text each one is for, and one
+ * The scripts a Google family comes split into besides latin, in the order of the stylesheet's subsets: whether a text touches it, and one
  * letter of it that a face's `unicode-range` must hold for the face to cover it.
  */
-const SCRIPTS: Record<string, [text: RegExp, probe: number]> = {
-  'latin-ext': [/[Ā-ɏḀ-ỿⱠ-Ɀ꜠-ꟿ]/, 0x141],
-  vietnamese: [/[ĂăĐđĨĩŨũƠơƯưẠ-ỹ]/, 0x1ea1],
-  cyrillic: [/[Ѐ-ӿ]/, 0x416],
-  greek: [/[Ͱ-Ͽ]/, 0x3b1],
-  arabic: [/[؀-ۿݐ-ݿﭐ-﷿ﹰ-ﻼ]/, 0x627],
-  hebrew: [/[֐-׿]/, 0x5d0],
-  devanagari: [/[ऀ-ॿ]/, 0x905],
-  thai: [/[฀-๿]/, 0xe01],
+const SCRIPTS: Record<
+  string,
+  [touches: (text: string) => boolean, probe: number]
+> = {
+  'latin-ext': [ext, 0x141],
+  vietnamese: [
+    within(
+      /[\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]/,
+    ),
+    0x1ea1,
+  ],
+  cyrillic: [within(/[\u0400-\u04FF]/), 0x416],
+  greek: [within(/[\u0370-\u03FF]/), 0x3b1],
+  arabic: [
+    within(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFC]/),
+    0x627,
+  ],
+  hebrew: [within(/[\u0590-\u05FF]/), 0x5d0],
+  devanagari: [within(/[\u0900-\u097F]/), 0x905],
+  thai: [within(/[\u0E00-\u0E7F]/), 0xe01],
 }
 
 /** What a text or button node says. */
@@ -26,19 +58,12 @@ export const textOf = (n: Node): string =>
 
 /** The scripts other than latin that a text touches. */
 export const scriptsIn = (text: string): string[] =>
-  Object.keys(SCRIPTS).filter(s => SCRIPTS[s]![0].test(text))
-
-const hex = (s: string, fill: string) => parseInt(s.replaceAll('?', fill), 16)
+  Object.keys(SCRIPTS).filter(s => SCRIPTS[s]![0](text))
 
 /** True when a face of the font has a `unicode-range` that holds the script. A face with none is latin. */
 export const coversScript = (font: SiteFont, script: string): boolean => {
   const probe = SCRIPTS[script]?.[1] ?? -1
-  return font.files.some(f =>
-    f.range?.split(',').some(r => {
-      const [lo, hi] = r.trim().slice(2).split('-') as [string, string?]
-      return hex(lo, '0') <= probe && probe <= hex(hi ?? lo, 'F')
-    }),
-  )
+  return font.files.some(f => f.range && inRange(f.range, probe))
 }
 
 /** True when a held font among the refs covers the script. */

@@ -157,6 +157,26 @@ test('text in no other script than latin fetches the latin face alone, and latin
   ])
 })
 
+test("the batch's own text counts: setFonts and an addPage with an Arabic title in one batch, on a site with no such text, fetch the arabic subset", async () => {
+  const { dir, doc, o } = await site()
+  const r = await fetchFor(
+    dir,
+    doc,
+    [
+      ...set({ google: 'Amiri', weights: [400] }),
+      { op: 'addPage', title: 'من نحن', slug: 'about' },
+    ],
+    o,
+  )
+  assert.ok(r.ok)
+  assert.deepEqual((await readdir(join(dir, 'fonts/amiri'))).sort(), [
+    '400-arabic.woff2',
+    '400.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+})
+
 test('a held latin-only font is fetched again when the text now needs another script, and left alone when it already has it', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)

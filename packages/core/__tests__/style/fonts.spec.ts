@@ -148,6 +148,9 @@ test('checkSiteFont keeps a valid range and refuses "U+0600-06FF;}"', () => {
   for (const bad of [
     'U+0600-06FF;}',
     'U+0600-06FF}',
+    'U+0600,',
+    'U+0600, ',
+    'U+0600,,U+0700',
     '',
     'U+',
     'U+0600-',
@@ -184,7 +187,11 @@ test('scriptsIn names the scripts a text touches, latin and punctuation none', (
   assert.deepEqual(scriptsIn('Hello, world 123 — “quoted”'), [])
   assert.deepEqual(scriptsIn('مرحبا Привет'), ['cyrillic', 'arabic'])
   assert.deepEqual(scriptsIn('Łódź'), ['latin-ext'])
-  assert.deepEqual(scriptsIn('Việt'), ['latin-ext', 'vietnamese'])
+  assert.deepEqual(scriptsIn('Ăn'), ['latin-ext', 'vietnamese'])
+  assert.deepEqual(scriptsIn('Việt'), ['vietnamese'])
+  // Google's latin block already holds these, so French and Turkish dotless i need no latin-ext
+  for (const t of ['cœur', 'œuvre', 'Œuvre ı € “quoted” – ™'])
+    assert.deepEqual(scriptsIn(t), [], t)
   assert.deepEqual(scriptsIn('שלום α ก नमस्ते'), [
     'greek',
     'hebrew',

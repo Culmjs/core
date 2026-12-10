@@ -927,6 +927,21 @@ test('check names text no held face covers: Latin-only fonts and Arabic text is 
   assert.match(hit.fix ?? '', /setFonts/)
 })
 
+test("fonts finding: French text, whose letters Google's latin block holds, gives none on a latin font; a letter only latin-ext holds does", () => {
+  const at = (said: string) => {
+    const root = page(text('a', said))
+    return only(
+      run([], root, {
+        doc: docOf(root, { fonts: ['up:amiri'] }),
+        held: heldFont(undefined),
+      }),
+      'fonts',
+    )
+  }
+  assert.deepEqual(at('cœur, œuvre et l\u2019été'), [])
+  assert.deepEqual(at('Łódź'), [[2, 1280, ['a']]])
+})
+
 test('fonts finding: none when a held face covers the script, when the site holds no font of its own, or when the text is Latin', () => {
   const root = page(text('a', 'مرحبا'))
   const arabic = heldFont(undefined, 'U+0600-06FF, U+0750-077F')

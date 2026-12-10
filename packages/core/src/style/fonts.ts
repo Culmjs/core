@@ -481,7 +481,7 @@ export const fontSlug = (family: string): string =>
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const FILE = /^\d{3,4}(-\d{3,4})?(-[a-z]+)*\.woff2$/
-const RANGE = /^(U\+[\dA-F?]{1,6}(-[A-F\d]{1,6})?(, ?|$))+$/i
+const RANGE = /^(U\+[\dA-F?]{1,6}(-[\dA-F]{1,6})?(, ?(?=U)|$))+$/i
 const isW = (n: unknown): n is number =>
   typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 1000
 

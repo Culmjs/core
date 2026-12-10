@@ -717,7 +717,7 @@ export async function fetchFor(
         },
       ],
     }
-  // latin always; the other subsets only where the site's text touches them (text written later is for `culm check`)
+  // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
   const said: string[] = []
   for (const r of [
     ...doc.pages.map(p => p.root),
@@ -726,6 +726,8 @@ export async function fetchFor(
     ...(doc.components ?? []).map(c => c.root),
   ])
     walk(r, n => said.push(textOf(n)))
+  // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
+  said.push(JSON.stringify(ops))
   const need = new Set(['latin', ...scriptsIn(said.join(' '))])
   const wantIcons = [...iconNames(doc, ops)].filter(
     ([n]) => !Object.hasOwn(heldAll.icons, n),
