@@ -277,6 +277,11 @@ export async function fileStore(
   /** The number, and the files, that `head` named for a hand edit over revision `over`, until the next commit records it. A number names one set of files only: a later save is named anew. */
   let outside:
     { n: number; files: Record<string, string>; over: number } | undefined
+  /** Each number this store named for a hand edit, with its files. Another store may commit other files under one, so a head revision this store named for other files is named anew. */
+  const namedFor = new Map<number, Record<string, string>>()
+  /** Whether revision `n` holds `files` as far as this store named it. */
+  const heldAs = (n: number, files: Record<string, string>) =>
+    sameFiles(namedFor.get(n) ?? files, files)
   const seen = (n: number) => (last = Math.max(last, n))
   const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
 
@@ -603,7 +608,8 @@ export async function fileStore(
       if (st.kind === 'ok') {
         pending = undefined
         const files = hashes(mineOf(loaded))
-        if (sameFiles(files, st.rec.files)) {
+        for (const n of namedFor.keys()) if (n < st.revision) namedFor.delete(n)
+        if (sameFiles(files, st.rec.files) && heldAs(st.revision, files)) {
           outside = undefined
           seen(st.revision)
           return { revision: st.revision, doc: loaded.doc, ...readSet }
@@ -615,6 +621,7 @@ export async function fileStore(
             files,
             over: st.revision,
           }
+        namedFor.set(outside.n, files)
         seen(outside.n)
         // stamped even without the GPU: a commit that failed on a later save records it under this number, and a second reader of this edit must not pass
         return {
@@ -720,7 +727,7 @@ export async function fileStore(
         } else {
           head = st.revision
           const f = hashes(mine)
-          if (!sameFiles(f, st.rec.files)) {
+          if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
             const named = outside?.over === st.revision ? outside : undefined
             outside = undefined
             head =

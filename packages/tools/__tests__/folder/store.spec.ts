@@ -1318,3 +1318,38 @@ test('a save during the publication, of a file the commit writes or of culm.json
     )
   }
 })
+
+test('a number one store named for a hand save is refused once another store has committed under it', async () => {
+  const { dir, registry, store: a } = await open(two())
+  const b = await fileStore(dir, registry)
+  const r0 = (await headOf(a)).revision
+  assert.ok((await apply(a, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok)
+  hand(dir, 'Mine', 'Hand')
+  await headOf(a)
+  hand(dir, 'Hand', 'Again')
+  const seenByA = (await headOf(a)).revision
+  // the other store had not read the first save, so it names the second by the next number
+  const m = (await headOf(b)).revision
+  assert.ok(
+    (await apply(b, registry, req(m, 'b', [set('a1', 'B', { page: 'about' })])))
+      .ok,
+  )
+  // a reader of a's number did not see b's write
+  const stale = await apply(
+    a,
+    registry,
+    req(seenByA, 'c', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.equal(codeOf(stale), 'REVISION_CONFLICT')
+  assert.ok(readFileSync(join(dir, 'pages/about.json'), 'utf8').includes('"B"'))
+  const now = (await headOf(a)).revision
+  assert.ok(
+    (
+      await apply(
+        a,
+        registry,
+        req(now, 'd', [set('a1', 'Y', { page: 'about' })]),
+      )
+    ).ok,
+  )
+})
