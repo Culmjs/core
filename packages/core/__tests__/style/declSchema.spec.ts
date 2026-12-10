@@ -40,6 +40,18 @@ test('each listed option of a one-of decl passes, and another word fails', () =>
   }
 })
 
+/** `v` once for each number in it, that number moved a hair up. */
+const nudged = (v: unknown): unknown[] =>
+  typeof v === 'number'
+    ? [v + 1e-10]
+    : Array.isArray(v)
+      ? v.flatMap((x, i) => nudged(x).map(y => v.with(i, y)))
+      : v && typeof v === 'object'
+        ? Object.entries(v).flatMap(([k, x]) =>
+            nudged(x).map(y => ({ ...v, [k]: y })),
+          )
+        : []
+
 // The schema may be looser than `check`, never stricter.
 test('the schema accepts whatever check accepts', () => {
   const n = [-2000, -400, -100, -1, -0.1, 0, 0.1, 0.15, 0.35, 0.5, 1, 1.5]
@@ -47,6 +59,10 @@ test('the schema accepts whatever check accepts', () => {
   const probes: unknown[] = [
     ...n,
     ...big,
+    // a computed number can be a hair off a whole one, which `check` takes
+    1 + 1e-10,
+    0.57 * 100,
+    { what: 'all', ms: 200, ease: 'smooth', delay: 100 + 1e-10 },
     true,
     false,
     'nope',
@@ -70,8 +86,10 @@ test('the schema accepts whatever check accepts', () => {
     [{ min: 'fit', max: { n: 1, unit: 'vw' } }],
     [['.', 'a-1']],
   ]
+  const refused: string[] = []
   for (const k of keys)
-    for (const v of probes)
-      if (PROPS[k].check(v) !== undefined)
-        assert.ok(accepts(k, v), `${k} refuses ${JSON.stringify(v)}`)
+    for (const v of [...probes, ...nudged(PROPS[k].example)])
+      if (PROPS[k].check(v) !== undefined && !accepts(k, v))
+        refused.push(`${k} ${JSON.stringify(v)}`)
+  assert.deepEqual(refused, [])
 })

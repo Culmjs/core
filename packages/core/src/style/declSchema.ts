@@ -28,11 +28,6 @@ const num = (minimum: number, maximum: number): Schema => ({
   minimum,
   maximum,
 })
-const int = (minimum: number, maximum: number): Schema => ({
-  type: 'integer',
-  minimum,
-  maximum,
-})
 const oneOf = (values: readonly unknown[]): Schema => ({ enum: [...values] })
 const matches = (re: RegExp): Schema => ({
   type: 'string',
@@ -175,12 +170,13 @@ export const DECL_SCHEMAS = {
     obj({ style: matches(STYLE_ID_RE) }),
     obj(shadowParts),
   ),
-  // no multipleOf for a step of 0.05: a validator's float division refuses values `check` takes
+  // A whole number or a step is only bounded here (also weight, order, z, textStroke.width and the like): `check` takes a
+  // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.
   opacity: num(0, 1),
   label: { const: true },
   font: matches(FONT_RE),
   size: num(8, 240),
-  weight: { ...int(100, 900), multipleOf: 100 },
+  weight: num(100, 900),
   lineHeight: num(0.8, 4),
   letterSpacing: num(-0.1, 0.5),
   italic: bool,
@@ -199,7 +195,7 @@ export const DECL_SCHEMAS = {
   }),
   textStroke: obj(
     {
-      width: { ...num(0.5, 4), multipleOf: 0.5 },
+      width: num(0.5, 4),
       color,
       hollow: bool,
     },
@@ -209,7 +205,7 @@ export const DECL_SCHEMAS = {
   fitWidth: bool,
   upper: bool,
   textAlign: word('textAlign'),
-  order: int(-50, 50),
+  order: num(-50, 50),
   float: word('float'),
   sticky: { const: 'top' },
   pin: word('pin'),
@@ -218,7 +214,7 @@ export const DECL_SCHEMAS = {
   hidden: bool,
   position: word('position'),
   inset: some(Object.fromEntries(SIDES.map(side => [side, offset]))),
-  z: int(-10, 100),
+  z: num(-10, 100),
   move: obj({ x: offset, y: offset }),
   rotate: num(-360, 360),
   scale: num(0.1, 3),
@@ -257,7 +253,7 @@ export const DECL_SCHEMAS = {
   fade: word('fade'),
   mask: obj({
     edge: oneOf(['top', 'right', 'bottom', 'left', 'radial']),
-    strength: int(5, 100),
+    strength: num(5, 100),
   }),
   cut: obj(
     {
@@ -272,14 +268,14 @@ export const DECL_SCHEMAS = {
     'min',
     'max',
   ]),
-  textColumns: int(1, 4),
-  clampLines: int(1, 10),
+  textColumns: num(1, 4),
+  clampLines: num(1, 10),
   balance: bool,
   grain: num(0, 1),
-  pulse: obj({ kind: oneOf(['ping', 'beat']), ms: int(600, 4000) }),
-  spotlight: obj({ size: int(40, 1600), color, strength: num(0.05, 1) }),
+  pulse: obj({ kind: oneOf(['ping', 'beat']), ms: num(600, 4000) }),
+  spotlight: obj({ size: num(40, 1600), color, strength: num(0.05, 1) }),
   reveal: bool,
-  side: int(160, 480),
+  side: num(160, 480),
   follow: some({
     x: num(-200, 200),
     y: num(-200, 200),
@@ -290,9 +286,9 @@ export const DECL_SCHEMAS = {
   transition: obj(
     {
       what: oneOf(Object.keys(TRANSITIONS)),
-      ms: int(0, 2000),
+      ms: num(0, 2000),
       ease: oneOf(Object.keys(EASES)),
-      delay: int(0, 2000),
+      delay: num(0, 2000),
     },
     ['what', 'ms', 'ease'],
   ),

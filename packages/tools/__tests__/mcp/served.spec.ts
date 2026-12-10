@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3305
+const DESCRIBE_REPLY = 3323
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -345,7 +345,7 @@ test('first_write_facts: the write description says what a first write needs, an
 const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
   tools: [
     // default: the guide in the describe reply (the field sentence names no word, but exists only for tools)
-    'update also takes tool:{name,description,confirm?:"visitor"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >. ',
+    'update also takes tool:{name,description,confirm?:"visitor",returns?:"text"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >. ',
     "A field's props.description describes its parameter. ",
     'A person turns tools on. ',
     // full: the instructions
@@ -409,7 +409,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3305, 3001, 2701, 3305],
+    'describe reply': [3323, 3001, 2719, 3323],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -463,7 +463,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1075, 1069, 978, 967],
     'write.schema': [3472, 3394, 3390, 2688],
-    'describe reply': [3329, 3025, 2725, 3329],
+    'describe reply': [3347, 3025, 2743, 3347],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
@@ -475,10 +475,10 @@ Object.assign(FEATURE_SIZES, {
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the two ceilings of the describe reply
-  default: { tools: 388, motion: 800, gpu: 0 },
+  default: { tools: 406, motion: 800, gpu: 0 },
   full: { tools: 177, motion: 113, gpu: 43 },
   sections: { tools: 18, motion: 31, gpu: 43 },
-  'default gpu': { tools: 388, motion: 800, gpu: 892 },
+  'default gpu': { tools: 406, motion: 800, gpu: 892 },
   'full gpu': { tools: 177, motion: 113, gpu: 1191 },
   'sections gpu': { tools: 18, motion: 31, gpu: 43 },
 }

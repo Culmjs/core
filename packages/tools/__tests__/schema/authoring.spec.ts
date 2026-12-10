@@ -4,8 +4,10 @@ import {
   API_VERSION,
   createRegistry,
   defaultSiteStyles,
+  emptySite,
   insertBlock,
   LOOK_FAMILIES,
+  validateSite,
 } from '@culmjs/core'
 import type { Plugin, Registry } from '@culmjs/core'
 import { Ajv2020 } from 'ajv/dist/2020.js'
@@ -19,7 +21,8 @@ import { SCHEMES } from '../../../core/src/document/listTools.ts'
 import { LOOK_VOCAB } from '../../../core/src/style/look.ts'
 import { MARKERS } from '../../../core/src/validate/data.ts'
 import { EVENTS } from '../../../core/src/validate/states.ts'
-import { sampleProjects } from '../../../../packages-private/sample-projects/src/plugin.ts'
+import { sampleBlocks } from '../fixtures/sample-blocks.ts'
+import { LOOK } from '../../../core/__tests__/kit.ts'
 
 const check = (registry: Registry) => {
   const validate = new Ajv2020({ allErrors: true }).compile(
@@ -398,22 +401,19 @@ test('live.load.every enforces upper bound and image link prop passes schema', (
   )
 })
 
-test('every block of the sample projects passes, inserted as a page', () => {
+test('a data-bound block that validation accepts passes, inserted as a page', () => {
   const registry = createRegistry()
-  // the private package still declares plug-in API 1
-  registry.use({ ...sampleProjects, api: [API_VERSION] })
+  registry.use(sampleBlocks)
   const ok = check(registry)
-  for (const b of sampleProjects.blocks!)
+  for (const b of sampleBlocks.blocks!)
     for (const l of b.looks) {
       const made = insertBlock(registry, b.id, l.id, 'abc')
-      assert.ok(made.ok, b.id)
-      const r = ok({
-        id: 'p',
-        title: 'P',
-        slug: '/p',
-        root: { kind: 'column', children: [made.root] },
-      })
-      assert.ok(r.ok, `${b.id}/${l.id}: ${JSON.stringify(r.errors)}`)
+      assert.ok(made.ok, l.id)
+      const doc = emptySite('S', LOOK)
+      doc.pages[0]!.root.children = [made.root]
+      assert.deepEqual(validateSite(doc, registry), [], l.id)
+      const r = ok(doc.pages[0])
+      assert.ok(r.ok, `${l.id}: ${JSON.stringify(r.errors)}`)
     }
 })
 
