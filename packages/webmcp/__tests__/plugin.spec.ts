@@ -34,8 +34,15 @@ test('the shipped script runs: it registers the tools of a page', () => {
   const names: string[] = []
   const button = { checkVisibility: () => true }
   const table = [{ n: 'a', d: 'A.', i: {}, c: 'p', k: 'c' }]
+  const watched: unknown[] = []
+  const g = globalThis as { MutationObserver?: unknown }
+  g.MutationObserver = class {
+    observe = (...a: unknown[]) => watched.push(a)
+  }
   new Function('document', 'window', AGENT_SOURCE)(
     {
+      addEventListener: () => {},
+      documentElement: 'root',
       modelContext: {
         registerTool: (t: { name: string }) => names.push(t.name),
       },
@@ -45,4 +52,6 @@ test('the shipped script runs: it registers the tools of a page', () => {
     { addEventListener: () => {} },
   )
   assert.deepEqual(names, ['a'])
+  assert.deepEqual(watched, [['root', { attributes: true, subtree: true }]])
+  delete g.MutationObserver
 })

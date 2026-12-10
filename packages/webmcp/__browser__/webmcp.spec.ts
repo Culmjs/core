@@ -66,6 +66,15 @@ const attr = (selector: string, name: string) =>
 const FOCUS = `document.activeElement.outerHTML`
 const BARS = `[...document.querySelectorAll('[data-i=chart] > div')]`
 
+/** The condition holds within 500 ms: a toggle, an attribute write or a resize, then one throttled check. */
+async function within(ok: () => Promise<boolean>, what: string) {
+  for (let n = 0; n < 25; n++) {
+    if (await ok()) return
+    await sleep(20)
+  }
+  assert.fail(what)
+}
+
 const untilTrue = (p: Page, expression: string) =>
   until(() => p.evaluate<boolean>(expression), expression)
 
@@ -457,11 +466,9 @@ test('a tool inside a closed details is neither listed nor callable', async t =>
     )
   assert.equal(await listed(), false, 'listed while closed')
   await open(true)
-  // opening fires no resize
-  await p.setViewport(1200, 900)
-  await until(listed, 'not listed once open')
+  await within(async () => (await listed()) === true, 'not listed once open')
   await open(false)
-  assert.deepEqual(await run(p, 'toggleMenu'), failed('not-ready'))
+  await within(async () => (await listed()) === false, 'listed once closed')
   assert.equal(await p.evaluate(attr('[data-s-menu]', 'data-s-menu')), 'off')
 })
 
@@ -484,4 +491,35 @@ test('a scheme button with a tool sets the scheme as the visitor’s press does,
   assert.deepEqual(await run(p, 'goDark'), {})
   assert.equal(await p.evaluate(scheme), 's-scheme-dark')
   assert.equal(await p.evaluate(`localStorage.getItem('culm-scheme')`), 'dark')
+})
+
+test('a tool inside a popover is listed within 500 ms of showPopover() and unlisted within 500 ms of hidePopover()', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      // the popover's text becomes a tool's button
+      edit(
+        dir,
+        'pages/items.json',
+        ['root', 'children', 6, 'children', 3, 'children', 0],
+        {
+          id: 'popbtn',
+          kind: 'button',
+          props: { label: 'Inside' },
+          tool: {
+            name: 'insidePopover',
+            description: 'Press inside the popover.',
+          },
+          on: [{ on: 'click', do: { toggle: 'menu' } }],
+        },
+      ),
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const listed = async () => (await names(p)).includes('insidePopover')
+  const pop = (m: string) =>
+    p.evaluate(`document.querySelector('[popover]').${m}()`)
+  assert.equal(await listed(), false, 'listed while closed')
+  await pop('showPopover')
+  await within(async () => (await listed()) === true, 'not listed once open')
+  await pop('hidePopover')
+  await within(async () => (await listed()) === false, 'listed once closed')
 })

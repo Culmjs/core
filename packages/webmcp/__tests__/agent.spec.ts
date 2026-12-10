@@ -4,7 +4,9 @@ import test, { afterEach, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { hostAgent } from '../src/agentHost.ts'
 
-type Watch = { o: Observer; filter: string[] }
+type Watch = { o: Observer; filter?: string[] }
+
+let checks = 0
 
 class El extends EventTarget {
   tag: string
@@ -52,7 +54,11 @@ class El extends EventTarget {
   }
   setAttribute(n: string, v: string) {
     this.attrs[n] = v
-    for (const w of this.watches) if (w.filter.includes(n)) w.o.queue()
+    // a watch with a filter sees its own node; one without sees every descendant too
+    for (const w of this.watches)
+      if (!w.filter || w.filter.includes(n)) w.o.queue()
+    for (let a = this.parent; a; a = a.parent)
+      for (const w of a.watches) if (!w.filter) w.o.queue()
   }
   matches(sel: string) {
     if (!sel.startsWith('[')) return this.tag === sel
@@ -76,6 +82,7 @@ class El extends EventTarget {
     return this.querySelectorAll(sel)[0] ?? null
   }
   checkVisibility() {
+    checks++
     return this.shown
   }
   did(what: string) {
@@ -104,7 +111,7 @@ class Observer {
   constructor(cb: () => void) {
     this.cb = cb
   }
-  observe(node: El, opts: { attributeFilter: string[] }) {
+  observe(node: El, opts: { attributeFilter?: string[] }) {
     this.node = node
     node.watches.push({ o: this, filter: opts.attributeFilter })
   }
@@ -171,7 +178,10 @@ function boot(table: unknown, elements: El[], mc?: unknown) {
   }
   const all = (e: El): El[] => [e, ...e.kids.flatMap(all)]
   for (const e of all(root)) e.log = log
+  const doc = new EventTarget()
   const d = {
+    documentElement: root,
+    addEventListener: doc.addEventListener.bind(doc),
     querySelector: (s: string) => root.querySelector(s),
     getElementById: (id: string) => root.querySelector(`[id="${id}"]`),
     modelContext:
@@ -193,7 +203,9 @@ function boot(table: unknown, elements: El[], mc?: unknown) {
     log,
     call: (name: string, input: unknown = {}) =>
       tools.findLast(t => t.name === name)!.execute(input),
-    resize: () => w.dispatchEvent(new Event('resize')),
+    // the debounce runs after a resize
+    resize: () => (w.dispatchEvent(new Event('resize')), mock.timers.tick(99)),
+    toggle: () => doc.dispatchEvent(new Event('toggle')),
   }
 }
 
@@ -880,6 +892,64 @@ test('timeout disconnects the MutationObserver so no observer leaks', async () =
   mock.timers.tick(10_000)
   assert.deepEqual(await pending, { ok: false, reason: 'timeout' })
   assert.equal(f.form.watches.length, 0)
+})
+
+test('a toggle on the document lists a tool the debounce then finds shown', () => {
+  const b = h('button', { 'data-t': 'b' })
+  b.shown = false
+  const page = boot([entry('b', 'c')], [b])
+  b.shown = true
+  page.toggle()
+  assert.equal(page.tools.length, 0, 'not before the debounce')
+  mock.timers.tick(99)
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['b'],
+  )
+})
+
+test('an attribute written on an ancestor lists a tool the debounce then finds shown', async () => {
+  const b = h('button', { 'data-t': 'b' })
+  b.shown = false
+  const panel = h('div', {}, b)
+  const page = boot([entry('b', 'c')], [panel])
+  b.shown = true
+  panel.setAttribute('data-s-panel', 'on')
+  await flush() // the observer's microtask
+  mock.timers.tick(99)
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['b'],
+  )
+})
+
+test('a burst of 100 style writes costs one check and no new registration', async () => {
+  const a = h('button', { 'data-t': 'a' })
+  const page = boot([entry('a', 'c')], [a])
+  const before = checks
+  for (let i = 0; i < 100; i++) a.setAttribute('style', `left: ${i}px`)
+  await flush() // the observer's microtask
+  mock.timers.tick(99)
+  assert.equal(page.tools.length, 1)
+  assert.equal(page.signals.length, 1)
+  assert.equal(page.signals[0]!.aborted, false)
+  assert.ok(checks - before <= 1, `${checks - before} checks`)
+})
+
+test('a writer that never pauses cannot hold the check off', async () => {
+  const b = h('button', { 'data-t': 'b' })
+  b.shown = false
+  const page = boot([entry('b', 'c')], [b])
+  for (let t = 0; t < 1000; t += 16) {
+    if (t >= 500) b.shown = true
+    b.setAttribute('style', `left: ${t}px`)
+    await flush()
+    mock.timers.tick(16)
+  }
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['b'],
+  )
 })
 
 test('malformed null or non-object entries in #culm-tools are ignored without breaking other tools', () => {

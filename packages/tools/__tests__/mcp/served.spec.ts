@@ -356,7 +356,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     ',"tool":{"type":"object"}',
     ',"tool":{"anyOf":[{"type":"object"},{"type":"null"}]}',
     // full and sections: a ceiling in the describe reply
-    '"toolScript":3000,',
+    '"toolScript":3200,',
   ],
   motion: [
     // default: the guide in the describe reply

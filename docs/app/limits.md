@@ -282,7 +282,7 @@ The threshold is 200 tokens per session in the default profile. A figure above i
 - **Motion's result depends on one clause.** The `write` description's `, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}` (92 characters) sits in the sentence "Give motion as …". It is GPU text (ruled), is counted as GPU only and is left out without the capability. Counted as motion text as well, motion would be **870 characters, 218 tokens, over the threshold** on a GPU server.
 - The full profile's GPU guide row names `setMotion` and `motion` and is counted as GPU only, for the same reason.
 - The 43 characters left without GPU are the `gpuHostScript` and `gpuShaderData` ceilings in the full and sections `describe` replies. The default `describe` reply of a GPU server also has `features` (24 characters), counted in "All served" and not in "GPU text".
-- The 18 characters of tools text in the full and sections `describe` replies are the `toolScript` ceiling (`"toolScript":3000,`).
+- The 18 characters of tools text in the full and sections `describe` replies are the `toolScript` ceiling (`"toolScript":3200,`).
 - The full profile's tools figure is for a site with no tools, and includes the 81-character pointer to `setTool` in its `instructions`. A site with tools also gets the tools guide row and operation lines (see "Authoring text" above).
 - Not measured: the other `catalogue` replies, examples, refusals and the live-data variants.
 
@@ -357,6 +357,7 @@ Owner rulings, 2026-11-30:
 
 - WebMCP goes on to Phases 5 and 6, each phase with its own review and plan first.
 - Each tool script's limit is 3,000 bytes (was 2,500). The spike script's 2,797 bytes are within it.
+- Beta.4, owner answer 1: each tool script's limit is 3,200 bytes (was 3,000), so that the script can list a tool as soon as a `details`, popover, dialog or state reveals it.
 - Q8: a firing node inside a repeat, or hidden on every layout, is refused at validation.
 - Q7 (trial token): not answered.
 
@@ -430,6 +431,8 @@ Counts after that change: `npm test` 2,881 pass / 2 skipped; `npm run test:brows
 2026-12-09, Chrome 158 (a full Chrome, `/Applications/Google Chrome.app`): `--enable-features=WebMCPTesting` alone leaves `document.modelContext` undefined. The tests now launch with `--enable-features=WebMCPTesting,WebMCP`, which turns the API on in both 158 and HeadlessChrome 156. The table above, measured on 156, is unchanged.
 
 2026-12-09, the tool script changed: a form that waits is checked with `checkValidity()` before it waits, and an input is held to its parameter's `enum`, `minimum` and `maximum`. `byteLength(AGENT_SOURCE)` is 2,928 B (ceiling 3,000); the earlier rows above are history.
+
+Beta.4, the tool script changed: it registers again, through one throttled check, on a window `resize`, on a `toggle` anywhere in the document and on an attribute written anywhere in it, so a tool is listed as soon as a `details`, popover, dialog or state reveals it, and unlisted as soon as it is closed. The ceiling is 3,200 B (owner answer 1); `byteLength(AGENT_SOURCE)` is 3,063 B.
 
 ## `@culmjs/surface`
 

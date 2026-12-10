@@ -33,7 +33,7 @@ The script is on a built page only when that page has a tool that is drawn. `cul
 
 ## What is listed
 
-The script registers a tool when the element a visitor would press is visible by `checkVisibility()`: it and everything around it is displayed, and it is not inside a closed `details`. For a trigger-loaded tool that is the firing element; for an island's act it is the island's element. It registers again on a window `resize`, if the set of such elements has changed.
+The script registers a tool when the element a visitor would press is visible by `checkVisibility()`: it and everything around it is displayed, and it is not inside a closed `details`. For a trigger-loaded tool that is the firing element; for an island's act it is the island's element. It checks again, once at most every 99 ms, after a window `resize`, a `toggle` anywhere in the document (a `details`, a popover or a dialog opening or closing) or an attribute written anywhere in it (a state change, a style), and registers again if the set of such elements has changed.
 
 A class `read` tool carries the read-only hint and a class `send` tool the consequential hint. An island's act also carries the untrusted-content hint.
 
@@ -77,9 +77,9 @@ An unforeseen error rejects the call instead of returning a reason; an island th
 ## Limits
 
 - A call sends more than the agent's parameters. It does what the visitor's press does, so a live request is the one the page declares, made as the visitor: the fields, stored values and fixed text its `send` names, the signed-in key as `Authorization` to its own backend, and cookies when the source has `cookies: true` (only to a backend on the page's own origin). This is so whatever the tool's class. A reply that stores a value makes each live node that sends it, has already asked and does not send on submit ask again. A static form posts all its fields, not only the parameters.
-- A tool inside a popover, dialog or `details` that is closed when the page loads is not listed. Opening one fires no resize: the tool is listed only after a window resize while it is open.
+- A tool inside a popover, dialog or `details` that is closed when the page loads is not listed. It is listed within about 100 ms of the one that holds it opening, and unlisted within about 100 ms of its closing.
 - An element hidden with `visibility: hidden` or `opacity: 0` is still listed, and a call acts on it, because entrance animations start at `visibility: hidden`.
-- A tool whose element stops being visible stays listed until a window resize; a call returns `not-ready`.
+- A tool whose element stops being visible without a `toggle` or an attribute written (a stylesheet change, a node removed) stays listed until the next of those or a window resize; a call returns `not-ready`.
 - An act is listed before its island has mounted, and returns `not-ready` until it has: an island that loads when `visible` until it is within 200 pixels of the screen, `interact` until the visitor points at, presses or focuses it, `idle` until the browser is idle. An island that fails to mount stays `not-ready`.
 - `input` and `change` fire once per field, not once per keystroke.
 - A static form, and a live reply that navigates, promise no result: the document that would answer is gone.
