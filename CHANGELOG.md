@@ -26,7 +26,7 @@ This release adds features that a page or a host has to ask for: host ceilings f
 
 ### Changed
 
-- **The surface client bundle ceiling is 136,500 bytes** (was 135,000). `client.js` grew from 132,088 to 136,115 bytes Brotli (426,601 to 439,880 raw).
+- **The surface client bundle ceiling is 136,500 bytes** (was 135,000). `client.js` grew from 132,088 to 136,158 bytes Brotli (426,601 to 439,892 raw).
 - **`sharedScripts` is 20,112 bytes, up from 20,000.** The loop grew `TIMELINE_SCRIPT` from 7,214 to 7,335 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,681 to 4,802. The largest shared-script page went from 19,986 to 20,107 bytes, inside the new ceiling. `timelineScript` stays 8,192.
 - **`pointerScript` (1,500) and `toolsScript` (4,500) are new rows of `BUDGETS`.** Both scripts count in `appScripts`, and the `islandsScript` row stays 3,500 (the host grew from 2,735 to 2,761 bytes). `depth` and `appScripts` keep their defaults, 12 and 12,000, and a host may raise them.
 - **Type changes.**
