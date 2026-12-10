@@ -68,7 +68,7 @@ const SURFACES = {
 }
 // --- end look-token hooks
 
-const COLOR_NAMES = [
+export const COLOR_NAMES = [
   'brand',
   'ink',
   'bg',
@@ -222,9 +222,9 @@ const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
 const pxs = (...xs: number[]) => xs.map(x => `${x}px`).join(' ')
-const SIDES = ['top', 'right', 'bottom', 'left']
+export const SIDES = ['top', 'right', 'bottom', 'left']
 /** A signed length for an offset: px, %, ch, vh or vw, never fit or fill. */
-const OFFSET_RANGE = {
+export const OFFSET_RANGE = {
   px: [-2000, 2000],
   '%': [-100, 100],
   ch: [-200, 200],
@@ -248,7 +248,7 @@ const offset = (v: unknown): OffsetV | undefined => {
 }
 const offsetCss = (v: OffsetV) => `${v.n}${v.unit}`
 
-const POINTS = {
+export const POINTS = {
   'top-left': '0% 0%',
   top: '50% 0%',
   'top-right': '100% 0%',
@@ -267,22 +267,22 @@ export const EASES: Record<Ease, string> = {
   spring: 'cubic-bezier(0.34,1.56,0.64,1)',
   linear: 'linear',
 }
-const TRANSITIONS = {
+export const TRANSITIONS = {
   colour: 'color,background-color,border-color',
   transform: 'transform',
   opacity: 'opacity',
   size: 'width,height',
   all: 'all',
 }
-const NAME_RE = /^[a-z][a-z0-9-]{0,15}$/
-const FILTERS = {
+export const NAME_RE = /^[a-z][a-z0-9-]{0,15}$/
+export const FILTERS = {
   brightness: [0, 2, 'brightness({})'],
   contrast: [0, 2, 'contrast({})'],
   saturate: [0, 3, 'saturate({})'],
   grayscale: [0, 1, 'grayscale({})'],
   hue: [-180, 180, 'hue-rotate({}deg)'],
 } as const
-const CORNERS = ['tl', 'tr', 'br', 'bl']
+export const CORNERS = ['tl', 'tr', 'br', 'bl']
 const FADES = {
   top: 'to bottom',
   bottom: 'to top',
@@ -357,7 +357,7 @@ export const dropShadowText = (v: ShadowV) =>
   typeof v === 'string'
     ? shadowText(v)
     : `${pxs(v.x, v.y, v.blur)} ${colorCss(v.color)}`
-const FONT_RE = /^(sys:(sans|serif|mono)|(cat|up):[A-Za-z0-9_-]{1,64})$/
+export const FONT_RE = /^(sys:(sans|serif|mono)|(cat|up):[A-Za-z0-9_-]{1,64})$/
 export const ASSET_RE =
   /^(?:[A-Za-z0-9_-]{1,64}|gen\/[A-Za-z0-9_-]{1,64}\.(?:png|webp|jpg))$/
 

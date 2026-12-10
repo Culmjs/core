@@ -1,4 +1,12 @@
-import { HOST_LIMITS, KINDS, SCHEMA_VERSION, TOOL_NAME } from '@culmjs/core'
+import {
+  DECL_SCHEMAS,
+  declSchemas,
+  HOST_LIMITS,
+  KINDS,
+  LOOK_FAMILIES,
+  SCHEMA_VERSION,
+  TOOL_NAME,
+} from '@culmjs/core'
 import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
 
@@ -8,18 +16,21 @@ const ref = (name: string): Schema => ({
   $ref: `#/$defs/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`,
 })
 const str: Schema = { type: 'string' }
+const num: Schema = { type: 'number' }
+const bool: Schema = { type: 'boolean' }
+const scalar: Schema = { anyOf: [str, num, bool] }
+/** An object of exactly these keys, all of them required. */
+const declaration = (properties: Schema): Schema => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+})
 const STYLE_LAYERS = ['base', 'tablet', 'phone', 'hover', 'dark']
 const ID = '^[a-z0-9]{1,20}$'
 
 export const shaderSchema = (folder: boolean): Schema => {
-  const number = { type: 'number' }
   const source = folder ? 'sourceFile' : 'source'
-  const declaration = (properties: Schema) => ({
-    type: 'object',
-    properties,
-    required: Object.keys(properties),
-    additionalProperties: false,
-  })
   return declaration({
     name: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,31}$' },
     settings: {
@@ -29,9 +40,9 @@ export const shaderSchema = (folder: boolean): Schema => {
         oneOf: [
           declaration({
             type: { const: 'number' },
-            min: number,
-            max: number,
-            default: number,
+            min: num,
+            max: num,
+            default: num,
           }),
           declaration({
             type: { const: 'color' },
@@ -46,16 +57,242 @@ export const shaderSchema = (folder: boolean): Schema => {
   })
 }
 
+// Where a list or a binding reads from (core's `Ref`).
+const refTo = (from: Schema): Schema => ({
+  type: 'object',
+  properties: {
+    from,
+    field: { type: 'string', minLength: 1 },
+    outer: { type: 'integer', minimum: 0, maximum: 63 },
+  },
+  required: ['from', 'field'],
+  additionalProperties: false,
+})
+
+// `filter` and `exclude` of a list that repeats
+const rowTest: Schema = {
+  type: 'object',
+  properties: {
+    field: str,
+    is: scalar,
+    of: ref('ref'),
+  },
+  required: ['field', 'is'],
+  additionalProperties: false,
+}
+const way: Schema = { enum: ['asc', 'desc'] }
+const repeat: Schema = {
+  type: 'object',
+  properties: {
+    source: { anyOf: [str, refTo({ const: 'item' })] },
+    filter: rowTest,
+    exclude: rowTest,
+    sort: declaration({ field: str, dir: way }),
+    max: { type: 'integer', minimum: 1 },
+    skip: { type: 'integer', minimum: 0 },
+    group: {
+      type: 'object',
+      properties: { field: str, dir: way },
+      required: ['field'],
+      additionalProperties: false,
+    },
+    marker: {
+      enum: [
+        'none',
+        'disc',
+        'circle',
+        'square',
+        'decimal',
+        'decimal-leading-zero',
+        'lower-roman',
+        'upper-roman',
+        'lower-alpha',
+      ],
+    },
+  },
+  required: ['source'],
+  additionalProperties: false,
+}
+
+// a trigger's `do`: one shape for each action, as validation reads it
+const step: Schema = { enum: [1, -1] }
+const actions: Schema[] = [
+  declaration({ set: str, to: str }),
+  declaration({ toggle: str }),
+  declaration({ step: str, by: step, over: { type: 'array', items: str } }),
+  declaration({
+    goTo: {
+      anyOf: ['page', 'url', 'email', 'file'].map(k =>
+        declaration({ [k]: str }),
+      ),
+    },
+  }),
+  ...[
+    'scrollTo',
+    'open',
+    'close',
+    'play',
+    'pause',
+    'clear',
+    'load',
+    'copy',
+    'progress',
+    'filter',
+    'more',
+  ].map(verb => declaration({ [verb]: str })),
+  declaration({ value: str, to: scalar }),
+  declaration({ value: str, from: str }),
+  declaration({ value: str, by: step }),
+  declaration({ turn: str, by: step }),
+  declaration({ scheme: { enum: ['light', 'dark', 'auto', 'toggle'] } }),
+]
+const trigger = declaration({
+  on: {
+    enum: ['click', 'hover', 'enter-view', 'leave-view', 'submit', 'scroll'],
+  },
+  do: { anyOf: actions },
+})
+
+// a look (core's `checkLook`) and a site's own styles (`checkSiteStyles`); a folder may write only some lists of `styles`
+const hex: Schema = { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
+const words = (...values: string[]): Schema => ({ enum: values })
+const whole = (minimum: number, maximum: number): Schema => ({
+  type: 'integer',
+  minimum,
+  maximum,
+})
+const look: Schema = {
+  type: 'object',
+  properties: {
+    id: str,
+    name: str,
+    family: { enum: [...LOOK_FAMILIES] },
+    brand: hex,
+    ink: hex,
+    bg: hex,
+    accent: hex,
+    darkBg: hex,
+    darkInk: hex,
+    darkBrand: hex,
+    headingFont: DECL_SCHEMAS.font,
+    bodyFont: DECL_SCHEMAS.font,
+    labelFont: DECL_SCHEMAS.font,
+    corners: { type: 'number', minimum: 0, maximum: 200 },
+    dark: words('light', 'dark', 'auto'),
+    custom: { const: true },
+    edge: {
+      type: 'object',
+      properties: { width: { enum: [1, 2, 3] }, color: hex },
+      required: ['width'],
+      additionalProperties: false,
+    },
+    shadow: words(
+      'soft',
+      'hard',
+      'inflated',
+      'glow',
+      'pixel',
+      'bevel',
+      'press',
+      'gloss',
+      'glitch',
+    ),
+    texture: words(
+      'dots',
+      'grain',
+      'ruled',
+      'scanlines',
+      'wash',
+      'chrome',
+      'linen',
+      'halftone',
+      'grid',
+      'graph',
+      'margin',
+      'stars',
+      'waves',
+      'horizon',
+      'sky',
+      'aurora',
+      'spotlight',
+      'stripes',
+    ),
+    textureStrength: whole(2, 30),
+    labelCase: words('caps'),
+    typeScale: words('compact', 'large', 'poster'),
+    buttonShape: words('pill'),
+    headingCase: words('caps'),
+    headingWeight: { ...whole(100, 900), multipleOf: 100 },
+    headingTracking: { type: 'number', minimum: -0.1, maximum: 0.3 },
+  },
+}
+
+const named = (properties: Schema): Schema => ({
+  type: 'array',
+  maxItems: 32,
+  items: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', pattern: '^[a-z0-9-]{1,32}$' },
+      name: { type: 'string', minLength: 1, maxLength: 40 },
+      ...properties,
+    },
+  },
+})
+const siteHex: Schema = {
+  type: 'string',
+  pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$',
+}
+const styles: Schema = {
+  type: 'object',
+  properties: {
+    colors: named({ value: siteHex, darkValue: siteHex }),
+    text: named({
+      decl: {
+        type: 'object',
+        properties: Object.fromEntries(
+          [
+            'font',
+            'size',
+            'weight',
+            'lineHeight',
+            'letterSpacing',
+            'upper',
+            'color',
+          ].map(k => [k, ref(`style.${k}`)]),
+        ),
+        additionalProperties: false,
+      },
+    }),
+    shadows: named({ value: ref('style.shadow') }),
+    space: {
+      type: 'object',
+      additionalProperties: { type: 'number', minimum: 0, maximum: 200 },
+    },
+    motion: { const: 'off' },
+    textRange: {
+      type: 'object',
+      properties: {
+        min: whole(1, 400),
+        max: whole(1, 400),
+        displayMax: whole(1, 240),
+      },
+      required: ['min', 'max'],
+      additionalProperties: false,
+    },
+  },
+}
+
 // The node keys every kind shares. Open on purpose: the schema never refuses what validateSite accepts.
 const NODE_KEYS: Record<string, Schema> = {
   id: str,
   name: str,
   slot: { type: 'object' },
   children: { type: 'array', items: ref('node') },
-  repeat: { type: 'object' },
-  bind: { type: 'object' },
-  showIf: { type: 'object' },
-  showIfAny: { type: 'array' },
+  repeat,
+  bind: { type: 'object', additionalProperties: ref('ref') },
+  showIf: ref('ref'),
+  showIfAny: { type: 'array', minItems: 1, maxItems: 8, items: ref('ref') },
   hide: { type: 'object' },
   locked: { type: 'boolean' },
   origin: { type: 'object' },
@@ -64,7 +301,7 @@ const NODE_KEYS: Record<string, Schema> = {
   set: { type: 'object' },
   overrides: { type: 'object' },
   state: { type: 'array' },
-  on: { type: 'array' },
+  on: { type: 'array', maxItems: 8, items: trigger },
   live: {
     type: 'object',
     description:
@@ -158,9 +395,9 @@ const NODE_KEYS: Record<string, Schema> = {
 
 const propSchema = (f: KindSpec['props'][string]): Schema =>
   f.type === 'number'
-    ? { type: 'number' }
+    ? num
     : f.type === 'switch'
-      ? { type: 'boolean' }
+      ? bool
       : f.type === 'select' && f.options
         ? { enum: [...f.options] }
         : f.type === 'record'
@@ -173,11 +410,19 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
               ? str
               : {}
 
+// one definition for each kind, which every layer of it names
+const declDef = (spec: KindSpec): Schema => ({
+  type: 'object',
+  properties: Object.fromEntries(
+    spec.styles.map(k => [
+      k,
+      Object.hasOwn(DECL_SCHEMAS, k) ? ref(`style.${k}`) : {},
+    ]),
+  ),
+})
+
 function kindDef(kind: string, spec: KindSpec): Schema {
-  const decl = (): Schema => ({
-    type: 'object',
-    properties: Object.fromEntries(spec.styles.map(k => [k, {}])),
-  })
+  const decl = ref(`decl.${kind}`)
   const layers = [...new Set([...STYLE_LAYERS, ...spec.states])]
   return {
     description: spec.label,
@@ -193,12 +438,12 @@ function kindDef(kind: string, spec: KindSpec): Schema {
       style: {
         type: 'object',
         properties: {
-          ...Object.fromEntries(layers.map(l => [l, decl()])),
+          ...Object.fromEntries(layers.map(l => [l, decl])),
           when: {
             type: 'array',
             items: {
               type: 'object',
-              properties: { decl: decl() },
+              properties: { decl },
             },
           },
         },
@@ -208,8 +453,8 @@ function kindDef(kind: string, spec: KindSpec): Schema {
 }
 
 function settingSchema(s: BlockDef['settings'][number]): Schema {
-  if (s.type === 'number') return { type: 'number' }
-  if (s.type === 'switch') return { type: 'boolean' }
+  if (s.type === 'number') return num
+  if (s.type === 'switch') return bool
   if (s.type === 'select' && Array.isArray(s.options))
     return { enum: s.options.map(o => o?.value) }
   if (s.type === 'text' || s.type === 'textarea') return str
@@ -275,8 +520,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         $schema: str,
         schemaVersion: { const: SCHEMA_VERSION },
         name: str,
-        look: { type: 'object' },
-        styles: { type: 'object' },
+        look,
+        styles,
         fonts: { type: 'array', items: str },
         centreMaxWidth: { type: 'boolean' },
         languages: {
@@ -545,6 +790,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       required: ['fields'],
     },
     fieldType,
+    ref: refTo({ enum: ['item', 'site', 'value'] }),
     customEffect: shaderSchema(true),
     use: {
       description:
@@ -605,7 +851,12 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       },
     },
   }
-  for (const [k, spec] of kinds) defs[`kind.${k}`] = kindDef(k, spec)
+  for (const [k, schema] of Object.entries(declSchemas()))
+    defs[`style.${k}`] = schema
+  for (const [k, spec] of kinds) {
+    defs[`kind.${k}`] = kindDef(k, spec)
+    defs[`decl.${k}`] = declDef(spec)
+  }
   for (const b of blocks) defs[`short.${b.id}`] = shortDef(b)
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',

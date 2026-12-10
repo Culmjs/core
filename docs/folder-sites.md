@@ -328,9 +328,9 @@ A store that is running when `.culm/` is deleted never restarts at an old number
 
 ## The JSON Schema for editors
 
-`culm schema` writes `culm.schema.json`, generated from the registry: the node fields, the settings and style properties each kind allows, short forms with each block's settings, uses of pieces, and the site and page files. Every file's `$schema` names it, so an editor completes keys and flags a misspelt kind.
+`culm schema` writes `culm.schema.json`, generated from the registry: the node fields, the settings and style properties each kind allows, short forms with each block's settings, uses of pieces, and the site and page files. It types the value of each style property, the site's `look` and `styles`, a list's `repeat`, `bind`, `showIf`, `showIfAny` and the `on` triggers. Every file's `$schema` names it, so an editor completes keys and values and flags a misspelt kind or a value out of range. `declSchemas()`, from `@culmjs/core/style`, returns the schema of each style property on its own.
 
-The schema and `validateSite` are two statements of what is valid, and they can disagree. The schema never refuses what validation accepts; this is tested on every valid fixture. The reverse is allowed: the schema cannot express depth and count limits, references between nodes, or a product's rules, so a file that passes the schema in the editor can still fail validation on save.
+The schema and `validateSite` are two statements of what is valid, and they can disagree. The schema never refuses what validation accepts; this is tested on every valid fixture. The reverse is allowed: the schema cannot express depth and most count limits, references (to a node, a state, a data field, a source, or a site colour or font), rules across two keys (a `fluidSize` whose `max` is below its `min`, `areas` rows of unequal length), contrast, or a product's rules, so a file that passes the schema in the editor can still fail validation on save.
 
 ## What this does not protect
 
