@@ -476,7 +476,11 @@ function entries(f: Found): ToolEntry[] {
             required: !!field.props!.required,
             ...(input === 'select' &&
               Array.isArray(options) && {
-                enum: (options as { value: string }[]).map(x => x.value),
+                // the blank first choice: an optional select can be cleared
+                enum: [
+                  ...(field.props!.required ? [] : ['']),
+                  ...(options as { value: string }[]).map(x => x.value),
+                ],
               }),
             ...(input === 'number' &&
               typeof min === 'number' && { minimum: min }),

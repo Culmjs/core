@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { walk } from '../../src/document/tree.ts'
 import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
@@ -242,7 +243,17 @@ test('a checkbox or radio in the form refuses the tool with its own message, not
   const input = toolsOf(ok, reg, 'home')[0]!.input as {
     properties: Record<string, Record<string, unknown>>
   }
-  assert.deepEqual(input.properties.subject!.enum, ['a', 'b'])
+  // an optional select can be cleared with the blank value, as a visitor clears it
+  assert.deepEqual(input.properties.subject!.enum, ['', 'a', 'b'])
+  const must = structuredClone(ok)
+  walk(must.pages[0]!.root, n => {
+    if (n.id === 's') n.props!.required = true
+  })
+  assert.deepEqual(
+    (toolsOf(must, reg, 'home')[0]!.input as typeof input).properties.subject!
+      .enum,
+    ['a', 'b'],
+  )
   assert.equal(input.properties.message!.minimum, 1)
   assert.equal(input.properties.message!.maximum, 9)
   assert.deepEqual(Object.keys(input.properties.name!), ['type', 'description'])
