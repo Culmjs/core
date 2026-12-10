@@ -559,3 +559,119 @@ test('a filter leaves a page pending on another list alone', async () => {
     },
   )
 })
+
+const TU = 'click:turn:w-rows:1'
+const ULS = `document.getElementById('w-rows')`
+/** The list as a strip of 100 px rows with a 10 px gap, 100 px wide, as a carousel is. */
+const strip = (p: Page) =>
+  js(
+    p,
+    `(() => { const u = ${ULS}; u.style.cssText = 'display:flex;flex-direction:row;overflow-x:auto;width:100px;column-gap:10px'; for (const r of u.children) r.style.cssText += ';flex:none;width:100px' ; window.dispatchEvent(new Event('resize')) })()`,
+  )
+
+test('turn on a strip scrolls by the first visible row and its gap', async () => {
+  await open(
+    [
+      rows(),
+      btn('fweb', [click({ filter: 'rows' })], { tag: 'web' }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+    ],
+    async p => {
+      await strip(p)
+      await js(p, `${ULS}.scrollBy = o => (window.__by = o.left)`)
+      // One is filtered out: the hidden first row has no width
+      await press(p, FI)
+      await press(p, TU)
+      assert.equal(await js<number>(p, 'window.__by'), 110)
+    },
+  )
+})
+
+test('turn buttons are dimmed again after a filter makes the strip fit', async () => {
+  await open(
+    [
+      rows(),
+      btn('fweb', [click({ filter: 'rows' })], { tag: 'web' }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+    ],
+    async p => {
+      await strip(p)
+      await wait(50)
+      assert.equal(
+        await js<string | null>(p, `${at(TU)}.getAttribute('aria-disabled')`),
+        null,
+      )
+      await press(p, FI)
+      assert.equal(
+        await js<string | null>(p, `${at(TU)}.getAttribute('aria-disabled')`),
+        'true',
+      )
+    },
+  )
+})
+
+test('a chunked turn with no matching rows leaves the place at 0', async () => {
+  await open(
+    [
+      rows({ chunk: 1 }),
+      btn('fnone', [click({ filter: 'rows' })], { tag: 'zzz' }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+    ],
+    async p => {
+      await press(p, FI)
+      assert.deepEqual(await shown(p), [])
+      await press(p, TU)
+      assert.equal(await js<string>(p, `String(${ULS}._f)`), '0')
+      await press(p, TU)
+      assert.equal(await js<string>(p, `String(${ULS}._f)`), '0')
+    },
+  )
+})
+
+test('more after a wrapped turn focuses the first new row in visual order', async () => {
+  await open(
+    [
+      rows({ chunk: 2 }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+      btn('mo', [click({ more: 'rows' })]),
+    ],
+    async p => {
+      await press(p, TU)
+      await press(p, TU)
+      assert.deepEqual(await shown(p), ['Three', 'Four'])
+      await press(p, MO)
+      // Five and One are new, and Five comes first on the screen
+      assert.deepEqual(await shown(p), ['Three', 'Four', 'Five', 'One'])
+      assert.equal(
+        await js<string>(p, 'document.activeElement.textContent'),
+        'Five',
+      )
+    },
+  )
+})
+
+test('a turn while more is busy leaves the busy words', async () => {
+  await open(
+    [
+      rows({ chunk: 2 }),
+      btn('nx', [click({ turn: 'rows', by: 1 })]),
+      btn('mo', [click({ more: 'rows' })], { busy: 'Loading' }),
+    ],
+    async p => {
+      await press(p, MO)
+      assert.equal(await label(p, MO), 'Loading')
+      await press(p, TU)
+      assert.equal(await label(p, MO), 'Loading')
+      assert.equal(
+        await js<string | null>(p, `${at(MO)}.getAttribute('aria-busy')`),
+        'true',
+      )
+      await wait(600)
+      assert.equal(await label(p, MO), 'mo')
+      assert.equal(
+        await js<string | null>(p, `${at(MO)}.getAttribute('aria-busy')`),
+        null,
+      )
+    },
+  )
+})

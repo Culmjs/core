@@ -180,8 +180,26 @@ test('the actions are written as data-s-on entries naming their targets by DOM i
   assert.match(h, /<li [^>]*data-s-tag="web"/)
   // a button with words to show holds its label in a span the script rewrites, so an icon stays
   assert.ok(h.includes('<span data-s-label>cp</span>'))
-  // no pressed state is written (dropped in review)
-  assert.ok(!h.includes('aria-pressed'))
+  // a filter button is written as draw leaves it: the one with no tag is pressed, a tagged one is not
+  assert.match(h, /aria-pressed="false"/)
+  assert.equal(h.match(/aria-pressed/g)?.length, 1)
+})
+
+test('the filter button with no tag is pressed in the HTML, the others are not', () => {
+  const r = compile(
+    siteWith([
+      rows('rows', { chunk: 2 }),
+      btn('fai', [click({ filter: 'rows' })], { tag: 'ai' }),
+      btn('fall', [click({ filter: 'rows' })]),
+      btn('mo', [click({ more: 'rows' })]),
+    ]),
+  )
+  const pressed = [...r.html.matchAll(/<button [^>]*>/g)]
+    .map(m => m[0])
+    .filter(b => b.includes('click:filter'))
+    .map(b => /aria-pressed="(\w+)"/.exec(b)?.[1])
+  assert.deepEqual(pressed, ['false', 'true'])
+  assert.equal(r.html.match(/aria-pressed/g)?.length, 2)
 })
 
 test('tool settings alone load neither the states nor the tools script', () => {

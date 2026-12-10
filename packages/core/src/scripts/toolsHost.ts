@@ -6,6 +6,7 @@ type E = HTMLElement & {
   _q?: string
   _k?: number
   _b?: [E, string][]
+  _e?: () => void
 }
 
 /**
@@ -101,11 +102,13 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
           const rest = size < m.length
           if (rest) e.removeAttribute('aria-disabled')
           else e.setAttribute('aria-disabled', 'true')
-          // only a button with words has a label span to write into
-          if (l != e)
+          // only a button with words has a label span to write into, and a busy one keeps its busy words
+          if (l != e && !ga(e, 'aria-busy'))
             l.textContent =
               !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._w
         }
+        // a strip's arrows follow the rows that show
+        if (e._e) e._e()
       })
     },
     // a filter starts the list again, and a page `more` still has on its way is dropped
@@ -226,14 +229,18 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
               const go = () => {
                 const was = rows(t).filter(r => !r.hidden)
                 t._k = (t._k || 1) + 1
+                // the busy words end here, so that draw writes the label back
+                el.removeAttribute('aria-busy')
                 draw(t)
-                // the keyboard follows the new rows, and the button stays where it is so focus is never lost when it rests
-                const next = rows(t).find(r => !r.hidden && !was.includes(r))
+                // the keyboard follows the first new row as it shows (a window that wraps round sets its rows' order), and the button stays
+                // where it is so focus is never lost when it rests
+                const next = rows(t)
+                  .filter(r => !r.hidden && !was.includes(r))
+                  .sort((a, b) => +a.style.order - +b.style.order)[0]
                 if (next) {
                   next.tabIndex = -1
                   next.focus()
                 }
-                el.removeAttribute('aria-busy')
               }
               // a short beat of the busy words (none for a reader who asked for less motion), so the button says something is coming
               if (busy && !rm) {
@@ -251,16 +258,23 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
                 const k = r.filter(
                   x => !t._q || tags(x).includes(' ' + t._q + ' '),
                 ).length
+                // no row matches: there is no place to move
+                if (!k) return
                 t._f = ((((t._f || 0) + by) % k) + k) % k
                 draw(t)
-              } else if (r[0])
-                t.scrollBy({
-                  left:
-                    (w.getComputedStyle(t).direction == 'rtl' ? -1 : 1) *
-                    by *
-                    (r[0].offsetWidth + 16),
-                  behavior: rm ? 'auto' : 'smooth',
-                })
+              } else {
+                // by the first row that shows (a hidden row has no width) and the gap the strip has
+                const f = r.find(x => !x.hidden),
+                  s = w.getComputedStyle(t)
+                if (f)
+                  t.scrollBy({
+                    left:
+                      (s.direction == 'rtl' ? -1 : 1) *
+                      by *
+                      (f.offsetWidth + (parseFloat(s.columnGap) || 0)),
+                    behavior: rm ? 'auto' : 'smooth',
+                  })
+              }
             })
           }
           // a strip that scrolls has two ends: the arrow that cannot go further says so; right to left, scrollLeft counts down from 0.
@@ -272,6 +286,7 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
                 el.setAttribute('aria-disabled', 'true')
               else el.removeAttribute('aria-disabled')
             }
+            el._e = end
             t.addEventListener('scroll', end, { passive: true })
             t.addEventListener('load', end, true)
             w.addEventListener('resize', end)
