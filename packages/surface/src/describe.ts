@@ -70,23 +70,19 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** Settings a surface refuses (`surface.overlay`, `surface.src`, `surface.control`), or that a working use of needs state the text does not teach (`tabs`). */
-const REFUSED = new Set([
-  'layer',
-  'opens',
-  'command',
-  'tabs',
-  'src',
-  'options',
-  'min',
-  'max',
-  'step',
-])
+/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`). */
+const REFUSED = new Set(['layer', 'opens', 'command', 'tabs', 'src'])
+/** The settings of a `field` a surface refuses (`surface.control`); a plug-in kind keeps its own of these names. */
+const CONTROL = new Set(['options', 'min', 'max', 'step'])
 /** The `field.input` choices a surface refuses: a password (`surface.password`), and a select, checkbox or radio (`surface.control`). */
 const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio'])
+/** The kinds a surface refuses wherever they are (`surface.kind`). */
+const NO_KIND = new Set(['island', 'embed'])
 /** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold. */
-const left = (key: string, keys: string[]) =>
-  REFUSED.has(key) || (key === 'open' && keys.includes('layer'))
+const left = (key: string, keys: string[], kind: string) =>
+  REFUSED.has(key) ||
+  (kind === 'field' && CONTROL.has(key)) ||
+  (key === 'open' && keys.includes('layer'))
 
 /** The styles the text teaches: [who, key, value]; describe.spec.ts applies each on a surface. */
 export const STYLE_EXAMPLES: readonly (readonly [string, string, unknown])[] = [
@@ -168,31 +164,35 @@ const TRIAL_LOOK: Look = {
  * The first block, in profile order, whose insert (and, with `key`, setting) a throwaway surface for this registry and
  * profile accepts; blocks with a text setting are tried first, so both lines can be shown.
  */
+const insert = (b: Block, look = b.looks[0]!): SurfaceOp => ({
+  op: 'insertBlock',
+  tree: { page: 'home' },
+  parent: 'homeroot',
+  index: 0,
+  block: b.name,
+  look,
+  id: 'b1',
+})
+
+/** Whether a throwaway surface for this registry and profile accepts the ops in turn. */
+function accepts(
+  registry: Registry,
+  profile: SurfaceProfile,
+  ops: SurfaceOp[],
+): boolean {
+  const made = createSurface({
+    registry,
+    profile: profile.pieces ? { ...profile, pieces: undefined } : profile,
+    look: TRIAL_LOOK,
+  })
+  return made.ok && ops.every(op => made.surface.apply([op]).ok)
+}
+
 function trial(
   registry: Registry,
   profile: SurfaceProfile,
   blocks: Block[],
 ): { insert: SurfaceOp; set?: SurfaceOp } | undefined {
-  const insert = (b: Block): SurfaceOp => ({
-    op: 'insertBlock',
-    tree: { page: 'home' },
-    parent: 'homeroot',
-    index: 0,
-    block: b.name,
-    look: b.looks[0]!,
-    id: 'b1',
-  })
-  const trialProfile = profile.pieces
-    ? { ...profile, pieces: undefined }
-    : profile
-  const accepts = (ops: SurfaceOp[]) => {
-    const made = createSurface({
-      registry,
-      profile: trialProfile,
-      look: TRIAL_LOOK,
-    })
-    return made.ok && ops.every(op => made.surface.apply([op]).ok)
-  }
   const usable = blocks.filter(b => b.looks.length)
   for (const b of usable)
     for (const t of b.settings.filter(t => t.endsWith(':text'))) {
@@ -203,9 +203,10 @@ function trial(
         key: t.split(':')[0]!,
         value: 'Hi',
       }
-      if (accepts([insert(b), set])) return { insert: insert(b), set }
+      if (accepts(registry, profile, [insert(b), set]))
+        return { insert: insert(b), set }
     }
-  const only = usable.find(b => accepts([insert(b)]))
+  const only = usable.find(b => accepts(registry, profile, [insert(b)]))
   return only && { insert: insert(only) }
 }
 
@@ -363,13 +364,15 @@ export function describeSurface(
   const kindLines = kinds.rows
     .filter(
       (r): r is string =>
-        typeof r === 'string' && profile.kinds.includes(r.split('(')[0]!),
+        typeof r === 'string' &&
+        profile.kinds.includes(r.split('(')[0]!) &&
+        !NO_KIND.has(r.split('(')[0]!),
     )
     .map(l => {
       const at = l.indexOf(': ')
       if (at < 0) return l
       const keys = l.slice(at + 2).split(', ')
-      const kept = keys.filter(k => !left(k, keys))
+      const kept = keys.filter(k => !left(k, keys, l.split('(')[0]!))
       return kept.length
         ? `${l.slice(0, at)}: ${kept.join(', ')}`
         : l.slice(0, at)
@@ -391,7 +394,7 @@ export function describeSurface(
         r.type === 'select' &&
         options &&
         options.length <= 6 &&
-        !left(r.key, keys)
+        !left(r.key, keys, k)
       )
         choices.push(`- ${k}.${r.key}: ${options.join(', ')}`)
     }
@@ -403,13 +406,16 @@ export function describeSurface(
     if (!profile.blocks.includes(r.block)) continue
     const detail = allRows(registry, { what: 'blocks', id: r.block })
     if ('problems' in detail) return { ok: false, problems: detail.problems }
-    blocks.push({
+    const b = {
       name: r.block,
       looks: r.looks,
       settings: (detail.rows as { key: string; type: string }[]).map(
         s => `${s.key}:${s.type}`,
       ),
-    })
+    }
+    // a block whose every look a surface refuses (a tracked box, a checkbox) would teach an insert that always fails
+    if (b.looks.some(l => accepts(registry, profile, [insert(b, l)])))
+      blocks.push(b)
   }
   const outline = options.spelling === 'outline'
   if (!outline && options.spelling !== undefined && options.spelling !== 'core')

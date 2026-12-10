@@ -132,11 +132,11 @@ To restore a surface, do not replay its stream. Use `surface.snapshot()` for a n
 
 The text holds, in order:
 
-1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, and the `password` option of `field.input`. The Stage 9 figures were measured on version 1.
+1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, a `field`'s `options`, `min`, `max` and `step` (a plug-in kind keeps its own settings of those names), and the `password`, `select`, `checkbox` and `radio` options of `field.input`. The Stage 9 figures were measured on version 1.
 2. The grammar: one op per line, a JSON object, one of the nine, with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
 3. The id rule: 1 to 20 lower-case letters or digits.
 4. The order rules (`ORDER_RULES`, exported), as above.
-5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`.
+5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`. A kind a surface never takes (`embed`, `island`) is left out, and so is a block that a throwaway surface refuses to insert with every one of its looks (a box with `track`, a checkbox field, a form marked required).
 6. The ceilings: the profile's elements and depth, and 500 ops in one stream.
 
 After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row or a column, with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the data line is dropped first, then the styles line.
@@ -145,7 +145,7 @@ Example lines for blocks and settings are chosen by trying them on a fresh surfa
 
 The text is at most 6,000 characters. Past that, `describeSurface` returns `RESOURCE_LIMIT_EXCEEDED`, path `profile`, with `measured` and `limit`: list fewer kinds or blocks.
 
-`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse.
+`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse. It only leaves out the kinds and blocks above.
 
 ## MCP Apps view
 
