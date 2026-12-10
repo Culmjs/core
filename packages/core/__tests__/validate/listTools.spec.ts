@@ -408,7 +408,7 @@ test('a filtered row, or a turned list, cannot hold a state the action reads off
   })
   const list = (state?: string): Node => {
     const l = rows()
-    const { bind: _, ...row } = l.children![0]!
+    const row = { ...l.children![0]!, bind: undefined }
     return { ...l, children: [state ? held(row, state) : row] }
   }
   const filter = btn('f', [click({ filter: 'rows' })], { tag: 'on' })
