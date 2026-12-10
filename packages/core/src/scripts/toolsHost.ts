@@ -81,18 +81,17 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         m = all.filter(r => !q || tags(r).includes(' ' + q + ' ')),
         n = +ga(t, 'data-s-chunk'),
         b = t._b!,
-        size = Math.min(
-          m.length,
-          n && b.some(x => x[1] == 'more' || x[1] == 'turn')
-            ? n * (t._k || 1)
-            : m.length,
-        )
-      all.forEach(r => sh(r, true))
-      for (let i = 0; i < size; i++) {
-        const r = m[((t._f || 0) + i) % m.length]
-        sh(r, false)
-        // the window that wraps round shows its rows in its own order
-        r.style.order = t._f ? '' + i : ''
+        k = b.some(x => x[1] != 'filter'),
+        size = Math.min(m.length, n && k ? n * (t._k || 1) : m.length)
+      // a list with only filter buttons keeps the rows it was written with until a filter is chosen
+      if (k || t._q != null) {
+        all.forEach(r => sh(r, true))
+        for (let i = 0; i < size; i++) {
+          const r = m[((t._f || 0) + i) % m.length]
+          sh(r, false)
+          // the window that wraps round shows its rows in its own order
+          r.style.order = t._f ? '' + i : ''
+        }
       }
       b.forEach(([e, v]) => {
         const l = label(e) as E & { _w?: string | null }
@@ -274,7 +273,8 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         }
       })
   })
-  fromHash()
+  // with no address, no filter is chosen yet
+  if (w.location.hash) fromHash()
   lists.forEach(draw)
   // once per document, however often the script runs
   const dd = d as Document & { _h?: 1 }

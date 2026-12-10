@@ -171,6 +171,30 @@ test('filter shows the rows whose tag has the button tag, and all for a button w
   )
 })
 
+test('a list that shows its first rows and has only filter buttons keeps them hidden until a filter is chosen, as in beta.3', async () => {
+  await open(
+    [
+      rows({ chunk: 2, showFirst: true }),
+      btn('fai', [click({ filter: 'rows' })], { tag: 'ai' }),
+      btn('fall', [click({ filter: 'rows' })]),
+    ],
+    async p => {
+      assert.deepEqual(await shown(p), ['One', 'Two'])
+      await press(p, 'click:filter:w-rows')
+      assert.deepEqual(await shown(p), ['One', 'Three'])
+      await js(
+        p,
+        `document.querySelectorAll('[data-s-on="click:filter:w-rows"]')[1].click()`,
+      )
+      assert.deepEqual(await shown(p), ['One', 'Two', 'Three', 'Four', 'Five'])
+      // a page opened on a filter starts filtered
+      assert.ok((await p.goto('about:blank', 15000)).ok)
+      assert.ok((await p.goto(url + '#tag=ai', 15000)).ok)
+      assert.deepEqual(await shown(p), ['One', 'Three'])
+    },
+  )
+})
+
 test('more reveals the next chunk, says busy and then done', async () => {
   await open(
     [
