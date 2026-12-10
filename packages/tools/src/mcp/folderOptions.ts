@@ -177,6 +177,7 @@ export async function folderMcpOptions(
           ],
         }
       await writeAtomic(cwd, 'culm.json', next)
+      store.adopt()
       return { ok: true as const }
     },
     ...(project.config.limits ? { limits: project.config.limits } : {}),

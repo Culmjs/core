@@ -257,7 +257,7 @@ export async function fileStore(
     now?(): number
     onHead?(loaded: Loaded): Located | void
   } = {},
-): Promise<SiteStore> {
+): Promise<SiteStore & { adopt(): void }> {
   const now = options.now ?? Date.now
   const hook = (n: number) => options.after?.(n)
   const culm = join(dir, '.culm')
@@ -562,7 +562,11 @@ export async function fileStore(
   }
 
   // ------------------------------------------------------------------- store
-  const store: SiteStore = {
+  const store: SiteStore & { adopt(): void } = {
+    /** The server changed a file itself (culm.json by the limits op): the next head names the folder as it is now, under the number it would name anyway. */
+    adopt() {
+      outside = pending = undefined
+    },
     async head() {
       if (await exists(journalPath)) await recover() // another process's half-written commit
       const st = await state()

@@ -1053,6 +1053,53 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   })
 })
 
+test('after a second limits op, or a limits op after a hand edit, the write at the revision the reply named is taken', async () => {
+  const open = async () => {
+    const dir = await copyFixture('site-basic')
+    const call = await connectClient(
+      createMcpServer({
+        ...(await folderMcpOptions(dir, await openProject(dir))),
+        jsonOps: true,
+      }),
+    )
+    const first = await call('write', {
+      baseRevision: (await call('describe')).json.revision,
+      page: 'home',
+      ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+    })
+    assert.equal(first.error, false, JSON.stringify(first.json))
+    return { dir, call, r: first.json.revision as number }
+  }
+  type Call = Awaited<ReturnType<typeof connectClient>>
+  const limits = async (call: Call, at: number, css: number) => {
+    const w = await call('write', {
+      baseRevision: at,
+      ops: [{ op: 'limits', css }],
+    })
+    assert.equal(w.error, false, JSON.stringify(w.json))
+    return w.json.revision as number
+  }
+  const page = (call: Call, at: number) =>
+    call('write', {
+      baseRevision: at,
+      page: 'home',
+      ops: [{ op: 'update', id: 'intro', text: 'After' }],
+    })
+  // limits, limits, then a page write
+  const a = await open()
+  const once = await limits(a.call, a.r, 24000)
+  const twice = await limits(a.call, once, 30000)
+  const wa = await page(a.call, twice)
+  assert.equal(wa.error, false, JSON.stringify(wa.json))
+  // a hand edit, limits, then a page write
+  const b = await open()
+  const file = join(b.dir, 'pages/home.json')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('Mine', 'By hand'))
+  const seen = (await b.call('describe')).json.revision as number
+  const wb = await page(b.call, await limits(b.call, seen, 31000))
+  assert.equal(wb.error, false, JSON.stringify(wb.json))
+})
+
 test('the limits op on a folder with no history names the next revision, and the next page write takes it', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
