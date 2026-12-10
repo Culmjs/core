@@ -2287,6 +2287,43 @@ test('header-edge counts a shape or icon mark before the brand, and not a backdr
     )
 })
 
+test('header-edge reads no mark under a floating ancestor, and still reads one in a plain wrapper', () => {
+  const root = page(
+    w('column', 's1', [text('t1', 'One')]),
+    w('column', 's2', [text('t2', 'Two')]),
+  )
+  const edge = (wrap: Node) => {
+    const doc = docOf(root, {
+      header: w('row', 'hd', [wrap, text('hl', 'Brand')]),
+    })
+    return ids(
+      run(
+        [
+          desk([
+            nr('s1', b(0, 100, 1280, 200)),
+            tx('t1', b(60, 100, 300, 40)),
+            nr('s2', b(0, 300, 1280, 200)),
+            tx('t2', b(60, 300, 300, 40)),
+            nr('hd', b(0, 0, 1280, 60)),
+            tx('hl', b(60, 10, 200, 40)),
+            nr('wrap', b(0, 0, 22, 22)),
+            nr('mk', b(0, 19, 22, 22)),
+          ]),
+        ],
+        root,
+        { doc },
+      ),
+      'header-edge',
+    )
+  }
+  const mark = [w('row', 'lock', [w('shape', 'mk')])]
+  assert.deepEqual(
+    edge(w('box', 'wrap', mark, { placement: { mode: 'behind' } })),
+    [],
+  )
+  assert.deepEqual(edge(w('box', 'wrap', mark)), ['hd'])
+})
+
 test('orphan-heading: a one-word last line as long as the longest line is not an orphan', () => {
   const at = (words: string, last: number, longest: number) =>
     run(

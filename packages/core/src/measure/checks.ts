@@ -836,10 +836,12 @@ export function runChecks(input: Input): Finding[] {
       const n = at.get(id)
       const kind = info.get(id)?.kind
       const w = widgets.get(id)
+      // a floating block takes what it holds with it: no mark below it counts either
+      const floats = !!w && floating(w, flagOf(L.layout))
       const mark =
         marks &&
         (kind === 'shape' || kind === 'icon') &&
-        !(w && floating(w, flagOf(L.layout))) &&
+        !floats &&
         (n?.box?.w ?? 0) < L.width
       let own = n?.box && (n.text || kind === 'image' || mark) ? n.box : null
       // A button's ink is its label and padding, however far it is stretched: fixing stretched-button must not change what hero-bare reads.
@@ -856,7 +858,7 @@ export function runChecks(input: Input): Finding[] {
         own = { ...own, w, x: dir === 'rtl' ? right(own) - w : own.x }
       }
       return (kids.get(id) ?? []).reduce<Box | null>(
-        (u, k) => union(u, textInk(k, marks)),
+        (u, k) => union(u, textInk(k, marks && !floats)),
         own,
       )
     }
