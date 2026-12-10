@@ -1,7 +1,9 @@
 // CUJ 1 and 2: the plugin's tools on the sample application, listed and called in Chromium as an agent in the page would.
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import nodeTest, { type TestContext } from 'node:test'
 import { edit } from '../../tools/__tests__/cuj/kit.ts'
 import type { Page } from '../../tools/src/measure/browser.ts'
@@ -707,4 +709,79 @@ test('a read tool with returns: "text" answers the visible text of its list', as
   assert.match(first, /^item /)
   assert.ok(result.text.includes(first), result.text)
   assert.deepEqual(await run(p, 'filterItems', { q: 'a' }), { state: 'ready' })
+})
+
+/** A list of five rows, two at a time, and the `more` button that pages it, a tool. */
+const paged = async (dir: string) => {
+  await writeFile(
+    join(dir, 'data/pg.json'),
+    JSON.stringify({
+      fields: { title: 'text' },
+      rows: ['One', 'Two', 'Three', 'Four', 'Five'].map(title => ({ title })),
+    }),
+  )
+  await edit(dir, 'pages/items.json', ['root', 'children', 99], {
+    id: 'pgwrap',
+    kind: 'column',
+    children: [
+      {
+        id: 'pgrows',
+        kind: 'list',
+        props: { chunk: 2 },
+        repeat: { source: 'pg' },
+        children: [
+          {
+            id: 'pgrow',
+            kind: 'column',
+            children: [
+              {
+                id: 'pgtitle',
+                kind: 'text',
+                props: {
+                  level: 'p',
+                  runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'pgmore',
+        kind: 'button',
+        props: { label: 'More', busy: 'Loading' },
+        tool: { name: 'moreRows', description: 'Show more rows.' },
+        on: [{ on: 'click', do: { more: 'pgrows' } }],
+      },
+    ],
+  })
+}
+const SHOWN = `[...document.getElementById('w-pgrows').children].filter(r => !r.hidden).length`
+
+test('a more tool returns once its rows show', async t => {
+  const site = await serveSite(t, { prepare: paged })
+  const p = await openPage(t, site.origin + '/items/')
+  assert.equal(await p.evaluate<number>(SHOWN), 2)
+  assert.deepEqual(await call(p, 'moreRows'), {})
+  assert.equal(await p.evaluate<number>(SHOWN), 4)
+})
+
+test('an exhausted more tool is unregistered', async t => {
+  const site = await serveSite(t, { prepare: paged })
+  const p = await openPage(t, site.origin + '/items/')
+  await call(p, 'moreRows')
+  assert.ok((await names(p)).includes('moreRows'))
+  await call(p, 'moreRows')
+  assert.equal(await p.evaluate<number>(SHOWN), 5)
+  await within(
+    async () => !(await names(p)).includes('moreRows'),
+    'listed once exhausted',
+  )
+})
+
+test('a call on a busy button says so', async t => {
+  const site = await serveSite(t, { prepare: paged })
+  const p = await openPage(t, site.origin + '/items/')
+  await p.evaluate(`document.querySelector('[data-t=moreRows]').click()`)
+  assert.deepEqual(await call(p, 'moreRows'), failed('busy'))
 })

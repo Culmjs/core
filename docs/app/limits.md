@@ -440,6 +440,8 @@ Beta.5, owner decision (2026-12-10): the tool script's ceiling (`TOOL_SCRIPT_MAX
 
 Beta.5, the tool script changed: a tool inside an `inert` subtree is not listed, and while a modal `dialog` is open only the tools inside it are. With several modals open, only a tool inside every one of them is listed. `byteLength(AGENT_SOURCE)` is 3,206 B (ceiling 3,456).
 
+Beta.5, the tool script changed: a click tool on a list button returns when the button's `aria-busy` leaves (`timeout` after 2 s), a call on a busy button is `busy`, and a tool whose button is `aria-disabled="true"` is not listed. `byteLength(AGENT_SOURCE)` is 3,435 B (ceiling 3,456).
+
 ## `@culmjs/surface`
 
 Measured 2026-12-02 at `b5e3b73`, on a shared, loaded machine (not confirmed to be the reference machine): the one-minute load average was 7.5 to 10.0 during the time runs. Browser **HeadlessChrome/156.0.8078.4** (the one `openBrowser()` picks with no executable), Node 26.13.1. Commands: `wc -c packages/surface/src/mount.js`; `node --conditions=@culmjs/source --import tsx --test scripts/__tests__/build-client.spec.ts`; `CULM_REFERENCE=1 node --conditions=@culmjs/source --import tsx --test packages/surface/__browser__/time.spec.ts`, run alone.

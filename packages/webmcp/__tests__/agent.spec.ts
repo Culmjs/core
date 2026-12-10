@@ -60,6 +60,13 @@ class El extends EventTarget {
     for (let a = this.parent; a; a = a.parent)
       for (const w of a.watches) if (!w.filter) w.o.queue()
   }
+  removeAttribute(n: string) {
+    delete this.attrs[n]
+    for (const w of this.watches)
+      if (!w.filter || w.filter.includes(n)) w.o.queue()
+    for (let a = this.parent; a; a = a.parent)
+      for (const w of a.watches) if (!w.filter) w.o.queue()
+  }
   matches(sel: string) {
     if (!sel.startsWith('[')) return this.tag === sel
     const m = /^\[([\w-]+)(?:(~?=)("?)([^"\]]*)\3)?\]$/.exec(sel)
@@ -961,6 +968,45 @@ test('timeout disconnects the MutationObserver so no observer leaks', async () =
   mock.timers.tick(10_000)
   assert.deepEqual(await pending, { ok: false, reason: 'timeout' })
   assert.equal(f.form.watches.length, 0)
+})
+
+/** A list button that goes busy on a press, as `more` does. */
+function paged() {
+  const b = h('button', { id: 'more', 'data-t': 'more' })
+  b.addEventListener('click', () => b.setAttribute('aria-busy', 'true'))
+  return { b, page: boot([entry('more', 'c')], [b]) }
+}
+
+test('a click tool that goes busy answers once the button rests', async () => {
+  const { b, page } = paged()
+  const pending = page.call('more')
+  await flush()
+  assert.deepEqual(await page.call('more'), { ok: false, reason: 'busy' })
+  b.removeAttribute('aria-busy')
+  assert.deepEqual(await pending, {})
+  assert.equal(b.watches.length, 0)
+})
+
+test('a click tool still busy after 2 seconds is a timeout, and its observer leaves', async () => {
+  const { b, page } = paged()
+  const pending = page.call('more')
+  await flush()
+  mock.timers.tick(2000)
+  assert.deepEqual(await pending, { ok: false, reason: 'timeout' })
+  assert.equal(b.watches.length, 0)
+})
+
+test('an aria-disabled tool is not listed, and is again once it is not', async () => {
+  const b = h('button', { 'data-t': 'b', 'aria-disabled': 'true' })
+  const page = boot([entry('b', 'c')], [b])
+  assert.equal(page.tools.length, 0)
+  b.removeAttribute('aria-disabled')
+  await flush()
+  mock.timers.tick(99)
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['b'],
+  )
 })
 
 test('a toggle on the document lists a tool the debounce then finds shown', () => {
