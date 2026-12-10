@@ -591,7 +591,12 @@ export async function fileStore(
         if (outside?.n !== st.revision + 1)
           outside = { n: st.revision + 1, files }
         seen(outside.n)
-        return { revision: outside.n, doc: loaded.doc, ...readSet }
+        // stamped even without the GPU: a commit that failed on a later save records it under this number, and a second reader of this edit must not pass
+        return {
+          revision: outside.n,
+          doc: loaded.doc,
+          readStamp: stamp(loaded.files),
+        }
       }
       // a file changed since this number was named (culm.json by the limits op, or a hand edit): name the next one, as commit expects
       const files = hashes(mineOf(loaded))
@@ -608,11 +613,12 @@ export async function fileStore(
       if (st.kind === 'fresh') {
         if (revision !== pending?.n) return undefined
         const h = await store.head('')
-        return 'doc' in h ? h.doc : undefined
+        return 'doc' in h && h.revision === revision ? h.doc : undefined
       }
       if (revision === outside?.n && revision === st.revision + 1) {
+        // the files may have changed again, or gone back, since head named this number
         const h = await store.head('')
-        return 'doc' in h ? h.doc : undefined
+        return 'doc' in h && h.revision === revision ? h.doc : undefined
       }
       if (revision > st.revision) return undefined
       const rec = await readRec(revision)

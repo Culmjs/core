@@ -1023,3 +1023,83 @@ test('setSite turns centreMaxWidth off on a folder site, and on again', async ()
   )
   assert.ok((await flag(n + 2, 'c', true)).ok)
 })
+
+test('two applies that read a named hand edit, then a second save: neither writes over the save, and a new read applies', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  // both applies read the edit before the second save lands, then commit
+  let reads = 0
+  let read!: () => void
+  let go!: () => void
+  const bothRead = new Promise<void>(r => (read = r))
+  const gate = new Promise<void>(r => (go = r))
+  const held: SiteStore = {
+    ...store,
+    head: async s => {
+      const h = await store.head(s)
+      if (++reads === 2) read()
+      return h
+    },
+    commit: async (s, c) => (await gate, store.commit(s, c)),
+  }
+  const a = apply(
+    held,
+    registry,
+    req(named, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  const b = apply(
+    held,
+    registry,
+    req(named, 'c', [set('a1', 'Y', { page: 'about' })]),
+  )
+  await bothRead
+  hand(dir, 'Hand', 'Again')
+  go()
+  const done = await Promise.all([a, b])
+  assert.deepEqual(
+    done.map(r => r.ok),
+    [false, false],
+  )
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+  const now = (await headOf(store)).revision
+  const ok = await apply(
+    store,
+    registry,
+    req(now, 'd', [set('a1', 'Z', { page: 'about' })]),
+  )
+  assert.ok(ok.ok, JSON.stringify(ok))
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+})
+
+test('a revision head named for a hand edit that was undone reads as nothing', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  assert.equal((await headOf(store)).revision, r0 + 2)
+  assert.ok(await store.get(SITE, r0 + 2))
+  hand(dir, 'Hand', 'Mine')
+  assert.equal(await store.get(SITE, r0 + 2), undefined)
+  assert.equal((await headOf(store)).revision, r0 + 1)
+  // a folder with no history: the number head named before a save
+  const plain = await project(two())
+  const s2 = await fileStore(plain.dir, plain.registry)
+  const n1 = (await headOf(s2)).revision
+  assert.ok(await s2.get(SITE, n1))
+  hand(plain.dir, 'One', 'Saved')
+  const n2 = (await headOf(s2)).revision
+  assert.notEqual(n2, n1)
+  assert.equal(await s2.get(SITE, n1), undefined)
+  assert.ok(await s2.get(SITE, n2))
+})
