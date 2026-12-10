@@ -232,3 +232,23 @@ test('withMountAsValue reads a division after ++ or -- and a regular expression 
       `${fake}${mid}var __m = m;const r="x"`,
     )
 })
+
+test('withMountAsValue reads a regular expression after the parentheses of if, while, for and with, and a division after any others', () => {
+  const fake = 'const f="export default no";'
+  for (const mid of [
+    'if(a)/"/.test(s);',
+    'while (a) /"/.test(s);',
+    'for(;;)/"/.test(s);',
+    'with(o)/"/.test(s);',
+    'if (s === ")") /"/.test(s);',
+    'if (f(a)) /"/.test(s);',
+    '(a) / b / "/".length;',
+    'f(a) / 2 / "/".length;',
+    'o.if(a) / 2 / "/".length;',
+  ])
+    assert.equal(
+      withMountAsValue(`${fake}${mid}export default m;const r="x"`),
+      `${fake}${mid}var __m = m;const r="x"`,
+      mid,
+    )
+})

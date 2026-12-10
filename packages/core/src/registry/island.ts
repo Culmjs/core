@@ -319,10 +319,53 @@ export const isKept = (
 const DEFAULT_NAMED =
   /\bexport\s*\{(?:[^}]*,)?\s*([\w$]+)\s+as\s+default\b[^}]*\}\s*;?/
 const DEFAULT_EXPR = /\bexport\s+default\b/
-// comments, strings, templates and regular expression literals: text that only looks like code. shortcut: no parser, so a `/` is read as a
-// literal by what stands before it (after `)` always as a division: `if (a) /x/` needs the parentheses matched), and a template inside `${}` is not nested; a misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
-const NOT_CODE =
-  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:^|[([{};,:=!&|?*%<>~^]|(?<![+-])[+-]|(?<![.$])\b(?:return|typeof|case|else|throw|void|delete|in|instanceof|do|await|yield))\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g
+// A module's comments, strings, templates and regular expression literals (text that only looks like code), masked to the same length.
+// One pass over its tokens: a `/` opens a regular expression where code would read one (after `)` only when the parentheses follow
+// `if`, `while`, `for` or `with`). shortcut: no parser, so a template inside `${}` is not nested, and a `}` always ends a block; a
+// misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
+const TOKEN =
+  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[\w$]+|\S/g
+const KEYWORD =
+  /^(?:return|typeof|case|else|throw|void|delete|in|instanceof|do|await|yield)$/
+const CONTROL = /^(?:if|while|for|with)$/
+function masked(module: string) {
+  let out = ''
+  let at = 0
+  let prev = ''
+  let before = ''
+  /** For each open parenthesis, whether it follows `if`, `while`, `for` or `with`; and whether the last `)` closed one. */
+  const parens: boolean[] = []
+  let control = false
+  TOKEN.lastIndex = 0
+  for (let m; (m = TOKEN.exec(module));) {
+    let t = m[0]
+    if (t[0] === '/' && t.length > 1 && t[1] !== '/' && t[1] !== '*') {
+      // the empty text before the first token is in the list: a module may start with one
+      const opens =
+        prev === ')'
+          ? control
+          : /^[\w$]/.test(prev)
+            ? KEYWORD.test(prev) && before !== '.'
+            : '([{};,:=!&|?*%<>~^'.includes(prev) ||
+              ((prev === '+' || prev === '-') &&
+                before !== '+' &&
+                before !== '-')
+      if (!opens) {
+        t = '/'
+        TOKEN.lastIndex = m.index + 1
+      }
+    }
+    if (t.length > 1 && '/\'"`'.includes(t[0]!)) {
+      out += module.slice(at, m.index) + '#'.repeat(t.length)
+      at = m.index + t.length
+    }
+    if (t === '(') parens.push(CONTROL.test(prev) && before !== '.')
+    else if (t === ')') control = parens.pop() ?? false
+    before = prev
+    prev = t
+  }
+  return out + module.slice(at)
+}
 
 /**
  * A module's text with its default export taken as an assignment to `__m`, or undefined when it has none. A frame runs the module as one
@@ -331,7 +374,7 @@ const NOT_CODE =
  */
 export function withMountAsValue(module: string): string | undefined {
   // masked to the same length; the whole text second, so that no module an earlier version took is refused
-  const code = module.replace(NOT_CODE, x => '#'.repeat(x.length))
+  const code = masked(module)
   for (const text of [code, module]) {
     const m = DEFAULT_NAMED.exec(text) ?? DEFAULT_EXPR.exec(text)
     if (m)
