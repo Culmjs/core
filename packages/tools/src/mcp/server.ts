@@ -2158,12 +2158,10 @@ export function createMcpServer(o: McpOptions): Server {
         ? bad('read must be true or false.', 'read')
         : undefined)
     if (refused) return fail([refused])
-    if (
+    const limits =
       Array.isArray(rest.ops) &&
       rest.ops.some(op => isObj(op) && op.op === 'limits')
-    )
-      return writeLimits(rest)
-    if (usesLive(rest.ops) && !(await withLive())) {
+    if (!limits && usesLive(rest.ops) && !(await withLive())) {
       // a person may have declared a backend since the session started
       const now = await store.head(site).catch(() => undefined)
       if (now && 'doc' in now && hasLive(now)) started = Promise.resolve(true)
@@ -2175,7 +2173,8 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
     }
-    const res = await writeOps(rest)
+    // a limits write changes no node, so a measure it asks for reaches every page
+    const res = await (limits ? writeLimits(rest) : writeOps(rest))
     return res.isError || !(m || r) ? res : withExtras(res, rest, m, r)
   }
 

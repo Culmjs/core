@@ -781,3 +781,31 @@ test("what a page asked for and was refused reaches the agent cut, on one line, 
   assert.equal(w.error, false, w.text)
   assert.deepEqual(w.json.measure.blocked, m.json.blocked)
 })
+
+test('a limits write with measure measures every page, as a write that changes no node does; without it the reply is the receipt', async () => {
+  const { call, wide } = await connect({
+    setLimits: async (_next, h) => ({ ok: true, revision: h.revision }),
+  })
+  wide(['wid'])
+  const w = await call('write', {
+    baseRevision: 0,
+    page: 'home',
+    ops: insert(text('wid')),
+  })
+  assert.equal(w.error, false, w.text)
+  const l = await call('write', {
+    baseRevision: w.json.revision,
+    ops: [{ op: 'limits', css: 24000 }],
+    measure: true,
+  })
+  assert.equal(l.error, false, l.text)
+  assert.equal(l.json.revision, w.json.revision)
+  assert.deepEqual(l.json.limits, { css: 24000 })
+  assert.ok(l.json.measure?.measured > 0, l.text)
+  const plain = await call('write', {
+    baseRevision: w.json.revision,
+    ops: [{ op: 'limits', css: 25000 }],
+  })
+  assert.equal(plain.json.measure, undefined)
+  assert.deepEqual(plain.json.limits, { css: 25000 })
+})
