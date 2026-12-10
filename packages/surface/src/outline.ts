@@ -195,7 +195,7 @@ function nodeLine(t: string): NodeLine {
       out.place = placeOf(name)
     } else if (name[0] === '!') {
       if (out.action || name.length < 2)
-        throw new Error('an action is !name or !name="description"')
+        throw new Error('an action is !name="description"')
       out.action = { name: name.slice(1) }
       if ('key' in tok) {
         if (typeof tok.value !== 'string')
@@ -269,7 +269,7 @@ function opLine(t: string): Rec | undefined {
     default: {
       const [a, ...more] = toks()
       if (!a || 'text' in a || more.length)
-        throw new Error('an action is !name or !name="description"')
+        throw new Error('an action is !name="description"')
       if ('word' in a) return { op: 'setAction', id, action: { name: a.word } }
       if (typeof a.value !== 'string')
         throw new Error('an action\'s description is a "quoted" text')
@@ -354,12 +354,27 @@ export function openOutline(
           base: { ...(style?.base as Rec), ...x.style },
         }
       }
-      if (x.action) x.node.action = x.action
+      // a bare !name is refused on its own line after the add, so its section stays
+      if (x.action?.description !== undefined) x.node.action = x.action
     }
     const r = sendOp(
       { op: 'add', parent, index, node: g.items[0]!.node },
       g.line,
     )
+    if (r?.ok)
+      for (const x of g.items)
+        if (x.action && x.action.description === undefined)
+          refuse(
+            {
+              code: 'INVALID_DOCUMENT',
+              rule: 'surface.action',
+              nodeId: x.node.id as string,
+              path: 'action',
+              message:
+                'A surface action is !name="description": it needs its description.',
+            } as Problem,
+            x.line,
+          )
     if (r && !r.ok)
       for (const p of r.problems) {
         const at = g.items.find(x => x.node.id === p.nodeId)?.line

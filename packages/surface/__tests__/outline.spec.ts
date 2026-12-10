@@ -804,6 +804,27 @@ test('a form with an action carries it in its add', () => {
   )
 })
 
+test('a bare !name keeps its section, as in beta.3, and only the action is refused, with its own reason', () => {
+  for (const src of [
+    'form.f !contact\n field key=email name=email input=email Email\n button Send\n',
+    'button.b !go Go\n',
+  ]) {
+    const r = run(src)
+    assert.deepEqual(codes(r), [
+      [1, true],
+      [1, 'INVALID_DOCUMENT'],
+    ])
+    const p = r.lines[1]!.ok ? undefined : r.lines[1]!.problems[0]
+    assert.equal(p?.rule, 'surface.action')
+    assert.match(p?.message ?? '', /!name="description"/)
+    assert.deepEqual(r.counts, [1, 1])
+    const l = r.lines[0]!
+    assert.equal(l.ok && l.op.op === 'add' && l.op.node.action, undefined)
+  }
+  // no decoder message teaches the bare form
+  assert.ok(messages(run('text.t !a !b Hi\n')).every(m => !/!name or/.test(m)))
+})
+
 test('a refused section sends none of its style and action ops', () => {
   const r = run('nosuchkind.a | color=brand !go="x"\n child.b | color=brand\n')
   assert.equal(r.lines.length, 1)
