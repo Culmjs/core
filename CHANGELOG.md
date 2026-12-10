@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **The tool script ceiling (`toolScript`, `TOOL_SCRIPT_MAX`) is 3,456 bytes**, up from 3,200, so that the script can leave out a tool behind an open modal or an inert subtree.
 - **An act or island setting is refused when a number has `min` above `max`, or a select has an empty value or two options of one value.** A setting that beta.4 accepted with either is now an `INVALID_NODE` problem at `settings.<i>.min` or `.options` (and at `acts.<i>.input.<j>` for an act input).
 - **The surface client bundle ceiling is 140,090 bytes**, up from 140,070. `client.js` is 140,074 bytes Brotli after a form tool's schema followed its field's input.
 - **The surface client bundle ceiling was 140,070 bytes**, up from 140,050. `client.js` is 140,057 bytes Brotli after a date field took a `step` and act settings began to refuse inverted bounds and repeated values.

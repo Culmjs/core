@@ -2,7 +2,7 @@
 /**
  * The tool script. It ships as `(hostAgent)(document, window)`, minified by `npm run gen:scripts`, as `_culm/agent.js`, and reads
  * only the page's `#culm-tools` table and the marked elements. This file holds one function, no import and no object spread.
- * Keep it plain: the shipped text must stay within 3,200 bytes.
+ * Keep it plain: the shipped text must stay within 3,456 bytes.
  */
 export function hostAgent(d: Document, w: Window) {
   const mc = (d as any).modelContext
