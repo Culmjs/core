@@ -875,3 +875,59 @@ test('a field a use or a look turns into a select is checked with its options, a
     ['INVALID_NODE', 'f', 'props.options'],
   ])
 })
+
+test('a radio is refused when a component use in its form posts under the same name, and a radio a use adds is refused beside an authored field', () => {
+  const field = (id: string, props: object) =>
+    n({
+      id,
+      kind: 'field',
+      name: id,
+      slot: {},
+      props: { label: 'L', ...props },
+    })
+  const RADIO = {
+    input: 'radio',
+    options: [
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ],
+  }
+  const v = (authored: object, part: object, overrides?: object) =>
+    pc(
+      validateSite(
+        {
+          ...site(
+            n({
+              id: 'fm',
+              kind: 'form',
+              name: 'fm',
+              slot: {},
+              props: { formId: 'fm' },
+              children: [
+                field('own', authored),
+                n({
+                  id: 'i1',
+                  kind: 'instance',
+                  name: 'i1',
+                  slot: {},
+                  component: 'cc',
+                  overrides: overrides ?? {},
+                }),
+              ],
+            }),
+          ),
+          components: [
+            comp('cc', field('f', part), { props: [], variants: [] }),
+          ],
+        },
+        reg,
+      ),
+    ).filter(p => p[2]?.endsWith('props.name'))
+  assert.deepEqual(v(RADIO, { name: 'name' }).length, 1)
+  assert.deepEqual(
+    v({ name: 'name' }, { name: 'name' }, { f: { props: RADIO } }).length,
+    1,
+  )
+  // different posted names stay valid
+  assert.deepEqual(v(RADIO, { name: 'email' }), [])
+})
