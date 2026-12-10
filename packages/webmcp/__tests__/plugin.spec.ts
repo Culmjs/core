@@ -32,7 +32,7 @@ test("the registry holds the script as the site's tool script", () => {
 
 test('the shipped script runs: it registers the tools of a page', () => {
   const names: string[] = []
-  const button = { checkVisibility: () => true }
+  const button = { checkVisibility: () => true, closest: () => null }
   const table = [{ n: 'a', d: 'A.', i: {}, c: 'p', k: 'c' }]
   const watched: unknown[] = []
   const g = globalThis as { MutationObserver?: unknown }
@@ -47,7 +47,7 @@ test('the shipped script runs: it registers the tools of a page', () => {
         registerTool: (t: { name: string }) => names.push(t.name),
       },
       getElementById: () => ({ textContent: JSON.stringify(table) }),
-      querySelector: () => button,
+      querySelector: (s: string) => (s == 'dialog:modal' ? null : button),
     },
     { addEventListener: () => {} },
   )

@@ -438,6 +438,8 @@ Beta.4, the tool script changed: a call on a trigger-loaded `read` tool with `re
 
 Beta.5, owner decision (2026-12-10): the tool script's ceiling (`TOOL_SCRIPT_MAX`, `toolScript`) is 3,456 B, up from 3,200, so that the script can leave out a tool behind an open modal or an inert subtree.
 
+Beta.5, the tool script changed: a tool inside an `inert` subtree is not listed, and while a modal `dialog` is open only the tools inside it are. `byteLength(AGENT_SOURCE)` is 3,192 B (ceiling 3,456).
+
 ## `@culmjs/surface`
 
 Measured 2026-12-02 at `b5e3b73`, on a shared, loaded machine (not confirmed to be the reference machine): the one-minute load average was 7.5 to 10.0 during the time runs. Browser **HeadlessChrome/156.0.8078.4** (the one `openBrowser()` picks with no executable), Node 26.13.1. Commands: `wc -c packages/surface/src/mount.js`; `node --conditions=@culmjs/source --import tsx --test scripts/__tests__/build-client.spec.ts`; `CULM_REFERENCE=1 node --conditions=@culmjs/source --import tsx --test packages/surface/__browser__/time.spec.ts`, run alone.

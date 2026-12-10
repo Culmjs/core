@@ -524,6 +524,63 @@ test('a tool inside a popover is listed within 500 ms of showPopover() and unlis
   await within(async () => (await listed()) === false, 'listed once closed')
 })
 
+test('a modal dialog hides the tools behind it', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {
+        id: 'sheet',
+        kind: 'column',
+        props: { layer: 'dialog' },
+        children: [
+          {
+            id: 'sheetbtn',
+            kind: 'button',
+            props: { label: 'Inside' },
+            tool: { name: 'insideDialog', description: 'Press inside.' },
+            on: [{ on: 'click', do: { toggle: 'menu' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const dialog = (m: string) =>
+    p.evaluate(`document.querySelector('dialog').${m}()`)
+  const behind = await names(p)
+  assert.ok(behind.length > 1, 'the page has tools')
+  assert.ok(!behind.includes('insideDialog'), 'listed while closed')
+  await dialog('showModal')
+  await within(
+    async () => (await names(p)).join() === 'insideDialog',
+    'the tools behind the modal are still listed',
+  )
+  await dialog('close')
+  await within(
+    async () => (await names(p)).join() === behind.join(),
+    'the tools are not back once it closed',
+  )
+})
+
+test('a tool inside an inert subtree is not listed', async t => {
+  const site = await serveSite(t, {})
+  const p = await openPage(t, site.origin + '/items/')
+  const before = await names(p)
+  const first = before[0]!
+  const inert = (on: boolean) =>
+    p.evaluate(
+      `document.querySelector('[data-t~="${first}"], [data-tf~="${first}"]').parentElement.toggleAttribute('inert', ${on})`,
+    )
+  await inert(true)
+  await within(
+    async () => !(await names(p)).includes(first),
+    'listed while inert',
+  )
+  await inert(false)
+  await within(
+    async () => (await names(p)).includes(first),
+    'not back once not inert',
+  )
+})
+
 test('a read tool with returns: "text" answers the visible text of its list', async t => {
   const site = await serveSite(t, {
     prepare: dir =>
