@@ -143,7 +143,11 @@ function siteVars(
       d = deep(siteColors(look).dark)
     const ok = (x: string[]) => x.every(c => HEX.test(c))
     if (ok(l)) light.push(`--s-deep:${l[0]}`, `--s-on-deep:${l[1]}`)
-    if (ok(d) && d[0] !== l[0])
+    // a chosen dark ink or background is written even when the deep stays the light one
+    if (
+      ok(d) &&
+      (d[0] !== l[0] || (d[1] !== l[1] && (look.darkInk || look.darkBg)))
+    )
       dark.push(`--s-deep:${d[0]}`, `--s-on-deep:${d[1]}`)
   }
   return { light, dark }
