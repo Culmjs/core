@@ -60,7 +60,7 @@ A static form posts under at most four names (`name`, `email`, `subject`, `messa
 | `select`, `text`, `textarea`, `color`, `asset` | `string`                          |
 | `link`                                         | no row: it cannot be an act input |
 
-A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`. A `select` input also lists its option values as `enum`, and a `number` input lists a finite `min` as `minimum` and a finite `max` as `maximum`; no other input carries these keys.
+A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`. A `select` input also lists its option values as `enum`, (an optional form `select`'s list starts with `""`, which clears it), and a `number` input lists a finite `min` as `minimum` and a finite `max` as `maximum`; no other input carries these keys.
 
 ## What a built page carries
 
