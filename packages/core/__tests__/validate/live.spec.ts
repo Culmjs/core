@@ -1023,3 +1023,21 @@ test('showIfAny refuses a non-secret value too', () => {
   }
   one(site([n], { values: [TOKEN, THEME] }), 'INVALID_NODE', 'showIfAny.1', 'g')
 })
+
+test('a list tool refuses a live list, whose rows arrive after the tools script has wired the page', () => {
+  const list = liveList({
+    repeat: { source: 'projects' },
+    props: { chunk: 2 },
+  })
+  const btn = (d: object): Node => ({
+    ...node('b', 'button'),
+    props: { label: 'Go' },
+    on: [{ on: 'click', do: d }] as Node['on'],
+  })
+  for (const d of [{ filter: 'pl' }, { more: 'pl' }, { turn: 'pl', by: 1 }])
+    assert.deepEqual(
+      found(site([list, btn(d)])),
+      [['INVALID_NODE', 'b', 'on.0.do']],
+      JSON.stringify(d),
+    )
+})

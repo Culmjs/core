@@ -149,6 +149,81 @@ export function patternBackground(
   return withGradient(tileLayers(p, brand, ink).css, p.color)
 }
 
+/** A CSS list split at its top-level commas (not those inside brackets or quotes). */
+function splitTop(css: string): string[] {
+  const out: string[] = []
+  let depth = 0,
+    quote = '',
+    from = 0
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i]
+    if (quote) {
+      if (ch === quote) quote = ''
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === '(') depth++
+    else if (ch === ')') depth--
+    else if (ch === ',' && depth === 0) {
+      out.push(css.slice(from, i).trim())
+      from = i + 1
+    }
+  }
+  out.push(css.slice(from).trim())
+  return out
+}
+const DRIFT_LAYER = /^(.*) (\S+) (\S+)\/(\S+) (\S+)$/
+/** One drift cycle in ms: the pattern's own when it is a whole number from 4000 to 120000, else 30000. */
+export const driftMs = (p: Pattern) =>
+  Number.isInteger(p.driftMs) &&
+  (p.driftMs as number) >= 4000 &&
+  (p.driftMs as number) <= 120000
+    ? (p.driftMs as number)
+    : 30000
+/**
+ * A pattern that drifts: the same tiles, each moved by exactly one tile along the axis per cycle, so the loop has no seam. Lines and diagonals get a tile of their own size
+ * (a diagonal's repeats every s*sqrt(2) across and down). Returns the background to use, and the first and last `background-position`; undefined when the pattern does not drift (no axis, or rings).
+ */
+export function drifting(
+  p: Pattern,
+  brand: string,
+  ink: string,
+): { bg: string; from: string; to: string } | undefined {
+  const axis = p.drift
+  if (axis !== 'x' && axis !== 'y' && axis !== 'xy') return undefined
+  const { css, s, t } = tileLayers(p, brand, ink)
+  if (t === 'rings') return undefined
+  const num = (v: string) =>
+    v.endsWith('%') ? undefined : Number.parseFloat(v) || 0
+  const layers = splitTop(css).map(layer => {
+    const m = DRIFT_LAYER.exec(layer)
+    if (m)
+      return {
+        css: layer,
+        x: num(m[2]) ?? 0,
+        y: num(m[3]) ?? 0,
+        w: num(m[4]),
+        h: num(m[5]),
+      }
+    if (t === 'diagonal') {
+      const l = rnd(s * Math.SQRT2)
+      return { css: `${layer} 0 0/${l}px ${l}px`, x: 0, y: 0, w: l, h: l }
+    }
+    return { css: `${layer} 0 0/100% ${s}px`, x: 0, y: 0, w: undefined, h: s }
+  })
+  const at = (end: boolean) =>
+    layers
+      .map(
+        l =>
+          `${rnd(l.x + (end && axis !== 'y' ? (l.w ?? 0) : 0))}px ${rnd(l.y + (end && axis !== 'x' ? (l.h ?? 0) : 0))}px`,
+      )
+      .concat(p.color === 'gradient' ? ['0 0'] : [])
+      .join(',')
+  return {
+    bg: withGradient(layers.map(l => l.css).join(', '), p.color),
+    from: at(false),
+    to: at(true),
+  }
+}
+
 /** Which way the mask runs for a density: the dense side is opaque. */
 export const DENSITY: Record<string, string> = {
   top: 'to top',

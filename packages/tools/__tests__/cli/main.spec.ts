@@ -1164,6 +1164,7 @@ test('renderImage refuses case-folded blocked folders and honors limits.css', as
         async setTouch() {},
         async tab() {},
         async key() {},
+        async pointer() {},
         async names() {
           return []
         },

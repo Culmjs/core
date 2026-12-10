@@ -991,3 +991,52 @@ test('fileEdits sync adds and removes object keys matching Object.prototype name
   assert.deepEqual(again.problems, [])
   assert.deepEqual(again.doc, after)
 })
+
+test('a copy action that names a footer node without a written id pins it', async () => {
+  const target = derivedId('site.json', ['footer', 'children', 0])
+  const r = await run(
+    [
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 2,
+        node: {
+          kind: 'button',
+          props: { label: 'Copy' },
+          on: [{ on: 'click', do: { copy: target } }],
+        },
+      },
+    ],
+    async dir => {
+      const path = join(dir, 'site.json')
+      const site = await readFile(path, 'utf8')
+      assert.ok(site.includes('"id": "foot",'))
+      await writeFile(path, site.replace(/\n\s*"id": "foot",/, ''))
+    },
+  )
+  assert.ok(r.edits.write['site.json']?.includes(`"id": "${target}"`))
+})
+
+test('a copy action that names an unwritten footer id is refused on load', async () => {
+  const target = derivedId('site.json', ['footer', 'children', 0])
+  const files = new Map(base)
+  files.set(
+    'site.json',
+    base.get('site.json')!.replace(/\n\s*"id": "foot",/, ''),
+  )
+  files.set(
+    'pages/menu.json',
+    base
+      .get('pages/menu.json')!
+      .replace(
+        '"name": "Page",',
+        `"name": "Page",\n    "on": [{ "on": "scroll", "do": { "progress": "${target}" } }],`,
+      ),
+  )
+  const l = await loadFiles(files, registry)
+  assert.ok(
+    l.problems.some(p => /no written id/.test(p.message)),
+    JSON.stringify(l.problems),
+  )
+})

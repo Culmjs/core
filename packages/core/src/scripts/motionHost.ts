@@ -50,6 +50,8 @@ export type Scene = {
     clip?: PackedTrack[]
   }[]
   text?: TextPlan
+  /** Run the whole program again from the start each time its last animation ends. */
+  loop?: true
 }
 
 const area = (r: DOMRect) => r.width * r.height
@@ -131,7 +133,8 @@ export function hostMotion(
         duration = s.duration,
         restore: (() => void) | void,
         sizes: ResizeObserver | undefined
-      let resume = entered ? Infinity : -1
+      let resume = entered ? Infinity : -1,
+        runs = 0
       const animations: Animation[] = [],
         owned = new Map<number[] | Animation, Animation>(),
         shifts: KeyframeEffect[] = []
@@ -227,6 +230,18 @@ export function hostMotion(
         }
         apply(s.tracks, 0)
         if (resume >= 0) seek(resume)
+        // A newer run ignores this one's wait. A cancelled clock rejects it, but a
+        // clock a rebuild keeps (a fixed block of a split) can still resolve it.
+        if (s.loop) {
+          const run = ++runs,
+            again = (): unknown =>
+              animations.length &&
+              Promise.all(animations.map(a => a.finished)).then(
+                () => run == runs && (seek(0), again()),
+                () => {},
+              )
+          again()
+        }
         return true
       }
       const play = () => {
@@ -375,7 +390,9 @@ export function hostMotion(
         if (scrub) return
         if (visible && active) {
           play()
-          if (tr === 'enter-view' && animations.length) entered = true
+          // a loop never counts as entered: a remount must watch it again
+          if (tr === 'enter-view' && animations.length && !s.loop)
+            entered = true
         }
         animations.forEach(
           a =>

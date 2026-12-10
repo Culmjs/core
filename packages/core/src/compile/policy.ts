@@ -25,6 +25,8 @@ export type PolicyInput = {
   formAction?: string
   /** True when the pages fetch each other (body swap). */
   navigation?: boolean
+  /** True when a page draws an in-page island that reads its own site (`fetch: 'self'`). */
+  fetchSelf?: boolean
 }
 
 const unique = (xs: (string | undefined)[]) => [
@@ -79,7 +81,7 @@ export function sitePolicy(input: PolicyInput): string {
     `font-src ${["'self'", ...assets].join(' ')}`,
     `media-src ${["'self'", ...assets].join(' ')}`,
     `frame-src ${list(frames)}`,
-    `connect-src ${list(unique([input.navigation ? "'self'" : undefined, ...backends]))}`,
+    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends]))}`,
     `form-action ${list(formAction, "'self'")}`,
     `worker-src ${input.worker ? 'blob:' : "'none'"}`,
     "base-uri 'none'",

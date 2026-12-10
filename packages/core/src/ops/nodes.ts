@@ -1,5 +1,5 @@
 import { STATES } from '../document/layers.ts'
-import { ID_RE, kindSpec } from '../document/kinds.ts'
+import { ID_RE, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
 import { requiredRefs } from '../document/required.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import { touched } from '../document/samples.ts'
@@ -30,27 +30,43 @@ export const bad = (message: string, more: Parameters<typeof refuse>[2] = {}) =>
 export const isRefusal = (v: unknown): v is Refusal =>
   isObj(v) && v.ok === false && 'problems' in v
 
-/** The path of the first key from `UNSAFE_FIELDS` anywhere in `v`, or of a value nested too deep to check (`deep`), else undefined. */
+/** How deeply an operation value may nest before it is refused as too deep to check. */
+const SAFE_DEPTH = 32
+
+/**
+ * How deeply a node an `add` carries may nest: `SAFE_DEPTH`, plus two (a node and its `children` list) for each level the registry's
+ * depth ceiling is above the default, so a subtree as deep as the host allows can be checked.
+ */
+const safeTreeDepth = (registry: Registry) =>
+  SAFE_DEPTH + 2 * (registry.limits.depth - MAX_DEPTH)
+
+/** The path of the first key from `UNSAFE_FIELDS` anywhere in `v`, or of a value nested deeper than `deepest` (`deep`), else undefined. */
 function unsafePath(
   v: unknown,
   path: string,
+  deepest: number,
   depth = 0,
 ): { path: string; deep: boolean } | undefined {
   if (typeof v !== 'object' || v === null) return undefined
-  if (depth > 32) return { path, deep: true }
+  if (depth > deepest) return { path, deep: true }
   for (const [k, x] of Object.entries(v)) {
     const p = `${path}.${k}`
     if (UNSAFE_FIELDS.includes(k)) return { path: p, deep: false }
-    const hit = unsafePath(x, p, depth + 1)
+    const hit = unsafePath(x, p, deepest, depth + 1)
     if (hit) return hit
   }
   return undefined
 }
 
-/** A refusal when any of the named fields of the operation holds an unsafe key, or is nested too deep to check. */
-export function checkSafe(o: Fields, id: string | undefined, keys: string[]) {
+/** A refusal when any of the named fields of the operation holds an unsafe key, or is nested deeper than `deepest` to check. */
+export function checkSafe(
+  o: Fields,
+  id: string | undefined,
+  keys: string[],
+  deepest = SAFE_DEPTH,
+) {
   for (const k of keys) {
-    const hit = unsafePath(o[k], k)
+    const hit = unsafePath(o[k], k, deepest)
     if (hit)
       return bad(
         hit.deep
@@ -156,7 +172,7 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
     return badIndex(parent.id)
   if (!isObj(o.node))
     return bad('The node must be an object.', { path: 'node' })
-  const unsafe = checkSafe(o, undefined, ['node'])
+  const unsafe = checkSafe(o, undefined, ['node'], safeTreeDepth(registry))
   if (unsafe) return unsafe
 
   const used = usedIds(doc, o.tree as TreeRef, root)

@@ -224,6 +224,11 @@ export const rowRules = (cls: string) =>
 
 /** Fine film grain: grey noise from the browser's own turbulence filter, no file. Blended with `overlay` over the box's fill, so it takes the colour of the box. */
 export const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`
+/** The two pulses (`pulse` in style/decl.ts names them; the animation shorthand lives in --s-pu). A halo takes the block's text colour. */
+export const PULSES = {
+  ping: '@keyframes s-ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}75%,100%{box-shadow:0 0 0 10px transparent}}',
+  beat: '@keyframes s-beat{0%,100%{scale:1;opacity:1}50%{scale:1.2;opacity:.65}}',
+}
 /** The words a text or button shows, after bound data was filled in (expand), for sizing a line to its parent. */
 export const wordsOf = (w: Node) =>
   w.kind === 'button'
@@ -321,6 +326,9 @@ export const linkHoverRules =
     ].filter(Boolean)
     return `.${cls} a{${base.join(';')}}${hover.length ? `.${cls} a:where(:hover,:focus-visible){${hover.join(';')}}` : ''}`
   }
+/** The split units of a text answering the pointer (style `unitHover`; its layer writes the --s-uh-* values this reads). The units are the motion's leaf `.cm-frag` spans: the letters, or the words when there are none. They exist only while the motion host has split the text, so with scripts off or reduced motion nothing lifts. */
+export const unitHoverRules = (colour: boolean) => (cls: string) =>
+  `@media (hover:hover){@media (prefers-reduced-motion:no-preference){:where(.${cls}) .cm-frag{transition:translate .2s,color .2s}}.${cls} .cm-frag:not(:has(.cm-frag)):hover{translate:0 var(--s-uh-y)${colour ? ';color:var(--s-uh-c)' : ''}}}`
 export const TIP_CSS =
   ':where([data-tip]){position:relative}[data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);translate:-50% 4px;z-index:60;width:max-content;max-width:min(240px,70vw);padding:4px 8px;border-radius:6px;background:var(--s-ink);color:var(--s-bg);font:500 12px/1.35 var(--s-body,system-ui,sans-serif);text-align:center;text-transform:none;letter-spacing:normal;font-style:normal;text-decoration:none;white-space:normal;opacity:0;visibility:hidden;pointer-events:none}' +
   '[data-tip]:is(:hover,:focus-visible)::after{opacity:1;visibility:visible;translate:-50% 0}@media (prefers-reduced-motion: no-preference){[data-tip]::after{transition-property:opacity,translate,visibility;transition-duration:.15s}}'

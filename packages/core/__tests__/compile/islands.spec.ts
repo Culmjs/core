@@ -14,8 +14,15 @@ import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
 import { toElements } from '../../src/compile/elements.ts'
 import { writeHtml } from '../../src/compile/index.ts'
 import { DEMO_PLUGIN, projectsList, siteWith, text, twoPages } from '../kit.ts'
-import { counter, island, registryWith, withUses } from '../islandKit.ts'
+import {
+  counter,
+  island,
+  packageRegistry,
+  registryWith,
+  withUses,
+} from '../islandKit.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
+import { islandProblems } from '../../src/registry/island.ts'
 
 const links = { page: (s: string) => s, file: (id: string) => `/f/${id}` }
 const API = { name: 'api', url: 'https://api.example.com' }
@@ -388,4 +395,84 @@ test('a persistent island is refused where the page would write its id twice: tw
   assert.ok(inList.every(p => p.code === 'INVALID_NODE'))
   // an island that is not persistent is any number of times
   assert.deepEqual(problems(withUses(2), registryWith(counter())), [])
+})
+
+test('an island with keep carries data-i-keep in a live page; one without keep, or the editor, does not', () => {
+  const open = (html: string) =>
+    /<div [^>]*data-i="counter"[^>]*>/.exec(html)?.[0] ?? ''
+  const kept = compile(siteWith([island('a')]), counter({ keep: true }))
+  assert.match(open(kept.html), / data-i-keep(?:=""|[ >])/)
+  // the fallback is still written inside it
+  assert.match(kept.html, /data-i-keep[^>]*>.*Fallback/s)
+  assert.ok(!/data-i-keep/.test(compile(siteWith([island('a')])).html))
+  const edit = compile(siteWith([island('a')]), counter({ keep: true }), 'edit')
+  assert.ok(!/data-i-keep/.test(edit.html))
+  // keep is not persistence: no data-n-keep and no id
+  assert.ok(!/data-n-keep| id=/.test(open(kept.html)))
+})
+
+test("an island with fetch 'self' puts 'self' in connect-src, in the page meta and in the site header; a page without one keeps beta.2's", () => {
+  const connect = (policy: string) =>
+    /connect-src ([^;]*)/.exec(policy.replace(/&#39;/g, "'"))![1]
+  const meta = (html: string) =>
+    /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)![1]!
+  const fetcher = counter({ fetch: 'self' })
+  const page = compile(siteWith([island('a')]), fetcher)
+  assert.equal(connect(meta(page.html)), "'self'")
+  // a page without one: what beta.2 wrote
+  assert.equal(connect(meta(compile(siteWith([island('a')])).html)), "'none'")
+  assert.equal(
+    connect(meta(compile(siteWith([text('t', 'Hello')]), fetcher).html)),
+    "'none'",
+  )
+  // with backends, 'self' comes first and once, beside the backends; with swap navigation, it is not written twice
+  const both = compile(siteWith([island('a')], { backends: [API] }), fetcher)
+  assert.equal(connect(meta(both.html)), "'self' https://api.example.com")
+  const swap = compile(siteWith([island('a')], { navigation: 'swap' }), fetcher)
+  assert.equal(connect(meta(swap.html)), "'self'")
+  // the site: one page draws it, so the one policy of the site has it, in every page and in _headers
+  const site = compileSite(twoPages([island('a')], [text('t', 'Hi')]), {
+    registry: registryWith(fetcher),
+    links,
+  })
+  assert.deepEqual(site.problems, [])
+  assert.equal(connect(site.policy), "'self'")
+  const header = site.files.find(f => f.path === '_headers')!.content
+  assert.equal(connect(header), "'self'")
+  for (const f of site.files.filter(f => f.path.endsWith('.html')))
+    assert.equal(connect(meta(f.content)), "'self'", f.path)
+  const plain = compileSite(twoPages([island('a')], [text('t', 'Hi')]), {
+    registry: registryWith(counter()),
+    links,
+  })
+  assert.equal(connect(plain.policy), "'none'")
+  // a framed island runs at an opaque origin: fetch 'self' gives it nothing, and the policy does not open
+  const framed = compileSite(siteWith([island('a')]), {
+    registry: packageRegistry(fetcher),
+    links,
+  })
+  assert.ok(
+    framed.files.some(f => f.content.includes('data-f="counter"')),
+    'drawn as a frame',
+  )
+  assert.equal(connect(framed.policy), "'none'")
+})
+
+test('keep and fetch take one value each: keep: false and fetch: "any" are refused at their keys', () => {
+  const paths = (more: Record<string, unknown>) =>
+    islandProblems(counter(more as Partial<IslandDef>)).map(p => [
+      p.code,
+      p.path,
+    ])
+  assert.deepEqual(paths({ keep: true, fetch: 'self' }), [])
+  assert.deepEqual(paths({ keep: false }), [['INVALID_NODE', 'keep']])
+  assert.deepEqual(paths({ keep: 'yes' }), [['INVALID_NODE', 'keep']])
+  assert.deepEqual(paths({ fetch: 'any' }), [['INVALID_NODE', 'fetch']])
+  assert.deepEqual(paths({ fetch: true }), [['INVALID_NODE', 'fetch']])
+  // and a page that draws such an island is refused
+  const r = compilePage(siteWith([island('a')]), 'home', {
+    registry: registryWith(counter({ fetch: 'any' as never })),
+    links,
+  })
+  assert.ok(!r.ok || r.problems.length > 0, 'refused')
 })

@@ -737,3 +737,236 @@ test('split opacity fades members while only the reveal-bearing heading uses the
   }
   assert.doesNotMatch(headingParts([fade('letters')], true).css, /--cm-alpha/)
 })
+
+const sceneOf = (html: string): Scene =>
+  JSON.parse(
+    html.match(/ data-culm-motion="([^"]*)"/)![1].replaceAll('&quot;', '"'),
+  )
+const refusedAt = (doc: ReturnType<typeof siteWith>, path: string) => {
+  const r = compilePage(doc, 'home', { registry })
+  assert.ok(!r.ok)
+  assert.ok(
+    r.problems.some(p => p.path === path),
+    JSON.stringify(r.problems),
+  )
+}
+
+test('a loop repeats load and enter-view programs only, and always runs on the host', () => {
+  for (const trigger of ['hover', 'press', 'scroll', 'pointer-x'] as const)
+    refusedAt(
+      docFor({ trigger, repeat: 'loop', steps: [rise()] }),
+      'motion.repeat',
+    )
+  refusedAt(
+    docFor({
+      trigger: 'load',
+      repeat: 'twice' as 'loop',
+      steps: [rise()],
+    }),
+    'motion.repeat',
+  )
+  for (const trigger of ['load', 'enter-view'] as const) {
+    // A load on self alone is CSS without the loop; the loop needs the clock.
+    const p = page(docFor({ trigger, repeat: 'loop', steps: [rise()] }))
+    assert.equal(p.scripts.at(-1)?.name, 'timeline')
+    assert.equal(sceneOf(p.html).loop, true)
+    const effect = page(docFor({ trigger, repeat: 'loop', effect: 'rise' }))
+    assert.equal(sceneOf(effect.html).loop, true)
+  }
+  // Without the loop the scene carries no key for it.
+  assert.equal(
+    'loop' in
+      sceneOf(page(docFor({ trigger: 'enter-view', steps: [rise()] })).html),
+    false,
+  )
+})
+
+test('a blur frame is held from 0 to 100 px and compiles to a filter on both paths', () => {
+  const blur = (from: number, to = 0): Step => ({
+    target: 'self',
+    from: { opacity: 0, blur: from },
+    to: { opacity: 1, blur: to },
+    durationMs: 600,
+    ease: 'ease-out',
+    delayMs: 180,
+  })
+  for (const bad of [101, -1])
+    refusedAt(
+      docFor({ trigger: 'load', steps: [blur(bad)] }),
+      'motion.steps.0.from.blur',
+    )
+  const css = page(docFor({ trigger: 'load', steps: [blur(8)] }))
+  assert.deepEqual(
+    css.scripts.map(s => s.name),
+    ['base'],
+  )
+  assert.match(
+    css.css,
+    /0%\{opacity:0;filter:blur\(8px\)\}100%\{opacity:1;filter:blur\(0px\)\}/,
+  )
+  const host = page(docFor({ trigger: 'enter-view', steps: [blur(8)] }))
+  const frames = sceneOf(host.html).tracks.flatMap(t => t[1])
+  assert.ok(
+    frames.some(f => f.filter === 'blur(8px)'),
+    JSON.stringify(frames),
+  )
+  assert.ok(frames.some(f => f.filter === 'blur(0px)'))
+})
+
+test('a blur alone does not make an inline target a block', () => {
+  const span = text('word', 'Reed', {
+    props: { level: 'span', runs: [{ text: 'Reed' }] },
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'self',
+          from: { opacity: 0, blur: 8 },
+          to: { opacity: 1, blur: 0 },
+          durationMs: 600,
+        },
+      ],
+    },
+  })
+  const p = page(siteWith([span]))
+  assert.doesNotMatch(p.html, /cm-inline/)
+  assert.doesNotMatch(p.css, /display:inline-block/)
+})
+
+test('a per-unit hover needs a motion that splits the text into letters or words', () => {
+  const split = (target: Step['target'], hover: object = { yPx: -8 }) =>
+    siteWith([
+      text('title', 'Reed Ledger', {
+        motion: {
+          trigger: 'enter-view',
+          steps: [
+            {
+              target,
+              from: { opacity: 0, yPx: 12 },
+              to: { opacity: 1, yPx: 0 },
+              durationMs: 400,
+              staggerMs: 30,
+              ease: 'ease-out',
+            },
+          ],
+        },
+        style: { base: { unitHover: hover } } as Node['style'],
+      }),
+    ])
+  refusedAt(split('self'), 'style.base.unitHover')
+  refusedAt(split('lines'), 'style.base.unitHover')
+  refusedAt(
+    siteWith([
+      text('title', 'Reed', {
+        style: { base: { unitHover: { yPx: -8 } } } as Node['style'],
+      }),
+    ]),
+    'style.base.unitHover',
+  )
+  for (const bad of [{ yPx: 41 }, { yPx: -41 }, {}, { yPx: -8, x: 1 }])
+    refusedAt(split('letters', bad), 'style.base.unitHover')
+  for (const target of ['letters', 'words'] as const) {
+    const p = page(split(target, { yPx: -8, color: 'accent' }))
+    assert.match(p.css, /--s-uh-y:-8px/)
+    assert.match(p.css, /--s-uh-c:var\(--s-accent/)
+    assert.match(
+      p.css,
+      /@media \(hover:hover\)\{.*\.cm-frag:not\(:has\(\.cm-frag\)\):hover\{translate:0 var\(--s-uh-y\);color:var\(--s-uh-c\)\}/,
+    )
+  }
+  // A colour is optional, and the rule then leaves the colour alone.
+  const plain = page(split('letters'))
+  assert.match(plain.css, /:hover\{translate:0 var\(--s-uh-y\)\}/)
+  // A text keeps its entrance motion beside the hover.
+  assert.equal(sceneOf(plain.html).text?.letters, '')
+})
+
+test('a blur entrance is refused where it would replace the node’s own filter', () => {
+  const entrance = (target: Step['target'] = 'self'): Motion => ({
+    trigger: 'enter-view',
+    steps: [
+      {
+        target,
+        from: { opacity: 0, blur: 8 },
+        to: { opacity: 1, blur: 0 },
+        durationMs: 600,
+        ease: 'ease-out',
+        delayMs: 180,
+      },
+    ],
+  })
+  const filtered = text('title', 'Reed', {
+    style: { phone: { filter: { brightness: 1.2 } } },
+    motion: entrance(),
+  })
+  refusedAt(siteWith([filtered]), 'motion.steps.0.from.blur')
+  const flipped = {
+    ...node('panel', 'box'),
+    style: { base: { flip: { y: true, blur: 4 } } },
+    motion: entrance(),
+  }
+  refusedAt(siteWith([flipped]), 'motion.steps.0.from.blur')
+  const shadowed = {
+    ...node('dot', 'shape'),
+    props: { geometry: { type: 'ellipse' as const }, shadow: 'soft' },
+    motion: entrance(),
+  }
+  refusedAt(siteWith([shadowed]), 'motion.steps.0.from.blur')
+  // The target decides: a parent blurring a filtered child is refused too.
+  refusedAt(
+    siteWith([
+      {
+        ...node('hero', 'column', [
+          text('title', 'Reed', {
+            style: { base: { filter: { grayscale: 1 } } },
+          }),
+        ]),
+        motion: entrance({ id: 'title' }),
+      },
+    ]),
+    'motion.steps.0.from.blur',
+  )
+  // A plain text still takes it, and a filter elsewhere does not matter.
+  page(siteWith([text('title', 'Reed', { motion: entrance() })]))
+  page(
+    siteWith([
+      text('title', 'Reed', { motion: entrance() }),
+      text('other', 'Ledger', {
+        style: { base: { filter: { grayscale: 1 } } },
+      }),
+    ]),
+  )
+  // A filter of its own without a blur in the motion is fine.
+  page(
+    siteWith([
+      {
+        ...filtered,
+        motion: {
+          trigger: 'enter-view',
+          steps: [{ ...rise(), target: 'self' }],
+        },
+      },
+    ]),
+  )
+})
+
+test('a pulse stays listed where a browser has no view timeline and one timed motion plays alone', () => {
+  const card = {
+    ...node('card', 'box'),
+    style: { base: { pulse: { kind: 'beat' as const, ms: 900 } } },
+    motion: { trigger: 'load' as const, steps: [rise()] },
+  }
+  const hero = {
+    ...node('hero', 'column', [card]),
+    motion: {
+      trigger: 'scroll' as const,
+      steps: [{ ...rise(), target: 'children' as const }],
+    },
+  }
+  const { css } = page(siteWith([hero]))
+  const without = css.slice(css.indexOf('@supports not (animation-timeline'))
+  assert.match(
+    without,
+    /^@supports not[^{]*\{[^{]*\{animation:var\(--s-pu,none\),/,
+  )
+})

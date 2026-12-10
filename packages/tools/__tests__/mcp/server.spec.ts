@@ -711,6 +711,7 @@ test('a cursor still pages the compact rows', async () => {
     setScheme: async () => {},
     setReducedMotion: async () => {},
     setTouch: async () => {},
+    pointer: async () => {},
     tab: async () => {},
     setScripts: async () => {},
     unblock: async () => {},

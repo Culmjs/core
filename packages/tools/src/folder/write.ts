@@ -598,12 +598,34 @@ export function fileEdits(
   }
 
   // ---- pin unwritten ids that are newly referenced in after
-  const TARGET_KEYS = ['scrollTo', 'open', 'close', 'play', 'pause']
+  // the trigger actions that name a node by id (core's document/tree.ts); a list tool's own word names none
+  const TARGET_KEYS = [
+    'scrollTo',
+    'open',
+    'close',
+    'play',
+    'pause',
+    'copy',
+    'progress',
+    'filter',
+    'more',
+    'turn',
+  ]
+  const TOOL_WORD: Record<string, string> = {
+    copy: 'address',
+    progress: 'page',
+  }
   const pinReferenced = (tree: TreeRef, root: Node) => {
     const inAfter = new Set<string>()
-    walk(root, n => {
-      inAfter.add(n.id)
-    })
+    // a node of a page may name one in the header or the footer as well; a component names only its own
+    const around =
+      typeof tree === 'object' && 'component' in tree
+        ? [root]
+        : [root, after.header, after.footer]
+    for (const r of around)
+      walk(r, n => {
+        inAfter.add(n.id)
+      })
     walk(root, n => {
       const targets: string[] = []
       if (typeof n.props?.opens === 'string') targets.push(n.props.opens)
@@ -611,7 +633,9 @@ export function fileEdits(
         targets.push(n.props.labelledBy)
       for (const t of Array.isArray(n.on) ? n.on : []) {
         const d = (t?.do ?? {}) as Record<string, unknown>
-        const k = TARGET_KEYS.find(x => typeof d[x] === 'string')
+        const k = TARGET_KEYS.find(
+          x => typeof d[x] === 'string' && TOOL_WORD[x] !== d[x],
+        )
         if (k) targets.push(d[k] as string)
       }
       if (n.motion && 'steps' in n.motion)
@@ -624,7 +648,10 @@ export function fileEdits(
             targets.push(s.target.id)
       for (const target of targets) {
         if (!inAfter.has(target)) continue
-        const o = map.origin(tree, target)
+        const o =
+          map.origin(tree, target) ??
+          map.origin('header', target) ??
+          map.origin('footer', target)
         if (!o || o.written || o.form === 'in-short') continue
         const raw = rawAt(o.file, o.path)
         if (isObj(raw) && raw.id === undefined)

@@ -271,6 +271,8 @@ export type Decl = Partial<{
   fitWidth: boolean
   // Containers only (box, row, column, grid, free). `grain`: a fine noise over the fill (0 to 1).
   grain: number
+  // Containers only. A looping pulse of `ms` (600 to 4000): `ping`, a halo in the block's text colour that grows and fades; `beat`, a swell. CSS only; still for reduced motion.
+  pulse: { kind: 'ping' | 'beat'; ms: number }
   // The footer's top block only, live pages only. The footer is pinned to the bottom of the window behind the page, which scrolls away to uncover it (CSS only).
   reveal: boolean
   // The header's top blocks only, live pages only. At 901 px and wider the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
@@ -351,8 +353,18 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
+  // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
+  unitHover: { yPx: number; color?: Color }
   // `spotlight`, on a container: a soft radial glow of `color` at `strength` (0.05 to 1) and `size` px, centred on the pointer (on the middle without it).
   spotlight: { size: number; color: Color; strength: number }
+  // `follow`, on a block inside a container with `track`: it moves by `x` and `y` px (-200 to 200) and turns by `rotate` degrees (-180 to 180) as the pointer goes from the middle of that container to its edge, and grows by `scale` (-0.9 to 2) while the pointer is inside. `lag` (0 to 1) eases it after the pointer. At least one of x, y, rotate and scale is not 0.
+  follow: {
+    x?: number
+    y?: number
+    rotate?: number
+    scale?: number
+    lag?: number
+  }
 }>
 /** A state a block holds: on or off, or one of a list. Names and values match `^[a-z0-9-]{1,32}$`; `"on-off"` has the values `on` and `off`. */
 export type StateDecl = {
@@ -360,8 +372,9 @@ export type StateDecl = {
   values: string[] | 'on-off'
   initial: string
 }
+/** `scroll` takes `progress` only. */
 export type TriggerEvent =
-  'click' | 'hover' | 'enter-view' | 'leave-view' | 'submit'
+  'click' | 'hover' | 'enter-view' | 'leave-view' | 'submit' | 'scroll'
 export type TriggerDo =
   | { set: string; to: string }
   | { toggle: string }
@@ -377,6 +390,17 @@ export type TriggerDo =
   | { value: string; by: 1 | -1 }
   | { clear: string }
   | { load: string }
+  // The list tools (scripts/toolsHost.ts, loaded only on a page that uses one). `copy` puts the words of a node on the clipboard ("address": the
+  // page's own address); `progress` (on scroll) sizes this node's width to how far the reader is through a node or the "page"; `filter` shows the
+  // rows of a repeating list whose `tag` includes this button's `tag` (none: all of them); `more` shows the next `chunk` rows of a repeating list;
+  // `turn` moves a repeating list one row forward or back, wrapping (with no `chunk`, it scrolls the strip by one row).
+  | { copy: string }
+  | { progress: string }
+  | { filter: string }
+  | { more: string }
+  | { turn: string; by: 1 | -1 }
+  // `scheme` makes the site light, dark or automatic (the visitor's own setting), or flips it, and remembers the choice.
+  | { scheme: 'light' | 'dark' | 'auto' | 'toggle' }
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
 /** A layer that applies while a state held by this block or an ancestor has the value `is`. */
@@ -511,6 +535,10 @@ export type Pattern = {
   cursor?: 'glow' | 'cells'
   /** The side where the tile is densest: the marks fade out towards the opposite side along the whole box. */
   density?: 'top' | 'right' | 'bottom' | 'left'
+  /** The tiles drift along an axis, one tile per cycle, forever; still for reduced motion. Not for rings. */
+  drift?: 'x' | 'y' | 'xy'
+  /** One drift cycle, 4000 to 120000 ms, a whole number (absent: 30000). */
+  driftMs?: number
 }
 /** The settings of a page-script effect : a small object of plain values. */
 export type FxValue = {

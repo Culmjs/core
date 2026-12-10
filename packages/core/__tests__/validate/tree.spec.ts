@@ -1135,12 +1135,15 @@ test('motion and effect settings are refused until the stage that carries them',
         [['INVALID_NODE', 'm', `props.${d}`]],
         `${k} ${d}`,
       )
-  for (const k of ['box', 'row', 'column', 'grid', 'free'])
+  // `track` arrived in 0.0.1-beta.3, with the pointer script: only true or "page"
+  for (const k of ['box', 'row', 'column', 'grid', 'free']) {
+    assert.deepEqual(refused(k, { track: true }), [], k)
     assert.deepEqual(
-      refused(k, { track: true }),
+      refused(k, { track: 'window' }),
       [['INVALID_NODE', 'm', 'props.track']],
       k,
     )
+  }
   for (const [k, v] of [
     ['pause', true],
     ['action', 'theme'],
@@ -1169,17 +1172,13 @@ test('settings whose scripts stage 1 does not carry are refused, and the plain o
   pass('button', { label: 'Go' })
   pass('menu', { which: 'menu' })
   pass('form', { formId: 'contact' })
+  // the list tools' settings arrived in 0.0.1-beta.3, with their script (__tests__/validate/listTools.spec.ts)
+  pass('list', { chunk: 3 })
+  pass('list', { showFirst: true })
+  pass('button', { label: 'Go', done: 'a', busy: 'b', tag: 'a' })
+  for (const kind of ['box', 'row', 'column', 'grid']) pass(kind, { tag: 'a' })
   for (const [kind, props] of [
-    ['list', { chunk: 3 }],
-    ['list', { showFirst: true }],
     ['button', { copyText: 'a' }],
-    ['button', { done: 'a' }],
-    ['button', { busy: 'a' }],
-    ['button', { tag: 'a' }],
-    ['box', { tag: 'a' }],
-    ['row', { tag: 'a' }],
-    ['column', { tag: 'a' }],
-    ['grid', { tag: 'a' }],
     ['form', { feedback: true }],
     ['form', { done: 'a' }],
     ['form', { statusMs: 2000 }],
@@ -1205,7 +1204,8 @@ test('settings whose scripts stage 1 does not carry are refused, and the plain o
     [],
     'follow',
   )
-  assert.notDeepEqual(
+  // a button's tag may be bound
+  assert.deepEqual(
     codes(
       withProps(
         'button',
@@ -1218,7 +1218,7 @@ test('settings whose scripts stage 1 does not carry are refused, and the plain o
   )
 })
 
-test('pulse and a pattern drift are refused: their rules wait for a motion script', () => {
+test('pulse and a pattern drift validate on a box', () => {
   const pattern = (more: object) => ({
     id: 'x',
     kind: 'box',
@@ -1228,8 +1228,8 @@ test('pulse and a pattern drift are refused: their rules wait for a motion scrip
   })
   assert.deepEqual(codes(put(pattern({}))), [], 'control')
   for (const more of [{ drift: 'x' }, { drift: 'x', driftMs: 8000 }])
-    assert.notDeepEqual(codes(put(pattern(more))), [], JSON.stringify(more))
-  assert.notDeepEqual(
+    assert.deepEqual(codes(put(pattern(more))), [], JSON.stringify(more))
+  assert.deepEqual(
     codes(
       put({
         id: 'x',

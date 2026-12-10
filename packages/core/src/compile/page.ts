@@ -8,6 +8,7 @@ import {
 import { dropSamples } from '../document/samples.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
+import { isListTool } from '../document/listTools.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
@@ -44,6 +45,12 @@ import {
   NAV_SCRIPT,
   ISLANDS_SCRIPT,
   FRAME_SCRIPT,
+  POINTER_INTEGRITY,
+  POINTER_PATH,
+  POINTER_SCRIPT,
+  TOOLS_INTEGRITY,
+  TOOLS_PATH,
+  TOOLS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { el } from './elementsBase.ts'
@@ -131,6 +138,8 @@ export type CompiledPage =
       gpu?: { usesWasm: boolean }
       /** The embed providers the page uses. */
       embeds: string[]
+      /** Present when the page draws an in-page island that reads its own site: the site policy then has `'self'` in `connect-src`. */
+      fetch?: 'self'
       stats: PageStats
       problems: Problem[]
     }
@@ -182,14 +191,14 @@ export function checkedInput(
   }
 }
 
-/** The problem for a page that expansion cut at the element or depth limit: the same for every entry point. */
-export const cutProblems = (over: boolean): Problem[] =>
+/** The problem for a page that expansion cut at the element or depth limit: the same for every entry point. `depth` is the registry's. */
+export const cutProblems = (over: boolean, depth: number): Problem[] =>
   over
     ? [
         {
           code: 'RESOURCE_LIMIT_EXCEEDED',
           path: 'elements',
-          message: `The page was cut at ${BUDGETS.elements} elements or ${BUDGETS.depth} levels.`,
+          message: `The page was cut at ${BUDGETS.elements} elements or ${depth} levels.`,
         },
       ]
     : []
@@ -522,6 +531,17 @@ export function fontsOf(doc: SiteDocument, shell: Node): FontRef[] {
   return [...fonts]
 }
 
+/** The attributes only the list tools read (scripts/toolsHost.ts), which do not need the states script. */
+const TOOL_ATTRS = new Set([
+  'data-s-tag',
+  'data-s-chunk',
+  'data-s-done',
+  'data-s-busy',
+  'data-s-label',
+])
+/** Whether a `data-s-on` entry (`<event>:<verb>:...`) is a list tool's, which the tools script reads and the states script ignores. */
+const toolEntry = (entry: string) => isListTool(entry.split(':')[1])
+
 const anyElement = (
   e: HtmlNode | string,
   f: (e: HtmlNode) => boolean,
@@ -697,15 +717,30 @@ export function build(
   if (mode === 'live') {
     const open = anyElement(site, e => e.attrs?.['data-s-open'] !== undefined)
     // Decided from what was written, not from the source trees: a node that is not drawn writes nothing for the script to read.
-    // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script) and `open`.
+    // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script), `open`, and what
+    // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
+    // A name some node of the site holds as a state is that state's attribute wherever it is written, as before the list tools.
+    const held = new Set<string>()
+    for (const t of [
+      doc.header,
+      doc.footer,
+      ...doc.pages.map(x => x.root),
+      ...doc.components.map(x => x.root),
+    ])
+      walk(t, w => {
+        for (const x of Array.isArray(w.state) ? w.state : [])
+          if (isObj(x) && typeof x.name === 'string') held.add(x.name)
+      })
     const states = anyElement(site, e =>
       Object.entries(e.attrs ?? {}).some(
         ([k, v]) =>
           k.startsWith('data-s-') &&
           k !== 'data-s-pattern' &&
           k !== 'data-s-open' &&
+          !(TOOL_ATTRS.has(k) && !held.has(k.slice(7))) &&
           v !== undefined &&
-          v !== false,
+          v !== false &&
+          !(k === 'data-s-on' && String(v).split(' ').every(toolEntry)),
       ),
     )
     scripts.push({
@@ -730,6 +765,19 @@ export function build(
   const hostScripts = mode === 'live' ? (options.hostScripts ?? []) : []
   // A site that swaps its pages in place: every page loads the nav script; a page with a timeline or a GPU effect is loaded in full, and says so.
   const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
+  // A tracked container: the pointer script writes the pointer's place on it. Decided from what was written, as the states script is.
+  const pointer =
+    mode === 'live' &&
+    !p.ids &&
+    anyElement(site, e => e.attrs?.['data-track'] !== undefined)
+  // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
+  const listTools =
+    mode === 'live' &&
+    !p.ids &&
+    anyElement(site, e => {
+      const on = e.attrs?.['data-s-on']
+      return typeof on === 'string' && on.split(' ').some(toolEntry)
+    })
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
@@ -745,6 +793,8 @@ export function build(
     }),
   )
   const hasIslands = islands.length > 0 || frames.length > 0
+  // only an island in the page can read the site: a frame's origin is opaque
+  const fetchSelf = islands.some(u => u.def.fetch === 'self')
   const islandSources = [
     ...islands.flatMap(u => u.def.sources ?? []),
     ...[...grants.values()].flat(),
@@ -761,6 +811,8 @@ export function build(
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
             Number(nav) +
+            Number(pointer) +
+            Number(listTools) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
             // the islands script, the import map and a module tag for each island
@@ -786,6 +838,18 @@ export function build(
       name: 'nav',
       src: `/${NAV_PATH}`,
       integrity: NAV_INTEGRITY,
+    })
+  if (pointer)
+    scripts.push({
+      name: 'pointer',
+      src: `/${POINTER_PATH}`,
+      integrity: POINTER_INTEGRITY,
+    })
+  if (listTools)
+    scripts.push({
+      name: 'tools',
+      src: `/${TOOLS_PATH}`,
+      integrity: TOOLS_INTEGRITY,
     })
   if (tools && agent)
     scripts.push({
@@ -829,6 +893,22 @@ export function build(
       attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
       raw: { kind: 'script', content: '' },
     })
+  if (pointer)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${POINTER_PATH}`,
+        integrity: POINTER_INTEGRITY,
+      },
+      raw: { kind: 'script', content: '' },
+    })
+  if (listTools)
+    body.push({
+      tag: 'script',
+      attrs: { defer: true, src: `/${TOOLS_PATH}`, integrity: TOOLS_INTEGRITY },
+      raw: { kind: 'script', content: '' },
+    })
   if (tools && agent)
     body.push(tools.node, {
       tag: 'script',
@@ -844,9 +924,15 @@ export function build(
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
-      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run
+      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
+      // and one with a tracked container or a list tool, which their scripts wire only as the page loads
       'data-n': nav
-        ? motion?.timeline || gpu || tools || hostScripts.length
+        ? motion?.timeline ||
+          gpu ||
+          tools ||
+          pointer ||
+          listTools ||
+          hostScripts.length
           ? '0'
           : '1'
         : undefined,
@@ -900,6 +986,7 @@ export function build(
         sitePolicy({
           scriptHashes: hashes,
           navigation: nav,
+          fetchSelf,
           worker: gpu?.worker,
           wasm: gpu?.usesWasm,
           backends: doc.backends,
@@ -937,6 +1024,8 @@ export function build(
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
       ...(nav && { nav: byteLength(NAV_SCRIPT) }),
+      ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
+      ...(listTools && { tools: byteLength(TOOLS_SCRIPT) }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
@@ -964,23 +1053,32 @@ export function build(
     css,
     scripts,
     embeds: [...embeds],
+    ...(fetchSelf && { fetch: 'self' as const }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
-    ...((gpu || live?.used || nav || tools || hasIslands) && {
+    ...((gpu ||
+      live?.used ||
+      nav ||
+      pointer ||
+      listTools ||
+      tools ||
+      hasIslands) && {
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
+        ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
+        ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
       ],
     }),
     stats,
     problems: [
-      ...cutProblems(p.over),
+      ...cutProblems(p.over, options.registry.limits.depth),
       ...missingMedia.values(),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
-      ...checkBudgets(stats, options.limits).filter(
+      ...checkBudgets(stats, options.limits, options.registry).filter(
         b => !(p.over && b.path === 'elements'),
       ),
     ],

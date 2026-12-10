@@ -1,15 +1,16 @@
 import {
   KINDS,
-  MAX_DEPTH,
   MAX_NODES,
   type Code,
   type Component,
+  type Decl,
   type Kind,
   type Node,
   type Problem,
   type PropField,
   type SiteDocument,
   type SiteStyles,
+  type Style,
 } from '../document/index.ts'
 import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
@@ -29,7 +30,13 @@ import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
 import { checkSiteStyles } from '../style/index.ts'
-import { checkColor, checkSize, checkStyle, declsOf } from '../style/decl.ts'
+import {
+  checkColor,
+  checkSize,
+  checkStyle,
+  declsOf,
+  STATES,
+} from '../style/decl.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import {
@@ -185,7 +192,7 @@ export const CODE_CHARS = 100_000
 export const isHex6 = (v: unknown) =>
   typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
-/** Walks one tree without recursing, stopping at the node and depth limits; null if the tree is not made of nodes. */
+/** Walks one tree without recursing, stopping at the node limit and the registry's depth limit; null if the tree is not made of nodes. */
 export function collect(
   c: Ctx,
   root: unknown,
@@ -203,16 +210,17 @@ export function collect(
     say('INVALID_NODE', 'The tree is not made of nodes.')
     return null
   }
+  const depth = c.reg.limits.depth
   const entries: Entry[] = []
   const stack: Entry[] = [
     { w: root as unknown as Node, parent: null, depth: 1, items: [] },
   ]
   while (stack.length) {
     const e = stack.pop()!
-    if (e.depth > MAX_DEPTH) {
+    if (e.depth > depth) {
       say(
         'RESOURCE_LIMIT_EXCEEDED',
-        `This layout is nested more than ${MAX_DEPTH} deep.`,
+        `This layout is nested more than ${depth} deep.`,
         idOf(e.w),
       )
       return null
@@ -540,6 +548,14 @@ function checkComposedTrees(
           )
       }
       if (w.style !== undefined) {
+        // a use's override can add the follow or the pulse to a part that holds the other
+        const from = authored.get(w.id)
+        if (
+          (!from || from.kind === 'instance') &&
+          declsOf(w.style).some(d => d?.follow?.scale) &&
+          beats(w.style)
+        )
+          say(BEAT_FOLLOW, 'style')
         if (
           declsOf(w.style).some(d => d?.reveal) &&
           !(t.which === 'footer' && !parent)
@@ -1234,9 +1250,15 @@ export function propBad(
         : bad('is not an allowed web address.')
     case 'text':
     case 'textarea':
-      return typeof v === 'string' && v.length <= (f.maxLength ?? 5000)
+      return typeof v === 'string' &&
+        v.length >= (f.minLength ?? 0) &&
+        v.length <= (f.maxLength ?? 5000)
         ? null
-        : bad('is not text, or is too long.')
+        : bad(
+            f.minLength
+              ? 'is not text, or is empty or too long.'
+              : 'is not text, or is too long.',
+          )
     case 'date':
       return typeof v === 'string' && !Number.isNaN(Date.parse(v))
         ? null
@@ -1261,6 +1283,8 @@ export function propBad(
           'fade',
           'cursor',
           'density',
+          'drift',
+          'driftMs',
         ]) &&
         oneOf(v.color, ['brand', 'ink', 'gradient']) &&
         isNum(v.strength, 0, 100) &&
@@ -1269,7 +1293,10 @@ export function propBad(
         (v.fade === undefined || oneOf(v.fade, ['left', 'right', 'bottom'])) &&
         (v.cursor === undefined || oneOf(v.cursor, ['glow', 'cells'])) &&
         (v.density === undefined ||
-          oneOf(v.density, ['top', 'right', 'bottom', 'left']))
+          oneOf(v.density, ['top', 'right', 'bottom', 'left'])) &&
+        (v.drift === undefined ||
+          (oneOf(v.drift, ['x', 'y', 'xy']) && v.tile !== 'rings')) &&
+        (v.driftMs === undefined || isInt(v.driftMs, 4000, 120000))
         ? null
         : bad('is not a valid pattern.')
     case 'geometry': {
@@ -1299,6 +1326,8 @@ export function propBad(
           )
     case 'marks':
       return marksBad(c, v)
+    case 'track':
+      return v === true || v === 'page' ? null : bad('is not true or "page".')
     case 'record':
       return isObj(v) &&
         Object.keys(v).length <= 32 &&
@@ -1600,6 +1629,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     )
       say("Side belongs on the header's top blocks only.", 'style')
     for (const b of sb) say(b.message, b.path)
+    if (!sb.length) checkFollowStyle(t, e, say)
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
@@ -1661,6 +1691,45 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     )
   checkPlacement(w, parent, say)
 }
+
+/**
+ * A `follow` reads where the pointer is from the nearest container with `track` around it, so it needs one. A component is checked
+ * where it is used, so a follow in one passes: without a tracked container around the use it stands still. A `beat` pulse animates
+ * the `scale` a follow would set, so the two are not combined.
+ */
+function checkFollowStyle(
+  t: TCtx,
+  e: Entry,
+  say: (message: string, path?: string) => void,
+) {
+  const st = e.w.style
+  if (!isObj(st)) return
+  const layers: [string, unknown][] = [
+    ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
+    ...(Array.isArray(st.when) ? st.when : []).map(
+      (x, i) => [`style.when[${i}].decl`, x.decl] as [string, unknown],
+    ),
+  ]
+  const follows = layers.filter(([, d]) => isObj(d) && isObj(d.follow))
+  if (!follows.length) return
+  let tracked = t.which === 'component'
+  for (let a = e.parent; a && !tracked; a = a.parent) {
+    const tr = isObj(a.w.props) ? a.w.props.track : undefined
+    // a block in a component use's slot: the container around it may be in the component
+    tracked = tr === true || tr === 'page' || a.w.kind === 'instance'
+  }
+  if (!tracked)
+    say(
+      'A follow needs a container with track around it, which says where the pointer is.',
+      `${follows[0][0]}.follow`,
+    )
+  const scaled = follows.find(([, d]) => (d as Decl).follow!.scale)
+  if (scaled && beats(st as Style)) say(BEAT_FOLLOW, `${scaled[0]}.follow`)
+}
+
+const BEAT_FOLLOW =
+  'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
+const beats = (st: Style) => declsOf(st).some(d => d?.pulse?.kind === 'beat')
 
 /** Rules that tie settings together: layers, details, buttons. */
 export function checkSettings(

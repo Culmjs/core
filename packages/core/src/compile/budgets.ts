@@ -1,14 +1,20 @@
 import type { Problem } from '../document/index.ts'
 import { ISLAND_MODULE_MAX, TOOL_SCRIPT_MAX } from '../registry/island.ts'
+import { HOST_LIMITS } from '../registry/limits.ts'
+import type { Registry } from '../registry/registry.ts'
 
 export const BUDGETS = {
-  /** Base, states, timeline and the GPU loader and host. */
-  sharedScripts: 20_000,
-  /** Live, nav and islands together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. */
-  appScripts: 12_000,
+  /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, raised by 112 bytes for the loop in the timeline. */
+  sharedScripts: 20_112,
+  /** Live, nav, islands, pointer and tools together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
+  appScripts: HOST_LIMITS.appScripts.from,
   liveScript: 6_000,
   navScript: 2_500,
   islandsScript: 3_500,
+  /** The pointer script (`track`), on a page with a tracked container. */
+  pointerScript: 1_500,
+  /** The list tools script (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`), on a page that uses one. */
+  toolsScript: 4_500,
   /** One island module, unless it declares less. */
   islandModule: ISLAND_MODULE_MAX,
   /** The one tool script of a site; checked when its plug-in registers, so `checkBudgets` has no row for it. */
@@ -21,7 +27,8 @@ export const BUDGETS = {
   gpuShaderData: 16_384,
   css: 16_000,
   elements: 2_000,
-  depth: 12,
+  /** A host may raise it (`createRegistry({ limits })`). */
+  depth: HOST_LIMITS.depth.from,
 } as const
 
 /** What a site may change about the ceilings. Only the CSS ceiling is a site's to move: a number raises or lowers it, `false` removes it. */
@@ -39,6 +46,10 @@ export type PageStats = {
     live?: number
     nav?: number
     islands?: number
+    /** The pointer script, on a page with a tracked container. */
+    pointer?: number
+    /** The list tools script, on a page with a list, clipboard, scheme or progress action. */
+    tools?: number
     /** The runtime of the frame documents, once for each frame the page draws: every iframe carries its own copy. */
     frame?: number
     /** The bytes of the island modules the page loads, together. */
@@ -64,8 +75,15 @@ const encoder = new TextEncoder()
 /** UTF-8 bytes; core has no Buffer. */
 export const byteLength = (s: string): number => encoder.encode(s).length
 
-/** One problem per ceiling passed, path = the key in BUDGETS. Exactly at a ceiling passes. */
-export function checkBudgets(stats: PageStats, limits?: Limits): Problem[] {
+/**
+ * One problem per ceiling passed, path = the key in BUDGETS, with the `measured` figure and the `limit` it passed. Exactly at a ceiling
+ * passes. `limits` is the site's (the CSS ceiling); `registry` holds the host's depth and app-script ceilings.
+ */
+export function checkBudgets(
+  stats: PageStats,
+  limits?: Limits,
+  registry?: Pick<Registry, 'limits'>,
+): Problem[] {
   const {
     base,
     states,
@@ -75,6 +93,8 @@ export function checkBudgets(stats: PageStats, limits?: Limits): Problem[] {
     live = 0,
     nav = 0,
     islands = 0,
+    pointer = 0,
+    tools = 0,
     frame = 0,
     modules = 0,
   } = stats.scriptBytes
@@ -87,8 +107,10 @@ export function checkBudgets(stats: PageStats, limits?: Limits): Problem[] {
     ['liveScript', live],
     ['navScript', nav],
     ['islandsScript', islands],
+    ['pointerScript', pointer],
+    ['toolsScript', tools],
     ['sharedScripts', base + states + timeline + gpuLoader + gpuHost],
-    ['appScripts', live + nav + islands + frame + modules],
+    ['appScripts', live + nav + islands + pointer + tools + frame + modules],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],
     ['elements', stats.elements],
     ['depth', stats.depth],
@@ -100,12 +122,16 @@ export function checkBudgets(stats: PageStats, limits?: Limits): Problem[] {
         : Number.isFinite(limits.css)
           ? limits.css
           : BUDGETS.css
-      : BUDGETS[key]
+      : (key === 'depth' || key === 'appScripts') && registry
+        ? registry.limits[key]
+        : BUDGETS[key]
   return measured
     .filter(([key, n]) => n > ceiling(key))
     .map(([key, n]) => ({
       code: 'RESOURCE_LIMIT_EXCEEDED',
       path: key,
       message: `${key} is ${n}, the ceiling is ${ceiling(key)}`,
+      measured: n,
+      limit: ceiling(key),
     }))
 }

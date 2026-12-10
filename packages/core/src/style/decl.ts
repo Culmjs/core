@@ -1180,6 +1180,19 @@ export const PROPS = {
     check: (v: unknown) => int(v, 0, 1, 0.05),
     css: (v: number) => `--s-grain:${v}`,
   },
+  // Only the animation is named here (as --s-pu); compile/styles.ts plays it, with its keyframes, for visitors who have not asked for less motion. A halo takes the block's text colour.
+  pulse: {
+    forms: '{"kind":"ping"|"beat","ms":600 to 4000, a whole number}',
+    example: { kind: 'ping', ms: 1800 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['kind', 'ms'])) return undefined
+      const kind = oneOf('ping', 'beat')(v.kind)
+      const ms = int(v.ms, 600, 4000)
+      return kind === undefined || ms === undefined ? undefined : { kind, ms }
+    },
+    css: (v: { kind: 'ping' | 'beat'; ms: number }) =>
+      `--s-pu:s-${v.kind} ${v.ms}ms ${v.kind === 'ping' ? 'cubic-bezier(0,0,.2,1)' : 'ease-in-out'} infinite`,
+  },
   // Only the glow is written here (as --s-sp, which reads --px and --py from the nearest container with `track`); compile.ts draws it in one shared ::after rule under the content, centred in the box until the pointer script moves it.
   spotlight: {
     forms:
@@ -1212,6 +1225,60 @@ export const PROPS = {
     example: 280,
     check: (v: unknown) => int(v, 160, 480),
     css: (v: number) => `--s-sd:${v}px`,
+  },
+  // The pointer script (scripts/pointerHost.ts) writes --pdx, --pdy (-1 to 1 from the middle of the nearest container with `track`) and --pin (1 while the pointer is inside); they are 0 until it does, so without it the block stands still.
+  // The individual translate, rotate and scale properties join the block's own `transform`. `lag` is a CSS transition on them, so the block trails the pointer. Before `transition`, so a transition the block sets wins.
+  follow: {
+    forms:
+      '{"x"?:-200 to 200,"y"?:-200 to 200,"rotate"?:-180 to 180,"scale"?:-0.9 to 2,"lag"?:0 to 1}, with x, y, rotate or scale not 0, inside a container with track',
+    example: { x: 40, y: 24 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['x', 'y', 'rotate', 'scale', 'lag']))
+        return undefined
+      const out: Record<string, number> = {}
+      for (const [k, lo, hi] of [
+        ['x', -200, 200],
+        ['y', -200, 200],
+        ['rotate', -180, 180],
+        ['scale', -0.9, 2],
+        ['lag', 0, 1],
+      ] as const) {
+        if (v[k] === undefined) continue
+        const n = num(v[k], lo, hi)
+        if (n === undefined) return undefined
+        out[k] = n
+      }
+      return ['x', 'y', 'rotate', 'scale'].some(k => out[k]) ? out : undefined
+    },
+    css: (v: {
+      x?: number
+      y?: number
+      rotate?: number
+      scale?: number
+      lag?: number
+    }) => {
+      const out: string[] = [],
+        on: string[] = []
+      if (v.x || v.y) {
+        out.push(
+          `translate:calc(var(--pdx,0)*${v.x ?? 0}px) calc(var(--pdy,0)*${v.y ?? 0}px)`,
+        )
+        on.push('translate')
+      }
+      if (v.rotate) {
+        out.push(`rotate:calc(var(--pdx,0)*${v.rotate}deg)`)
+        on.push('rotate')
+      }
+      if (v.scale) {
+        out.push(`scale:calc(1 + var(--pin,0)*${v.scale})`)
+        on.push('scale')
+      }
+      if (v.lag)
+        out.push(
+          `transition-property:${on.join(',')};transition-duration:${Math.round(v.lag * 700)}ms;transition-timing-function:ease-out;transition-delay:0ms`,
+        )
+      return out.join(';')
+    },
   },
   transition: {
     forms:
@@ -1317,6 +1384,21 @@ export const PROPS = {
       ]
         .filter(Boolean)
         .join(';'),
+  },
+  // Only custom properties are written here; compile/styles.ts turns them into the rule on the split units.
+  unitHover: {
+    forms: '{"yPx":-40 to 40,"color"?}',
+    example: { yPx: -8 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['yPx', 'color'])) return undefined
+      const yPx = num(v.yPx, -40, 40)
+      const c = v.color === undefined ? undefined : color(v.color)
+      if (yPx === undefined || (v.color !== undefined && c === undefined))
+        return undefined
+      return { yPx, ...(c !== undefined && { color: c }) }
+    },
+    css: (v: { yPx: number; color?: C }) =>
+      `--s-uh-y:${v.yPx}px` + (v.color ? `;--s-uh-c:${colorCss(v.color)}` : ''),
   },
   cursor: map('cursor', {
     default: 'default',
@@ -1461,7 +1543,13 @@ export function checkStyle(
   for (const key of Object.keys(s))
     if (key !== 'when' && !(STATES as readonly string[]).includes(key))
       problems.push(`style.${key} is not a style state`)
-  const BASE_ONLY = new Set(['appearAfter', 'reveal', 'side', 'fitWidth'])
+  const BASE_ONLY = new Set([
+    'appearAfter',
+    'reveal',
+    'side',
+    'fitWidth',
+    'unitHover',
+  ])
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
     const clean: Record<string, unknown> = {}

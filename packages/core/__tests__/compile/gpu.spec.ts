@@ -316,7 +316,7 @@ test('host and joined shared limits are inclusive; shader and module bytes are n
   const findings = (gpuHost: number, gpuLoader: number) =>
     checkBudgets({
       ...p.stats,
-      scriptBytes: { base: 10000, states: 481, gpuLoader, gpuHost },
+      scriptBytes: { base: 10000, states: 593, gpuLoader, gpuHost },
     }).map(p => p.path)
   assert.deepEqual(findings(9513, 6), [])
   assert.deepEqual(findings(9514, 5), ['gpuHostScript'])

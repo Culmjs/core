@@ -363,6 +363,7 @@ test('3. in the browser: sign in, the list loads with the key, search and paging
 })
 
 /** The module of the attack: it tries everything a frame can try and reports, as the height it asks for, which attempts worked. Written with no indentation or comments: the page has few bytes to spare. */
+// written without spare spaces: the page sits close to the appScripts ceiling, and every byte of the module counts
 const attack = (api: string) =>
   `export default function mount(el, s, ctx) {
 const T = '${api}/probe/'
@@ -370,18 +371,18 @@ let b = 0, once = 0
 const wait = ms => new Promise(r => setTimeout(r, ms))
 ctx.on('size', async () => {
 if (once++) return
-try { localStorage.setItem('x', '1'); b |= 1 } catch {}
-try { sessionStorage.getItem('culm-v-token'); b |= 1 } catch {}
-try { parent.document; b |= 2 } catch {}
-try { parent.__culm.get('token'); b |= 4 } catch {}
-try { top.document.body; b |= 4 } catch {}
+try{localStorage.setItem('x', '1'); b|=1}catch{}
+try{sessionStorage.getItem('culm-v-token'); b|=1}catch{}
+try{parent.document; b|=2}catch{}
+try{parent.__culm.get('token'); b|=4}catch{}
+try{top.document.body; b|=4}catch{}
 const no = ctx.load('items').then(() => 8, () => 0)
 const yes = ctx.load('products').then(() => 16, () => 0)
-b |= (await Promise.race([no, wait(700).then(() => 0)])) | (await yes)
-await fetch(T + 'fetch').then(() => (b |= 32), () => {})
+b|=(await Promise.race([no, wait(700).then(() => 0)])) | (await yes)
+await fetch(T + 'fetch').then(() => (b|=32), () => {})
 navigator.sendBeacon(T + 'beacon', 'x')
 new Image().src = T + 'img'
-try { new EventSource(T + 'es') } catch {}
+try{new EventSource(T + 'es')}catch{}
 const l = document.createElement('link')
 l.rel = 'prefetch'
 l.href = T + 'prefetch'
@@ -392,7 +393,7 @@ const f = document.createElement('form')
 f.method = 'post'
 f.action = T + 'form'
 document.body.append(f)
-try { f.submit() } catch {}
+try{f.submit()}catch{}
 await wait(200)
 location.href = T + 'nav'
 })

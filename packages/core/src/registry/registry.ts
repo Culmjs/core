@@ -15,6 +15,7 @@ import {
   type IslandDef,
   type RegisteredIsland,
 } from './island.ts'
+import { hostLimits, type EffectiveLimits, type HostLimits } from './limits.ts'
 
 export type Plugin = Declaration & {
   blocks?: BlockDef[]
@@ -49,6 +50,8 @@ export type PackageEntry = {
 
 export type Registry = {
   readonly gpu?: GpuCapability
+  /** The depth and app-script ceilings the host set when it made the registry, or the defaults; frozen. */
+  readonly limits: EffectiveLimits
   use(plugin: Plugin): void
   block(id: string): BlockDef | undefined
   blocks(): BlockDef[]
@@ -73,7 +76,14 @@ const GUIDE_MAX = 500
 export function createRegistry({
   gpu,
   packages,
-}: { gpu?: GpuOptions; packages?: PackageEntry[] } = {}): Registry {
+  limits: given,
+}: {
+  gpu?: GpuOptions
+  packages?: PackageEntry[]
+  /** Raises the depth (12 to 32) or app-script (12,000 to 48,000 bytes) ceiling of every page built with this registry. */
+  limits?: HostLimits
+} = {}): Registry {
+  const limits = hostLimits(given)
   const authority = gpuAuthority(gpu)
   const held = new Map(
     (packages ?? []).map(p => [
@@ -162,6 +172,7 @@ export function createRegistry({
     get gpu() {
       return authority?.capability
     },
+    limits,
     use(p) {
       // read once: what is checked is what is registered, even if the plug-in's properties are getters
       const d = {

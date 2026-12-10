@@ -44,6 +44,7 @@ function fakeBrowser(opened = { n: 0 }) {
     setScheme: async () => {},
     setReducedMotion: async () => {},
     setTouch: async () => {},
+    pointer: async () => {},
     tab: async () => {},
     setScripts: async () => {},
     unblock: async () => {},

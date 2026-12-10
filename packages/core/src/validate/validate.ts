@@ -360,7 +360,7 @@ export function checkDocument(
   out.push(
     ...(surface
       ? surfaceProblems(doc as unknown as SiteDocument, registry, surface)
-      : siteActionProblems(doc as unknown as SiteDocument)),
+      : siteActionProblems(doc as unknown as SiteDocument, registry)),
   )
   // The two checks below assume a well-formed tree.
   if (!out.length) {

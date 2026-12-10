@@ -170,7 +170,21 @@ export function folderFingerprint(
   return h.digest('hex')
 }
 
-const TARGET_KEYS = ['scrollTo', 'open', 'close', 'play', 'pause']
+// the trigger actions that name a node by id (core's document/tree.ts); a list tool's own word names none
+const TARGET_KEYS = [
+  'scrollTo',
+  'open',
+  'close',
+  'play',
+  'pause',
+  'copy',
+  'progress',
+  'filter',
+  'more',
+  'turn',
+]
+const TOOL_WORD: Record<string, string> = { copy: 'address', progress: 'page' }
+const TOOL_KEYS = new Set(TARGET_KEYS.slice(TARGET_KEYS.indexOf('copy')))
 /** `<package>/<component>`: how a piece of an approved package is used. A piece file's path always ends in `.json`, so the two never meet. */
 const PACKAGE_REF = /^([a-z][a-z0-9-]{0,31})\/([a-z][a-z0-9-]{0,31})$/
 
@@ -934,7 +948,9 @@ async function build(
         refs.push([n.props.labelledBy, ['props', 'labelledBy']])
       for (const [i, t] of (Array.isArray(n.on) ? n.on : []).entries()) {
         const d = (t?.do ?? {}) as Record<string, unknown>
-        const k = TARGET_KEYS.find(x => typeof d[x] === 'string')
+        const k = TARGET_KEYS.find(
+          x => typeof d[x] === 'string' && TOOL_WORD[x] !== d[x],
+        )
         if (k) refs.push([d[k] as string, ['on', i, 'do', k]])
       }
       if (n.motion && 'steps' in n.motion)
@@ -946,7 +962,13 @@ async function build(
           )
             refs.push([s.target.id, ['motion', 'steps', i, 'target', 'id']])
       for (const [target, rel] of refs) {
-        const there = origins.get(`${treeKey(tree)}|${target}`)
+        // only the list tools are held to the header and footer too: a folder may already name those otherwise
+        const there =
+          origins.get(`${treeKey(tree)}|${target}`) ??
+          (rel[0] === 'on' && TOOL_KEYS.has(rel[3] as string)
+            ? (origins.get(`${treeKey('header')}|${target}`) ??
+              origins.get(`${treeKey('footer')}|${target}`))
+            : undefined)
         if (there && there.form !== 'in-short' && !there.written)
           bad(
             `${n.id} refers to ${target}, which has no written id; write an "id" on it.`,

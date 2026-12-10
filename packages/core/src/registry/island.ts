@@ -42,6 +42,13 @@ export type IslandDef = {
   sources?: string[]
   /** Kept as it is across an in-place page change. */
   persistent?: true
+  /**
+   * Mounted over its fallback: `mount` gets the element with the fallback children still in it, and if it throws or rejects the element is
+   * left as `mount` left it. Without it, the element is emptied before `mount` and the fallback put back on a failure. In-page only.
+   */
+  keep?: true
+  /** It reads files of its own site: a page that draws it in the page has `'self'` in `connect-src`. A framed island ignores it. */
+  fetch?: 'self'
   /** At most 500 characters, for a person or an agent. */
   guide?: string
   acts?: IslandAct[]
@@ -150,6 +157,10 @@ export function islandProblems(def: unknown): IslandProblem[] {
     bad('Its sources are a list of live source names.', 'sources')
   if (def.persistent !== undefined && def.persistent !== true)
     bad('"persistent" is true or left out.', 'persistent')
+  if (def.keep !== undefined && def.keep !== true)
+    bad('"keep" is true or left out.', 'keep')
+  if (def.fetch !== undefined && def.fetch !== 'self')
+    bad('"fetch" is "self" or left out.', 'fetch')
   if (
     def.guide !== undefined &&
     !(typeof def.guide === 'string' && def.guide.length <= 500)

@@ -9,6 +9,7 @@ import type {
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
+import { isListTool } from '../document/listTools.ts'
 import { isToolName } from '../document/tools.ts'
 import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE } from '../style/decl.ts'
@@ -29,8 +30,15 @@ type Around = {
 const conditional = (w: Obj) =>
   w.showIf !== undefined || w.showIfAny !== undefined
 
-/** A node object and everything below it. It may run on trees `checkTrees` has refused, so it assumes nothing about a node and bounds its depth and the nodes it visits. */
-function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
+/**
+ * A node object and everything below it. It may run on trees `checkTrees` has refused, so it assumes nothing about a node and bounds the
+ * nodes it visits and its depth, at `depthLimit`: the registry's limit.
+ */
+function visit(
+  root: unknown,
+  depthLimit: number,
+  fn: (w: Obj, around: Around) => void,
+) {
   const stack: [unknown, number, Around][] = [
     [
       root,
@@ -40,7 +48,7 @@ function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
   ]
   for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
     const [w, depth, around] = stack.pop()!
-    if (!isObj(w) || depth > MAX_DEPTH) continue
+    if (!isObj(w) || depth > depthLimit) continue
     fn(w, around)
     const { children } = w
     if (!Array.isArray(children) || children.length > MAX_NODES) continue
@@ -57,20 +65,28 @@ function visit(root: unknown, fn: (w: Obj, around: Around) => void) {
 }
 
 /** Every node of every tree. The top-level site shape (`header`, `footer`, `pages`, `components`) must already have passed. */
-function eachNode(doc: SiteDocument, fn: (w: Obj, around: Around) => void) {
+function eachNode(
+  doc: SiteDocument,
+  depthLimit: number,
+  fn: (w: Obj, around: Around) => void,
+) {
   for (const root of [
     doc.header,
     doc.footer,
     ...doc.pages.map(p => p.root),
     ...doc.components.map(c => c.root),
   ])
-    visit(root, fn)
+    visit(root, depthLimit, fn)
 }
 
 /** Whether the node or anything below it passes. */
-function holds(root: unknown, test: (w: Obj, around: Around) => boolean) {
+function holds(
+  root: unknown,
+  depthLimit: number,
+  test: (w: Obj, around: Around) => boolean,
+) {
   let hit = false
-  visit(root, (w, around) => {
+  visit(root, depthLimit, (w, around) => {
     hit ||= test(w, around)
   })
   return hit
@@ -114,9 +130,10 @@ const interactive = (w: Obj) =>
   present(w.on) ||
   present(w.state)
 /** A button the form itself always draws once: not one of a form inside it, of repeated rows, or under a show condition inside the form. */
-const hasSubmit = (form: Obj) =>
+const hasSubmit = (form: Obj, depthLimit: number) =>
   holds(
     { ...form, showIf: undefined, showIfAny: undefined },
+    depthLimit,
     (w, a) =>
       submits(w) &&
       a.forms === 1 &&
@@ -155,6 +172,7 @@ export function surfaceProblems(
 ): Problem[] {
   const out: Problem[] = []
   const seen = new Set<string>()
+  const { depth } = registry.limits
   const refuse = (
     rule: string,
     message: string,
@@ -261,7 +279,7 @@ export function surfaceProblems(
       refuse('fieldKey', 'A field of a form with an action needs a key.', id)
     if (kind === 'form' && around.forms)
       refuse('nestedForm', 'A form cannot be inside another form.', id)
-    if (kind === 'form' && w.action !== undefined && !hasSubmit(w))
+    if (kind === 'form' && w.action !== undefined && !hasSubmit(w, depth))
       refuse(
         'submit',
         'A form with an action needs a button with no action, trigger or link, outside repeated rows and show conditions.',
@@ -279,13 +297,19 @@ export function surfaceProblems(
       )
     if (w.repeat !== undefined) {
       const template = templateOf(w)
-      if (around.actionForm && holds(template, x => isField(x) || submits(x)))
+      if (
+        around.actionForm &&
+        holds(template, depth, x => isField(x) || submits(x))
+      )
         refuse(
           'formRepeat',
           'A form with an action cannot repeat its fields or submit buttons.',
           id,
         )
-      if (holds(template, interactive) && (around.repeat || !keyed(w.repeat)))
+      if (
+        holds(template, depth, interactive) &&
+        (around.repeat || !keyed(w.repeat))
+      )
         refuse(
           'rowKey',
           'Rows that can be used need a top-level, ungrouped repeat over a source with a key.',
@@ -321,6 +345,9 @@ export function surfaceProblems(
       if (badFile(t.do.goTo)) no('src', 'an image or file address')
       if ('open' in t.do || 'close' in t.do)
         no('overlay', 'a trigger that opens or closes a layer')
+      // the list tools are a page script of their own, which a surface does not run
+      if (Object.keys(t.do).some(isListTool))
+        no('trigger', 'a list, clipboard, scheme or progress action')
     }
 
     if (isObj(w.style))
@@ -332,20 +359,23 @@ export function surfaceProblems(
           if (scrolls(decl)) no('trigger', 'a style that reacts to scrolling')
         }
   }
-  eachNode(doc, check)
+  eachNode(doc, depth, check)
   // an instance's overrides and settings are not stored nodes: check what it draws
   if (doc.components.length) {
     const env = unrollEnv(doc, registry.kinds())
     for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
-      visit(unrollInstances(root, doc.components, env), check)
+      visit(unrollInstances(root, doc.components, env), depth, check)
   }
   return out
 }
 
 /** `action` belongs to runtime surfaces. */
-export function siteActionProblems(doc: SiteDocument): Problem[] {
+export function siteActionProblems(
+  doc: SiteDocument,
+  registry: Registry,
+): Problem[] {
   const out: Problem[] = []
-  eachNode(doc, w => {
+  eachNode(doc, registry.limits.depth, w => {
     if (w.action !== undefined)
       out.push({
         code: 'POLICY_VIOLATION',

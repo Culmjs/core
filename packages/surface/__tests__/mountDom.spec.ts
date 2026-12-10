@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type SurfaceOp } from '@culmjs/core'
 import { FRAME_SOURCE } from '../src/frameSource.ts'
-import { mountSurface, typedValue } from '../src/mountHost.ts'
+import { checkPatch, mountSurface, typedValue } from '../src/mountHost.ts'
 import type { Patch, PatchElement, SurfaceEvent } from '../src/types.ts'
 import { home, make } from './kit.ts'
 
@@ -725,4 +725,54 @@ test('compileSurface with image.link produces a valid patch accepted by checkPat
   ])
   assert.equal(bad.ok, false)
   if (!bad.ok) assert.ok(bad.problems.some(p => p.rule === 'surface.src'))
+})
+
+test('a tracked container on a surface writes no data-track: a surface runs no pointer script, and its patch stays valid', () => {
+  const s = make()
+  const r = s.apply([
+    {
+      op: 'add',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'stage',
+        kind: 'column',
+        props: { track: true },
+        children: [
+          { id: 'chip', kind: 'box', style: { base: { follow: { x: 40 } } } },
+        ],
+      },
+    } as SurfaceOp,
+  ])
+  assert.ok(r.ok, JSON.stringify(r))
+  const snap = s.snapshot()
+  assert.ok(!JSON.stringify(snap).includes('data-track'))
+  assert.doesNotThrow(() => checkPatch(snap))
+})
+
+test('a list that draws its first rows only and tagged rows write nothing for the tools script on a surface, and the patch stays valid', () => {
+  const s = make()
+  const r = s.apply([
+    {
+      op: 'add',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'deck',
+        kind: 'list',
+        props: { chunk: 1, showFirst: true },
+        children: [
+          { id: 'c1', kind: 'box', props: { tag: 'ai' } },
+          { id: 'c2', kind: 'box', props: { tag: 'web' } },
+        ],
+      },
+    } as SurfaceOp,
+  ])
+  assert.ok(r.ok, JSON.stringify(r))
+  const snap = JSON.stringify(s.snapshot().nodes)
+  for (const attr of ['hidden', 'aria-live', 'data-s-tag', 'data-s-chunk'])
+    assert.ok(!snap.includes(`"${attr}":`), attr)
+  assert.doesNotThrow(() => checkPatch(s.snapshot()))
 })

@@ -1,0 +1,167 @@
+{
+  "tag": {
+    "rows": {
+      "items": [
+        {
+          "title": "One",
+          "themes": ["ai", "ml"]
+        },
+        {
+          "title": "Two",
+          "themes": ["web"]
+        },
+        {
+          "title": "Three",
+          "themes": []
+        }
+      ]
+    },
+    "children": [
+      {
+        "id": "only",
+        "kind": "column",
+        "name": "only",
+        "slot": {},
+        "state": [
+          {
+            "name": "tag",
+            "values": "on-off",
+            "initial": "on"
+          }
+        ]
+      }
+    ]
+  },
+  "done": {
+    "rows": {
+      "items": [
+        {
+          "title": "One",
+          "themes": ["ai", "ml"]
+        },
+        {
+          "title": "Two",
+          "themes": ["web"]
+        },
+        {
+          "title": "Three",
+          "themes": []
+        }
+      ]
+    },
+    "children": [
+      {
+        "id": "only",
+        "kind": "column",
+        "name": "only",
+        "slot": {},
+        "state": [
+          {
+            "name": "done",
+            "values": "on-off",
+            "initial": "on"
+          }
+        ]
+      }
+    ]
+  },
+  "busy": {
+    "rows": {
+      "items": [
+        {
+          "title": "One",
+          "themes": ["ai", "ml"]
+        },
+        {
+          "title": "Two",
+          "themes": ["web"]
+        },
+        {
+          "title": "Three",
+          "themes": []
+        }
+      ]
+    },
+    "children": [
+      {
+        "id": "only",
+        "kind": "column",
+        "name": "only",
+        "slot": {},
+        "state": [
+          {
+            "name": "busy",
+            "values": "on-off",
+            "initial": "on"
+          }
+        ]
+      }
+    ]
+  },
+  "chunk": {
+    "rows": {
+      "items": [
+        {
+          "title": "One",
+          "themes": ["ai", "ml"]
+        },
+        {
+          "title": "Two",
+          "themes": ["web"]
+        },
+        {
+          "title": "Three",
+          "themes": []
+        }
+      ]
+    },
+    "children": [
+      {
+        "id": "only",
+        "kind": "column",
+        "name": "only",
+        "slot": {},
+        "state": [
+          {
+            "name": "chunk",
+            "values": "on-off",
+            "initial": "on"
+          }
+        ]
+      }
+    ]
+  },
+  "label": {
+    "rows": {
+      "items": [
+        {
+          "title": "One",
+          "themes": ["ai", "ml"]
+        },
+        {
+          "title": "Two",
+          "themes": ["web"]
+        },
+        {
+          "title": "Three",
+          "themes": []
+        }
+      ]
+    },
+    "children": [
+      {
+        "id": "only",
+        "kind": "column",
+        "name": "only",
+        "slot": {},
+        "state": [
+          {
+            "name": "label",
+            "values": "on-off",
+            "initial": "on"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@ import {
 } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
+import { tagWords } from '../document/listTools.ts'
 import { keyHex } from '../registry/dataSource.ts'
 import type { DataSource, Row } from '../registry/index.ts'
 import {
@@ -103,7 +104,8 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if (k === 'link') {
         const url = textOf(v)
         if (url || !out.props?.link) (out.props ??= {})[k] = { url } as never
-      } else (out.props ??= {})[k] = scalar(v) as never
+      } else if (k === 'tag') (out.props ??= {}).tag = tagWords(v)
+      else (out.props ??= {})[k] = scalar(v) as never
       // a label or summary that comes from data is never a sample, whatever mark the stored node carries
       if ((k === 'label' || k === 'summary') && out.props?.sample === true)
         out.props.sample = false

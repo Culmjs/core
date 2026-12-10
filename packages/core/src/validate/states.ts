@@ -7,9 +7,17 @@ import {
 import { LAYERS } from '../document/kinds.ts'
 import { panelShows, tabSets, tabsOf } from '../document/tabs.ts'
 import { isObj } from '../document/rules.ts'
+import {
+  isListTool,
+  SCHEMES,
+  tagWords,
+  toolEvent,
+  type ListTool,
+} from '../document/listTools.ts'
 import { RESERVED, STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
   add,
+  isInt,
   oneOf,
   only,
   type Ctx,
@@ -21,7 +29,14 @@ import {
 import { linkBad } from './tree.ts'
 import { valueTriggerBad } from './live.ts'
 
-export const EVENTS = ['click', 'hover', 'enter-view', 'leave-view', 'submit']
+export const EVENTS = [
+  'click',
+  'hover',
+  'enter-view',
+  'leave-view',
+  'submit',
+  'scroll',
+]
 export const MAX_STATES = 8
 export const MAX_TRIGGERS = 8
 export const MAX_STATE_VALUES = 16
@@ -80,6 +95,19 @@ export function slotStates(
       list.push(...slotStates(c, c.comps.get(a.w.component), seen))
   }
   return list
+}
+
+/** Whether the element a node draws carries a state of that name: its own, or for a use one on its component's top part, through uses at the top. */
+function holds(
+  c: Ctx,
+  w: Node,
+  name: string,
+  seen = new Set<string>(),
+): boolean {
+  if (declIn(w.state, name)) return true
+  const id = w.component as string
+  const top = w.kind === 'instance' ? c.compTrees.get(id)?.root : undefined
+  return !!top && !seen.has(id) && holds(c, top, name, seen.add(id))
 }
 
 /** Whether any node in a tree holds a state of that name, or uses a component whose master does. */
@@ -221,16 +249,83 @@ export function checkStates(
       }
     }
   }
+  // The list tools' settings are written as `data-s-<name>`, which a state of that name on this node or around it also writes, and the states
+  // script finds a state by the nearest such attribute. A button's words are written in a `data-s-label` span as well.
+  const claims: [string, string, string[]][] = [
+    ['props.tag', 'tag', ['tag']],
+    ['bind.tag', 'tag', ['tag']],
+    ['props.chunk', 'chunk', ['chunk']],
+    ['props.done', 'done', ['done', 'label']],
+    ['props.busy', 'busy', ['busy', 'label']],
+  ]
+  for (const [path, prop, names] of claims) {
+    const [from, key] = path.split('.')
+    const set = isObj(w[from as 'props' | 'bind'])
+      ? w[from as 'props' | 'bind']!
+      : {}
+    if (set[key!] === undefined) continue
+    const name = names.find(n => stateIn(c, t, e, n))
+    if (name)
+      say(
+        `Its ${prop} is written as data-s-${name}, which the state "${name}" held here also uses; rename the state.`,
+        path,
+      )
+  }
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
       say(`Its triggers are not a list of at most ${MAX_TRIGGERS}.`, 'on')
     else
       w.on.forEach((trig, i) => {
         const m = triggerBad(c, t, e, trig)
+        const off = ownRead(c, w, trig)
+        if (off)
+          say(
+            `This action reads data-s-${off} on its own button, which the state "${off}" held here also writes; rename the state.`,
+            `on.${i}.do`,
+          )
+        const read = listRead(c, t, trig)
+        if (read)
+          say(
+            `This action reads data-s-${read} on the list, which the state "${read}" held there also writes; rename the state.`,
+            `on.${i}.do`,
+          )
+        if (isObj(trig) && isObj(trig.do) && 'filter' in trig.do) {
+          if (tagWords(isObj(w.props) ? w.props.tag : undefined).includes(' '))
+            say('A filter button takes one word as its tag.', 'props.tag')
+        }
         if (typeof m === 'string') say(m, `on.${i}`)
-        else if (m) say(m.message, `on.${i}`, m.code)
+        else if (m)
+          say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
       })
   }
+}
+
+/** What each action reads off its own button (scripts/toolsHost.ts), so a state of that name there is misread even when the setting is absent. */
+const READS: Record<string, string[]> = {
+  copy: ['done'],
+  more: ['done', 'busy'],
+  filter: ['tag'],
+}
+
+/** The first of those names a state on `w` also writes. A setting that is there is refused above, at the setting. */
+function ownRead(c: Ctx, w: Node, trig: unknown): string | undefined {
+  const verb = isObj(trig) && isObj(trig.do) ? Object.keys(trig.do)[0]! : ''
+  const set = { ...(isObj(w.props) ? w.props : {}), ...w.bind } as Obj
+  // an own key only: a stored verb may be any word, "constructor" included
+  if (!Object.hasOwn(READS, verb)) return undefined
+  return READS[verb]!.find(name => set[name] === undefined && holds(c, w, name))
+}
+
+/** The same for what an action reads off another node: a filtered list's rows (`tag`) and a turned list's own `chunk`. */
+function listRead(c: Ctx, t: TCtx, trig: unknown): string | undefined {
+  const d = isObj(trig) && isObj(trig.do) ? trig.do : {}
+  const list = (id: unknown) =>
+    typeof id === 'string' ? t.targets.get(id) : undefined
+  if (list(d.filter)?.children?.some(r => holds(c, r, 'tag'))) return 'tag'
+  const turned = list(d.turn)
+  const set = isObj(turned?.props) ? turned.props.chunk : undefined
+  if (turned && set === undefined && holds(c, turned, 'chunk')) return 'chunk'
+  return undefined
 }
 
 export function triggerBad(
@@ -238,7 +333,7 @@ export function triggerBad(
   t: TCtx,
   e: Entry,
   trig: unknown,
-): string | { message: string; code: Code } | null {
+): string | { message: string; code?: Code; path?: string } | null {
   const { w } = e
   if (
     !isObj(trig) ||
@@ -260,6 +355,9 @@ export function triggerBad(
     return 'Open and close work on a click.'
   if (verb === 'goTo' && trig.on !== 'click' && trig.on !== 'submit')
     return 'Going to another page works on a click or when a form is sent.'
+  if (trig.on === 'scroll' && verb !== 'progress')
+    return 'Scrolling only sizes a progress bar.'
+  if (isListTool(verb)) return listToolBad(t, trig.on, verb, d)
   const target = (id: unknown) =>
     typeof id === 'string' ? t.targets.get(id) : undefined
   switch (verb) {
@@ -343,6 +441,62 @@ export function triggerBad(
       return valueTriggerBad(c, t, e, d)
     default:
       return 'A trigger has an action this site does not know.'
+  }
+}
+
+/**
+ * The list tools (scripts/toolsHost.ts). Each has its one event; the action itself is refused at `do`: a node that does not exist, a list that
+ * does not repeat (or repeats live rows, which arrive after the script has wired the page), a `more` with no `chunk`, or a field it does not take.
+ */
+function listToolBad(
+  t: TCtx,
+  on: unknown,
+  verb: ListTool,
+  d: Obj,
+): string | { message: string; path: string } | null {
+  if (on !== toolEvent(verb))
+    return verb === 'progress'
+      ? 'A progress bar follows scrolling.'
+      : `A ${verb} action works on a click.`
+  const at = (message: string) => ({ message, path: 'do' })
+  const node = typeof d[verb] === 'string' ? t.targets.get(d[verb]) : undefined
+  const list =
+    node?.kind === 'list' &&
+    node.repeat !== undefined &&
+    node.live === undefined
+      ? node
+      : undefined
+  switch (verb) {
+    case 'copy':
+      return only(d, ['copy']) && (d.copy === 'address' || node)
+        ? null
+        : at('A copy button copies a node of this page, or its "address".')
+    case 'progress':
+      return only(d, ['progress']) && (d.progress === 'page' || node)
+        ? null
+        : at('A progress bar follows a node of this page, or the "page".')
+    case 'filter':
+      return only(d, ['filter']) && list
+        ? null
+        : at('A filter button filters a list that repeats its rows.')
+    case 'turn':
+      return only(d, ['turn', 'by']) && (d.by === 1 || d.by === -1) && list
+        ? null
+        : at(
+            'A turn button moves a list that repeats its rows one row forward or back (by 1 or -1).',
+          )
+    case 'more':
+      return only(d, ['more']) && list && isInt(list.props?.chunk, 1, 50)
+        ? null
+        : at(
+            'A more button needs a list that repeats its rows and has a chunk: how many it shows at a time.',
+          )
+    case 'scheme':
+      return only(d, ['scheme']) && oneOf(d.scheme, SCHEMES)
+        ? null
+        : at(
+            'A scheme button makes the site light, dark or auto, or toggles it.',
+          )
   }
 }
 

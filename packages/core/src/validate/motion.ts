@@ -1,6 +1,7 @@
 import type {
   Code,
   FontRef,
+  Frame,
   Look,
   Motion,
   MotionTrigger,
@@ -11,7 +12,8 @@ import { checkKeys, checkSteps, type Say } from '../document/motionSteps.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import { isObj } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
-import { templateIndex, walk } from '../document/tree.ts'
+import { find, templateIndex, walk } from '../document/tree.ts'
+import { declsOf } from '../document/layers.ts'
 import { visualChild } from '../layout/display.ts'
 import {
   add,
@@ -34,7 +36,12 @@ type Lookup = (
   scope: StateScope,
   name: string,
 ) => ReturnType<typeof stateIn> | 'cut'
-const common = { trigger: true, pinPx: true, scrollFallback: true } as const
+const common = {
+  trigger: true,
+  pinPx: true,
+  scrollFallback: true,
+  repeat: true,
+} as const
 const sequenceKeys = fieldsOf<Extract<Motion, { steps: Step[] }>>({
   ...common,
   host: true,
@@ -77,8 +84,30 @@ function canPin(
   return found
 }
 
-/** Check the stored program and its authored IDs. State scope and visual children require the composed tree. */
+/** Check the stored program and its authored IDs, then the style that needs its split. State scope and visual children require the composed tree. */
 export function checkMotion(c: Ctx, _t: TCtx, e: Entry): void {
+  checkProgram(c, e)
+  // The units a per-unit hover styles exist only once a motion splits the text.
+  const st: unknown = e.w.style
+  if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
+  const m: unknown = e.w.motion
+  const steps: unknown =
+    isObj(m) && Object.hasOwn(m, 'steps')
+      ? m.steps
+      : (c.effects.get(e.w) as { steps?: Step[] } | undefined)?.steps
+  if (
+    !Array.isArray(steps) ||
+    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
+  )
+    add(
+      c,
+      e.w,
+      'A per-unit hover needs a motion that splits this text into letters or words.',
+      'style.base.unitHover',
+    )
+}
+
+function checkProgram(c: Ctx, e: Entry): void {
   const m: unknown = e.w.motion
   if (m === undefined) return
   const say: Say = (message, path) => add(c, e.w, message, path)
@@ -110,6 +139,14 @@ export function checkMotion(c: Ctx, _t: TCtx, e: Entry): void {
       'Only a scroll trigger can use the timeline fallback.',
       'motion.scrollFallback',
     )
+  if (
+    m.repeat !== undefined &&
+    (m.repeat !== 'loop' || !oneOf(tr, ['load', 'enter-view']))
+  )
+    say(
+      'repeat takes "loop", and only with a load or enter-view trigger.',
+      'motion.repeat',
+    )
   if (effect) {
     const def =
       typeof m.effect === 'string' ? c.reg.effect(m.effect) : undefined
@@ -120,6 +157,8 @@ export function checkMotion(c: Ctx, _t: TCtx, e: Entry): void {
       for (const step of steps)
         step.target = presetTarget(e.w, step.target, e.ns)
       checkTargets(e.w, steps, say)
+      checkBlur(e.w, steps, say)
+      checkFollowMotion(e.w, steps, say)
       // Internal composition copy: retain the preset name (its declared tier is a floor)
       // alongside the exact checked steps, so the ordinary ID maps retarget them.
       c.effects.set(e.w, { ...e.w.motion!, steps })
@@ -130,7 +169,97 @@ export function checkMotion(c: Ctx, _t: TCtx, e: Entry): void {
   if (m.host !== undefined && m.host !== true)
     say('host must be true when set.', 'motion.host')
   checkSteps(m.steps, say)
-  if (c.out.length === before) checkTargets(e.w, m.steps as Step[], say)
+  if (c.out.length === before) {
+    checkTargets(e.w, m.steps as Step[], say)
+    checkBlur(e.w, m.steps as Step[], say)
+    checkFollowMotion(e.w, m.steps as Step[], say)
+  }
+}
+
+/** A filter of the node's own: its `filter` style, a flip's blur, or a shape's shadow, blur or grain. */
+function ownFilter(n: Node | undefined): boolean {
+  if (!n) return false
+  if (
+    declsOf(n.style).some(
+      d => d.filter !== undefined || (isObj(d.flip) && !!d.flip.blur),
+    )
+  )
+    return true
+  const p = n.props
+  return (
+    n.kind === 'shape' &&
+    isObj(p) &&
+    (typeof p.shadow === 'string' ||
+      (typeof p.blur === 'number' && p.blur > 0) ||
+      (typeof p.grain === 'number' && p.grain > 0))
+  )
+}
+
+/** An animated blur writes `filter`, and its fill keeps it after the motion ends,
+ * so it would replace a filter of the target's own for good. Split units are
+ * spans of their own and carry no filter. */
+function checkBlur(owner: Node, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    if (!('blur' in s.from)) return
+    if (stepTargets(owner, s).some(ownFilter))
+      say(
+        "A blur entrance would replace this node's own filter (its filter style, a flip's blur, or a shape's shadow, blur or grain), and it stays after the motion ends.",
+        `motion.steps.${i}.from.blur`,
+      )
+  })
+}
+
+/** The nodes a step moves. Split units are spans of their own. */
+const stepTargets = (owner: Node, s: Step): (Node | undefined)[] => {
+  const t = s.target
+  return t === 'children'
+    ? (owner.children ?? [])
+    : typeof t === 'object'
+      ? [find(owner, t.id)]
+      : t === 'self' || t === 'path'
+        ? [owner]
+        : []
+}
+
+/** The individual transform property each frame field animates. */
+const FRAME_PROPS: Partial<
+  Record<keyof Frame, 'translate' | 'rotate' | 'scale'>
+> = {
+  xPx: 'translate',
+  yPx: 'translate',
+  xPercent: 'translate',
+  rotateDeg: 'rotate',
+  scale: 'scale',
+  scaleX: 'scale',
+}
+
+/** A motion's fill keeps its last frame after it ends, so a step that animates a translate, rotate or scale a `follow` of its target
+ * sets would hold that property still for good. */
+function checkFollowMotion(owner: Node, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    const moved = new Set(
+      [s.from, s.to].flatMap(f =>
+        isObj(f)
+          ? Object.keys(f).flatMap(k => FRAME_PROPS[k as keyof Frame] ?? [])
+          : [],
+      ),
+    )
+    if (!moved.size) return
+    const clash = stepTargets(owner, s).some(n =>
+      declsOf(n?.style).some(
+        ({ follow: f }) =>
+          isObj(f) &&
+          ((moved.has('translate') && (f.x || f.y)) ||
+            (moved.has('rotate') && f.rotate) ||
+            (moved.has('scale') && f.scale)),
+      ),
+    )
+    if (clash)
+      say(
+        "This step animates a translate, rotate or scale that the target's follow sets, and a motion keeps its last frame after it ends.",
+        `motion.steps.${i}`,
+      )
+  })
 }
 
 /** Recheck slot ancestry, visual children and effective path geometry on the bounded composition
@@ -251,8 +380,26 @@ export function checkComposedMotions(
             'motion.pinPx',
           )
       }
-      if ('steps' in m)
+      if ('steps' in m) {
         checkTargets(w, m.steps, say, () => (painted ??= paintedStrokes(tree)))
+        // a use's override or own motion can bring together what no stored node holds; a stored clash is reported once
+        const once = (message: string, path = 'motion') => {
+          const n = c.out.length
+          say(message, path)
+          const p = c.out[n]!
+          if (
+            c.out.findIndex(
+              x =>
+                x.nodeId === p.nodeId &&
+                x.path === p.path &&
+                x.message === p.message,
+            ) < n
+          )
+            c.out.pop()
+        }
+        checkBlur(w, m.steps, once)
+        checkFollowMotion(w, m.steps, once)
+      }
     })
   }
 }
