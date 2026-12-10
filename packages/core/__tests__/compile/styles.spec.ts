@@ -2671,3 +2671,36 @@ test('a flow slot on a form field and on a list row compiles', () => {
   assert.ok(css.includes('align-self:start'))
   assert.ok(css.includes('flex:1 1 0%'))
 })
+
+test("a checkbox or radio field's checked layer applies while its box is ticked; a text field and a select keep their selector", () => {
+  const css = (props: object) =>
+    compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: props as never,
+            style: { checked: { opacity: 0.5 } },
+          },
+        ],
+      },
+      ctx(),
+    ).css
+  const options = [{ value: 'a', label: 'A' }]
+  // the wrapper is a label or a fieldset, which is never `:checked` itself
+  for (const props of [{ input: 'checkbox' }, { input: 'radio', options }])
+    assert.match(
+      css({ name: 'name', ...props }),
+      /\.c\d+:where\(:has\(input:checked\)\)\{opacity:0\.5\}/,
+    )
+  // an `option` of a select is always `:checked`, and a text field's bytes are beta.3's
+  for (const props of [{ input: 'select', options }, {}])
+    assert.match(
+      css({ name: 'name', ...props }),
+      /\.c\d+:where\(:checked\)\{opacity:0\.5\}/,
+    )
+})

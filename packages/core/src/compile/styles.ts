@@ -1172,9 +1172,12 @@ export function prepareStyles(
           ? `.${c} ${tail}`
           : v === 'current' && pressed
             ? `.${c}${PRESSED_SEL}`
-            : v === 'focus' && FIELD_WRAPS.has(k)
-              ? `.${c}:where(:focus-within)`
-              : `.${c}${tail}`,
+            : // a tick box's or radio group's wrapper is never `:checked` itself; a select's `option` always is
+              v === 'checked' && (k === 'field-row' || k === 'field-group')
+              ? `.${c}:where(:has(input:checked))`
+              : v === 'focus' && FIELD_WRAPS.has(k)
+                ? `.${c}:where(:focus-within)`
+                : `.${c}${tail}`,
       )
     const dark = rules('dark', c => `:where(.s-site.s-scheme-dark) .${c}`)
     if (dark)
