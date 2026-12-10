@@ -132,8 +132,7 @@ export function hostMotion(
         x: number | undefined,
         duration = s.duration,
         restore: (() => void) | void,
-        sizes: ResizeObserver | undefined,
-        held: boolean | void
+        sizes: ResizeObserver | undefined
       let resume = entered ? Infinity : -1,
         runs = 0
       const animations: Animation[] = [],
@@ -191,27 +190,14 @@ export function hostMotion(
                 if (!len) return
                 keys.forEach(f => (f['--cm-length'] = len + 'px'))
               }
-              // a refused split's fade plays on the text itself: scale it by the text's own opacity
-              const own =
-                  member == owner &&
-                  keys[0].opacity != null &&
-                  +w.getComputedStyle(el).opacity,
-                k = own
-                  ? keys.map(f =>
-                      Object.assign({}, f, { opacity: +f.opacity! * own }),
-                    )
-                  : keys,
-                saved = owned.get(ref),
-                a = saved || el.animate(k, timing),
+              const saved = owned.get(ref),
+                a = saved || el.animate(keys, timing),
                 fx = a.effect as KeyframeEffect
               if (saved) {
                 fx.target = el
-                fx.setKeyframes(k)
+                fx.setKeyframes(keys)
                 fx.updateTiming(timing)
               }
-              // a refused split's tracks move the text itself: add them to its own filter, rotate or follow rather than replace them
-              if (member == owner && keys[0].opacity == null)
-                fx.composite = 'add'
               if (interactive && !id && timing.id) shifts.push(fx)
               if (origin != null) a.startTime = origin
               if (scrub || !visible) a.pause()
@@ -228,22 +214,16 @@ export function hostMotion(
             if (w0 !== owner.clientWidth) re()
             w0 = -1
           }, [owner, owner.parentElement!, ...words.keys()])
-          if (!ok) {
-            // an inline text (no width of its own) cannot be moved as one block: it stays still, as in 0.0.1-beta.3
-            if (!w0) return
-            // a text that cannot be split moves itself, so its own first frame may hide it: once it plays in view, the observer no longer pauses it
-            held = scrub || !!visible
-          }
+          if (!ok) return
           duration = 0
-          // a text that cannot be split moves as one block
           parts.forEach(p => {
             const o = (duration += p.delay)
-            if (ok) apply(p.clip, o)
-            if (p.unit && ok)
+            apply(p.clip, o)
+            if (p.unit)
               groups(p.unit).forEach((i, e) =>
                 apply(p.tracks, (duration = o + i * p.stagger!), e),
               )
-            else apply(p.tracks, o, p.unit && owner)
+            else apply(p.tracks, o)
             duration += p.duration
           })
           s.tracks.forEach(t => (t[2].duration = duration))
@@ -341,13 +321,10 @@ export function hostMotion(
         if (scope.aborted) return
         if (ev)
           void ((ev as IntersectionObserverEntry[]).pop
-            ? (intersecting =
-                held ||
-                (ev as IntersectionObserverEntry[]).pop()!.isIntersecting)
+            ? (intersecting = (ev as IntersectionObserverEntry[]).pop()!
+                .isIntersecting)
             : cancel(syncView))
         visible = intersecting && !doc.hidden
-        // started out of sight: stand still, unmoved, until the text itself is seen (decided by the observer, not by a reflow or tab change before it has spoken)
-        if (held === false && intersecting != null) held = visible || stop()
         if (interactive && (scrub || layout) && !doc.hidden) {
           const setT = (t: Element | null) =>
             shifts.forEach(f => (f.target = t))
@@ -517,11 +494,8 @@ export function hostMotion(
           const [id, at, val] = tr,
             h = locate(id, true)
           if (!h) return
-          // a refused split a state starts unseen moves itself off-screen, where no observer change would come: the observer's last answer stops it, unmoved
           const sync = () =>
-              (active = h.getAttribute(at) === val)
-                ? (play(), held === false && schedule(syncView))
-                : stop(),
+              (active = h.getAttribute(at) === val) ? play() : stop(),
             mo = new MO(sync)
           mo.observe(h, { attributeFilter: [at] })
           abort(scope, () => disc(mo))
