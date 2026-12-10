@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Ajv2020 } from 'ajv/dist/2020.js'
 import { walk } from '../../src/document/tree.ts'
 import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
@@ -254,9 +255,59 @@ test('a checkbox or radio in the form refuses the tool with its own message, not
       .enum,
     ['a', 'b'],
   )
-  assert.equal(input.properties.message!.minimum, 1)
-  assert.equal(input.properties.message!.maximum, 9)
-  assert.deepEqual(Object.keys(input.properties.name!), ['type', 'description'])
+  assert.deepEqual(input.properties.message, {
+    type: 'number',
+    description: 'Count',
+    minimum: 1,
+    maximum: 9,
+  })
+  assert.deepEqual(Object.keys(input.properties.name!), [
+    'type',
+    'description',
+    'format',
+  ])
+})
+
+test('a form tool schema types a field by its input, and states a date format and a step', () => {
+  const props = {
+    n: { input: 'number', label: 'N', step: 0.5 },
+    m: { input: 'number', label: 'M', min: 0.25, max: 5, step: 0.5 },
+    d: { input: 'date', label: 'Day', min: '2026-01-01', max: '2026-12-31' },
+    e: { input: 'date', label: 'End' },
+  }
+  const doc = site([
+    x,
+    form(
+      'f',
+      Object.entries(props).map(([id, p], i) =>
+        field(id, { ...p, name: ['name', 'email', 'message', 'subject'][i] }),
+      ),
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(doc), [])
+  const input = toolsOf(doc, reg, 'home')[0]!.input as {
+    properties: Record<string, Record<string, unknown>>
+  }
+  const { name: a, email: b, message: c, subject: d } = input.properties
+  assert.deepEqual(a, { type: 'number', description: 'N', multipleOf: 0.5 })
+  // HTML counts steps from `min`, so multipleOf would refuse 0.75
+  assert.deepEqual(b, {
+    type: 'number',
+    description: 'M (steps of 0.5 from 0.25)',
+    minimum: 0.25,
+    maximum: 5,
+  })
+  assert.deepEqual(c, {
+    type: 'string',
+    format: 'date',
+    description: 'Day (from 2026-01-01 to 2026-12-31)',
+  })
+  assert.deepEqual(d, { type: 'string', format: 'date', description: 'End' })
+  const ajv = new Ajv2020({ strict: false })
+  const ok = ajv.compile(toolsOf(doc, reg, 'home')[0]!.input as object)
+  assert.equal(ok({ name: 1.5 }), true)
+  assert.equal(ok({ name: 1.2 }), false)
 })
 
 test('a message field with its own input is accepted, and a password one still refuses the tool', () => {
