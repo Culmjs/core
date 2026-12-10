@@ -17,7 +17,7 @@ import {
   stateAttrs,
   type Attrs,
   type Build,
-  type ElementCtx,
+  type Inner,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { partPaint, type PartPaint as How } from '../document/shapePaint.ts'
@@ -488,7 +488,7 @@ function geometry(
   pt: Paint,
   size?: [number, number],
   how: How = 'own',
-  ctx?: ElementCtx,
+  ctx?: Inner,
 ): Part {
   const attr: Attrs = {},
     style: string[] = [],
@@ -595,7 +595,7 @@ const validGeometry = (p: Record<string, unknown>) =>
  * One part of a group at its slot, a nested svg. `own` keeps its paint, `bare` takes the group's, `cut` is black for a mask.
  * Ids come from the part's own (unrolled) id, so a repeated row or a component copy keeps its own gradient.
  */
-function part(c: Node, how: How, ctx?: ElementCtx): HtmlNode {
+function part(c: Node, how: How, ctx?: Inner): HtmlNode {
   const cp = (c.props ?? {}) as Record<string, unknown>
   const g = validGeometry(cp)
   const sl = (c.slot ?? {}) as {
@@ -620,7 +620,9 @@ function part(c: Node, how: How, ctx?: ElementCtx): HtmlNode {
       class: c.hide ? ctx?.classOf.get(c.id) : undefined,
       'data-id': ctx?.mode === 'edit' ? c.id : undefined,
       id:
-        ctx?.targets?.has(c.id) && SAFE_ID.test(c.id) ? domId(c.id) : undefined,
+        (ctx?.targets?.has(c.id) || ctx?.stableIds) && SAFE_ID.test(c.id)
+          ? domId(c.id)
+          : undefined,
       ...(how === 'cut' ? {} : stateAttrs(c)),
       ...geo.attr,
       style: [...geo.style, own].filter(Boolean).join(';') || undefined,
@@ -637,7 +639,7 @@ function groupKids(
   g: Extract<ShapeGeometry, { type: 'group' }>,
   pt: Paint,
   how: How = 'own',
-  ctx?: ElementCtx,
+  ctx?: Inner,
 ): HtmlNode[] {
   const kids = w.children ?? []
   const child = (c: Node, i: number) =>

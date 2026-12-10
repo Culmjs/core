@@ -481,6 +481,36 @@ test("a kept island's fallback carries stable ids; another island and a page wit
   const fb = (id: string) => island('a', {}, { children: [text(id, 'x')] })
   const kept = compile(siteWith([fb('total')]), counter({ keep: true }))
   assert.match(kept.html, /<p [^>]*id="w-total"/)
+  // a part of a shape group is part of the fallback too
+  const dot = island(
+    'a',
+    {},
+    {
+      children: [
+        {
+          id: 'g',
+          kind: 'shape',
+          name: 'g',
+          slot: {},
+          props: { geometry: { type: 'group' } },
+          children: [
+            {
+              id: 'dot',
+              kind: 'shape',
+              name: 'dot',
+              slot: { x: 0, y: 0, w: 10, h: 10 } as never,
+              props: { geometry: { type: 'ellipse' } },
+            },
+          ],
+        },
+      ],
+    },
+  )
+  assert.match(
+    compile(siteWith([dot]), counter({ keep: true })).html,
+    /<svg [^>]*id="w-dot"/,
+  )
+  assert.ok(!/id="w-dot"/.test(compile(siteWith([dot])).html))
   // the island's own element is not inside its fallback
   assert.ok(!/id="w-a"/.test(kept.html))
   // without keep, in the editor, and framed: no id
