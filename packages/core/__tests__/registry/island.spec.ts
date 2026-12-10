@@ -173,3 +173,40 @@ test('the esbuild output of a module with a named export and a default round-tri
   assert.ok(out?.includes('var __m = '))
   assert.ok(!out?.includes('export'))
 })
+
+test('withMountAsValue rewrites the real default export, not one that a string, template, comment or regular expression holds', () => {
+  const real = 'export default function mount(el){el.textContent=marker}'
+  for (const before of [
+    'const marker="export{fake as default,extra}"; ',
+    "const marker='export default no'; ",
+    'const marker=`export{fake as default}`; ',
+    '// export{fake as default}\nconst marker=1; ',
+    '/* export default no */ const marker=1; ',
+    'const marker=/export default/; ',
+  ])
+    assert.equal(
+      withMountAsValue(before + real),
+      `${before}var __m = function mount(el){el.textContent=marker}`,
+    )
+  // esbuild folds 'export' + '{fake as default}' into one string ahead of the export list
+  const text = 't.textContent="export{fake as default}"'
+  assert.equal(
+    withMountAsValue(`function e(t){${text}}export{e as default};`),
+    `function e(t){${text}}var __m = e;`,
+  )
+  // quotes inside regular expressions open no string
+  const escape = `function t(s){return s.replace(/"/g,"&quot;").replace(/'/g,"&#39;")}`
+  assert.equal(
+    withMountAsValue(
+      `${escape}const x="export default";export{t as default,x as y};`,
+    ),
+    `${escape}const x="export default";var __m = t;`,
+  )
+  // a comment after the list stays
+  assert.equal(
+    withMountAsValue('export{m as default} /* kept */'),
+    'var __m = m;/* kept */',
+  )
+  // text with no real export is read as before, so what was taken is still taken
+  assert.equal(withMountAsValue('// export default x'), '// var __m = x')
+})

@@ -352,3 +352,23 @@ test('a module is held minified: fewer bytes, the budget and the page count the 
   assert.deepEqual(q.loaded.problems, [])
   assert.equal(q.registry.island('counter')!.module, bad)
 })
+
+test('a framed module whose strings fold into export-shaped text still hands the frame its own default export', async () => {
+  const dir = await withIsland(
+    "export default function mount(el) {\n  el.textContent = 'export' + '{fake as default}'\n}\n",
+  )
+  await useOnAbout(dir)
+  const about = join(dir, 'pages/about.json')
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"island": "counter",',
+      '"island": "counter", "run": "framed",',
+    ),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const html = await readFile(join(dir, 'dist/about/index.html'), 'utf8')
+  assert.match(html, /export\{fake as default\}/)
+  assert.match(html, /var __m = \w+;/)
+})

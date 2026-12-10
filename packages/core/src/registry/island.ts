@@ -319,6 +319,10 @@ export const isKept = (
 const DEFAULT_NAMED =
   /\bexport\s*\{(?:[^}]*,)?\s*([\w$]+)\s+as\s+default\b[^}]*\}\s*;?/
 const DEFAULT_EXPR = /\bexport\s+default\b/
+// comments, strings, templates and regular expression literals: text that only looks like code. shortcut: no parser, so a `/` is read as a
+// literal by what stands before it, and a template inside `${}` is not nested; a misreading falls back to the match on the whole text.
+const NOT_CODE =
+  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:^|[([{};,:=!&|?+*%<>~^-]|\breturn|\btypeof|\bcase)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g
 
 /**
  * A module's text with its default export taken as an assignment to `__m`, or undefined when it has none. A frame runs the module as one
@@ -326,12 +330,16 @@ const DEFAULT_EXPR = /\bexport\s+default\b/
  * are rewritten, `export default <expression>` and `export { name as default }` (the list may hold other entries, which nothing imports, so they are dropped), and any other text is its own.
  */
 export function withMountAsValue(module: string): string | undefined {
-  if (DEFAULT_NAMED.test(module))
-    return module.replace(
-      DEFAULT_NAMED,
-      (_, name: string) => `var __m = ${name};`,
-    )
-  if (DEFAULT_EXPR.test(module))
-    return module.replace(DEFAULT_EXPR, 'var __m =')
+  // masked to the same length; the whole text second, so that no module an earlier version took is refused
+  const code = module.replace(NOT_CODE, x => '#'.repeat(x.length))
+  for (const text of [code, module]) {
+    const m = DEFAULT_NAMED.exec(text) ?? DEFAULT_EXPR.exec(text)
+    if (m)
+      return (
+        module.slice(0, m.index) +
+        (m[1] ? `var __m = ${m[1]};` : 'var __m =') +
+        module.slice(m.index + m[0].length)
+      )
+  }
   return undefined
 }
