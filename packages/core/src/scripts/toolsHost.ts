@@ -85,15 +85,12 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         b = t._b!,
         k = b.some(x => x[1] != 'filter'),
         size = Math.min(m.length, n && k ? n * (t._k || 1) : m.length)
-      // a list with only filter buttons keeps the rows it was written with until a filter is chosen
-      if (k || t._q != null) {
-        all.forEach(r => sh(r, true))
-        for (let i = 0; i < size; i++) {
-          const r = m[((t._f || 0) + i) % m.length]
-          sh(r, false)
-          // the window that wraps round shows its rows in its own order
-          r.style.order = t._f ? '' + i : ''
-        }
+      all.forEach(r => sh(r, true))
+      for (let i = 0; i < size; i++) {
+        const r = m[((t._f || 0) + i) % m.length]
+        sh(r, false)
+        // the window that wraps round shows its rows in its own order
+        r.style.order = t._f ? '' + i : ''
       }
       b.forEach(([e, v]) => {
         const l = label(e) as E & { _w?: string | null }
@@ -136,8 +133,7 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
       lists.forEach(t => {
         if (
           t._b!.some(x => x[1] == 'filter' && ga(x[0], 'data-s-tag') == g) &&
-          // no filter chosen yet is the cleared address: a list with only filter buttons keeps its rows
-          (t._q || '') != g
+          t._q != g
         )
           pick(t, g)
       })

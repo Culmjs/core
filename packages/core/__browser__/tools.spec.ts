@@ -171,7 +171,7 @@ test('filter shows the rows whose tag has the button tag, and all for a button w
   )
 })
 
-test('a list that shows its first rows and has only filter buttons keeps them hidden until a filter is chosen, as in beta.3', async () => {
+test('a list that shows its first rows and has only filter buttons shows every row once tools.js runs, as in 0.0.1-beta.3', async () => {
   await open(
     [
       rows({ chunk: 2, showFirst: true }),
@@ -179,7 +179,7 @@ test('a list that shows its first rows and has only filter buttons keeps them hi
       btn('fall', [click({ filter: 'rows' })]),
     ],
     async p => {
-      assert.deepEqual(await shown(p), ['One', 'Two'])
+      assert.deepEqual(await shown(p), ['One', 'Two', 'Three', 'Four', 'Five'])
       await press(p, 'click:filter:w-rows')
       assert.deepEqual(await shown(p), ['One', 'Three'])
       await js(
