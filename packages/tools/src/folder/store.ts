@@ -505,8 +505,8 @@ export async function fileStore(
       fold(parent) === fold(await realpath(dir))
     )
   }
-  /** Rolls back a half-written commit. The caller holds the lock. */
-  async function undo() {
+  /** Rolls back a half-written commit. The caller holds the lock. `only`: the paths a commit refused during its renames had renamed already. */
+  async function undo(only?: Set<string>) {
     const now2 = await state()
     if (now2.kind !== 'ok') return
     for (const n of await numbers())
@@ -530,7 +530,8 @@ export async function fileStore(
           'Cannot recover shader files through an unsafe effects/ folder.',
         )
       for (const p of Array.isArray(paths) ? paths : []) {
-        if (typeof p !== 'string' || !safe(p)) continue
+        if (typeof p !== 'string' || !safe(p) || (only && !only.has(p)))
+          continue
         const h = now2.rec.files[p]
         const cfg = await isCulmJson(p)
         // culm.json is the person's (it says which plugins run): recovery never removes it, and a journal with no sums never puts it back
@@ -634,6 +635,7 @@ export async function fileStore(
       const files = hashes(mineOf(loaded))
       if (!pending || !sameFiles(files, pending.files))
         pending = { n: fresh(), files }
+      namedFor.set(pending.n, files)
       seen(pending.n)
       return { revision: pending.n, doc: loaded.doc, ...readSet }
     },
@@ -890,6 +892,7 @@ export async function fileStore(
           let hooked = false
           /** What culm.json holds now: as loaded, or this commit's own edit once it is renamed. */
           let cfg = was.get('culm.json') ?? null
+          const done = new Set<string>()
           for (const [p, t] of steps) {
             // A save since the load, of this file or of culm.json (which may withdraw a consent the change rests on), refuses the
             // commit: what it renamed already is put back, the save is kept. shortcut: a save between this read and the rename is
@@ -898,10 +901,11 @@ export async function fileStore(
               (await current(p)) !== (was.get(p) ?? null) ||
               (await current('culm.json')) !== cfg
             ) {
-              await undo()
+              await undo(done)
               return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
             }
             await projectFile(p, t, p === c.own?.path)
+            done.add(p)
             if (p === 'culm.json') cfg = t ?? null
             if (!hooked) {
               hooked = true
@@ -935,6 +939,8 @@ export async function fileStore(
         await prune(revision)
         await rm(join(culm, 'tmp'), { recursive: true, force: true })
         seen(revision)
+        // this store's own commit: a number it named for a save since undone now holds these files
+        namedFor.set(revision, hashes(next))
         return end({ ok: true as const, revision, result })
       } finally {
         await release()

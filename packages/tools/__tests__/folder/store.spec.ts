@@ -1353,3 +1353,85 @@ test('a number one store named for a hand save is refused once another store has
     ).ok,
   )
 })
+
+test("a hand save that was named and then undone does not rename the store's own next commit", async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  const r1 = r0 + 1
+  hand(dir, 'Mine', 'Hand')
+  assert.equal((await headOf(store)).revision, r1 + 1)
+  hand(dir, 'Hand', 'Mine')
+  assert.equal((await headOf(store)).revision, r1)
+  const ok = await apply(
+    store,
+    registry,
+    req(r1, 'b', [set('a1', 'B', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === r1 + 1, JSON.stringify(ok))
+  assert.equal((await headOf(store)).revision, r1 + 1)
+  assert.ok(
+    (
+      await apply(
+        store,
+        registry,
+        req(r1 + 1, 'c', [set('a1', 'C', { page: 'about' })]),
+      )
+    ).ok,
+  )
+})
+
+test('on a folder with no history, a number one store named is refused once another store commits other files under it', async () => {
+  const { dir, registry } = await project(two())
+  const a = await fileStore(dir, registry, { now: () => 1_000_900 })
+  const b = await fileStore(dir, registry, { now: () => 1_001_100 })
+  const nb = (await headOf(b)).revision
+  hand(dir, 'Two', 'Hand', 'pages/about.json')
+  const na = (await headOf(a)).revision
+  const ok = await apply(a, registry, req(na, 'a', [set('t1', 'A')]))
+  assert.ok(ok.ok && ok.revision === nb, JSON.stringify([ok, nb]))
+  const stale = await apply(
+    b,
+    registry,
+    req(nb, 'b', [set('a1', 'B', { page: 'about' })]),
+  )
+  assert.equal(codeOf(stale), 'REVISION_CONFLICT')
+  assert.ok(
+    readFileSync(join(dir, 'pages/about.json'), 'utf8').includes('Hand'),
+  )
+})
+
+test('a conflict during the publication puts back only the files the commit renamed: a save of the planned bytes into a file it had not reached is kept', async () => {
+  // the bytes the batch writes, from the same batch on a copy
+  const ref = await open(two())
+  const rr = (await headOf(ref.store)).revision
+  assert.ok((await apply(ref.store, ref.registry, both(rr, 'k'))).ok)
+  const planned = ['pages/home.json', 'pages/about.json'].map(p => [
+    p,
+    readFileSync(join(ref.dir, p), 'utf8'),
+  ])
+  let on = false
+  let dir = ''
+  const o = await open(two(), {
+    after: n => {
+      if (!on || n !== 5) return
+      on = false
+      for (const [p, t] of planned) writeFileSync(join(dir, p), t)
+      writeFileSync(
+        join(dir, 'culm.json'),
+        '{\n  "plugins": [],\n  "out": "site"\n}\n',
+      )
+    },
+  })
+  dir = o.dir
+  const r0 = (await headOf(o.store)).revision
+  on = true
+  assert.equal(
+    codeOf(await apply(o.store, o.registry, both(r0, 'k'))),
+    'SOURCE_CONFLICT',
+  )
+  for (const [p, t] of planned)
+    assert.equal(readFileSync(join(dir, p), 'utf8'), t, p)
+})
