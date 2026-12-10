@@ -1,7 +1,7 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import {
   cp,
@@ -818,6 +818,31 @@ test('culm agents on: a change committed while the person decides turns nothing 
   assert.equal(r.code, 1, r.out)
   assert.match(r.err, /changed while you were deciding/)
   assert.doesNotMatch(await siteText(dir), /"agents"/)
+})
+
+test('culm agents on --name: consent withdrawn while it runs leaves tools off', async () => {
+  const dir = await sample()
+  await edit(dir, 'culm.json', ['agents'], { mayTurnToolsOn: true })
+  const culm = join(dir, 'culm.json')
+  const before = await siteText(dir)
+  let err = ''
+  const code = await main(['agents', 'on', '--name', 'Sample app'], {
+    cwd: dir,
+    // the tools are listed after the site is read and before the change is made
+    out: () =>
+      writeFileSync(
+        culm,
+        readFileSync(culm, 'utf8').replace(
+          /("mayTurnToolsOn":\s*)true/,
+          '$1false',
+        ),
+      ),
+    err: s => void (err += s),
+  })
+  assert.match(await readFile(culm, 'utf8'), /"mayTurnToolsOn":\s*false/)
+  assert.equal(code, 1)
+  assert.match(err, /needs "agents": \{ "mayTurnToolsOn": true \}/)
+  assert.equal(await siteText(dir), before)
 })
 
 test('culm agents on --name: culm.json’s consent stands in for the terminal; the exact name is the typed word', async () => {

@@ -139,6 +139,9 @@ async function interruptible<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+const NO_CONSENT =
+  'culm agents on --name needs "agents": { "mayTurnToolsOn": true } in culm.json; without it, run culm agents on at a terminal.'
+
 /**
  * `culm agents on|off`: a person's own change, so it goes through the folder store with no guard and is a recorded revision. `on` shows
  * the tools of the revision it will change and is made only if the site is still that when the person has typed its name.
@@ -154,7 +157,18 @@ async function setTools(
   /** `--name`: the site's name given in place of a person at a terminal, which culm.json must have allowed. */
   given?: string,
 ): Promise<number> {
-  const store = await fileStore(cwd, project.registry)
+  const store = await fileStore(cwd, project.registry, {
+    // `--name` holds only while the culm.json of the snapshot a change is made to still consents; the store refuses a commit over any
+    // other snapshot, so a consent withdrawn later is caught here, at the next read
+    onHead: loaded =>
+      on &&
+      given !== undefined &&
+      !agentsMayTurnToolsOn(
+        loaded.files.find(f => f.path === 'culm.json')?.text ?? '',
+      )
+        ? { code: 'POLICY_VIOLATION', message: NO_CONSENT }
+        : undefined,
+  })
   const head = await store.head('site')
   if ('problems' in head) return (show(head.problems), 1)
   if ((head.doc.agents !== undefined) === on) {
@@ -212,8 +226,8 @@ async function setTools(
   // the site is still the one read above.
   if (!r.ok && r.problems[0]?.code === 'REVISION_CONFLICT') {
     const now = await store.head('site')
-    if (!('problems' in now) && isDeepStrictEqual(now.doc, head.doc))
-      r = await send(now.revision)
+    if ('problems' in now) return (show(now.problems), 1)
+    if (isDeepStrictEqual(now.doc, head.doc)) r = await send(now.revision)
   }
   if (!r.ok) return (show(r.problems), 1)
   out(`Tools are ${on ? 'on' : 'off'}.\n`)
@@ -414,9 +428,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         () => false,
       )
       if (!consent) {
-        err(
-          'culm agents on --name needs "agents": { "mayTurnToolsOn": true } in culm.json; without it, run culm agents on at a terminal.\n',
-        )
+        err(`${NO_CONSENT}\n`)
         return 2
       }
     } else if (!terminalConfirm('', terminal.input, terminal.output)) {
