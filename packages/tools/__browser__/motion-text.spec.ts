@@ -398,34 +398,27 @@ test('a refused inline split sleeps at native width and retries once per real re
         const state = () =>
           p.evaluate(`[getComputedStyle(h()).display,h().clientWidth,h().firstChild===original,
       h().childElementCount,h().hasAttribute('data-cm-on'),tracks().length,watches.size,attempts]`)
-        // A refused split plays both steps on the whole block: two tracks, none under reduced motion.
-        const expected = (tracks: number) => [
-          'inline',
-          0,
-          true,
-          0,
-          false,
-          tracks,
-        ]
+        // An inline text has no box to move: a refused split plays nothing on it, as in 0.0.1-beta.3.
+        const expected = ['inline', 0, true, 0, false, 0]
         // Text metrics and the self-x scene's neutral layout each have a watch.
-        assert.deepEqual(await state(), [...expected(2), 2, 1])
+        assert.deepEqual(await state(), [...expected, 2, 1])
         await p.setViewport(300, 900)
         assert.deepEqual(await idle(), [2, 2, 2])
         await p.setReducedMotion(true)
         await p.evaluate('tick()')
         await p.setViewport(390, 900)
         await p.evaluate('tick()')
-        assert.deepEqual(await state(), [...expected(0), 0, 2])
+        assert.deepEqual(await state(), [...expected, 0, 2])
         if (preview) {
           await p.setReducedMotion(false)
           await p.evaluate('tick()')
-          assert.deepEqual(await state(), [...expected(2), 2, 3])
+          assert.deepEqual(await state(), [...expected, 2, 3])
           await p.evaluate('controller.abort()')
           await p.setViewport(300, 900)
           await p.evaluate(
             `document.fonts.dispatchEvent(new Event('loadingdone'));tick()`,
           )
-          assert.deepEqual(await state(), [...expected(0), 0, 3])
+          assert.deepEqual(await state(), [...expected, 0, 3])
         }
       },
       {
