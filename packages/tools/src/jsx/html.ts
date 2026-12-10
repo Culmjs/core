@@ -18,17 +18,29 @@ type Tag = Extract<Child, { attribs: unknown }>
 type Decl = Record<string, string>
 const tag = (c: Child): c is Tag => 'attribs' in c
 const text = (c: Child) => (c.type === 'text' ? c.data : '')
+/** The value's words: split at white space outside parentheses, in one pass (a lookahead regex here is cubic in a run of spaces). */
+const words = (s: string) => {
+  const out: string[] = []
+  let depth = 0,
+    at = 0
+  for (let i = 0; i < s.length; i++)
+    if (s[i] === '(') depth++
+    else if (s[i] === ')') depth -= depth > 0 ? 1 : 0
+    else if (!depth && /\s/.test(s[i])) {
+      if (i > at) out.push(s.slice(at, i))
+      at = i + 1
+    }
+  out.push(s.slice(at))
+  return out
+}
 // A reset rule (`a{border:none;padding:0}`) names a paint property without painting.
 const paints = (v: unknown) =>
-  String(v)
-    .trim()
-    .split(/\s+(?![^(]*\))/)
-    .some(
-      t =>
-        !/^(none|0+(\.0+)?(px|em|rem|%)?|transparent|inherit|initial|unset|currentcolor|#[0-9a-f]{6}00|#[0-9a-f]{3}0|(rgb|hsl)a?\((?:[^,()]*,){3}\s*0(\.0+)?%?\s*\)|(rgb|hsl)a?\([^()]*\/\s*0(\.0+)?%?\s*\))$/i.test(
-          t,
-        ),
-    )
+  words(String(v).trim()).some(
+    t =>
+      !/^(none|0+(\.0+)?(px|em|rem|%)?|transparent|inherit|initial|unset|currentcolor|#[0-9a-f]{6}00|#[0-9a-f]{3}0|(rgb|hsl)a?\((?:[^,()]*,){3}\s*0(\.0+)?%?\s*\)|(rgb|hsl)a?\([^()]*\/\s*0(\.0+)?%?\s*\))$/i.test(
+        t,
+      ),
+  )
 const mark: Record<string, Record<string, unknown>> = {
   span: {},
   a: {},

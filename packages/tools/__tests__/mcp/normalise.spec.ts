@@ -416,6 +416,9 @@ test('a link whose reset CSS paints nothing stays a text link, and a button labe
     ['rgba(0,0,0,0)', 'text'],
     ['rgb(0 0 0 / 0)', 'text'],
     ['hsla(0, 0%, 0%, 0.0)', 'text'],
+    ['rgba(0, 0, 0, 0) none', 'text'],
+    ['rgb(0 0 0 / var(--a))', 'button'],
+    ['transparent linear-gradient(rgb(0 0 0 / 0), red)', 'button'],
   ])
     assert.equal(
       imported(
@@ -430,6 +433,17 @@ test('a link whose reset CSS paints nothing stays a text link, and a button labe
     '.b{background:#c2410c;padding:4px}',
   ).node.children[0]
   assert.equal(btn.props.label, 'Get tickets')
+})
+
+test('a paint value with a long run of spaces is read in one pass', () => {
+  const t = performance.now()
+  const link = imported(
+    '<section id="cta"><a class="c" href="/a">A</a></section>',
+    `.c{background:rgb(0${' '.repeat(20_000)}0 0)}`,
+  ).node.children[0]
+  assert.equal(link.kind, 'button')
+  // the lookahead split this replaced took seconds at 4,000 spaces, and grew with the cube
+  assert.ok(performance.now() - t < 1000, `${performance.now() - t} ms`)
 })
 
 test('translate becomes move in any layer, and JSX transform strings are read', () => {
