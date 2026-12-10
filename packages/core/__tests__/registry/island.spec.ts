@@ -264,6 +264,11 @@ test('withMountAsValue reads parentheses as before inside a template that nests 
       ";globalThis.s='export default 1';",
     ],
     ["while(g(`${`)${v}`}`)/2>9){x=1}p='/';", ";s='export default 1/';"],
+    // a closed nested template leaves later parentheses matched
+    [
+      "globalThis.t=`a${`b`}c`;if(globalThis.a)/\"/.test('');",
+      ';globalThis.s="export default 1";',
+    ],
   ])
     assert.equal(
       withMountAsValue(
