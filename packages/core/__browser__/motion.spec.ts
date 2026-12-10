@@ -57,6 +57,10 @@ async function open(
   }
 }
 
+// A hover test's heading sits away from the viewport origin: Chrome may send a fresh tab's mouse move to (0,0), which would hover it before the test moves anything (the convention in pointer.spec.ts).
+const awayFromOrigin = (h: string) =>
+  h.replace('</head>', () => `<style>h2{margin:150px 0 0 100px}</style></head>`)
+
 // A 200 px bar sliding one width to the right over 2 s, linear: 2.5 s and 5 s
 // fall at different points of the cycle, and neither is its end.
 const slider = (): Node => ({
@@ -176,33 +180,38 @@ test('a per-unit hover lifts only the letter under the pointer', async () => {
     },
     style: { base: { unitHover: { yPx: -8, color: 'accent' } } },
   })
-  await open([title], async p => {
-    const tops = `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')].map(e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.top]})`
-    await p.evaluate(wait(800))
-    const before = await p.evaluate<[number, number, number][]>(tops)
-    assert.equal(before.length, 4)
-    await p.pointer(before[2][0], before[2][1])
-    await p.evaluate(wait(600))
-    const lifted = await p.evaluate<[number, number, number][]>(tops)
-    lifted.forEach(([, , top], i) =>
-      assert.ok(
-        Math.abs(top - before[i][2] - (i === 2 ? -8 : 0)) < 0.5,
-        `letter ${i}: ${before[i][2]} to ${top}`,
-      ),
-    )
-    const colours = await p.evaluate<string[]>(
-      `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')].map(e=>getComputedStyle(e).color)`,
-    )
-    assert.notEqual(colours[2], colours[0])
-    assert.equal(colours[1], colours[0])
-    // The pointer leaves: the letter settles back.
-    await p.pointer(790, 590)
-    await p.evaluate(wait(600))
-    const back = await p.evaluate<[number, number, number][]>(tops)
-    back.forEach(([, , top], i) =>
-      assert.ok(Math.abs(top - before[i][2]) < 0.5),
-    )
-  })
+  await open(
+    [title],
+    async p => {
+      const tops = `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')].map(e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.top]})`
+      await p.evaluate(wait(800))
+      const before = await p.evaluate<[number, number, number][]>(tops)
+      assert.equal(before.length, 4)
+      await p.pointer(before[2][0], before[2][1])
+      await p.evaluate(wait(600))
+      const lifted = await p.evaluate<[number, number, number][]>(tops)
+      lifted.forEach(([, , top], i) =>
+        assert.ok(
+          Math.abs(top - before[i][2] - (i === 2 ? -8 : 0)) < 0.5,
+          `letter ${i}: ${before[i][2]} to ${top}`,
+        ),
+      )
+      const colours = await p.evaluate<string[]>(
+        `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')].map(e=>getComputedStyle(e).color)`,
+      )
+      assert.notEqual(colours[2], colours[0])
+      assert.equal(colours[1], colours[0])
+      // The pointer leaves: the letter settles back.
+      await p.pointer(790, 590)
+      await p.evaluate(wait(600))
+      const back = await p.evaluate<[number, number, number][]>(tops)
+      back.forEach(([, , top], i) =>
+        assert.ok(Math.abs(top - before[i][2]) < 0.5),
+      )
+    },
+    false,
+    awayFromOrigin,
+  )
 })
 
 test('a per-unit hover without a split takes its colour and does not lift', async () => {
@@ -226,18 +235,23 @@ test('a per-unit hover without a split takes its colour and does not lift', asyn
   await open(
     [title],
     async p => {
-      const read = `(()=>{const e=document.querySelector('h2');return [getComputedStyle(e).color,e.getBoundingClientRect().top,e.querySelectorAll('.cm-frag').length]})()`
+      // The heading's colour, its box, its fragments and the hover colour, read through a probe child.
+      const read = `(()=>{const e=document.querySelector('h2'),r=e.getBoundingClientRect(),t=e.appendChild(document.createElement('i'));t.style.color='var(--s-uh-c)';const h=getComputedStyle(t).color;t.remove();return [getComputedStyle(e).color,r.top,e.querySelectorAll('.cm-frag').length,r.left,h]})()`
       await p.evaluate(wait(300))
-      const [colour, top, frags] =
-        await p.evaluate<[string, number, number]>(read)
+      const [colour, top, frags, left, hover] =
+        await p.evaluate<[string, number, number, number, string]>(read)
       assert.equal(frags, 0)
-      await p.pointer(20, top + 20)
+      // A stray hover before the pointer moves would hide a missing rule.
+      assert.notEqual(colour, hover)
+      await p.pointer(left + 20, top + 20)
       await p.evaluate(wait(400))
-      const [after, topAfter] = await p.evaluate<[string, number, number]>(read)
-      assert.notEqual(after, colour)
+      const [after, topAfter] =
+        await p.evaluate<[string, number, number, number, string]>(read)
+      assert.equal(after, hover)
       assert.equal(topAfter, top)
     },
     true,
+    awayFromOrigin,
   )
 })
 
@@ -498,16 +512,21 @@ test('a per-unit hover lifts the third word of a words split', async () => {
   const title = split(ARCH, 'words', {
     style: { unitHover: { yPx: -8 } },
   })
-  await open([title], async p => {
-    const tops = `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')].map(e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.top]})`
-    await p.evaluate(wait(1000))
-    const before = await p.evaluate<[number, number, number][]>(tops)
-    assert.equal(before.length, 3)
-    await p.pointer(before[2][0], before[2][1])
-    await p.evaluate(wait(600))
-    const lifted = await p.evaluate<[number, number, number][]>(tops)
-    lifted.forEach(([, , top], i) =>
-      assert.ok(Math.abs(top - before[i][2] - (i === 2 ? -8 : 0)) < 0.5),
-    )
-  })
+  await open(
+    [title],
+    async p => {
+      const tops = `[...document.querySelectorAll('h2 .cm-frag:not(:has(.cm-frag))')].map(e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.top]})`
+      await p.evaluate(wait(1000))
+      const before = await p.evaluate<[number, number, number][]>(tops)
+      assert.equal(before.length, 3)
+      await p.pointer(before[2][0], before[2][1])
+      await p.evaluate(wait(600))
+      const lifted = await p.evaluate<[number, number, number][]>(tops)
+      lifted.forEach(([, , top], i) =>
+        assert.ok(Math.abs(top - before[i][2] - (i === 2 ? -8 : 0)) < 0.5),
+      )
+    },
+    false,
+    awayFromOrigin,
+  )
 })
