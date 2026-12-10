@@ -867,3 +867,33 @@ test('a line the decoder cannot read is refused with its own reason, not read as
     'A line is one op written as a JSON object.',
   ])
 })
+
+test('a null after | deletes the style, as a setStyle does', () => {
+  const brand = { color: 'brand' }
+  for (const [head, style] of [
+    ['column.card | color=null', undefined],
+    ['column.card | color=null padding=8', { base: { padding: 8 } }],
+    [
+      'column.card $style={"base":{"color":"brand","padding":8}} | color=null',
+      { base: { padding: 8 } },
+    ],
+    [`column.card $style=${JSON.stringify({ base: brand })} | color=null`],
+    [
+      `column.card $style=${JSON.stringify({ hover: brand })} | color=null`,
+      { hover: brand },
+    ],
+  ] as const) {
+    const surface = make({ id: 's' })
+    const stream = surface.stream({ spelling: 'outline' })
+    const lines = [
+      ...stream.write(`${head}\n text.t Hi\n`).lines,
+      ...stream.close().lines,
+    ]
+    assert.ok(
+      lines.every(l => l.ok),
+      `${head}: ${JSON.stringify(lines)}`,
+    )
+    const card = surface.state().document.pages[0]!.root.children![0]!
+    assert.deepEqual(card.style, style, head)
+  }
+})

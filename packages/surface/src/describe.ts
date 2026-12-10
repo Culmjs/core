@@ -49,7 +49,7 @@ export const OUTLINE_WRITING_RULES: readonly string[] = [
 ]
 
 type Rows = { ok: true; rows: unknown[]; cursor?: string }
-type Query = { what: 'kinds' | 'blocks' | 'sources'; id?: string }
+type Query = { what: 'kinds' | 'blocks'; id?: string }
 
 /** Every row of a catalogue query, following the cursor; a refusal is returned as it is. */
 function allRows(
@@ -125,15 +125,15 @@ function stylesLine(outline: boolean): string {
 }
 
 /** The data line in one spelling, from at most 8 of the registry's sources. */
-function dataLine(registry: Registry, outline: boolean): string | undefined {
-  const rows = allRows(registry, { what: 'sources' })
-  if ('problems' in rows || !rows.rows.length) return undefined
-  const sources = (rows.rows as { source: string; fields: string[] }[])
+function dataLine(registry: Registry, outline: boolean): string {
+  // not the catalogue's rows: they shorten long names, and the writer copies these
+  const sources = registry
+    .sources()
     .slice(0, 8)
-    .map(r => {
-      const key = registry.source(r.source)?.key
-      return `${r.source} (${key ? `key ${key}; ` : ''}${r.fields.join(', ')})`
-    })
+    .map(
+      s =>
+        `${s.name} (${s.key ? `key ${s.key}; ` : ''}${Object.keys(s.fields ?? {}).join(', ')})`,
+    )
   const repeat = outline
     ? 'list $repeat={"source":"<source>"} with one box below it'
     : 'the list node takes "repeat":{"source":"<source>"} and has one box child'
@@ -463,7 +463,7 @@ export function describeSurface(
         ? ['Settings that take one of a few values:', ...choices, '']
         : []),
       ...(withStyles ? [stylesLine(outline), ''] : []),
-      ...(withData ? [dataLine(registry, outline) ?? '', ''] : []),
+      ...(withData ? [dataLine(registry, outline), ''] : []),
       'Blocks you may insert, with their looks and settings:',
       ...(blocks.length
         ? blocks.map(

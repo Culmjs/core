@@ -349,10 +349,12 @@ export function openOutline(
     for (const x of g.items) {
       if (x.style) {
         const style = x.node.style as Rec | undefined
-        x.node.style = {
-          ...style,
-          base: { ...(style?.base as Rec), ...x.style },
-        }
+        const base: Rec = { ...(style?.base as Rec), ...x.style }
+        // as in setStyle: a null deletes, and an empty layer or style is left out
+        for (const k in x.style) if (x.style[k] === null) delete base[k]
+        const next: Rec = { ...style, base }
+        if (!Object.keys(base).length) delete next.base
+        x.node.style = Object.keys(next).length ? next : undefined
       }
       // a bare !name is refused on its own line after the add, so its section stays
       if (x.action?.description !== undefined) x.node.action = x.action

@@ -581,6 +581,57 @@ test('the data line names the sources of the registry and a list over one is acc
   )
 })
 
+test('the data line writes a long source name and field name whole', () => {
+  const name = 'a'.repeat(120)
+  const field = 'f'.repeat(120)
+  const reg = registry()
+  reg.use({
+    ...NOTES_PLUGIN,
+    name: 'long',
+    blocks: [],
+    sources: [{ name, fields: { [field]: 'text' }, sample: [] }],
+  })
+  for (const spelling of ['core', 'outline'] as const) {
+    // no blocks: room under the 6,000 ceiling, so the data line is not dropped
+    const r = describeSurface(reg, { ...P, blocks: [] }, { spelling })
+    assert.ok(r.ok)
+    assert.ok(r.text.includes(`${name} (${field})`), spelling)
+  }
+  const step = make({ registry: reg })
+    .stream()
+    .write(
+      JSON.stringify({
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'l',
+          kind: 'list',
+          repeat: { source: name },
+          children: [
+            {
+              id: 'bx',
+              kind: 'box',
+              children: [
+                {
+                  id: 'tx',
+                  kind: 'text',
+                  props: {
+                    runs: [{ text: '', bind: { from: 'item', field } }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }) + '\n',
+    )
+  assert.deepEqual(
+    step.lines.filter(l => !l.ok),
+    [],
+  )
+})
+
 test('every profile of the list stays within 6,000 characters in both spellings', () => {
   for (const [name, profile] of profiles)
     for (const spelling of ['core', 'outline'] as const) {
