@@ -158,6 +158,33 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
   return { spots, dropped, uses }
 }
 
+/** Each checkbox or radio of a static form, as composed (a component part has the id `<use>.<part>`), that posts under a name another field of its form posts under too (a form holds no list, so no field of it repeats). A tick box hidden on every layout can never be ticked, so it posts nothing. A text field hidden by its style still posts. */
+export function sharedPostNames(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): Node[] {
+  const page = compose(doc, registry, pageId)
+  if (!page) return []
+  const tick = (n: Node) =>
+    n.props?.input === 'checkbox' || n.props?.input === 'radio'
+  const out: Node[] = []
+  for (const form of page.spots) {
+    if (form.node.kind !== 'form' || isObj(form.node.live)) continue
+    const posting: Node[] = []
+    for (const s of page.spots) {
+      if (s.node.kind !== 'field') continue
+      if (chain(s.up).includes(form) && !(tick(s.node) && hidden(s)))
+        posting.push(s.node)
+    }
+    const name = (n: Node) => postedName({ ...n.props })
+    for (const n of posting)
+      if (tick(n) && posting.filter(f => name(f) === name(n)).length > 1)
+        out.push(n)
+  }
+  return out
+}
+
 const found = (s: Spot, uses: number) => ({
   node: s.node,
   inRepeat: repeated(s),

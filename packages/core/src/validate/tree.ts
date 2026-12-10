@@ -6,7 +6,6 @@ import {
   type Decl,
   type Kind,
   type Node,
-  postedName,
   type Problem,
   type PropField,
   type SiteDocument,
@@ -63,7 +62,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkIsland, islandBad } from './islands.ts'
-import { toolProblems } from './tools.ts'
+import { postNameProblems, toolProblems } from './tools.ts'
 import { checkStates, checkTabs, stateIn } from './states.ts'
 import { checkComposedMotions, checkMotion } from './motion.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
@@ -387,6 +386,9 @@ export function checkTrees(
     ),
   )
   toolProblems(doc, reg, (w, message, path, code) =>
+    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
+  )
+  postNameProblems(doc, reg, (w, message, path, code) =>
     addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
   )
   return doc
@@ -1378,28 +1380,10 @@ const boundOk = (v: unknown) =>
       // `toJSON` is null for a month or day no date has, where `toISOString` throws
       !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
-/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. A checkbox or radio in a static form posts under a name no other field there uses. */
+/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. The names a static form posts are checked on the composed page (`postNameProblems`). */
 function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const w = e.w
   const p = isObj(w.props) ? w.props : {}
-  let form = e.parent
-  while (form && form.w.kind !== 'form') form = form.parent
-  if (
-    form &&
-    !isObj(form.w.live) &&
-    (p.input === 'checkbox' || p.input === 'radio')
-  ) {
-    let posts = 0
-    walk(form.w, f => {
-      if (f.kind === 'field' && postedName({ ...f.props }) === postedName(p))
-        posts++
-    })
-    if (posts > 1)
-      say(
-        `Another field of its form also posts as "${postedName(p)}"; a field posts under the name email, message or subject when it has it, and as "name" otherwise.`,
-        'props.name',
-      )
-  }
   if (
     (p.input === 'select' || p.input === 'radio') ===
     (p.options === undefined)
