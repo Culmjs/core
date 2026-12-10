@@ -255,13 +255,13 @@ test('customEffects diffs name only pages with attachments, following nested mas
   }
 })
 
-test('inMenu on one page is a site-level change listed as pages.<id>.inMenu and affects that page only', () => {
+test('inMenu on one page is a site-level change listed as pages.<id>.inMenu and affects every live page, whose menus show it', () => {
   const a = twoPages([], [])
   const b = clone(a)
   b.pages[1].inMenu = false
   const d = ok(diffSites(a, b))
   assert.deepEqual(d.site, ['pages.about.inMenu'])
-  assert.deepEqual(d.pages, ['about'])
+  assert.deepEqual(d.pages, ['home', 'about'])
   assert.deepEqual(d.trees, [])
 })
 
@@ -601,4 +601,31 @@ test('a changed navLabel lists every live page, since their menus show it', () =
   b.pages[1]!.navLabel = 'Team'
   assert.deepEqual(diffAll(a, b).pages, ['home', 'about'])
   assert.deepEqual(diffAll(b, a).pages, ['home', 'about'])
+})
+
+test('a changed title, slug, inMenu, inFooter, on or icon lists every live page, as navLabel does', () => {
+  const a = twoPages([text('h', 'Home')], [text('t', 'About')])
+  a.pages.push({
+    ...clone(a.pages[1]!),
+    id: 'off',
+    slug: '/off',
+    on: false,
+    root: node('offroot', 'column', []),
+  })
+  const edits: [string, unknown][] = [
+    ['title', 'Team'],
+    ['slug', '/team'],
+    ['inMenu', false],
+    ['inFooter', true],
+    ['icon', 'star'],
+  ]
+  for (const [f, v] of edits) {
+    const b = clone(a)
+    ;(b.pages[1] as unknown as Record<string, unknown>)[f] = v
+    assert.deepEqual(diffAll(a, b).pages, ['home', 'about'], f)
+  }
+  // a page turned on shows in the other live pages' menus, and is affected itself
+  const b = clone(a)
+  b.pages[2]!.on = true
+  assert.deepEqual(diffAll(a, b).pages, ['home', 'about', 'off'])
 })
