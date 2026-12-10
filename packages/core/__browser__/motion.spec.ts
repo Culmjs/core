@@ -10,12 +10,25 @@ import {
 } from '../../tools/src/measure/browser.ts'
 
 let browser: Browser
+// A second browser whose pages note each heading an animation is made on, from before any page script runs (the page policy runs no script of the test's own).
+let recording: Browser
 before(async () => {
   const b = await openBrowser()
   assert.ok(b.ok, JSON.stringify(b))
   browser = b.browser
+  const r = await openBrowser({
+    initScript:
+      "{const a=Element.prototype.animate;window.__made=[];Element.prototype.animate=function(...x){const h=this.closest('h2');window.__made.push(h?[...document.querySelectorAll('h2')].indexOf(h):-1);return a.apply(this,x)}}",
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  recording = r.browser
 })
-after(() => browser?.close())
+after(async () => {
+  await browser?.close()
+  await recording?.close()
+})
+/** How many animations each heading has been given so far, by its place among the page's headings. */
+const made = `JSON.stringify([...document.querySelectorAll('h2')].map((_,i)=>window.__made.filter(n=>n===i).length))`
 
 const url = 'https://site.culm.invalid/'
 // The page's policy runs no script of the test's own, so the wait is evaluated.
@@ -25,6 +38,7 @@ async function open(
   run: (p: Page) => Promise<void>,
   reduced = false,
   edit: (html: string) => string = h => h,
+  using = browser,
 ) {
   const r = compilePage(siteWith(nodes), 'home', {
     registry: sampleRegistry(),
@@ -39,7 +53,7 @@ async function open(
     ),
   )
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
-  const p = await browser.newPage()
+  const p = await using.newPage()
   try {
     await p.answer(async u =>
       u === url
@@ -373,22 +387,29 @@ test('a centred, balanced heading splits into letters on the lines it had', asyn
 // Known limit: under `balance` a punctuation unit can take a break away from its word (it depends
 // on the width). The mend never recovers it, so the split is refused and the text stays static.
 test('a balanced, centred letter split that would part a comma from its word is refused and stays static', async () => {
-  await open([split(LONG, 'letters', { style: centred })], async p => {
-    await p.evaluate(wait(50))
-    assert.equal(
-      await p.evaluate<number>(
-        `document.querySelector('h2').getAnimations({subtree:true}).length`,
-      ),
-      0,
-    )
-    await p.evaluate(wait(1450))
-    const r = await p.evaluate<Placed>(placed(LONG))
-    assert.equal(r.count, 0, `${r.count} leaves`)
-    assert.equal(
-      await p.evaluate<string>(`document.querySelector('h2').textContent`),
-      LONG,
-    )
-  })
+  // a heading of the same motion that splits, first, shows that the trigger ran
+  const control = {
+    ...split(KERNED, 'letters', { style: centred }),
+    id: 'control',
+    name: 'control',
+  }
+  await open(
+    [control, split(LONG, 'letters', { style: centred })],
+    async p => {
+      await p.evaluate(wait(600))
+      await p.evaluate(`document.querySelectorAll('h2')[1].scrollIntoView()`)
+      await p.evaluate(wait(900))
+      const [split1, refused] = JSON.parse(await p.evaluate<string>(made))
+      assert.ok(split1 >= 60, `${split1} animations on the control`)
+      assert.equal(refused, 0)
+      const h = `document.querySelectorAll('h2')[1]`
+      assert.equal(await p.evaluate<number>(`${h}.childElementCount`), 0)
+      assert.equal(await p.evaluate<string>(`${h}.textContent`), LONG)
+    },
+    false,
+    undefined,
+    recording,
+  )
 })
 
 // Without a width, `balance` refuses the split at 800 px and takes it at 600 px.
@@ -487,6 +508,46 @@ for (const [why, words, extra] of [
         }
       })
     })
+
+test('a refused split on a scroll trigger plays nothing and stays static as it is scrolled through', async () => {
+  const far: Node = {
+    ...node('spacer', 'box'),
+    style: { base: { height: { n: 100, unit: 'vh' } } },
+  }
+  const title = text('title', '', {
+    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
+    motion: {
+      trigger: 'scroll',
+      steps: [
+        {
+          target: 'letters',
+          from: { opacity: 0, yPx: 40 },
+          to: { opacity: 1, yPx: 0 },
+          durationMs: 600,
+          ease: 'linear',
+        },
+      ],
+    },
+  } as Partial<Node>)
+  await open(
+    [far, title, { ...far, id: 'spacer2', name: 'spacer2' }],
+    async p => {
+      for (const y of [0, 400, 500, 600, 700]) {
+        await p.evaluate(`scrollTo(0,${y})`)
+        await p.evaluate(wait(200))
+        const r = JSON.parse(
+          await p.evaluate<string>(
+            `(()=>{const h=document.querySelector('h2'),c=getComputedStyle(h);return JSON.stringify([h.getAnimations({subtree:true}).length,+c.opacity,c.translate,h.childElementCount,h.textContent,window.__made.length])})()`,
+          ),
+        )
+        assert.deepEqual(r, [0, 1, 'none', 0, 'مرحبا بالعالم', 0], `at ${y}`)
+      }
+    },
+    false,
+    undefined,
+    recording,
+  )
+})
 
 test('a loop that remounts pauses again while it is off-screen', async () => {
   const far: Node = {
