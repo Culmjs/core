@@ -299,3 +299,12 @@ test('writeMarkdown puts one space between adjacent links only', () => {
     '# T\n\n[a](</x>) [b](</y>)\n',
   )
 })
+
+test('writeMarkdown fences code with more backtick runs than a call takes arguments', () => {
+  const code = '`x'.repeat(200_000) + '````y'
+  assert.ok(
+    write(el('pre', null, code)).includes(
+      `\n\n\`\`\`\`\`\n${code}\n\`\`\`\`\``,
+    ),
+  )
+})

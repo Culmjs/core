@@ -99,7 +99,9 @@ function rawText(e: HtmlNode): string {
 
 /** `code` in a fence one backtick longer than its longest run of backticks (three at least), so nothing in it can end the fence. */
 function fence(code: string): string {
-  const n = Math.max(2, ...(code.match(/`+/g) ?? []).map(r => r.length)) + 1
+  // not `Math.max(...)`: a long text has more runs than a call takes arguments
+  const n =
+    (code.match(/`+/g) ?? []).reduce((m, r) => Math.max(m, r.length), 2) + 1
   const f = '`'.repeat(n)
   return `${f}\n${code.replace(/\n+$/, '')}\n${f}`
 }
