@@ -274,8 +274,9 @@ export async function fileStore(
   let last = -1
   /** The number, and the files, that `head` reported for a folder with no history yet, until the first commit creates it. */
   let pending: { n: number; files: Record<string, string> } | undefined
-  /** The number, and the files, that `head` named for a hand edit as the next revision, until the next commit records it. */
-  let outside: { n: number; files: Record<string, string> } | undefined
+  /** The number, and the files, that `head` named for a hand edit over revision `over`, until the next commit records it. A number names one set of files only: a later save is named anew. */
+  let outside:
+    { n: number; files: Record<string, string>; over: number } | undefined
   const seen = (n: number) => (last = Math.max(last, n))
   const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
 
@@ -309,6 +310,12 @@ export async function fileStore(
       if (!s.isDirectory()) return false
     }
     return true
+  }
+  /** A file's text as it is now: null when it is not there, undefined when it is a shader the loader would refuse. */
+  async function current(p: string) {
+    if (!shaderPath(p)) return readFile(join(dir, p), 'utf8').catch(() => null)
+    const r = await shaderInput(dir, p)
+    return r && 'why' in r ? undefined : (r?.text ?? null)
   }
   /** `own`: the server's own edit of culm.json (the limits op), which recovery leaves as it is, like any culm.json. */
   async function projectFile(path: string, body?: string, own = false) {
@@ -500,11 +507,11 @@ export async function fileStore(
     for (const n of await numbers())
       if (n > now2.revision) await rm(recPath(n), { force: true })
     if (await exists(journalPath)) {
-      let paths: unknown, own: unknown
+      let paths: unknown, sums: unknown
       try {
-        ;({ paths, own } = JSON.parse(await readFile(journalPath, 'utf8')) as {
+        ;({ paths, sums } = JSON.parse(await readFile(journalPath, 'utf8')) as {
           paths: unknown
-          own?: unknown
+          sums?: unknown
         })
       } catch {
         return // a journal that does not parse is not guessed at
@@ -521,12 +528,14 @@ export async function fileStore(
         if (typeof p !== 'string' || !safe(p)) continue
         const h = now2.rec.files[p]
         const cfg = await isCulmJson(p)
-        // culm.json is the person's (it says which plugins run): recovery puts it back only while it still holds the server's own edit (the limits op), so a later save is kept, and never removes it
+        // culm.json is the person's (it says which plugins run): recovery never removes it, and a journal with no sums never puts it back
+        if (cfg && (p !== 'culm.json' || !h)) continue
+        // a file is put back only while it holds what the commit wrote (sums: its hash, or null for a removal), so a save since is kept
         if (
-          cfg &&
-          (p !== 'culm.json' ||
-            !h ||
-            own !== sha(await readFile(join(dir, p), 'utf8').catch(() => '')))
+          typeof sums === 'object' && sums !== null
+            ? (sums as Record<string, unknown>)[p] !==
+              (await readFile(join(dir, p), 'utf8').then(sha, () => null))
+            : cfg
         )
           continue
         if (!(await realFolders(p))) continue
@@ -599,9 +608,13 @@ export async function fileStore(
           seen(st.revision)
           return { revision: st.revision, doc: loaded.doc, ...readSet }
         }
-        // a hand edit: named as the next revision, which the next commit records; nothing is written here
-        if (outside?.n !== st.revision + 1)
-          outside = { n: st.revision + 1, files }
+        // a hand edit: named by a number above the head, which the next commit records; nothing is written here
+        if (outside?.over !== st.revision || !sameFiles(files, outside.files))
+          outside = {
+            n: Math.max(st.revision, last) + 1,
+            files,
+            over: st.revision,
+          }
         seen(outside.n)
         // stamped even without the GPU: a commit that failed on a later save records it under this number, and a second reader of this edit must not pass
         return {
@@ -627,7 +640,7 @@ export async function fileStore(
         const h = await store.head('')
         return 'doc' in h && h.revision === revision ? h.doc : undefined
       }
-      if (revision === outside?.n && revision === st.revision + 1) {
+      if (revision === outside?.n && outside.over === st.revision) {
         // the files may have changed again, or gone back, since head named this number
         const h = await store.head('')
         return 'doc' in h && h.revision === revision ? h.doc : undefined
@@ -706,13 +719,17 @@ export async function fileStore(
           pending = undefined
         } else {
           head = st.revision
-          if (!sameFiles(hashes(mine), st.rec.files)) {
-            head += 1
-            await record(head, mine, 'outside')
-            // the files changed again after `head` named the first edit: the caller read an older document
-            const named = outside
+          const f = hashes(mine)
+          if (!sameFiles(f, st.rec.files)) {
+            const named = outside?.over === st.revision ? outside : undefined
             outside = undefined
-            if (named && !sameFiles(hashes(mine), named.files))
+            head =
+              named && sameFiles(f, named.files)
+                ? named.n
+                : Math.max(st.revision, last) + 1
+            await record(head, mine, 'outside')
+            // the files changed again after `head` named the edit: the caller read an older document
+            if (named && head !== named.n)
               return end<Refusal>({
                 ok: false,
                 code: 'REVISION_CONFLICT',
@@ -789,7 +806,7 @@ export async function fileStore(
               delete writes[p]
               continue
             }
-          } else now1 = await readFile(join(dir, p), 'utf8').catch(() => null)
+          } else now1 = await current(p)
           if (now1 !== (was.get(p) ?? null))
             return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
         }
@@ -852,23 +869,27 @@ export async function fileStore(
           : c.result
         try {
           // 5. the journal
-          await put(
-            journalPath,
-            JSON.stringify({ paths, ...(c.own && { own: sha(own!) }) }),
+          const steps: [string, string | undefined][] = [
+            ...Object.entries(writes),
+            ...edits.remove.map(p => [p, undefined] as [string, undefined]),
+          ]
+          const sums = Object.fromEntries(
+            steps.map(([p, t]) => [p, t === undefined ? null : sha(t)]),
           )
+          await put(journalPath, JSON.stringify({ paths, sums }))
           hook(5)
           // 6. blobs, then each file through a temporary name and a rename
           await blobs(next)
           let hooked = false
-          for (const [p, t] of Object.entries(writes)) {
+          for (const [p, t] of steps) {
+            // A save since the load, of this file or of culm.json (which may withdraw a consent the change rests on), refuses the
+            // commit: what it renamed already is put back, the save is kept. shortcut: a save between this read and the rename is still lost; a rename cannot compare and swap.
+            for (const q of [p, 'culm.json'])
+              if ((await current(q)) !== (was.get(q) ?? null)) {
+                await undo()
+                return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
+              }
             await projectFile(p, t, p === c.own?.path)
-            if (!hooked) {
-              hooked = true
-              hook(6)
-            }
-          }
-          for (const p of edits.remove) {
-            await projectFile(p)
             if (!hooked) {
               hooked = true
               hook(6)
