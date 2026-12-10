@@ -1,6 +1,6 @@
 {
   "name": "culmjs",
-  "version": "0.0.1-beta.3",
+  "version": "0.0.1-beta.4",
   "description": "Short name for the culm command line: npx culmjs init my-site writes a new Culm site.",
   "keywords": [
     "culm",
@@ -31,8 +31,8 @@
     "bin"
   ],
   "dependencies": {
-    "@culmjs/core": "0.0.1-beta.3",
-    "@culmjs/tools": "0.0.1-beta.3"
+    "@culmjs/core": "0.0.1-beta.4",
+    "@culmjs/tools": "0.0.1-beta.4"
   },
   "publishConfig": {
     "access": "public"
