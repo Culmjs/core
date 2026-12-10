@@ -525,7 +525,7 @@ for (const trigger of ['load', 'enter-view'] as const)
     { xPx: -2000 },
     { xPercent: 120 },
     { yPx: -2000 },
-  ])
+  ] as Record<string, number>[])
     test(`a refused split whose first frame is out of view still plays (${trigger} ${JSON.stringify(from)})`, async () => {
       await open([refused(from, trigger)], async p => {
         await p.evaluate(wait(1200))

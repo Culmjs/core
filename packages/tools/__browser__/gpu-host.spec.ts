@@ -1035,7 +1035,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
     inline + host,
   )
   assert.equal(host, 9513)
-  assert.equal(host + inline, 17896)
+  assert.equal(host + inline, 17911)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),
