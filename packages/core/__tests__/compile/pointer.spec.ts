@@ -405,3 +405,8 @@ test('pointerScript is its own row and counts in appScripts', () => {
     JSON.stringify(app),
   )
 })
+
+test("a follow's lag clears a delay an earlier layer left on the block", () => {
+  const css = ok(siteWith([tracked([follower({ x: 80, lag: 0.5 })])])).css
+  assert.match(css, /transition-duration:350ms;[^}]*transition-delay:0ms/)
+})

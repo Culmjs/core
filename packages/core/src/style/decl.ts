@@ -1275,7 +1275,7 @@ export const PROPS = {
       }
       if (v.lag)
         out.push(
-          `transition-property:${on.join(',')};transition-duration:${Math.round(v.lag * 700)}ms;transition-timing-function:ease-out`,
+          `transition-property:${on.join(',')};transition-duration:${Math.round(v.lag * 700)}ms;transition-timing-function:ease-out;transition-delay:0ms`,
         )
       return out.join(';')
     },

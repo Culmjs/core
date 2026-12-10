@@ -400,3 +400,22 @@ test("a list action cannot sit in a live list's row, a component's included", ()
     JSON.stringify(problems(used)),
   )
 })
+
+test('a filtered row, or a turned list, cannot hold a state the action reads off it', () => {
+  const held = (n: Node, name: string): Node => ({
+    ...n,
+    state: [{ name, values: 'on-off', initial: 'off' }],
+  })
+  const list = (state?: string): Node => {
+    const l = rows()
+    const { bind: _, ...row } = l.children![0]!
+    return { ...l, children: [state ? held(row, state) : row] }
+  }
+  const filter = btn('f', [click({ filter: 'rows' })], { tag: 'on' })
+  const turn = btn('t', [click({ turn: 'rows', by: 1 })])
+  refusedAt(siteWith([list('tag'), filter]), 'f', 'on.0.do')
+  passes(siteWith([list('panel'), filter]), 'another state name')
+  passes(siteWith([list(), filter]), 'no state')
+  refusedAt(siteWith([held(rows(), 'chunk'), turn]), 't', 'on.0.do')
+  passes(siteWith([held(rows(), 'panel'), turn]), 'another state name')
+})

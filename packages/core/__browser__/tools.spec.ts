@@ -397,3 +397,28 @@ test('progress sizes a bar to how far the reader is through the page', async () 
     },
   )
 })
+
+test('a filter picked while more is busy cancels the pending page', async () => {
+  await open(
+    [
+      rows({ chunk: 1 }),
+      btn('fai', [click({ filter: 'rows' })], { tag: 'ai' }),
+      btn('mo', [click({ more: 'rows' })], { busy: 'Loading' }),
+    ],
+    async p => {
+      await press(p, MO)
+      await press(p, FI)
+      assert.equal(await label(p, MO), 'mo')
+      assert.equal(
+        await js<string | null>(p, `${at(MO)}.getAttribute('aria-busy')`),
+        null,
+      )
+      await wait(600)
+      assert.deepEqual(await shown(p), ['One'])
+      // and the button still pages the filtered list
+      await press(p, MO)
+      await wait(600)
+      assert.deepEqual(await shown(p), ['One', 'Three'])
+    },
+  )
+})
