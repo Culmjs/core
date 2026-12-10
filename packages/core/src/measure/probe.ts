@@ -200,11 +200,7 @@ export function measureNodes(
           fixed = true
           break
         }
-        if (
-          a === el ||
-          s.overflowX === 'visible' ||
-          a.classList.contains('s-site')
-        )
+        if (s.overflowX === 'visible' || a.classList.contains('s-site'))
           continue
         const b = a.getBoundingClientRect()
         x0 = Math.max(x0, b.left)

@@ -293,6 +293,52 @@ test('a 600 px wide block is measured past the phone edge', async () => {
   assert.equal(f.class, 2)
 })
 
+const textNode = (id: string, level: string, text: string): Node =>
+  ({
+    id,
+    kind: 'text',
+    name: id,
+    slot: {},
+    props: { level, runs: [{ text }] },
+  }) as Node
+
+test('a long code block at 390px is not off-screen: it scrolls inside itself', async () => {
+  const d = clone()
+  const home = d.pages.find(p => p.id === 'home')!.root
+  home.children = [
+    ...home.children!,
+    textNode('longcode', 'code', 'x'.repeat(200)),
+  ]
+  const r = await runMeasure(
+    input({ doc: d, pages: ['home'], widths: [390], themes: ['light'] }),
+  )
+  assert.deepEqual(
+    r.findings.filter(f => f.check === 'off-screen'),
+    [],
+  )
+})
+
+test('a non-scrolling paragraph whose nowrap text spills past 390px is still off-screen', async () => {
+  const d = clone()
+  const home = d.pages.find(p => p.id === 'home')!.root
+  home.children = [
+    ...home.children!,
+    {
+      ...textNode('longword', 'p', 'x'.repeat(200)),
+      style: { base: { nowrap: true } },
+    } as Node,
+  ]
+  const r = await runMeasure(
+    input({ doc: d, pages: ['home'], widths: [390], themes: ['light'] }),
+  )
+  assert.ok(
+    r.findings.some(
+      f => f.check === 'off-screen' && f.nodes.includes('longword'),
+    ),
+    JSON.stringify(r.findings.map(x => [x.check, x.nodes])),
+  )
+})
+
 test('the page of a list reports node ids without the repeat suffix', async () => {
   const r = await runMeasure(input({ pages: ['menu'], classes: [1, 2, 3] }))
   assert.ok(r.measured.length > 0)
