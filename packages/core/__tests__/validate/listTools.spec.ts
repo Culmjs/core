@@ -419,3 +419,40 @@ test('a filtered row, or a turned list, cannot hold a state the action reads off
   refusedAt(siteWith([held(rows(), 'chunk'), turn]), 't', 'on.0.do')
   passes(siteWith([held(rows(), 'panel'), turn]), 'another state name')
 })
+
+test("a use's states collide with an action only when its top part holds them", () => {
+  const state = [
+    { name: 'tag', values: 'on-off' as const, initial: 'off' as const },
+  ]
+  const boxed = (id: string, root: Node) => ({
+    id,
+    name: id,
+    props: [],
+    variants: [],
+    root,
+  })
+  const use = (id: string, component: string): Node => ({
+    ...node(id, 'instance'),
+    component,
+  })
+  const site = (root: Node, extra: ReturnType<typeof boxed>[] = []) =>
+    siteWith(
+      [
+        { ...rows(), children: [use('row', 'card')] },
+        btn('f', [click({ filter: 'rows' })], { tag: 'on' }),
+      ],
+      { components: [boxed('card', root), ...extra] },
+    )
+  const nested = {
+    ...node('top', 'column', [{ ...node('inner', 'column'), state }]),
+  }
+  passes(site(nested), 'a state below the row')
+  refusedAt(site({ ...node('top', 'column'), state }), 'f', 'on.0.do')
+  refusedAt(
+    site(use('top', 'inside'), [
+      boxed('inside', { ...node('intop', 'column'), state }),
+    ]),
+    'f',
+    'on.0.do',
+  )
+})

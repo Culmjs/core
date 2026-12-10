@@ -422,3 +422,30 @@ test('a filter picked while more is busy cancels the pending page', async () => 
     },
   )
 })
+
+test('a filter leaves a page pending on another list alone', async () => {
+  const other: Node = {
+    ...node('others', 'list', [node('othersit', 'column', [])]),
+    repeat: { source: 'items' },
+  }
+  await open(
+    [
+      rows({ chunk: 2 }),
+      other,
+      btn('mo', [click({ more: 'rows' }), click({ filter: 'others' })], {
+        busy: 'Loading',
+      }),
+    ],
+    async p => {
+      const both = 'click:more:w-rows click:filter:w-others'
+      await press(p, both)
+      await wait(600)
+      assert.deepEqual(await shown(p), ['One', 'Two', 'Three', 'Four'])
+      assert.equal(await label(p, both), 'mo')
+      assert.equal(
+        await js<string | null>(p, `${at(both)}.getAttribute('aria-busy')`),
+        null,
+      )
+    },
+  )
+})

@@ -1,6 +1,7 @@
 type E = HTMLElement & {
   _u?: 1
   _p?: number
+  _l?: E
   _f?: number
   _q?: string
   _k?: number
@@ -119,8 +120,11 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
       t._f = 0
       t._b!.forEach(b => {
         const e = b[0] as E
-        w.clearTimeout(e._p)
-        e.removeAttribute('aria-busy')
+        // a button can page one list and filter another
+        if (e._l == t) {
+          w.clearTimeout(e._p)
+          e.removeAttribute('aria-busy')
+        }
       })
       draw(t)
     },
@@ -245,6 +249,7 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
               if (busy && !rm) {
                 el.setAttribute('aria-busy', 'true')
                 l.textContent = busy
+                el._l = t
                 el._p = w.setTimeout(go, 400)
               } else go()
             })

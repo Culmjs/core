@@ -97,15 +97,27 @@ export function slotStates(
   return list
 }
 
-/** Whether the node itself holds a state of that name, its component's included when it is a use. */
-const holds = (c: Ctx, w: Node, name: string) =>
-  !!declIn(w.state, name) ||
-  (w.kind === 'instance' &&
-    masterStates(c, c.comps.get(w.component as string)).names.has(name))
+/** Whether the element a node draws carries a state of that name: its own, or for a use one on its component's top part, through uses at the top. */
+function holds(
+  c: Ctx,
+  w: Node,
+  name: string,
+  seen = new Set<string>(),
+): boolean {
+  if (declIn(w.state, name)) return true
+  const id = w.component as string
+  const top = w.kind === 'instance' ? c.compTrees.get(id)?.root : undefined
+  return !!top && !seen.has(id) && holds(c, top, name, seen.add(id))
+}
 
 /** Whether any node in a tree holds a state of that name, or uses a component whose master does. */
 export const heldIn = (c: Ctx, t: Tree | undefined, name: string) =>
-  !!t?.entries.some(({ w }) => holds(c, w, name))
+  !!t?.entries.some(
+    ({ w }) =>
+      !!declIn(w.state, name) ||
+      (w.kind === 'instance' &&
+        masterStates(c, c.comps.get(w.component as string)).names.has(name)),
+  )
 
 /** The scope needed for lookup, also available on composed nodes which have no authored Entry. */
 export type StateScope = { w: Node; parent: StateScope | null }
