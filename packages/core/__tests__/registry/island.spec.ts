@@ -211,6 +211,15 @@ test('withMountAsValue rewrites the real default export, not one that a string, 
   assert.equal(withMountAsValue('// export default x'), '// var __m = x')
 })
 
+test('withMountAsValue reads a keyword after a dot as a property, so the division after it opens no regular expression', () => {
+  // esbuild output (format esm, minify) for a module with an `in` property
+  const head = `function o(){return'"'}const n={in:4,do:2};function t(){return n.in/2}function r(){return"a/b"}function u(){return"export default App"}function i(){return"https://culm.dev"}function e(){return"REAL"+[typeof t,typeof u].join("")}`
+  assert.equal(
+    withMountAsValue(`${head}export{e as default};`),
+    `${head}var __m = e;`,
+  )
+})
+
 test('withMountAsValue reads a division after ++ or -- and a regular expression after else as code does', () => {
   const fake = 'const f="export default no";'
   for (const mid of [

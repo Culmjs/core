@@ -322,7 +322,7 @@ const DEFAULT_EXPR = /\bexport\s+default\b/
 // comments, strings, templates and regular expression literals: text that only looks like code. shortcut: no parser, so a `/` is read as a
 // literal by what stands before it (after `)` always as a division: `if (a) /x/` needs the parentheses matched), and a template inside `${}` is not nested; a misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
 const NOT_CODE =
-  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:^|[([{};,:=!&|?*%<>~^]|(?<![+-])[+-]|\b(?:return|typeof|case|else|throw|void|delete|in|instanceof|do|await|yield))\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g
+  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:^|[([{};,:=!&|?*%<>~^]|(?<![+-])[+-]|(?<![.$])\b(?:return|typeof|case|else|throw|void|delete|in|instanceof|do|await|yield))\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g
 
 /**
  * A module's text with its default export taken as an assignment to `__m`, or undefined when it has none. A frame runs the module as one
