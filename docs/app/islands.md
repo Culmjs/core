@@ -121,7 +121,7 @@ These are limits, stated plainly.
 
 ### Bytes
 
-The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,115 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
+The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,045 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
 
 ## What is not measured
 

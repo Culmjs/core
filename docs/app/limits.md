@@ -266,20 +266,20 @@ Measured on the built code (characters; tokens are characters divided by 4, roun
 
 Characters, then tokens (characters divided by 4, rounded up, taken once on each total). One session: the `instructions`, every tool description and schema, one `describe` reply and, on the full profile, one `catalogue guide` reply. The test site is empty, with no tools and no live data; `add_package` is offered in the default and full profiles (the sections profile does not list it). Each profile is measured on a server without the GPU capability and on one with it (`"features": { "gpu": true }`). Pinned by `feature_split` in `packages/tools/__tests__/mcp/served.spec.ts`, which lists the exact text counted for each feature. A feature's cost is what leaves the served text when its list is removed. Tools and motion are the same on both servers.
 
-| Profile  | All served, no GPU | All served, GPU | Tools    | Motion    | GPU text, no GPU | GPU text, GPU |
-| -------- | ------------------ | --------------- | -------- | --------- | ---------------- | ------------- |
-| default  | 8,948 / 2,237      | 9,864 / 2,466   | 388 / 97 | 778 / 195 | 0 / 0            | 892 / 223     |
-| full     | 21,175 / 5,294     | 22,326 / 5,582  | 177 / 45 | 113 / 29  | 43 / 11          | 1,191 / 298   |
-| sections | 9,853 / 2,464      | 9,853 / 2,464   | 18 / 5   | 31 / 8    | 43 / 11          | 43 / 11       |
+| Profile  | All served, no GPU | All served, GPU | Tools     | Motion    | GPU text, no GPU | GPU text, GPU |
+| -------- | ------------------ | --------------- | --------- | --------- | ---------------- | ------------- |
+| default  | 9,300 / 2,325      | 10,216 / 2,554  | 406 / 102 | 800 / 200 | 0 / 0            | 892 / 223     |
+| full     | 21,420 / 5,355     | 22,571 / 5,643  | 177 / 45  | 113 / 29  | 43 / 11          | 1,191 / 298   |
+| sections | 10,012 / 2,503     | 10,012 / 2,503  | 18 / 5    | 31 / 8    | 43 / 11          | 43 / 11       |
 
 The threshold is 200 tokens per session in the default profile. A figure above it means the text is replaced by one line naming a lookup call, which is not designed.
 
-| Against 200 tokens, default profile | Tokens | Result           |
-| ----------------------------------- | -----: | ---------------- |
-| Tools                               |     97 | under, by 103    |
-| Motion                              |    195 | under, by 5 only |
+| Against 200 tokens, default profile | Tokens | Result          |
+| ----------------------------------- | -----: | --------------- |
+| Tools                               |    102 | under, by 98    |
+| Motion                              |    200 | at it, not over |
 
-- **Motion's result depends on one clause.** The `write` description's `, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}` (92 characters) sits in the sentence "Give motion as …". It is GPU text (ruled), is counted as GPU only and is left out without the capability. Counted as motion text as well, motion would be **870 characters, 218 tokens, over the threshold** on a GPU server.
+- **Motion's result depends on one clause.** The `write` description's `, or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}` (92 characters) sits in the sentence "Give motion as …". It is GPU text (ruled), is counted as GPU only and is left out without the capability. Counted as motion text as well, motion would be **892 characters, 223 tokens, over the threshold** on a GPU server.
 - The full profile's GPU guide row names `setMotion` and `motion` and is counted as GPU only, for the same reason.
 - The 43 characters left without GPU are the `gpuHostScript` and `gpuShaderData` ceilings in the full and sections `describe` replies. The default `describe` reply of a GPU server also has `features` (24 characters), counted in "All served" and not in "GPU text".
 - The 18 characters of tools text in the full and sections `describe` replies are the `toolScript` ceiling (`"toolScript":3200,`).
