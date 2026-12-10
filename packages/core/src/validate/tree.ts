@@ -1375,7 +1375,8 @@ const boundOk = (v: unknown) =>
     ? Number.isFinite(v)
     : typeof v === 'string' &&
       /^\d{4}-\d\d-\d\d$/.test(v) &&
-      new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
+      // `toJSON` is null for a month or day no date has, where `toISOString` throws
+      !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
 /** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. A checkbox or radio in a static form posts under a name no other field there uses. */
 function checkField(e: Entry, say: (message: string, path?: string) => void) {

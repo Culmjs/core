@@ -1421,6 +1421,9 @@ test('options need a select or radio, and each field bound needs the right input
   bad({ input: 'number', min: Infinity }, 'props.min')
   bad({ input: 'date', min: 3 }, 'props.min')
   bad({ input: 'date', min: '2026-02-30' }, 'props.min')
+  // a month no calendar has: the field is named, not "could not be checked"
+  bad({ input: 'date', min: '2026-99-99' }, 'props.min')
+  bad({ input: 'date', max: '2026-13-01' }, 'props.max')
   bad({ input: 'date', min: '2026-1-1' }, 'props.min')
   bad({ input: 'date', step: 1 }, 'props.step')
   bad({ input: 'text', max: 4 }, 'props.max')
