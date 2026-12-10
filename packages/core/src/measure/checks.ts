@@ -505,9 +505,18 @@ export function runChecks(input: Input): Finding[] {
     for (const n of L.nodes) {
       const parent = info.get(n.id)?.parent
       const p = parent ? at.get(parent) : undefined
-      if (!n.box || !p?.box || p.clip || n.fixedOrSticky || wide.has(n.id))
-        continue
-      const by = Math.max(p.box.x - n.box.x, right(n.box) - right(p.box))
+      if (!n.box || !p?.box || n.fixedOrSticky || wide.has(n.id)) continue
+      // Only what a person can see: the box as every clipping or scrolling ancestor cuts it.
+      let x0 = n.box.x
+      let x1 = right(n.box)
+      for (const a of ancestors(n.id)) {
+        const c = at.get(a)
+        if (!c?.box || !(c.clip || c.scroll)) continue
+        x0 = Math.max(x0, c.box.x)
+        x1 = Math.min(x1, right(c.box))
+      }
+      if (x1 <= x0) continue
+      const by = Math.max(p.box.x - x0, x1 - right(p.box))
       if (by > 1)
         add(
           'overflow',
@@ -821,10 +830,18 @@ export function runChecks(input: Input): Finding[] {
               w: Math.max(right(u), right(b)) - Math.min(u.x, b.x),
               h: Math.max(bottom(u), bottom(b)) - Math.min(u.y, b.y),
             }
-    const textInk = (id: string): Box | null => {
+    // `marks` also counts a shape or icon, so a logo before the brand starts the header's ink.
+    // A window-wide band or a floating block is decoration, not a mark.
+    const textInk = (id: string, marks = false): Box | null => {
       const n = at.get(id)
-      let own =
-        n?.box && (n.text || info.get(id)?.kind === 'image') ? n.box : null
+      const kind = info.get(id)?.kind
+      const w = widgets.get(id)
+      const mark =
+        marks &&
+        (kind === 'shape' || kind === 'icon') &&
+        !(w && floating(w, flagOf(L.layout))) &&
+        (n?.box?.w ?? 0) < L.width
+      let own = n?.box && (n.text || kind === 'image' || mark) ? n.box : null
       // A button's ink is its label and padding, however far it is stretched: fixing stretched-button must not change what hero-bare reads.
       // The label is its letters as drawn: an estimate from its length is off by the font's width, enough to make a centred header look off centre.
       if (own && info.get(id)?.kind === 'button') {
@@ -839,7 +856,7 @@ export function runChecks(input: Input): Finding[] {
         own = { ...own, w, x: dir === 'rtl' ? right(own) - w : own.x }
       }
       return (kids.get(id) ?? []).reduce<Box | null>(
-        (u, k) => union(u, textInk(k)),
+        (u, k) => union(u, textInk(k, marks)),
         own,
       )
     }
@@ -967,7 +984,9 @@ export function runChecks(input: Input): Finding[] {
         .map(r => r.text ?? '')
         .join('')
         .replace(/\s+/g, ' ')
+      // a word that fills as much as the longest line is a poster line, not a leftover
       const lone =
+        n.text.last < n.text.longest &&
         !runs.some(r => r.bind) &&
         !said.slice(-n.text.last).trim().includes(' ')
       if (n.text.last < T.orphanShare * n.text.longest || lone)
@@ -994,7 +1013,7 @@ export function runChecks(input: Input): Finding[] {
       )
       if (usualEdge && usualEdge[1] >= 2)
         for (const id of [doc.header?.id, doc.footer?.id]) {
-          const ink = id ? textInk(id) : null
+          const ink = id ? textInk(id, true) : null
           if (!id || !ink) continue
           const at0 = start(ink)
           // Centred on purpose: equal margins, and the text starts inside the sections' edge (a full-width bar that starts outside it is not centred).

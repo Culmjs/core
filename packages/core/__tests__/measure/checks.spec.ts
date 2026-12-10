@@ -54,6 +54,7 @@ type Kind =
   | 'list'
   | 'instance'
   | 'shape'
+  | 'icon'
   | 'menu'
   | 'form'
 const w = (
@@ -2193,4 +2194,115 @@ test('no-accent clears with multi-stop shape gradients and scene mark accent fil
     ),
     [],
   )
+})
+
+test('overflow counts only what the clipping and scrolling ancestors leave visible', () => {
+  const root = page(
+    w('column', 'outer', [w('column', 'sec', [w('box', 'kid')])]),
+  )
+  const go = (outer: Box, more: Partial<NodeRaw>, sec = {}) =>
+    run(
+      [
+        layout('desktop', 1280, [
+          nr('outer', outer, more),
+          nr('sec', b(80, 0, 1120, 400), sec),
+          nr('kid', b(60, 0, 1200, 100)),
+        ]),
+      ],
+      root,
+    )
+  // a clipping grandparent that cuts the whole spill
+  assert.deepEqual(
+    only(go(b(80, 0, 1120, 400), { clip: true }), 'overflow'),
+    [],
+  )
+  // a larger one leaves it visible
+  const f = go(b(0, 0, 1280, 400), { clip: true })
+  assert.deepEqual(only(f, 'overflow'), [[2, 1280, ['kid']]])
+  assert.equal(one(f, 'overflow').observed, 60)
+  // a scrolling box counts as clipping
+  assert.deepEqual(
+    only(go(b(0, 0, 1280, 400), {}, { scroll: true }), 'overflow'),
+    [],
+  )
+  // nothing left to see
+  assert.deepEqual(
+    only(go(b(1300, 0, 100, 400), { clip: true }), 'overflow'),
+    [],
+  )
+})
+
+test('header-edge counts a shape or icon mark before the brand, and not a backdrop or a band', () => {
+  const brand = (...marks: Node[]) => {
+    const root = page(
+      w('column', 's1', [text('t1', 'One')]),
+      w('column', 's2', [text('t2', 'Two')]),
+    )
+    const doc = docOf(root, {
+      header: w('row', 'hd', [...marks, text('hl', 'Brand')]),
+    })
+    return (boxes: NodeRaw[]) =>
+      run(
+        [
+          desk([
+            nr('s1', b(0, 100, 1280, 200)),
+            tx('t1', b(60, 100, 300, 40)),
+            nr('s2', b(0, 300, 1280, 200)),
+            tx('t2', b(60, 300, 300, 40)),
+            nr('hd', b(0, 0, 1280, 60)),
+            tx('hl', b(92, 10, 200, 40)),
+            ...boxes,
+          ]),
+        ],
+        root,
+        { doc },
+      )
+  }
+  const mark = nr('mk', b(60, 19, 22, 22))
+  assert.deepEqual(ids(brand(w('shape', 'mk'))([mark]), 'header-edge'), [])
+  assert.deepEqual(
+    ids(
+      brand(w('row', 'lock', [w('icon', 'mk')]))([
+        nr('lock', b(60, 19, 22, 22)),
+        mark,
+      ]),
+      'header-edge',
+    ),
+    [],
+  )
+  const bare = brand()([])
+  assert.deepEqual(ids(bare, 'header-edge'), ['hd'])
+  assert.equal(one(bare, 'header-edge').observed, 92)
+  // neither a backdrop nor a window-wide band is where the header starts
+  const behind = w('shape', 'bg', undefined, {
+    placement: { mode: 'behind' },
+  })
+  for (const [shape, box] of [
+    [behind, b(0, 0, 600, 60)],
+    [w('shape', 'bg'), b(0, 0, 1280, 8)],
+  ] as const)
+    assert.deepEqual(
+      ids(brand(shape, w('shape', 'mk'))([nr('bg', box), mark]), 'header-edge'),
+      [],
+    )
+})
+
+test('orphan-heading: a one-word last line as long as the longest line is not an orphan', () => {
+  const at = (words: string, last: number, longest: number) =>
+    run(
+      [
+        desk([
+          nr('h', b(80, 0, 400, 100), {
+            tag: 'h2',
+            text: { lines: 2, longest, last, size: 32, weight: 700 },
+          }),
+        ]),
+      ],
+      page(heading('h', words)),
+    )
+  assert.deepEqual(
+    ids(at('PASSES & REGISTRATION', 12, 12), 'orphan-heading'),
+    [],
+  )
+  assert.deepEqual(ids(at("KINETIK '26", 3, 7), 'orphan-heading'), ['h'])
 })
