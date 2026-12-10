@@ -881,3 +881,33 @@ test('an instance override cannot add a follow scale to a part that has a beat p
     JSON.stringify(validateSite(doc, reg)),
   )
 })
+
+test('malformed steps and actions under a component use are reported, never thrown', () => {
+  const component = master(
+    node('top', 'column', [
+      { ...node('part', 'box'), motion: motion({ ...step() }) },
+    ]),
+  )
+  const doc = siteWith([node('hero', 'column', [use('mark', 'card')])])
+  doc.components = [component]
+  for (const steps of [
+    null,
+    [null],
+    [{ target: 'self' }],
+    [{ target: null }],
+  ]) {
+    component.root.children![0]!.motion = {
+      trigger: 'enter-view',
+      steps,
+    } as never
+    assert.ok(validateSite(doc, reg).length, JSON.stringify(steps))
+  }
+  component.root.children![0] = {
+    ...node('part', 'button'),
+    props: { label: 'x' },
+    on: [{ on: 'click', do: { constructor: 'x' } }],
+  } as never
+  const found = validateSite(doc, reg).map(p => p.message)
+  assert.ok(found.length)
+  assert.ok(!found.includes('The document could not be checked.'), `${found}`)
+})

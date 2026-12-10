@@ -292,7 +292,9 @@ const READS: Record<string, string[]> = {
 function ownRead(c: Ctx, w: Node, trig: unknown): string | undefined {
   const verb = isObj(trig) && isObj(trig.do) ? Object.keys(trig.do)[0]! : ''
   const set = { ...(isObj(w.props) ? w.props : {}), ...w.bind } as Obj
-  return READS[verb]?.find(
+  // an own key only: a stored verb may be any word, "constructor" included
+  if (!Object.hasOwn(READS, verb)) return undefined
+  return READS[verb]!.find(
     name =>
       set[name] === undefined &&
       (declIn(w.state, name) !== undefined ||

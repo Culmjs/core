@@ -1729,8 +1729,7 @@ function checkFollowStyle(
 
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
-const beats = (st: Style) =>
-  declsOf(st).some(d => isObj(d.pulse) && d.pulse.kind === 'beat')
+const beats = (st: Style) => declsOf(st).some(d => d?.pulse?.kind === 'beat')
 
 /** Rules that tie settings together: layers, details, buttons. */
 export function checkSettings(
