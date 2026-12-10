@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { API_VERSION, KINDS } from '@culmjs/core'
-import { markerRegistry, n, PROFILE } from '../../core/__tests__/surfaceKit.ts'
+import { markerRegistry, PROFILE } from '../../core/__tests__/surfaceKit.ts'
 import {
   DESCRIBE_VERSION,
   ORDER_RULES,
@@ -40,9 +40,7 @@ test('the text for the profile names the nine ops and its kinds', () => {
   assert.ok(text.length <= 6000)
   for (const op of NINE) assert.ok(text.includes(`"op":"${op}"`), op)
   for (const k of P.kinds) assert.ok(text.includes(k), k)
-  // `locked` is refused on every insert (surface.required), so the text leaves it out
-  for (const b of P.blocks)
-    assert.equal(new RegExp(`^- ${b} `, 'm').test(text), b !== 'locked', b)
+  for (const b of P.blocks) assert.ok(text.includes(b), b)
   assert.ok(text.includes('^[a-z0-9]{1,20}$'))
   for (const op of ['theme', 'setLiveSources', 'addPage', 'setTool'])
     assert.ok(!text.includes(op), op)
@@ -230,9 +228,7 @@ test('the outline text teaches the grammar, with an example line for each op', (
     'a heading',
   )
   for (const k of P.kinds) assert.ok(text.includes(k), k)
-  // `locked` is refused on every insert (surface.required), so the text leaves it out
-  for (const b of P.blocks)
-    assert.equal(new RegExp(`^- ${b} `, 'm').test(text), b !== 'locked', b)
+  for (const b of P.blocks) assert.ok(text.includes(b), b)
   assert.ok(text.includes('- field.name: name, email, subject, message'))
   for (const w of [
     'n1',
@@ -420,7 +416,7 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     )
 })
 
-test('a block every look of which a surface refuses, and a kind no surface takes, are left out; a plug-in kind keeps its bounds', () => {
+test('a kind no surface takes is left out; a plug-in kind keeps its bounds', () => {
   const r = markerRegistry()
   r.use({
     name: 'extra',
@@ -438,35 +434,14 @@ test('a block every look of which a surface refuses, and a kind no surface takes
         },
       },
     },
-    blocks: [
-      {
-        id: 'glow',
-        version: 1,
-        name: 'Glow',
-        category: 'utility',
-        looks: [
-          {
-            id: 'default',
-            name: 'Default',
-            tree: n('root', 'box', {
-              props: { track: true },
-              children: [n('t', 'text', { props: { runs: [{ text: 'Hi' }] } })],
-            }),
-          },
-        ],
-        settings: [],
-      },
-    ],
   })
   const profile = {
     ...PROFILE,
-    blocks: [...PROFILE.blocks, 'glow'],
     kinds: [...PROFILE.kinds, 'embed', 'meter'],
   }
   for (const spelling of ['core', 'outline'] as const) {
     const d = describeSurface(r, profile, { spelling })
     assert.ok(d.ok, JSON.stringify(!d.ok && d.problems))
-    assert.ok(!/glow/.test(d.text), spelling)
     assert.ok(!/^- embed\(/m.test(d.text), spelling)
     assert.match(d.text, /^- meter\(leaf\): label, max$/m, spelling)
     assert.match(d.text, /^- plainform /m, spelling)

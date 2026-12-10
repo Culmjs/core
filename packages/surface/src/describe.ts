@@ -164,35 +164,31 @@ const TRIAL_LOOK: Look = {
  * The first block, in profile order, whose insert (and, with `key`, setting) a throwaway surface for this registry and
  * profile accepts; blocks with a text setting are tried first, so both lines can be shown.
  */
-const insert = (b: Block, look = b.looks[0]!): SurfaceOp => ({
-  op: 'insertBlock',
-  tree: { page: 'home' },
-  parent: 'homeroot',
-  index: 0,
-  block: b.name,
-  look,
-  id: 'b1',
-})
-
-/** Whether a throwaway surface for this registry and profile accepts the ops in turn. */
-function accepts(
-  registry: Registry,
-  profile: SurfaceProfile,
-  ops: SurfaceOp[],
-): boolean {
-  const made = createSurface({
-    registry,
-    profile: profile.pieces ? { ...profile, pieces: undefined } : profile,
-    look: TRIAL_LOOK,
-  })
-  return made.ok && ops.every(op => made.surface.apply([op]).ok)
-}
-
 function trial(
   registry: Registry,
   profile: SurfaceProfile,
   blocks: Block[],
 ): { insert: SurfaceOp; set?: SurfaceOp } | undefined {
+  const insert = (b: Block): SurfaceOp => ({
+    op: 'insertBlock',
+    tree: { page: 'home' },
+    parent: 'homeroot',
+    index: 0,
+    block: b.name,
+    look: b.looks[0]!,
+    id: 'b1',
+  })
+  const trialProfile = profile.pieces
+    ? { ...profile, pieces: undefined }
+    : profile
+  const accepts = (ops: SurfaceOp[]) => {
+    const made = createSurface({
+      registry,
+      profile: trialProfile,
+      look: TRIAL_LOOK,
+    })
+    return made.ok && ops.every(op => made.surface.apply([op]).ok)
+  }
   const usable = blocks.filter(b => b.looks.length)
   for (const b of usable)
     for (const t of b.settings.filter(t => t.endsWith(':text'))) {
@@ -203,10 +199,9 @@ function trial(
         key: t.split(':')[0]!,
         value: 'Hi',
       }
-      if (accepts(registry, profile, [insert(b), set]))
-        return { insert: insert(b), set }
+      if (accepts([insert(b), set])) return { insert: insert(b), set }
     }
-  const only = usable.find(b => accepts(registry, profile, [insert(b)]))
+  const only = usable.find(b => accepts([insert(b)]))
   return only && { insert: insert(only) }
 }
 
@@ -406,16 +401,13 @@ export function describeSurface(
     if (!profile.blocks.includes(r.block)) continue
     const detail = allRows(registry, { what: 'blocks', id: r.block })
     if ('problems' in detail) return { ok: false, problems: detail.problems }
-    const b = {
+    blocks.push({
       name: r.block,
       looks: r.looks,
       settings: (detail.rows as { key: string; type: string }[]).map(
         s => `${s.key}:${s.type}`,
       ),
-    }
-    // a block whose every look a surface refuses (a tracked box, a checkbox) would teach an insert that always fails
-    if (b.looks.some(l => accepts(registry, profile, [insert(b, l)])))
-      blocks.push(b)
+    })
   }
   const outline = options.spelling === 'outline'
   if (!outline && options.spelling !== undefined && options.spelling !== 'core')

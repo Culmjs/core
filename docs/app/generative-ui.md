@@ -136,7 +136,7 @@ The text holds, in order:
 2. The grammar: one op per line, a JSON object, one of the nine, with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
 3. The id rule: 1 to 20 lower-case letters or digits.
 4. The order rules (`ORDER_RULES`, exported), as above.
-5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`. A kind a surface never takes (`embed`, `island`) is left out, and so is a block that a throwaway surface refuses to insert with every one of its looks (a box with `track`, a checkbox field, a form marked required).
+5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`. A kind a surface never takes (`embed`, `island`) is left out.
 6. The ceilings: the profile's elements and depth, and 500 ops in one stream.
 
 After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row or a column, with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the data line is dropped first, then the styles line.
@@ -145,7 +145,7 @@ Example lines for blocks and settings are chosen by trying them on a fresh surfa
 
 The text is at most 6,000 characters. Past that, `describeSurface` returns `RESOURCE_LIMIT_EXCEEDED`, path `profile`, with `measured` and `limit`: list fewer kinds or blocks.
 
-`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse. It only leaves out the kinds and blocks above.
+`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse. It only leaves out the kinds above. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a checkbox field, a form marked required): the text would teach an insert that always fails.
 
 ## MCP Apps view
 

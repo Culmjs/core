@@ -1,10 +1,10 @@
 {
-  "at": "beta.4 fix round (a block a surface always refuses, here locked, is left out of the text)",
+  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed)",
   "of": "describeSurface(registry(), P, { spelling })",
   "length": {
-    "core": 4667,
-    "outline": 5612
+    "core": 4706,
+    "outline": 5651
   },
-  "core": "766124bfb738fdcf67a7d3f841c96e9ad6a21a033feff5abe2161e7f69a07f0a",
-  "outline": "12030883aacc79a269031742799ce122d685d714f87b2d7767043dcb20d2f4ad"
+  "core": "2302894ea0e2dd94d0ea9417f0ec91b09c1f01440053336e33c80f7384d58633",
+  "outline": "c4ec4e76ecb0205b827b0501bfd250da9c7da6e4b584594be7ef414a38d39c98"
 }
