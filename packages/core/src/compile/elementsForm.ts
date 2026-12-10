@@ -315,12 +315,8 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       : undefined
   return el('label', attrs, [
     label,
-    // a `message` is a textarea, as it always was, unless it is a date or has a bound, which a textarea cannot hold
-    name === 'message' &&
-    p.input !== 'date' &&
-    !bound('min') &&
-    !bound('max') &&
-    !bound('step')
+    // a `message` is a textarea unless it names another input, which a textarea cannot be (a password stays masked)
+    name === 'message' && (p.input === undefined || p.input === 'text')
       ? el('textarea', { ...input, rows: 3 })
       : {
           tag: 'input',

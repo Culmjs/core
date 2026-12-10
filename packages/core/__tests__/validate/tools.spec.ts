@@ -259,6 +259,19 @@ test('a checkbox or radio in the form refuses the tool with its own message, not
   assert.deepEqual(Object.keys(input.properties.name!), ['type', 'description'])
 })
 
+test('a message field with its own input is accepted, and a password one still refuses the tool', () => {
+  const msg = (input: string) =>
+    site([
+      x,
+      form('f', [field('m', { name: 'message', input, label: 'M' })], {
+        tool: tool('go'),
+      }),
+    ])
+  for (const input of ['email', 'search', 'number', 'text'])
+    assert.deepEqual(found(msg(input)), [], input)
+  assert.deepEqual(found(msg('password')), [['POLICY_VIOLATION', 'f']])
+})
+
 test('a password in any enclosing form refuses the tool, through nested forms', () => {
   const password = field('p', { input: 'password', label: 'Password' })
   const outer = (kids: Node[]) =>
