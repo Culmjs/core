@@ -119,7 +119,8 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
       lists.forEach(t => {
         if (
           t._b!.some(x => x[1] == 'filter' && ga(x[0], 'data-s-tag') == g) &&
-          t._q != g
+          // no filter chosen yet is the cleared address: a list with only filter buttons keeps its rows
+          (t._q || '') != g
         ) {
           t._q = g
           t._k = 1
@@ -273,8 +274,7 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         }
       })
   })
-  // with no address, no filter is chosen yet
-  if (w.location.hash) fromHash()
+  fromHash()
   lists.forEach(draw)
   // once per document, however often the script runs
   const dd = d as Document & { _h?: 1 }

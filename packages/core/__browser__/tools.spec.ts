@@ -195,6 +195,25 @@ test('a list that shows its first rows and has only filter buttons keeps them hi
   )
 })
 
+test('leaving an in-page anchor for the bare address keeps the rows more has shown', async () => {
+  await open(
+    [
+      rows({ chunk: 1 }),
+      btn('fall', [click({ filter: 'rows' })]),
+      btn('mo', [click({ more: 'rows' })]),
+    ],
+    async p => {
+      await press(p, MO)
+      assert.deepEqual(await shown(p), ['One', 'Two'])
+      await js(p, `location.hash = '#x'`)
+      await js(p, `history.back()`)
+      await wait(100)
+      assert.equal(await js<string>(p, 'location.hash'), '')
+      assert.deepEqual(await shown(p), ['One', 'Two'])
+    },
+  )
+})
+
 test('more reveals the next chunk, says busy and then done', async () => {
   await open(
     [
