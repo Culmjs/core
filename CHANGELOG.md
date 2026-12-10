@@ -18,7 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Changed
 
 - **An act or island setting is refused when a number has `min` above `max`, or a select has an empty value or two options of one value.** A setting that beta.4 accepted with either is now an `INVALID_NODE` problem at `settings.<i>.min` or `.options` (and at `acts.<i>.input.<j>` for an act input).
-- **The surface client bundle ceiling is 140,050 bytes**, up from 139,900. `client.js` is 140,033 bytes Brotli after a field's invalid layer and a tick box's paint moved to the box that shows them.
+- **The surface client bundle ceiling is 140,070 bytes**, up from 140,050. `client.js` is 140,057 bytes Brotli after a date field took a `step` and act settings began to refuse inverted bounds and repeated values.
+- **The surface client bundle ceiling was 140,050 bytes**, up from 139,900. `client.js` is 140,033 bytes Brotli after a field's invalid layer and a tick box's paint moved to the box that shows them.
 - **The surface client bundle ceiling is 139,900 bytes**, up from 139,810. `client.js` is 139,883 bytes Brotli after a `message` field kept its `input`.
 
 ## [0.0.1-beta.4] - 2026-12-10
