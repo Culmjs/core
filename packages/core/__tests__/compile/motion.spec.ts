@@ -949,3 +949,24 @@ test('a blur entrance is refused where it would replace the node’s own filter'
     ]),
   )
 })
+
+test('a pulse stays listed where a browser has no view timeline and one timed motion plays alone', () => {
+  const card = {
+    ...node('card', 'box'),
+    style: { base: { pulse: { kind: 'beat' as const, ms: 900 } } },
+    motion: { trigger: 'load' as const, steps: [rise()] },
+  }
+  const hero = {
+    ...node('hero', 'column', [card]),
+    motion: {
+      trigger: 'scroll' as const,
+      steps: [{ ...rise(), target: 'children' as const }],
+    },
+  }
+  const { css } = page(siteWith([hero]))
+  const without = css.slice(css.indexOf('@supports not (animation-timeline'))
+  assert.match(
+    without,
+    /^@supports not[^{]*\{[^{]*\{animation:var\(--s-pu,none\),/,
+  )
+})

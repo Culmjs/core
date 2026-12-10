@@ -508,7 +508,7 @@ function writeTracks(
         if (timed.length === ts.length) return join(ts, ap)
         return (
           `@supports ${VIEW}{${join(ts, ap)}}` +
-          (timed.length > (ap ? 0 : 1)
+          (timed.length > (ap || beating ? 0 : 1)
             ? `@supports not ${VIEW}{${join(timed, ap)}}`
             : '')
         )
