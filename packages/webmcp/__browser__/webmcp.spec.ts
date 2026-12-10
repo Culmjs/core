@@ -711,8 +711,57 @@ test('a read tool with returns: "text" answers the visible text of its list', as
   assert.deepEqual(await run(p, 'filterItems', { q: 'a' }), { state: 'ready' })
 })
 
+test('a read tool with returns: "text" never ends on half a character', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      edit(dir, 'pages/items.json', ['root', 'children', 99], {
+        id: 'cutwrap',
+        kind: 'column',
+        children: [
+          {
+            id: 'cutlist',
+            kind: 'list',
+            repeat: { source: 'feed' },
+            live: { source: 'items', load: 'trigger', rows: 'rows' },
+            tool: { name: 'readCut', description: 'Read.', returns: 'text' },
+            children: [
+              {
+                id: 'cutrow',
+                kind: 'column',
+                children: [
+                  {
+                    id: 'cuttext',
+                    kind: 'text',
+                    // the 4,000th code unit is the first half of a surrogate pair
+                    props: {
+                      level: 'p',
+                      runs: [{ text: 'a'.repeat(3999) + '🧪' }],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'cutbtn',
+            kind: 'button',
+            props: { label: 'Read' },
+            on: [{ on: 'click', do: { load: 'cutlist' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const { text } = (await call(p, 'readCut')) as { text: string }
+  assert.ok(text.startsWith('a'.repeat(3999)), text.slice(-8))
+  assert.doesNotMatch(text, /[\uD800-\uDBFF]$/)
+})
+
 /** A list of five rows, two at a time, and the `more` button that pages it, a tool. */
 const paged = async (dir: string) => {
+  // the page's scripts are past the 12,000 default once a list pages
+  await edit(dir, 'culm.json', ['limits'], { appScripts: 24000 })
   await writeFile(
     join(dir, 'data/pg.json'),
     JSON.stringify({

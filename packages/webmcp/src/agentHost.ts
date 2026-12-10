@@ -102,7 +102,7 @@ export function hostAgent(d: Document, w: Window) {
       const o = new MutationObserver(() => {
         const v = node.getAttribute('data-s-live')
         o.disconnect()
-        // `innerText` skips what is not displayed and never holds a control's value. 4,000 UTF-16 code units
+        // `innerText` skips what is not displayed and never holds a control's value. At most 4,000 UTF-16 code units, and never half a character
         res(
           v == 'loading'
             ? fail('timeout')
@@ -110,7 +110,9 @@ export function hostAgent(d: Document, w: Window) {
               ? {
                   state: v,
                   text: node.checkVisibility()
-                    ? node.innerText.slice(0, 4e3)
+                    ? node.innerText
+                        .slice(0, 4e3)
+                        .replace(/[\uD800-\uDBFF]$/, '')
                     : '',
                 }
               : { state: v },
@@ -143,13 +145,12 @@ export function hostAgent(d: Document, w: Window) {
         const end = () => {
           if (busy()) return
           o.disconnect()
-          clearTimeout(t)
           const h = e.s && press.closest('[data-s-' + e.s + ']')
           res(e.s ? { state: h && h.getAttribute('data-s-' + e.s) } : {})
         }
         const o = new MutationObserver(end)
-        const t = setTimeout(() => (o.disconnect(), res(fail('timeout'))), 2e3)
-        o.observe(press, { attributes: true, attributeFilter: ['aria-busy'] })
+        setTimeout(() => (o.disconnect(), res(fail('timeout'))), 2e3)
+        o.observe(press, { attributes: true })
         end()
       })
     }
