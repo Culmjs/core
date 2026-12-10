@@ -189,6 +189,7 @@ function boot(table: unknown, elements: El[], mc?: unknown) {
     documentElement: root,
     addEventListener: doc.addEventListener.bind(doc),
     querySelector: (s: string) => root.querySelector(s),
+    querySelectorAll: (s: string) => root.querySelectorAll(s),
     getElementById: (id: string) => root.querySelector(`[id="${id}"]`),
     modelContext:
       mc === undefined

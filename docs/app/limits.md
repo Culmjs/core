@@ -438,7 +438,7 @@ Beta.4, the tool script changed: a call on a trigger-loaded `read` tool with `re
 
 Beta.5, owner decision (2026-12-10): the tool script's ceiling (`TOOL_SCRIPT_MAX`, `toolScript`) is 3,456 B, up from 3,200, so that the script can leave out a tool behind an open modal or an inert subtree.
 
-Beta.5, the tool script changed: a tool inside an `inert` subtree is not listed, and while a modal `dialog` is open only the tools inside it are. `byteLength(AGENT_SOURCE)` is 3,192 B (ceiling 3,456).
+Beta.5, the tool script changed: a tool inside an `inert` subtree is not listed, and while a modal `dialog` is open only the tools inside it are. With several modals open, only a tool inside every one of them is listed. `byteLength(AGENT_SOURCE)` is 3,206 B (ceiling 3,456).
 
 ## `@culmjs/surface`
 

@@ -560,6 +560,72 @@ test('a modal dialog hides the tools behind it', async t => {
   )
 })
 
+/** A dialog `outer` with a tool, and a dialog `inner` inside it with another. */
+const stacked = (dir: string) =>
+  edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {
+    id: 'outer',
+    kind: 'column',
+    props: { layer: 'dialog' },
+    children: [
+      {
+        id: 'outerbtn',
+        kind: 'button',
+        props: { label: 'Outer' },
+        tool: { name: 'inOuter', description: 'Press in the outer dialog.' },
+        on: [{ on: 'click', do: { toggle: 'menu' } }],
+      },
+      {
+        id: 'inner',
+        kind: 'column',
+        props: { layer: 'dialog' },
+        children: [
+          {
+            id: 'innerbtn',
+            kind: 'button',
+            props: { label: 'Inner' },
+            tool: {
+              name: 'inInner',
+              description: 'Press in the inner dialog.',
+            },
+            on: [{ on: 'click', do: { toggle: 'menu' } }],
+          },
+        ],
+      },
+    ],
+  })
+
+test('a modal opened from a modal hides the one behind it', async t => {
+  const site = await serveSite(t, { prepare: stacked })
+  const p = await openPage(t, site.origin + '/items/')
+  const listed = async () => (await names(p)).join()
+  await p.evaluate(
+    `document.querySelector('[data-t=inOuter]').closest('dialog').showModal()`,
+  )
+  await within(async () => (await listed()) === 'inOuter', 'outer modal')
+  await p.evaluate(
+    `document.querySelector('[data-t=inInner]').closest('dialog').showModal()`,
+  )
+  await within(async () => (await listed()) === 'inInner', 'inner modal')
+  await p.evaluate(
+    `document.querySelector('[data-t=inInner]').closest('dialog').close()`,
+  )
+  await within(async () => (await listed()) === 'inOuter', 'inner closed')
+})
+
+test('a dialog opened with show() leaves the page behind it listed', async t => {
+  const site = await serveSite(t, { prepare: stacked })
+  const p = await openPage(t, site.origin + '/items/')
+  const behind = await names(p)
+  await p.evaluate(
+    `document.querySelector('[data-t=inOuter]').closest('dialog').show()`,
+  )
+  await within(
+    async () =>
+      (await names(p)).sort().join() === [...behind, 'inOuter'].sort().join(),
+    'the page behind a non-modal dialog is not listed with its tool',
+  )
+})
+
 test('a tool inside an inert subtree is not listed', async t => {
   const site = await serveSite(t, {})
   const p = await openPage(t, site.origin + '/items/')

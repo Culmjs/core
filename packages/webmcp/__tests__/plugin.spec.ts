@@ -47,7 +47,8 @@ test('the shipped script runs: it registers the tools of a page', () => {
         registerTool: (t: { name: string }) => names.push(t.name),
       },
       getElementById: () => ({ textContent: JSON.stringify(table) }),
-      querySelector: (s: string) => (s == 'dialog:modal' ? null : button),
+      querySelector: () => button,
+      querySelectorAll: () => [],
     },
     { addEventListener: () => {} },
   )

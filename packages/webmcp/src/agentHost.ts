@@ -17,18 +17,18 @@ export function hostAgent(d: Document, w: Window) {
   let ctl: AbortController | undefined
   let last: string
   const fail = (reason: string) => ({ ok: false, reason: reason })
-  // the element the visitor presses, when it is visible: displayed, not inside a closed `details`, not inert, and inside the
-  // open modal `dialog`, if any. No options: an entrance animation starts at `visibility: hidden`
+  // the element the visitor presses, when it is visible: displayed, not inside a closed `details`, not inert, and inside every
+  // open modal `dialog` (one opened from another leaves only the top one reachable). No options: an entrance animation
+  // starts at `visibility: hidden`
   function shown(e: any) {
     if (!e || typeof e != 'object') return null
     const x = d.querySelector(
       '[data-t' + (e.k == 't' ? 'f' : '') + '~="' + e.n + '"]',
     ) as HTMLElement | null
-    const m = d.querySelector('dialog:modal')
     return x &&
       x.checkVisibility() &&
       !x.closest('[inert]') &&
-      (!m || m.contains(x))
+      [...d.querySelectorAll('dialog:modal')].every(m => m.contains(x))
       ? x
       : null
   }
