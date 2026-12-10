@@ -507,3 +507,55 @@ test('progress sizes a bar to how far the reader is through the page', async () 
     },
   )
 })
+
+test('a filter picked while more is busy cancels the pending page', async () => {
+  await open(
+    [
+      rows({ chunk: 1 }),
+      btn('fai', [click({ filter: 'rows' })], { tag: 'ai' }),
+      btn('mo', [click({ more: 'rows' })], { busy: 'Loading' }),
+    ],
+    async p => {
+      await press(p, MO)
+      await press(p, FI)
+      assert.equal(await label(p, MO), 'mo')
+      assert.equal(
+        await js<string | null>(p, `${at(MO)}.getAttribute('aria-busy')`),
+        null,
+      )
+      await wait(600)
+      assert.deepEqual(await shown(p), ['One'])
+      // and the button still pages the filtered list
+      await press(p, MO)
+      await wait(600)
+      assert.deepEqual(await shown(p), ['One', 'Three'])
+    },
+  )
+})
+
+test('a filter leaves a page pending on another list alone', async () => {
+  const other: Node = {
+    ...node('others', 'list', [node('othersit', 'column', [])]),
+    repeat: { source: 'items' },
+  }
+  await open(
+    [
+      rows({ chunk: 2 }),
+      other,
+      btn('mo', [click({ more: 'rows' }), click({ filter: 'others' })], {
+        busy: 'Loading',
+      }),
+    ],
+    async p => {
+      const both = 'click:more:w-rows click:filter:w-others'
+      await press(p, both)
+      await wait(600)
+      assert.deepEqual(await shown(p), ['One', 'Two', 'Three', 'Four'])
+      assert.equal(await label(p, both), 'mo')
+      assert.equal(
+        await js<string | null>(p, `${at(both)}.getAttribute('aria-busy')`),
+        null,
+      )
+    },
+  )
+})

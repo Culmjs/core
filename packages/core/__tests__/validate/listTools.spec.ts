@@ -381,3 +381,123 @@ test('a state is refused below a node that writes a tool prop of its name, and t
   // a bound tag inside a repeat template, under a holder of that name
   refusedAt(siteWith([holder('tag', rows())]), 'rowsit', 'bind.tag')
 })
+
+test('what an action reads off its own button is refused next to a state of that name, set or not', () => {
+  const held = (n: Node, name: string): Node => ({
+    ...n,
+    state: [{ name, values: 'on-off', initial: 'off' }],
+  })
+  const cp = btn('x', [click({ copy: 'address' })])
+  const more = btn('x', [click({ more: 'rows' })])
+  const filter = btn('x', [click({ filter: 'rows' })])
+  const list = rows('rows', { chunk: 2 })
+  refusedAt(siteWith([held(cp, 'done')]), 'x', 'on.0.do')
+  refusedAt(siteWith([list, held(more, 'done')]), 'x', 'on.0.do')
+  refusedAt(siteWith([list, held(more, 'busy')]), 'x', 'on.0.do')
+  refusedAt(siteWith([list, held(filter, 'tag')]), 'x', 'on.0.do')
+  passes(siteWith([held(cp, 'busy')]), 'copy reads no busy words')
+})
+
+test('a filter button takes one word as its tag: the address holds one', () => {
+  const filter = (tag: unknown) =>
+    siteWith([
+      rows(),
+      btn('x', [click({ filter: 'rows' })], { tag } as Node['props']),
+    ])
+  refusedAt(filter('ai web'), 'x', 'props.tag')
+  passes(filter('ai'), 'one word')
+})
+
+test("a list action cannot sit in a live list's row, a component's included", () => {
+  const copy = btn('cp', [click({ copy: 'address' })])
+  const live = (row: Node): Node => ({
+    ...node('feed', 'list', [row]),
+    live: { source: 'feed', load: 'view' },
+    repeat: { source: 'items' },
+  })
+  const site = (children: Node[], more: Partial<SiteDocument> = {}) =>
+    siteWith(children, {
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [
+        { name: 'feed', backend: 'api', path: '/feed', method: 'GET' },
+      ],
+      ...more,
+    })
+  refusedAt(site([live(node('row', 'column', [copy]))]), 'cp', 'on.0.do')
+  // outside the row it is wired as the page loads
+  passes(site([live(node('row', 'column')), copy]), 'beside the list')
+  const used = site(
+    [live({ ...node('use', 'instance'), component: 'card', slot: {} } as Node)],
+    {
+      components: [
+        {
+          id: 'card',
+          name: 'Card',
+          root: node('top', 'column', [copy]),
+          props: [],
+          variants: [],
+        },
+      ],
+    },
+  )
+  assert.ok(
+    problems(used).some(([, , path]) => /on\.0\.do$/.test(path as string)),
+    JSON.stringify(problems(used)),
+  )
+})
+
+test('a filtered row, or a turned list, cannot hold a state the action reads off it', () => {
+  const held = (n: Node, name: string): Node => ({
+    ...n,
+    state: [{ name, values: 'on-off', initial: 'off' }],
+  })
+  const list = (state?: string): Node => {
+    const l = rows()
+    const row = { ...l.children![0]!, bind: undefined }
+    return { ...l, children: [state ? held(row, state) : row] }
+  }
+  const filter = btn('f', [click({ filter: 'rows' })], { tag: 'on' })
+  const turn = btn('t', [click({ turn: 'rows', by: 1 })])
+  refusedAt(siteWith([list('tag'), filter]), 'f', 'on.0.do')
+  passes(siteWith([list('panel'), filter]), 'another state name')
+  passes(siteWith([list(), filter]), 'no state')
+  refusedAt(siteWith([held(rows(), 'chunk'), turn]), 't', 'on.0.do')
+  passes(siteWith([held(rows(), 'panel'), turn]), 'another state name')
+})
+
+test("a use's states collide with an action only when its top part holds them", () => {
+  const state = [
+    { name: 'tag', values: 'on-off' as const, initial: 'off' as const },
+  ]
+  const boxed = (id: string, root: Node) => ({
+    id,
+    name: id,
+    props: [],
+    variants: [],
+    root,
+  })
+  const use = (id: string, component: string): Node => ({
+    ...node(id, 'instance'),
+    component,
+  })
+  const site = (root: Node, extra: ReturnType<typeof boxed>[] = []) =>
+    siteWith(
+      [
+        { ...rows(), children: [use('row', 'card')] },
+        btn('f', [click({ filter: 'rows' })], { tag: 'on' }),
+      ],
+      { components: [boxed('card', root), ...extra] },
+    )
+  const nested = {
+    ...node('top', 'column', [{ ...node('inner', 'column'), state }]),
+  }
+  passes(site(nested), 'a state below the row')
+  refusedAt(site({ ...node('top', 'column'), state }), 'f', 'on.0.do')
+  refusedAt(
+    site(use('top', 'inside'), [
+      boxed('inside', { ...node('intop', 'column'), state }),
+    ]),
+    'f',
+    'on.0.do',
+  )
+})

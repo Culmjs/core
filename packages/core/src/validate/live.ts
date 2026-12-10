@@ -1,6 +1,7 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
 import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
 import { UNSAFE_FIELDS, isNum, isObj } from '../document/rules.ts'
+import { isListTool } from '../document/listTools.ts'
 import {
   add,
   addComposed,
@@ -367,8 +368,17 @@ export function valueTriggerBad(
 // ---- after expansion
 
 /** Whether a node itself has something the composed pass judges: a live setting, a field with a key, or a trigger that copies a field. */
+/** The index of the first trigger that is a list tool's action, or -1. */
+const toolAt = (w: Node): number =>
+  Array.isArray(w.on)
+    ? w.on.findIndex(
+        x => isObj(x) && isObj(x.do) && Object.keys(x.do).some(isListTool),
+      )
+    : -1
+
 const judged = (w: Node) =>
   w.live !== undefined ||
+  toolAt(w) !== -1 ||
   (w.kind === 'field' && w.props?.key !== undefined) ||
   (Array.isArray(w.on) &&
     w.on.some(x => isObj(x) && isObj(x.do) && 'from' in x.do))
@@ -416,9 +426,20 @@ export function checkComposedLive(
         : addComposed(c, t, authored, tree, w, message, path, code)
     const go = (
       w: Node,
-      around: { repeat: boolean; list: boolean; form?: Map<string, Node> },
+      around: {
+        repeat: boolean
+        list: boolean
+        row?: boolean
+        form?: Map<string, Node>
+      },
     ) => {
       const list = w.live !== undefined && w.repeat !== undefined
+      if (around.row && toolAt(w) !== -1)
+        say(
+          w,
+          'A live list copies its row after the tools script has wired the page, so a list action cannot sit in the row.',
+          `on.${toolAt(w)}.do`,
+        )
       if (list && around.repeat)
         say(
           w,
@@ -505,6 +526,8 @@ export function checkComposedLive(
         go(k, {
           repeat: around.repeat || w.repeat !== undefined,
           list: around.list || list,
+          // the last child of a live list is the row it copies
+          row: around.row || (list && k === w.children!.at(-1)),
           form,
         })
     }

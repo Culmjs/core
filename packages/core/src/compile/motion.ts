@@ -419,6 +419,7 @@ function sequence(
 function writeTracks(
   tracks: Track[],
   appear: Map<HtmlNode, number>,
+  pulse: ReadonlySet<HtmlNode>,
   hostAlpha: boolean,
 ) {
   const byTarget = new Map<HtmlNode, Track[]>()
@@ -466,8 +467,9 @@ function writeTracks(
   )
   for (const [el, ts] of byTarget) {
     const vh = appear.get(el)
-    if (ts.length === 1 && vh === undefined) continue
-    const key = ts.map(t => t.id).join('-') + ':' + (vh ?? '')
+    const beating = pulse.has(el)
+    if (ts.length === 1 && vh === undefined && !beating) continue
+    const key = [ts.map(t => t.id).join('-'), vh ?? '', +beating].join(':')
     let name = groups.get(key)
     if (!name) {
       name = `cm-g${groups.size + 1}`
@@ -481,6 +483,12 @@ function writeTracks(
         const ranges = active.map(t =>
           t.clock ? seq.get(t)!.ranges : list('normal', t.steps.length),
         )
+        // a block's pulse (compile/styles.ts) is one more program on the same shorthand
+        if (beating) {
+          slots.unshift('var(--s-pu,none)')
+          clocks.unshift('auto')
+          ranges.unshift('normal')
+        }
         if (withAppear) {
           slots.push(
             appearTrack(
@@ -500,12 +508,12 @@ function writeTracks(
         if (timed.length === ts.length) return join(ts, ap)
         return (
           `@supports ${VIEW}{${join(ts, ap)}}` +
-          (timed.length > (ap ? 0 : 1)
+          (timed.length > (ap || beating ? 0 : 1)
             ? `@supports not ${VIEW}{${join(timed, ap)}}`
             : '')
         )
       }
-      if (ts.length > 1) joined.push(combine(false))
+      if (ts.length > 1 || beating) joined.push(combine(false))
       if (vh !== undefined)
         joined.push(`@supports ${APPEAR_SUPPORT}{${combine(true)}}`)
     }
@@ -551,6 +559,7 @@ export function motionCss(
   style: {
     appearByClass: ReadonlyMap<string, number>
     sideClasses: ReadonlySet<string>
+    pulseClasses: ReadonlySet<string>
     inlineRestores: ReadonlySet<string>
     classOf: ReadonlyMap<string, string>
     scheme: Look['dark']
@@ -562,6 +571,7 @@ export function motionCss(
   // Task 4 skips fallback playback on a capable browser ONLY for owners in this set.
   const nativeScroll = new Set<Node>()
   const appear = new Map<HtmlNode, number>(),
+    pulse = new Set<HtmlNode>(),
     inline = new Set<HtmlNode>(),
     inlineClasses = new Set<string>()
   let side = false
@@ -572,6 +582,7 @@ export function motionCss(
         const vh = style.appearByClass.get(cls)
         if (vh !== undefined) appear.set(el, vh)
         if (style.sideClasses.has(cls)) side = true
+        if (style.pulseClasses.has(cls)) pulse.add(el)
       }
   }
   const header = trees[1]
@@ -745,7 +756,7 @@ export function motionCss(
   return {
     css:
       (tracks.length || host.alpha
-        ? writeTracks(tracks, appear, host.alpha)
+        ? writeTracks(tracks, appear, pulse, host.alpha)
         : '') + host.css,
     hostAlpha: host.alpha,
     timeline: host.timeline,

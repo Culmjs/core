@@ -1,5 +1,7 @@
 type E = HTMLElement & {
   _u?: 1
+  _p?: number
+  _l?: E
   _f?: number
   _q?: string
   _k?: number
@@ -109,6 +111,21 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         }
       })
     },
+    // a filter starts the list again, and a page `more` still has on its way is dropped
+    pick = (t: E, g: string) => {
+      t._q = g
+      t._k = 1
+      t._f = 0
+      t._b!.forEach(b => {
+        const e = b[0] as E
+        // a button can page one list and filter another
+        if (e._l == t) {
+          w.clearTimeout(e._p)
+          e.removeAttribute('aria-busy')
+        }
+      })
+      draw(t)
+    },
     // the address's tag, on the lists that have a filter button with it (or with none, for a cleared address)
     fromHash = () => {
       const x = w.location.hash,
@@ -121,12 +138,8 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
           t._b!.some(x => x[1] == 'filter' && ga(x[0], 'data-s-tag') == g) &&
           // no filter chosen yet is the cleared address: a list with only filter buttons keeps its rows
           (t._q || '') != g
-        ) {
-          t._q = g
-          t._k = 1
-          t._f = 0
-          draw(t)
-        }
+        )
+          pick(t, g)
       })
     }
   const list = Array.from(d.querySelectorAll<E>('[data-s-on]'))
@@ -202,10 +215,7 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
           if (v == 'filter')
             el.addEventListener('click', () => {
               const g = ga(el, 'data-s-tag')
-              t._q = g
-              t._k = 1
-              t._f = 0
-              draw(t)
+              pick(t, g)
               w.history.replaceState(
                 null,
                 '',
@@ -233,7 +243,8 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
               if (busy && !rm) {
                 el.setAttribute('aria-busy', 'true')
                 l.textContent = busy
-                w.setTimeout(go, 400)
+                el._l = t
+                el._p = w.setTimeout(go, 400)
               } else go()
             })
           } else {

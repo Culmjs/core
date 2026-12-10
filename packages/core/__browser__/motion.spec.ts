@@ -530,3 +530,44 @@ test('a per-unit hover lifts the third word of a words split', async () => {
     awayFromOrigin,
   )
 })
+
+test('a pulse keeps playing beside appearAfter and beside a CSS entrance, and neither replaces the other', async () => {
+  const pulse = { kind: 'beat', ms: 900 } as const
+  const box = (id: string, more: object): Node => ({
+    ...node(id, 'box'),
+    style: {
+      base: {
+        height: { n: 40, unit: 'px' },
+        pulse,
+        ...more,
+      },
+    } as Node['style'],
+  })
+  const entrance = {
+    trigger: 'load',
+    steps: [
+      {
+        target: 'self',
+        from: { opacity: 0 },
+        to: { opacity: 1 },
+        durationMs: 400,
+      },
+    ],
+  } as Node['motion']
+  await open(
+    [
+      box('appears', { appearAfter: 100 }),
+      { ...box('enters', {}), motion: entrance },
+      { ...box('both', { appearAfter: 100 }), motion: entrance },
+    ],
+    async p => {
+      const names = await p.evaluate<string[]>(
+        `[...document.querySelector('main > div').children].map(e=>getComputedStyle(e).animationName)`,
+      )
+      assert.equal(names.length, 3)
+      assert.match(names[0]!, /s-beat.*s-appear/)
+      assert.match(names[1]!, /s-beat.*cm-k/)
+      assert.match(names[2]!, /s-beat.*cm-k.*appear/)
+    },
+  )
+})

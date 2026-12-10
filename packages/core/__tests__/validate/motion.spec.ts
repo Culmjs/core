@@ -823,3 +823,91 @@ test('an optional sample cannot prove that its enclosing pin child will be dropp
   assert.match(empty.html, /data-id="candidate"/)
   assert.doesNotMatch(empty.html, /data-id="draft"/)
 })
+
+test("an instance override cannot put a filter under a part's blur entrance, or a follow under its move", () => {
+  const part = (s: Partial<Step>) => {
+    const component = master(
+      node('top', 'column', [
+        {
+          ...node('part', 'box'),
+          motion: motion({ ...step(), ...s }),
+        },
+      ]),
+    )
+    const inst = use('mark', 'card')
+    const doc = siteWith([
+      { ...node('hero', 'column', [inst]), props: { track: true } },
+    ])
+    doc.components = [component]
+    assert.deepEqual(validateSite(doc, reg), [])
+    return { doc, inst }
+  }
+  const blur = part({ from: { blur: 8 }, to: { blur: 0 } })
+  blur.inst.overrides = {
+    part: { style: { base: { filter: { brightness: 1.2 } } } },
+  }
+  assert.ok(
+    validateSite(blur.doc, reg).some(p => /blur entrance/.test(p.message)),
+    JSON.stringify(validateSite(blur.doc, reg)),
+  )
+  const move = part({ from: { xPx: 20 }, to: { xPx: 0 } })
+  move.inst.overrides = { part: { style: { base: { follow: { x: 10 } } } } }
+  assert.ok(
+    validateSite(move.doc, reg).some(p => /follow sets/.test(p.message)),
+    JSON.stringify(validateSite(move.doc, reg)),
+  )
+})
+
+test('an instance override cannot add a follow scale to a part that has a beat pulse', () => {
+  const component = master(
+    node('top', 'column', [
+      {
+        ...node('part', 'box'),
+        style: { base: { pulse: { kind: 'beat', ms: 1800 } } } as Node['style'],
+      },
+    ]),
+  )
+  const inst = use('mark', 'card')
+  const doc = siteWith([
+    { ...node('hero', 'column', [inst]), props: { track: true } },
+  ])
+  doc.components = [component]
+  assert.deepEqual(validateSite(doc, reg), [])
+  inst.overrides = { part: { style: { base: { follow: { x: 10 } } } } }
+  assert.deepEqual(validateSite(doc, reg), [])
+  inst.overrides = { part: { style: { base: { follow: { scale: 0.2 } } } } }
+  assert.ok(
+    validateSite(doc, reg).some(p => /beat pulse/.test(p.message)),
+    JSON.stringify(validateSite(doc, reg)),
+  )
+})
+
+test('malformed steps and actions under a component use are reported, never thrown', () => {
+  const component = master(
+    node('top', 'column', [
+      { ...node('part', 'box'), motion: motion({ ...step() }) },
+    ]),
+  )
+  const doc = siteWith([node('hero', 'column', [use('mark', 'card')])])
+  doc.components = [component]
+  for (const steps of [
+    null,
+    [null],
+    [{ target: 'self' }],
+    [{ target: null }],
+  ]) {
+    component.root.children![0]!.motion = {
+      trigger: 'enter-view',
+      steps,
+    } as never
+    assert.ok(validateSite(doc, reg).length, JSON.stringify(steps))
+  }
+  component.root.children![0] = {
+    ...node('part', 'button'),
+    props: { label: 'x' },
+    on: [{ on: 'click', do: { constructor: 'x' } }],
+  } as never
+  const found = validateSite(doc, reg).map(p => p.message)
+  assert.ok(found.length)
+  assert.ok(!found.includes('The document could not be checked.'), `${found}`)
+})

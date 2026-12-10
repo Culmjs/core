@@ -10,6 +10,7 @@ import { isObj } from '../document/rules.ts'
 import {
   isListTool,
   SCHEMES,
+  tagWords,
   toolEvent,
   type ListTool,
 } from '../document/listTools.ts'
@@ -94,6 +95,19 @@ export function slotStates(
       list.push(...slotStates(c, c.comps.get(a.w.component), seen))
   }
   return list
+}
+
+/** Whether the element a node draws carries a state of that name: its own, or for a use one on its component's top part, through uses at the top. */
+function holds(
+  c: Ctx,
+  w: Node,
+  name: string,
+  seen = new Set<string>(),
+): boolean {
+  if (declIn(w.state, name)) return true
+  const id = w.component as string
+  const top = w.kind === 'instance' ? c.compTrees.get(id)?.root : undefined
+  return !!top && !seen.has(id) && holds(c, top, name, seen.add(id))
 }
 
 /** Whether any node in a tree holds a state of that name, or uses a component whose master does. */
@@ -283,11 +297,55 @@ export function checkStates(
     else
       w.on.forEach((trig, i) => {
         const m = triggerBad(c, t, e, trig)
+        const off = ownRead(c, w, trig)
+        if (off)
+          say(
+            `This action reads data-s-${off} on its own button, which the state "${off}" held here also writes; rename the state.`,
+            `on.${i}.do`,
+          )
+        const read = listRead(c, t, trig)
+        if (read)
+          say(
+            `This action reads data-s-${read} on the list, which the state "${read}" held there also writes; rename the state.`,
+            `on.${i}.do`,
+          )
+        if (isObj(trig) && isObj(trig.do) && 'filter' in trig.do) {
+          if (tagWords(isObj(w.props) ? w.props.tag : undefined).includes(' '))
+            say('A filter button takes one word as its tag.', 'props.tag')
+        }
         if (typeof m === 'string') say(m, `on.${i}`)
         else if (m)
           say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
       })
   }
+}
+
+/** What each action reads off its own button (scripts/toolsHost.ts), so a state of that name there is misread even when the setting is absent. */
+const READS: Record<string, string[]> = {
+  copy: ['done'],
+  more: ['done', 'busy'],
+  filter: ['tag'],
+}
+
+/** The first of those names a state on `w` also writes. A setting that is there is refused above, at the setting. */
+function ownRead(c: Ctx, w: Node, trig: unknown): string | undefined {
+  const verb = isObj(trig) && isObj(trig.do) ? Object.keys(trig.do)[0]! : ''
+  const set = { ...(isObj(w.props) ? w.props : {}), ...w.bind } as Obj
+  // an own key only: a stored verb may be any word, "constructor" included
+  if (!Object.hasOwn(READS, verb)) return undefined
+  return READS[verb]!.find(name => set[name] === undefined && holds(c, w, name))
+}
+
+/** The same for what an action reads off another node: a filtered list's rows (`tag`) and a turned list's own `chunk`. */
+function listRead(c: Ctx, t: TCtx, trig: unknown): string | undefined {
+  const d = isObj(trig) && isObj(trig.do) ? trig.do : {}
+  const list = (id: unknown) =>
+    typeof id === 'string' ? t.targets.get(id) : undefined
+  if (list(d.filter)?.children?.some(r => holds(c, r, 'tag'))) return 'tag'
+  const turned = list(d.turn)
+  const set = isObj(turned?.props) ? turned.props.chunk : undefined
+  if (turned && set === undefined && holds(c, turned, 'chunk')) return 'chunk'
+  return undefined
 }
 
 export function triggerBad(

@@ -390,8 +390,26 @@ export function checkComposedMotions(
             'motion.pinPx',
           )
       }
-      if ('steps' in m)
+      if ('steps' in m) {
         checkTargets(w, m.steps, say, () => (painted ??= paintedStrokes(tree)))
+        // a use's override or own motion can bring together what no stored node holds; a stored clash is reported once
+        const once = (message: string, path = 'motion') => {
+          const n = c.out.length
+          say(message, path)
+          const p = c.out[n]!
+          if (
+            c.out.findIndex(
+              x =>
+                x.nodeId === p.nodeId &&
+                x.path === p.path &&
+                x.message === p.message,
+            ) < n
+          )
+            c.out.pop()
+        }
+        checkBlur(c, w, m.steps, once)
+        checkFollowMotion(w, m.steps, once)
+      }
     })
   }
 }

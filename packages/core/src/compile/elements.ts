@@ -135,9 +135,11 @@ function toolAttrs(w: Node): Attrs {
     w.kind === 'button' && typeof v === 'string' && v && v.length <= 60
       ? v
       : undefined
-  const tag = ['box', 'row', 'column', 'grid', 'button'].includes(w.kind)
+  let tag = ['box', 'row', 'column', 'grid', 'button'].includes(w.kind)
     ? tagWords(p.tag)
     : ''
+  // a filter button selects one tag: the address holds one word
+  if (w.on?.some(x => 'filter' in x.do)) tag = tag.split(' ')[0]!
   return {
     'data-s-tag': tag || undefined,
     'data-s-chunk':
@@ -483,6 +485,7 @@ function draw(
         p.showFirst === true &&
         isInt(p.chunk, 1, 50) &&
         !rowTemplate &&
+        mode !== 'edit' &&
         !ctx.surface
           ? (p.chunk as number)
           : 0
