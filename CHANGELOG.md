@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **The surface client bundle ceiling is 140,050 bytes**, up from 139,900. `client.js` is 140,033 bytes Brotli after a field's invalid layer and a tick box's paint moved to the box that shows them.
 - **The surface client bundle ceiling is 139,900 bytes**, up from 139,810. `client.js` is 139,883 bytes Brotli after a `message` field kept its `input`.
 
 ## [0.0.1-beta.4] - 2026-12-10
