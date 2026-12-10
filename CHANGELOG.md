@@ -92,7 +92,7 @@ This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text
 - The Markdown twin of an `llms: true` site with a `pre` or two adjacent links changes.
 - **Documents that beta.3 accepts and beta.4 refuses:**
   - on a surface: `props.track`, `follow` and `spotlight` (`surface.cursor`); `tag`, `bind.tag`, `chunk`, `showFirst`, `done` and `busy` (`surface.trigger`). A stored surface document that holds one of them no longer restores. `pulse`, a pattern `drift` and `transition` stay allowed;
-  - a node with two of `props.tip`, `spotlight` and a `pattern.cursor`, which all draw in the node's `::after`, also when a component use brings the second: its overrides, its set values or a variant they pick, beside an effect the component's part holds;
+  - a node with two of `props.tip`, `spotlight` and a `pattern.cursor`, which all draw in the node's `::after`, also when a component use brings the second: its overrides, its set values, or a variant they or a property's default pick, beside an effect the component's part holds;
   - a state named `tag` under a node that sets `props.tag` or `bind.tag`, and a state named `chunk` under a list that sets `chunk`;
   - a `follow` on a node that has its own `props.track` that sits under a tracked container or is a component root (beta.3 already refused it elsewhere);
   - an island act with a blank `description`, a blank input `label` or one with `<` or `>`, or a key other than `name`, `description`, `class` and `input`. An act's `confirm` was silently dropped before; it is now refused;
