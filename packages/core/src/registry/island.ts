@@ -320,7 +320,7 @@ const DEFAULT_NAMED =
   /\bexport\s*\{(?:[^}]*,)?\s*([\w$]+)\s+as\s+default\b[^}]*\}\s*;?/
 const DEFAULT_EXPR = /\bexport\s+default\b/
 // comments, strings, templates and regular expression literals: text that only looks like code. shortcut: no parser, so a `/` is read as a
-// literal by what stands before it, and a template inside `${}` is not nested; a misreading falls back to the match on the whole text.
+// literal by what stands before it, and a template inside `${}` is not nested; a misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
 const NOT_CODE =
   /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:^|[([{};,:=!&|?+*%<>~^-]|\breturn|\btypeof|\bcase)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g
 
