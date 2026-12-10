@@ -59,6 +59,7 @@ const entry = (p: ToolPlan) => ({
     ? { p: Object.fromEntries(p.params.map(x => [x.name, x.value])) }
     : {}),
   ...(p.state === undefined ? {} : { s: p.state }),
+  ...(p.returns === 'text' ? { x: 1 } : {}),
 })
 
 /**

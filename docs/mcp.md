@@ -393,9 +393,9 @@ The default (compact) profile's `instructions` are the one-sentence constant `MC
 
 What a declaration is, where one may sit and who may turn tools on: [app/actions.md](app/actions.md).
 
-- **Default profile.** `update` takes `tool: { name, description, confirm? }` (`null` clears it), and a node given to `insert` may carry `tool`. It has no op for the site's switch or an island's `acts`, so an agent here can declare a tool and cannot turn tools on. A field's parameter description is `props.description`. The authoring guide says this on every site.
+- **Default profile.** `update` takes `tool: { name, description, confirm?, returns? }` (`null` clears it), and a node given to `insert` may carry `tool`. It has no op for the site's switch or an island's `acts`, so an agent here can declare a tool and cannot turn tools on. A field's parameter description is `props.description`. The authoring guide says this on every site.
 - **`--full`.** `setAgents { agents: { tools: true } | null }`, `setTool { tree, id, tool }` and `setActs { tree, id, acts }`; `null` clears. The catalogue's `guide` and `operations` lists name them only for a site that has `agents` or a node with a `tool` (a site with `acts` alone does not list them); `id` finds each on any site. The `instructions` end the part about the operation tools with one pointer: "To declare a tool on a site that has none, read the catalogue entry for setTool."
-- **`find`.** A match that declares a `tool` also has `tool`, its derived entry: name, description, class, input schema, `node`, and `fire` and `confirm` where they apply. A match in a component's own tree has none, and neither does an island node that offers `acts`.
+- **`find`.** A match that declares a `tool` also has `tool`, its derived entry: name, description, class, input schema, `node`, and `fire`, `confirm` and `returns` where they apply. A match in a component's own tree has none, and neither does an island node that offers `acts`.
 - **The guard.** `culm mcp` refuses turning tools on unless `culm.json` holds `"agents": { "mayTurnToolsOn": true }`, in every profile and on both transports (rule `agents`).
 
 ## What `protect` refuses

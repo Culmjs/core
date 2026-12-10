@@ -86,7 +86,8 @@ export function hostAgent(d: Document, w: Window) {
   // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
   // which aborted this one: the outcome is unknown
   function settle(
-    node: Element,
+    x: unknown,
+    node: HTMLElement,
     go: () => void,
     onOff: (f: () => void) => void,
   ) {
@@ -94,7 +95,19 @@ export function hostAgent(d: Document, w: Window) {
       const o = new MutationObserver(() => {
         const v = node.getAttribute('data-s-live')
         o.disconnect()
-        res(v == 'loading' ? fail('timeout') : { state: v })
+        // `innerText` skips what is not displayed and never holds a control's value. 4,000 UTF-16 code units
+        res(
+          v == 'loading'
+            ? fail('timeout')
+            : x
+              ? {
+                  state: v,
+                  text: node.checkVisibility()
+                    ? node.innerText.slice(0, 4e3)
+                    : '',
+                }
+              : { state: v },
+        )
       })
       onOff(() => o.disconnect())
       o.observe(node, { attributes: true, attributeFilter: ['data-s-live'] })
@@ -150,7 +163,7 @@ export function hostAgent(d: Document, w: Window) {
     } else if (e.p) return fail('invalid')
     const go = () =>
       press.tagName == 'FORM' ? press.requestSubmit() : press.click()
-    return e.l ? settle(x, go, onOff) : go()
+    return e.l ? settle(e.x, x!, go, onOff) : go()
   }
   function call(e: any, input: any) {
     let t: any
@@ -177,7 +190,7 @@ export function hostAgent(d: Document, w: Window) {
               annotations: {
                 readOnlyHint: e.c == 'r',
                 consequentialHint: e.c == 's',
-                untrustedContentHint: e.k == 'a',
+                untrustedContentHint: e.k == 'a' || !!e.x,
               },
               execute: (input: any) => call(e, input),
             },

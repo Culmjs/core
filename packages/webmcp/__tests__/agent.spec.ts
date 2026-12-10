@@ -85,6 +85,12 @@ class El extends EventTarget {
     checks++
     return this.shown
   }
+  // the text of what is shown; an input's value is not text
+  get innerText(): string {
+    return this.kids
+      .filter(k => k.shown)
+      .reduce((all, k) => all + k.innerText, this.textContent)
+  }
   did(what: string) {
     this.log.push(`${what} ${this.attrs.id ?? this.tag}`)
   }
@@ -487,7 +493,13 @@ test('a reply of undefined or a circular object is null', async () => {
 })
 
 /** A trigger-loaded tool: the live node settles when `fire` is pressed. */
-function trigger(node: El, fire: El, root: El[], params = true) {
+function trigger(
+  node: El,
+  fire: El,
+  root: El[],
+  params = true,
+  extra: Record<string, unknown> = {},
+) {
   const settle = live(node, fire, fire.tag === 'form' ? 'submit' : 'click')
   const page = boot(
     [
@@ -495,6 +507,7 @@ function trigger(node: El, fire: El, root: El[], params = true) {
         c: 'r',
         l: 1,
         ...(params ? { i: input({ q: 'string' }), p: { q: 'q' } } : {}),
+        ...extra,
       }),
     ],
     root,
@@ -634,6 +647,61 @@ test('not-ready: an element no longer visible, and an act nobody acknowledges', 
   assert.deepEqual(await page.call('a'), notReady)
   assert.deepEqual(await page.call('sort'), notReady)
   assert.deepEqual(page.log, [])
+})
+
+/** A call on a tool that returns text, settled `ready` after `draw` has written the node. */
+async function returned(node: El, draw: () => void = () => {}) {
+  const fire = h('button', { id: 'go', 'data-tf': 'find' })
+  const { page, settle } = trigger(node, fire, [node, fire], false, { x: 1 })
+  const got = page.call('find')
+  await flush()
+  draw()
+  settle('ready')
+  return { result: await got, page }
+}
+
+test('returns text: the shown text of the node, read when the request has settled', async () => {
+  const row = h('li')
+  const node = h('div', { 'data-t': 'find' }, row)
+  const { result, page } = await returned(node, () => {
+    row.textContent = 'Open: 3 cabins'
+  })
+  assert.deepEqual(result, { state: 'ready', text: 'Open: 3 cabins' })
+  assert.deepEqual(page.tools[0]!.annotations, {
+    readOnlyHint: true,
+    consequentialHint: false,
+    untrustedContentHint: true,
+  })
+})
+
+test('returns text: at most 4,000 code units, and none from a node that is not visible', async () => {
+  const long = h('div', { 'data-t': 'find' })
+  long.textContent = 'a'.repeat(5000)
+  assert.equal((await returned(long)).result.text, 'a'.repeat(4000))
+
+  // a trigger-loaded tool is listed by its firing element, so the node may be hidden
+  const hidden = h('div', { 'data-t': 'find' })
+  hidden.textContent = 'SECRET'
+  hidden.shown = false
+  assert.deepEqual((await returned(hidden)).result, {
+    state: 'ready',
+    text: '',
+  })
+})
+
+test("returns text: no input's value and nothing hidden", async () => {
+  const field = h('input', { value: 'SECRET' })
+  field.value = 'SECRET'
+  const off = h('p')
+  off.textContent = 'SECRET'
+  off.shown = false
+  const shown = h('p')
+  shown.textContent = 'Name'
+  const node = h('div', { 'data-t': 'find' }, shown, field, off)
+  assert.deepEqual((await returned(node)).result, {
+    state: 'ready',
+    text: 'Name',
+  })
 })
 
 test('timeout: a request that never settles and an island that never replies, at 10 seconds', async () => {

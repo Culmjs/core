@@ -399,6 +399,68 @@ test('confirm on a tool that is not a form’s is refused', () => {
   )
 })
 
+test('returns: "text" is for a trigger-loaded read tool whose node is not a form', () => {
+  const opted = { ...tool('a'), returns: 'text' as const }
+  const fire = button('g', { on: [loads] })
+  const plain = site([lazy({ tool: tool('a') }), fire])
+  const doc = site([lazy({ tool: opted }), fire])
+  assert.deepEqual(found(doc), [])
+  const [before] = toolsOf(plain, reg, 'home')
+  assert.ok(!('returns' in before!))
+  assert.deepEqual(toolsOf(doc, reg, 'home'), [{ ...before!, returns: 'text' }])
+
+  const sends = (x: Partial<SiteDocument>) =>
+    site([lazy({ tool: opted }), fire], x)
+  const cases: [SiteDocument, string][] = [
+    [site([x, press('b', { tool: opted })]), 'b'],
+    [
+      site([
+        form('f', [], {
+          tool: opted,
+          live: { source: 'read', load: 'submit' },
+        }),
+      ]),
+      'f',
+    ],
+    [
+      site([
+        form('f', [], {
+          tool: opted,
+          live: { source: 'read', load: 'trigger' },
+        }),
+        button('g', { on: [{ on: 'click', do: { load: 'f' } }] }),
+      ]),
+      'f',
+    ],
+    [
+      sends({
+        liveSources: [
+          { name: 'read', backend: 'api', path: '/r', method: 'POST' },
+        ],
+      }),
+      'out',
+    ],
+    [
+      site([lazy({ tool: { ...tool('a'), returns: 'html' as never } }), fire]),
+      'out',
+    ],
+  ]
+  for (const [doc, id] of cases)
+    assert.deepEqual(
+      validateSite(doc, reg)
+        .filter(p => p.nodeId === id)
+        .map(p => [p.code, p.message, p.path?.endsWith('tool.returns')]),
+      [
+        [
+          'INVALID_NODE',
+          'Only a trigger-loaded read tool whose node is not a form can return text.',
+          true,
+        ],
+      ],
+      JSON.stringify(doc.pages[0]!.root),
+    )
+})
+
 test('a tool is a plain name and description, and nothing else', () => {
   for (const t of [
     null,

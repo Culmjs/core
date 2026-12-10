@@ -290,6 +290,12 @@ test('declared tools: agents has one shape in site.json and another in culm.json
     { agents: {} },
     { root: { kind: 'form', tool } },
     { root: { kind: 'island', acts: ['add'] } },
+    {
+      root: {
+        kind: 'list',
+        tool: { name: 'read', description: 'Reads.', returns: 'text' },
+      },
+    },
   ])
     assert.ok(ok(value).ok, JSON.stringify(value))
   for (const value of [
@@ -303,6 +309,7 @@ test('declared tools: agents has one shape in site.json and another in culm.json
     { root: { kind: 'form', tool: { name: 'save' } } },
     { root: { kind: 'form', tool: { ...tool, confirm: 'agent' } } },
     { root: { kind: 'form', tool: { ...tool, extra: 1 } } },
+    { root: { kind: 'list', tool: { ...tool, returns: 'html' } } },
     { root: { kind: 'island', acts: [1] } },
   ])
     assert.equal(ok(value).ok, false, JSON.stringify(value))

@@ -35,21 +35,22 @@ The script is on a built page only when that page has a tool that is drawn. `cul
 
 The script registers a tool when the element a visitor would press is visible by `checkVisibility()`: it and everything around it is displayed, and it is not inside a closed `details`. For a trigger-loaded tool that is the firing element; for an island's act it is the island's element. It checks again, once at most every 99 ms, after a window `resize`, a `toggle` anywhere in the document (a `details`, a popover or a dialog opening or closing) or an attribute written anywhere in it (a state change, a style), and registers again if the set of such elements has changed.
 
-A class `read` tool carries the read-only hint and a class `send` tool the consequential hint. An island's act also carries the untrusted-content hint.
+A class `read` tool carries the read-only hint and a class `send` tool the consequential hint. An island's act and a tool with `returns: "text"` also carry the untrusted-content hint.
 
 ## What a call does
 
-| Tool                | What the script does                                                                                               | Result                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| Click               | Clicks the element                                                                                                 | `{ "state": … }` or `{}`   |
-| Live form           | Sets the fields, checks the form's validity, calls `requestSubmit()`                                               | `{ "state": … }`           |
-| Static form         | The same                                                                                                           | None: the page navigates   |
-| Form that waits     | Sets the fields, checks the form's validity, focuses the form's first `[type=submit]` button. Sends nothing        | `{ "pending": "visitor" }` |
-| Trigger-loaded node | Sets and checks the form on or around the node, if any, then presses the firing element                            | `{ "state": … }`           |
-| Act of an island    | Dispatches [`culm-act`](https://github.com/Culmjs/core/blob/main/docs/app/islands.md#acts) on the island's element | The island's reply         |
+| Tool                | What the script does                                                                                               | Result                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Click               | Clicks the element                                                                                                 | `{ "state": … }` or `{}`                                        |
+| Live form           | Sets the fields, checks the form's validity, calls `requestSubmit()`                                               | `{ "state": … }`                                                |
+| Static form         | The same                                                                                                           | None: the page navigates                                        |
+| Form that waits     | Sets the fields, checks the form's validity, focuses the form's first `[type=submit]` button. Sends nothing        | `{ "pending": "visitor" }`                                      |
+| Trigger-loaded node | Sets and checks the form on or around the node, if any, then presses the firing element                            | `{ "state": … }`, with `text` for a tool with `returns: "text"` |
+| Act of an island    | Dispatches [`culm-act`](https://github.com/Culmjs/core/blob/main/docs/app/islands.md#acts) on the island's element | The island's reply                                              |
 
 - A click on a tool that changes a state returns `{ "state": … }`, the state's new value (`null` if no element around the button holds it). Any other click returns `{}`, as do the `filter`, `more`, `turn` and `scheme` buttons (a `copy` button is not offered as a tool).
-- A live result's state is `ready`, `empty` or `error`, written by the live script when the request settles. A click, form or trigger result holds no text the backend sent. An act's result is whatever the island replies.
+- A live result's state is `ready`, `empty` or `error`, written by the live script when the request settles. A click, form or trigger result holds no text the backend sent, unless the tool has `returns: "text"`. An act's result is whatever the island replies.
+- A trigger-loaded `read` tool with `returns: "text"` returns `{ "state": …, "text": … }`. `text` is the `innerText` of the tool's node once the request has settled, at most 4,000 UTF-16 code units, and `""` when the node is not visible by `checkVisibility()`. It holds no input's value and nothing that is not displayed. It can hold anything the backend sent the visitor and the page shows there, so treat it as untrusted.
 - An island's reply is copied through JSON. A reply that cannot be copied is `null`.
 - A form that waits (`confirm: "visitor"`) is checked for validity like any other form. One that fails is `invalid` and its submit button is not focused.
 

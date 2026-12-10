@@ -56,7 +56,7 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
   if (
     !isObj(tool) ||
     Object.keys(tool).some(
-      k => !['name', 'description', 'confirm'].includes(k),
+      k => !['name', 'description', 'confirm', 'returns'].includes(k),
     ) ||
     (tool.confirm !== undefined && tool.confirm !== 'visitor')
   )
@@ -78,6 +78,17 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
     return [
       "Only a form's tool can ask the visitor to confirm.",
       'tool.confirm',
+    ]
+  // only a trigger-loaded origin has a class; a form draws no rows, so its text is its labels
+  if (
+    tool.returns !== undefined &&
+    (tool.returns !== 'text' ||
+      (f.origin as { class?: string }).class !== 'read' ||
+      f.node.kind === 'form')
+  )
+    return [
+      'Only a trigger-loaded read tool whose node is not a form can return text.',
+      'tool.returns',
     ]
   return null
 }

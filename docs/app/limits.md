@@ -434,6 +434,8 @@ Counts after that change: `npm test` 2,881 pass / 2 skipped; `npm run test:brows
 
 Beta.4, the tool script changed: it registers again, through one throttled check, on a window `resize`, on a `toggle` anywhere in the document and on an attribute written anywhere in it, so a tool is listed as soon as a `details`, popover, dialog or state reveals it, and unlisted as soon as it is closed. The ceiling is 3,200 B (owner answer 1); `byteLength(AGENT_SOURCE)` is 3,063 B.
 
+Beta.4, the tool script changed: a call on a trigger-loaded `read` tool with `returns: "text"` also returns the node's visible text, at most 4,000 UTF-16 code units, and the tool carries the untrusted-content hint. `byteLength(AGENT_SOURCE)` is 3,128 B (ceiling 3,200).
+
 ## `@culmjs/surface`
 
 Measured 2026-12-02 at `b5e3b73`, on a shared, loaded machine (not confirmed to be the reference machine): the one-minute load average was 7.5 to 10.0 during the time runs. Browser **HeadlessChrome/156.0.8078.4** (the one `openBrowser()` picks with no executable), Node 26.13.1. Commands: `wc -c packages/surface/src/mount.js`; `node --conditions=@culmjs/source --import tsx --test scripts/__tests__/build-client.spec.ts`; `CULM_REFERENCE=1 node --conditions=@culmjs/source --import tsx --test packages/surface/__browser__/time.spec.ts`, run alone.

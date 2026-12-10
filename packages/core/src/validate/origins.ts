@@ -90,6 +90,7 @@ export type ToolEntry = {
   /** The node whose trigger loads a live node. */
   fire?: string
   confirm?: 'visitor'
+  returns?: 'text'
 }
 
 /** A tool and how it is performed on its page. */
@@ -487,6 +488,11 @@ function entries(f: Found): ToolEntry[] {
       ...(o.kind === 'triggerLoaded' ? { fire: o.fire.id } : {}),
       ...(isForm && tool.confirm === 'visitor'
         ? { confirm: tool.confirm }
+        : {}),
+      ...(o.kind === 'triggerLoaded' &&
+      o.class === 'read' &&
+      tool.returns === 'text'
+        ? { returns: tool.returns }
         : {}),
     },
   ]

@@ -523,3 +523,65 @@ test('a tool inside a popover is listed within 500 ms of showPopover() and unlis
   await pop('hidePopover')
   await within(async () => (await listed()) === false, 'listed once closed')
 })
+
+test('a read tool with returns: "text" answers the visible text of its list', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      // a second list on the items source, and the button that loads it
+      edit(dir, 'pages/items.json', ['root', 'children', 99], {
+        id: 'readwrap',
+        kind: 'column',
+        children: [
+          {
+            id: 'readlist',
+            kind: 'list',
+            repeat: { source: 'feed' },
+            live: { source: 'items', load: 'trigger', rows: 'rows' },
+            tool: {
+              name: 'readItems',
+              description: 'Read the items.',
+              returns: 'text',
+            },
+            children: [
+              {
+                id: 'readrow',
+                kind: 'column',
+                children: [
+                  {
+                    id: 'readtitle',
+                    kind: 'text',
+                    props: {
+                      level: 'p',
+                      runs: [
+                        { text: '', bind: { from: 'item', field: 'title' } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'readbtn',
+            kind: 'button',
+            props: { label: 'Read' },
+            on: [{ on: 'click', do: { load: 'readlist' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  // not `run`: this result is meant to carry the rows
+  const result = (await call(p, 'readItems')) as {
+    state: string
+    text: string
+  }
+  assert.equal(result.state, 'ready')
+  const first = await p.evaluate<string>(
+    `document.querySelector('[data-t=readItems]').firstElementChild.innerText`,
+  )
+  assert.match(first, /^item /)
+  assert.ok(result.text.includes(first), result.text)
+  assert.deepEqual(await run(p, 'filterItems', { q: 'a' }), { state: 'ready' })
+})

@@ -8,13 +8,13 @@ A site can say which of its actions are **tools**: a form, a live load, a click,
 
 All keys are optional and live in the site document at schema version 2.
 
-| Where          | Key                                            | Holds                                                                                                    |
-| -------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| The site       | `agents: { tools: true }`                      | The site's switch. Absent: tools are off                                                                 |
-| A node         | `tool: { name, description, confirm? }`        | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called |
-| An island node | `acts: ["name", …]`                            | Which of the island's declared acts the page offers                                                      |
-| A `field`      | `props.description`                            | The description of its parameter                                                                         |
-| An island      | `acts: [{ name, description, class, input? }]` | The acts it has, in its descriptor ([islands.md](islands.md))                                            |
+| Where          | Key                                               | Holds                                                                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The site       | `agents: { tools: true }`                         | The site's switch. Absent: tools are off                                                                                                                                                                                                |
+| A node         | `tool: { name, description, confirm?, returns? }` | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called. `returns: "text"` is for a trigger-loaded `read` tool whose node is not a `form`: a call also returns the node's visible text |
+| An island node | `acts: ["name", …]`                               | Which of the island's declared acts the page offers                                                                                                                                                                                     |
+| A `field`      | `props.description`                               | The description of its parameter                                                                                                                                                                                                        |
+| An island      | `acts: [{ name, description, class, input? }]`    | The acts it has, in its descriptor ([islands.md](islands.md))                                                                                                                                                                           |
 
 A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop. A `description` is plain text: not empty after trimming, with no `<` and no `>`. Culm sets no length limit on a description, no limit on how many tools a page has, and does not refuse control characters in it.
 
@@ -67,7 +67,7 @@ A field parameter's description is the field's `description`, else its `label`, 
 A page carries something only when all of these hold: the build is of a published page (not an editing or measuring build), the site's tools are on, a listed plug-in supplies a tool script, and at least one of the page's tools has an element that was drawn.
 
 - **Marks.** `data-t="<name>"` on a tool's element (several acts of one island are separated by spaces) and `data-tf="<name>"` on the firing element of a trigger-loaded tool. A tool whose element is not drawn, or whose firing element is not, is left out.
-- **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `c` class (`r`, `p` or `s`), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to its field's `data-key` (live) or posted name (static); `s`, the state a click changes. The table and the marks are experimental.
+- **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `c` class (`r`, `p` or `s`), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to its field's `data-key` (live) or posted name (static); `s`, the state a click changes; `x: 1` when a call also returns the node's text. The table and the marks are experimental.
 - **The script.** `<script defer src="/_culm/agent.js">` with an `integrity` hash, which the site policy lists ([policy.md](policy.md)).
 - **Full loads.** On a `swap` site a page with a table is loaded in full, not changed in place.
 
@@ -84,6 +84,7 @@ type ToolEntry = {
   node: string // the node that carries the declaration
   fire?: string // the node whose trigger loads a live node
   confirm?: 'visitor'
+  returns?: 'text'
 }
 ```
 
@@ -103,7 +104,7 @@ With `INVALID_NODE`:
 - two visible fields of a static form that post under one name;
 - a parameter with no description, label or placeholder;
 - a declaration inside a repeating node, inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
-- a `tool` with a key other than `name`, `description` and `confirm`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool;
+- a `tool` with a key other than `name`, `description`, `confirm` and `returns`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool; `returns` other than `"text"`, or on anything but a trigger-loaded `read` tool whose node is not a `form`;
 - two tools or acts of one name on a page;
 - `acts` on a node that is not an in-page island, beside a `tool`, empty, or naming an act the island does not declare.
 
