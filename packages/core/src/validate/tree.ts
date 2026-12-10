@@ -502,6 +502,12 @@ function checkComposedTrees(
         !embedIdOk(pr.provider, pr.id)
       )
         say('Its id is not a valid id for that provider.', 'props.id')
+      // a field a use or a look changed is checked with its form, as an authored one is
+      if (w.kind === 'field' && authored.get(w.id)?.kind !== 'field') {
+        const up = (x: Node | null): Entry | null =>
+          x && ({ w: x, parent: up(parentMap.get(x) ?? null) } as Entry)
+        checkField({ w, parent: up(parent) } as Entry, say)
+      }
       // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
       if (w.kind === 'island') {
         const fromComp = authored.get(w.id)?.kind !== 'island'

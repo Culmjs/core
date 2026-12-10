@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validateSite } from '../../src/validate/index.ts'
 import { cyclicComponents } from '../../src/validate/components.ts'
+import type { Node } from '../../src/document/index.ts'
 import { node } from '../kit.ts'
 import {
   codes,
@@ -21,6 +22,7 @@ import {
   reacts,
   reg,
   row,
+  site,
   txt,
   type Comp,
   using,
@@ -799,4 +801,77 @@ test('a single-run component property refuses br/math targets and non-string Run
     }),
     [],
   )
+})
+
+test('a field a use or a look turns into a select is checked with its options, as an authored one is', () => {
+  const field = (props: object) =>
+    n({
+      id: 'f',
+      kind: 'field',
+      name: 'f',
+      slot: {},
+      props: { name: 'name', label: 'L', ...props },
+    })
+  const form = (kids: Node[], id = 'cf') =>
+    n({
+      id,
+      kind: 'form',
+      name: id,
+      slot: {},
+      props: { formId: id },
+      children: kids,
+    })
+  const cc = (more: object = {}) =>
+    comp('cc', form([field({ input: 'text', required: true })]), {
+      props: [],
+      variants: [],
+      ...more,
+    })
+  const use = (more: object = {}) =>
+    n({
+      id: 'i1',
+      kind: 'instance',
+      name: 'i1',
+      slot: {},
+      component: 'cc',
+      ...more,
+    })
+  const v = (u: Node, c = cc()) =>
+    pc(
+      validateSite(
+        {
+          ...site(
+            n({ id: 'r', kind: 'column', name: 'r', slot: {}, children: [u] }),
+          ),
+          components: [c],
+        },
+        reg,
+      ),
+    )
+  const SELECT = { input: 'select' }
+  const OPTS = { options: [{ value: 'a', label: 'A' }] }
+  const want = [['INVALID_NODE', 'i1', 'parts.f.props.options']]
+  assert.deepEqual(v(use()), [])
+  assert.deepEqual(v(use({ overrides: { f: { props: SELECT } } })), want)
+  assert.deepEqual(
+    v(use({ overrides: { f: { props: { ...SELECT, ...OPTS } } } })),
+    [],
+  )
+  const looks = cc({
+    props: [
+      {
+        key: 'look',
+        label: 'Look',
+        type: 'choice',
+        options: ['default', 'pick'],
+      },
+    ],
+    variants: [{ when: { look: 'pick' }, patch: { f: { props: SELECT } } }],
+  })
+  assert.deepEqual(v(use(), looks), [])
+  assert.deepEqual(v(use({ set: { look: 'pick' } }), looks), want)
+  // a field authored on the page reports once, at its own path
+  assert.deepEqual(pc(validateSite(site(form([field(SELECT)], 'fm')), reg)), [
+    ['INVALID_NODE', 'f', 'props.options'],
+  ])
 })
