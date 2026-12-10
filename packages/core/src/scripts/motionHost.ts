@@ -83,7 +83,8 @@ export function hostMotion(
   const disc = (o?: { disconnect(): void }): undefined => {
     if (o) o.disconnect()
   }
-  const hidden = (el: Element) => !el.getClientRects().length
+  const hidden = (el: Element) =>
+    el.getClientRects ? !el.getClientRects().length : !area(rect(el))
   const clock = (k: string) =>
     (w as Realm).CSS.supports('animation-timeline:' + k + '()')
   const attr = 'data-culm-motion',
@@ -115,7 +116,7 @@ export function hostMotion(
     const locate = (id?: number, anc?: boolean, r: Element = owner) =>
       id || anc ? r[anc ? 'closest' : 'querySelector']('.cm-e' + id) : r
     const child = interactive ? locate(s.child) : owner
-    if (!owner.animate || !child) return
+    if (!owner.animate || !owner.getBoundingClientRect || !child) return
     let entered: true | undefined
     const mount = (scope: AbortSignal) => {
       const on = (
@@ -328,8 +329,8 @@ export function hostMotion(
                 (ev as IntersectionObserverEntry[]).pop()!.isIntersecting)
             : cancel(syncView))
         visible = intersecting && !doc.hidden
-        // started out of sight: stand still, unmoved, until the text itself is seen
-        if (held === false) held = visible || stop()
+        // started out of sight: stand still, unmoved, until the text itself is seen (decided by the observer, not by a reflow or tab change before it has spoken)
+        if (held === false && intersecting != null) held = visible || stop()
         if (interactive && (scrub || layout) && !doc.hidden) {
           const setT = (t: Element | null) =>
             shifts.forEach(f => (f.target = t))

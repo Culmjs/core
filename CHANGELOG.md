@@ -43,7 +43,7 @@ This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text
 - **A field's typed text uses the ink colour** on its own background, so it reads inside a `deep` panel.
 - **A static form keeps its posted names apart.** A static form posts each field as `email`, `message` or `subject` when it has that name, and as `name` otherwise. A `checkbox` or `radio` field that would post under the same name as another field of its form is refused. Two text fields that share a name are still accepted. In a live form, a radio group with no `key` takes a group name of its own, so two such groups no longer merge.
 - **Ceilings.**
-  - `sharedScripts` is 20,443 bytes, up from 20,112. `TIMELINE_SCRIPT` grew from 7,335 to 7,671 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,802 to 5,139. The largest shared-script page went from 20,107 to 20,443 bytes, at the ceiling. `timelineScript` stays 8,192.
+  - `sharedScripts` is 20,485 bytes, up from 20,112. `TIMELINE_SCRIPT` grew from 7,335 to 7,713 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,802 to 5,182 (a split keeps its kerning, and a refused split still plays). The largest shared-script page went from 20,107 to 20,485 bytes, at the ceiling. `timelineScript` stays 8,192.
   - The tool script ceiling (`toolScript`, `TOOL_SCRIPT_MAX`) is 3,200 bytes, up from 3,000. The script grew from 2,918 to 3,128 bytes.
   - The surface client bundle ceiling is 139,590 bytes, up from 136,500. `client.js` grew from 136,274 to 139,585 bytes Brotli (440,400 to 451,386 raw).
 - **Script sizes.** `_culm/live.js` grew from 5,029 to 5,099 bytes; `_culm/tools.js` went from 3,758 to 3,666 (with 275 more on a page with a scheme button). Every build gets a new identity, because the scripts digest moved.
