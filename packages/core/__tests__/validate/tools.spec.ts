@@ -310,6 +310,44 @@ test('a form tool schema types a field by its input, and states a date format an
   assert.equal(ok({ name: 1.2 }), false)
 })
 
+test('a step binary cannot hold is described, not a multipleOf, and one-sided date bounds read as one', () => {
+  const doc = site([
+    x,
+    form(
+      'f',
+      [
+        field('a', { name: 'name', input: 'number', label: 'A', step: 0.1 }),
+        field('b', { name: 'email', input: 'number', label: 'B', step: 0.01 }),
+        field('c', {
+          name: 'message',
+          input: 'date',
+          label: 'C',
+          min: '2026-01-01',
+        }),
+        field('d', {
+          name: 'subject',
+          input: 'date',
+          label: 'D',
+          max: '2026-12-31',
+        }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(doc), [])
+  const schema = toolsOf(doc, reg, 'home')[0]!.input as {
+    properties: Record<string, Record<string, unknown>>
+  }
+  const { name: a, email: b, message: c, subject: d } = schema.properties
+  assert.deepEqual(a, { type: 'number', description: 'A (steps of 0.1)' })
+  assert.equal(b!.description, 'B (steps of 0.01)')
+  assert.equal(b!.multipleOf, undefined)
+  assert.equal(c!.description, 'C (from 2026-01-01)')
+  assert.equal(d!.description, 'D (to 2026-12-31)')
+  const ok = new Ajv2020({ strict: false }).compile(schema as object)
+  assert.equal(ok({ name: 0.3, email: 19.99 }), true)
+})
+
 test('a message field with its own input is accepted, and a password one still refuses the tool', () => {
   const msg = (input: string) =>
     site([

@@ -501,14 +501,21 @@ function entries(f: Found): ToolEntry[] {
           const { input, options, min, max, step } = field.props!
           const num = input === 'number'
           const date = input === 'date'
-          // HTML counts steps from `min`, so only a step with no `min` is a `multipleOf`
           const stepped = num && typeof step === 'number' ? step : 0
-          const multiple = stepped && typeof min !== 'number' ? stepped : 0
-          // JSON Schema has no date bound, and a step from `min` is no `multipleOf`
+          // HTML counts steps from `min`; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+          const multiple =
+            stepped &&
+            typeof min !== 'number' &&
+            Number.isInteger(stepped * 1024)
+              ? stepped
+              : 0
+          // JSON Schema has no date bound
           const note = [
             date && typeof min === 'string' && `from ${min}`,
             date && typeof max === 'string' && `to ${max}`,
-            stepped && !multiple && `steps of ${stepped} from ${min}`,
+            stepped &&
+              !multiple &&
+              `steps of ${stepped}${typeof min === 'number' ? ` from ${min}` : ''}`,
           ].filter(Boolean)
           return {
             name,
