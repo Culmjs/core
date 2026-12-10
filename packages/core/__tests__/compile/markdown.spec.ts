@@ -255,6 +255,10 @@ test('writeMarkdown writes a pre as a fenced code block, literally', () => {
     body(el('pre', null, 'a', el('span', { 'aria-hidden': 'true' }, 'b'), 'c')),
     '# T\n\n```\nac\n```\n',
   )
+  assert.equal(
+    body(el('pre', null, 'line1', el('br', null), 'line2')),
+    '# T\n\n```\nline1\nline2\n```\n',
+  )
   assert.equal(body(el('pre', null)), '# T\n')
   assert.equal(body(el('pre', null, ' \n')), '# T\n')
 })

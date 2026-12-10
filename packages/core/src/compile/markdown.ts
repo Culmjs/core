@@ -88,7 +88,9 @@ function rawText(e: HtmlNode): string {
       typeof c === 'string'
         ? c
         : isEl(c) && !hidden(c) && c.tag !== 'template'
-          ? rawText(c)
+          ? c.tag === 'br'
+            ? '\n'
+            : rawText(c)
           : '',
     )
     .join('')
