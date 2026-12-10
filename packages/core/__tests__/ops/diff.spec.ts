@@ -587,3 +587,18 @@ test('a changed agents key is a site change and affects no page', () => {
   const d = ok(diffSites(a, b))
   assert.deepEqual([d.site, d.pages, d.trees], [['agents'], [], []])
 })
+
+test('a changed navLabel lists every live page, since their menus show it', () => {
+  const a = twoPages([text('h', 'Home')], [text('t', 'About')])
+  a.pages.push({
+    ...clone(a.pages[1]!),
+    id: 'off',
+    slug: '/off',
+    on: false,
+    root: node('offroot', 'column', []),
+  })
+  const b = clone(a)
+  b.pages[1]!.navLabel = 'Team'
+  assert.deepEqual(diffAll(a, b).pages, ['home', 'about'])
+  assert.deepEqual(diffAll(b, a).pages, ['home', 'about'])
+})

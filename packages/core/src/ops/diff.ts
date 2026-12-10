@@ -281,6 +281,7 @@ export function diffAll(
   if (!same(order(A.pages, B.pages), order(B.pages, A.pages)))
     site.push('pages')
   const own = new Set<string>() // pages whose own settings differ, or that are new
+  let relabelled = false // a menu on any page may show a page's `navLabel`
   for (const [id, p] of B.pages) {
     const q = A.pages.get(id)
     if (!q) {
@@ -297,6 +298,7 @@ export function diffAll(
       ) {
         site.push(`pages.${id}.${f}`)
         own.add(id)
+        if (f === 'navLabel') relabelled = true
       }
   }
   for (const id of A.pages.keys())
@@ -367,6 +369,7 @@ export function diffAll(
   const touches = (t: Tree | undefined) =>
     !!t && [...direct(t.root)].some(c => uses(c))
   const shared =
+    relabelled ||
     dirty.has('header') ||
     dirty.has('footer') ||
     touches(tb.get('header')) ||
