@@ -120,7 +120,8 @@ function table(e: HtmlNode): string {
       .filter(c => isEl(c) && CELLS.has(c.tag) && !hidden(c))
       .map(c => tidy(line(c))),
   )
-  const n = Math.max(0, ...rows.map(r => r.length))
+  // not `Math.max(...)`: a long table has more rows than a call takes arguments
+  const n = rows.reduce((m, r) => Math.max(m, r.length), 0)
   if (!n) return ''
   const row = (r: string[]) =>
     `| ${Array.from({ length: n }, (_, i) => r[i] ?? '').join(' | ')} |`
