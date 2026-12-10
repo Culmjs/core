@@ -582,6 +582,40 @@ test('a scroll-scrubbed refused split keeps its animations as the page scrolls',
   )
 })
 
+test('a refused split on an inline text stays still, as in 0.0.1-beta.3, while a block one moves', async () => {
+  const at = (level: string) =>
+    text('title', '', {
+      props: { level, runs: [{ text: 'مرحبا بالعالم' }] },
+      motion: {
+        trigger: 'load',
+        steps: [
+          {
+            target: 'letters',
+            from: { opacity: 0, xPx: 40 },
+            to: { opacity: 1, xPx: 0 },
+            durationMs: 1000,
+            ease: 'linear',
+          },
+        ],
+      },
+    } as Partial<Node>)
+  const probe = `(()=>{const e=document.querySelector('[data-culm-motion]');return JSON.stringify({n:e.getAnimations().length,op:+getComputedStyle(e).opacity,tag:e.tagName,w:e.clientWidth,pd:getComputedStyle(e.parentElement).display,d:getComputedStyle(e).display})})()`
+  await open([node('wrap', 'box', [at('span')])], async p => {
+    await p.evaluate(wait(200))
+    const r = JSON.parse(await p.evaluate<string>(probe))
+    assert.equal(r.tag, 'SPAN', JSON.stringify(r))
+    assert.equal(r.d, 'inline', JSON.stringify(r))
+    assert.equal(r.n, 0, JSON.stringify(r))
+    assert.equal(r.op, 1, JSON.stringify(r))
+  })
+  await open([node('col', 'column', [at('h2')])], async p => {
+    await p.evaluate(wait(200))
+    const r = JSON.parse(await p.evaluate<string>(probe))
+    assert.equal(r.tag, 'H2', JSON.stringify(r))
+    assert.ok(r.n > 0 && r.op < 1, JSON.stringify(r))
+  })
+})
+
 test('a refused split that blurs in keeps the text’s own filter', async () => {
   const title = text('title', '', {
     props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },

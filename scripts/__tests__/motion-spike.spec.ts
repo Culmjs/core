@@ -7,7 +7,7 @@ test('accounts for both joins and UTF-8', () => {
   const r = measureScripts('A', 'é', 'BC')
   assert.deepEqual(
     [r.baseMax, r.states, r.joins, r.timelinePrototype, r.total, r.headroom],
-    [1, 2, 2, 2, 7, 20_523],
+    [1, 2, 2, 2, 7, 20_534],
   )
 })
 

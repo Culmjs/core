@@ -389,7 +389,7 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
   const limits = described.json.ceilings.page
   assert.deepEqual(
     [limits.timelineScript, limits.sharedScripts, limits.css],
-    [8192, 20530, 16000],
+    [8192, 20541, 16000],
   )
   assert.ok(n > limits.css)
   assert.deepEqual(

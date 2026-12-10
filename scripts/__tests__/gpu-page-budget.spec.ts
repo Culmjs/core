@@ -41,7 +41,7 @@ for (const interactive of [false, true])
     assert.equal(row.worker, 3385)
     assert.equal(row.embeddedWorker, 3388)
     assert.equal(row.host, 9513)
-    assert.equal(row.shared, interactive ? 20530 : 18001)
+    assert.equal(row.shared, interactive ? 20541 : 18012)
     assert.ok(
       row.host <= BUDGETS.gpuHostScript && row.shared <= BUDGETS.sharedScripts,
     )

@@ -213,13 +213,17 @@ export function hostMotion(
           ;[groups, restore] = measureLayers(owner as HTMLElement, s.text!)
           const words = groups('words'),
             ok = marked(!!words.size)
-          // a text that cannot be split moves itself, so its own first frame may hide it: once it plays in view, the observer no longer pauses it
-          if (!ok) held = scrub || !!visible
           let w0 = owner.clientWidth
           watchSize(() => {
             if (w0 !== owner.clientWidth) re()
             w0 = -1
           }, [owner, owner.parentElement!, ...words.keys()])
+          if (!ok) {
+            // an inline text (no width of its own) cannot be moved as one block: it stays still, as in 0.0.1-beta.3
+            if (!w0) return
+            // a text that cannot be split moves itself, so its own first frame may hide it: once it plays in view, the observer no longer pauses it
+            held = scrub || !!visible
+          }
           duration = 0
           // a text that cannot be split moves as one block
           parts.forEach(p => {

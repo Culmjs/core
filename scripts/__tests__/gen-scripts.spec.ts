@@ -173,7 +173,7 @@ test('each script is within its ceiling, all appendices included', () => {
   assert.ok(byteLength(base) <= 10_000)
   assert.ok(byteLength(STATES_SCRIPT) <= 6_193)
   assert.ok(byteLength(TIMELINE_SCRIPT) <= 8_192)
-  assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 20_530)
+  assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 20_541)
   assert.ok(byteLength(GPU_HOST_SCRIPT) <= BUDGETS.gpuHostScript)
 })
 
