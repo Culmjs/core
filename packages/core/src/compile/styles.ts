@@ -1169,6 +1169,7 @@ export function prepareStyles(
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::after`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:var(--s-sp)}`
     }
     // pulse: the animation is --s-pu, set by the block's layers; it plays, with the keyframes of the kinds the page uses, only for visitors who have not asked for less motion. --s-pu does not inherit, so a block that pulses only on another layer (hover, phone) never plays the pulse of a block around it.
+    const pulseClasses = new Set(clsOf(pulsing))
     if (pulsing.length)
       css += `@property --s-pu{syntax:"*";inherits:false}@media (prefers-reduced-motion: no-preference){${[
         ...pulseKinds,
@@ -1177,6 +1178,18 @@ export function prepareStyles(
         .join('')}${clsOf(pulsing)
         .map(c => `.${c}`)
         .join(',')}{animation:var(--s-pu)}}`
+    // the shorthand above would replace an appearAfter on the same block, so the two are listed together there
+    const both = [...appearing].flatMap(([vh, ids]) => {
+      const cls = clsOf(ids).filter(c => pulseClasses.has(c))
+      return cls.length ? [{ vh, cls }] : []
+    })
+    if (both.length)
+      css += `@media (prefers-reduced-motion: no-preference){@supports ${APPEAR_SUPPORT}{${both
+        .map(
+          ({ vh, cls }) =>
+            `${cls.map(c => `.${c}`).join(',')}{animation:var(--s-pu,none),${appearTrack()};animation-timeline:auto,scroll(root);animation-range:normal,${appearRange(vh)}}`,
+        )
+        .join('')}}}`
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')
@@ -1208,6 +1221,7 @@ export function prepareStyles(
       ),
     ),
     sideClasses: new Set(clsOf(sided.map(s => s.id))),
+    pulseClasses: new Set(clsOf(pulsing)),
     inlineRestores: new Set(
       all.filter(e => e.inline || e.extra?.restoresInline).map(e => e.cls),
     ),
