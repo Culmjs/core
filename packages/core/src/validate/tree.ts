@@ -6,6 +6,7 @@ import {
   type Decl,
   type Kind,
   type Node,
+  postedName,
   type Problem,
   type PropField,
   type SiteDocument,
@@ -1362,9 +1363,28 @@ const boundOk = (v: unknown) =>
       /^\d{4}-\d\d-\d\d$/.test(v) &&
       new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
 
-/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. */
-function checkField(w: Node, say: (message: string, path?: string) => void) {
+/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. A checkbox or radio in a static form posts under a name no other field there uses. */
+function checkField(e: Entry, say: (message: string, path?: string) => void) {
+  const w = e.w
   const p = isObj(w.props) ? w.props : {}
+  let form = e.parent
+  while (form && form.w.kind !== 'form') form = form.parent
+  if (
+    form &&
+    !isObj(form.w.live) &&
+    (p.input === 'checkbox' || p.input === 'radio')
+  ) {
+    let posts = 0
+    walk(form.w, f => {
+      if (f.kind === 'field' && postedName({ ...f.props }) === postedName(p))
+        posts++
+    })
+    if (posts > 1)
+      say(
+        `Another field of its form also posts as "${postedName(p)}"; a field posts under the name email, message or subject when it has it, and as "name" otherwise.`,
+        'props.name',
+      )
+  }
   if (
     (p.input === 'select' || p.input === 'radio') ===
     (p.options === undefined)
@@ -1649,7 +1669,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       !c.styles.shadows.some(x => x.id === pr.shadow)
     )
       say('Its shadow is not one this site has.', 'props.shadow')
-    if (w.kind === 'field') checkField(w, say)
+    if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
 

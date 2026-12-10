@@ -202,7 +202,7 @@ test('a checkbox or radio in the form refuses the tool with its own message, not
     form(
       'f',
       [
-        field('c', { input: 'checkbox', label: 'Agree' }),
+        field('c', { input: 'checkbox', name: 'subject', label: 'Agree' }),
         field('p', { input: 'password', label: 'Password' }),
       ],
       { tool: tool('go') },

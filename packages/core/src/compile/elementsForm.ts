@@ -230,14 +230,24 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
 }
 
 /** Takes the `name` off every control below, so a native submit would carry nothing. An element with the tag `keep` is no control and keeps its own. */
-function unname(nodes: (HtmlNode | string)[], keep?: string): void {
+function unname(
+  nodes: (HtmlNode | string)[],
+  keep?: string,
+  seq = { n: 0 },
+  group?: string,
+): void {
   for (const n of nodes)
     if (typeof n !== 'string') {
-      // a radio group needs one name to stay a group: its key, which a native submit never sends
-      if (n.attrs?.type === 'radio')
-        n.attrs.name = n.attrs['data-key'] ?? n.attrs.name
+      // a radio group needs one name to stay a group: its key, or one of its fieldset's own (no key starts with "_"); a native submit never sends it
+      if (n.attrs?.type === 'radio') n.attrs.name = n.attrs['data-key'] ?? group
       else if (n.attrs && n.tag !== keep) delete n.attrs.name
-      if (n.children) unname(n.children, keep)
+      if (n.children)
+        unname(
+          n.children,
+          keep,
+          seq,
+          n.tag === 'fieldset' ? `_${seq.n++}` : group,
+        )
     }
 }
 
@@ -305,7 +315,12 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       : undefined
   return el('label', attrs, [
     label,
-    name === 'message'
+    // a `message` is a textarea, as it always was, unless it is a date or has a bound, which a textarea cannot hold
+    name === 'message' &&
+    p.input !== 'date' &&
+    !bound('min') &&
+    !bound('max') &&
+    !bound('step')
       ? el('textarea', { ...input, rows: 3 })
       : {
           tag: 'input',

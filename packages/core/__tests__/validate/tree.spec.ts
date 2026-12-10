@@ -1427,6 +1427,41 @@ test('options need a select or radio, and each field bound needs the right input
   bad({ input: 'select', options: two, min: 1 }, 'props.min')
 })
 
+test('a checkbox or radio in a static form is refused when another field posts under its name; two text fields still share one', () => {
+  const fields = (...ps: object[]) =>
+    validateSite(
+      put({
+        id: 'fm',
+        kind: 'form',
+        name: 'fm',
+        slot: fs(),
+        props: { formId: 'f' },
+        children: ps.map((props, i) =>
+          n({ id: `a${i}`, kind: 'field', name: `a${i}`, slot: {}, props }),
+        ),
+      }),
+      reg,
+    ).map(p => [p.nodeId, p.path])
+  const radio = { input: 'radio', options: two, label: 'R' }
+  assert.deepEqual(fields(radio, radio), [
+    ['a0', 'props.name'],
+    ['a1', 'props.name'],
+  ])
+  assert.deepEqual(
+    fields({ name: 'name', label: 'N' }, { input: 'checkbox', label: 'Agree' }),
+    [['a1', 'props.name']],
+  )
+  // beta.3 accepted these, and still does
+  assert.deepEqual(fields({ label: 'A' }, { label: 'B' }), [])
+  assert.deepEqual(
+    fields(
+      { name: 'name', label: 'N' },
+      { name: 'subject', input: 'checkbox' },
+    ),
+    [],
+  )
+})
+
 test('the input style takes a background, text colour, edge colour and radius on a field, and nothing else', () => {
   const style = (input: unknown, kind = 'field') =>
     codes(

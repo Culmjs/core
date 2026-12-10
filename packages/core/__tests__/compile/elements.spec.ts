@@ -1039,6 +1039,39 @@ test('a live form keeps a radio group together under its key, and every other co
   assert.ok(!/name="subject"|name="who"/.test(out))
 })
 
+test('a live form gives each radio group with no key a name of its own, so two groups stay apart', () => {
+  const radio = (id: string) =>
+    n(id, 'field', { input: 'radio', options: opts, label: id })
+  const out = html(
+    n('fm', 'form', undefined, {
+      children: [radio('r1'), radio('r2')],
+      live: {} as never,
+    }),
+  )
+  const names = [...out.matchAll(/<input name="([^"]*)" type="radio"/g)].map(
+    m => m[1],
+  )
+  assert.equal(names.length, 4)
+  assert.equal(names[0], names[1])
+  assert.equal(names[2], names[3])
+  assert.notEqual(names[0], names[2])
+})
+
+test('a field named message is a textarea, as in beta.3, unless it is a date or has a bound', () => {
+  const msg = (p: object) => html(n('f', 'field', { name: 'message', ...p }))
+  for (const p of [{}, { input: 'number' }, { input: 'email' }])
+    assert.match(msg(p), /<textarea name="message"/, JSON.stringify(p))
+  assert.match(
+    msg({ input: 'date', min: '2026-01-01' }),
+    /<input name="message"[^>]* type="date" min="2026-01-01">/,
+  )
+  assert.match(msg({ input: 'date' }), /type="date"/)
+  assert.match(
+    msg({ input: 'number', min: 1, max: 5 }),
+    /<input name="message"[^>]* type="number" min="1" max="5">/,
+  )
+})
+
 test('details: summary, marker class, open, a group name', () => {
   const d = n(
     'd',
