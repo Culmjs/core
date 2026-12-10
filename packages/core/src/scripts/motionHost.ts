@@ -83,8 +83,7 @@ export function hostMotion(
   const disc = (o?: { disconnect(): void }): undefined => {
     if (o) o.disconnect()
   }
-  const hidden = (el: Element) =>
-    el.getClientRects ? !el.getClientRects().length : !area(rect(el))
+  const hidden = (el: Element) => !el.getClientRects().length
   const clock = (k: string) =>
     (w as Realm).CSS.supports('animation-timeline:' + k + '()')
   const attr = 'data-culm-motion',
@@ -116,7 +115,7 @@ export function hostMotion(
     const locate = (id?: number, anc?: boolean, r: Element = owner) =>
       id || anc ? r[anc ? 'closest' : 'querySelector']('.cm-e' + id) : r
     const child = interactive ? locate(s.child) : owner
-    if (!owner.animate || !owner.getBoundingClientRect || !child) return
+    if (!owner.animate || !child) return
     let entered: true | undefined
     const mount = (scope: AbortSignal) => {
       const on = (
@@ -132,7 +131,8 @@ export function hostMotion(
         x: number | undefined,
         duration = s.duration,
         restore: (() => void) | void,
-        sizes: ResizeObserver | undefined
+        sizes: ResizeObserver | undefined,
+        held: boolean | void
       let resume = entered ? Infinity : -1,
         runs = 0
       const animations: Animation[] = [],
@@ -209,6 +209,8 @@ export function hostMotion(
           ;[groups, restore] = measureLayers(owner as HTMLElement, s.text!)
           const words = groups('words'),
             ok = marked(!!words.size)
+          // a text that cannot be split moves itself, so its own first frame may hide it: once it plays in view, the observer no longer pauses it
+          if (!ok) held = scrub || !!visible
           let w0 = owner.clientWidth
           watchSize(() => {
             if (w0 !== owner.clientWidth) re()
@@ -321,10 +323,13 @@ export function hostMotion(
         if (scope.aborted) return
         if (ev)
           void ((ev as IntersectionObserverEntry[]).pop
-            ? (intersecting = (ev as IntersectionObserverEntry[]).pop()!
-                .isIntersecting)
+            ? (intersecting =
+                held ||
+                (ev as IntersectionObserverEntry[]).pop()!.isIntersecting)
             : cancel(syncView))
         visible = intersecting && !doc.hidden
+        // started out of sight: stand still, unmoved, until the text itself is seen
+        if (held === false) held = visible || stop()
         if (interactive && (scrub || layout) && !doc.hidden) {
           const setT = (t: Element | null) =>
             shifts.forEach(f => (f.target = t))

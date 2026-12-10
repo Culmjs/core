@@ -55,6 +55,7 @@ test('preference changes and abort restore the document; an entered owner never 
   }) as unknown as Window
   const owner = {
     getBoundingClientRect: rect,
+    getClientRects: () => [rect()],
     getAttribute: () =>
       JSON.stringify({
         trigger: 'enter-view',
@@ -107,6 +108,7 @@ test('aborting an active press preview cancels its tracks and detaches both inpu
     stops = 0
   const owner = Object.assign(new EventTarget(), {
     getBoundingClientRect: rect,
+    getClientRects: () => [rect()],
     getAttribute: () =>
       JSON.stringify({
         trigger: 'press',

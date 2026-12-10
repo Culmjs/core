@@ -4,7 +4,7 @@ import { HOST_LIMITS } from '../registry/limits.ts'
 import type { Registry } from '../registry/registry.ts'
 
 export const BUDGETS = {
-  /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, 20,112 then (the loop), and 20,443 in 0.0.1-beta.4 (a split keeps its kerning: the timeline grew by 323), so the largest page, 20,430 bytes, keeps 13 bytes of room. */
+  /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, 20,112 then (the loop), and 20,443 in 0.0.1-beta.4 (a split keeps its kerning, and a refused split still plays: the timeline grew by 336), so the largest page is 20,443 bytes, at the ceiling. */
   sharedScripts: 20_443,
   /** Live, nav, islands, pointer and tools together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
   appScripts: HOST_LIMITS.appScripts.from,
