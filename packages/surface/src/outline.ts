@@ -231,6 +231,9 @@ function nodeLine(t: string): NodeLine {
   return out
 }
 
+/** How an op line starts, the test `opLine` makes first: read alone on a line too long to parse. */
+const OP_HEAD = new RegExp(`^[~=*>%!-]${ID}(?: |$)`)
+
 /** An op line, `~ = * > - % !` and an id, as its core op. */
 function opLine(t: string): Rec | undefined {
   const m = new RegExp(`^([~=*>%!-])(${ID})(?: (.*))?$`, 's').exec(t)
@@ -479,7 +482,13 @@ export function openOutline(
     if (raw.length > MAX) {
       // an indented node line of a section already dropped is dropped with it, as decode does with a short one
       const t = text.replace(/^ +/, '')
-      if (skipping && t !== text && !/^[{&~=*>%!-]/.test(t))
+      if (
+        skipping &&
+        t !== text &&
+        t[0] !== '{' &&
+        t[0] !== '&' &&
+        !OP_HEAD.test(t)
+      )
         return void written++
       // as for a line the decoder cannot read: below a section's first line it drops the section
       if (/^ /.test(raw)) group = undefined
@@ -531,7 +540,10 @@ export function openOutline(
         else take(raw)
       }
       if (!halted && !dropping) buffer += chunk.slice(start)
-      if (!halted && buffer.length > MAX) {
+      // spaces alone do not say what the line is: past the limit, keep one more than it until another character comes
+      if (!halted && buffer.length > MAX && !/[^ ]/.test(buffer))
+        buffer = buffer.slice(0, MAX + 1)
+      else if (!halted && buffer.length > MAX) {
         take(buffer)
         buffer = ''
         dropping = true

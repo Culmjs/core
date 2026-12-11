@@ -974,3 +974,33 @@ test('an overlong node line in a section already dropped is dropped too, with no
     [3, true],
   ])
 })
+
+/** The results and the document of a source written in the chunks `parts`. */
+const streamed = (parts: string[]) => {
+  const m = make({ id: 's' })
+  const s = m.stream({ spelling: 'outline' })
+  const lines = parts.flatMap(p => s.write(p).lines)
+  lines.push(...s.close().lines)
+  return {
+    codes: codes({ lines }),
+    doc: JSON.stringify(m.state().document),
+  }
+}
+
+test('in a dropped section an over-long line is read as a short one would be: a line that is no op is dropped and counted', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const short = streamed([head + ' -$aaa\nHello\n'])
+  const long = streamed([
+    head + ' -$' + 'a'.repeat(MAX_REQUEST_CHARS) + '\nHello\n',
+  ])
+  assert.deepEqual(long, short)
+})
+
+test('a run of spaces past the limit waits for its first other character, whatever the chunks', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
+  const rest = '{"op":"remove","id":"a"}\nHello\n'
+  const whole = streamed([head + spaces + rest])
+  assert.deepEqual(streamed([head + spaces, rest]), whole)
+  assert.deepEqual(streamed([head, spaces, rest]), whole)
+})
