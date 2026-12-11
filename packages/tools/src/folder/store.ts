@@ -919,7 +919,12 @@ export async function fileStore(
                 links.add(p)
             }
           const expected = async (p: string) => {
-            const now0 = links.has(p) && start.get(p) ? await at(p) : undefined
+            // still the same link: one pointed elsewhere since is a person's save
+            const same =
+              links.has(p) &&
+              (await readlink(join(dir, p)).catch(() => undefined)) ===
+                linkAt.get(p)
+            const now0 = same && start.get(p) ? await at(p) : undefined
             if (now0)
               for (const d of done)
                 if (

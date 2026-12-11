@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { lstatSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import {
   mkdir,
   readFile,
@@ -623,3 +623,63 @@ for (const at of [4, 5, 6])
     )
     assert.equal(await readlink(join(effects, 'cloud.frag')), 'mist.frag')
   })
+
+test('a link a person points elsewhere during a restore, after the check, refuses it and is kept', async () => {
+  const dir = await copyFixture('site-basic')
+  await gpuFolder(dir, true)
+  const { registry } = await openProject(dir)
+  let relink = false
+  let moved = ''
+  const effects = join(dir, 'effects')
+  const store = await fileStore(dir, registry, {
+    after: n => {
+      if (n !== 6 || !relink) return
+      relink = false
+      // the first rename made one of the two links a file: point the other at it
+      const [first, other] = ['mist', 'cloud'].sort(a =>
+        lstatSync(join(effects, `${a}.frag`)).isSymbolicLink() ? 1 : -1,
+      )
+      if (lstatSync(join(effects, `${first}.frag`)).isSymbolicLink()) return
+      moved = other!
+      rmSync(join(effects, `${other}.frag`))
+      symlinkSync(`${first}.frag`, join(effects, `${other}.frag`))
+    },
+  })
+  const first = await store.head('s')
+  assert.ok('doc' in first)
+  const effect = (name: string) => ({
+    ...define,
+    effect: { ...mist, name, source: `// ${name}\n` + mist.source },
+  })
+  const saved = await apply(store, registry, {
+    site: 's',
+    key: 'three',
+    baseRevision: first.revision,
+    ops: [effect('cloud'), effect('storm'), attach],
+  })
+  assert.ok(saved.ok, JSON.stringify(saved))
+  // a hand save: storm has other bytes, and mist and cloud are links to it
+  await writeFile(join(effects, 'storm.frag'), '// hand\n' + mist.source)
+  for (const name of ['mist', 'cloud']) {
+    await rm(join(effects, `${name}.frag`))
+    await symlink('storm.frag', join(effects, `${name}.frag`))
+  }
+  const h = await store.head('s')
+  assert.ok('doc' in h)
+  relink = true
+  const r = await restore(store, registry, {
+    site: 's',
+    key: 'restore',
+    to: saved.revision,
+    baseRevision: h.revision,
+  })
+  assert.ok(moved, 'a link was renamed first')
+  assert.ok(
+    !r.ok && r.problems[0].code === 'SOURCE_CONFLICT',
+    JSON.stringify(r),
+  )
+  assert.equal(
+    await readlink(join(effects, `${moved}.frag`)),
+    `${moved === 'cloud' ? 'mist' : 'cloud'}.frag`,
+  )
+})
