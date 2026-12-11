@@ -297,13 +297,12 @@ test('a line the decoder cannot read is refused by the surface with its own code
     [2, 'INVALID_OPERATION'],
     // read as a button with the settings pay and now: the surface refuses them
     [3, 'INVALID_NODE'],
-    // a capitalised line is a text node, by the grammar
-    [4, true],
+    // a capitalised line is a text node, by the grammar; its section holds line 5, indented under nothing, so it is refused
     [5, 'INVALID_OPERATION'],
     [6, 'INVALID_OPERATION'],
     [7, 'INVALID_OPERATION'],
   ])
-  assert.deepEqual(r.counts, [1, 6])
+  assert.deepEqual(r.counts, [0, 6])
 })
 
 test('a cut last line is read at close', () => {
@@ -610,9 +609,9 @@ test('a stream cut anywhere gives the same results as one write', () => {
 })
 
 test('a $__proto__ setting is refused, never taken as the node prototype', () => {
+  // one refusal: the line below belongs to the refused section
   assert.deepEqual(codes(run('box $__proto__={"children":[]}\n Hello\n')), [
     [1, 'INVALID_OPERATION'],
-    [2, 'INVALID_OPERATION'],
   ])
 })
 
@@ -834,6 +833,40 @@ test('a refused section sends none of its style and action ops', () => {
   assert.ok(!messages(r).some(m => /No node/.test(m)))
 })
 
+test('a bad line refuses its section and the lines below it, once, and the next section is read afresh', () => {
+  const src = [
+    'column.a',
+    ' text Revenue',
+    ' -$184,600',
+    ' text.late Later',
+    '  text.deep Deeper',
+    'column.b',
+    ' text Fine',
+    '',
+  ].join('\n')
+  const r = run(src)
+  // no add for the first section, one refusal naming line 3, nothing for lines 4 and 5, the next section whole
+  assert.deepEqual(codes(r), [
+    [3, 'INVALID_OPERATION'],
+    [6, true],
+  ])
+  assert.deepEqual(r.counts, [1, 1])
+  assert.ok(!messages(r).some(m => /under nothing/.test(m)))
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write(src)
+  s.close()
+  const doc = JSON.stringify(mine.state().document)
+  assert.ok(!doc.includes('Revenue') && !doc.includes('Later'))
+  assert.ok(doc.includes('Fine'))
+  // the dropped section's nodes still count, so an unnamed node after it is n<written + 1>
+  const ids = run('column.a\n text A\n -$1\n text B\ntext.after Z\n')
+  assert.deepEqual(codes(ids), [
+    [3, 'INVALID_OPERATION'],
+    [5, true],
+  ])
+})
+
 test('a line the decoder cannot read is refused with its own reason, not read as JSON', () => {
   const two = run('text.t "a" "b"\n')
   assert.equal(two.lines.length, 1)
@@ -849,10 +882,7 @@ test('a line the decoder cannot read is refused with its own reason, not read as
     ],
   )
   const col = run('column.c\n -12% latency\n')
-  assert.deepEqual(codes(col), [
-    [1, true],
-    [2, 'INVALID_OPERATION'],
-  ])
+  assert.deepEqual(codes(col), [[2, 'INVALID_OPERATION']])
   assert.ok(messages(col)[0]!.endsWith(QUOTES))
   const bare = run('c7g-ingress\n')
   assert.equal(bare.lines.length, 1)

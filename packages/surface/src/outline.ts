@@ -315,6 +315,8 @@ export function openOutline(
     }
   })
   let group: Group | undefined
+  // set by a refused line: the rest of its section is read and dropped, not applied or refused line by line
+  let skipping = false
   let halted: Problem | undefined
   let closed = false
   let step: StreamStep = { lines: [], patches: [] }
@@ -399,6 +401,12 @@ export function openOutline(
   const decode = (text: string, at: number) => {
     const depth = /^ */.exec(text)![0].length
     const t = text.slice(depth)
+    if (skipping) {
+      // an indented node line belongs to the refused section; anything else ends it
+      if (depth && t[0] !== '{' && t[0] !== '&' && !opLine(t))
+        return void written++
+      skipping = false
+    }
     if (t[0] === '{') {
       flush()
       return void send(text, at)
@@ -476,7 +484,10 @@ export function openOutline(
     try {
       decode(text, at)
     } catch (e) {
-      flush()
+      // a section is applied whole or not at all: a bad line below its first drops it. A bad first line has no group yet
+      if (/^ /.test(text)) group = undefined
+      else flush()
+      skipping = true
       if (e instanceof Refusal) refuse(e.problem, at)
       else {
         // a line the decoder cannot read is refused here with the reason, not passed on to be misread as JSON
