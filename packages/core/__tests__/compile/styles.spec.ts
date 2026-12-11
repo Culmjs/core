@@ -949,7 +949,7 @@ test("a menu's current layer lands on its current link", () => {
       props: { which: 'menu' },
       style: { current: { color: 'brand' } },
     }),
-    /\.c\d+ :where\(\[aria-current="page"\]\)\{color:/,
+    /\.c\d+ a\[aria-current="page"\]\{color:/,
   )
 })
 
@@ -2830,4 +2830,49 @@ test("a field's input border survives a centred base bg", () => {
     control({ base: { bg: 'brand', input: { border: 'ink' } } }),
     /border:0/,
   )
+})
+
+/** The selector's weight as [ids, classes, types]: `:where()` weighs nothing; a class, attribute or pseudo-class is a class. */
+const weight = (sel: string): [number, number, number] => {
+  const s = sel.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '')
+  const count = (re: RegExp) => (s.match(re) ?? []).length
+  return [
+    count(/#[\w-]+/g),
+    count(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g),
+    count(/(?:^|[\s>+~])[a-z][\w-]*/g),
+  ]
+}
+const wins = (a: string, b: string) => {
+  const [x, y] = [weight(a), weight(b)]
+  const at = x.findIndex((n, i) => n !== y[i])
+  return at >= 0 && x[at]! > y[at]!
+}
+
+test('a fixed-dark page declares color-scheme dark', () => {
+  assert.match(BASE_CSS, /\.s-site\.s-scheme-dark\{[^}]*color-scheme:dark/)
+})
+
+test('the submit button follows the look radius', () => {
+  assert.match(
+    BASE_CSS,
+    /form button\[type=submit\]\)\{[^}]*border-radius:var\(--s-radius,6px\)/,
+  )
+})
+
+test("a menu's current colour beats its link colour, by weight and not by order", () => {
+  const css = compileFor({
+    kind: 'menu',
+    props: { which: 'menu', links: 'inherit', currentMark: 'dot' },
+    style: { current: { color: 'brand' } },
+  })
+  const rule = (re: RegExp) => css.match(re)!
+  const link = rule(/(\.c\d+ a)\{color:inherit\}/)[1]!
+  const current = rule(/(\.c\d+ [^{,]*aria-current[^{,]*)\{color:/)[1]!
+  assert.ok(wins(current, link), `${current} vs ${link}`)
+  // the weighing itself: a tie is not a win
+  assert.ok(!wins('.c a:where([aria-current="page"])', '.c a'))
+  assert.ok(wins('.c a[aria-current="page"]', '.c a'))
+  // the current marks still apply
+  assert.match(css, /a\[aria-current=page\]/)
+  assert.match(css, /--dot-x/)
 })

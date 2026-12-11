@@ -33,14 +33,18 @@ const kids = (e: HtmlNode): Child[] =>
 const isEl = (c: unknown): c is HtmlNode =>
   typeof c === 'object' && c !== null && typeof (c as HtmlNode).tag === 'string'
 const hidden = (e: HtmlNode) =>
-  e.raw !== undefined || SKIP.has(e.tag) || attr(e, 'aria-hidden') === 'true'
+  e.raw !== undefined ||
+  SKIP.has(e.tag) ||
+  attr(e, 'aria-hidden') === 'true' ||
+  attr(e, 'hidden') !== undefined
 /** A string child, escaped; a space at either end is kept as one space so words next to inline tags stay apart. */
 const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
-const isA = (c: unknown): boolean => isEl(c) && c.tag === 'a'
-/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together. */
+const isInline = (c: unknown): boolean => isEl(c) && INLINE.has(c.tag)
+/** One space before an inline element that follows one, so `[A](x)[B](y)` and `<span>12</span><span>k</span>` are not run together.
+ * Text next to an element is never parted: a bold letter inside a word leaves the word whole. */
 const gap = (cs: Child[], i: number) =>
-  isA(cs[i]) && isA(cs[i - 1]) ? ' ' : ''
+  isInline(cs[i]) && isInline(cs[i - 1]) ? ' ' : ''
 const tidy = (s: string) => s.replace(/ {2,}/g, ' ').trim()
 const dest = (href: string) =>
   `<${href.replace(/[<>\s\\|]/g, encodeURIComponent)}>`

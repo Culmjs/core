@@ -140,6 +140,8 @@ export type CompiledPage =
       scripts: PageScript[]
       assets?: CompiledAsset[]
       gpu?: { usesWasm: boolean }
+      /** Present when the page writes the scheme restore script inline, which `scripts` does not list. */
+      scheme?: true
       /** The embed providers the page uses. */
       embeds: string[]
       /** Present when the page draws an in-page island that reads its own site: the site policy then has `'self'` in `connect-src`. */
@@ -1098,6 +1100,7 @@ export function build(
     html,
     css,
     scripts,
+    ...(scheme && { scheme: true as const }),
     embeds: [...embeds],
     ...(fetchSelf && { fetch: 'self' as const }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),

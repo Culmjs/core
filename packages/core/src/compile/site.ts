@@ -3,6 +3,7 @@ import { llmsIndex, twinPath } from './llms.ts'
 import { writeMarkdown } from './markdown.ts'
 import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
+import { SCHEME_SCRIPT } from '../scripts/scriptsMin.ts'
 import { byteLength, type PageStats } from './budgets.ts'
 import { withPolicy } from './gpuPolicy.ts'
 import { formSource, policyHeader, sitePolicy } from './policy.ts'
@@ -162,6 +163,8 @@ export function compileSite(
       if (s.code !== undefined) price(s.name, byteLength(s.code), page.id)
       else if ('bytes' in s && s.bytes !== undefined)
         price(s.name, s.bytes as number, page.id)
+    // the scheme restore is written into the page, not listed in `scripts`
+    if (r.scheme) price('scheme', byteLength(SCHEME_SCRIPT), page.id)
     for (const asset of r.assets ?? []) {
       assets.set(asset.path, asset.content)
       price(

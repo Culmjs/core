@@ -42,14 +42,14 @@ Links are root-relative because no setting names the site's address. Characters 
 
 ## What a twin leaves out
 
-A twin is the page's text and structure: headings, paragraphs, lists, tables, code blocks (a `pre`), links and the text of buttons and labels. Two links that follow each other are written with one space between them. It leaves out:
+A twin is the page's text and structure: headings, paragraphs, lists, tables, code blocks (a `pre`), links and the text of buttons and labels. Two inline elements that follow each other (two links, two spans) are written with one space between them; text next to an element is not parted, so a bold letter inside a word leaves the word whole, and two styled runs of one word with no text between them are written as two words. It leaves out:
 
 - **Live content.** A node that reads a live source (a list or a table; a live form is written the same way in the code, but no test covers it) is written as a line `Live content: <source>`, naming the source and not showing any row. A published live page holds no rows anyway; they come from the backend when the page runs.
 - **Nodes hidden on every layout.** The page does not draw them, so the twin does not hold them. A node hidden on the phone only is still in the twin.
 - **Styling.** No colour, size, spacing or layout.
 - **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
 - **Images, as their alt text.** An image is written as `Image: <alt>`, and nothing if it has no alt text.
-- Inputs, selects, text areas, scripts, styles, SVG and anything marked `aria-hidden`.
+- Inputs, selects, text areas, scripts, styles, SVG and anything marked `aria-hidden` or `hidden`.
 
 A value from the site's own data (`data-v-text`) is written as `Site value: <text>`.
 

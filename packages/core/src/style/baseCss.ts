@@ -21,7 +21,7 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [
     '.s-site{--s-brand:var(--s-brand-l);--s-ink:var(--s-ink-l);--s-bg:var(--s-bg-l)}',
   ],
-  [`.s-site.s-scheme-dark{${SCHEME_D}}`],
+  [`.s-site.s-scheme-dark{color-scheme:dark;${SCHEME_D}}`],
   [`@media (prefers-color-scheme: dark){.s-site.s-scheme-auto{${SCHEME_D}}}`],
   [
     '.s-site{--s-muted:color-mix(in srgb,var(--s-ink) var(--s-muted-ink,66%),var(--s-bg));--s-line:color-mix(in srgb,var(--s-ink) 14%,var(--s-bg));background:var(--s-bg);color:var(--s-ink);font:calc(15px*var(--s-scale,1))/1.6 var(--s-body);min-height:100vh;min-height:100dvh;position:relative;overflow-x:clip;display:flex;flex-direction:column}',
@@ -110,7 +110,7 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [':where(.s-site) :where(input,select,textarea){font:inherit}'],
   // A form's own button reads as a button: a line round it, room inside and a faint fill, all from the text colour so any look keeps its own.
   [
-    ':where(.s-site) :where(form button[type=submit]){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.6em 1.2em;border:1px solid currentColor;border-radius:6px;background:color-mix(in srgb,currentColor 8%,transparent);font-weight:600}',
+    ':where(.s-site) :where(form button[type=submit]){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.6em 1.2em;border:1px solid currentColor;border-radius:var(--s-radius,6px);background:color-mix(in srgb,currentColor 8%,transparent);font-weight:600}',
     'form',
   ],
   [

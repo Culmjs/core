@@ -318,3 +318,33 @@ test('writeMarkdown writes a table with more rows than a call takes arguments', 
   const md = write(t)
   assert.ok(md.includes('| H |\n| --- |\n| x |'))
 })
+
+test('writeMarkdown skips an element with the hidden attribute', () => {
+  assert.equal(
+    write(
+      el('div', null, el('p', null, 'shown'), el('p', { hidden: '' }, 'gone')),
+    ),
+    '# T\n\nshown\n',
+  )
+  assert.equal(
+    write(el('p', null, 'a', el('span', { hidden: true }, 'x'), 'b')),
+    '# T\n\nab\n',
+  )
+})
+
+test('writeMarkdown keeps adjacent inline elements apart, and a word split by an element whole', () => {
+  assert.equal(
+    write(el('p', null, el('span', null, '12'), el('span', null, 'k'))),
+    '# T\n\n12 k\n',
+  )
+  // one space, not two, when a side already has one
+  assert.equal(
+    write(el('p', null, el('b', null, 'a '), el('i', null, 'b'))),
+    '# T\n\na b\n',
+  )
+  // text next to an element is the same word: a bold letter does not split it
+  assert.equal(
+    write(el('p', null, 'W', el('b', null, 'o'), 'rd')),
+    '# T\n\nWord\n',
+  )
+})

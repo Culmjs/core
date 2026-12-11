@@ -16,6 +16,7 @@ import {
 import { counter, island, registryWith } from '../islandKit.ts'
 import {
   beta3,
+  BETA5,
   featuresDoc,
   listDoc,
   PAGES,
@@ -56,8 +57,14 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
   // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
-  assert.equal(baseCss(all), was.slice(0, at) + FORM_LINK + was.slice(at))
-  assert.equal(baseCss(all).length, was.length + FORM_LINK.length)
+  assert.equal(
+    baseCss(all),
+    BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)),
+  )
+  assert.equal(
+    baseCss(all).length,
+    was.length + FORM_LINK.length + 'color-scheme:dark;'.length + 16,
+  )
 })
 
 test('a page writes only the base groups its markup uses', () => {
@@ -122,8 +129,9 @@ test('a page that draws an island, or carries a host script, keeps every base gr
 test('a page with no group writes the core only', () => {
   const css = styleOf(pageOf(siteWith([])))
   const core = baseCss(new Set())
-  assert.equal(Buffer.byteLength(core), 4505 - 2392)
-  assert.equal(Buffer.byteLength(core), 2113)
+  // beta.3's core, and the 18 B of `color-scheme:dark;` the dark scheme rule has since
+  assert.equal(Buffer.byteLength(core), 4505 - 2392 + 18)
+  assert.equal(Buffer.byteLength(core), 2131)
   // no font faces on this page: the style starts with the core rules
   assert.ok(css.startsWith(core))
   assert.ok(css.indexOf(CORE_FIRST) === 0)

@@ -32,7 +32,7 @@ const file = (s: CompiledSite, path: string) =>
 const NAV = '<script defer src="/_culm/nav.js"'
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const PLAIN_SWAP_SHA =
-  '8bbfa9715ceaa56b346402a28fc45c0d2e7da629b93ff3d1496fc2586e52b2c0'
+  'a32c509bfb1897d9672544e18c61f95bed40899df4702d8db989bfae0d28fbcf'
 
 test('a page that loads in full (a scheme button) loads no nav.js', () => {
   const r = page(swap([btn('b', { scheme: 'toggle' })]))

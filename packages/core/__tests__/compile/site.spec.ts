@@ -6,9 +6,11 @@ import type { KindSpec } from '../../src/document/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import { BASE_SCRIPT, STATES_SCRIPT } from '../../src/scripts/index.ts'
+import { SCHEME_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import {
   agentRegistry,
   DEMO_PLUGIN,
+  itemsRegistry,
   node,
   pressTool,
   projectsList,
@@ -338,4 +340,24 @@ test('the tool script is one manifest row with the pages that carry it; the page
   const bad = compileSite({ ...doc, pages: [] }, { registry })
   assert.ok(bad.problems.length)
   assert.deepEqual(bad.toolPages, [])
+})
+
+test('the manifest counts the inline scheme script, on the page that has one', () => {
+  const doc = twoPages(
+    [
+      {
+        ...node('sw', 'button'),
+        props: { label: 'Theme' },
+        on: [{ on: 'click', do: { scheme: 'toggle' } }],
+      },
+    ],
+    [text('plain', 'Plain')],
+  )
+  const out = compileSite(doc, { registry: itemsRegistry() })
+  assert.deepEqual(out.problems, [])
+  const scheme = out.manifest.scripts.filter(s => s.name === 'scheme')
+  assert.deepEqual(
+    scheme.map(s => [s.bytes, s.pages]),
+    [[byteLength(SCHEME_SCRIPT), [doc.pages[0].id]]],
+  )
 })

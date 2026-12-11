@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { beta3, PAGES, pageOf } from '../__tests__/compile/cssSize.fixtures.ts'
+import {
+  beta3,
+  BETA5,
+  PAGES,
+  pageOf,
+} from '../__tests__/compile/cssSize.fixtures.ts'
 import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
 
 let browser: Browser
@@ -51,7 +56,7 @@ test('every page draws as in beta.3', async () => {
     const open = 'open' in page ? page.open : undefined
     for (const width of [1280, 390]) {
       for (const scheme of ['light', 'dark'] as const) {
-        const was = await computedAll(beta3(name), width, scheme, open)
+        const was = await computedAll(BETA5(beta3(name)), width, scheme, open)
         const now = await computedAll(
           pageOf(page.doc(), page.mode),
           width,

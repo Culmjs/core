@@ -1162,7 +1162,8 @@ export function prepareStyles(
     for (const [v, tail] of STATE_SEL)
       css += rules(v, (c, k, pressed) =>
         v === 'current' && k === 'menu'
-          ? `.${c} ${tail}`
+          ? // the link rule `.c a{color:inherit}` weighs (0,1,1): the current layer must weigh more, not follow it
+            `.${c} a[aria-current="page"]`
           : v === 'current' && pressed
             ? `.${c}${PRESSED_SEL}`
             : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
