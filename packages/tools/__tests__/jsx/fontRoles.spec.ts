@@ -84,3 +84,34 @@ test('a font a later edit of the same batch uses stays in the list when an earli
   const op = r.ops.find(o => o.op === 'setFonts') as Fonts | undefined
   assert.ok(op?.fonts.includes('up:roboto-slab'), JSON.stringify(op))
 })
+
+test("a preset that keeps its own font has its weight asked of that font's family", () => {
+  const doc = {
+    ...emptySite('Ada', LOOK),
+    styles: {
+      ...STYLES,
+      text: [
+        ...STYLES.text,
+        {
+          id: 'title',
+          name: 'Title',
+          decl: { font: 'up:lato' as const, weight: 900 as const },
+        },
+      ],
+    },
+  }
+  const r = buildWrite(
+    doc,
+    createRegistry(),
+    {
+      page: 'home',
+      jsx: '<Site fonts={{ body: "google:Lato" }} /><Text>Hi</Text>',
+    },
+    { fetchFonts: true },
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const lato = setFonts(r)!.fonts.find(
+    f => (f as { google?: string }).google === 'Lato',
+  ) as { weights: number[] }
+  assert.ok(lato.weights.includes(900), `${lato.weights}`)
+})

@@ -140,6 +140,7 @@ function siteOps(
   doc: SiteDocument,
   weights: (
     refs: Record<string, 'heading' | 'body'>,
+    moved: (t: { id: string }) => unknown,
   ) => Record<'heading' | 'body', number[]>,
   theme?: unknown,
   conv: {
@@ -254,7 +255,7 @@ function siteOps(
         list.push(f)
       }
     }
-    const wt = weights(roles)
+    const wt = weights(roles, presetRole)
     for (const [entry, role] of later) entry.weights = wt[role]
     for (const k of Object.keys(fonts))
       if (!FONT_ROLES.some(([role]) => role === k))
@@ -406,14 +407,17 @@ function weightsByRole(wants: Want[], doc: SiteDocument) {
       walk(w.children, refs)
     }
   }
-  return (refs: Record<string, 'heading' | 'body'>) => {
+  return (
+    refs: Record<string, 'heading' | 'body'>,
+    moved: (t: { id: string }) => unknown,
+  ) => {
     walk(wants, refs)
-    for (const t of doc.styles?.text ?? [])
-      if (ok(t.decl.weight))
-        // the same roles a theme font moves the presets by
-        found[/^(h[1-6]|title|heading)$/.test(t.id) ? 'heading' : 'body'].add(
-          t.decl.weight,
-        )
+    for (const t of doc.styles?.text ?? []) {
+      // the same roles a theme font moves the presets by; a preset left on its own font weighs on that font
+      const own = /^(h[1-6]|title|heading)$/.test(t.id) ? 'heading' : 'body'
+      const role = moved(t) || !t.decl.font ? own : refs[t.decl.font]
+      if (role && ok(t.decl.weight)) found[role].add(t.decl.weight)
+    }
     const sorted = (x: Set<number>) => [...x].sort((a, b) => a - b)
     return { heading: sorted(found.heading), body: sorted(found.body) }
   }
