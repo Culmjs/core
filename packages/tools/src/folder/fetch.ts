@@ -364,6 +364,12 @@ async function stage(dir: string, got: Fetched[]) {
     for (const m of made.splice(0))
       await rm(m, { recursive: true, force: true })
   }
+  /** The commit did not land: drop the staged folders and the new families this write created. */
+  const created: string[] = []
+  const undo = async () => {
+    made.push(...created.splice(0))
+    await drop()
+  }
   const staged = got.map(g => {
     const tmp = join(root, `.fetch-${randomUUID()}`)
     made.push(tmp)
@@ -382,12 +388,23 @@ async function stage(dir: string, got: Fetched[]) {
         `${JSON.stringify(g.font, null, 2)}\n`,
       )
     }
+    // a new family goes in under its name now: no document names it before the commit lands
+    for (const x of staged) {
+      const to = join(root, x.g.slug)
+      if (await plain(to)) continue
+      await rename(x.tmp, to)
+      made.splice(made.indexOf(x.tmp), 1)
+      created.push(to)
+      x.tmp = ''
+    }
   } catch (e) {
-    await drop()
+    await undo()
     throw e
   }
+  /** A replaced family's files wait in their `.fetch-*` folder until this. */
   const swap = async () => {
     for (const { g, tmp } of staged) {
+      if (!tmp) continue
       const to = join(root, g.slug)
       if (await plain(to)) {
         const old = join(root, `.old-${randomUUID()}`)
@@ -397,7 +414,7 @@ async function stage(dir: string, got: Fetched[]) {
       await rename(tmp, to)
     }
   }
-  return { swap, drop }
+  return { swap, drop, undo }
 }
 
 // ---- icons ----
@@ -794,8 +811,9 @@ export async function fetchFor(
     const s = staged
     staged = undefined
     if (!s) return
+    if (!landed) return s.undo()
     try {
-      if (landed) await s.swap()
+      await s.swap()
     } finally {
       // the commit stands whatever is left here: what could not be removed is only a dot-folder
       await s.drop().catch(() => {})

@@ -1,10 +1,18 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'jsonc-parser'
 import { compileSite } from '@culmjs/core'
-import { apply, type Op } from '@culmjs/core/ops'
+import { apply, type Op, type SiteStore } from '@culmjs/core/ops'
 import { copyFixture } from '../fixtures.ts'
 import { fileStore } from '../../src/folder/store.ts'
 import { edit } from '../cuj/kit.ts'
@@ -915,4 +923,109 @@ test('a font fetched again for a refused commit leaves the fonts folder byte for
   )
   assert.deepEqual(await bytes(), before)
   assert.deepEqual(await readdir(join(dir, 'fonts')), listed)
+})
+
+/** An MCP client on `dir` whose store's commit is `commit`, given the real one. */
+const servedWith = async (
+  dir: string,
+  commit: (
+    real: SiteStore['commit'],
+    ...a: Parameters<SiteStore['commit']>
+  ) => ReturnType<SiteStore['commit']>,
+) => {
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  const real = options.store.commit.bind(options.store)
+  return connectClient(
+    createMcpServer({
+      ...options,
+      store: { ...options.store, commit: (s, c) => commit(real, s, c) },
+    }),
+  )
+}
+
+/** Every file under `dir`, with its bytes. */
+const tree = async (dir: string): Promise<Record<string, string>> => {
+  const out: Record<string, string> = {}
+  for (const e of await readdir(dir, { recursive: true, withFileTypes: true }))
+    if (e.isFile()) {
+      const p = join(e.parentPath, e.name)
+      out[p.slice(dir.length)] = (await readFile(p)).toString('base64')
+    }
+  return out
+}
+
+test('a new family is in fonts/ under its own name before the commit lands', async () => {
+  const dir = await copyFixture('site-basic')
+  let during: string[] = []
+  const call = await servedWith(dir, async (real, s, c) => {
+    // what a crash right after the commit would leave
+    const r = await real(s, c)
+    during = await readdir(join(dir, 'fonts/roboto-slab')).catch(() => [])
+    return r
+  })
+  const n = (await call('describe')).json.revision as number
+  const r = await call('apply', {
+    baseRevision: n,
+    key: 'new',
+    ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.ok(during.includes('font.json'), `${during}`)
+})
+
+test('a new family fetched for a refused commit leaves fonts/ byte for byte as it was', async () => {
+  const dir = await copyFixture('site-basic')
+  await mkdir(join(dir, 'fonts'), { recursive: true })
+  const before = await tree(join(dir, 'fonts'))
+  const listed = await readdir(join(dir, 'fonts'))
+  const call = await servedWith(
+    dir,
+    async () => ({ ok: false, code: 'SOURCE_CONFLICT' }) as const,
+  )
+  const n = (await call('describe')).json.revision as number
+  const r = await call('apply', {
+    baseRevision: n,
+    key: 'refused',
+    ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
+  })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.ok(fake.hits.length > 0, 'it fetched')
+  assert.deepEqual(await readdir(join(dir, 'fonts')), listed)
+  assert.deepEqual(await tree(join(dir, 'fonts')), before)
+})
+
+test('a commit that lands stays a success when the old files of the family it replaced cannot be moved away', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const amiri = (w: number) => [
+    { op: 'setFonts', fonts: [{ google: 'Amiri', weights: [w] }] },
+  ]
+  assert.equal(
+    (await call('apply', { baseRevision: n, key: 'a', ops: amiri(400) })).error,
+    false,
+  )
+  const fonts = join(dir, 'fonts')
+  const locked = await servedWith(dir, async (real, s, c) => {
+    const r = await real(s, c)
+    // the swap after the commit now fails: nothing under fonts/ can be renamed
+    await chmod(fonts, 0o555)
+    return r
+  })
+  try {
+    const r = await locked('apply', {
+      baseRevision: n + 1,
+      key: 'b',
+      ops: amiri(700),
+    })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+  } finally {
+    await chmod(fonts, 0o755)
+  }
 })
