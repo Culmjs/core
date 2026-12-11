@@ -2501,3 +2501,13 @@ test('a heading with vowel marks is judged on its code points, as the probe coun
   assert.deepEqual(ids(at(head + ' الْمُسْتَشْفَى', 14), 'orphan-heading'), ['h'])
   assert.deepEqual(ids(at(head + ' عَادَ إِلَى الْبَيْتِ', 15), 'orphan-heading'), [])
 })
+
+test('fonts findings for two scripts in one node have two keys', () => {
+  const root = page(text('a', 'مرحبا שלום'))
+  const doc = docOf(root, { fonts: ['up:amiri'] })
+  const f = run([], root, { doc, held: heldFont(undefined) }).filter(
+    x => x.check === 'fonts',
+  )
+  assert.equal(f.length, 2)
+  assert.equal(new Set(f.map(x => x.key)).size, 2)
+})

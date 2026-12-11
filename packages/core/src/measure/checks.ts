@@ -182,8 +182,10 @@ export const FIX: Partial<Record<CheckId, string>> = {
     'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs, replacing its files. If a held file already has the script, give its entry in font.json a `range` that holds it instead.',
 }
 
+/** A finding's identity across runs. A `fonts` finding also names its script (`observed`), so one node's two scripts are two findings. */
 export function findingKey(
-  f: Pick<Finding, 'check' | 'page' | 'nodes' | 'width' | 'theme' | 'dir'>,
+  f: Pick<Finding, 'check' | 'page' | 'nodes' | 'width' | 'theme' | 'dir'> &
+    Partial<Pick<Finding, 'observed'>>,
 ): string {
   return [
     f.check,
@@ -192,6 +194,7 @@ export function findingKey(
     f.width,
     f.theme,
     f.dir,
+    ...(f.check === 'fonts' ? [f.observed] : []),
   ].join('|')
 }
 
@@ -288,7 +291,7 @@ export function runChecks(input: Input): Finding[] {
       ...(cause ? { cause } : {}),
       ...(fix ? { fix } : {}),
       message,
-      key: findingKey({ check, page, nodes, ...cell, dir }),
+      key: findingKey({ check, page, nodes, ...cell, dir, observed }),
     })
 
   // Centred on purpose: the block's style places or aligns it in the centre, or its parent centres its children.
