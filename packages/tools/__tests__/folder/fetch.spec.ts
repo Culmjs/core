@@ -904,3 +904,27 @@ test('a held family is fetched again when an asked weight has the script only in
     `${await readdir(join(dir, 'fonts/amiri'))}`,
   )
 })
+
+test('writes to one family at the same time keep every entry in font.json', async () => {
+  for (let round = 0; round < 5; round++) {
+    const { dir, doc, o } = await site()
+    await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+    const held = (await openProject(dir)).loaded.doc!
+    const asks = [[100], [300], [700], [900]]
+    const ds = (await Promise.all(
+      asks.map(weights =>
+        fetchFor(dir, held, set({ google: 'Lato', weights }), o, true),
+      ),
+    )) as Deferred[]
+    // every publish reads font.json while the others are writing it
+    await Promise.all(ds.map(d => d.publish!()))
+    const f = checkSiteFont(
+      JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+    )!
+    assert.deepEqual(
+      [...new Set(f.files.map(x => x.weight))].sort((a, b) => +a - +b),
+      [100, 300, 400, 700, 900],
+      `round ${round}`,
+    )
+  }
+})

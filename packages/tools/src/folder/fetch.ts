@@ -359,6 +359,24 @@ const plain = async (p: string) => {
   }
 }
 
+/** Runs `fn` holding the lock folder `at`; a lock older than 10 s is left by a write that stopped, and is taken over. */
+async function locked(at: string, fn: () => Promise<void>) {
+  for (let tries = 0; ; tries++)
+    try {
+      await mkdir(at)
+      break
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'EEXIST') throw e
+      if (tries === 500) await rm(at, { recursive: true, force: true })
+      await new Promise(r => setTimeout(r, 20))
+    }
+  try {
+    await fn()
+  } finally {
+    await rm(at, { recursive: true, force: true })
+  }
+}
+
 /**
  * Writes the fetched families, adding only: a new family is built whole in a temporary folder and renamed in; a held one gains the
  * files it lacks, and font.json gains their entries. No file in fonts/ is replaced or removed, so a write refused after this, or
@@ -402,21 +420,23 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
     if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
     for (const [name, bytes] of g.woff2)
       if (!has.has(name)) await put(join(to, name), bytes)
-    // read again just before writing, so entries another write added since are kept
-    const now = checkSiteFont(
-      await readFile(join(to, 'font.json'), 'utf8')
-        .then(t => JSON.parse(t) as unknown)
-        .catch(() => undefined),
-    )
-    const files = now?.files ?? []
-    const named = new Set(files.map(f => f.file))
-    await put(
-      join(to, 'font.json'),
-      json({
-        ...(now ?? g.font),
-        files: [...files, ...g.font.files.filter(f => !named.has(f.file))],
-      }),
-    )
+    // under the family's lock, so two writes to one family keep each other's entries
+    await locked(join(root, `.lock-${g.slug}`), async () => {
+      const now = checkSiteFont(
+        await readFile(join(to, 'font.json'), 'utf8')
+          .then(t => JSON.parse(t) as unknown)
+          .catch(() => undefined),
+      )
+      const files = now?.files ?? []
+      const named = new Set(files.map(f => f.file))
+      await put(
+        join(to, 'font.json'),
+        json({
+          ...(now ?? g.font),
+          files: [...files, ...g.font.files.filter(f => !named.has(f.file))],
+        }),
+      )
+    })
   }
 }
 
