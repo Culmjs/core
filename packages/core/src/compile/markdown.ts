@@ -4,7 +4,8 @@ import type { HtmlNode } from './html.ts'
  * Author text as Markdown that a parser reads as that text and nothing else: no link, image, heading, list, quote, code, table,
  * autolink or raw HTML. Every ASCII punctuation character is backslash-escaped (CommonMark allows it for each), `:` and `@` are
  * written as character references so no literal autolink (`https://`, `a@b.co`) is left in the source, and each run of whitespace,
- * newlines included, is one space with none leading or trailing.
+ * newlines included, is one space with none leading or trailing. The one place text is not escaped is a `pre`: `fence` makes it
+ * literal, so a parser reads it as code and nothing in it acts.
  */
 export function escapeMarkdown(text: string): string {
   return text
@@ -36,6 +37,10 @@ const hidden = (e: HtmlNode) =>
 /** A string child, escaped; a space at either end is kept as one space so words next to inline tags stay apart. */
 const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
+const isA = (c: unknown): boolean => isEl(c) && c.tag === 'a'
+/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together. */
+const gap = (cs: Child[], i: number) =>
+  isA(cs[i]) && isA(cs[i - 1]) ? ' ' : ''
 const tidy = (s: string) => s.replace(/ {2,}/g, ' ').trim()
 const dest = (href: string) =>
   `<${href.replace(/[<>\s\\|]/g, encodeURIComponent)}>`
@@ -56,8 +61,9 @@ function line(c: Child, inLink = false): string {
   if (!isEl(c) || hidden(c) || c.tag === 'template') return ''
   const sp = special(c)
   if (sp !== undefined) return ` ${sp} `
-  const inner = kids(c)
-    .map(k => line(k, inLink || c.tag === 'a'))
+  const ks = kids(c)
+  const inner = ks
+    .map((k, i) => gap(ks, i) + line(k, inLink || c.tag === 'a'))
     .join('')
   if (c.tag === 'br') return ' '
   if (c.tag === 'a') {
@@ -67,6 +73,37 @@ function line(c: Child, inLink = false): string {
     return href === undefined || !t ? inner : `[${t}](${dest(href)})`
   }
   return INLINE.has(c.tag) ? inner : ` ${inner} `
+}
+
+/** The text of a node's children on one line, a space between two links. */
+const inline = (e: HtmlNode) =>
+  kids(e)
+    .map((k, i, ks) => gap(ks, i) + line(k))
+    .join('')
+
+/** The strings under a node as they are (line breaks `\n`), without hidden, raw or template elements. */
+function rawText(e: HtmlNode): string {
+  return kids(e)
+    .map(c =>
+      typeof c === 'string'
+        ? c
+        : isEl(c) && !hidden(c) && c.tag !== 'template'
+          ? c.tag === 'br'
+            ? '\n'
+            : rawText(c)
+          : '',
+    )
+    .join('')
+    .replace(/\r\n?/g, '\n')
+}
+
+/** `code` in a fence one backtick longer than its longest run of backticks (three at least), so nothing in it can end the fence. */
+function fence(code: string): string {
+  // not `Math.max(...)`: a long text has more runs than a call takes arguments
+  const n =
+    (code.match(/`+/g) ?? []).reduce((m, r) => Math.max(m, r.length), 2) + 1
+  const f = '`'.repeat(n)
+  return `${f}\n${code.replace(/\n+$/, '')}\n${f}`
 }
 
 function rowsOf(e: HtmlNode, rows: HtmlNode[] = []): HtmlNode[] {
@@ -83,7 +120,8 @@ function table(e: HtmlNode): string {
       .filter(c => isEl(c) && CELLS.has(c.tag) && !hidden(c))
       .map(c => tidy(line(c))),
   )
-  const n = Math.max(0, ...rows.map(r => r.length))
+  // not `Math.max(...)`: a long table has more rows than a call takes arguments
+  const n = rows.reduce((m, r) => Math.max(m, r.length), 0)
   if (!n) return ''
   const row = (r: string[]) =>
     `| ${Array.from({ length: n }, (_, i) => r[i] ?? '').join(' | ')} |`
@@ -129,7 +167,7 @@ function blocks(cs: Child[], src: string | undefined): string[] {
     if (tidy(run)) out.push(tidy(run))
     run = ''
   }
-  for (const c of cs) {
+  for (const [i, c] of cs.entries()) {
     if (typeof c === 'string') run += text(c)
     else if (!isEl(c) || c.raw !== undefined) continue
     else if (c.tag === 'template') {
@@ -138,18 +176,14 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         out.push(`Live content: ${escapeMarkdown(src)}`)
       }
     } else if (hidden(c)) continue
-    else if (INLINE.has(c.tag)) run += line(c)
+    else if (INLINE.has(c.tag)) run += gap(cs, i) + line(c)
     else {
       flush()
       const sp = special(c)
       const h = /^h([1-6])$/.exec(c.tag)
       if (sp !== undefined) out.push(sp)
       else if (h) {
-        const t = tidy(
-          kids(c)
-            .map(k => line(k))
-            .join(''),
-        )
+        const t = tidy(inline(c))
         if (t) out.push(`${'#'.repeat(Number(h[1]))} ${t}`)
       } else if (c.tag === 'ul' || c.tag === 'ol') list(c, out)
       else if (c.tag === 'table') {
@@ -158,12 +192,11 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         // a live table keeps its row template in its tbody
         const s = source(c)
         if (s !== undefined) out.push(`Live content: ${escapeMarkdown(s)}`)
+      } else if (c.tag === 'pre') {
+        const t = rawText(c)
+        if (t.trim()) out.push(fence(t))
       } else if (c.tag === 'p' || c.tag === 'button' || c.tag === 'label') {
-        const t = tidy(
-          kids(c)
-            .map(k => line(k))
-            .join(''),
-        )
+        const t = tidy(inline(c))
         if (t) out.push(t)
       } else out.push(...blocks(kids(c), source(c)))
     }
@@ -173,8 +206,8 @@ function blocks(cs: Child[], src: string | undefined): string[] {
 }
 
 /**
- * The page's element tree as Markdown: `# title`, then its paragraphs, lists, tables and links. Syntax comes only from the
- * tags; every string is escaped by `escapeMarkdown`. `raw` nodes (styles, scripts, icons, data) and anything hidden are not
+ * The page's element tree as Markdown: `# title`, then its paragraphs, lists, tables, code blocks and links. Syntax comes only
+ * from the tags; every string is escaped by `escapeMarkdown`, except the text of a `pre`, which a fence makes literal. `raw` nodes (styles, scripts, icons, data) and anything hidden are not
  * written. Reads any tree of the depth a page has (recursion, no depth guard).
  */
 export function writeMarkdown(tree: HtmlNode, o: { title: string }): string {

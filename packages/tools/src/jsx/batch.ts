@@ -13,7 +13,13 @@ import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, type FontNeed } from './normalise.ts'
 import type { Want } from './tree.ts'
-import { buildWrite, locate, previewOps, type Built } from './write.ts'
+import {
+  buildWrite,
+  italicFonts,
+  locate,
+  previewOps,
+  type Built,
+} from './write.ts'
 
 type Obj = Record<string, unknown>
 type Input = Parameters<typeof buildWrite>[2] & {
@@ -89,7 +95,13 @@ export function buildRequest(
   registry: Registry,
   a: Input,
   /** `convert`: the compact write, which turns values the full profile refuses into the ones it accepts, with a warning. `live` and `gpu`: false where the write is not offered those ops, so a refusal does not name them. */
-  opts: { convert?: boolean; live?: boolean; gpu?: boolean } = {},
+  opts: {
+    convert?: boolean
+    live?: boolean
+    gpu?: boolean
+    /** A folder site fetches Google families: a bare family name is written as `google:`. */
+    fetchFonts?: boolean
+  } = {},
 ): Built {
   const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
   const hasSource =
@@ -456,6 +468,7 @@ export function buildRequest(
       needs,
       warns: out.warnings,
       convert: opts.convert,
+      fetchFonts: opts.fetchFonts,
       fixedKind: true,
     })
     if (inheritedLevel) delete w.props.level
@@ -471,7 +484,7 @@ export function buildRequest(
               : {
                   google: v.family,
                   weights: [...v.weights],
-                  ...(v.italic ? { italic: true } : {}),
+                  ...(v.italic ? { italic: true, autoItalic: true } : {}),
                 },
           ),
         ],
@@ -616,10 +629,9 @@ export function buildRequest(
       (typeof e.name === 'string' ||
         (isObj(e.value) && typeof e.value.name === 'string'))
     ) {
-      say(
-        'op "site" is not an op; the site name was set. The header text is a node; see find.',
-        path,
-      )
+      // a name beside op is the compact write's own form; only the value form is a guess
+      if ('value' in e)
+        say('op "site" takes name beside op; read value.name.', path)
       // every other key stays, so the check on `site` refuses what is not the name instead of dropping it
       const { value, ...beside } = e
       const inner = isObj(value) ? value : undefined
@@ -831,6 +843,7 @@ export function buildRequest(
             'inMenu',
             'inFooter',
             'icon',
+            'navLabel',
           ],
           path,
         )
@@ -846,7 +859,17 @@ export function buildRequest(
       case 'setPage': {
         fields(
           edit,
-          ['op', 'page', 'title', 'slug', 'on', 'inMenu', 'inFooter', 'icon'],
+          [
+            'op',
+            'page',
+            'title',
+            'slug',
+            'on',
+            'inMenu',
+            'inFooter',
+            'icon',
+            'navLabel',
+          ],
           path,
         )
         project([{ ...edit }], path)
@@ -864,5 +887,7 @@ export function buildRequest(
     return !role || (!roles.has(role[1]!) && !!roles.add(role[1]!))
   })
   out.trees.push(tree)
+  // once, on the document after the whole batch: every op of the batch is seen
+  if (opts.fetchFonts) italicFonts(out.ops, doc)
   return out.errors.length ? { ok: false, problems: out.errors } : out
 }

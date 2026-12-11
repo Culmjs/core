@@ -9,6 +9,7 @@ import { shareScriptKeys } from '../share-script-keys.ts'
 import {
   render,
   renderAgentSource,
+  plainAgentCode,
   renderProbe,
   renderGpuWorker,
   renderMount,
@@ -64,6 +65,15 @@ test('agentSource.ts is up to date', () => {
     ),
     renderAgentSource(),
     'run `npm run gen:scripts`',
+  )
+})
+
+test('AGENT_SOURCE is never longer than its key-shared form', () => {
+  const shared = shareScriptKeys(plainAgentCode(), ['defaults', 'vars'])
+  const src = renderAgentSource()
+  assert.ok(
+    Buffer.byteLength(JSON.parse(src.slice(src.indexOf('= ') + 2))) <=
+      Buffer.byteLength(shared),
   )
 })
 
@@ -163,7 +173,7 @@ test('each script is within its ceiling, all appendices included', () => {
   assert.ok(byteLength(base) <= 10_000)
   assert.ok(byteLength(STATES_SCRIPT) <= 6_193)
   assert.ok(byteLength(TIMELINE_SCRIPT) <= 8_192)
-  assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 20_112)
+  assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 20_427)
   assert.ok(byteLength(GPU_HOST_SCRIPT) <= BUDGETS.gpuHostScript)
 })
 

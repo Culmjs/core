@@ -12,9 +12,9 @@ import { STREAM_OPS } from './stream.ts'
 import type { StreamOptions } from './types.ts'
 
 /** Goes up whenever the structure of the text changes. */
-export const DESCRIBE_VERSION = 1
+export const DESCRIBE_VERSION = 2
 /** The same for the outline text: each spelling's text has its own version, so a change to one leaves the other's alone. */
-export const OUTLINE_VERSION = 1
+export const OUTLINE_VERSION = 2
 const MAX_TEXT = 6000
 
 /** Each a rule about the order of lines, for the writer. */
@@ -34,7 +34,7 @@ export const WRITING_RULES: readonly string[] = [
 
 /** ORDER_RULES for the outline spelling. */
 export const OUTLINE_ORDER_RULES: readonly string[] = [
-  "A form with an action must arrive with its submit button in the same section: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, on a line below the form. The form's !action is sent after its section, so it comes in time.",
+  "A form with an action must arrive with its submit button in the same section: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, on a line below the form. The form's !action travels in the same add.",
   'A list must arrive with its row, at least one line below it. An empty list is refused.',
   'A field can only be added inside a form: on a line below the form, or with ^form on a form that is already there.',
   'A top-level line and the lines below it are one section, sent when the next top-level line, op line or the end arrives: it is applied one line late. A node whose section was refused is not in the page: every later line that names it is refused.',
@@ -69,6 +69,79 @@ function allRows(
 }
 
 type Block = { name: string; looks: string[]; settings: string[] }
+
+/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`). */
+const REFUSED = new Set(['layer', 'opens', 'command', 'tabs', 'src'])
+/** The settings of a `field` a surface refuses (`surface.control`); a plug-in kind keeps its own of these names. */
+const CONTROL = new Set(['options', 'min', 'max', 'step'])
+/** The `field.input` choices a surface refuses: a password (`surface.password`), and a select, checkbox or radio (`surface.control`). */
+const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio'])
+/** The kinds a surface refuses wherever they are (`surface.kind`). */
+const NO_KIND = new Set(['island', 'embed'])
+/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold. */
+const left = (key: string, keys: string[], kind: string) =>
+  REFUSED.has(key) ||
+  (kind === 'field' && CONTROL.has(key)) ||
+  (key === 'open' && keys.includes('layer'))
+
+/** The styles the text teaches: [who, key, value]; describe.spec.ts applies each on a surface. */
+export const STYLE_EXAMPLES: readonly (readonly [string, string, unknown])[] = [
+  ['text', 'color', 'ink'],
+  ['text', 'size', 16],
+  ['text', 'weight', 700],
+  ['text', 'font', 'sys:serif'],
+  ['text', 'textAlign', 'center'],
+  ['any block', 'padding', 16],
+  ['any block', 'bg', 'brand'],
+  ['any block', 'radius', 8],
+  ['any block', 'border', { width: 1, color: 'line' }],
+  ['any block', 'shadow', 'soft'],
+  ['any block', 'width', 'fill'],
+  ['a row or column', 'gap', 16],
+  ['a row or column', 'justify', 'between'],
+  ['a row or column', 'align', 'center'],
+]
+const COLOURS =
+  'Colours: brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, or "#rrggbb".'
+
+/** The styles line in one spelling. */
+function stylesLine(outline: boolean): string {
+  const who = [...new Set(STYLE_EXAMPLES.map(e => e[0]))]
+  const part = (w: string) => {
+    const mine = STYLE_EXAMPLES.filter(e => e[0] === w)
+    return `on ${w} ${
+      outline
+        ? mine
+            .map(([, k, v]) =>
+              typeof v === 'string' && /^[A-Za-z][\w:-]*$/.test(v)
+                ? `${k}=${v}`
+                : `${k}=${JSON.stringify(v)}`,
+            )
+            .join(' ')
+        : JSON.stringify(Object.fromEntries(mine.map(([, k, v]) => [k, v])))
+    }`
+  }
+  return `Styles (${outline ? '| key=value' : 'setStyle decl, or a node\'s "style":{"base":{...}}'}): ${who.map(part).join('; ')}. ${COLOURS}`
+}
+
+/** The data line in one spelling, from at most 8 of the registry's sources. */
+function dataLine(registry: Registry, outline: boolean): string {
+  // not the catalogue's rows: they shorten long names, and the writer copies these
+  const sources = registry
+    .sources()
+    .slice(0, 8)
+    .map(
+      s =>
+        `${s.name} (${s.key ? `key ${s.key}; ` : ''}${Object.keys(s.fields ?? {}).join(', ')})`,
+    )
+  const repeat = outline
+    ? 'list $repeat={"source":"<source>"} with one box below it'
+    : 'the list node takes "repeat":{"source":"<source>"} and has one box child'
+  const show = outline
+    ? 'text runs=[{"text":"","bind":{"from":"item","field":"<field>"}}]'
+    : 'a text node with "runs":[{"text":"","bind":{"from":"item","field":"<field>"}}]'
+  return `Data: a list repeats its one child for each row of a source: ${repeat}; in that box, ${show} shows a field. A row that holds a field, an action, details or a state needs a source with a key. Sources: ${sources.join(', ')}`
+}
 
 /** Why an op has no example line: the profile has nothing for it to name. */
 const none = (ops: string, why: string) => `${ops}: no example, ${why}.`
@@ -237,7 +310,9 @@ function outlineExamples(
     ),
     [
       'column.card | color=brand',
-      ...(has('text') ? [' ## Team', ' "twelve dollars a month"'] : []),
+      ...(has('text')
+        ? [' ## Team', ' text | weight=700 "twelve dollars a month"']
+        : []),
       ...(has('button') ? [' button link={"url":"/pricing"} See plans'] : []),
     ],
     ...ifs(block !== undefined, [`&${block?.block}.b1 ${block?.look}`]),
@@ -281,10 +356,22 @@ export function describeSurface(
   | { ok: false; problems: Problem[] } {
   const kinds = allRows(registry, { what: 'kinds' })
   if ('problems' in kinds) return { ok: false, problems: kinds.problems }
-  const kindLines = kinds.rows.filter(
-    (r): r is string =>
-      typeof r === 'string' && profile.kinds.includes(r.split('(')[0]!),
-  )
+  const kindLines = kinds.rows
+    .filter(
+      (r): r is string =>
+        typeof r === 'string' &&
+        profile.kinds.includes(r.split('(')[0]!) &&
+        !NO_KIND.has(r.split('(')[0]!),
+    )
+    .map(l => {
+      const at = l.indexOf(': ')
+      if (at < 0) return l
+      const keys = l.slice(at + 2).split(', ')
+      const kept = keys.filter(k => !left(k, keys, l.split('(')[0]!))
+      return kept.length
+        ? `${l.slice(0, at)}: ${kept.join(', ')}`
+        : l.slice(0, at)
+    })
   // the settings that take one of a few values: a model cannot guess these (a field's name, a button's choices)
   const choices: string[] = []
   for (const k of kindLines.map(l => l.split('(')[0]!)) {
@@ -292,14 +379,20 @@ export function describeSurface(
       ok: boolean
       rows?: { key: string; type: string; options?: string[] }[]
     }
-    for (const r of d.ok ? (d.rows ?? []) : [])
+    const rows = d.ok ? (d.rows ?? []) : []
+    const keys = rows.map(r => r.key)
+    for (const r of rows) {
+      const options = r.options?.filter(
+        o => !(k === 'field' && r.key === 'input' && NO_INPUT.has(o)),
+      )
       if (
         r.type === 'select' &&
-        r.options &&
-        r.options.length <= 6 &&
-        !(k === 'button' && (r.key === 'command' || r.key === 'tabs'))
+        options &&
+        options.length <= 6 &&
+        !left(r.key, keys, k)
       )
-        choices.push(`- ${k}.${r.key}: ${r.options.join(', ')}`)
+        choices.push(`- ${k}.${r.key}: ${options.join(', ')}`)
+    }
   }
   const list = allRows(registry, { what: 'blocks' })
   if ('problems' in list) return { ok: false, problems: list.problems }
@@ -334,7 +427,7 @@ export function describeSurface(
         '- A setting is key=value (a word, "text" or JSON) or a bare key for true; h1 to h6 on a text node is its level.',
         '- The text is last on the line: the words of a text node, the label of a button or field, the summary of details, the alt of an image, the name of an icon. Write it bare when it starts with A to Z, a digit or $, else in "quotes".',
         '- # Title to ###### Title is a heading; a line that is only text is a text node.',
-        '- !name="description" gives the node an action; | key=value ... at the end styles it; ^parent or ^parent:index puts a top-level line elsewhere than the end of the page.',
+        '- !name="description" gives the node an action; | key=value ... after the settings and before the text styles it; ^parent or ^parent:index puts a top-level line elsewhere than the end of the page.',
         'Other lines: ~id key=value (settings), =id Text (text), *id key=value (style), >id parent index (move), -id (remove), &block.id look (insert a block), %id key=value (block setting), !id name="description" (action). A line that starts with { is one op as JSON.',
         '',
         'Order rules:',
@@ -357,26 +450,35 @@ export function describeSurface(
         'Writing rules:',
         ...WRITING_RULES.map((r, i) => `${i + 1}. ${r}`),
       ]
-  const lines = [
-    ...head,
-    '',
-    'Kinds you may add, with their settings (props):',
-    ...kindLines.map(k => `- ${k}`),
-    '',
-    ...(choices.length
-      ? ['Settings that take one of a few values:', ...choices, '']
-      : []),
-    'Blocks you may insert, with their looks and settings:',
-    ...(blocks.length
-      ? blocks.map(
-          b =>
-            `- ${b.name} (looks: ${b.looks.join(', ')}): ${b.settings.join(', ') || 'no settings'}`,
-        )
-      : ['- none']),
-    '',
-    `Ceilings: at most ${profile.elements} elements, ${profile.depth} levels deep, ${STREAM_OPS} ops in one stream.`,
-  ]
-  const text = lines.join('\n')
+  const sources =
+    profile.kinds.includes('list') && registry.sources().length > 0
+  const build = (withData: boolean, withStyles: boolean) =>
+    [
+      ...head,
+      '',
+      'Kinds you may add, with their settings (props):',
+      ...kindLines.map(k => `- ${k}`),
+      '',
+      ...(choices.length
+        ? ['Settings that take one of a few values:', ...choices, '']
+        : []),
+      ...(withStyles ? [stylesLine(outline), ''] : []),
+      ...(withData ? [dataLine(registry, outline), ''] : []),
+      'Blocks you may insert, with their looks and settings:',
+      ...(blocks.length
+        ? blocks.map(
+            b =>
+              `- ${b.name} (looks: ${b.looks.join(', ')}): ${b.settings.join(', ') || 'no settings'}`,
+          )
+        : ['- none']),
+      '',
+      `Ceilings: at most ${profile.elements} elements, ${profile.depth} levels deep, ${STREAM_OPS} ops in one stream.`,
+    ].join('\n')
+  // a profile that fit before the styles and data lines still does: the data line goes first, then the styles line
+  const text =
+    [build(sources, true), build(false, true), build(false, false)].find(
+      t => t.length <= MAX_TEXT,
+    ) ?? build(false, false)
   if (text.length > MAX_TEXT)
     return {
       ok: false,

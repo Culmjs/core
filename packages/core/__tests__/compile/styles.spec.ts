@@ -508,7 +508,7 @@ test('field paint targets the control while layout and type stay on the label in
       assert.ok(css.includes(`:where(.s-site--phone) .${c}{border-radius:4px}`))
     assert.match(
       css,
-      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:6px;background-color:var\(--s-bg\);color:inherit;font:inherit;font-size:max\(16px,1em\)/,
+      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:6px;background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit;font-size:max\(16px,1em\)/,
     )
     assert.ok(
       !css.includes('outline:none') && !css.includes('outline:0'),
@@ -1655,7 +1655,7 @@ test('gap {step:"l"} is var(--s-space-l), written once, even with no site styles
   for (const c of [cx(), cx(styles())]) {
     const { css } = compileStyles(tree, c)
     assert.match(css, /gap:var\(--s-space-l\)/)
-    assert.match(css, /padding:var\(--s-space-s\) 4px var\(--s-space-s\) 4px/)
+    assert.match(css, /padding:var\(--s-space-s\) 4px[;}]/)
     assert.match(css, /--s-space-l:20px/)
     assert.match(css, /--s-space-s:8px/)
     assert.ok(!css.includes('--s-space-xl:'), 'unused steps are not written')
@@ -2386,4 +2386,351 @@ test('a picture gets height:auto and its ratio only when both sizes are set, so 
     assert.match(ruleOf(id), /display:block/)
     assert.doesNotMatch(ruleOf(id), /height:auto|aspect-ratio/)
   }
+})
+
+test("a centred button's reset writes border:0 and font-weight:inherit only where the author leaves them unset", () => {
+  const baseRule = (base: object) => {
+    const btn = {
+      id: 'btn',
+      kind: 'button',
+      name: 'B',
+      slot: {},
+      props: { label: 'Go' },
+      style: { base },
+    } as Node
+    const { css, classOf } = compileStyles(lpage(btn), {
+      ...ctx(),
+      centre: true,
+    })
+    const cls = classOf.get('btn')!
+    // the class's rules before the first media query, joined
+    return [
+      ...css
+        .split('@media')[0]
+        .matchAll(new RegExp(`\\.${cls}\\{([^}]*)\\}`, 'g')),
+    ]
+      .map(m => m[1])
+      .join(';')
+  }
+  const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0
+  // (a) the author's border and weight are the only ones
+  const a = baseRule({
+    bg: 'brand',
+    border: { width: 1, color: 'line' },
+    weight: 600,
+  })
+  assert.equal(count(a, /(^|;)border:/g), 1)
+  assert.equal(count(a, /(^|;)font-weight:/g), 1)
+  assert.match(a, /(^|;)border:1px/)
+  assert.match(a, /font-weight:600/)
+  // (b) a sided border only writes per-side declarations, so `border:0` stays, and before them
+  const b = baseRule({
+    bg: 'brand',
+    border: { width: 1, color: 'line', sides: ['top'] },
+  })
+  assert.ok(b.includes('border:0'))
+  assert.ok(b.indexOf('border:0') < b.indexOf('border-top:'))
+  // (c) an author weight alone keeps the border reset and does not repeat the weight
+  const c = baseRule({ bg: 'brand', weight: 600 })
+  assert.equal(count(c, /(^|;)font-weight:/g), 1)
+  assert.match(c, /(^|;)border:0/)
+  // (d) the reset as in beta.3
+  const d = baseRule({ bg: 'brand' })
+  assert.match(d, /(^|;)border:0;font-weight:inherit/)
+  assert.equal(count(d, /(^|;)font-weight:/g), 1)
+  // no paint, no reset
+  assert.doesNotMatch(baseRule({}), /border:0|font-weight:inherit/)
+})
+
+const embedNode = (provider: string, id: string): Node => ({
+  id: 'e',
+  kind: 'embed',
+  name: 'e',
+  slot: {},
+  props: { provider, id },
+})
+
+test('a form embed is a compact link until a frame arrives, then takes its provider height', () => {
+  const { css, classOf } = compileStyles(
+    { ...page, children: [embedNode('tally', 'wMqXoQ')] },
+    ctx(),
+  )
+  const c = classOf.get('e')!
+  assert.ok(css.includes(`.${c}{aspect-ratio:auto;min-height:120px}`))
+  const has = `:where(.${c}:has(iframe)){height:500px}`
+  assert.ok(css.includes(has))
+  assert.ok(!css.replace(has, '').includes('height:500px'))
+})
+
+test("an author's height on a form embed still wins over the provider height", () => {
+  const { css, classOf } = compileStyles(
+    {
+      ...page,
+      children: [
+        {
+          ...embedNode('tally', 'wMqXoQ'),
+          style: { base: { height: { n: 300, unit: 'px' } } },
+        },
+      ],
+    },
+    ctx(),
+  )
+  const c = classOf.get('e')!
+  assert.ok(
+    css.includes(`.${c}{aspect-ratio:auto;min-height:120px;height:300px}`),
+  )
+  // the provider's :has rule weighs nothing, so the (0,1,0) class rule above wins
+  assert.ok(css.includes(`:where(.${c}:has(iframe)){height:500px}`))
+})
+
+test('a youtube embed keeps its beta.3 rules, all of them', () => {
+  const { css, classOf } = compileStyles(
+    { ...page, children: [embedNode('youtube', 'dQw4w9WgXcQ')] },
+    ctx(),
+  )
+  const c = classOf.get('e')!
+  const own = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m =>
+    m[1]!.includes(`.${c}`),
+  )
+  assert.deepEqual(
+    own.map(m => m[0]),
+    [
+      `.${c}{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden}`,
+    ],
+  )
+})
+
+test('a lines pattern drifting along x writes no keyframes; along y it does', () => {
+  const lines = (drift: 'x' | 'y'): Node => ({
+    id: 'p',
+    kind: 'box',
+    name: 'P',
+    slot: {},
+    props: {
+      pattern: { tile: 'lines', color: 'ink', strength: 20, size: 20, drift },
+    },
+  })
+  const css = (drift: 'x' | 'y') =>
+    compileStyles({ ...page, children: [lines(drift)] }, ctx()).css
+  assert.ok(!css('x').includes('@keyframes s-dr-'))
+  assert.ok(css('x').includes('repeating-linear-gradient'))
+  assert.match(css('y'), /@keyframes s-dr-/)
+})
+
+test("a field's control takes the ink, the pair of its background", () => {
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'name', label: 'Name' },
+  }
+  assert.match(
+    compileStyles({ ...page, children: [f] }, ctx()).css,
+    /background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit/,
+  )
+})
+
+test("a field's input style is the control's own rule, after the field's paint, and never on the label; a checkbox gets the tick-box kind", () => {
+  const field = (props: object, style: object): Node => ({
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: props as never,
+    style,
+  })
+  const run = (f: Node) => {
+    const { css, classOf } = compileStyles({ ...page, children: [f] }, ctx())
+    return { css, k: classOf.get('f')!, c: classOf.get('f:control')! }
+  }
+  const sel = run(
+    field(
+      { name: 'name', input: 'select', options: [{ value: 'a', label: 'A' }] },
+      {
+        base: {
+          bg: 'ink',
+          input: { bg: 'bg', color: 'ink', border: 'brand', radius: 9 },
+        },
+        hover: { input: { border: 'ink' } },
+      },
+    ),
+  )
+  assert.ok(
+    sel.css.includes(
+      `.${sel.c}{background-color:var(--s-ink);background-color:var(--s-bg);color:var(--s-ink);accent-color:var(--s-ink);border-color:var(--s-brand);border-radius:9px}`,
+    ),
+    sel.css,
+  )
+  assert.ok(
+    sel.css.includes(`.${sel.c}:where(:hover){border-color:var(--s-ink)}`),
+  )
+  assert.ok(
+    !new RegExp(`\\.${sel.k}\\{[^}]*(border-color|accent-color)`).test(sel.css),
+  )
+  assert.match(sel.css, new RegExp(`\\.${sel.c}\\{[^}]*min-height:44px`))
+  const box = run(field({ name: 'name', input: 'checkbox' }, {}))
+  assert.match(
+    box.css,
+    new RegExp(`\\.${box.c}\\{flex:none;[^}]*accent-color:var\\(--s-brand\\)`),
+  )
+  assert.ok(!box.css.includes('min-height:44px'))
+  assert.match(
+    box.css,
+    new RegExp(`\\.${box.k}\\{display:flex;align-items:center;gap:\\.6em\\}`),
+  )
+  const radio = compileStyles(
+    {
+      ...page,
+      children: [
+        field(
+          {
+            name: 'name',
+            input: 'radio',
+            options: [{ value: 'a', label: 'A' }],
+          },
+          {},
+        ),
+      ],
+    },
+    ctx(),
+  )
+  const g = radio.classOf.get('f')!
+  assert.ok(
+    radio.css.includes(
+      `.${g}{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;border:0}`,
+    ),
+  )
+  assert.ok(
+    radio.css.includes(
+      `.${radio.classOf.get('f:opt')}{display:flex;align-items:center;gap:.6em}`,
+    ),
+  )
+  // no input style on a plain field: its CSS holds none of these rules
+  assert.ok(
+    !sel.css.includes('field-opt') &&
+      !run(field({ name: 'name' }, {})).css.includes('accent-color'),
+  )
+})
+
+test('the dot mark of a menu hangs 11 px out, in the middle of the gap; rows: lines keeps 2 px', () => {
+  const menu = (props: Node['props'] & object): Node => ({
+    id: 'm',
+    kind: 'menu',
+    name: 'M',
+    slot: {},
+    props,
+  })
+  const css = (props: Node['props'] & object) =>
+    compileStyles(
+      { ...page, children: [menu({ currentMark: 'dot', ...props })] },
+      ctx(),
+    ).css
+  assert.ok(css({}).includes('var(--dot-x,-11px)'))
+  assert.ok(css({ rows: 'lines' }).includes('--dot-x:2px'))
+})
+
+test('a flow slot on a form field and on a list row compiles', () => {
+  const css = compileStyles(
+    {
+      ...page,
+      children: [
+        {
+          id: 'fm',
+          kind: 'form',
+          name: 'F',
+          slot: {},
+          children: [
+            {
+              id: 'f',
+              kind: 'field',
+              name: 'F',
+              slot: { align: 'start' },
+              props: { name: 'name', label: 'Name' },
+            },
+          ],
+        },
+        {
+          id: 'l',
+          kind: 'list',
+          name: 'L',
+          slot: {},
+          children: [
+            {
+              id: 'r',
+              kind: 'column',
+              name: 'R',
+              slot: { grow: 1 },
+            },
+          ],
+        },
+      ],
+    },
+    ctx(),
+  ).css
+  assert.ok(css.includes('align-self:start'))
+  assert.ok(css.includes('flex:1 1 0%'))
+})
+
+test("a checkbox or radio field's checked layer applies while its box is ticked; a text field and a select keep their selector", () => {
+  const css = (props: object) =>
+    compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: props as never,
+            style: { checked: { opacity: 0.5 } },
+          },
+        ],
+      },
+      ctx(),
+    ).css
+  const options = [{ value: 'a', label: 'A' }]
+  // the wrapper is a label or a fieldset, which is never `:checked` itself
+  for (const props of [{ input: 'checkbox' }, { input: 'radio', options }])
+    assert.match(
+      css({ name: 'name', ...props }),
+      /\.c\d+:where\(:has\(input:checked\)\)\{opacity:0\.5\}/,
+    )
+  // an `option` of a select is always `:checked`, and a text field's bytes are beta.3's
+  for (const props of [{ input: 'select', options }, {}])
+    assert.match(
+      css({ name: 'name', ...props }),
+      /\.c\d+:where\(:checked\)\{opacity:0\.5\}/,
+    )
+})
+
+test("a checkbox or radio field's invalid layer applies while its control is invalid; a text field keeps its selector", () => {
+  const css = (props: object) =>
+    compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: props as never,
+            style: { invalid: { opacity: 0.5 } },
+          },
+        ],
+      },
+      ctx(),
+    ).css
+  const options = [{ value: 'a', label: 'A' }]
+  for (const props of [{ input: 'checkbox' }, { input: 'radio', options }])
+    assert.match(
+      css({ name: 'name', required: true, ...props }),
+      /\.c\d+:where\(:has\(input:user-invalid\)\)\{opacity:0\.5\}/,
+    )
+  assert.match(
+    css({ name: 'name' }),
+    /\.c\d+:where\(:user-invalid\)\{opacity:0\.5\}/,
+  )
 })

@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { API_VERSION, createRegistry } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  defaultSiteStyles,
+  emptySite,
+  insertBlock,
+  LOOK_FAMILIES,
+  validateSite,
+} from '@culmjs/core'
 import type { Plugin, Registry } from '@culmjs/core'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import type { ErrorObject } from 'ajv/dist/2020.js'
@@ -9,6 +17,12 @@ import { openProject } from '../../src/folder/project.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
 import { authoringSchema } from '../../src/schema/authoring.ts'
 import { FIXTURES } from '../../../core/__tests__/compile/fixtures.ts'
+import { SCHEMES } from '../../../core/src/document/listTools.ts'
+import { LOOK_VOCAB } from '../../../core/src/style/look.ts'
+import { MARKERS } from '../../../core/src/validate/data.ts'
+import { EVENTS } from '../../../core/src/validate/states.ts'
+import { sampleBlocks } from '../fixtures/sample-blocks.ts'
+import { LOOK } from '../../../core/__tests__/kit.ts'
 
 const check = (registry: Registry) => {
   const validate = new Ajv2020({ allErrors: true }).compile(
@@ -46,6 +60,8 @@ test('every valid document fixture of core tests, written out as a page file, pa
     }
     const chrome = ok({
       name: doc.name,
+      look: doc.look,
+      ...(doc.styles ? { styles: doc.styles } : {}),
       header: doc.header,
       footer: doc.footer,
     })
@@ -290,6 +306,12 @@ test('declared tools: agents has one shape in site.json and another in culm.json
     { agents: {} },
     { root: { kind: 'form', tool } },
     { root: { kind: 'island', acts: ['add'] } },
+    {
+      root: {
+        kind: 'list',
+        tool: { name: 'read', description: 'Reads.', returns: 'text' },
+      },
+    },
   ])
     assert.ok(ok(value).ok, JSON.stringify(value))
   for (const value of [
@@ -303,6 +325,7 @@ test('declared tools: agents has one shape in site.json and another in culm.json
     { root: { kind: 'form', tool: { name: 'save' } } },
     { root: { kind: 'form', tool: { ...tool, confirm: 'agent' } } },
     { root: { kind: 'form', tool: { ...tool, extra: 1 } } },
+    { root: { kind: 'list', tool: { ...tool, returns: 'html' } } },
     { root: { kind: 'island', acts: [1] } },
   ])
     assert.equal(ok(value).ok, false, JSON.stringify(value))
@@ -323,6 +346,7 @@ test('culm.json with only limits, host, images, packages or favicon is validated
   for (const valid of [
     { limits: { css: 32000 } },
     { limits: { css: false } },
+    { limits: { depth: 18, appScripts: 24000 } },
     { host: 'cloudflare' },
     { images: { provider: 'openai', model: 'gpt-image-1' } },
     { packages: { shop: { trusted: true, sources: { items: 'catalog' } } } },
@@ -334,6 +358,11 @@ test('culm.json with only limits, host, images, packages or favicon is validated
     { limits: { css: 0 } },
     { limits: { css: true } },
     { limits: { html: 100 } },
+    { limits: { depth: 40 } },
+    { limits: { depth: 11 } },
+    { limits: { appScripts: 50000 } },
+    { limits: { appScripts: 11999 } },
+    { limits: { depth: 12.5 } },
     { host: 'not-a-host' },
     { images: { provider: 'not-a-provider' } },
     { packages: { shop: { trusted: false } } },
@@ -370,4 +399,145 @@ test('live.load.every enforces upper bound and image link prop passes schema', (
     }).ok,
     false,
   )
+})
+
+test('a data-bound block that validation accepts passes, inserted as a page', () => {
+  const registry = createRegistry()
+  registry.use(sampleBlocks)
+  const ok = check(registry)
+  for (const b of sampleBlocks.blocks!)
+    for (const l of b.looks) {
+      const made = insertBlock(registry, b.id, l.id, 'abc')
+      assert.ok(made.ok, l.id)
+      const doc = emptySite('S', LOOK)
+      doc.pages[0]!.root.children = [made.root]
+      assert.deepEqual(validateSite(doc, registry), [], l.id)
+      const r = ok(doc.pages[0])
+      assert.ok(r.ok, `${l.id}: ${JSON.stringify(r.errors)}`)
+    }
+})
+
+const page = (node: object) => ({
+  id: 'p',
+  title: 'P',
+  slug: '/p',
+  root: node,
+})
+const node = (more: object) => page({ kind: 'column', ...more })
+
+test('a bad style value, look, repeat or trigger fails at its path', () => {
+  const ok = check(createRegistry())
+  const bad: [unknown, string][] = [
+    [
+      page({ kind: 'text', style: { base: { size: 'huge' } } }),
+      '/root/style/base/size',
+    ],
+    [
+      node({ style: { base: { overflow: 'scroll' } } }),
+      '/root/style/base/overflow',
+    ],
+    [
+      node({ style: { base: { pulse: { kind: 'ping', ms: 100 } } } }),
+      '/root/style/base/pulse/ms',
+    ],
+    [
+      node({ style: { when: [{ state: 'a', is: 'on', decl: { gap: -1 } }] } }),
+      '/root/style/when/0/decl/gap',
+    ],
+    [{ name: 'S', look: { corners: -1 } }, '/look/corners'],
+    [
+      { name: 'S', styles: { colors: [{ id: 'a', name: 'A', value: 'red' }] } },
+      '/styles/colors/0/value',
+    ],
+    [page({ kind: 'list', repeat: { source: 12 } }), '/root/repeat/source'],
+    [
+      node({ bind: { text: { from: 'row', field: 'a' } } }),
+      '/root/bind/text/from',
+    ],
+    [node({ showIf: { from: 'item', field: '' } }), '/root/showIf/field'],
+    [node({ showIfAny: [] }), '/root/showIfAny'],
+    [node({ on: [{ on: 'tap', do: { toggle: 'a' } }] }), '/root/on/0/on'],
+    [
+      node({ on: [{ on: 'click', do: { toggle: 1 } }] }),
+      '/root/on/0/do/toggle',
+    ],
+  ]
+  for (const [value, path] of bad) {
+    const r = ok(value)
+    assert.equal(r.ok, false, path)
+    assert.ok(
+      r.errors.some(e => e.instancePath === path),
+      `${path}: ${JSON.stringify(r.errors)}`,
+    )
+  }
+})
+
+test('every action, repeat setting and look word that core holds passes', () => {
+  const ok = check(createRegistry())
+  const passes = (value: unknown) => {
+    const r = ok(value)
+    assert.ok(r.ok, `${JSON.stringify(value)}: ${JSON.stringify(r.errors)}`)
+  }
+  const ref = { from: 'item', field: 'a', outer: 1 }
+  const acts = [
+    { set: 'a', to: 'b' },
+    { toggle: 'a' },
+    { step: 'a', by: -1, over: ['x', 'y'] },
+    { scrollTo: 'n' },
+    { goTo: { page: '/a' } },
+    { goTo: { url: 'https://example.com' } },
+    { goTo: { email: 'a@example.com' } },
+    { goTo: { file: 'f' } },
+    { open: 'n' },
+    { close: 'n' },
+    { play: 'n' },
+    { pause: 'n' },
+    { value: 'v', to: 1 },
+    { value: 'v', from: 'key' },
+    { value: 'v', by: 1 },
+    { clear: 'v' },
+    { load: 'n' },
+    { copy: 'address' },
+    { progress: 'page' },
+    { filter: 'n' },
+    { more: 'n' },
+    { turn: 'n', by: 1 },
+    ...SCHEMES.map(scheme => ({ scheme })),
+  ]
+  for (const act of acts) passes(node({ on: [{ on: 'click', do: act }] }))
+  for (const on of EVENTS) passes(node({ on: [{ on, do: { toggle: 'a' } }] }))
+  for (const marker of MARKERS)
+    passes(
+      page({
+        kind: 'list',
+        repeat: {
+          source: ref,
+          filter: { field: 'a', is: true, of: ref },
+          exclude: { field: 'a', is: 2 },
+          sort: { field: 'a', dir: 'desc' },
+          group: { field: 'a' },
+          max: 3,
+          skip: 0,
+          marker,
+        },
+        bind: { text: ref },
+        showIf: { from: 'value', field: 'v' },
+        showIfAny: [{ from: 'site', field: 's.t' }],
+      }),
+    )
+  const look = (more: object) => passes({ name: 'S', look: more })
+  for (const family of LOOK_FAMILIES) look({ family })
+  for (const [k, words] of Object.entries(LOOK_VOCAB))
+    for (const v of words) look({ [k]: v })
+  look({
+    edge: { width: 3, color: '#000000' },
+    labelFont: 'up:a',
+    custom: true,
+  })
+  const { text, shadows, space, colors } = defaultSiteStyles({
+    headingFont: 'sys:serif',
+    bodyFont: 'sys:sans',
+  } as never)
+  passes({ name: 'S', styles: { text, shadows, space, colors, motion: 'off' } })
+  passes({ name: 'S', styles: { textRange: { min: 11, max: 96 } } })
 })

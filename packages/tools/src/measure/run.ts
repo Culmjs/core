@@ -176,6 +176,9 @@ const fontsLoaded = (page: Page) =>
     `Promise.race([document.fonts.ready.then(()=>true), new Promise(r=>setTimeout(()=>r(false), ${FONTS_MS}))])`,
   )
 
+/** Finish every animation that ends, then wait two frames, so a probe never sees a half-played one. */
+export const SETTLE = `(async()=>{for(const a of document.getAnimations())if(a.effect?.getComputedTiming().endTime!==Infinity)try{a.finish()}catch{}await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`
+
 async function measurePage(
   browser: Browser,
   i: MeasureInput,
@@ -245,6 +248,7 @@ async function measurePage(
   let page: Page | undefined
   try {
     page = await browser.newPage()
+    await page.setReducedMotion(true)
     await page.answer(
       measureAnswers(compiled, node!, i.assets, missing, policy),
     )
@@ -258,6 +262,7 @@ async function measurePage(
       const probeTheme = themes.includes('light') ? 'light' : themes[0]
       if (probeTheme) {
         await page.setScheme(probeTheme)
+        await page.evaluate(SETTLE)
         if (!(await fontsLoaded(page))) loaded.fonts = false
         layouts.push({
           layout: LAYOUT[width as keyof typeof LAYOUT],
@@ -268,6 +273,7 @@ async function measurePage(
       }
       for (const theme of themes) {
         await page.setScheme(theme)
+        await page.evaluate(SETTLE)
         contrast.push(...(await contrastOf(page, theme, width)))
         measured.push({ page: pageId, width, theme, dir })
       }

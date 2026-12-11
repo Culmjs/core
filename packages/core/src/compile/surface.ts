@@ -6,8 +6,9 @@ import type {
 import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
-import { BASE_CSS } from '../style/baseCss.ts'
+import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
+import { baseGroups } from './baseGroups.ts'
 import type { HtmlNode } from './html.ts'
 import type { Links } from './links.ts'
 import { countElements } from './live.ts'
@@ -21,7 +22,13 @@ import {
   type CompileOptions,
 } from './page.ts'
 import { iconElements, type SiteIcons } from './siteIcon.ts'
-import { forLayout, LAYOUT_WIDTH, surfaceReset, vwToPx } from './surfaceCss.ts'
+import {
+  declarations,
+  forLayout,
+  LAYOUT_WIDTH,
+  surfaceReset,
+  vwToPx,
+} from './surfaceCss.ts'
 
 export type SurfaceCompileOptions = {
   registry: Registry
@@ -62,8 +69,8 @@ const profileOk = (p: unknown) =>
   (p.pieces === undefined ||
     (Array.isArray(p.pieces) && p.pieces.every(x => typeof x === 'string')))
 
-/** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels. Gathers the style attributes. */
-function finish(e: HtmlNode, width: number, styles: string[]) {
+/** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels, and each style attribute as a class (`styles` maps the style to it, in the order first seen). */
+function finish(e: HtmlNode, width: number, styles: Map<string, string>) {
   if (e.raw) {
     if (e.raw.kind !== 'icon')
       throw new Error(`A surface cannot hold raw ${e.raw.kind}.`)
@@ -71,8 +78,13 @@ function finish(e: HtmlNode, width: number, styles: string[]) {
     delete e.raw
   }
   const style = e.attrs?.style
-  if (typeof style === 'string')
-    styles.push((e.attrs!.style = vwToPx(style, width)))
+  if (typeof style === 'string') {
+    const px = vwToPx(style, width)
+    if (!styles.has(px)) styles.set(px, `s-at${styles.size}`)
+    const at = styles.get(px)!
+    delete e.attrs!.style
+    e.attrs!.class = e.attrs!.class ? `${e.attrs!.class} ${at}` : at
+  }
   for (const c of e.children ?? [])
     if (typeof c !== 'string') finish(c, width, styles)
 }
@@ -126,17 +138,26 @@ export function compileSurface(
     if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
     const tree = siteElement(site, page, p, { used: false })
     const width = LAYOUT_WIDTH[profile.layout]
-    const styles: string[] = []
+    const styles = new Map<string, string>()
     finish(tree, width, styles)
     const css = vwToPx(
-      forLayout(BASE_CSS + p.sheet().css, profile.layout),
+      forLayout(baseCss(baseGroups(tree)) + p.sheet().css, profile.layout),
       width,
     )
+    // `!important` keeps the cascade a style attribute had: it beat every other author rule
+    const atRules = [...styles]
+      .map(
+        ([style, c]) =>
+          `.${c}{${declarations(style)
+            .map(d => `${d.replace(/\s*!important$/i, '')}!important`)
+            .join(';')}}`,
+      )
+      .join('')
     return {
       ok: true,
       tree,
       // the reset first: the surface's own rules, some of no more weight, follow it
-      css: `${surfaceReset([css, ...styles], p.rtl)}${css}.s-site{min-height:0}`,
+      css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}.s-site{min-height:0}`,
       fonts:
         fontBase === undefined
           ? ''

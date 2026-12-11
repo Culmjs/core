@@ -854,7 +854,7 @@ const metaOf = (html: string) =>
     .exec(html)![1]
     .replaceAll('&#39;', "'")
 
-test('a site that swaps: every page loads nav.js, is marked, and carries the one policy', () => {
+test('a site that swaps: a page that can swap loads nav.js; every page is marked and carries the one policy', () => {
   const doc = twoPages([para('a', 'Home')], [para('b', 'About')], {
     navigation: 'swap',
   })
@@ -867,13 +867,11 @@ test('a site that swaps: every page loads nav.js, is marked, and carries the one
   const pages = s.files.filter(f => f.path.endsWith('index.html'))
   assert.equal(pages.length, 2)
   for (const f of pages) {
-    assert.match(
-      f.content,
-      new RegExp(
-        `<script defer src="/_culm/nav.js" integrity="${NAV_INTEGRITY.replace(/[+/]/g, '\\$&')}"></script>`,
-      ),
-      f.path,
+    // a page loaded in full never swaps, so it has no nav tag; the one policy still lists the file
+    const tag = new RegExp(
+      `<script defer src="/_culm/nav.js" integrity="${NAV_INTEGRITY.replace(/[+/]/g, '\\$&')}"></script>`,
     )
+    assert.equal(tag.test(f.content), tagged(f.content) === '1', f.path)
     assert.ok(metaOf(f.content).includes(`'${NAV_INTEGRITY}'`), f.path)
     assert.match(metaOf(f.content), /connect-src 'self';/)
   }
@@ -889,7 +887,7 @@ test('a site that swaps: every page loads nav.js, is marked, and carries the one
   )
   assert.deepEqual(
     s.manifest.scripts.find(x => x.name === 'nav'),
-    { name: 'nav', bytes: byteLength(NAV_SCRIPT), pages: ['home', 'about'] },
+    { name: 'nav', bytes: byteLength(NAV_SCRIPT), pages: ['home'] },
   )
 })
 

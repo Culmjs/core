@@ -11,7 +11,8 @@ import { STYLE_GROUPS } from '../document/kinds.ts'
 import { PROPS } from '../style/decl.ts'
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
-export type CompileKind = Kind | 'field-control' | 'pattern' | 'run' | 'code'
+export type CompileKind =
+  Kind | 'field-control' | 'field-check' | 'pattern' | 'run' | 'code'
 export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   free: 'display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate',
   row: 'display:flex',
@@ -22,7 +23,16 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   field: 'display:flex;flex-direction:column;gap:4px',
   // the control's edge is all that marks it on the page, so it is half ink (3:1 or more against the page, where `--s-line` is about 1.3:1); under 16px iOS zooms the page when the control takes focus
   'field-control':
-    'box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:6px;background-color:var(--s-bg);color:inherit;font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit',
+    'box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:6px;background-color:var(--s-bg);color:var(--s-ink);font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit',
+  // a checkbox's label is a row; a radio group is a fieldset without its frame
+  'field-row': 'display:flex;align-items:center;gap:.6em',
+  'field-group':
+    'display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;border:0',
+  // one choice of a radio group: its radio and its words in a row
+  'field-opt': 'display:flex;align-items:center;gap:.6em',
+  // the tick box of a checkbox or radio: its own size, tinted by the brand (or by `input.color`)
+  'field-check':
+    'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)',
   menu: 'display:flex;flex-wrap:wrap;gap:16px',
   table: 'border-collapse:collapse',
   image: 'display:block',
@@ -66,6 +76,13 @@ export const STATE_SEL: readonly [Variant, string][] = [
   ['checked', ':where(:checked)'],
   ['invalid', ':where(:user-invalid)'],
 ]
+/** The current layer of a filter or scheme button: it also shows while the button is pressed (the tools script sets `aria-pressed`). */
+export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
+/** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
+export const TOOLS_CSS =
+  '[aria-busy=true][data-s-busy]::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:8px;vertical-align:-1px;border:2px solid var(--s-line);border-top-color:var(--s-brand);border-radius:50%;animation:s-spin .7s linear infinite}' +
+  '[data-s-on*=":turn:"][aria-disabled=true]{opacity:.35;cursor:default}' +
+  '@keyframes s-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion: reduce){[aria-busy=true][data-s-busy]::before{animation:none}}'
 /** A layer every kind has, or one the kind lists in `states`; checkStyle refuses the rest at save. */
 export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'base' ||
@@ -208,7 +225,7 @@ export const currentMarkRules =
     const glyph = (side: 'before' | 'after', c: string) =>
       `${a}::${side}{content:"${c}";content:"${c}" / ""}`
     // The dot hangs in the margin, so the entries keep one left edge.
-    const dot = `${a}{position:relative}${a}::before{content:"";position:absolute;inset-inline-start:var(--dot-x,-16px);top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:currentColor}`
+    const dot = `${a}{position:relative}${a}::before{content:"";position:absolute;inset-inline-start:var(--dot-x,-11px);top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:currentColor}`
     return (
       `${a}{text-decoration:none;font-weight:700}` +
       (mark === 'arrow'
@@ -326,9 +343,9 @@ export const linkHoverRules =
     ].filter(Boolean)
     return `.${cls} a{${base.join(';')}}${hover.length ? `.${cls} a:where(:hover,:focus-visible){${hover.join(';')}}` : ''}`
   }
-/** The split units of a text answering the pointer (style `unitHover`; its layer writes the --s-uh-* values this reads). The units are the motion's leaf `.cm-frag` spans: the letters, or the words when there are none. They exist only while the motion host has split the text, so with scripts off or reduced motion nothing lifts. */
+/** The split units of a text answering the pointer (style `unitHover`; its layer writes the --s-uh-* values this reads). The units are the motion's leaf `.cm-frag` spans: the letters, or the words when there are none. They exist only while the motion host has split the text, so with scripts off or reduced motion nothing lifts, and the text as a whole takes the colour. */
 export const unitHoverRules = (colour: boolean) => (cls: string) =>
-  `@media (hover:hover){@media (prefers-reduced-motion:no-preference){:where(.${cls}) .cm-frag{transition:translate .2s,color .2s}}.${cls} .cm-frag:not(:has(.cm-frag)):hover{translate:0 var(--s-uh-y)${colour ? ';color:var(--s-uh-c)' : ''}}}`
+  `@media (hover:hover){@media (prefers-reduced-motion:no-preference){:where(.${cls}) .cm-frag{transition:translate .2s,color .2s}}.${cls} .cm-frag:not(:has(.cm-frag)):hover{translate:0 var(--s-uh-y)${colour ? ';color:var(--s-uh-c)' : ''}}${colour ? `.${cls}:not(:has(.cm-frag)):hover{color:var(--s-uh-c)}` : ''}}`
 export const TIP_CSS =
   ':where([data-tip]){position:relative}[data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);translate:-50% 4px;z-index:60;width:max-content;max-width:min(240px,70vw);padding:4px 8px;border-radius:6px;background:var(--s-ink);color:var(--s-bg);font:500 12px/1.35 var(--s-body,system-ui,sans-serif);text-align:center;text-transform:none;letter-spacing:normal;font-style:normal;text-decoration:none;white-space:normal;opacity:0;visibility:hidden;pointer-events:none}' +
   '[data-tip]:is(:hover,:focus-visible)::after{opacity:1;visibility:visible;translate:-50% 0}@media (prefers-reduced-motion: no-preference){[data-tip]::after{transition-property:opacity,translate,visibility;transition-duration:.15s}}'

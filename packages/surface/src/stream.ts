@@ -11,6 +11,8 @@ const MAX_LINE_CHARS = MAX_REQUEST_CHARS
 const LIMIT: Problem = {
   code: 'RESOURCE_LIMIT_EXCEEDED',
   path: 'stream',
+  measured: STREAM_OPS + 1,
+  limit: STREAM_OPS,
   message: `A stream holds at most ${STREAM_OPS} lines.`,
 }
 const CLOSED: Problem = {
@@ -18,11 +20,13 @@ const CLOSED: Problem = {
   path: 'stream',
   message: 'The stream is closed.',
 }
-const TOO_LONG: Problem = {
+const tooLong = (measured: number): Problem => ({
   code: 'RESOURCE_LIMIT_EXCEEDED',
   path: 'line',
+  measured,
+  limit: MAX_LINE_CHARS,
   message: `A line holds at most ${MAX_LINE_CHARS} characters.`,
-}
+})
 const NOT_AN_OP: Problem = {
   code: 'INVALID_OPERATION',
   path: 'line',
@@ -49,7 +53,7 @@ export function openStream(apply: Surface['apply']): SurfaceStream {
       refused++
       step.lines.push({ line, ok: false, problems })
     }
-    if (raw.length > MAX_LINE_CHARS) return refuse([{ ...TOO_LONG }])
+    if (raw.length > MAX_LINE_CHARS) return refuse([tooLong(raw.length)])
     let op: unknown
     try {
       op = JSON.parse(text)

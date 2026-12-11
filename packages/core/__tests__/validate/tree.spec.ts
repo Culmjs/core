@@ -1318,6 +1318,186 @@ test('required: false on a text is INVALID_NODE; on a form and on a field it is 
   assert.equal(codes(put(form)).includes('INVALID_NODE'), false)
 })
 
+const two = [
+  { value: 'a', label: 'A' },
+  { value: 'b', label: 'B' },
+]
+/** A form that holds one field with these props; the problems of the field. */
+const fieldWith = (props: object, style?: object) =>
+  validateSite(
+    put({
+      id: 'fm',
+      kind: 'form',
+      name: 'fm',
+      slot: fs(),
+      props: { formId: 'f' },
+      children: [
+        n({
+          id: 'a',
+          kind: 'field',
+          name: 'a',
+          slot: {},
+          props: { name: 'email', label: 'A', ...props },
+          ...(style ? { style } : {}),
+        }),
+      ],
+    }),
+    reg,
+  ).map(p => [p.nodeId, p.path])
+
+test('a select, radio, checkbox and date field pass, with options, bounds and an input style', () => {
+  const ok = (props: object, style?: object) =>
+    assert.deepEqual(fieldWith(props, style), [], JSON.stringify(props))
+  ok({ input: 'select', options: two })
+  ok({
+    input: 'radio',
+    options: [{ value: 'a b.c-d_1', label: 'x'.repeat(80) }],
+  })
+  ok({
+    input: 'select',
+    options: Array.from({ length: 50 }, (_, i) => ({
+      value: `v${i}`,
+      label: 'L',
+    })),
+  })
+  ok({ input: 'checkbox' })
+  ok({
+    input: 'date',
+    min: '2026-01-01',
+    max: '2026-02-29'.replace('29', '28'),
+  })
+  ok({ input: 'number', min: -5, max: 5, step: 0.5 })
+  ok({ input: 'number', min: 3, max: 3 })
+  ok(
+    { input: 'select', options: two },
+    { base: { input: { bg: 'bg', color: 'ink', border: 'brand', radius: 6 } } },
+  )
+})
+
+test('options need a select or radio, and each field bound needs the right input', () => {
+  const bad = (props: object, path: string) =>
+    assert.deepEqual(fieldWith(props), [['a', path]], JSON.stringify(props))
+  bad({ input: 'text', options: two }, 'props.options')
+  bad({ options: two }, 'props.options')
+  bad({ input: 'select' }, 'props.options')
+  bad({ input: 'radio' }, 'props.options')
+  bad({ input: 'select', options: [] }, 'props.options')
+  bad(
+    {
+      input: 'select',
+      options: Array.from({ length: 51 }, (_, i) => ({
+        value: `v${i}`,
+        label: 'L',
+      })),
+    },
+    'props.options',
+  )
+  bad({ input: 'select', options: [two[0], two[0]] }, 'props.options')
+  bad(
+    { input: 'select', options: [{ value: 'a/b', label: 'L' }] },
+    'props.options',
+  )
+  bad(
+    { input: 'select', options: [{ value: 'x'.repeat(65), label: 'L' }] },
+    'props.options',
+  )
+  bad(
+    { input: 'select', options: [{ value: 'a', label: '' }] },
+    'props.options',
+  )
+  bad(
+    { input: 'select', options: [{ value: 'a', label: 'x'.repeat(81) }] },
+    'props.options',
+  )
+  bad(
+    { input: 'select', options: [{ value: 'a', label: 'L', x: 1 }] },
+    'props.options',
+  )
+  bad({ input: 'number', min: 5, max: 1 }, 'props.min')
+  bad({ input: 'date', min: '2026-03-01', max: '2026-01-01' }, 'props.min')
+  bad({ input: 'number', step: 0 }, 'props.step')
+  bad({ input: 'number', step: -1 }, 'props.step')
+  bad({ input: 'number', min: '1' }, 'props.min')
+  bad({ input: 'number', min: Infinity }, 'props.min')
+  bad({ input: 'date', min: 3 }, 'props.min')
+  bad({ input: 'date', min: '2026-02-30' }, 'props.min')
+  // a month no calendar has: the field is named, not "could not be checked"
+  bad({ input: 'date', min: '2026-99-99' }, 'props.min')
+  bad({ input: 'date', max: '2026-13-01' }, 'props.max')
+  bad({ input: 'date', min: '2026-1-1' }, 'props.min')
+  bad({ input: 'date', step: 1 }, 'props.step')
+  bad({ input: 'text', max: 4 }, 'props.max')
+  bad({ input: 'select', options: two, min: 1 }, 'props.min')
+})
+
+test('a checkbox or radio in a static form is refused when another field posts under its name; two text fields still share one', () => {
+  const fields = (...ps: object[]) =>
+    validateSite(
+      put({
+        id: 'fm',
+        kind: 'form',
+        name: 'fm',
+        slot: fs(),
+        props: { formId: 'f' },
+        children: ps.map((props, i) =>
+          n({ id: `a${i}`, kind: 'field', name: `a${i}`, slot: {}, props }),
+        ),
+      }),
+      reg,
+    ).map(p => [p.nodeId, p.path])
+  const radio = { input: 'radio', options: two, label: 'R' }
+  assert.deepEqual(fields(radio, radio), [
+    ['a0', 'props.name'],
+    ['a1', 'props.name'],
+  ])
+  assert.deepEqual(
+    fields({ name: 'name', label: 'N' }, { input: 'checkbox', label: 'Agree' }),
+    [['a1', 'props.name']],
+  )
+  // beta.3 accepted these, and still does
+  assert.deepEqual(fields({ label: 'A' }, { label: 'B' }), [])
+  assert.deepEqual(
+    fields(
+      { name: 'name', label: 'N' },
+      { name: 'subject', input: 'checkbox' },
+    ),
+    [],
+  )
+})
+
+test('the input style takes a background, text colour, edge colour and radius on a field, and nothing else', () => {
+  const style = (input: unknown, kind = 'field') =>
+    codes(
+      put(
+        kind === 'field'
+          ? {
+              id: 'fm',
+              kind: 'form',
+              name: 'fm',
+              slot: fs(),
+              props: { formId: 'f' },
+              children: [
+                n({
+                  id: 'a',
+                  kind: 'field',
+                  name: 'a',
+                  slot: {},
+                  props: { name: 'email', label: 'A' },
+                  style: { base: { input } },
+                }),
+              ],
+            }
+          : dv('d', { style: { base: { input } } }),
+      ),
+    )
+  assert.deepEqual(style({ bg: 'bg', radius: 999 }), [])
+  assert.deepEqual(style({ radius: 1000 }), ['INVALID_NODE'])
+  assert.deepEqual(style({ width: 3 }), ['INVALID_NODE'])
+  assert.deepEqual(style({}), ['INVALID_NODE'])
+  assert.deepEqual(style({ bg: 'mauve' }), ['INVALID_NODE'])
+  assert.deepEqual(style({ bg: 'bg' }, 'divider'), ['INVALID_NODE'])
+})
+
 test('a shape fill of "red" is refused with the four paint forms and their examples', () => {
   const m = messages(
     put({
@@ -1359,4 +1539,59 @@ test('a bad gradient and a bad stroke each give one example', () => {
       'for example {"color":"ink","width":2}',
     ),
   )
+})
+
+test('a form takes a field with an align, and a list takes a row with a grow, as a column does', () => {
+  const field = n({
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: { align: 'start' },
+    props: { name: 'name', label: 'Name' },
+  })
+  assert.deepEqual(
+    validateSite(site(col(node('form', 'form', [field]))), reg),
+    [],
+  )
+  const row = n({ id: 'w', kind: 'column', name: 'W', slot: { grow: 1 } })
+  assert.deepEqual(
+    validateSite(site(col(node('list', 'list', [row]))), reg),
+    [],
+  )
+  const bad = n({ ...row, id: 'x', slot: { x: 0, y: 0, w: 6, h: 4, z: 0 } })
+  assert.deepEqual(
+    validateSite(site(col(node('list', 'list', [bad]))), reg).map(p => p.code),
+    ['INVALID_NODE'],
+  )
+})
+
+test('one node carries at most one of a tip, a spotlight and a cursor pattern, each needing the ::after', () => {
+  const spot = { size: 200, color: 'brand', strength: 0.5 }
+  const pat = { tile: 'dots', color: 'ink', strength: 20, cursor: 'glow' }
+  const box = (props: object, style?: object) =>
+    n({
+      id: 'b',
+      kind: 'box',
+      name: 'B',
+      slot: {},
+      props,
+      ...(style ? { style } : {}),
+    })
+  const at = (b: Node) =>
+    validateSite(site(col(b)), reg).map(p => [p.code, p.nodeId, p.path])
+  assert.deepEqual(at(box({ tip: 'Hi' })), [])
+  assert.deepEqual(at(box({}, { base: { spotlight: spot } })), [])
+  assert.deepEqual(at(box({ pattern: pat })), [])
+  assert.deepEqual(at(box({ tip: 'Hi' }, { base: { spotlight: spot } })), [
+    ['INVALID_NODE', 'b', 'props.tip'],
+  ])
+  assert.deepEqual(at(box({ tip: 'Hi' }, { hover: { spotlight: spot } })), [
+    ['INVALID_NODE', 'b', 'props.tip'],
+  ])
+  assert.deepEqual(at(box({ tip: 'Hi', pattern: pat })), [
+    ['INVALID_NODE', 'b', 'props.tip'],
+  ])
+  assert.deepEqual(at(box({ pattern: pat }, { base: { spotlight: spot } })), [
+    ['INVALID_NODE', 'b', 'style.base.spotlight'],
+  ])
 })

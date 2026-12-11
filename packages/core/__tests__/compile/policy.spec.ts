@@ -264,7 +264,9 @@ test('the link of a form embed reads Open and has no poster', () => {
     { registry },
   )
   assert.ok(one.ok)
-  const link = /<a class="s-embed-go"[^>]*>.*?<\/a>/.exec(one.html)![0]
+  const link = /<a class="s-embed-go s-embed-form"[^>]*>.*?<\/a>/.exec(
+    one.html,
+  )![0]
   assert.match(link, /data-embed="tally"/)
   assert.match(link, /<span>Open Tally<\/span>/)
   assert.doesNotMatch(link, /<img/)

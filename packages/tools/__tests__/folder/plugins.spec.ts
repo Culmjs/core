@@ -916,11 +916,68 @@ test('limits.css is a whole number from 1 or false; anything else is a problem a
       assert.match(r.problems[0]!.message, /^limits\.css must be/)
       assert.equal(r.config.limits, undefined, text)
     }
-    const other = await read('{ "elements": 5000 }')
+    const other = await read('{ "elements": 3000 }')
     assert.equal(other.problems.length, 1)
-    assert.match(other.problems[0]!.message, /^Unknown limit/)
+    assert.equal(
+      other.problems[0]!.message,
+      'Unknown limit. A site can change css, depth and appScripts.',
+    )
+    for (const key of ['toString', 'constructor', 'hasOwnProperty']) {
+      const inherited = await read(`{ "${key}": 1 }`)
+      assert.equal(inherited.problems.length, 1, key)
+      assert.equal(
+        inherited.problems[0]!.message,
+        'Unknown limit. A site can change css, depth and appScripts.',
+      )
+    }
     const flat = await read('5')
     assert.match(flat.problems[0]!.message, /^limits must be an object/)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('limits.depth and limits.appScripts reach the registry; a value out of range is a problem at limits.<key>', async () => {
+  const dir = project()
+  try {
+    const read = (limits: string) =>
+      loadPlugins(
+        dir,
+        files({ 'culm.json': `{ "plugins": [], "limits": ${limits} }` }),
+      )
+    const ok = await read('{ "depth": 18, "appScripts": 24000 }')
+    assert.deepEqual(ok.problems, [])
+    assert.deepEqual(ok.registry.limits, { depth: 18, appScripts: 24000 })
+    assert.deepEqual(ok.config.hostLimits, { depth: 18, appScripts: 24000 })
+    assert.equal(ok.config.limits, undefined)
+    const mixed = await read('{ "css": 20000, "depth": 12 }')
+    assert.deepEqual(mixed.problems, [])
+    assert.deepEqual(mixed.config.limits, { css: 20000 })
+    assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12000 })
+    for (const [text, key, from, to] of [
+      ['{ "depth": 33 }', 'depth', 12, 32],
+      ['{ "depth": 11 }', 'depth', 12, 32],
+      ['{ "depth": 12.5 }', 'depth', 12, 32],
+      ['{ "depth": "18" }', 'depth', 12, 32],
+      ['{ "appScripts": 50000 }', 'appScripts', 12000, 48000],
+      ['{ "appScripts": 11999 }', 'appScripts', 12000, 48000],
+    ] as const) {
+      const r = await read(text)
+      assert.equal(r.problems.length, 1, text)
+      assert.equal(
+        r.problems[0]!.message,
+        `limits.${key} must be a whole number from ${from} to ${to}.`,
+      )
+      assert.equal(r.problems[0]!.code, 'INVALID_DOCUMENT')
+      assert.equal(r.problems[0]!.line, 1, text)
+      // the problem sits at the key's value, not at `limits`
+      assert.equal(
+        r.problems[0]!.column,
+        `{ "plugins": [], "limits": ${text}`.indexOf(`"${key}"`) + 1,
+        text,
+      )
+      assert.equal(r.config.hostLimits, undefined, text)
+    }
   } finally {
     rmSync(dir, { recursive: true })
   }

@@ -12,7 +12,7 @@ import { isListTool } from '../document/listTools.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { BASE_CSS } from '../style/baseCss.ts'
+import { BASE_GROUPS, baseCss } from '../style/baseCss.ts'
 import { STATES } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
@@ -48,11 +48,14 @@ import {
   POINTER_INTEGRITY,
   POINTER_PATH,
   POINTER_SCRIPT,
+  SCHEME_INTEGRITY,
+  SCHEME_SCRIPT,
   TOOLS_INTEGRITY,
   TOOLS_PATH,
   TOOLS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
+import { baseGroups } from './baseGroups.ts'
 import { el } from './elementsBase.ts'
 import {
   stateAttrs,
@@ -63,6 +66,7 @@ import {
 import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { prepareStyles } from './styles.ts'
+import { TOOLS_CSS } from './stylesRules.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -411,7 +415,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
   const L = o.links
   const lang = o.lang ?? doc.languages?.[0]?.code ?? 'en'
   return {
-    // measure is live in every branch; `ids` is the one place it differs
+    // measure is live in every branch but two: `ids`, and pulse and drift hold still (`still` in prepare)
     mode: o.mode === 'edit' ? ('edit' as const) : ('live' as const),
     ids: o.mode === 'measure',
     availableMedia: o.availableMedia,
@@ -475,6 +479,7 @@ export function prepare(
     look: doc.look,
     centre: doc.centreMaxWidth === true,
     mode: r.mode,
+    still: r.ids && !surface,
     styles: doc.styles,
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
@@ -763,7 +768,7 @@ export function build(
   const inline = inlineScripts(scripts)
   // a host's scripts run on a page with a policy (live and measure); the editor's canvas runs none
   const hostScripts = mode === 'live' ? (options.hostScripts ?? []) : []
-  // A site that swaps its pages in place: every page loads the nav script; a page with a timeline or a GPU effect is loaded in full, and says so.
+  // A site that swaps its pages in place: a page with a timeline or a GPU effect is loaded in full, and says so.
   const nav = mode === 'live' && !p.ids && doc.navigation === 'swap'
   // A tracked container: the pointer script writes the pointer's place on it. Decided from what was written, as the states script is.
   const pointer =
@@ -778,6 +783,27 @@ export function build(
       const on = e.attrs?.['data-s-on']
       return typeof on === 'string' && on.split(' ').some(toolEntry)
     })
+  // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
+  const scheme =
+    listTools &&
+    anyElement(site, e => {
+      const on = e.attrs?.['data-s-on']
+      return (
+        typeof on === 'string' &&
+        on.split(' ').some(s => s.split(':')[1] === 'scheme')
+      )
+    })
+  // Only a page that can be swapped to loads the nav script: a page loaded in full never swaps, so it needs none.
+  const swaps =
+    nav &&
+    !(
+      motion?.timeline ||
+      gpu ||
+      tools ||
+      pointer ||
+      listTools ||
+      hostScripts.length
+    )
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
@@ -810,9 +836,10 @@ export function build(
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
-            Number(nav) +
+            Number(swaps) +
             Number(pointer) +
             Number(listTools) +
+            Number(scheme) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
             // the islands script, the import map and a module tag for each island
@@ -833,7 +860,7 @@ export function build(
       src: `/${LIVE_PATH}`,
       integrity: LIVE_INTEGRITY,
     })
-  if (nav)
+  if (swaps)
     scripts.push({
       name: 'nav',
       src: `/${NAV_PATH}`,
@@ -861,11 +888,22 @@ export function build(
 
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    BASE_CSS +
+    // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
+    baseCss(
+      hasIslands || hostScripts.length || (tools && agent)
+        ? new Set(BASE_GROUPS)
+        : baseGroups(site),
+    ) +
     p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
+    (listTools ? TOOLS_CSS : '') +
     (motion?.css ?? '') +
     (gpu?.css ?? '')
   const body: HtmlNode[] = [site]
+  if (scheme)
+    body.push({
+      tag: 'script',
+      raw: { kind: 'script', content: SCHEME_SCRIPT },
+    })
   if (gpu) body.push(gpu.element)
   const written = inline.map(s => s.code).join(';')
   if (inline.length)
@@ -887,7 +925,7 @@ export function build(
         raw: { kind: 'script', content: '' },
       },
     )
-  if (nav)
+  if (swaps)
     body.push({
       tag: 'script',
       attrs: { defer: true, src: `/${NAV_PATH}`, integrity: NAV_INTEGRITY },
@@ -926,16 +964,7 @@ export function build(
       dir: p.rtl ? 'rtl' : undefined,
       // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
       // and one with a tracked container or a list tool, which their scripts wire only as the page loads
-      'data-n': nav
-        ? motion?.timeline ||
-          gpu ||
-          tools ||
-          pointer ||
-          listTools ||
-          hostScripts.length
-          ? '0'
-          : '1'
-        : undefined,
+      'data-n': nav ? (swaps ? '1' : '0') : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(
         [...readValues].flatMap(name => {
@@ -978,6 +1007,7 @@ export function build(
     const hashes = [
       ...executableHashes(scripts),
       ...hostScripts.map(s => integrityOf(new TextEncoder().encode(s))),
+      ...(scheme ? [SCHEME_INTEGRITY] : []),
     ]
     if (siteHashes) hashes.forEach(h => siteHashes.add(h))
     else
@@ -985,7 +1015,7 @@ export function build(
         html,
         sitePolicy({
           scriptHashes: hashes,
-          navigation: nav,
+          navigation: swaps,
           fetchSelf,
           worker: gpu?.worker,
           wasm: gpu?.usesWasm,
@@ -1023,9 +1053,13 @@ export function build(
         gpuHost: byteLength(GPU_HOST_SCRIPT),
       }),
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
-      ...(nav && { nav: byteLength(NAV_SCRIPT) }),
+      ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
-      ...(listTools && { tools: byteLength(TOOLS_SCRIPT) }),
+      // the scheme restore is the tools' own, so it is priced with them
+      ...(listTools && {
+        tools:
+          byteLength(TOOLS_SCRIPT) + (scheme ? byteLength(SCHEME_SCRIPT) : 0),
+      }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
@@ -1057,7 +1091,7 @@ export function build(
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
     ...((gpu ||
       live?.used ||
-      nav ||
+      swaps ||
       pointer ||
       listTools ||
       tools ||
@@ -1065,7 +1099,7 @@ export function build(
       assets: [
         ...(gpu ? [{ path: GPU_HOST_PATH, content: GPU_HOST_SCRIPT }] : []),
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
-        ...(nav ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
+        ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),

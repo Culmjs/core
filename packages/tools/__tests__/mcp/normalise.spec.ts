@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRegistry, emptySite } from '@culmjs/core'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { buildWrite, diagnose } from '../../src/jsx/write.ts'
+import { buildRequest } from '../../src/jsx/batch.ts'
 
 type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const registry = createRegistry()
@@ -368,4 +369,341 @@ test('HTML-style element names map to Culm elements with a warning', () => {
   )
   assert.equal((r.node.children as Obj[])[0]!.props.level, 'h1')
   assert.match(r.warnings[0]!, /<Div> is not a Culm element; used as <Column>/)
+})
+
+/** Writes HTML and CSS to a page of the empty site; returns the added node and the warnings. */
+function imported(html: string, css: string) {
+  const b = buildWrite(doc, registry, { page: 'home', html, css })
+  assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+  const add = b.ops.find(o => o.op === 'add')!.node as Obj
+  return { node: add, warnings: b.warnings.map(w => w.message) }
+}
+
+test('a painted link imports as a button; an unpainted link keeps its own colour', () => {
+  const { node } = imported(
+    '<section id="cta"><a class="btn" href="/tickets">Get tickets</a></section>',
+    '.btn{background:#c2410c;color:#ffffff;padding:12px 24px}',
+  )
+  const btn = node.children[0]
+  assert.equal(btn.kind, 'button')
+  assert.equal(btn.props.label, 'Get tickets')
+  assert.deepEqual(btn.props.link, { page: '/tickets' })
+  assert.equal(btn.style.base.bg, '#c2410c')
+  assert.equal(btn.style.base.color, '#ffffff')
+
+  const plain = imported(
+    '<section id="cta"><a class="plain" href="/about">About</a></section>',
+    '.plain{color:#111111}',
+  ).node.children[0]
+  assert.equal(plain.kind, 'text')
+  assert.deepEqual(plain.props.runs[0], {
+    text: 'About',
+    style: { color: '#111111' },
+    link: { page: '/about' },
+  })
+})
+
+test('a link whose reset CSS paints nothing stays a text link, and a button label collapses whitespace', () => {
+  const reset = imported(
+    '<section id="cta"><a class="r" href="/a">A</a></section>',
+    '.r{background-color:transparent;border:none;padding:0;color:#123456}',
+  ).node.children[0]
+  assert.equal(reset.kind, 'text')
+  for (const [bg, kind] of [
+    ['rgb(255,0,0)', 'button'],
+    ['rgb(255, 165, 0)', 'button'],
+    ['hsl(0, 100%, 0%)', 'button'],
+    ['rgba(0,0,0,0)', 'text'],
+    ['rgb(0 0 0 / 0)', 'text'],
+    ['hsla(0, 0%, 0%, 0.0)', 'text'],
+    ['rgba(0, 0, 0, 0) none', 'text'],
+    ['rgb(0 0 0 / var(--a))', 'button'],
+    ['transparent linear-gradient(rgb(0 0 0 / 0), red)', 'button'],
+  ])
+    assert.equal(
+      imported(
+        '<section id="cta"><a class="c" href="/a">A</a></section>',
+        `.c{background:${bg}}`,
+      ).node.children[0].kind,
+      kind,
+      bg,
+    )
+  const btn = imported(
+    '<section id="cta"><a class="b" href="/a">\n   Get\n   tickets  </a></section>',
+    '.b{background:#c2410c;padding:4px}',
+  ).node.children[0]
+  assert.equal(btn.props.label, 'Get tickets')
+})
+
+test('a paint value with a long run of spaces is read in one pass', () => {
+  const t = performance.now()
+  const link = imported(
+    '<section id="cta"><a class="c" href="/a">A</a></section>',
+    `.c{background:rgb(0${' '.repeat(20_000)}0 0)}`,
+  ).node.children[0]
+  assert.equal(link.kind, 'button')
+  // the lookahead split this replaced took seconds at 4,000 spaces, and grew with the cube
+  assert.ok(performance.now() - t < 1000, `${performance.now() - t} ms`)
+})
+
+test('translate becomes move in any layer, and JSX transform strings are read', () => {
+  const hover = imported(
+    '<section id="cta"><a class="btn" href="/t">Go</a></section>',
+    '.btn{background:#c2410c;padding:4px}.btn:hover{transform:translate(0,-2px)}',
+  ).node.children[0]
+  assert.deepEqual(hover.style.hover.move, {
+    x: { n: 0, unit: 'px' },
+    y: { n: -2, unit: 'px' },
+  })
+  const div = imported(
+    '<section id="cta"><div id="d">x</div></section>',
+    '#d{transform:translate(-3px,-3px)}',
+  )
+  const col = div.node.children[0]
+  assert.deepEqual(col.style.base.move, {
+    x: { n: -3, unit: 'px' },
+    y: { n: -3, unit: 'px' },
+  })
+  assert.ok(!div.warnings.some(w => /transform/.test(w)), div.warnings.join())
+
+  const t = one(
+    '<Text style={{transform:"rotate(-2deg)"}} hover={{transform:"translate(-2px,-2px)"}}>Hi</Text>',
+  )
+  assert.equal(t.node.style.base.rotate, -2)
+  assert.deepEqual(t.node.style.hover.move, {
+    x: { n: -2, unit: 'px' },
+    y: { n: -2, unit: 'px' },
+  })
+})
+
+test('a translate past the offset range of core is dropped with a warning, not refused', () => {
+  for (const t of [
+    'translateX(2001px)',
+    'translate(0, -101%)',
+    'translateY(201ch)',
+  ]) {
+    for (const source of [
+      { jsx: `<Column style={{ transform: "${t}" }} />` },
+      { html: `<section><div style="transform:${t}">a</div></section>` },
+    ]) {
+      const b = buildWrite(
+        doc,
+        registry,
+        { page: 'home', ...source },
+        { convert: true },
+      )
+      assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+      assert.deepEqual(diagnose(b, doc, registry), [], t)
+      assert.ok(
+        b.warnings.some(w => /transform/.test(w.message)),
+        JSON.stringify(b.warnings),
+      )
+    }
+  }
+  // the ends of the range still move
+  assert.deepEqual(
+    one('<Column style={{ transform: "translate(2000px, -100%)" }} />').node
+      .style.base.move,
+    { x: { n: 2000, unit: 'px' }, y: { n: -100, unit: '%' } },
+  )
+})
+
+test('fetchFonts: a bare family name on a folder site is a Google family, with italics when the site holds italic text', () => {
+  const theme = [
+    { op: 'theme', value: { headingFont: 'Newsreader', bodyFont: 'DM Sans' } },
+  ]
+  const fontsOf = (d: typeof doc, opts: Obj) => {
+    const b = buildRequest(d, registry, { ops: theme }, opts)
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    return b.ops.find(o => o.op === 'setFonts')!.fonts as unknown[]
+  }
+  assert.deepEqual(
+    fontsOf(doc, { convert: true, fetchFonts: true }).slice(0, 2),
+    [
+      { google: 'Newsreader', weights: [400, 600, 700] },
+      { google: 'DM Sans', weights: [400, 600, 700] },
+    ],
+  )
+  assert.deepEqual(fontsOf(doc, { convert: true }).slice(0, 2), [
+    'cat:newsreader',
+    'cat:dm-sans',
+  ])
+  // italic text anywhere in the site asks for the italic faces
+  const home = doc.pages.find(p => p.id === 'home')!
+  const withItalic = {
+    ...doc,
+    pages: doc.pages.map(p =>
+      p === home
+        ? {
+            ...p,
+            root: {
+              ...p.root,
+              children: [
+                {
+                  id: 'it',
+                  kind: 'text',
+                  props: {
+                    level: 'p',
+                    runs: [{ text: 'x', style: { italic: true } }],
+                  },
+                },
+              ],
+            },
+          }
+        : p,
+    ),
+  } as typeof doc
+  assert.deepEqual(
+    fontsOf(withItalic, { convert: true, fetchFonts: true }).slice(0, 2),
+    [
+      {
+        google: 'Newsreader',
+        weights: [400, 600, 700],
+        italic: true,
+        autoItalic: true,
+      },
+      {
+        google: 'DM Sans',
+        weights: [400, 600, 700],
+        italic: true,
+        autoItalic: true,
+      },
+    ],
+  )
+  // a node's bare family is `up:` too, and italic text written in the same batch counts
+  const b = buildWrite(
+    doc,
+    registry,
+    {
+      page: 'home',
+      jsx: '<Text level="p" style={{ font: "Open Sans", italic: true }}>d</Text>',
+    },
+    { convert: true, fetchFonts: true },
+  )
+  assert.ok(b.ok)
+  assert.equal(
+    (b.ops.find(o => o.op === 'add')!.node as Obj).style.base.font,
+    'up:open-sans',
+  )
+  assert.deepEqual(
+    (b.ops.find(o => o.op === 'setFonts')!.fonts as unknown[]).slice(-1),
+    [
+      {
+        google: 'Open Sans',
+        weights: [400, 700],
+        italic: true,
+        autoItalic: true,
+      },
+    ],
+  )
+})
+
+test('fetchFonts: italic is decided on the document after the whole batch, for a theme before the italic text and for an update', () => {
+  const italicRun = {
+    id: 'it',
+    kind: 'text',
+    props: { level: 'p', runs: [{ text: 'x', style: { italic: true } }] },
+  }
+  const fonts = (b: ReturnType<typeof buildRequest>) => {
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    return b.ops.flatMap(o => (o.op === 'setFonts' ? o.fonts : [])) as Obj[]
+  }
+  const opts = { convert: true, fetchFonts: true }
+  const theme = { op: 'theme', value: { headingFont: 'Newsreader' } }
+  const insert = { op: 'insert', node: italicRun }
+  for (const ops of [
+    [theme, insert],
+    [insert, theme],
+  ])
+    assert.deepEqual(
+      fonts(buildRequest(doc, registry, { page: 'home', ops }, opts)).filter(
+        f => f.google === 'Newsreader',
+      ),
+      [
+        {
+          google: 'Newsreader',
+          weights: [400, 600, 700],
+          italic: true,
+          autoItalic: true,
+        },
+      ],
+    )
+  // an update that names a font, on a site that already holds italic text
+  const home = doc.pages.find(p => p.id === 'home')!
+  const held = {
+    ...doc,
+    pages: doc.pages.map(p =>
+      p === home
+        ? {
+            ...p,
+            root: {
+              ...p.root,
+              children: [italicRun, ...(p.root.children ?? [])],
+            },
+          }
+        : p,
+    ),
+  } as typeof doc
+  const u = buildRequest(
+    held,
+    registry,
+    {
+      page: 'home',
+      ops: [{ op: 'update', id: 'it', style: { font: 'Open Sans' } }],
+    },
+    opts,
+  )
+  assert.deepEqual(
+    fonts(u).filter(f => f.google === 'Open Sans'),
+    [
+      {
+        google: 'Open Sans',
+        weights: [400, 700],
+        italic: true,
+        autoItalic: true,
+      },
+    ],
+  )
+})
+
+test('CSS aliases are one warning with counts, and no per-name notes', () => {
+  const css = 'background:#eee;border-radius:4px'
+  const { warnings } = imported(
+    `<section id="s"><div style="${css}">a</div><div style="${css}">b</div><div style="${css}">c</div></section>`,
+    '',
+  )
+  const alias = warnings.filter(m => m.startsWith('CSS names were read'))
+  assert.equal(alias.length, 1, JSON.stringify(warnings))
+  assert.match(
+    alias[0]!,
+    /^CSS names were read as style keys: background as bg \(3\), border-radius as radius \(3\)/,
+  )
+  assert.ok(alias[0]!.length <= 220)
+  assert.deepEqual(
+    warnings.filter(m => m.includes('is written')),
+    [],
+  )
+})
+
+test('name and required on an element with no such setting set the node name and keep', () => {
+  const { node, warnings } = one(
+    '<Text name="Big title" required={true}>Hi</Text>',
+  )
+  assert.equal(node.name, 'Big title')
+  assert.equal(node.required, true)
+  assert.ok(
+    warnings.includes("name is the node's name; written nodeName") ||
+      warnings.some(m =>
+        m.endsWith("name is the node's name; written nodeName"),
+      ),
+  )
+  assert.ok(warnings.some(m => m.endsWith('required is written keep')))
+})
+
+test('a Field keeps its own name and required settings', () => {
+  const { node } = one('<Form><Field name="email" required /></Form>')
+  const f = node.children[0]
+  assert.equal(f.props.name, 'email')
+  assert.equal(f.props.required, true)
+  assert.equal(f.name, undefined)
 })

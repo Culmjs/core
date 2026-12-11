@@ -1,0 +1,318 @@
+// The JSON Schema of each style value. Kept apart from PROPS so a client bundle that checks styles does not carry it.
+// A schema may be looser than the property's `check` (a rule across fields), never stricter.
+import type { Decl } from '../document/index.ts'
+import {
+  ASSET_RE,
+  COLOR_NAMES,
+  CORNERS,
+  EASES,
+  FILTERS,
+  FONT_RE,
+  NAME_RE,
+  OFFSET_RANGE,
+  POINTS,
+  PROPS,
+  SHADOWS,
+  SIDES,
+  SIZE_RANGE,
+  SPACE_STEPS,
+  STYLE_ID_RE,
+  TRANSITIONS,
+} from './decl.ts'
+
+type Schema = Record<string, unknown>
+type Range = readonly [number, number]
+
+const num = (minimum: number, maximum: number): Schema => ({
+  type: 'number',
+  minimum,
+  maximum,
+})
+const oneOf = (values: readonly unknown[]): Schema => ({ enum: [...values] })
+const matches = (re: RegExp): Schema => ({
+  type: 'string',
+  pattern: re.source,
+})
+const obj = (
+  properties: Record<string, Schema>,
+  required = Object.keys(properties),
+): Schema => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+})
+/** An object of optional keys, at least one of them. */
+const some = (properties: Record<string, Schema>): Schema => ({
+  ...obj(properties, []),
+  minProperties: 1,
+})
+const list = (
+  items: Schema,
+  minItems: number,
+  maxItems = minItems,
+): Schema => ({
+  type: 'array',
+  items,
+  minItems,
+  maxItems,
+})
+const any = (...anyOf: Schema[]): Schema => ({ anyOf })
+const bool: Schema = { type: 'boolean' }
+/** The words a `forms` text lists after "one of". */
+const word = (k: keyof Decl): Schema =>
+  oneOf(PROPS[k].forms.slice('one of '.length).split(', '))
+
+const color = any(
+  oneOf(COLOR_NAMES),
+  matches(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/),
+  obj({ style: matches(STYLE_ID_RE) }),
+)
+/** `{ n, unit }`, each unit with its own range. */
+const lengths = (ranges: Record<string, Range>): Schema[] =>
+  Object.entries(ranges).map(([unit, [lo, hi]]) =>
+    obj({ n: num(lo, hi), unit: { const: unit } }),
+  )
+const size = any(oneOf(['fit', 'fill']), ...lengths(SIZE_RANGE))
+const offset = any(...lengths(OFFSET_RANGE))
+const trackSide = any(oneOf(['fit']), ...lengths(SIZE_RANGE))
+const track = any(
+  oneOf(['fit']),
+  obj({ fr: num(0.1, 12) }),
+  obj({ min: trackSide, max: trackSide }),
+  ...lengths({ px: SIZE_RANGE.px, '%': SIZE_RANGE['%'] }),
+)
+const space = (lo: number, hi: number): Schema[] => [
+  num(lo, hi),
+  obj({ step: oneOf(SPACE_STEPS) }),
+  obj({ n: num(lo < 0 ? -100 : 0, 100), unit: { const: '%' } }),
+]
+const spaceBox = (lo: number, hi: number) =>
+  any(...space(lo, hi), list(any(...space(lo, hi)), 4))
+const box4 = (hi: number) => [num(0, hi), list(num(0, hi), 4)]
+
+const borderParts = {
+  width: num(0, 64),
+  color,
+  style: oneOf(['solid', 'dashed', 'dotted', 'double']),
+}
+const sideBorder = obj(borderParts, ['width', 'color'])
+const shadowParts = {
+  x: num(-100, 100),
+  y: num(-100, 100),
+  blur: num(0, 200),
+  spread: num(-100, 100),
+  color,
+}
+const textFillParts = {
+  from: color,
+  to: color,
+  angle: num(0, 360),
+  fromAlpha: num(0, 1),
+  toAlpha: num(0, 1),
+}
+const flipParts = { x: bool, y: bool, blur: num(0, 20) }
+
+/** The value each style property takes, as JSON Schema. A property of `Decl` with none fails the type check. */
+export const DECL_SCHEMAS = {
+  width: size,
+  minWidth: size,
+  maxWidth: size,
+  height: size,
+  minHeight: size,
+  aspect: num(0.25, 4),
+  padding: spaceBox(0, 400),
+  margin: spaceBox(-400, 400),
+  place: word('place'),
+  gap: any(...space(0, 200)),
+  direction: word('direction'),
+  wrap: bool,
+  justify: word('justify'),
+  align: word('align'),
+  bg: color,
+  bgImage: matches(ASSET_RE),
+  color,
+  surface: word('surface'),
+  border: obj(
+    {
+      ...borderParts,
+      sides: { ...list(oneOf(SIDES), 1, 4), uniqueItems: true },
+    },
+    ['width', 'color'],
+  ),
+  borderTop: sideBorder,
+  borderRight: sideBorder,
+  borderBottom: sideBorder,
+  borderLeft: sideBorder,
+  borderWidth: any(...box4(64)),
+  borderColor: color,
+  radius: any(
+    ...box4(999),
+    obj({ n: any(...box4(100)), unit: { const: '%' } }),
+  ),
+  input: some({ bg: color, color, border: color, radius: num(0, 999) }),
+  gradient: obj(
+    {
+      angle: num(0, 360),
+      stops: list(
+        obj({ color, at: num(0, 100), alpha: num(0, 1) }, ['color', 'at']),
+        2,
+        4,
+      ),
+      shape: oneOf(['linear', 'radial']),
+      at: oneOf(Object.keys(POINTS)),
+    },
+    ['angle', 'stops'],
+  ),
+  blur: num(0, 40),
+  shadow: any(
+    oneOf(Object.keys(SHADOWS)),
+    obj({ style: matches(STYLE_ID_RE) }),
+    obj(shadowParts),
+  ),
+  // A whole number or a step is only bounded here (also weight, order, z, textStroke.width and the like): `check` takes a
+  // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.
+  opacity: num(0, 1),
+  label: { const: true },
+  font: matches(FONT_RE),
+  size: num(8, 240),
+  weight: num(100, 900),
+  lineHeight: num(0.8, 4),
+  letterSpacing: num(-0.1, 0.5),
+  italic: bool,
+  underline: bool,
+  strike: bool,
+  underlineColor: color,
+  underlineOffset: num(0, 20),
+  baseline: word('baseline'),
+  smallCaps: bool,
+  nowrap: bool,
+  textShadow: obj({
+    x: num(-50, 50),
+    y: num(-50, 50),
+    blur: num(0, 100),
+    color,
+  }),
+  textStroke: obj(
+    {
+      width: num(0.5, 4),
+      color,
+      hollow: bool,
+    },
+    ['width', 'color'],
+  ),
+  textFill: obj(textFillParts, ['from', 'to', 'angle']),
+  fitWidth: bool,
+  upper: bool,
+  textAlign: word('textAlign'),
+  order: num(-50, 50),
+  float: word('float'),
+  sticky: { const: 'top' },
+  pin: word('pin'),
+  overflow: word('overflow'),
+  snap: bool,
+  hidden: bool,
+  position: word('position'),
+  inset: some(Object.fromEntries(SIDES.map(side => [side, offset]))),
+  z: num(-10, 100),
+  move: obj({ x: offset, y: offset }),
+  rotate: num(-360, 360),
+  scale: num(0.1, 3),
+  skew: obj({ x: num(-45, 45), y: num(-45, 45) }),
+  flip: {
+    ...obj(flipParts, []),
+    anyOf: ['x', 'y'].map(k => ({
+      type: 'object',
+      properties: { [k]: { const: true } },
+      required: [k],
+    })),
+  },
+  origin: word('origin'),
+  columns: list(track, 1, 12),
+  rows: list(track, 1, 24),
+  areas: list(
+    list(
+      {
+        type: 'string',
+        pattern: `^\\.$|${NAME_RE.source}`,
+      },
+      1,
+      12,
+    ),
+    1,
+    12,
+  ),
+  filter: some(
+    Object.fromEntries(
+      Object.entries(FILTERS).map(([k, [lo, hi]]) => [k, num(lo, hi)]),
+    ),
+  ),
+  backdropBlur: num(0, 40),
+  blend: word('blend'),
+  clip: word('clip'),
+  fade: word('fade'),
+  mask: obj({
+    edge: oneOf(['top', 'right', 'bottom', 'left', 'radial']),
+    strength: num(5, 100),
+  }),
+  cut: obj(
+    {
+      shape: oneOf(['chamfer', 'notch']),
+      size: num(2, 200),
+      corners: { ...list(oneOf(CORNERS), 1, 4), uniqueItems: true },
+    },
+    ['shape', 'size'],
+  ),
+  appearAfter: num(10, 400),
+  fluidSize: obj({ min: num(8, 240), max: num(8, 240), vw: num(0, 100) }, [
+    'min',
+    'max',
+  ]),
+  textColumns: num(1, 4),
+  clampLines: num(1, 10),
+  balance: bool,
+  grain: num(0, 1),
+  pulse: obj({ kind: oneOf(['ping', 'beat']), ms: num(600, 4000) }),
+  spotlight: obj({ size: num(40, 1600), color, strength: num(0.05, 1) }),
+  reveal: bool,
+  side: num(160, 480),
+  follow: some({
+    x: num(-200, 200),
+    y: num(-200, 200),
+    rotate: num(-180, 180),
+    scale: num(-0.9, 2),
+    lag: num(0, 1),
+  }),
+  transition: obj(
+    {
+      what: oneOf(Object.keys(TRANSITIONS)),
+      ms: num(0, 2000),
+      ease: oneOf(Object.keys(EASES)),
+      delay: num(0, 2000),
+    },
+    ['what', 'ms', 'ease'],
+  ),
+  fit: word('fit'),
+  focus: obj({ x: num(0, 100), y: num(0, 100) }),
+  linkHover: some({
+    bg: color,
+    color,
+    radius: num(0, 999),
+    underline: bool,
+    pill: bool,
+    lift: num(-12, 12),
+    ms: num(0, 1000),
+  }),
+  unitHover: obj({ yPx: num(-40, 40), color }, ['yPx']),
+  cursor: word('cursor'),
+} satisfies Record<keyof Decl, Schema>
+
+/** Each property's value schema, described by the words and the example a refusal shows. */
+export function declSchemas(): Record<keyof Decl, Record<string, unknown>> {
+  const out = {} as Record<keyof Decl, Schema>
+  for (const k of Object.keys(DECL_SCHEMAS) as (keyof Decl)[]) {
+    const { forms, example } = PROPS[k]
+    out[k] = { ...DECL_SCHEMAS[k], description: forms, examples: [example] }
+  }
+  return out
+}

@@ -13,7 +13,7 @@ import { sha256BytesHex } from './sha256.ts'
 /** The most bytes any island module may declare for itself (`BUDGETS.islandModule` is this). */
 export const ISLAND_MODULE_MAX = 20_000
 /** The most bytes a plug-in's tool script may be (`BUDGETS.toolScript` is this). */
-export const TOOL_SCRIPT_MAX = 3_000
+export const TOOL_SCRIPT_MAX = 3_200
 export const ISLAND_LOADS = ['now', 'idle', 'visible', 'interact'] as const
 export const ISLAND_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
@@ -212,6 +212,11 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
   })
 }
 
+const ACT_KEYS = ['name', 'description', 'class', 'input']
+// the rule of `textBad` in validate/tools.ts, which this layer cannot import
+const blank = (v: unknown) =>
+  typeof v !== 'string' || !v.trim() || !isPlainText(v)
+
 function actProblems(acts: unknown, bad: Bad) {
   if (!Array.isArray(acts)) return bad('Its acts are a list.', 'acts')
   const seen = new Set<unknown>()
@@ -219,11 +224,15 @@ function actProblems(acts: unknown, bad: Bad) {
     const at = `acts.${i}`
     if (!isObj(x))
       return bad('An act needs a "name", a "description" and a "class".', at)
-    if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
-    const d = x.description
-    if (typeof d !== 'string' || !d || !isPlainText(d))
+    if (Object.keys(x).some(k => !ACT_KEYS.includes(k)))
       bad(
-        'An act "description" is text with no "<" or ">".',
+        'An act is a name, a description, a class and an input, and nothing else.',
+        at,
+      )
+    if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
+    if (blank(x.description))
+      bad(
+        'An act "description" is text with no "<" or ">", and not empty.',
         `${at}.description`,
       )
     if (seen.has(x.name)) bad('Two of its acts have one name.', `${at}.name`)
@@ -234,6 +243,11 @@ function actProblems(acts: unknown, bad: Bad) {
     settingProblems(x.input, `${at}.input`, 'An act input is', bad)
     if (Array.isArray(x.input))
       x.input.forEach((s: unknown, j) => {
+        if (isObj(s) && typeof s.label === 'string' && blank(s.label))
+          bad(
+            'An act input "label" is text with no "<" or ">", and not empty.',
+            `${at}.input.${j}.label`,
+          )
         // a type that is no setting type at all is already reported above
         if (
           isObj(s) &&
@@ -301,22 +315,86 @@ export const isKept = (
   props: { run?: unknown } = {},
 ): boolean => def.persistent === true && runsIn(def, props) === 'page'
 
+// an export list that holds `name as default`, alone or among others (a minifier writes `export{t as default,r as helper}`)
 const DEFAULT_NAMED =
-  /\bexport\s*\{\s*([A-Za-z_$][\w$]*)\s+as\s+default\s*\}\s*;?/
+  /\bexport\s*\{(?:[^}]*,)?\s*([\w$]+)\s+as\s+default\b[^}]*\}\s*;?/
 const DEFAULT_EXPR = /\bexport\s+default\b/
+// A module's comments, strings, templates and regular expression literals (text that only looks like code), masked to the same length.
+// One pass over its tokens: a `/` opens a regular expression where code would read one (after `)` only when the parentheses follow
+// `if`, `while`, `for` or `with`, and after `of` only inside those parentheses). shortcut: no parser, so a template inside `${}` is not nested (inside one, a `)` closes nothing outside it), and a `}` always ends a block; a
+// misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
+const TOKEN =
+  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[\w$]+|\+\+|--|\S/g
+const KEYWORD =
+  /^(?:return|typeof|case|else|throw|void|delete|in|instanceof|do|await|yield)$/
+const CONTROL = /^(?:if|while|for|with)$/
+function masked(module: string) {
+  let out = ''
+  let at = 0
+  let prev = ''
+  let before = ''
+  /** For each open parenthesis, whether it follows `if`, `while`, `for` or `with`; and whether the last `)` closed one. */
+  const parens: boolean[] = []
+  let control = false
+  /** For each `${` a template leaves open, how many parentheses were open then: a `)` inside it closes none of them (it reads as a division, as the old scan did), and its end drops what it opened. */
+  const floors: number[] = []
+  TOKEN.lastIndex = 0
+  for (let m; (m = TOKEN.exec(module));) {
+    let t = m[0]
+    if (t[0] === '/' && t.length > 1 && t[1] !== '/' && t[1] !== '*') {
+      // the empty text before the first token is in the list: a module may start with one
+      const opens =
+        prev === ')'
+          ? control
+          : prev === 'of'
+            ? // the `of` of a `for (x of …)`, not a name
+              parens.at(-1) === true &&
+              /^[\w$\]}]/.test(before) &&
+              !KEYWORD.test(before)
+            : /^[\w$]/.test(prev)
+              ? KEYWORD.test(prev) && before !== '.'
+              : // a lone sign; `++` and `--` are one token, and a division follows them
+                '([{};,:=!&|?*%<>~^+-'.includes(prev)
+      if (!opens) {
+        t = '/'
+        TOKEN.lastIndex = m.index + 1
+      }
+    }
+    if (t.length > 1 && '/\'"`'.includes(t[0]!)) {
+      out += module.slice(at, m.index) + '#'.repeat(t.length)
+      at = m.index + t.length
+    }
+    // a comment is not what the next token follows
+    if (/^\/[/*]/.test(t)) continue
+    if (t === '(') parens.push(CONTROL.test(prev) && before !== '.')
+    else if (t === ')')
+      control = parens.length > (floors.at(-1) ?? 0) && parens.pop()!
+    else if (t[0] === '`') {
+      if (t[1] === '}' && floors.length) parens.length = floors.pop()!
+      if (/\$\{[^}]*$/.test(t)) floors.push(parens.length)
+    }
+    before = prev
+    prev = t
+  }
+  return out + module.slice(at)
+}
 
 /**
  * A module's text with its default export taken as an assignment to `__m`, or undefined when it has none. A frame runs the module as one
  * inline script (a policy of hashes allows no other way to run it), where nothing can import it: so the two forms of a default export
- * are rewritten, `export default <expression>` and `export { name as default }`, and any other text is its own.
+ * are rewritten, `export default <expression>` and `export { name as default }` (the list may hold other entries, which nothing imports, so they are dropped), and any other text is its own.
  */
 export function withMountAsValue(module: string): string | undefined {
-  if (DEFAULT_NAMED.test(module))
-    return module.replace(
-      DEFAULT_NAMED,
-      (_, name: string) => `var __m = ${name};`,
-    )
-  if (DEFAULT_EXPR.test(module))
-    return module.replace(DEFAULT_EXPR, 'var __m =')
+  // masked to the same length; the whole text second, so that no module an earlier version took is refused
+  const code = masked(module)
+  for (const text of [code, module]) {
+    const m = DEFAULT_NAMED.exec(text) ?? DEFAULT_EXPR.exec(text)
+    if (m)
+      return (
+        module.slice(0, m.index) +
+        (m[1] ? `var __m = ${m[1]};` : 'var __m =') +
+        module.slice(m.index + m[0].length)
+      )
+  }
   return undefined
 }

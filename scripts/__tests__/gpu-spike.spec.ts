@@ -11,7 +11,7 @@ test('price the joined UTF-8 inline script and all lazy JS; separate WASM and it
   })
   assert.deepEqual(
     [r.sharedJs, r.hostJs, r.wasmBytes, r.wasmTransportBytes, r.remainingJs],
-    [7, 3, 2, 4, 20105],
+    [7, 3, 2, 4, 20420],
   )
 })
 
@@ -40,10 +40,10 @@ test('the mixed HTML delivers the priced executable and one inert recoverable mo
 test('the final fixture budgets include all style bodies and the inert body script', async () => {
   const { makePage } = await import('../gpu-spike/pages.ts')
   for (const [name, cssBytes, bodyElements] of [
-    ['control', 7553, 41],
-    ['shader', 7956, 42],
-    ['wasm', 7956, 42],
-    ['mixed', 8452, 58],
+    ['control', 4804, 41],
+    ['shader', 5207, 42],
+    ['wasm', 5207, 42],
+    ['mixed', 5885, 58],
   ] as const) {
     const page = await makePage(name)
     assert.deepEqual(

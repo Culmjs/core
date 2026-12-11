@@ -594,6 +594,18 @@ test('deep and on-deep are the darker and the lighter of ink and bg, written onl
   )
   assert.match(noir, /\.s-site\{[^}]*--s-deep:#0d0d0d;--s-on-deep:#f1ece2/)
   assert.doesNotMatch(noir, /s-scheme-dark/)
+  // a chosen dark ink is the dark on-deep, even when the dark deep is the light one
+  const own = lookCss(
+    { ...plain, darkBg: '#111111', darkInk: '#f0f0f0' },
+    undefined,
+    body,
+  )
+  assert.match(own, /\.s-scheme-dark\{[^}]*--s-on-deep:#f0f0f0/)
+  // with no dark colours chosen, the same deep writes no dark override, as in beta.3
+  assert.doesNotMatch(
+    lookCss({ ...plain, ink: '#16151b' }, undefined, body),
+    /s-scheme-dark\{[^}]*--s-deep/,
+  )
 })
 
 test('a look value that carries CSS is refused by the check and never written', () => {

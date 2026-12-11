@@ -58,7 +58,7 @@ export type Colors = Pick<Look, 'brand' | 'ink' | 'bg'>
 /** The site's colours in light and in dark; a look whose background is already dark keeps its colours in both. */
 export function siteColors(look: Look): { light: Colors; dark: Colors } {
   const light = { brand: look.brand, ink: look.ink, bg: look.bg }
-  const dark =
+  const derived =
     luminance(look.bg) < 0.2
       ? light
       : {
@@ -66,5 +66,17 @@ export function siteColors(look: Look): { light: Colors; dark: Colors } {
           ink: '#ecebf0',
           bg: '#16151b',
         }
-  return { light, dark }
+  // No dark token: the same object, so checkLook's dark === light skip still works.
+  const { darkBrand: brand, darkInk: ink, darkBg: bg } = look
+  return {
+    light,
+    dark:
+      brand || ink || bg
+        ? {
+            brand: brand ?? derived.brand,
+            ink: ink ?? derived.ink,
+            bg: bg ?? derived.bg,
+          }
+        : derived,
+  }
 }

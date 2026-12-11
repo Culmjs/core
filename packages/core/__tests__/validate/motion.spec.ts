@@ -911,3 +911,28 @@ test('malformed steps and actions under a component use are reported, never thro
   assert.ok(found.length)
   assert.ok(!found.includes('The document could not be checked.'), `${found}`)
 })
+
+test("a blur entrance on a use is judged by the part as composed: the use's override can take the master's blur away", () => {
+  const blurred = (blur?: number) => {
+    const inst = use('mark', 'card')
+    if (blur !== undefined) inst.overrides = { top: { props: { blur } } }
+    inst.motion = motion({
+      ...step(),
+      from: { blur: 8 },
+      to: { blur: 0 },
+    })
+    const doc = siteWith([node('hero', 'column', [inst])])
+    doc.components = [
+      master({
+        ...node('top', 'shape'),
+        props: { geometry: { type: 'ellipse' }, blur: 4 },
+      }),
+    ]
+    return validateSite(doc, reg)
+      .filter(p => /blur entrance/.test(p.message))
+      .map(p => p.nodeId)
+  }
+  assert.deepEqual(blurred(0), [])
+  assert.deepEqual(blurred(2), ['mark'])
+  assert.deepEqual(blurred(), ['mark'])
+})

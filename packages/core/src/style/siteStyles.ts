@@ -163,14 +163,30 @@ export function checkSiteStyles(v: unknown): {
       },
     )
   }
+  const hex = (x: unknown) =>
+    typeof x === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(x)
   const colors = list('colors').flatMap(c => {
-    if (
-      typeof c.value === 'string' &&
-      /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(c.value)
-    )
-      return [{ id: c.id, name: c.name, value: c.value as `#${string}` }]
-    problems.push(`styles.colors "${c.id}" must be #rrggbb or #rrggbbaa`)
-    return []
+    const bad = !hex(c.value)
+      ? ''
+      : c.darkValue === undefined || hex(c.darkValue)
+        ? null
+        : 'darkValue '
+    if (bad !== null) {
+      problems.push(
+        `styles.colors "${c.id}" ${bad}must be #rrggbb or #rrggbbaa`,
+      )
+      return []
+    }
+    return [
+      {
+        id: c.id,
+        name: c.name,
+        value: c.value as `#${string}`,
+        ...(c.darkValue === undefined
+          ? {}
+          : { darkValue: c.darkValue as `#${string}` }),
+      },
+    ]
   })
   const have = new Set(colors.map(c => c.id))
   const shadows = list('shadows').flatMap(s => {

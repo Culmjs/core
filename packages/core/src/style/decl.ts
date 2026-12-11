@@ -68,7 +68,7 @@ const SURFACES = {
 }
 // --- end look-token hooks
 
-const COLOR_NAMES = [
+export const COLOR_NAMES = [
   'brand',
   'ink',
   'bg',
@@ -167,8 +167,15 @@ const box4 =
         : undefined
     return num(v, lo, hi)
   }
+/** Four box values (top, right, bottom, left; for a radius the corners clockwise from top-left) in their shortest CSS form. */
+const shortBox = (p: string[]) => {
+  const [t, r, b, l] = p
+  return (
+    p.length !== 4 ? p : p.slice(0, r !== l ? 4 : t !== b ? 3 : t !== r ? 2 : 1)
+  ).join(' ')
+}
 const box4Css = (v: number | number[]) =>
-  typeof v === 'number' ? `${v}px` : v.map(x => `${x}px`).join(' ')
+  typeof v === 'number' ? `${v}px` : shortBox(v.map(x => `${x}px`))
 /** Like box4, but each side may be a spacing step. */
 const spaceBox =
   (hi: number, lo = 0) =>
@@ -182,7 +189,7 @@ const spaceBox =
     return space(hi, lo)(v)
   }
 const spaceBoxCss = (v: SpaceV | SpaceV[]) =>
-  Array.isArray(v) ? v.map(spaceCss).join(' ') : spaceCss(v)
+  Array.isArray(v) ? shortBox(v.map(spaceCss)) : spaceCss(v)
 
 const px = (name: string, lo: number, hi: number, example = lo) => ({
   forms: `px from ${lo} to ${hi}`,
@@ -210,13 +217,14 @@ const map = <T extends string>(name: string, values: Record<T, string>) => ({
   css: (v: T) => `${name}:${values[v]}`,
 })
 
+const INPUT_KEYS = ['bg', 'color', 'border', 'radius']
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
 const pxs = (...xs: number[]) => xs.map(x => `${x}px`).join(' ')
-const SIDES = ['top', 'right', 'bottom', 'left']
+export const SIDES = ['top', 'right', 'bottom', 'left']
 /** A signed length for an offset: px, %, ch, vh or vw, never fit or fill. */
-const OFFSET_RANGE = {
+export const OFFSET_RANGE = {
   px: [-2000, 2000],
   '%': [-100, 100],
   ch: [-200, 200],
@@ -240,7 +248,7 @@ const offset = (v: unknown): OffsetV | undefined => {
 }
 const offsetCss = (v: OffsetV) => `${v.n}${v.unit}`
 
-const POINTS = {
+export const POINTS = {
   'top-left': '0% 0%',
   top: '50% 0%',
   'top-right': '100% 0%',
@@ -259,22 +267,22 @@ export const EASES: Record<Ease, string> = {
   spring: 'cubic-bezier(0.34,1.56,0.64,1)',
   linear: 'linear',
 }
-const TRANSITIONS = {
+export const TRANSITIONS = {
   colour: 'color,background-color,border-color',
   transform: 'transform',
   opacity: 'opacity',
   size: 'width,height',
   all: 'all',
 }
-const NAME_RE = /^[a-z][a-z0-9-]{0,15}$/
-const FILTERS = {
+export const NAME_RE = /^[a-z][a-z0-9-]{0,15}$/
+export const FILTERS = {
   brightness: [0, 2, 'brightness({})'],
   contrast: [0, 2, 'contrast({})'],
   saturate: [0, 3, 'saturate({})'],
   grayscale: [0, 1, 'grayscale({})'],
   hue: [-180, 180, 'hue-rotate({}deg)'],
 } as const
-const CORNERS = ['tl', 'tr', 'br', 'bl']
+export const CORNERS = ['tl', 'tr', 'br', 'bl']
 const FADES = {
   top: 'to bottom',
   bottom: 'to top',
@@ -349,7 +357,7 @@ export const dropShadowText = (v: ShadowV) =>
   typeof v === 'string'
     ? shadowText(v)
     : `${pxs(v.x, v.y, v.blur)} ${colorCss(v.color)}`
-const FONT_RE = /^(sys:(sans|serif|mono)|(cat|up):[A-Za-z0-9_-]{1,64})$/
+export const FONT_RE = /^(sys:(sans|serif|mono)|(cat|up):[A-Za-z0-9_-]{1,64})$/
 export const ASSET_RE =
   /^(?:[A-Za-z0-9_-]{1,64}|gen\/[A-Za-z0-9_-]{1,64}\.(?:png|webp|jpg))$/
 
@@ -552,6 +560,34 @@ export const PROPS = {
     },
     css: (v: number | number[] | { n: number | number[]; unit: '%' }) =>
       `border-radius:${typeof v === 'object' && !Array.isArray(v) ? (Array.isArray(v.n) ? v.n : [v.n]).map(n => `${n}%`).join(' ') : box4Css(v as number | number[])}`,
+  },
+  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox or radio.
+  input: {
+    forms:
+      '{"bg"?,"color"?,"border"?,"radius"?:0 to 999}, at least one; a field only',
+    example: { bg: 'bg', border: 'brand', radius: 8 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
+        return undefined
+      const out: Record<string, unknown> = {}
+      for (const k of INPUT_KEYS) {
+        if (v[k] === undefined) continue
+        const x = k === 'radius' ? num(v[k], 0, 999) : color(v[k])
+        if (x === undefined) return undefined
+        out[k] = x
+      }
+      return out
+    },
+    css: (v: { bg?: C; color?: C; border?: C; radius?: number }) =>
+      [
+        v.bg && `background-color:${colorCss(v.bg)}`,
+        v.color &&
+          `color:${colorCss(v.color)};accent-color:${colorCss(v.color)}`,
+        v.border && `border-color:${colorCss(v.border)}`,
+        v.radius !== undefined && `border-radius:${v.radius}px`,
+      ]
+        .filter(Boolean)
+        .join(';'),
   },
   gradient: {
     forms: `{"angle":0 to 360,"stops":[{"color":${COLOR_FORMS},"at":0 to 100,"alpha"?:0 to 1}] (2 to 4 stops),"shape"?:"linear"|"radial","at"?:a point}`,

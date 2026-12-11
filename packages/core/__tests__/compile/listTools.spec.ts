@@ -12,6 +12,12 @@ import {
   type SiteDocument,
 } from '../../src/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
+import {
+  INLINE_HASHES,
+  SCHEME_INTEGRITY,
+  SCHEME_SCRIPT,
+  TOOLS_SCRIPT,
+} from '../../src/scripts/scriptsMin.ts'
 
 const registry = itemsRegistry()
 const plain = JSON.parse(
@@ -265,6 +271,81 @@ test('toolsScript is its own row and counts in appScripts', () => {
     app.some(p => p.path === 'appScripts'),
     JSON.stringify(app),
   )
+})
+
+test('a page with a list action carries the busy ring and the end cue; every other page carries neither', () => {
+  const r = compile(
+    siteWith([rows('rows', { chunk: 2 }), btn('b', [click({ more: 'rows' })])]),
+  )
+  assert.ok(r.css.includes('[aria-busy=true][data-s-busy]::before'))
+  assert.ok(r.css.includes('@keyframes s-spin'))
+  assert.match(
+    r.css,
+    /\[data-s-on\*=":turn:"\]\[aria-disabled=true\]\{opacity:\.35/,
+  )
+  const plainCss = compile(siteWith(plain.children)).css
+  assert.ok(!plainCss.includes('s-spin'))
+  assert.ok(!plainCss.includes('data-s-busy'))
+})
+
+test('a filter or scheme button shows its current layer while pressed; a more button does not (the menu rule is pinned in styles.spec)', () => {
+  const style = { current: { bg: 'brand' } } as Node['props']
+  const sel = (on: unknown[]) => {
+    const css = compile(
+      siteWith([
+        rows('rows', { chunk: 2 }),
+        { ...btn('b', on), style: style as never },
+      ]),
+    ).css
+    return css.match(
+      /\.[\w-]+:where\(\[aria-current="page"\][^)]*\)\{background/,
+    )?.[0]
+  }
+  assert.match(
+    sel([click({ filter: 'rows' })]) ?? '',
+    /\[aria-pressed="true"\]\)\{background/,
+  )
+  assert.match(
+    sel([click({ scheme: 'toggle' })]) ?? '',
+    /\[aria-pressed="true"\]\)\{background/,
+  )
+  assert.doesNotMatch(sel([click({ more: 'rows' })]) ?? '', /aria-pressed/)
+})
+
+test('a scheme action puts its restore script right after .s-site, listed in the policy, and priced in tools', () => {
+  const r = compile(siteWith([btn('b', [click({ scheme: 'toggle' })])]))
+  assert.equal(SCHEME_INTEGRITY, sha(SCHEME_SCRIPT))
+  // the next sibling of the site, before the base script
+  const at = r.html.indexOf(`<script>${SCHEME_SCRIPT}</script>`)
+  assert.ok(at > 6)
+  assert.equal(r.html.slice(at - 6, at), '</div>')
+  assert.ok(r.html.lastIndexOf('s-site', at) > 0)
+  // the policy lists its hash together with the base script's, unchanged
+  assert.ok(r.html.includes(`&#39;${SCHEME_INTEGRITY}&#39;`))
+  assert.ok(r.html.includes(`&#39;${INLINE_HASHES[0]}&#39;`))
+  assert.equal(r.stats.scriptBytes.base, 304)
+  assert.equal(
+    r.stats.scriptBytes.tools,
+    Buffer.byteLength(TOOLS_SCRIPT) + Buffer.byteLength(SCHEME_SCRIPT),
+  )
+  // it is not in `scripts`: the host reads the shipped hashes from the site policy
+  assert.ok(!r.scripts.some(s => 'code' in s && s.code === SCHEME_SCRIPT))
+  // the element count grows by the one script
+  const copy = compile(siteWith([btn('b', [click({ copy: 'address' })])]))
+  assert.equal(r.stats.elements, copy.stats.elements + 1)
+})
+
+test('a page with a list, copy or progress action and no scheme has no restore script', () => {
+  for (const nodes of [
+    [btn('b', [click({ copy: 'address' })])],
+    [bar],
+    [rows(), btn('b', [click({ filter: 'rows' })])],
+  ]) {
+    const r = compile(siteWith(nodes))
+    assert.ok(!r.html.includes(SCHEME_SCRIPT))
+    assert.ok(!r.html.includes(SCHEME_INTEGRITY))
+    assert.equal(r.stats.scriptBytes.tools, Buffer.byteLength(TOOLS_SCRIPT))
+  }
 })
 
 test('the editing canvas draws every row of a showFirst list: it runs no script to turn it', () => {

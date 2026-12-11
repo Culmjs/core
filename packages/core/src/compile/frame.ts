@@ -85,7 +85,9 @@ function tokenMap(
   }
   const resolved = stylesOf({ styles, look })
   for (const c of resolved.colors)
-    vars[`--s-c-${c.id}`] = dark ? darkOf(look, c.value) : c.value
+    vars[`--s-c-${c.id}`] = dark
+      ? (c.darkValue ?? darkOf(look, c.value))
+      : c.value
   for (const sh of resolved.shadows)
     vars[`--s-shd-${sh.id}`] = dropShadowText(sh.value)
   return vars
@@ -224,20 +226,30 @@ export function compileFrame(
         height: { n: h, unit: 'px' },
       } as const)
     : {}
+  // The frame's root is a column: the node's place in its old parent (a grid cell, a free box) does not apply.
+  const lifted: Node = { ...input.node, slot: {} }
   const child: Node =
     input.node.kind === 'shape' && format === 'svg'
       ? {
-          ...input.node,
+          ...lifted,
           style: {
             ...input.node.style,
             base: { ...input.node.style?.base, ...size },
           },
         }
-      : input.node
+      : lifted
 
   const usedIds = new Set<string>()
+  // A follow reads the pointer from a container with track around it; the frame's column is that container. A still frame never moves.
+  let follows = false
   walk(input.node, n => {
     if (typeof n.id === 'string') usedIds.add(n.id)
+    const { when, ...layers } = n.style ?? {}
+    // not validated yet: a malformed style is left to `compilePage` below
+    follows ||= [
+      ...Object.values(layers),
+      ...(Array.isArray(when) ? when : []).map(w => w?.decl),
+    ].some(d => d?.follow)
   })
   let rootId = 'homeroot'
   for (let i = 0; usedIds.has(rootId); i++)
@@ -248,6 +260,7 @@ export function compileFrame(
     kind: 'column',
     name: 'Frame',
     slot: {},
+    ...(follows ? { props: { track: true } } : {}),
     style: {
       base: {
         ...size,

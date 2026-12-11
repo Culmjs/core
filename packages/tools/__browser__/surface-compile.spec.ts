@@ -9,7 +9,6 @@ import {
   type SiteDocument,
   type SurfaceProfile,
 } from '@culmjs/core'
-import { BASE_CSS } from '../../core/src/style/baseCss.ts'
 import {
   forLayout,
   LAYOUT_WIDTH,
@@ -227,7 +226,7 @@ test('control: the same css with its width queries left in differs at phone', as
   const doc = layoutDoc()
   const made = surface(doc, { ...PROFILE, layout: 'phone' })
   const { css } = pageOf(doc)
-  const sheet = css.slice(css.indexOf(BASE_CSS))
+  const sheet = css.slice(css.indexOf(':where(*,*::before,*::after)'))
   const reset = made.css.slice(0, made.css.indexOf('}') + 1)
   const width = LAYOUT_WIDTH.phone
   const end = '.s-site{min-height:0}'

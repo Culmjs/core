@@ -379,3 +379,103 @@ test('a state declared inside a component definition is listed in skipped', asyn
   )
   assert.deepEqual(r.skipped, ['state:flap=b'])
 })
+
+test('a split-word load fade gives the same findings on every run and no contrast finding', async () => {
+  const d = clone()
+  const n = find(d, 'intro')
+  n.style = { base: { size: 18, color: '#111111', bg: '#ffffff' } }
+  n.motion = {
+    trigger: 'load',
+    steps: [
+      {
+        target: 'words',
+        from: { opacity: 0, yPx: 18 },
+        to: { opacity: 1, yPx: 0 },
+        durationMs: 5000,
+        staggerMs: 80,
+      },
+    ],
+  }
+  const keys: string[][] = []
+  for (let k = 0; k < 3; k++) {
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280] }),
+    )
+    // a run that measured nothing would have no contrast finding, and the same findings as the next
+    assert.deepEqual(r.incomplete, [])
+    assert.deepEqual(
+      r.measured.map(m => m.theme),
+      ['light', 'dark'],
+    )
+    assert.equal(
+      r.findings.some(x => x.check === 'contrast' && x.nodes[0] === 'intro'),
+      false,
+      JSON.stringify(r.findings.map(x => [x.check, x.nodes])),
+    )
+    keys.push(r.findings.map(f => f.key))
+  }
+  assert.deepEqual(keys[1], keys[0])
+  assert.deepEqual(keys[2], keys[0])
+})
+
+test("a stamp's ring text is measured against what is behind its glyphs, not its rings", async () => {
+  const d = clone()
+  const px = (n: number) => ({ n, unit: 'px' as const })
+  const stamp = (
+    id: string,
+    bg?: 'ink' | 'brand' | '#ffffff',
+    color?: string,
+  ): Node => ({
+    id: `${id}box`,
+    name: `${id} box`,
+    kind: 'column',
+    slot: {},
+    style: { base: { padding: 24, ...(bg ? { bg } : {}) } },
+    children: [
+      {
+        kind: 'shape',
+        id,
+        name: id,
+        slot: {},
+        props: {
+          geometry: {
+            type: 'stamp',
+            text: 'MERIDIAN · QUARTERLY · NO 14 ·',
+            teeth: 24,
+          },
+          ...(color ? { stroke: { color, width: 1 } } : {}),
+        },
+        style: { base: { width: px(320), height: px(320) } },
+      },
+    ],
+  })
+  d.pages
+    .find(p => p.id === 'home')!
+    .root.children!.push(
+      stamp('sealplain'),
+      stamp('sealgrey', '#ffffff', '#777777'),
+      stamp('sealink', 'ink', 'ink'),
+      stamp('sealbrand', 'brand'),
+    )
+  const r = await runMeasure(input({ doc: d, pages: ['home'], widths: [1280] }))
+  assert.equal(r.measured.length, 2, JSON.stringify(r.findings))
+  const seen = (id: string) =>
+    r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === id)
+      .map(x => [x.theme, x.observed])
+      .sort()
+  const both = (n: number) => [
+    ['dark', n],
+    ['light', n],
+  ]
+  assert.deepEqual(
+    {
+      plain: seen('sealplain'),
+      grey: seen('sealgrey'),
+      ink: seen('sealink'),
+      brand: seen('sealbrand'),
+    },
+    // 777777 on ffffff is 4.48:1 (WCAG), cut to one decimal
+    { plain: [], grey: both(4.4), ink: both(1), brand: both(1) },
+  )
+})

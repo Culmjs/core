@@ -628,3 +628,64 @@ test('remove of a required heading that has a shape behind it is still refused, 
   )
   assert.ok(!off.ok, 'setRequired false on required content is refused')
 })
+
+test('a scene rect with a stroke and no fill is not filled; with neither it keeps the brand fill', () => {
+  const scene = (mark: object) =>
+    html(
+      shape({
+        geometry: { type: 'scene' },
+        marks: [mark],
+      }),
+    )
+  assert.match(
+    scene({ rect: [12, 12, 96, 126], stroke: { color: 'ink', width: 1 } }),
+    /<rect [^>]*style="fill:none;/,
+  )
+  assert.match(
+    scene({ rect: [12, 12, 96, 126] }),
+    /<rect [^>]*style="fill:var\(--s-brand\)/,
+  )
+})
+
+test('a shape-level stroke keeps the brand fill of an arc, a wave, a closed curve and a mark with no stroke of its own, as beta.3 drew them', () => {
+  const stroke = { color: 'ink', width: 2 }
+  const fillOf = (geometry: object, more: object = {}) =>
+    /<path [^>]*style="([^"]*)"|<rect [^>]*style="([^"]*)"/
+      .exec(html(shape({ geometry, stroke, ...more })))
+      ?.slice(1)
+      .find(Boolean) ?? ''
+  for (const g of [
+    { type: 'arc', start: 0, end: 270, inner: 20 },
+    { type: 'wave', amp: 10, freq: 2, closeBottom: true },
+    {
+      type: 'curve',
+      points: [
+        [10, 10],
+        [90, 10],
+        [50, 90],
+      ],
+      closed: true,
+    },
+  ])
+    assert.match(
+      fillOf(g),
+      /^fill:var\(--s-brand\);stroke:var\(--s-ink\)/,
+      g.type,
+    )
+  assert.match(
+    fillOf({ type: 'scene' }, { marks: [{ rect: [12, 12, 96, 126] }] }),
+    /^fill:var\(--s-brand\)/,
+  )
+  // the mark's own stroke still leaves it unfilled
+  assert.match(
+    fillOf(
+      { type: 'scene' },
+      {
+        marks: [
+          { rect: [12, 12, 96, 126], stroke: { color: 'ink', width: 1 } },
+        ],
+      },
+    ),
+    /^fill:none;/,
+  )
+})

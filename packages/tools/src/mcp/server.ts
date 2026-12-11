@@ -13,7 +13,6 @@ import {
   BUDGETS,
   type Limits,
   FRAMEWORK_VERSION,
-  MAX_DEPTH,
   MAX_NODES,
   MEASURE_PROFILE,
   SCHEMA_VERSION,
@@ -107,6 +106,13 @@ export type McpOptions = {
   held?(): ReturnType<typeof readHeld>
   /** Folder sites: the ceilings culm.json moves. */
   limits?: Limits
+  /** Folder sites: writes `limits.css` into culm.json (comments kept) and answers ok. Absent: the `limits` op is refused with UNSUPPORTED_CAPABILITY. */
+  setLimits?(
+    next: { css: number },
+    head: { revision: number; doc: SiteDocument; readStamp?: string },
+  ): Promise<
+    { ok: true; revision: number } | { ok: false; problems: Problem[] }
+  >
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
   /** Absent: `build` returns UNSUPPORTED_CAPABILITY. */
@@ -679,13 +685,13 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
                       page: str,
                       key: str,
-                      ops: editSchema(live, gpu),
+                      ops: editSchema(live, gpu, true, !!o.setLimits),
                       measure: { anyOf: [bool, { type: 'object' }] },
                       read: bool,
                     },
@@ -877,11 +883,13 @@ export function createMcpServer(o: McpOptions): Server {
             ceilings: {
               page: {
                 ...BUDGETS,
+                depth: registry.limits.depth,
+                appScripts: registry.limits.appScripts,
                 // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
                 ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
               },
               nodes: MAX_NODES,
-              treeDepth: MAX_DEPTH,
+              treeDepth: registry.limits.depth,
               operations: 200,
               requestChars: 1_000_000,
             },
@@ -1218,6 +1226,7 @@ export function createMcpServer(o: McpOptions): Server {
         convert: compact,
         live: !compact || (await withLive()),
         gpu,
+        fetchFonts: !!o.fetch,
       })
       const at = { revision: h.revision, baseRevision: h.revision }
       // the look this write would leave, for the contrast refusal's suggestion
@@ -2076,6 +2085,63 @@ export function createMcpServer(o: McpOptions): Server {
         })
   }
 
+  /** The compact `limits` op: it changes culm.json, so it is the only op of its write, and only `css` may be raised. */
+  const writeLimits = async (a: Obj): Promise<Result> => {
+    const badRev = badBase(a)
+    if (badRev) return badRev
+    const ops = a.ops as unknown[]
+    if (ops.length !== 1)
+      return fail([
+        bad(
+          'limits is written alone: it changes culm.json, not the site.',
+          'ops',
+        ),
+      ])
+    const op = ops[0] as Obj
+    if (
+      Object.keys(op).some(k => k !== 'op' && k !== 'css') ||
+      op.css === false
+    )
+      return fail([
+        {
+          code: 'POLICY_VIOLATION',
+          rule: 'limits',
+          message:
+            "Removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to culm.json.",
+          path: 'ops',
+        } as Problem,
+      ])
+    const css = op.css
+    if (typeof css !== 'number' || !Number.isInteger(css) || css < 1)
+      return fail([
+        bad('limits.css must be a whole number of 1 or more.', 'ops'),
+      ])
+    if (!o.setLimits)
+      return fail([
+        {
+          code: 'UNSUPPORTED_CAPABILITY',
+          message: 'This server cannot change culm.json.',
+          path: 'ops',
+        },
+      ])
+    const h = await headOf()
+    if ('content' in h) return h
+    if (h.revision !== a.baseRevision)
+      return fail([
+        {
+          code: 'REVISION_CONFLICT',
+          message: `The site is at revision ${h.revision}, not ${a.baseRevision}. Nothing was written; send the same write with baseRevision ${h.revision}.`,
+          path: 'baseRevision',
+          revision: h.revision,
+        } as Problem,
+      ])
+    const done = await o.setLimits({ css }, h)
+    if (!done.ok) return fail(done.problems)
+    // describe, measure and build read the ceiling from here
+    o.limits = { ...o.limits, css }
+    return reply({ revision: done.revision, limits: { css } })
+  }
+
   // The compact write also takes `measure` and `read`; they are not part of what a write is (its key and replay), so they are taken off first.
   const writeOps = tools.write!
   tools.write = async a => {
@@ -2092,7 +2158,10 @@ export function createMcpServer(o: McpOptions): Server {
         ? bad('read must be true or false.', 'read')
         : undefined)
     if (refused) return fail([refused])
-    if (usesLive(rest.ops) && !(await withLive())) {
+    const limits =
+      Array.isArray(rest.ops) &&
+      rest.ops.some(op => isObj(op) && op.op === 'limits')
+    if (!limits && usesLive(rest.ops) && !(await withLive())) {
       // a person may have declared a backend since the session started
       const now = await store.head(site).catch(() => undefined)
       if (now && 'doc' in now && hasLive(now)) started = Promise.resolve(true)
@@ -2104,7 +2173,8 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
     }
-    const res = await writeOps(rest)
+    // a limits write changes no node, so a measure it asks for reaches every page
+    const res = await (limits ? writeLimits(rest) : writeOps(rest))
     return res.isError || !(m || r) ? res : withExtras(res, rest, m, r)
   }
 

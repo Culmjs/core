@@ -2,7 +2,7 @@
 /**
  * The tool script. It ships as `(hostAgent)(document, window)`, minified by `npm run gen:scripts`, as `_culm/agent.js`, and reads
  * only the page's `#culm-tools` table and the marked elements. This file holds one function, no import and no object spread.
- * Keep it plain: the shipped text must stay within 3,000 bytes.
+ * Keep it plain: the shipped text must stay within 3,200 bytes.
  */
 export function hostAgent(d: Document, w: Window) {
   const mc = (d as any).modelContext
@@ -40,8 +40,15 @@ export function hostAgent(d: Document, w: Window) {
       if (!Object.hasOwn(input, r)) return false
     for (const k in input) {
       if (!Object.hasOwn(input, k) || !Object.hasOwn(props, k)) return false
-      const t = props[k].type
-      if (typeof input[k] != t || (t == 'number' && !Number.isFinite(input[k])))
+      const p = props[k],
+        v = input[k]
+      if (
+        typeof v != p.type ||
+        (p.type == 'number' && !Number.isFinite(v)) ||
+        (p.enum && !p.enum.includes(v)) ||
+        v < p.minimum ||
+        v > p.maximum
+      )
         return false
     }
     return true
@@ -79,7 +86,8 @@ export function hostAgent(d: Document, w: Window) {
   // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
   // which aborted this one: the outcome is unknown
   function settle(
-    node: Element,
+    x: unknown,
+    node: HTMLElement,
     go: () => void,
     onOff: (f: () => void) => void,
   ) {
@@ -87,7 +95,19 @@ export function hostAgent(d: Document, w: Window) {
       const o = new MutationObserver(() => {
         const v = node.getAttribute('data-s-live')
         o.disconnect()
-        res(v == 'loading' ? fail('timeout') : { state: v })
+        // `innerText` skips what is not displayed and never holds a control's value. 4,000 UTF-16 code units
+        res(
+          v == 'loading'
+            ? fail('timeout')
+            : x
+              ? {
+                  state: v,
+                  text: node.checkVisibility()
+                    ? node.innerText.slice(0, 4e3)
+                    : '',
+                }
+              : { state: v },
+        )
       })
       onOff(() => o.disconnect())
       o.observe(node, { attributes: true, attributeFilter: ['data-s-live'] })
@@ -134,17 +154,16 @@ export function hostAgent(d: Document, w: Window) {
     }
     const form = (e.k == 't' ? x.closest('form') : x) as HTMLFormElement | null
     if (form) {
-      if (!fill(form, e, input)) return fail('invalid')
+      if (!fill(form, e, input) || !form.checkValidity()) return fail('invalid')
       if (e.w) {
         const b = form.querySelector('[type=submit]') as HTMLElement | null
         if (b) b.focus()
         return { pending: 'visitor' }
       }
-      if (!form.checkValidity()) return fail('invalid')
     } else if (e.p) return fail('invalid')
     const go = () =>
       press.tagName == 'FORM' ? press.requestSubmit() : press.click()
-    return e.l ? settle(x, go, onOff) : go()
+    return e.l ? settle(e.x, x!, go, onOff) : go()
   }
   function call(e: any, input: any) {
     let t: any
@@ -161,10 +180,6 @@ export function hostAgent(d: Document, w: Window) {
     ctl = new AbortController()
     last = names()
     for (const e of list.filter(shown)) {
-      const a: any = {}
-      if (e.c == 'r') a.readOnlyHint = true
-      if (e.c == 's') a.consequentialHint = true
-      if (e.k == 'a') a.untrustedContentHint = true
       try {
         Promise.resolve(
           mc.registerTool(
@@ -172,7 +187,11 @@ export function hostAgent(d: Document, w: Window) {
               name: e.n,
               description: e.d,
               inputSchema: e.i,
-              annotations: a,
+              annotations: {
+                readOnlyHint: e.c == 'r',
+                consequentialHint: e.c == 's',
+                untrustedContentHint: e.k == 'a' || !!e.x,
+              },
               execute: (input: any) => call(e, input),
             },
             { signal: ctl.signal },
@@ -183,8 +202,20 @@ export function hostAgent(d: Document, w: Window) {
       }
     }
   }
+  let q: any
+  const again = () => {
+    q =
+      q ||
+      setTimeout(() => {
+        q = 0
+        if (names() != last) register()
+      }, 99)
+  }
   register()
-  w.addEventListener('resize', () => {
-    if (names() != last) register()
+  w.addEventListener('resize', again)
+  d.addEventListener('toggle', again, true)
+  new MutationObserver(again).observe(d.documentElement, {
+    attributes: true,
+    subtree: true,
   })
 }

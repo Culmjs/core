@@ -158,6 +158,28 @@ export function stateIn(
   if (site) return found(site)
 }
 
+/**
+ * The list tools' settings are written as `data-s-<name>`, which a state of that name on the same node or around it also writes, and the
+ * states script finds a state by the nearest such attribute. A button's words are written in a `data-s-label` span as well.
+ */
+const claims: [string, string, string[]][] = [
+  ['props.tag', 'tag', ['tag']],
+  ['bind.tag', 'tag', ['tag']],
+  ['props.chunk', 'chunk', ['chunk']],
+  ['props.done', 'done', ['done', 'label']],
+  ['props.busy', 'busy', ['busy', 'label']],
+]
+const claimed = (w: Node, path: string) => {
+  const [from, key] = path.split('.')
+  const set = w[from as 'props' | 'bind']
+  return isObj(set) && set[key!] !== undefined
+}
+
+const claimedAbove = (e: Entry, path: string) => {
+  for (let a = e.parent; a; a = a.parent) if (claimed(a.w, path)) return true
+  return false
+}
+
 export function checkStates(
   c: Ctx,
   t: TCtx,
@@ -245,29 +267,27 @@ export function checkStates(
           masterStates(c, c.comps.get(w.component as string)).names.has(name)
         )
           say(`Its state "${name}" is already held by its component.`, 'state')
+        else {
+          // a state of a tool prop's name would read the `data-s-<name>` an ancestor writes for it
+          const hit = claims.find(
+            ([path, , ns]) => ns.includes(name) && claimedAbove(e, path),
+          )
+          if (hit)
+            say(
+              `The state "${name}" would read the data-s-${name} an ancestor writes for its ${hit[1]}; rename the state.`,
+              'state',
+            )
+        }
         names.add(name)
       }
     }
   }
-  // The list tools' settings are written as `data-s-<name>`, which a state of that name on this node or around it also writes, and the states
-  // script finds a state by the nearest such attribute. A button's words are written in a `data-s-label` span as well.
-  const claims: [string, string, string[]][] = [
-    ['props.tag', 'tag', ['tag']],
-    ['bind.tag', 'tag', ['tag']],
-    ['props.chunk', 'chunk', ['chunk']],
-    ['props.done', 'done', ['done', 'label']],
-    ['props.busy', 'busy', ['busy', 'label']],
-  ]
   for (const [path, prop, names] of claims) {
-    const [from, key] = path.split('.')
-    const set = isObj(w[from as 'props' | 'bind'])
-      ? w[from as 'props' | 'bind']!
-      : {}
-    if (set[key!] === undefined) continue
+    if (!claimed(w, path)) continue
     const name = names.find(n => stateIn(c, t, e, n))
     if (name)
       say(
-        `Its ${prop} is written as data-s-${name}, which the state "${name}" held here also uses; rename the state.`,
+        `Its ${prop} is written as data-s-${name}, which the state "${name}" held here or around it also uses; rename the state.`,
         path,
       )
   }

@@ -117,3 +117,246 @@ test('under reduced motion a pulse and a drifting pattern hold still', async () 
     true,
   )
 })
+
+/** A page of `nodes` under `centreMaxWidth`, opened 390 px wide in the given scheme; `run` reads it. */
+async function phone(
+  nodes: Node[],
+  run: (p: Page) => Promise<void>,
+  scheme: 'light' | 'dark' = 'light',
+) {
+  const r = compilePage(siteWith(nodes, { centreMaxWidth: true }), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const p = await browser.newPage()
+  try {
+    await p.answer(async u =>
+      u === url
+        ? { type: 'text/html', body: r.html }
+        : u === url + 'favicon.ico'
+          ? { type: 'image/x-icon', body: '' }
+          : undefined,
+    )
+    await p.setViewport(390, 800)
+    await p.setScheme(scheme)
+    assert.ok((await p.goto(url, 15000)).ok)
+    await run(p)
+  } finally {
+    await p.close()
+  }
+}
+
+test('a code text of one long line fits a 390 px page wherever it sits, and scrolls inside its own box', async () => {
+  const code = (): Node => ({
+    ...node('code', 'text'),
+    props: { level: 'code', runs: [{ text: 'x'.repeat(100) }] },
+  })
+  const grid = (kids: Node[]): Node => ({
+    ...node('grid', 'grid', kids),
+    props: { cols: 2, phoneCols: 1 },
+  })
+  const placed: [string, Node][] = [
+    ['in a grid', grid([code()])],
+    ['in a column in a grid', grid([node('col', 'column', [code()])])],
+    ['in a column', node('col', 'column', [code()])],
+    ['in a row', node('row', 'row', [code()])],
+  ]
+  for (const [where, tree] of placed)
+    await phone([tree], async p => {
+      const m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const e = document.querySelector('pre'); const b = e.getBoundingClientRect(), q = e.parentElement.getBoundingClientRect(); return JSON.stringify({ w: b.width, parent: q.width, scroll: e.scrollWidth > e.clientWidth, page: document.documentElement.scrollWidth }) })()`,
+        ),
+      ) as { w: number; parent: number; scroll: boolean; page: number }
+      assert.ok(m.w <= m.parent + 0.5, `${where}: pre ${m.w} in ${m.parent}`)
+      assert.ok(m.scroll, `${where}: the line scrolls inside the pre`)
+      assert.equal(m.page, 390, `${where}: the page does not scroll sideways`)
+    })
+})
+
+test('a code text of width fit keeps its content width under centreMaxWidth and does not scroll', async () => {
+  const code: Node = {
+    ...node('code', 'text'),
+    props: { level: 'code', runs: [{ text: 'x = 1' }] },
+    style: { base: { width: 'fit' } },
+  }
+  await phone([node('col', 'column', [code])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => { const e = document.querySelector('pre'); return JSON.stringify({ w: e.getBoundingClientRect().width, scroll: e.scrollWidth > e.clientWidth }) })()`,
+      ),
+    ) as { w: number; scroll: boolean }
+    assert.ok(m.w > 60, `pre ${m.w} wide`)
+    assert.ok(!m.scroll, 'a short line does not scroll')
+  })
+})
+
+test("a field's text reads against its own background inside a deep box in the light scheme", async () => {
+  const field: Node = {
+    ...node('f', 'field'),
+    props: { name: 'name', label: 'Name', key: 'name' },
+  }
+  const deep: Node = {
+    ...node('deep', 'box', [field]),
+    style: { base: { bg: 'deep', color: 'on-deep' } },
+  }
+  await phone([node('form', 'form', [deep])], async p => {
+    const [ink, bg] = JSON.parse(
+      await p.evaluate<string>(
+        `(() => { const s = getComputedStyle(document.querySelector('input[data-key]')); return JSON.stringify([s.color, s.backgroundColor]) })()`,
+      ),
+    ) as [string, string]
+    const lum = (c: string) => {
+      const v = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+      const [r, g, b] = v.map(x => {
+        const s = x / 255
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const [hi, lo] = [lum(ink), lum(bg)].sort((a, b) => b - a)
+    assert.notEqual(ink, bg)
+    assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, `${ink} on ${bg}`)
+  })
+})
+
+test('a required select with nothing chosen blocks the submit; its input style sets its background', async () => {
+  const select: Node = {
+    ...node('s', 'field'),
+    props: {
+      name: 'subject',
+      label: 'Topic',
+      key: 'topic',
+      input: 'select',
+      required: true,
+      options: [
+        { value: 'a', label: 'Alpha' },
+        { value: 'b', label: 'Beta' },
+      ],
+    } as never,
+    style: { base: { input: { bg: 'brand' } } },
+  }
+  await phone([node('form', 'form', [select])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => {
+          const f = document.querySelector('form'), s = f.querySelector('select')
+          const before = f.checkValidity()
+          f.requestSubmit()
+          const blocked = s.matches(':user-invalid')
+          s.value = 'b'
+          return JSON.stringify({
+            before, blocked, after: f.checkValidity(),
+            bg: getComputedStyle(s).backgroundColor,
+            brand: (() => { const t = document.createElement('i'); t.style.backgroundColor = 'var(--s-brand)'; document.querySelector('.s-site').appendChild(t); return getComputedStyle(t).backgroundColor })(),
+          })
+        })()`,
+      ),
+    ) as {
+      before: boolean
+      blocked: boolean
+      after: boolean
+      bg: string
+      brand: string
+    }
+    assert.equal(m.before, false, 'nothing chosen: invalid')
+    assert.equal(
+      m.blocked,
+      true,
+      'the select shows :user-invalid after a submit',
+    )
+    assert.equal(m.after, true, 'a choice makes it valid')
+    assert.match(m.brand, /^rgb\(/)
+    assert.equal(m.bg, m.brand, 'the select is painted with the input style')
+  })
+})
+
+test('a checkbox sits beside its words, and a radio group is a frameless fieldset of rows', async () => {
+  const box: Node = {
+    ...node('c', 'field'),
+    props: {
+      name: 'name',
+      label: 'Agree to the terms',
+      key: 'agree',
+      input: 'checkbox',
+    },
+  }
+  const radio: Node = {
+    ...node('r', 'field'),
+    props: {
+      name: 'subject',
+      label: 'Size',
+      key: 'size',
+      input: 'radio',
+      options: [
+        { value: 's', label: 'Small' },
+        { value: 'l', label: 'Large' },
+      ],
+    } as never,
+  }
+  await phone([node('form', 'form', [box, radio])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => {
+          const r = e => e.getBoundingClientRect()
+          const label = document.querySelector('input[type=checkbox]').parentElement
+          const cb = r(label.querySelector('input')), lb = r(label)
+          const fs = document.querySelector('fieldset'), cs = getComputedStyle(fs)
+          const rows = [...fs.querySelectorAll('label')].map(l => r(l))
+          return JSON.stringify({
+            sameLine: cb.top >= lb.top - 1 && cb.bottom <= lb.bottom + 1 && lb.height < 40,
+            boxW: cb.width,
+            border: cs.borderTopWidth, pad: cs.paddingLeft,
+            stacked: rows[1].top >= rows[0].bottom - 1,
+            radios: fs.querySelectorAll('input[type=radio]').length,
+            names: [...fs.querySelectorAll('input')].map(i => i.name),
+          })
+        })()`,
+      ),
+    ) as {
+      sameLine: boolean
+      boxW: number
+      border: string
+      pad: string
+      stacked: boolean
+      radios: number
+      names: string[]
+    }
+    assert.ok(m.sameLine, 'the box and its words share a line')
+    assert.ok(m.boxW > 10 && m.boxW < 30, `box ${m.boxW} wide`)
+    assert.equal(m.border, '0px')
+    assert.equal(m.pad, '0px')
+    assert.ok(m.stacked, 'one choice under the other')
+    assert.deepEqual(m.names, ['subject', 'subject'])
+  })
+})
+
+test("a required checkbox's invalid layer shows on its row after a blocked submit", async () => {
+  const box: Node = {
+    ...node('c', 'field'),
+    props: {
+      name: 'name',
+      label: 'Agree',
+      key: 'agree',
+      input: 'checkbox',
+      required: true,
+    } as never,
+    style: { invalid: { opacity: 0.5 } },
+  }
+  await phone([node('form', 'form', [box])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => {
+          const f = document.querySelector('form'), i = f.querySelector('input[type=checkbox]'), row = i.closest('label')
+          const before = getComputedStyle(row).opacity
+          f.requestSubmit()
+          const after = getComputedStyle(row).opacity
+          i.click()
+          return JSON.stringify({ before, after, ticked: getComputedStyle(row).opacity })
+        })()`,
+      ),
+    ) as { before: string; after: string; ticked: string }
+    assert.deepEqual(m, { before: '1', after: '0.5', ticked: '1' })
+  })
+})

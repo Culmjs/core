@@ -14,6 +14,7 @@ import {
 import { isObj } from '../shared.ts'
 import type { Want } from './tree.ts'
 import { linkOf } from './parse.ts'
+import { OFFSET, transformDecl } from './css-layout.ts'
 
 type Obj = Record<string, unknown>
 export type Warning = {
@@ -37,8 +38,12 @@ export type Cx = {
   needs: Map<string, FontNeed | 'cat'>
   /** The compact write: values the full profile refuses are converted, with a warning. */
   convert?: boolean
+  /** A folder site fetches Google families: a bare family name of the built-in catalogue is a Google family (`up:`), not `cat:`. */
+  fetchFonts?: boolean
   /** True when updating an existing node in place (its kind cannot be rewritten from box to column). */
   fixedKind?: boolean
+  /** CSS names read as style keys, counted for one warning; without it each is its own note. */
+  aliases?: Map<string, { count: number; first: Warning }>
 }
 const own = <T>(m: Record<string, T>, k: string): T | undefined =>
   Object.hasOwn(m, k) ? m[k] : undefined
@@ -147,13 +152,6 @@ const RANGE: Record<string, [number, number]> = {
   ch: [1, 200],
   vh: [0, 100],
   vw: [0, 100],
-}
-const OFFSET: Record<string, [number, number]> = {
-  px: [-2000, 2000],
-  '%': [-100, 100],
-  ch: [-200, 200],
-  vh: [-100, 100],
-  vw: [-100, 100],
 }
 const SIZE_KEYS = new Set([
   'width',
@@ -486,7 +484,7 @@ function fontValue(x: Ctx, v: unknown): Out {
     return DROP
   }
   slug = fontSlug(family)
-  if (Object.hasOwn(FONTS, slug)) {
+  if (Object.hasOwn(FONTS, slug) && !c.fetchFonts) {
     const ref = `cat:${slug}`
     if (
       !(c.doc.fonts as string[]).includes(ref) &&
@@ -915,7 +913,14 @@ function layer(
   }
   let dividerColor: unknown
   const here = kindDef(w.kind, c.registry)
-  for (const [k0, v0] of Object.entries(decl)) {
+  // A CSS `transform` string is Culm's `rotate` and `move`.
+  const entries = Object.entries(decl).flatMap(
+    ([k, v]): [string, unknown][] => {
+      const t = k === 'transform' && typeof v === 'string' && transformDecl(v)
+      return t ? Object.entries(t) : [[k, v]]
+    },
+  )
+  for (const [k0, v0] of entries) {
     const camel = k0.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase())
     const k = own(ALIAS, k0) ?? own(ALIAS, camel) ?? camel
     let v = v0
@@ -946,7 +951,20 @@ function layer(
       }
       continue
     }
-    if (k !== k0) x.note(`${k0} is written ${k}`)
+    if (k !== k0) {
+      const key = `${k0} as ${k}`
+      const seen = x.c.aliases?.get(key)
+      if (seen) seen.count++
+      else if (x.c.aliases)
+        x.c.aliases.set(key, {
+          count: 1,
+          first: {
+            message: key,
+            jsx: { path: w.path, line: w.at.line, column: w.at.col },
+          },
+        })
+      else x.note(`${k0} is written ${k}`)
+    }
     if (!here || !(here.styles as string[]).includes(k)) {
       if (k === 'bg' && w.kind === 'shape' && name === 'base') {
         const r = fix(x, 'bg', v)

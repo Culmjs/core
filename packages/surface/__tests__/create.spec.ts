@@ -8,7 +8,7 @@ import {
   PROFILE,
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
-import { plan } from '../../core/src/index.ts'
+import { createRegistry, plan } from '../../core/src/index.ts'
 import { createSurface } from '../src/index.ts'
 import type { Surface } from '../src/index.ts'
 import { home, listDoc, make, merge, P, registry, rows, text } from './kit.ts'
@@ -185,11 +185,40 @@ test('a stored document is checked as a surface', () => {
   two.pages.push({ ...structuredClone(two.pages[0]!), id: 'b', slug: '/b' })
   two.pages[1]!.root.id = 'broot'
   has(stored(two), 'surface.document')
+  has(
+    stored(surfaceDoc(n('t', 'box', { props: { track: true } }))),
+    'surface.cursor',
+    't',
+  )
   const dup = has(
     stored(listDoc(), { data: rows(['a', 'A'], ['a', 'B']) }),
     'surface.rowKey',
   )
   assert.deepEqual([dup.code, dup.path], ['INVALID_DOCUMENT', 'tasks.1.id'])
+})
+
+test('a host-raised registry depth raises the profile depth ceiling', () => {
+  const raised = (depth: number) => {
+    const registry = createRegistry({ limits: { depth: 24 } })
+    return create({ registry, profile: { ...P, depth } })
+  }
+  const refused = problems(create({ profile: { ...P, depth: 9 } }))[0]!
+  assert.match(refused.message, /depth \(1 to 8\)/)
+  assert.ok(raised(20).ok)
+  const over = problems(raised(21))[0]!
+  assert.deepEqual([over.code, over.path], ['INVALID_DOCUMENT', 'profile'])
+  assert.match(over.message, /depth \(1 to 20\)/)
+
+  let tree = n('d12', 'box')
+  for (let i = 11; i > 0; i--) tree = n(`d${i}`, 'box', { children: [tree] })
+  const registry = createRegistry({ limits: { depth: 24 } })
+  const deep = createSurface({
+    registry,
+    profile: { ...P, depth: 20 },
+    look: undefined,
+    document: surfaceDoc(tree),
+  } as never)
+  assert.ok(deep.ok, JSON.stringify(!deep.ok && deep.problems))
 })
 
 test('the ceilings hold at creation', () => {
@@ -310,6 +339,25 @@ test('what is planned is the request as it was written, not the ops as they read
     surface.state().document.pages[0]!.root.children![0]!.kind,
     'box',
   )
+})
+
+test('a surface patch that adds the first form brings the form base rules', () => {
+  const surface = make()
+  assert.ok(!surface.snapshot().css!.includes('.s-trap'))
+  const r = accepted(surface, [
+    {
+      op: 'insertBlock',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      block: 'plainform',
+      look: 'default',
+      id: 'f',
+    },
+  ])
+  assert.ok(r.patch.css!.includes('.s-trap'))
+  const next = accepted(surface, [text('t', 'Hi')])
+  assert.ok(!('css' in next.patch) || next.patch.css!.includes('.s-trap'))
 })
 
 test('a block is inserted and set in one batch, if the profile lists it', () => {
@@ -579,6 +627,53 @@ test('setData answers with what changed and keeps the revision', () => {
   assert.equal(surface.state().revision, 0)
 })
 
+test('setLayout redraws for another layout and keeps the revision', () => {
+  const document = listDoc()
+  const plain =
+    document.pages[0]!.root.children![0]!.children![0]!.children![1]!
+  plain.hide = { phone: true }
+  const surface = listed({ document })
+  const r = surface.setLayout('phone')
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(r.revision, 0)
+  assert.equal(surface.state().revision, 0)
+  const fresh = make({
+    look: undefined,
+    document: surface.state().document,
+    data: three(),
+    profile: { ...P, layout: 'phone' },
+  }).snapshot()
+  const now = surface.snapshot()
+  assert.equal(now.css, fresh.css)
+  assert.deepEqual(now.nodes, fresh.nodes)
+  assert.notEqual(now.css, listed({ document }).snapshot().css)
+  // the profile is kept: a later batch is drawn for the phone too
+  const later = make({
+    look: undefined,
+    document: surface.state().document,
+    data: three(),
+    profile: { ...P, layout: 'phone' },
+  })
+  accepted(surface, [text('u', 'U')])
+  accepted(later, [text('u', 'U')])
+  assert.equal(surface.snapshot().css, later.snapshot().css)
+  assert.deepEqual(surface.snapshot().nodes, later.snapshot().nodes)
+})
+
+test('setLayout refuses another word and changes nothing', () => {
+  const surface = listed()
+  const before = [surface.state(), surface.snapshot()]
+  for (const layout of ['watch', undefined, 5]) {
+    const r = surface.setLayout(layout as never)
+    assert.ok(!r.ok, 'expected a refusal')
+    assert.deepEqual(
+      [r.problems[0]!.code, r.problems[0]!.path],
+      ['INVALID_OPERATION', 'layout'],
+    )
+  }
+  assert.deepEqual([surface.state(), surface.snapshot()], before)
+})
+
 test('refused rows leave the old rows', () => {
   const surface = listed({ profile: { ...P, elements: 12 } })
   const dup = refusedData(surface, rows(['a', 'A'], ['a', 'B']))
@@ -762,7 +857,11 @@ test('too many ops are refused before they are written as JSON', () => {
   const ops = Array.from({ length: 201 }, () => ({
     toJSON: () => ++written,
   }))
-  assert.deepEqual(refusal(surface, ops), planned.problems[0])
+  assert.deepEqual(refusal(surface, ops), {
+    ...planned.problems[0],
+    measured: 201,
+    limit: 200,
+  })
   assert.equal(written, 0)
 })
 
@@ -836,4 +935,29 @@ test('caller mutations to icons or fonts do not reach the surface, and malformed
     const p = problems(create({ pieces }))[0]!
     assert.deepEqual([p.code, p.path], ['INVALID_DOCUMENT', 'pieces'])
   }
+})
+
+test('every ceiling refusal carries measured and limit', () => {
+  const boxed = add('homeroot', {
+    id: 'b',
+    kind: 'box',
+    children: [{ id: 't', kind: 'text', props: { runs: [{ text: 'x' }] } }],
+  })
+  const elements = refusal(make({ profile: { ...P, elements: 3 } }), [boxed])
+  assert.deepEqual(
+    [elements.path, elements.measured, elements.limit],
+    ['elements', 5, 3],
+  )
+  const depth = refusal(make({ profile: { ...P, depth: 2 } }), [boxed])
+  assert.deepEqual([depth.path, depth.measured, depth.limit], ['depth', 3, 2])
+  const data = refusedData(make(), { a: 'x'.repeat(999_993) })
+  assert.deepEqual(
+    [data.path, data.measured, data.limit],
+    ['data', 1_000_001, 1_000_000],
+  )
+  const ops = refusal(
+    make(),
+    Array.from({ length: 201 }, () => setText('homeroot', 'x')),
+  )
+  assert.deepEqual([ops.path, ops.measured, ops.limit], ['ops', 201, 200])
 })

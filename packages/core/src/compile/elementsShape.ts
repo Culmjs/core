@@ -17,7 +17,7 @@ import {
   stateAttrs,
   type Attrs,
   type Build,
-  type ElementCtx,
+  type Inner,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { partPaint, type PartPaint as How } from '../document/shapePaint.ts'
@@ -277,7 +277,7 @@ export function shapeRefs(p: Record<string, unknown>): string {
   const colors = [...paint('x', p, false).colors]
   const g = p.geometry as ShapeGeometry | undefined
   if (g && typeof g === 'object' && !geometryBad(g)) {
-    const scene = lowerSceneGeometry(g, p.marks, 'x')
+    const scene = lowerSceneGeometry(g, p.marks, 'x', p)
     if (scene)
       for (const m of scene.primitives) {
         if ('fill' in m && m.fill !== undefined)
@@ -387,18 +387,22 @@ function renderScenePrimitives(
       return
     }
     const isLine = m.kind === 'line'
+    const stroke =
+      'stroke' in m ? (m.stroke ?? parentPaint.stroke) : parentPaint.stroke
     const fallbackFill =
       'fill' in m && m.fill !== undefined
         ? m.fill
         : parentPaint.fill !== undefined
           ? (parentPaint.fill as ShapePaint)
-          : 'brand'
+          : // only a mark's own stroke leaves it unfilled; a shape's stroke keeps the brand fill of its arc, wave or closed curve
+            'stroke' in m && m.stroke
+            ? 'none'
+            : 'brand'
     const mp = paint(
       pid,
       {
         fill: isLine ? 'none' : fallbackFill,
-        stroke:
-          'stroke' in m ? (m.stroke ?? parentPaint.stroke) : parentPaint.stroke,
+        stroke,
         opacity: m.opacity,
         blur: m.blur,
       },
@@ -484,13 +488,13 @@ function geometry(
   pt: Paint,
   size?: [number, number],
   how: How = 'own',
-  ctx?: ElementCtx,
+  ctx?: Inner,
 ): Part {
   const attr: Attrs = {},
     style: string[] = [],
     kids: HtmlNode[] = [],
     defs: HtmlNode[] = []
-  const scene = lowerSceneGeometry(g, p.marks, w.id)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
   if (['rect', 'ellipse', 'line'].includes(g.type)) {
     if (!size)
       style.push(`--s-ar:${(('view' in g && g.view) || [1, 1]).join('/')}`)
@@ -591,7 +595,7 @@ const validGeometry = (p: Record<string, unknown>) =>
  * One part of a group at its slot, a nested svg. `own` keeps its paint, `bare` takes the group's, `cut` is black for a mask.
  * Ids come from the part's own (unrolled) id, so a repeated row or a component copy keeps its own gradient.
  */
-function part(c: Node, how: How, ctx?: ElementCtx): HtmlNode {
+function part(c: Node, how: How, ctx?: Inner): HtmlNode {
   const cp = (c.props ?? {}) as Record<string, unknown>
   const g = validGeometry(cp)
   const sl = (c.slot ?? {}) as {
@@ -616,7 +620,9 @@ function part(c: Node, how: How, ctx?: ElementCtx): HtmlNode {
       class: c.hide ? ctx?.classOf.get(c.id) : undefined,
       'data-id': ctx?.mode === 'edit' ? c.id : undefined,
       id:
-        ctx?.targets?.has(c.id) && SAFE_ID.test(c.id) ? domId(c.id) : undefined,
+        (ctx?.targets?.has(c.id) || ctx?.stableIds) && SAFE_ID.test(c.id)
+          ? domId(c.id)
+          : undefined,
       ...(how === 'cut' ? {} : stateAttrs(c)),
       ...geo.attr,
       style: [...geo.style, own].filter(Boolean).join(';') || undefined,
@@ -633,7 +639,7 @@ function groupKids(
   g: Extract<ShapeGeometry, { type: 'group' }>,
   pt: Paint,
   how: How = 'own',
-  ctx?: ElementCtx,
+  ctx?: Inner,
 ): HtmlNode[] {
   const kids = w.children ?? []
   const child = (c: Node, i: number) =>
@@ -678,7 +684,7 @@ function groupKids(
 export function shapeElement(b: Build): HtmlNode {
   const { w, p, attrs } = b
   const g = validGeometry(p)
-  const scene = lowerSceneGeometry(g, p.marks, w.id)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
   const pt = paint(
     w.id,
     scene ? { ...p, fill: p.fill ?? 'none' } : p,

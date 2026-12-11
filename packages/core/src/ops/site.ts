@@ -74,6 +74,7 @@ const PAGE_FIELDS = {
   inMenu: isBool,
   inFooter: isBool,
   icon: isStr,
+  navLabel: isStr,
 }
 
 export const addPage: OpFn<'addPage'> = (doc, _registry, op) => {
@@ -112,6 +113,7 @@ export const addPage: OpFn<'addPage'> = (doc, _registry, op) => {
     on: (o.on as boolean | undefined) ?? true,
     inMenu: (o.inMenu as boolean | undefined) ?? false,
     inFooter: (o.inFooter as boolean | undefined) ?? false,
+    ...(o.navLabel === undefined ? {} : { navLabel: o.navLabel as string }),
     root: { id: rootId, kind: 'column', name: 'Page', slot: {} },
   }
   const pages = doc.pages.slice()
@@ -140,10 +142,14 @@ export const setPage: OpFn<'setPage'> = (doc, _registry, op) => {
   const given = Object.keys(PAGE_FIELDS).filter(k => o[k] !== undefined)
   if (!given.length)
     return bad(`Give at least one of ${Object.keys(PAGE_FIELDS).join(', ')}.`)
-  const wrong = checkTypes(o, PAGE_FIELDS)
+  const wrong = checkTypes(o, {
+    ...PAGE_FIELDS,
+    navLabel: v => v === null || isStr(v),
+  })
   if (wrong) return wrong
   const next = { ...page }
   for (const k of given) (next as Fields)[k] = o[k]
+  if (o.navLabel === null) delete next.navLabel
   return done({ ...doc, pages: doc.pages.map(p => (p === page ? next : p)) })
 }
 

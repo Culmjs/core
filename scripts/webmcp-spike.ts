@@ -277,7 +277,7 @@ const short = (v: unknown) => JSON.stringify(v)
 
 // ---- the rows ----
 
-const FLAG = '--enable-features=WebMCPTesting'
+const FLAG = '--enable-features=WebMCPTesting,WebMCP'
 const FLAG_SETS: [string, string[]][] = [
   ['no flag', []],
   [FLAG, [FLAG]],

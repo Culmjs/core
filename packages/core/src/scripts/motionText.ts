@@ -164,11 +164,36 @@ export function measureLayers(
       n.replaceWith(r)
       s.append(n)
     })
+    const rtl = getComputedStyle(root).direction == 'rtl',
+      edge = (r: DOMRect) => (rtl ? -r.right : r.left)
+    // a unit may first wrap to the next line (its letters lost their kerning too); each pass mends the pairs that share a line, so it comes back
+    for (let pass = 0; pass < 3; pass++) {
+      let prev = 0,
+        line = -1e9,
+        now = -1e9
+      checks
+        .map(([leaf, orig]) => {
+          range.selectNodeContents(leaf)
+          const r = rect(range)
+          return [leaf, edge(orig) - edge(r), orig.top, r.top] as const
+        })
+        .forEach(([leaf, d, t, n]) => {
+          const box = (
+            plan[chars ? 'letters' : 'words'] ? leaf.parentElement! : leaf
+          ).style
+          if (abs(t - line) < 1 && abs(n - now) < 1)
+            box.marginInlineStart =
+              (parseFloat(box.marginInlineStart) || 0) + d - prev + 'px'
+          line = t
+          now = n
+          prev = d
+        })
+    }
     checks.forEach(([leaf, orig]) => {
       range.selectNodeContents(leaf)
       const r = rect(range)
       rejectMeasurement(
-        (['x', 'y', 'width'] as const).some(k => abs(r[k] - orig[k]) > 1),
+        (['x', 'y'] as const).some(k => abs(r[k] - orig[k]) > 1),
       )
     })
   } catch {

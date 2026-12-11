@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { KINDS } from '@culmjs/core'
+import { API_VERSION, KINDS } from '@culmjs/core'
+import { markerRegistry, PROFILE } from '../../core/__tests__/surfaceKit.ts'
 import {
   DESCRIBE_VERSION,
   ORDER_RULES,
+  STYLE_EXAMPLES,
   WRITING_RULES,
   describeSurface,
 } from '../src/describe.ts'
@@ -123,7 +125,7 @@ test('the text holds each order rule; the first names the submit button', () => 
 test('the text holds each writing rule, and a surface refuses what the first one forbids', async () => {
   const { text } = described()
   for (const rule of WRITING_RULES) assert.ok(text.includes(rule), rule)
-  for (const setting of ['command', 'opens', 'tabs']) {
+  for (const setting of ['command', 'opens', 'tabs', 'src']) {
     const w = make().stream()
     const line = JSON.stringify({
       op: 'add',
@@ -131,8 +133,11 @@ test('the text holds each writing rule, and a surface refuses what the first one
       index: 0,
       node: {
         id: 'b',
-        kind: 'button',
-        props: { label: 'x', [setting]: 'back' },
+        kind: setting === 'src' ? 'image' : 'button',
+        props:
+          setting === 'src'
+            ? { alt: 'x', src: '/a.png' }
+            : { label: 'x', [setting]: 'back' },
       },
     })
     const step = await w.write(line + '\n')
@@ -204,7 +209,7 @@ test('the default text is unchanged by the spelling option', () => {
 test('the outline text teaches the grammar, with an example line for each op', () => {
   const { text, version } = outlineText()
   console.log(`describeSurface(P, outline): ${text.length} characters`)
-  assert.equal(version, 1)
+  assert.equal(version, 2)
   assert.match(text, /outline/)
   assert.ok(text.length <= 6000)
   const lines = outlineExamples(text)
@@ -339,4 +344,349 @@ test('a profile without pieces describes exactly as before (Stage 9 binds this h
       spelling,
     )
   }
+})
+
+const add = (node: object) =>
+  JSON.stringify({ op: 'add', parent: 'homeroot', index: 0, node }) + '\n'
+const refused = async (node: object) =>
+  (await make().stream().write(add(node))).lines[0]!.ok === false
+
+test('the kind and choice lines leave out what a surface refuses, and the surface refuses each', async () => {
+  for (const spelling of ['core', 'outline'] as const) {
+    const r = describeSurface(registry(), P, { spelling })
+    assert.ok(r.ok)
+    const kindLines = r.text.split('\n').filter(l => /^- [a-z.-]+\(/.test(l))
+    assert.ok(kindLines.length >= P.kinds.length)
+    for (const l of kindLines)
+      for (const w of ['layer', 'opens', 'command', 'tabs', 'src'])
+        assert.ok(!new RegExp(`[ ,]${w}(,|$)`).test(l), `${w}: ${l}`)
+    for (const k of ['box', 'row', 'column'])
+      assert.ok(
+        !/[ ,]open(,|$)/.test(kindLines.find(l => l.startsWith(`- ${k}(`))!),
+        k,
+      )
+    assert.match(
+      kindLines.find(l => l.startsWith('- details('))!,
+      /[ ,]open(,|$)/,
+    )
+    assert.ok(!/^- [a-z]+\.(layer|tabs):/m.test(r.text))
+    const input = r.text.split('\n').find(l => l.startsWith('- field.input:'))!
+    assert.ok(input && !input.includes('password'), input)
+    assert.ok(
+      !/select|checkbox|radio/.test(input) && input.includes('date'),
+      input,
+    )
+    assert.ok(!/[ ,](options|min|max|step)(,|$)/.test(r.text), spelling)
+  }
+  assert.ok(
+    await refused({
+      id: 'f',
+      kind: 'form',
+      children: [
+        { id: 'b', kind: 'button', props: { label: 'x' } },
+        {
+          id: 'i',
+          kind: 'field',
+          props: { name: 'name', input: 'password', key: 'k' },
+        },
+      ],
+    }),
+  )
+  assert.ok(await refused({ id: 'b', kind: 'box', props: { layer: 'dialog' } }))
+  for (const input of ['select', 'checkbox', 'radio'])
+    assert.ok(
+      await refused({
+        id: 'f',
+        kind: 'form',
+        children: [
+          { id: 'b', kind: 'button', props: { label: 'x' } },
+          {
+            id: 'i',
+            kind: 'field',
+            props: {
+              name: 'name',
+              input,
+              key: 'k',
+              options: [{ value: 'a', label: 'A' }],
+            },
+          },
+        ],
+      }),
+      input,
+    )
+})
+
+test('a kind no surface takes is left out; a plug-in kind keeps its bounds', () => {
+  const r = markerRegistry()
+  r.use({
+    name: 'extra',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    kinds: {
+      meter: {
+        ...KINDS.divider,
+        label: 'Meter',
+        props: {
+          label: { type: 'text' },
+          max: { type: 'number', min: 1, max: 100 },
+        },
+      },
+    },
+  })
+  const profile = {
+    ...PROFILE,
+    kinds: [...PROFILE.kinds, 'embed', 'meter'],
+  }
+  for (const spelling of ['core', 'outline'] as const) {
+    const d = describeSurface(r, profile, { spelling })
+    assert.ok(d.ok, JSON.stringify(!d.ok && d.problems))
+    assert.ok(!/^- embed\(/m.test(d.text), spelling)
+    assert.match(d.text, /^- meter\(leaf\): label, max$/m, spelling)
+    assert.match(d.text, /^- plainform /m, spelling)
+  }
+})
+
+test('both spellings hold the styles line, and each example is accepted on the kind it names', () => {
+  const on = {
+    text: ['text'],
+    'any block': ['box', 'row', 'column'],
+    'a row or column': ['row', 'column'],
+  } as const
+  for (const spelling of ['core', 'outline'] as const) {
+    const r = describeSurface(registry(), P, { spelling })
+    assert.ok(r.ok)
+    assert.ok(
+      r.text.includes(
+        spelling === 'core'
+          ? 'Styles (setStyle decl,'
+          : 'Styles (| key=value):',
+      ),
+    )
+    assert.ok(
+      r.text.includes(
+        'Colours: brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, or "#rrggbb".',
+      ),
+    )
+  }
+  const core = described()
+    .text.split('\n')
+    .find(l => l.startsWith('Styles'))!
+  const outline = outlineText()
+    .text.split('\n')
+    .find(l => l.startsWith('Styles'))!
+  assert.ok(
+    core.includes(
+      'on text {"color":"ink","size":16,"weight":700,"font":"sys:serif","textAlign":"center"}; on any block {"padding":16,"bg":"brand","radius":8,"border":{"width":1,"color":"line"},"shadow":"soft","width":"fill"}; on a row or column {"gap":16,"justify":"between","align":"center"}.',
+    ),
+  )
+  assert.ok(
+    outline.includes(
+      'on text color=ink size=16 weight=700 font=sys:serif textAlign=center; on any block padding=16 bg=brand radius=8 border={"width":1,"color":"line"} shadow=soft width=fill; on a row or column gap=16 justify=between align=center.',
+    ),
+  )
+  for (const [who, key, value] of STYLE_EXAMPLES)
+    for (const kind of on[who as keyof typeof on]) {
+      const s = make().stream()
+      const step = s.write(
+        add({
+          id: 'x',
+          kind,
+          props: kind === 'text' ? { runs: [{ text: 'a' }] } : {},
+        }) +
+          JSON.stringify({
+            op: 'setStyle',
+            id: 'x',
+            layer: 'base',
+            decl: { [key]: value },
+          }) +
+          '\n',
+      )
+      assert.deepEqual(
+        step.lines.filter(l => !l.ok),
+        [],
+        `${who} ${key} on ${kind}`,
+      )
+      const o = make({ profile: P }).stream({ spelling: 'outline' })
+      const v =
+        typeof value === 'string' && /^[A-Za-z][\w:-]*$/.test(value)
+          ? value
+          : JSON.stringify(value)
+      const body =
+        kind === 'text'
+          ? `text.x | ${key}=${v} A\n`
+          : `${kind}.x | ${key}=${v}\n`
+      const out = [...o.write(body).lines, ...o.close().lines]
+      assert.deepEqual(
+        out.filter(l => !l.ok),
+        [],
+        `outline ${who} ${key} on ${kind}`,
+      )
+      assert.ok(out.length >= 1)
+    }
+})
+
+test('the data line names the sources of the registry and a list over one is accepted', () => {
+  for (const spelling of ['core', 'outline'] as const) {
+    const r = describeSurface(registry(), P, { spelling })
+    assert.ok(r.ok)
+    const data = r.text.split('\n').find(l => l.startsWith('Data:'))
+    assert.ok(
+      data?.includes('Sources: tasks (key id; id, title)'),
+      String(data),
+    )
+    assert.ok(data!.includes('bind'))
+    const noList = describeSurface(
+      registry(),
+      { ...P, kinds: P.kinds.filter(k => k !== 'list') },
+      { spelling },
+    )
+    assert.ok(noList.ok && !noList.text.includes('Data:'))
+  }
+  const o = make().stream({ spelling: 'outline' })
+  const out = [
+    ...o.write(
+      'list.l $repeat={"source":"tasks"}\n box\n  text runs=[{"text":"","bind":{"from":"item","field":"title"}}]\n',
+    ).lines,
+    ...o.close().lines,
+  ]
+  assert.ok(out.length > 0 && out.every(l => l.ok), JSON.stringify(out))
+  const c = make().stream()
+  const step = c.write(
+    add({
+      id: 'l',
+      kind: 'list',
+      repeat: { source: 'tasks' },
+      children: [
+        {
+          id: 'bx',
+          kind: 'box',
+          children: [
+            {
+              id: 'tx',
+              kind: 'text',
+              props: {
+                runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+              },
+            },
+          ],
+        },
+      ],
+    }),
+  )
+  assert.deepEqual(
+    step.lines.filter(l => !l.ok),
+    [],
+  )
+})
+
+test('the data line writes a long source name and field name whole', () => {
+  const name = 'a'.repeat(120)
+  const field = 'f'.repeat(120)
+  const reg = registry()
+  reg.use({
+    ...NOTES_PLUGIN,
+    name: 'long',
+    blocks: [],
+    sources: [{ name, fields: { [field]: 'text' }, sample: [] }],
+  })
+  for (const spelling of ['core', 'outline'] as const) {
+    // no blocks: room under the 6,000 ceiling, so the data line is not dropped
+    const r = describeSurface(reg, { ...P, blocks: [] }, { spelling })
+    assert.ok(r.ok)
+    assert.ok(r.text.includes(`${name} (${field})`), spelling)
+  }
+  const step = make({ registry: reg })
+    .stream()
+    .write(
+      JSON.stringify({
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'l',
+          kind: 'list',
+          repeat: { source: name },
+          children: [
+            {
+              id: 'bx',
+              kind: 'box',
+              children: [
+                {
+                  id: 'tx',
+                  kind: 'text',
+                  props: {
+                    runs: [{ text: '', bind: { from: 'item', field } }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }) + '\n',
+    )
+  assert.deepEqual(
+    step.lines.filter(l => !l.ok),
+    [],
+  )
+})
+
+test('every profile of the list stays within 6,000 characters in both spellings', () => {
+  for (const [name, profile] of profiles)
+    for (const spelling of ['core', 'outline'] as const) {
+      const r = describeSurface(registry(), profile, { spelling })
+      assert.ok(r.ok, `${name} ${spelling}`)
+      console.log(
+        `describeSurface(${name}, ${spelling}): ${r.text.length} characters`,
+      )
+      assert.ok(r.text.length <= 6000, `${name} ${spelling}`)
+    }
+})
+
+test('a text over 6,000 characters drops the data line first, then the styles line, and is refused only without them', () => {
+  const reg = registry()
+  const ids = Array.from({ length: 200 }, (_, i) => `longnoteblock${i}`)
+  reg.use({
+    ...NOTES_PLUGIN,
+    name: 'many',
+    blocks: ids.map(id => ({ ...NOTES_PLUGIN.blocks![0]!, id })),
+  })
+  const fit = (n: number) => {
+    const r = describeSurface(reg, {
+      ...P,
+      blocks: [...P.blocks, ...ids.slice(0, n)],
+    })
+    return r.ok ? r.text : undefined
+  }
+  const full = fit(0)!
+  assert.ok(full.includes('Data:') && full.includes('Styles'))
+  let n = 0
+  let sawStylesOnly = false
+  let sawNeither = false
+  for (; n < 200; n++) {
+    const t = fit(n)
+    if (t === undefined) break
+    assert.ok(t.length <= 6000)
+    if (t.includes('Styles') && !t.includes('Data:')) sawStylesOnly = true
+    if (!t.includes('Styles')) {
+      assert.ok(!t.includes('Data:'))
+      sawNeither = true
+    }
+  }
+  assert.ok(sawStylesOnly && sawNeither, `${sawStylesOnly} ${sawNeither}`)
+  assert.ok(n < 200, 'refused once even the bare text is over 6,000')
+})
+
+test('the outline text says where a style goes, and a style before the text is applied', () => {
+  const { text } = outlineText()
+  assert.ok(text.includes('before the text'))
+  const s = make().stream({ spelling: 'outline' })
+  const out = [
+    ...s.write('text.t | color=brand Hello\n').lines,
+    ...s.close().lines,
+  ]
+  assert.ok(out.length > 0 && out.every(l => l.ok), JSON.stringify(out))
+  assert.equal(described().version, 2)
+  assert.equal(outlineText().version, 2)
 })

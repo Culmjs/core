@@ -10,9 +10,9 @@ There are three kinds, by where the code can run:
 
 ## Making an island
 
-An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. The descriptor holds:
+An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. When the folder is loaded, in `build`, `dev`, `check` and the MCP server alike, Culm minifies it with esbuild (comments go, a licence comment stays, `export default` stays). The minified text is the module: its budget, the page's `appScripts` count, its hash, its integrity and the file served are all of it, and the build identity is of the file as written. A module that does not parse is kept as it is. The descriptor holds:
 
-- `budget`: the most bytes the module may be, at most 20,000.
+- `budget`: the most bytes the module may be once minified, at most 20,000.
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
@@ -41,6 +41,8 @@ Module bytes count toward the page's `appScripts` ceiling of 12,000, with the li
 
 `keep: true` is for a module that adds to the markup the page already has, rather than drawing its own: a counter that animates the number the page wrote, say. The page then calls `mount` with the fallback children still in the element, and writes `data-i-keep` on it. If `mount` throws or its promise rejects, the page leaves the element as `mount` left it: the fallback, with whatever the module added before it failed. Without `keep`, the element is emptied before `mount`, and the fallback is put back whole on a failure. Either way, a module that cannot load leaves the fallback alone.
 
+In a kept island, every element of the fallback whose node id is plain (lowercase letters, digits, dots) carries `id="w-<node id>"`, so the module finds it with `el.querySelector('#w-total')`. The ids are written only for an island with `keep`; any other island, and the island's own element, are as before.
+
 `keep` is not `persistent`. `persistent` keeps the element across an in-place page change ([Persistent islands](#persistent-islands)); `keep` is only about the fallback when the island mounts. An island may have both. A framed island ignores `keep`: its frame draws its own document.
 
 ### Reading the site
@@ -62,7 +64,7 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 ]
 ```
 
-`name` follows the [tool name grammar](actions.md), `description` is plain text, names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`.
+`name` follows the [tool name grammar](actions.md), `description` is plain text with no `<` or `>`, and not empty (a blank one is refused), names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`, each with a `label` of the same kind of text. An act has these four keys and no other, so there is no key that asks the visitor to confirm: an island that needs the visitor's confirmation asks for it itself.
 
 **The event an island answers.** The contract is below. The tool script of [`@culmjs/webmcp`](../../packages/webmcp/README.md) sends it when an offered act is called; a page's own code or a test can send it too.
 
@@ -109,7 +111,7 @@ These are limits, stated plainly.
 
 ### What a framed module looks like
 
-`export default function mount(el, settings, ctx)`, standalone: **no `import`**, and the default export as `export default <expression>` or `export { name as default }` (a function declaration named elsewhere and used elsewhere breaks, because the compiler takes the export as `var __m = …`; an `/u` regular expression or a bare `a<!--b` in the module also breaks, and harms only that module). A module with no default export is refused at validation. Here `el` is the frame's body and `ctx` is `{ look, size, load(source), height(px), on('size', fn) }`.
+`export default function mount(el, settings, ctx)`, standalone: **no `import`**, and the default export as `export default <expression>` or `export { name as default }`, which may list other entries as a minifier writes it (`export{t as default,r as helper}`; the others are dropped, as nothing imports a framed module) (a function declaration named elsewhere and used elsewhere breaks, because the compiler takes the export as `var __m = …`; an `/u` regular expression or a bare `a<!--b` in the module also breaks, and harms only that module). Text in a string, template, comment or regular expression that only reads like a default export is skipped; a regular expression right after a `)` (`if (a) /x/.test(s)`) is read as a division, so an export-like string after it can still be taken. A module with no default export is refused at validation. Here `el` is the frame's body and `ctx` is `{ look, size, load(source), height(px), on('size', fn) }`.
 
 `ctx.load(source)` returns the rows. `ctx.height(px)` asks the page to make the frame taller; the page lets a frame grow, never shrink, to a cap of `min(max(size.h, 900), maxH)`. That is the one channel a page can read, and it is how the sample application's test sees what a frame shows.
 
@@ -119,7 +121,7 @@ These are limits, stated plainly.
 
 ### Bytes
 
-The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,115 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
+The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,045 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
 
 ## What is not measured
 

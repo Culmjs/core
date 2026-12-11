@@ -13,6 +13,8 @@ export type NodeRaw = {
   bg: string | null
   /** overflow is hidden or clip on either axis */
   clip: boolean
+  /** overflow is auto or scroll on either axis; written only when true */
+  scroll?: true
   fixedOrSticky: boolean
   /** the box is the union of several elements: a list's repeated rows, rolled up to one id */
   merged?: boolean

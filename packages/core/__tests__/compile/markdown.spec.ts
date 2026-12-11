@@ -225,3 +225,100 @@ test('writeMarkdown writes a link inside a link as text, and encodes unicode spa
     '# T\n\n[x](<a%E2%80%A8b%C2%A0c>)\n',
   )
 })
+
+test('writeMarkdown writes a pre as a fenced code block, literally', () => {
+  const body = (...c: (HtmlNode | string)[]) => write(el('body', null, ...c))
+  assert.equal(
+    body(el('pre', null, el('code', null, 'npx @scope/pkg init --edge'))),
+    '# T\n\n```\nnpx @scope/pkg init --edge\n```\n',
+  )
+  assert.equal(body(el('pre', null, 'a\n  b\n')), '# T\n\n```\na\n  b\n```\n')
+  assert.equal(body(el('pre', null, 'a\r\nb')), '# T\n\n```\na\nb\n```\n')
+  assert.equal(body(el('pre', null, 'x ``` y')), '# T\n\n````\nx ``` y\n````\n')
+  assert.equal(
+    body(el('pre', null, 'a\n```\nb')),
+    '# T\n\n````\na\n```\nb\n````\n',
+  )
+  // text stays literal inside the fence; everything outside it keeps the escape rule
+  const out = body(
+    el('pre', null, '[x](javascript:alert(1))'),
+    el('p', null, '# [x](javascript:alert(1))'),
+  )
+  assert.equal(
+    out,
+    '# T\n\n```\n[x](javascript:alert(1))\n```\n\n\\# \\[x\\]\\(javascript&#58;alert\\(1\\)\\)\n',
+  )
+  const outside = out.split('```')[2]!
+  for (const l of outside.split('\n').filter(Boolean))
+    assert.ok(!BLOCK_START.test(l), l)
+  assert.equal(
+    body(el('pre', null, 'a', el('span', { 'aria-hidden': 'true' }, 'b'), 'c')),
+    '# T\n\n```\nac\n```\n',
+  )
+  assert.equal(
+    body(el('pre', null, 'line1', el('br', null), 'line2')),
+    '# T\n\n```\nline1\nline2\n```\n',
+  )
+  assert.equal(body(el('pre', null)), '# T\n')
+  assert.equal(body(el('pre', null, ' \n')), '# T\n')
+})
+
+test('writeMarkdown puts one space between adjacent links only', () => {
+  assert.equal(
+    write(
+      el(
+        'nav',
+        null,
+        el('a', { href: '/' }, 'A'),
+        el('a', { href: '/b' }, 'B'),
+        el('a', { href: '/c' }, 'C'),
+      ),
+    ),
+    '# T\n\n[A](</>) [B](</b>) [C](</c>)\n',
+  )
+  assert.equal(
+    write(el('p', null, 'see ', el('a', { href: '/x' }, 'link'), '.')),
+    '# T\n\nsee [link](</x>)\\.\n',
+  )
+  assert.equal(
+    write(
+      el(
+        'p',
+        null,
+        el('a', { href: '/x' }, 'a'),
+        ', ',
+        el('a', { href: '/y' }, 'b'),
+      ),
+    ),
+    '# T\n\n[a](</x>)\\, [b](</y>)\n',
+  )
+  assert.equal(
+    write(
+      el('p', null, el('a', { href: '/x' }, 'a'), el('a', { href: '/y' }, 'b')),
+    ),
+    '# T\n\n[a](</x>) [b](</y>)\n',
+  )
+})
+
+test('writeMarkdown fences code with more backtick runs than a call takes arguments', () => {
+  const code = '`x'.repeat(200_000) + '````y'
+  assert.ok(
+    write(el('pre', null, code)).includes(
+      `\n\n\`\`\`\`\`\n${code}\n\`\`\`\`\``,
+    ),
+  )
+})
+
+test('writeMarkdown writes a table with more rows than a call takes arguments', () => {
+  const rows = Array.from({ length: 200_000 }, (_, i) =>
+    el('tr', null, el('td', null, i === 199_999 ? 'last' : 'x')),
+  )
+  const t = el('table', null, el('tr', null, el('th', null, 'H')))
+  t.children = t.children!.concat(rows)
+  const md = write(t)
+  assert.ok(md.includes('| H |\n| --- |\n| x |'))
+  // every row, once, the last one included
+  assert.equal(md.match(/^\| x \|$/gm)?.length, 199_999)
+  assert.equal(md.match(/^\| last \|$/gm)?.length, 1)
+  assert.ok(md.trimEnd().endsWith('| last |'))
+})

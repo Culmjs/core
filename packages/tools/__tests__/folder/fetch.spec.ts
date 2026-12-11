@@ -9,12 +9,14 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
-import { checkSiteFont } from '@culmjs/core'
+import { checkSiteFont, createRegistry } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { startFake } from '../fakeSources.ts'
 import { fetchFor, makeGet } from '../../src/folder/fetch.ts'
 import { readHeld } from '../../src/folder/held.ts'
 import { openProject } from '../../src/folder/project.ts'
+import { buildRequest } from '../../src/jsx/batch.ts'
+import { buildWrite } from '../../src/jsx/write.ts'
 
 const fake = await startFake()
 after(() => fake.close())
@@ -133,6 +135,65 @@ test('an italic the family lacks is FETCH_FAILED naming the family and status 40
   assert.match(r.problems[0]!.message, /Mono Only/)
   assert.match(r.problems[0]!.message, /400/)
   assert.deepEqual(await fontsDir(dir), [])
+})
+
+test('an italic Culm asked for itself (autoItalic) on a family with none keeps the upright faces', async () => {
+  const { dir, doc, o } = await site()
+  const r = await fetchFor(
+    dir,
+    doc,
+    set({ google: 'Mono Only', italic: true, autoItalic: true }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.deepEqual(r.ops, set('up:mono-only'))
+  assert.deepEqual(await fontsDir(dir), ['mono-only'])
+})
+
+test('italic text in a family with no italic face still writes: the italic the compiler infers is automatic', async () => {
+  const { dir, doc, o } = await site()
+  const opts = { convert: true, fetchFonts: true }
+  const jsx = '<Text style={{ font: "Mono Only", italic: true }}>d</Text>'
+  const registry = createRegistry()
+  const added = buildWrite(doc, registry, { page: 'home', jsx }, opts)
+  // a theme role names the family too, so the two requests are merged into one
+  const merged = buildWrite(
+    doc,
+    registry,
+    { page: 'home', jsx, theme: { headingFont: 'Mono Only' } },
+    opts,
+  )
+  const text = doc.pages
+    .find(p => p.id === 'home')!
+    .root.children!.flatMap(function all(n): (typeof n)[] {
+      return [n, ...(n.children ?? []).flatMap(all)]
+    })
+    .find(n => n.kind === 'text')!
+  const updated = buildRequest(
+    doc,
+    registry,
+    {
+      page: 'home',
+      ops: [
+        {
+          op: 'update',
+          id: text.id,
+          style: { font: 'Mono Only', italic: true },
+        },
+      ],
+    },
+    opts,
+  )
+  for (const b of [added, merged, updated]) {
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    const r = await fetchFor(
+      dir,
+      doc,
+      b.ops.filter(x => x.op === 'setFonts'),
+      o,
+    )
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  }
 })
 
 test('a held family is not fetched again; asking 300 fetches only 300 and swaps the folder whole', async () => {

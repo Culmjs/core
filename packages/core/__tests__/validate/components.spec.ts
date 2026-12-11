@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validateSite } from '../../src/validate/index.ts'
 import { cyclicComponents } from '../../src/validate/components.ts'
+import type { Node } from '../../src/document/index.ts'
 import { node } from '../kit.ts'
 import {
   codes,
@@ -21,6 +22,7 @@ import {
   reacts,
   reg,
   row,
+  site,
   txt,
   type Comp,
   using,
@@ -797,6 +799,199 @@ test('a single-run component property refuses br/math targets and non-string Run
       run: 0,
       default: 'Hi',
     }),
+    [],
+  )
+})
+
+test('a field a use or a look turns into a select is checked with its options, as an authored one is', () => {
+  const field = (props: object) =>
+    n({
+      id: 'f',
+      kind: 'field',
+      name: 'f',
+      slot: {},
+      props: { name: 'name', label: 'L', ...props },
+    })
+  const form = (kids: Node[], id = 'cf') =>
+    n({
+      id,
+      kind: 'form',
+      name: id,
+      slot: {},
+      props: { formId: id },
+      children: kids,
+    })
+  const cc = (more: object = {}) =>
+    comp('cc', form([field({ input: 'text', required: true })]), {
+      props: [],
+      variants: [],
+      ...more,
+    })
+  const use = (more: object = {}) =>
+    n({
+      id: 'i1',
+      kind: 'instance',
+      name: 'i1',
+      slot: {},
+      component: 'cc',
+      ...more,
+    })
+  const v = (u: Node, c = cc()) =>
+    pc(
+      validateSite(
+        {
+          ...site(
+            n({ id: 'r', kind: 'column', name: 'r', slot: {}, children: [u] }),
+          ),
+          components: [c],
+        },
+        reg,
+      ),
+    )
+  const SELECT = { input: 'select' }
+  const OPTS = { options: [{ value: 'a', label: 'A' }] }
+  const want = [['INVALID_NODE', 'i1', 'parts.f.props.options']]
+  assert.deepEqual(v(use()), [])
+  assert.deepEqual(v(use({ overrides: { f: { props: SELECT } } })), want)
+  assert.deepEqual(
+    v(use({ overrides: { f: { props: { ...SELECT, ...OPTS } } } })),
+    [],
+  )
+  const looks = cc({
+    props: [
+      {
+        key: 'look',
+        label: 'Look',
+        type: 'choice',
+        options: ['default', 'pick'],
+      },
+    ],
+    variants: [{ when: { look: 'pick' }, patch: { f: { props: SELECT } } }],
+  })
+  assert.deepEqual(v(use(), looks), [])
+  assert.deepEqual(v(use({ set: { look: 'pick' } }), looks), want)
+  // a field authored on the page reports once, at its own path
+  assert.deepEqual(pc(validateSite(site(form([field(SELECT)], 'fm')), reg)), [
+    ['INVALID_NODE', 'f', 'props.options'],
+  ])
+})
+
+test('a radio is refused when a component use in its form posts under the same name, and a radio a use adds is refused beside an authored field', () => {
+  const field = (id: string, props: object) =>
+    n({
+      id,
+      kind: 'field',
+      name: id,
+      slot: {},
+      props: { label: 'L', ...props },
+    })
+  const RADIO = {
+    input: 'radio',
+    options: [
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ],
+  }
+  const v = (authored: object, part: object, overrides?: object) =>
+    pc(
+      validateSite(
+        {
+          ...site(
+            n({
+              id: 'fm',
+              kind: 'form',
+              name: 'fm',
+              slot: {},
+              props: { formId: 'fm' },
+              children: [
+                field('own', authored),
+                n({
+                  id: 'i1',
+                  kind: 'instance',
+                  name: 'i1',
+                  slot: {},
+                  component: 'cc',
+                  overrides: overrides ?? {},
+                }),
+              ],
+            }),
+          ),
+          components: [
+            comp('cc', field('f', part), { props: [], variants: [] }),
+          ],
+        },
+        reg,
+      ),
+    ).filter(p => p[2]?.endsWith('props.name'))
+  assert.deepEqual(v(RADIO, { name: 'name' }).length, 1)
+  assert.deepEqual(
+    v({ name: 'name' }, { name: 'name' }, { f: { props: RADIO } }).length,
+    1,
+  )
+  // different posted names stay valid
+  assert.deepEqual(v(RADIO, { name: 'email' }), [])
+})
+
+test('a use that puts two of a tip, a spotlight and a cursor pattern on one part is refused, as an authored node is', () => {
+  const spot = { size: 300, color: 'brand', strength: 0.5 }
+  const pat = { tile: 'dots', color: 'ink', strength: 20, cursor: 'glow' }
+  const part = (props: object, style?: object) =>
+    n({
+      id: 'b',
+      kind: 'box',
+      name: 'b',
+      slot: {},
+      props,
+      ...(style && { style }),
+    })
+  const v = (root: Node, use: object, extra: Partial<Comp> = {}) =>
+    pc(
+      validateSite(
+        withComps(
+          [using(use)],
+          comp('card', node('root', 'box', [root]), {
+            props: [],
+            variants: [],
+            ...extra,
+          }),
+        ),
+        reg,
+      ),
+    )
+  // an override adds the second
+  assert.deepEqual(
+    v(part({ tip: 'Help' }), {
+      overrides: { b: { style: { base: { spotlight: spot } } } },
+    }),
+    [['INVALID_NODE', 'i1', 'parts.b.props.tip']],
+  )
+  assert.deepEqual(
+    v(part({ pattern: pat }), { overrides: { b: { props: { tip: 'Help' } } } }),
+    [['INVALID_NODE', 'i1', 'parts.b.props.tip']],
+  )
+  // a variant a set value picks adds the second
+  const glow = {
+    props: [
+      { key: 'glow', label: 'Glow', type: 'choice', options: ['off', 'on'] },
+    ],
+    variants: [
+      {
+        when: { glow: 'on' },
+        patch: { b: { style: { hover: { spotlight: spot } } } },
+      },
+    ],
+  } as Partial<Comp>
+  assert.deepEqual(v(part({ tip: 'Help' }), { set: { glow: 'on' } }, glow), [
+    ['INVALID_NODE', 'i1', 'parts.b.props.tip'],
+  ])
+  assert.deepEqual(v(part({ tip: 'Help' }), {}, glow), [])
+  // one effect stays valid, whichever side brings it
+  assert.deepEqual(
+    v(part({}), { overrides: { b: { style: { base: { spotlight: spot } } } } }),
+    [],
+  )
+  assert.deepEqual(
+    v(part({ tip: 'Help' }), { overrides: { b: { props: { tip: 'Other' } } } }),
     [],
   )
 })

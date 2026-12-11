@@ -29,7 +29,7 @@ Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs
 | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
 | `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                  |
-| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry` and `API_VERSION`                                                                                                                                      |
+| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                       |
 | `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)               |
 
 ## Server mode
@@ -71,7 +71,7 @@ if (result.ok) {
 }
 ```
 
-The sample reads the look with `@culmjs/tools` (`npm install @culmjs/tools@beta`); a product that has its look from elsewhere does not need it. `createSurface`, `apply` and `setData` are synchronous and return problems. They never throw.
+The sample reads the look with `@culmjs/tools` (`npm install @culmjs/tools@beta`); a product that has its look from elsewhere does not need it. `createSurface`, `apply`, `setData` and `setLayout` are synchronous and return problems. They never throw.
 
 Options of `createSurface`:
 
@@ -92,6 +92,8 @@ Options of `createSurface`:
 - `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered.
 
 `setData(data)` replaces all the rows. `setData({ rows: {} })` clears them. A call made while a change is being drawn (from code of yours that the drawing calls) is refused.
+
+`setLayout('desktop' | 'tablet' | 'phone')` redraws the same document and rows for another layout of the profile, for a host whose width changes. It returns `{ ok, revision, patch }` like `setData`, and the revision stays. Another word is refused with `INVALID_OPERATION` (path `layout`), and so is a redraw that passes the profile's `elements` or `depth`; nothing changes then.
 
 ## In the browser
 
@@ -123,13 +125,14 @@ const { createSurface, createRegistry } =
 Then make the surface with the same calls as in server mode, and send each patch to `view.patch` as above.
 
 - Use the `createRegistry` this module exports, not a second copy of `@culmjs/core`.
+- To start from a document, for example to seed one with a `required` node, build it from `emptySite(name, look)` (this module exports it, with `SCHEMA_VERSION`) and pass it as `document`.
 - The module is large ([limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md#culmjssurface)), so load it only when needed.
 - It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
 - Values from `onAction` must still be checked by your server.
 
 ## Package pieces
 
-`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is 135,710 B Brotli with this (ceiling 136,500).
+`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is 140,051 B Brotli with this (ceiling 140,060).
 
 ## Streaming
 
@@ -195,7 +198,7 @@ A client-mode `state()` comes from the browser, so the person can change it. If 
 
 ## The page policy
 
-If your page's policy blocks `style` attributes, add `style-src-attr 'unsafe-inline'`. The compiled surface writes `style` attributes (background images, shapes), and the spike found a `style` attribute set by script blocked under `style-src 'self'`. The spike did not run under a policy that blocks `style` attributes. The client-mode browser tests ran under `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'`, which allows them. Those tests set `font-src 'self'` but did not assert that a font loads, so font loading under a restrictive `font-src` is not tested.
+`style-src 'self'` is enough, with no `'unsafe-inline'`. The compiled surface writes no `style` attribute: each distinct style (a shape's paint, an icon's margin, a linked image's `display:contents`) is one class, `s-at<n>`, with one `!important` rule in the surface's CSS, which the mount adopts as a constructable stylesheet. The browser tests mount a surface under `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'` and see no violation. They set `font-src 'self'` but did not assert that a font loads, so font loading under a restrictive `font-src` is not tested.
 
 Files load only from what `links.file` returns, and fonts only from `fontBase`, so the policy must allow those addresses.
 

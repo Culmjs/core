@@ -56,8 +56,9 @@ export async function serveSite(
     }
     // the menu links to `/items`, with no slash, as a host serves it
     if (!extname(path)) path = path.replace(/\/?$/, '/index.html')
-    if (path.includes('..') || path === '/favicon.ico')
-      return void res.writeHead(404).end()
+    // Chrome 158 asks for the icon at a varying time: a 404 console line would race the backend's 401 lines
+    if (path === '/favicon.ico') return void res.writeHead(204).end()
+    if (path.includes('..')) return void res.writeHead(404).end()
     try {
       const body = await readFile(join(built.out, path.slice(1)))
       res
@@ -98,8 +99,10 @@ export async function loaded(p: Page) {
   await sleep(300)
 }
 
-export const chromium = () =>
-  openBrowser({ addArgs: ['--enable-features=WebMCPTesting'] })
+/** Chrome 158 needs both features for `document.modelContext`; 156 needs only the first. */
+export const WEBMCP_FLAGS = ['--enable-features=WebMCPTesting,WebMCP']
+
+export const chromium = () => openBrowser({ addArgs: [...WEBMCP_FLAGS] })
 
 /** A new browser on `url` at 1280 wide, with no request answered by the driver. */
 export async function openPage(t: TestContext, url: string): Promise<Page> {

@@ -188,7 +188,15 @@ function treeRows(t: Tree, a: Tree | undefined, b: Tree | undefined): Row[] {
   ]
 }
 
-const PAGE_FIELDS = ['title', 'slug', 'on', 'inMenu', 'inFooter', 'icon']
+const PAGE_FIELDS = [
+  'title',
+  'slug',
+  'on',
+  'inMenu',
+  'inFooter',
+  'icon',
+  'navLabel',
+]
 const COMPONENT_FIELDS = ['name', 'props', 'variants']
 
 /** Each id once, first one wins. */
@@ -270,14 +278,18 @@ export function diffAll(
     if (!same(da[k], db[k])) site.push(k)
   const order = (m: Map<string, unknown>, o: Map<string, unknown>) =>
     [...m.keys()].filter(id => o.has(id))
-  if (!same(order(A.pages, B.pages), order(B.pages, A.pages)))
-    site.push('pages')
   const own = new Set<string>() // pages whose own settings differ, or that are new
+  let relabelled = false // a menu on any page shows a page's title, label, slug, icon and whether it is on and listed, and the pages in their order
+  if (!same(order(A.pages, B.pages), order(B.pages, A.pages))) {
+    site.push('pages')
+    relabelled = true
+  }
   for (const [id, p] of B.pages) {
     const q = A.pages.get(id)
     if (!q) {
       site.push(`pages.${id}`)
       own.add(id)
+      relabelled = true
       continue
     }
     for (const f of PAGE_FIELDS)
@@ -289,10 +301,14 @@ export function diffAll(
       ) {
         site.push(`pages.${id}.${f}`)
         own.add(id)
+        relabelled = true
       }
   }
   for (const id of A.pages.keys())
-    if (!B.pages.has(id)) site.push(`pages.${id}`)
+    if (!B.pages.has(id)) {
+      site.push(`pages.${id}`)
+      relabelled = true
+    }
   const changedComp = new Set<string>()
   // A definition can change without an edit to its owners (hand save, restore).
   // Treat only trees that reference a changed name as dirty for page selection.
@@ -359,6 +375,7 @@ export function diffAll(
   const touches = (t: Tree | undefined) =>
     !!t && [...direct(t.root)].some(c => uses(c))
   const shared =
+    relabelled ||
     dirty.has('header') ||
     dirty.has('footer') ||
     touches(tb.get('header')) ||

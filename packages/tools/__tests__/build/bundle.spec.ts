@@ -706,6 +706,53 @@ test('a page over the CSS ceiling is refused, and builds when culm.json raises o
   )
 })
 
+/** A copy of site-basic whose about page holds a chain of `levels` nested boxes inside its first child list. */
+async function deep(levels: number, culm?: string) {
+  const dir = await copyFixture('site-basic')
+  let node =
+    '{ "id": "leaf", "kind": "text", "name": "Leaf", "props": { "level": "p", "runs": [{ "text": "x" }] } }'
+  for (let i = 0; i < levels; i++)
+    node = `{ "id": "d${i}", "kind": "box", "name": "Box", "children": [${node}] }`
+  const about = join(dir, 'pages/about.json')
+  const t = await readFile(about, 'utf8')
+  await writeFile(about, t.replace('"children": [', `"children": [\n${node},`))
+  if (culm !== undefined) await writeFile(join(dir, 'culm.json'), culm)
+  return dir
+}
+
+test('a page nested past the depth ceiling is refused, and builds when culm.json raises limits.depth', async () => {
+  // deep(16) makes the page 18 deep: refused at 12 and at 17, built at 18
+  const refused = await buildSite(await openProject(await deep(16)))
+  assert.equal(refused.ok, false)
+  assert.ok(
+    !refused.ok &&
+      refused.problems.some(
+        p =>
+          p.code === 'RESOURCE_LIMIT_EXCEEDED' &&
+          /nested more than 12 deep/.test(p.message),
+      ),
+    JSON.stringify(!refused.ok && refused.problems),
+  )
+  const one = await buildSite(
+    await openProject(
+      await deep(
+        16,
+        '{ "plugins": [], "out": "dist", "limits": { "depth": 17 } }',
+      ),
+    ),
+  )
+  assert.equal(one.ok, false)
+  const ok = await buildSite(
+    await openProject(
+      await deep(
+        16,
+        '{ "plugins": [], "out": "dist", "limits": { "depth": 18 } }',
+      ),
+    ),
+  )
+  assert.ok(ok.ok, JSON.stringify(!ok.ok && ok.problems))
+})
+
 test('a favicon in culm.json is one icon link in every page head and its file is in the output; a missing file is refused', async () => {
   const dir = await site()
   await writeFile(join(dir, 'assets/favicon.ico'), 'ico')

@@ -14,11 +14,13 @@ A profile is `{ kinds, blocks, layout, elements, depth }`, and may add `pieces` 
 | `blocks`   | A list of block names the surface may hold                                                                                                                |
 | `layout`   | `desktop`, `tablet` or `phone`, drawn 1200, 800 or 390 px wide. Every `vw` length is rewritten to pixels of that width                                    |
 | `elements` | A whole number from 1 to 160                                                                                                                              |
-| `depth`    | A whole number from 1 to 8                                                                                                                                |
+| `depth`    | A whole number from 1 to the registry's `limits.depth` minus 4: 8 by default, 28 at most                                                                  |
 
 A profile that breaks the `column`, `layout`, `elements` and `depth` rules is refused with `INVALID_DOCUMENT`, path `profile`. The drawn result is then held to the profile's own numbers: more elements or more depth than the profile allows is `RESOURCE_LIMIT_EXCEEDED`, path `elements` or `depth`, and the batch is not kept.
 
-A batch holds at most 200 operations. `data` and `setData` hold at most 1,000,000 characters of JSON. Past either, the call is refused with `RESOURCE_LIMIT_EXCEEDED`. The measured figures are in [limits.md](limits.md#culmjssurface).
+Every drawn element counts, the parts of a `shape` and of an icon included: a stroked path shape is 2 elements.
+
+A batch holds at most 200 operations. `data` and `setData` hold at most 1,000,000 characters of JSON. Past either, the call is refused with `RESOURCE_LIMIT_EXCEEDED`. Every such refusal for a ceiling (`elements`, `depth`, `data`, `ops`) carries `measured` and `limit`. The measured figures are in [limits.md](limits.md#culmjssurface).
 
 ## Package pieces
 
@@ -72,34 +74,37 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 | An operation outside the list                                                                                              | `INVALID_OPERATION`                 |
 | Retries                                                                                                                    | `KEY_CONFLICT`, `REVISION_CONFLICT` |
 
-Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at fault. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn.
+Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at fault. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn. With a profile, the `surface.*` problems come first, in the order found.
 
-| Rule                   | What is refused                                                                                                                                                                                                      |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `surface.action`       | An action that is not a name and a plain-text description and nothing else (`INVALID_DOCUMENT`), or an action on a kind other than a form or a button. A site document with an action is refused under this rule too |
-| `surface.backend`      | Backends, origins, live sources or grants on the document, and live data on a node                                                                                                                                   |
-| `surface.block`        | A block the profile does not list                                                                                                                                                                                    |
-| `surface.buttonAction` | A button in a form with an action, or with a link, that has its own action                                                                                                                                           |
-| `surface.cursor`       | A pattern that follows the pointer                                                                                                                                                                                   |
-| `surface.document`     | Anything but one page `home` with the top block `homeroot`; `navigation`; components; header or footer content                                                                                                       |
-| `surface.embed`        | An embed                                                                                                                                                                                                             |
-| `surface.fieldKey`     | A field of a form with an action that has no key                                                                                                                                                                     |
-| `surface.formRepeat`   | A form with an action that repeats its fields or submit buttons                                                                                                                                                      |
-| `surface.height`       | A size written in `vh`, because a surface has no set height                                                                                                                                                          |
-| `surface.island`       | An island                                                                                                                                                                                                            |
-| `surface.kind`         | A kind its profile does not list                                                                                                                                                                                     |
-| `surface.math`         | Math in a text run                                                                                                                                                                                                   |
-| `surface.motion`       | Motion on a node, and custom effects on the document                                                                                                                                                                 |
-| `surface.nestedForm`   | A form inside another form                                                                                                                                                                                           |
-| `surface.overlay`      | A pinned or fixed block, a layer, a command that opens one, and a trigger that opens or closes one                                                                                                                   |
-| `surface.password`     | A password field                                                                                                                                                                                                     |
-| `surface.required`     | Two cases, see [Required content](#required-content)                                                                                                                                                                 |
-| `surface.rowKey`       | Rows that can be used outside a top-level, ungrouped repeat over a source with a key; and bad row key values (`INVALID_DOCUMENT`), see [Rows](#rows)                                                                 |
-| `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                    |
-| `surface.submit`       | A form with an action and no button that presses it: a button with no action, trigger or link, outside repeated rows and show conditions                                                                             |
-| `surface.tool`         | Tools, acts and `agents`                                                                                                                                                                                             |
-| `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, a list, clipboard, scheme or progress action, and a style that reacts to scrolling                                                            |
-| `surface.value`        | Site values                                                                                                                                                                                                          |
+| Rule                   | What is refused                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `surface.action`       | An action that is not a name and a plain-text description and nothing else (`INVALID_DOCUMENT`), or an action on a kind other than a form or a button. A site document with an action is refused under this rule too           |
+| `surface.backend`      | Backends, origins, live sources or grants on the document, and live data on a node                                                                                                                                             |
+| `surface.block`        | A block the profile does not list                                                                                                                                                                                              |
+| `surface.buttonAction` | A button in a form with an action, or with a link, that has its own action                                                                                                                                                     |
+| `surface.cursor`       | A pattern that follows the pointer, a `track` prop, and a `follow` or `spotlight` style                                                                                                                                        |
+| `surface.document`     | Anything but one page `home` with the top block `homeroot`; `navigation`; components; header or footer content                                                                                                                 |
+| `surface.embed`        | An embed                                                                                                                                                                                                                       |
+| `surface.fieldKey`     | A field of a form with an action that has no key                                                                                                                                                                               |
+| `surface.formRepeat`   | A form with an action that repeats its fields or submit buttons                                                                                                                                                                |
+| `surface.height`       | A size written in `vh`, because a surface has no set height                                                                                                                                                                    |
+| `surface.island`       | An island                                                                                                                                                                                                                      |
+| `surface.kind`         | A kind its profile does not list                                                                                                                                                                                               |
+| `surface.math`         | Math in a text run                                                                                                                                                                                                             |
+| `surface.motion`       | Motion on a node, and custom effects on the document                                                                                                                                                                           |
+| `surface.nestedForm`   | A form inside another form                                                                                                                                                                                                     |
+| `surface.overlay`      | A pinned or fixed block, a layer, a command that opens one, and a trigger that opens or closes one                                                                                                                             |
+| `surface.control`      | A select, checkbox or radio field, or a field with `min`, `max` or `step` (the host draws none of them)                                                                                                                        |
+| `surface.password`     | A password field                                                                                                                                                                                                               |
+| `surface.required`     | Two cases, see [Required content](#required-content)                                                                                                                                                                           |
+| `surface.rowKey`       | Rows that can be used outside a top-level, ungrouped repeat over a source with a key; and bad row key values (`INVALID_DOCUMENT`), see [Rows](#rows)                                                                           |
+| `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                              |
+| `surface.submit`       | A form with an action and no button that presses it: a button with no action, trigger or link, outside repeated rows and show conditions                                                                                       |
+| `surface.tool`         | Tools, acts and `agents`                                                                                                                                                                                                       |
+| `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, a list, clipboard, scheme or progress action, a style that reacts to scrolling, and a `tag`, `bind.tag`, `chunk`, `showFirst`, `done` or `busy` setting |
+| `surface.value`        | Site values                                                                                                                                                                                                                    |
+
+`pulse`, a pattern `drift` and `transition` are CSS, so a surface allows them, and they hold still under reduced motion. A surface compiles in measure mode, yet it plays them: a site page holds a `pulse` and a `drift` still in the editor and under `culm check`, a surface does not.
 
 ## Required content
 
@@ -149,12 +154,16 @@ A data source may declare `key`, naming a text or number field. Key values are c
 - A key value is a non-empty text or a finite number, compared as text, at most 128 UTF-8 bytes. A missing or duplicate value is refused (`surface.rowKey`, `INVALID_DOCUMENT`, with the path `<source>.<row index>.<key>`).
 - In a top-level, ungrouped repeat over a keyed source, the id of each copy ends in `~k` plus the hex of the key's UTF-8 bytes. Every other copy keeps its position. Site builds are unchanged.
 
+## Layout
+
+`surface.setLayout(layout)` redraws the held document and rows for `desktop`, `tablet` or `phone`, and keeps that layout for later batches and `setData`. It returns `{ ok: true, revision, patch }` with the revision unchanged, like `setData`. A layout of another word is refused with `INVALID_OPERATION`, path `layout`. A redraw past the profile's `elements` or `depth` is refused as a batch is. A refused call changes nothing. The client entry has it too.
+
 ## The patch
 
 A patch is `{ surface, from, v, css?, fonts?, nodes }`.
 
 - `surface` is an id fixed for one `createSurface` instance.
-- `v` counts drawn states. It goes up on every batch or `setData` that changes the output, and it is separate from the document revision.
+- `v` counts drawn states. It goes up on every batch, `setData` or `setLayout` that changes the output, and it is separate from the document revision.
 - `from: 0` marks a full state, so the first `v` is 1. A call that changes nothing returns `from` equal to `v` and no nodes.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
 - `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `css` and `fonts` hold only what changed. A full state holds everything.
@@ -213,4 +222,3 @@ A patch must come from the product's own code, over its own transport.
 - Safari and Firefox. The browser tests drive Chromium only.
 - A real middle click. The test dispatches a synthetic `auxclick`.
 - IME composition while a patch lands.
-- A page policy that blocks `style` attributes. See the [package README](../../packages/surface/README.md).

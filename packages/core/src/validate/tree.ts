@@ -62,7 +62,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkIsland, islandBad } from './islands.ts'
-import { toolProblems } from './tools.ts'
+import { postNameProblems, toolProblems } from './tools.ts'
 import { checkStates, checkTabs, stateIn } from './states.ts'
 import { checkComposedMotions, checkMotion } from './motion.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
@@ -388,6 +388,9 @@ export function checkTrees(
   toolProblems(doc, reg, (w, message, path, code) =>
     addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
   )
+  postNameProblems(doc, reg, (w, message, path, code) =>
+    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
+  )
   return doc
 }
 
@@ -501,6 +504,12 @@ function checkComposedTrees(
         !embedIdOk(pr.provider, pr.id)
       )
         say('Its id is not a valid id for that provider.', 'props.id')
+      // a field a use or a look changed is checked with its form, as an authored one is
+      if (w.kind === 'field' && authored.get(w.id)?.kind !== 'field') {
+        const up = (x: Node | null): Entry | null =>
+          x && ({ w: x, parent: up(parentMap.get(x) ?? null) } as Entry)
+        checkField({ w, parent: up(parent) } as Entry, say)
+      }
       // an island a component use put together: the use may have changed which island a part names, how it runs or what it is set to
       if (w.kind === 'island') {
         const fromComp = authored.get(w.id)?.kind !== 'island'
@@ -547,9 +556,11 @@ function checkComposedTrees(
             'props.command',
           )
       }
+      const from = authored.get(w.id)
+      // a use, a set value or a look can bring a second of the effects that share the ::after
+      if (!from || from.kind === 'instance') checkAfterEffects(w, say)
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
-        const from = authored.get(w.id)
         if (
           (!from || from.kind === 'instance') &&
           declsOf(w.style).some(d => d?.follow?.scale) &&
@@ -698,6 +709,8 @@ export function slotBad(
     }
     case 'row':
     case 'column':
+    case 'list':
+    case 'form':
       if (keys.some(k => !['grow', 'basis', 'align'].includes(k)))
         return 'has a position that does not fit a row or column.'
       if (s.grow !== undefined && !isNum(s.grow, 0, 12))
@@ -1334,11 +1347,65 @@ export function propBad(
         Object.keys(v).every(k => !UNSAFE_FIELDS.includes(k))
         ? null
         : bad('is not an object of at most 32 settings.')
+    case 'options':
+      return Array.isArray(v) &&
+        v.length > 0 &&
+        v.length <= 50 &&
+        v.every(
+          o =>
+            isObj(o) &&
+            only(o, ['value', 'label']) &&
+            isStr(o.value) &&
+            /^[\w .-]{1,64}$/u.test(o.value) &&
+            isStr(o.label, 80) &&
+            o.label,
+        ) &&
+        new Set(v.map(o => o.value)).size === v.length
+        ? null
+        : bad(
+            'is not 1 to 50 { "value", "label" } choices: values different, of A-Z a-z 0-9 _ . - or a space (1 to 64), labels 1 to 80 characters.',
+          )
+    case 'bound':
+      return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
     case 'list':
       return listBad(c, f, v, key, refs, code)
     default:
       return bad('has a type this site does not know.')
   }
+}
+
+const boundOk = (v: unknown) =>
+  typeof v === 'number'
+    ? Number.isFinite(v)
+    : typeof v === 'string' &&
+      /^\d{4}-\d\d-\d\d$/.test(v) &&
+      // `toJSON` is null for a month or day no date has, where `toISOString` throws
+      !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
+
+/** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number. The names a static form posts are checked on the composed page (`postNameProblems`). */
+function checkField(e: Entry, say: (message: string, path?: string) => void) {
+  const w = e.w
+  const p = isObj(w.props) ? w.props : {}
+  if (
+    (p.input === 'select' || p.input === 'radio') ===
+    (p.options === undefined)
+  )
+    say(
+      'Only a select or radio field has options, and it needs them.',
+      'props.options',
+    )
+  const want = (k: string) =>
+    p.input === 'number'
+      ? 'number'
+      : p.input === 'date' && k !== 'step'
+        ? 'string'
+        : ''
+  for (const k of ['min', 'max', 'step'])
+    if (boundOk(p[k]) && typeof p[k] !== want(k))
+      say(`Its ${k} does not fit its input.`, `props.${k}`)
+  if (typeof p.min === typeof p.max && p.min! > p.max!)
+    say('Its min is above its max.', 'props.min')
+  if ((p.step as number) <= 0) say('Its step is not above 0.', 'props.step')
 }
 
 export function listBad(
@@ -1603,8 +1670,11 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       !c.styles.shadows.some(x => x.id === pr.shadow)
     )
       say('Its shadow is not one this site has.', 'props.shadow')
+    if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
+
+  checkAfterEffects(w, say)
 
   // Style.
   const ts = isObj(props) ? props.textStyle : undefined
@@ -1692,6 +1762,40 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   checkPlacement(w, parent, say)
 }
 
+/** The layers of a style with their paths: the states, then each `when` layer's decl. */
+const styleLayers = (st: unknown): [string, unknown][] =>
+  isObj(st)
+    ? [
+        ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
+        ...(Array.isArray(st.when) ? st.when : []).map(
+          (x, i) => [`style.when[${i}].decl`, x?.decl] as [string, unknown],
+        ),
+      ]
+    : []
+
+/** A tip, a spotlight (in any layer) and a pattern that follows the pointer each draw in the node's `::after`, so a node takes one of them. */
+function checkAfterEffects(
+  w: Node,
+  say: (message: string, path?: string) => void,
+) {
+  const pr = isObj(w.props) ? w.props : {}
+  const spot = styleLayers(w.style).find(
+    ([, d]) => isObj(d) && d.spotlight !== undefined,
+  )
+  const effects = [
+    typeof pr.tip === 'string' && pr.tip !== '' && 'props.tip',
+    spot && `${spot[0]}.spotlight`,
+    isObj(pr.pattern) &&
+      (pr.pattern as Obj).cursor !== undefined &&
+      'props.pattern',
+  ].filter(Boolean)
+  if (effects.length > 1)
+    say(
+      'A tip, a spotlight and a pattern that follows the pointer each use the same layer of a block: it can have only one.',
+      effects[0] as string,
+    )
+}
+
 /**
  * A `follow` reads where the pointer is from the nearest container with `track` around it, so it needs one. A component is checked
  * where it is used, so a follow in one passes: without a tracked container around the use it stands still. A `beat` pulse animates
@@ -1704,14 +1808,15 @@ function checkFollowStyle(
 ) {
   const st = e.w.style
   if (!isObj(st)) return
-  const layers: [string, unknown][] = [
-    ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
-    ...(Array.isArray(st.when) ? st.when : []).map(
-      (x, i) => [`style.when[${i}].decl`, x.decl] as [string, unknown],
-    ),
-  ]
+  const layers = styleLayers(st)
   const follows = layers.filter(([, d]) => isObj(d) && isObj(d.follow))
   if (!follows.length) return
+  const own = isObj(e.w.props) ? e.w.props.track : undefined
+  if (own === true || own === 'page')
+    return say(
+      'A follow cannot be on the container with track itself; put it on a block inside it.',
+      `${follows[0][0]}.follow`,
+    )
   let tracked = t.which === 'component'
   for (let a = e.parent; a && !tracked; a = a.parent) {
     const tr = isObj(a.w.props) ? a.w.props.track : undefined

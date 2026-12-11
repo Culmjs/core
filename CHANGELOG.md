@@ -6,6 +6,111 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [0.0.1-beta.4] - 2026-12-10
+
+This release fixes what an audit of 0.0.1-beta.3 found: list buttons, split text, surfaces, WebMCP on Chrome 158, dark colours, `culm check`, MCP authoring and the HTML import. Most pages' CSS is smaller, and every page draws the same. It adds form controls, menu labels, a site's own dark colours, ceilings a folder site can raise, minified island modules, read tools that return text, and surface layouts. It raises three ceilings: `sharedScripts`, the tool script and the surface client bundle. Some documents that beta.3 accepted are now refused; they are listed under **Compatibility**.
+
+### Added
+
+- **Form controls.** A `field` may take `input: "select"`, `"checkbox"`, `"radio"` or `"date"`. A `select` or `radio` takes `options` (1 to 50, each `{ value, label }`); a `number` or `date` takes `min`, `max` and `step`. A radio is drawn as a `fieldset`. A `field` takes the `input` style (`bg`, `color`, `border`, `radius`) for its control.
+- **`Page.navLabel`**, 1 to 60 characters, is the page's words in a menu. The `<title>`, breadcrumbs and `llms.txt` keep `title`. `addPage` and `setPage` take it; `setPage` with `navLabel: null` removes it.
+- **A site's own dark colours.** `styles.colors[].darkValue` (`#rrggbb` or `#rrggbbaa`) is a colour's value in the dark scheme; without it, a colour on a light look is still lightened 45% toward white. `look.darkBg`, `look.darkInk` and `look.darkBrand` (each `#rrggbb`) replace the dark scheme's `#16151b`, `#ecebf0` and lightened brand. `checkLook` checks their contrast.
+- **Folder-site ceilings.** `culm.json` may set `limits.depth` (12 to 32) and `limits.appScripts` (12,000 to 48,000), which raise the site's registry ceilings. `HOST_LIMITS` is exported from `@culmjs/core` and `@culmjs/core/registry`.
+- **`limits` op.** In `culm mcp`'s compact `write`, an agent may set `culm.json` `limits.css` to a whole number of 1 or more. The op is written alone. Removing the CSS ceiling, and `depth` and `appScripts`, stay a person's change. Each op is recorded as a revision of its own, and the next write sends the number its reply names. The store edits `culm.json` under its lock from the file as it is then; a hand save the agent did not read refuses the op (`REVISION_CONFLICT`), and a save of `culm.json` during the op refuses it (`SOURCE_CONFLICT`), so neither is overwritten.
+- **`culm agents on --name <site name>`** turns tools on without a terminal, only when `culm.json` has `"agents": { "mayTurnToolsOn": true }`.
+- **Read tools that return text.** `tool.returns: "text"` on a trigger-loaded `read` tool whose node is not a form (set with `setTool`) makes a call return `{ state, text }`. `text` is the node's visible text, at most 4,000 UTF-16 code units, and the tool carries the untrusted-content hint.
+- **Act schemas.** An island act's tool schema lists a `select` input's values as `enum` and a `number` input's `min` and `max` as `minimum` and `maximum`. The tool script refuses a call outside them as `invalid`. A form tool's schema lists a `select` field's values (with `""` first when the field is optional) and a `number` field's `min` and `max` the same way.
+- **List and scheme buttons as page tools.** A click trigger doing `filter`, `more`, `turn` or `scheme` may carry a `page` tool. One doing `copy` still cannot.
+- **A typed authoring schema.** `culm.schema.json` types style values, `look`, `styles`, `repeat`, `bind`, `showIf`, `showIfAny` and the `on` triggers. A schema may be looser than validation, never stricter: it does not check that a style number is whole or on its step. `DECL_SCHEMAS` and `declSchemas()` are exported from `@culmjs/core` and `@culmjs/core/style`.
+- **Surfaces.** `surface.setLayout(layout)` redraws a surface for `desktop`, `tablet` or `phone` and keeps its revision. `emptySite` and `SCHEMA_VERSION` are exported from `@culmjs/surface/client`. `profile.depth` may go up to `registry.limits.depth - 4`, which is 8 by default, as before.
+- **Kept islands.** The elements of a `keep: true` island's fallback carry `id="w-<node id>"`.
+- **Target actions.** `targetOf` and `TARGET_KEYS` are exported from `@culmjs/core`.
+
+### Changed
+
+- **Smaller pages.** A page's `<style>` now carries only the base rules its markup uses (patterns, embeds, popovers and dialogs, placeholders, `details` markers and forms); a page that draws an island, carries a host script or loads a plug-in's tool script keeps them all. A class rule names a look font through `var(--s-head)`, `var(--s-body)` or `var(--s-label)`. A flow child that neither grows nor has a basis writes no `flex:0 1 auto`. A box with equal sides is written in its short form. A centred button's reset writes only what the author leaves unset. On 24 pages of six example sites, built without plug-ins, the `<style>` bytes fell 13.8% in total, from 15,537–35,565 to 12,243–29,790 per page.
+- **List buttons show their state.** A page with a `copy`, `progress`, `filter`, `more`, `turn` or `scheme` action carries 463 bytes more CSS: a ring on a busy button (it holds still under reduced motion), and a dimmed `turn` button at the end of its list. A filter or scheme button's `current` layer also applies while it is `aria-pressed`.
+- **The chosen scheme is restored before the page paints.** A page with a scheme button carries a 275-byte inline script right after `.s-site`, which applies a stored `light`, `dark` or `auto`. Its hash joins the page policy, and its bytes count in the page's tools figure. `_culm/tools.js` no longer reads storage.
+- **`nav.js` only where a page can swap.** On a `navigation: "swap"` site, a page that loads in full (`data-n="0"`: a timeline, a GPU effect, a tool table, `track`, a list tool or host scripts) no longer loads `_culm/nav.js`, which saves 2,381 bytes of `appScripts`. A site where no page can swap ships no `nav.js`, and its policy drops the nav hash and `connect-src 'self'` unless an island has `fetch: "self"`.
+- **A split text keeps its kerning.** After a `lines`, `words` or `letters` split, each unit is nudged back by the width the split took away, so the text stands where it stood; beta.3 refused such a split (and with it the motion and `unitHover`) whenever a unit drifted by more than 1 px. A split can still be refused; see Known limits.
+- **Island modules are minified when a folder site is loaded.** The `islandModule` budget, `appScripts` and the module's hash count the minified bytes. `@culmjs/tools` depends on `esbuild` `0.28.2`, which ships a native binary and has a `postinstall` script. A framed island's module may end in an export list.
+- **A hand edit is named before it is recorded.** After a hand edit of a folder site, `head` and `describe` name it by a number above the head revision, so a write that follows them is taken. A number names one state of the files: after a further save the next read names a new number, and a write from the old one is `REVISION_CONFLICT`, as is a write from before the edit, or from a number that another process has since committed other files under; a diff or restore from such a number finds no revision. Revision numbers can skip.
+- **An outline section is one `add`.** Its `|` styles and `!` actions travel on its nodes, so a section is one op, one result and one count, and its patch carries the stylesheet once. A bad style or action now refuses its whole section. A bare `!name` (an action with no description) is the exception: the section is added and the action is refused on a line of its own (`surface.action`).
+- **`describeSurface`** no longer lists settings or kinds a surface refuses (`layer`, `open` on a block with `layer`, `opens`, `command`, `src`, a `password` input, `tabs`, `embed`, `island`, and a `field`'s `options`, `min`, `max` and `step`). It adds a styles line and, for a profile with `list` and a registry with sources, a data line, and says that `| key=value` goes after the settings and before the text. It still lists every block the profile names, so a profile should not name a block whose looks hold a setting a surface refuses. `DESCRIBE_VERSION` and `OUTLINE_VERSION` are 2.
+- **A waiting form tool checks first.** A form tool with `confirm: "visitor"` is checked for validity before it waits. An invalid call returns `{ ok: false, reason: "invalid" }`, where it returned `{ pending: "visitor" }`.
+- **The tool script lists a tool as soon as it is shown.** It lists or drops a tool when a `details`, popover or dialog opens or closes, or when an attribute change reveals or hides it, without waiting for a window resize. Its hints are written as `true` or `false`.
+- **WebMCP on Chrome 158.** `@culmjs/webmcp` is documented and tested with `--enable-features=WebMCPTesting,WebMCP`. On Chrome 158, `WebMCPTesting` alone leaves `document.modelContext` undefined.
+- **A field's typed text uses the ink colour** on its own background, so it reads inside a `deep` panel.
+- **A static form keeps its posted names apart.** A static form posts each field as `email`, `message` or `subject` when it has that name, and as `name` otherwise. A `checkbox` or `radio` field that would post under the same name as another field of its form is refused; the fields of a component use count with its form, and a `checkbox` or `radio` hidden on every layout, which can never be ticked, does not. Two text fields that share a name are still accepted. In a live form, a radio group with no `key` takes a group name of its own, so two such groups no longer merge.
+- **Ceilings.**
+  - `sharedScripts` is 20,427 bytes, up from 20,112. `TIMELINE_SCRIPT` grew from 7,335 to 7,655 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,802 to 5,121 (a split keeps its kerning). The largest shared-script page went from 20,107 to 20,427 bytes, at the ceiling. `timelineScript` stays 8,192.
+  - The tool script ceiling (`toolScript`, `TOOL_SCRIPT_MAX`) is 3,200 bytes, up from 3,000. The script grew from 2,918 to 3,128 bytes.
+  - The surface client bundle ceiling is 140,060 bytes, up from 136,500. `client.js` grew from 136,274 to 140,051 bytes Brotli (440,400 to 453,161 raw).
+- **Script sizes.** `_culm/live.js` grew from 5,029 to 5,099 bytes; `_culm/tools.js` went from 3,758 to 3,666 (with 275 more on a page with a scheme button). Every build gets a new identity, because the scripts digest moved.
+- **Type changes.**
+  - `Surface.setLayout` is a required member, so a host that builds its own `Surface` object must add it.
+  - `JsonSchema` properties gained `enum`, `minimum` and `maximum`.
+  - `Tool` gained `returns`, `Page` gained `navLabel`, `Look` gained `darkBg`, `darkInk` and `darkBrand`, a `styles.colors` entry gained `darkValue`, and `Decl` gained `input`. A `field`'s `options` are `{ value, label }` entries.
+  - `PropField.type` gained `'options'` and `'bound'`.
+
+### Fixed
+
+- **Pulse and drift** hold still in the editor and while `culm check` measures a page.
+- **Shapes.** A `diagram` node's text on an `accent` or `deep` fill uses `on-accent` or `on-deep`. A `stamp` takes `props.stroke` and `props.fill`. A scene mark with a stroke of its own and no fill is no longer filled with `brand`; a shape-level stroke still leaves the brand fill of an arc, a wave, a closed curve and a mark with no stroke of its own, as before.
+- **Layout.** A code block under `centreMaxWidth` scrolls inside its column on a phone instead of widening the page. A `lines` pattern with `drift: "x"` writes no idle animation. The `currentMark: "dot"` sits in the gap before its link. `form` and `list` children take flow slots (`grow`, `basis`, `align`).
+- **Motion.** A blur entrance that targets a shape's `path` is no longer refused, since it blurs the path and not the shape's own filter. A coloured `unitHover` still colours the text when it cannot be split (no script, reduced motion).
+- **The pages a diff lists.** A change to a page's `title`, `slug`, `on`, `inMenu`, `inFooter` or `icon`, and an added, removed or reordered page, now lists every live page in `diffSites`' `pages` (and a batch result's `pages`), since their menus show it; beta.3 listed only the changed page.
+- **Framed islands.** A frame takes a module's own default export, not text that only reads like one in a string, template, comment or regular expression. A keyword read as a property (`n.in/2`) is a division, not the start of a regular expression. A `/` right after the parentheses of `if`, `while`, `for` or `with` starts a regular expression (`if (a) /"/.test(s)`). So does a `/` after the `of` of a `for` (`for (x of /"/.exec(s))`) or after a lone sign (`1 + + /"/.test(s)`); after `++` or `--` it is a division. One limit stays: a template written inside another template's `${}` (``const t = `${`export default 1`}`;``) is not read as one, so a default export in its text can still be taken.
+- **Form embeds without a host.** A `google-forms`, `tally` or `calendly` embed shows a compact link until a host frames it, not a dark box.
+- **A field named `message`** that is a `date` or has a bound keeps its input and its bounds. Every other `message` is a textarea, as before.
+- **Markdown twins.** A `pre` is written as a fenced code block, with its text as it is (a line break is a new line) and a fence longer than any run of backticks in it. Two adjacent links are separated by a space.
+- **Dark colours.** A chosen dark ink or background is written as the dark `--s-on-deep` when the dark deep equals the light one.
+- **`culm check`.**
+  - Each page is loaded under `prefers-reduced-motion: reduce`, and every finite animation is finished before the probe, so a `load` fade or a looping rotation no longer gives a contrast or overflow finding on some runs only.
+  - A block is measured for overflow against what its clipping ancestors leave visible, and a `scroll-x` or `scroll-y` box counts as clipping.
+  - `broken-word` allows a line break at an em or en dash. `header-edge` counts a `shape` or `icon` mark before the brand text. `orphan-heading` no longer fires on a one-word last line that is as long as the longest line.
+  - A stamp's ring text is no longer reported as unreadable on a plain background: the contrast check looks under each glyph, not across the whole ring.
+- **`culm mcp`.**
+  - The compact `write` lists `site` in its schema and no longer warns about it. `describe` states the depth and app-script ceilings of the registry in use.
+  - On a folder site, a bare font family name is fetched from Google Fonts instead of becoming a `cat:` font with no file, with its italic faces when the site has italic text. A family with no italic keeps its upright faces. `italic: true` on a `{ google }` entry is documented.
+- **Folder store.** A save, during a write, of a file the write replaces or of `culm.json` refuses the write with `SOURCE_CONFLICT`: each file is checked again just before its rename, what the write renamed already is put back, and the save is kept. The check is per file: only a save in the instant between a file's check and its rename is still lost, and a save of a file after its own rename (other than `culm.json`, which is checked before every rename) does not refuse the write but is kept as a later hand edit. Recovery after a crash puts a file back only while it holds what the write wrote (a save of exactly those bytes cannot be told from it). So `culm agents on --name` is refused when the consent is taken out of `culm.json` while it runs.
+- **HTML and CSS import.** A link with a background, border or padding imports as a `button`, and a link's own colour holds. `translate(x, y)` becomes `move`, and a JSX `transform` is read. A shift past `move`'s range is dropped with a warning. CSS names read as style keys give one warning per write. JSX `name` and `required` set the node's name and `keep`.
+- **`culm render --id`** draws a node that sits in a grid, or that follows the pointer, on its own as SVG.
+- **Surfaces.**
+  - A section whose `add` is refused sends none of its ops, so it no longer adds a `No node` refusal for each. A line the outline decoder cannot read is refused with `INVALID_OPERATION` at `line`, with a message that names what it could not read. A refused section of an unknown kind adds a hint to quote lower-case text.
+  - Every `RESOURCE_LIMIT_EXCEEDED` from `@culmjs/surface` carries `measured` and `limit`: elements, depth, data, ops per batch, lines per stream, characters per line, and characters per outline section.
+  - With a surface profile, the `surface.*` problems come before the generic ones, so `problems[0]` names the surface rule.
+  - Surface output holds no `style` attribute. Each one is a generated class rule (`s-at<n>`, `!important`), so a host can serve a surface under `style-src 'self'` with no `'unsafe-inline'`. Site output is unchanged.
+
+### Compatibility
+
+- **Every page compiles to new CSS.** The `<style>` element is written differently and its class numbers may shift, but the page draws the same: reference pages from beta.3 are compared element by element, in light and dark, at 1280 and 390 px. The page policy does not change because of the CSS. Most pages' `<style>` is smaller. A page that draws an island, carries a host script or loads a plug-in's tool script keeps every base rule and can be a little larger (on a minimal test page with an island, 115 bytes more).
+- **Every build gets a new identity**, because the scripts digest moved. A page that loads the timeline, live, tools or tool script gets new integrities.
+- **App scripts.** A page with live data counts 70 more bytes against `appScripts`, and a page with a scheme button 183 more (`tools.js` is 92 bytes smaller, and the inline restore adds 275). A page of a swap site that loads in full drops 2,381. Island modules are counted after minifying, which can make a short module a few bytes longer (8 bytes on one example module). So a beta.3 page within about 253 bytes of its `appScripts` ceiling, more if its island modules grow, may now go over. Raise `limits.appScripts` in `culm.json` on a folder site, or in `createRegistry({ limits })`.
+- On a folder site, island modules are minified on load, so their served bytes, hashes and integrities change. Minifying renames local functions and classes, so a module that reads their `.name` may see another value.
+- **Policy.** On a swap site where no page can swap, `_headers` and each page's policy drop the nav hash, and `connect-src` loses navigation's `'self'` unless an island has `fetch: "self"` (declared backends stay; with none it is `'none'`). A page with a scheme button lists one more script hash.
+- The Markdown twin of an `llms: true` site with a `pre` or two adjacent links changes.
+- **Documents that beta.3 accepts and beta.4 refuses:**
+  - on a surface: `props.track`, `follow` and `spotlight` (`surface.cursor`); `tag`, `bind.tag`, `chunk`, `showFirst`, `done` and `busy` (`surface.trigger`). A stored surface document that holds one of them no longer restores. `pulse`, a pattern `drift` and `transition` stay allowed;
+  - a node with two of `props.tip`, `spotlight` and a `pattern.cursor`, which all draw in the node's `::after`, also when a component use brings the second: its overrides, its set values, or a variant they or a property's default pick, beside an effect the component's part holds;
+  - a state named `tag` under a node that sets `props.tag` or `bind.tag`, and a state named `chunk` under a list that sets `chunk`;
+  - a `follow` on a node that has its own `props.track` that sits under a tracked container or is a component root (beta.3 already refused it elsewhere);
+  - an island act with a blank `description`, a blank input `label` or one with `<` or `>`, or a key other than `name`, `description`, `class` and `input`. An act's `confirm` was silently dropped before; it is now refused;
+  - in an outline stream, a section with a bad `|` style or `!` action is refused whole, where beta.3 added the node and refused only the style or action.
+- A beta.3 reader refuses a document that uses any new field.
+- A waiting form tool with an invalid value returns `invalid` (see **Changed**).
+
+### Known limits
+
+- **App-script worst cases.** On the default registry, a page with live data, an island, a tracked container and a list tool loads 12,562 bytes of app scripts (12,837 with a scheme button) before any island module, over the default `appScripts` of 12,000; `compilePage` reports it and `culm build` refuses it. Without the tracked container the same page is 11,526 bytes (11,801 with a scheme button). A host or folder site that offers such pages raises `limits.appScripts`.
+- **CSS.** Built without plug-ins, 17 of the 24 example pages are still over the default `css` ceiling of 16,000 bytes (23 were in beta.3). `limits.css` in `culm.json` raises it.
+- **Split text.** A text that cannot be split plays no motion and stays static, as in 0.0.1-beta.3, and `unitHover` lifts nothing on it. A split is refused for math, SVG, a decorated run other than a plain solid underline, Arabic or Mongolian letters, more than 2,000 elements, Latin text inside a `dir="rtl"` block, or a unit that would change line; a words or letters split (more often under `balance`) may be refused when a punctuation mark after a word would end a line, which depends on the width.
+- **Forms.** A form with a `checkbox` or `radio` field is not a WebMCP tool. A static form posts under four names only (`name`, `email`, `subject` and `message`), and a checkbox or radio needs one to itself, so a static form holds at most four such fields. Surfaces refuse `select`, `checkbox`, `radio`, `min`, `max` and `step` (`surface.control`); a `date` field is allowed.
+- **`describeSurface`** lists every block the profile names, also one whose looks hold a setting a surface refuses.
+- **Component instances.** The refusal of a state named like a tool prop above it does not look through a component instance or its overrides. Such a state still passes validation, and collides when the page runs, as in beta.3.
+- **`culm check`** does not see a stroke that crosses only the head or foot of a stamp's ring glyphs.
+- **Client bundle.** `client.js` is 140,051 bytes Brotli against a ceiling of 140,060: 9 bytes of room.
+
 ## [0.0.1-beta.3] - 2026-12-09
 
 This release adds features that a page or a host has to ask for: host ceilings for depth and `appScripts`; islands that keep their markup or read their own site; looping motion, blur frames and per-letter hover; pulse and drift; pointer tracking and `follow`; and list, clipboard, scheme and progress actions. It also raises the surface client bundle ceiling.
@@ -107,7 +212,8 @@ Nothing to change: every new option is optional. A site compiled without the new
 
 The first beta published to npm by the release workflow.
 
-[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.3...HEAD
+[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.4...HEAD
+[0.0.1-beta.4]: https://github.com/Culmjs/core/compare/v0.0.1-beta.3...v0.0.1-beta.4
 [0.0.1-beta.3]: https://github.com/Culmjs/core/compare/v0.0.1-beta.2...v0.0.1-beta.3
 [0.0.1-beta.2]: https://github.com/Culmjs/core/compare/v0.0.1-beta.1...v0.0.1-beta.2
 [0.0.1-beta.1]: https://github.com/Culmjs/core/compare/v0.0.1-beta.0...v0.0.1-beta.1

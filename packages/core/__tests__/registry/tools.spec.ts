@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { originsOf, toolsOf, validateSite } from '../../src/index.ts'
-import type { Node, SiteDocument } from '../../src/index.ts'
+import type { Node, SiteDocument, TriggerDo } from '../../src/index.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
-import { node, siteWith, text, twoPages } from '../kit.ts'
+import {
+  DEMO_PLUGIN,
+  node,
+  projectsList,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
 
 const reg = registryWith(
   counter({
@@ -333,6 +340,73 @@ test('open and close count only where the browser runs the command itself', () =
     ['b', 'notOffered'],
     ['c', 'notOffered'],
   ])
+})
+
+/** A list of three-row chunks, with `x` as the one button that has a tool. */
+const withList = (x: Partial<Node>) =>
+  site([
+    { ...projectsList('pl'), props: { chunk: 3 } },
+    button('b1', { tool: tool('b1'), ...x }),
+  ])
+const known = registryWith(counter(), 'in-page', {
+  sources: DEMO_PLUGIN.sources,
+})
+
+test('filter, more, turn and scheme buttons are page tools; copy is not', () => {
+  const dos: TriggerDo[] = [
+    { filter: 'pl' },
+    { more: 'pl' },
+    { turn: 'pl', by: 1 },
+    { scheme: 'toggle' },
+  ]
+  for (const d of dos) {
+    const doc = withList({ on: [{ on: 'click', do: d }] })
+    const [f] = originsOf(doc, known, doc.pages[0]!.id)
+    assert.equal(f!.node.id, 'b1')
+    assert.equal('origin' in f! && f.origin.kind, 'clickTrigger', String(d))
+    assert.deepEqual(validateSite(doc, known), [])
+    assert.deepEqual(toolsOf(doc, known, doc.pages[0]!.id), [
+      {
+        name: 'b1',
+        description: 'Does b1.',
+        class: 'page',
+        node: 'b1',
+        input: { type: 'object', properties: {} },
+      },
+    ])
+  }
+  for (const copy of ['address', 'pl']) {
+    const doc = withList({ on: [{ on: 'click', do: { copy } }] })
+    assert.deepEqual(reasons(doc).slice(-1), [['b1', 'notOffered']])
+    assert.deepEqual(
+      validateSite(doc, known).map(p => [p.nodeId, p.message]),
+      [
+        [
+          'b1',
+          'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, filter, more, turn or scheme), or a form that posts with no submit trigger or live part.',
+        ],
+      ],
+    )
+  }
+})
+
+test('a filter button is refused when hidden or when it has a link', () => {
+  const on = [{ on: 'click' as const, do: { filter: 'pl' } }]
+  const hidden = withList({ on, style: HIDDEN })
+  assert.deepEqual(
+    validateSite(hidden, known).map(p => [p.nodeId, p.message]),
+    [['b1', 'It is hidden on every layout, so it offers nothing.']],
+  )
+  const linked = withList({
+    on,
+    props: { label: 'b1', link: { url: 'https://x.org' } },
+  })
+  assert.deepEqual(
+    originsOf(linked, known, linked.pages[0]!.id).map(f =>
+      'reason' in f ? f.reason : f.origin.kind,
+    ),
+    ['secondTrigger'],
+  )
 })
 
 test('an offered act takes its words and class from the island', () => {

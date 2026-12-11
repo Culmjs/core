@@ -1,3 +1,4 @@
+import { transformSync } from 'esbuild'
 import { ISLAND_NAME, islandProblems } from '@culmjs/core'
 import type { IslandDef, Problem } from '@culmjs/core'
 import { isObj } from '../shared.ts'
@@ -42,11 +43,25 @@ const here = (path: string): JsonPath =>
     .filter(Boolean)
     .map(x => (/^\d+$/.test(x) ? +x : x))
 
+/** A module's text minified, comments of a licence kept; the text itself when it does not parse, since a module is never judged at load. */
+export function minifyModule(text: string): string {
+  try {
+    return transformSync(text, {
+      minify: true,
+      format: 'esm',
+      target: 'esnext',
+      legalComments: 'inline',
+    }).code
+  } catch {
+    return text
+  }
+}
+
 /**
  * The islands of a folder: `islands/<name>.js` is the module and `islands/<name>.json` what the page needs to know of it
  * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`, `acts` when it has them). A file of a pair that is missing, a
- * descriptor that is wrong and a module over its budget are each a problem located at the file. The module's own text is never judged:
- * a syntax error shows when the page mounts it, and the page keeps its fallback.
+ * descriptor that is wrong and a module over its budget are each a problem located at the file. The module is held minified, and its budget counts
+ * the minified bytes. Its own text is never judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
  */
 export function loadIslands(
   files: ReadonlyMap<string, string>,
@@ -98,7 +113,11 @@ export function loadIslands(
           [k],
         )
     if (problems.length > before) continue
-    const def = { ...value, name, module: files.get(js)! } as IslandDef
+    const def = {
+      ...value,
+      name,
+      module: minifyModule(files.get(js)!),
+    } as IslandDef
     for (const p of islandProblems(def)) {
       // the module is a file of its own; what it is held to is the budget the descriptor declares
       let path = here(p.path === 'module' ? 'budget' : p.path)

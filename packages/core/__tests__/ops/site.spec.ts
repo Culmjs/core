@@ -144,6 +144,23 @@ test('setPage sets the given fields only', () => {
   assert.deepEqual([r.created, r.changed], [[], []])
 })
 
+test('addPage and setPage take navLabel, and setPage null removes it', () => {
+  const d = ok(
+    run('addPage', base(), { title: 'News', slug: '/news', navLabel: 'N' }),
+  ).doc!
+  assert.equal(d.pages[2].navLabel, 'N')
+  const set = ok(run('setPage', d, { page: 'p1', navLabel: 'Latest' })).doc!
+  assert.equal(set.pages[2].navLabel, 'Latest')
+  const gone = ok(run('setPage', set, { page: 'p1', navLabel: null })).doc!
+  assert.ok(!('navLabel' in gone.pages[2]))
+  invalid(run('setPage', base(), { page: 'about', navLabel: 0 }), {
+    path: 'navLabel',
+  })
+  invalid(run('addPage', base(), { title: 'T', slug: '/t', navLabel: null }), {
+    path: 'navLabel',
+  })
+})
+
 test('setPage with on false is allowed for a page that holds a required node', () => {
   const d = base()
   d.pages[1].root.children![0].required = true

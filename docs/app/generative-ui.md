@@ -88,7 +88,7 @@ column.card | color=brand
 - A setting is `key=value`, the value a bare word, a `"quoted"` text or JSON, or a bare `key` for `true`. `h1` to `h6` on a text node is its level. `$key=json` sets a node field other than `props`, such as `repeat` or `action`.
 - The text is last on the line and fills the kind's main setting: a text node's words, a button's or field's label, a details summary, an image's alt, an icon's name. It is bare when it starts with a letter from A to Z, a digit or `$` (but not `$key=`), and quoted otherwise (so `"Über uns"`).
 - `# Title` to `###### Title` is a heading. A line that is only text, bare or quoted, is a text node.
-- On a node line, `!name="description"` gives the node an action and `| key=value ...` at the end gives it a base style; both are sent as their own ops after the node's add. `^parent` or `^parent:index` on a top-level line puts it somewhere other than the end of the page.
+- On a node line, `!name="description"` gives the node an action and `| key=value ...`, written after the settings and before the text (`text.t | color=brand Hello`), gives it a base style; both travel in the node's `add`: `|` is merged into the node's `style.base`, `!` is the node's `action`. A bare `!name`, with no description, is refused on a line of its own after the `add`, and the section stays. `^parent` or `^parent:index` on a top-level line puts it somewhere other than the end of the page.
 - Other lines: `~id key=value` (setProps), `=id Text` (setText), `*id [@layer] key=value` (setStyle), `>id parent index` (move), `-id` (remove), `&block.id look [^parent[:index]]` (insertBlock), `%id key=value` (setBlockSetting), `!id name="description"` (setAction).
 - A line that starts with `{` is one op as JSON and is passed on as written.
 - Where an add or a block has no index, it goes after the parent's children as the surface holds them now, so a refused add does not shift the lines after it.
@@ -100,18 +100,18 @@ A top-level line and the lines below it are one section, sent as one `add` when 
 ### Results and refusals
 
 - `line` is the model's line, counted as for JSON lines: from 1, blank lines not counted.
-- A section's result names its first line. The ops from `!` and `|` name the line of their node. A problem that names a node on another line of the section ends with `(line N)`.
-- A line the decoder cannot read is passed to the surface as written, so it is refused with the surface's own code, usually `INVALID_OPERATION`, path `line`. So are prose and code fences, except a line that starts with A to Z, a digit or `$`: by the grammar that is a text node, so a capitalised prose line such as `Here is the page:` lands on the page. The outline description tells the model to write no prose and no code fences for this reason. An unreadable line inside a section ends the section there: the part above it is sent as it is, and every later line of the section, below it or beside it, is refused one by one, each counting toward the 500.
+- A section is one result, one count and at most one patch, named by its first line, however many `|` styles and `!` actions it holds. A bad style or action refuses the whole section: its problem names the node, for example `INVALID_NODE` with the path `style.base.color`. A problem that names a node on another line of the section ends with `(line N)`.
+- A line the decoder cannot read is refused by the decoder, with the code `INVALID_OPERATION`, path `line` and the message `This is not an outline line: <reason>.`, for example `a line has one text`. Where the usual cause is text written without quotes, the message adds `Text that does not start with A to Z, a digit or $ goes in "quotes".` A line that is JSON (starts with `{`) keeps the core's message. Prose and code fences are refused the same way, except a line that starts with A to Z, a digit or `$`: by the grammar that is a text node, so a capitalised prose line such as `Here is the page:` lands on the page. The outline description tells the model to write no prose and no code fences for this reason. An unreadable line inside a section ends the section there: the part above it is sent as it is, and every later line of the section, below it or beside it, is refused one by one, each counting toward the 500. A refused `UNKNOWN_KIND` ends with the same sentence about quotes.
 - An id of `n` and digits written by the model: `INVALID_OPERATION`, path `line`.
 - Nothing the model writes makes the stream throw. A non-string `write` throws a `TypeError`, as for JSON lines.
 
 ### Ceilings
 
-The ceilings are the same numbers. The 500 counts the ops sent to the surface, applied or refused, so a section with a style and an action counts three. The 1,000,000-character cap holds for each line the model writes and for each op line sent; a section whose lines pass 1,000,000 characters in all is refused whole with `RESOURCE_LIMIT_EXCEEDED`, path `line`, and its lines are not held. The element and depth ceilings hold per section.
+The ceilings are the same numbers. The 500 counts the ops sent to the surface, applied or refused, so a section counts one, however many styles and actions it holds. The 1,000,000-character cap holds for each line the model writes and for each op line sent; a section whose lines pass 1,000,000 characters in all is refused whole with `RESOURCE_LIMIT_EXCEEDED`, path `line`, and its lines are not held. The element and depth ceilings hold per section. Every `RESOURCE_LIMIT_EXCEEDED` here carries `measured` and `limit`: the 501st line gives `stopped` with 501 and 500, a long line its length and 1,000,000, and a section its characters and 1,000,000.
 
 ### Description
 
-`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, 1; the default text and `DESCRIBE_VERSION` do not change. A product that caches the text should key it on the spelling and the version together.
+`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, `OUTLINE_VERSION`, 2 (the default text has `DESCRIBE_VERSION`, also 2). A product that caches the text should key it on the spelling and the version together.
 
 ## Drawing the patches: one frame
 
@@ -132,18 +132,20 @@ To restore a surface, do not replay its stream. Use `surface.snapshot()` for a n
 
 The text holds, in order:
 
-1. `Culm surface description, version 1.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes).
+1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, a `field`'s `options`, `min`, `max` and `step` (a plug-in kind keeps its own settings of those names), and the `password`, `select`, `checkbox` and `radio` options of `field.input`. The Stage 9 figures were measured on version 1.
 2. The grammar: one op per line, a JSON object, one of the nine, with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
 3. The id rule: 1 to 20 lower-case letters or digits.
 4. The order rules (`ORDER_RULES`, exported), as above.
-5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`.
+5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`. A kind a surface never takes (`embed`, `island`) is left out.
 6. The ceilings: the profile's elements and depth, and 500 ops in one stream.
+
+After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row or a column, with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the data line is dropped first, then the styles line.
 
 Example lines for blocks and settings are chosen by trying them on a fresh surface with the profile, so each example is one the surface accepts.
 
 The text is at most 6,000 characters. Past that, `describeSurface` returns `RESOURCE_LIMIT_EXCEEDED`, path `profile`, with `measured` and `limit`: list fewer kinds or blocks.
 
-`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse.
+`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse. It only leaves out the kinds above. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a checkbox field, a form marked required): the text would teach an insert that always fails.
 
 ## MCP Apps view
 

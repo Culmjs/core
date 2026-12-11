@@ -6,6 +6,7 @@ import test from 'node:test'
 import { buildIdentity } from '@culmjs/core'
 import { buildSite } from '../../src/build/bundle.ts'
 import { RESERVED } from '../../src/folder/plugins.ts'
+import { minifyModule } from '../../src/folder/islands.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
 import { SOURCES } from '../../src/shared.ts'
@@ -20,6 +21,7 @@ const DESCRIPTOR = {
   settings: [{ key: 'label', label: 'Label', type: 'text' }],
   guide: 'A label.',
 }
+const MIN = minifyModule(JS)
 const sha = (t: string) => createHash('sha256').update(t).digest('hex')
 
 /** A copy of the fixture site with `islands/<name>.js` and `.json`, and an island node on the about page. */
@@ -61,7 +63,7 @@ test('islands/counter.js beside islands/counter.json load and register as a loca
   const isl = p.registry.island('counter')
   assert.ok(isl)
   assert.equal(isl.trust, 'in-page')
-  assert.equal(isl.module, JS)
+  assert.equal(isl.module, MIN)
   assert.deepEqual(isl.size, { h: 100 })
   assert.equal(isl.load, 'visible')
   assert.equal(isl.guide, 'A label.')
@@ -150,7 +152,7 @@ test('a descriptor that is wrong is a located problem at its field, and the isla
   assert.equal(over[0]!.measured, 25_000)
   assert.equal(over[0]!.limit, 20_000)
   const big = await bad({ ...DESCRIPTOR, budget: 10 }, /module/)
-  assert.equal(big[0]!.measured, Buffer.byteLength(JS))
+  assert.equal(big[0]!.measured, Buffer.byteLength(MIN))
   await bad({ ...DESCRIPTOR, name: 'other' }, /name/)
 })
 
@@ -186,13 +188,13 @@ test('a page uses the island: it validates against the loaded registry and build
   const entry = r.manifest.scripts.find(s => s.name === 'islands/counter')
   assert.ok(entry)
   assert.deepEqual(entry.pages, ['about'])
-  assert.equal(entry.bytes, Buffer.byteLength(JS))
+  assert.equal(entry.bytes, Buffer.byteLength(MIN))
   const file = r.files.find(f =>
     /^_culm\/islands\/counter\.[0-9a-f]{8}\.js$/.test(f),
   )
   assert.ok(file, r.files.join())
-  assert.equal(file, `_culm/islands/counter.${sha(JS).slice(0, 8)}.js`)
-  assert.equal(await readFile(join(r.out, file), 'utf8'), JS)
+  assert.equal(file, `_culm/islands/counter.${sha(MIN).slice(0, 8)}.js`)
+  assert.equal(await readFile(join(r.out, file), 'utf8'), MIN)
   assert.ok(r.files.includes('_culm/islands.js'))
 })
 
@@ -287,7 +289,7 @@ test('no operation reaches islands/: a batch of every kind of change, then a res
   // a restore brought the island node back, and the build finds the module the person has
   const project = await openProject(dir)
   assert.deepEqual(project.loaded.problems, [])
-  assert.equal(project.registry.island('counter')?.module, mine)
+  assert.equal(project.registry.island('counter')?.module, minifyModule(mine))
 })
 
 test('fileEdits of any change to the document names only pages, pieces and site.json, never a file of islands/', async () => {
@@ -323,4 +325,50 @@ test('a symlink inside islands/ pointing to another project file is refused cons
     ),
     JSON.stringify(p.loaded.problems),
   )
+})
+
+test('a module is held minified: fewer bytes, the budget and the page count the minified text, and a syntax error loads unchanged', async () => {
+  const raw =
+    '// a long comment about the counter\n'.repeat(20) +
+    '\nexport default function mountTheCounter(element, settings) {\n  const theLabelText = settings.label\n  element.textContent = theLabelText\n}\n' +
+    '/* more words */\n'.repeat(40)
+  assert.ok(Buffer.byteLength(raw) > 1200)
+  const dir = await withIsland(raw)
+  await useOnAbout(dir)
+  const p = await openProject(dir)
+  assert.deepEqual(p.loaded.problems, [])
+  const mod = p.registry.island('counter')!.module
+  assert.equal(mod, minifyModule(raw))
+  assert.ok(Buffer.byteLength(mod) < Buffer.byteLength(raw) / 2)
+  const r = await buildSite(p)
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.equal(
+    r.manifest.scripts.find(s => s.name === 'islands/counter')!.bytes,
+    Buffer.byteLength(mod),
+  )
+  // the build identity is of the source file, as ever
+  const bad = 'export default function ( {\n'
+  const q = await openProject(await withIsland(bad))
+  assert.deepEqual(q.loaded.problems, [])
+  assert.equal(q.registry.island('counter')!.module, bad)
+})
+
+test('a framed module whose strings fold into export-shaped text still hands the frame its own default export', async () => {
+  const dir = await withIsland(
+    "export default function mount(el) {\n  el.textContent = 'export' + '{fake as default}'\n}\n",
+  )
+  await useOnAbout(dir)
+  const about = join(dir, 'pages/about.json')
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"island": "counter",',
+      '"island": "counter", "run": "framed",',
+    ),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const html = await readFile(join(dir, 'dist/about/index.html'), 'utf8')
+  assert.match(html, /export\{fake as default\}/)
+  assert.match(html, /var __m = \w+;/)
 })

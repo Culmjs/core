@@ -45,6 +45,8 @@ export type Surface = {
     options?: { baseRevision?: number; key?: string },
   ): Changed
   setData(data: Data): Changed
+  /** Redraws the surface for another layout of the profile. The revision stays. */
+  setLayout(layout: SurfaceProfile['layout']): Changed
   snapshot(): Patch
   state(): { document: SiteDocument; revision: number }
   /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only: it throws for `outline`. */
@@ -59,8 +61,12 @@ const invalid = (message: string, path?: string): Problem => ({
   message,
   ...(path !== undefined && { path }),
 })
-const rejected = (code: Problem['code'], path: string, message: string) =>
-  refused([{ code, path, message }])
+const rejected = (
+  code: Problem['code'],
+  path: string,
+  message: string,
+  more?: Partial<Problem>,
+) => refused([{ code, path, message, ...more }])
 
 const thrown = (e: unknown) => {
   let why = 'unknown error'
@@ -72,18 +78,19 @@ const thrown = (e: unknown) => {
 }
 
 /** What `compileSurface` does not check: the lists of strings and the layout are its own. */
-function profileProblems(p: unknown): Problem[] {
+function profileProblems(p: unknown, registry: Registry): Problem[] {
+  const top = registry.limits.depth - 4
   const { kinds, elements, depth } = (p ?? {}) as Partial<SurfaceProfile>
   const upTo = (v: unknown, max: number) =>
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max
   return Array.isArray(kinds) &&
     kinds.includes('column') &&
     upTo(elements, 160) &&
-    upTo(depth, 8)
+    upTo(depth, top)
     ? []
     : [
         invalid(
-          'A surface profile lists the kind column and has whole numbers elements (1 to 160) and depth (1 to 8).',
+          `A surface profile lists the kind column and has whole numbers elements (1 to 160) and depth (1 to ${top}).`,
           'profile',
         ),
       ]
@@ -131,6 +138,8 @@ function readData(
         {
           code: 'RESOURCE_LIMIT_EXCEEDED',
           path: 'data',
+          measured: text.length,
+          limit: MAX_DATA_CHARS,
           message: `The data is longer than ${MAX_DATA_CHARS} characters of JSON.`,
         },
       ])
@@ -162,8 +171,9 @@ export function createSurface(
       options.icons === undefined ? undefined : structuredClone(options.icons)
     const fonts =
       options.fonts === undefined ? undefined : structuredClone(options.fonts)
-    const profile = structuredClone(options.profile)
-    const wrongProfile = profileProblems(profile)
+    // `setLayout` replaces it; every read goes through `draw` or `apply`
+    let profile = structuredClone(options.profile)
+    const wrongProfile = profileProblems(profile, registry)
     if (wrongProfile.length) return refused(wrongProfile)
 
     if (id !== undefined && (typeof id !== 'string' || !id))
@@ -237,11 +247,15 @@ export function createSurface(
     if (!read.ok) return read
 
     /** A document compiled and held to the profile: nothing is kept unless this passes. */
-    const draw = (doc: SiteDocument, rows: Data | undefined) => {
+    const draw = (
+      doc: SiteDocument,
+      rows: Data | undefined,
+      using = profile,
+    ) => {
       // first: it refuses a `blocks` that is not a list of texts before anything reads it
       const compiled = compileSurface(withPieces(doc), {
         registry,
-        profile,
+        profile: using,
         data: rows,
         links,
         icons,
@@ -249,15 +263,16 @@ export function createSurface(
         fontBase,
       })
       if (!compiled.ok) return compiled
-      const unlisted = blockProblems(doc, profile)
+      const unlisted = blockProblems(doc, using)
       if (unlisted.length) return refused(unlisted)
       const over = (['elements', 'depth'] as const)
-        .filter(k => compiled[k] > profile[k])
+        .filter(k => compiled[k] > using[k])
         .map((k): Problem => ({
           code: 'RESOURCE_LIMIT_EXCEEDED',
           path: k,
           measured: compiled[k],
-          message: `${k} is ${compiled[k]}, the profile's ceiling is ${profile[k]}`,
+          limit: using[k],
+          message: `${k} is ${compiled[k]}, the profile's ceiling is ${using[k]}`,
         }))
       if (over.length) return refused(over)
       return {
@@ -345,6 +360,7 @@ export function createSurface(
             'RESOURCE_LIMIT_EXCEEDED',
             'ops',
             `At most ${MAX_OPS} operations in one batch.`,
+            { measured: ops.length, limit: MAX_OPS },
           )
         let request: string
         try {
@@ -429,12 +445,29 @@ export function createSurface(
         Object.assign(held, { rows: read.data, drawn: next, v: patch.v })
         return { ok: true, revision: held.revision, patch }
       })
+    const setLayout: Surface['setLayout'] = layout =>
+      alone('setLayout', () => {
+        if (!(['desktop', 'tablet', 'phone'] as unknown[]).includes(layout))
+          return rejected(
+            'INVALID_OPERATION',
+            'layout',
+            'A layout is desktop, tablet or phone.',
+          )
+        const next = { ...profile, layout }
+        const drawnNext = draw(held.document, held.rows, next)
+        if (!drawnNext.ok) return drawnNext
+        const patch = patchTo(drawnNext)
+        profile = next
+        Object.assign(held, { drawn: drawnNext, v: patch.v })
+        return { ok: true, revision: held.revision, patch }
+      })
     return {
       ok: true,
       surface: {
         page: { tree: { page: 'home' }, root: 'homeroot' },
         apply,
         setData,
+        setLayout,
         snapshot: () => ({
           surface: surfaceId,
           from: 0,

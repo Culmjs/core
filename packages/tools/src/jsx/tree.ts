@@ -282,7 +282,13 @@ function attribute(
   )
     w.props[name] = v
   else if (Object.hasOwn(spec.props, name)) w.props[name] = v
-  else if (el.name === 'Field' && name === 'type' && typeof v === 'string') {
+  else if (name === 'name' && typeof v === 'string') {
+    w.name = v
+    say("name is the node's name; written nodeName", a.at)
+  } else if (name === 'required' && typeof v === 'boolean') {
+    w.keep = v
+    say('required is written keep', a.at)
+  } else if (el.name === 'Field' && name === 'type' && typeof v === 'string') {
     // an input's type names the field: email, message (textarea) or name
     const types: Record<string, string> = {
       email: 'email',

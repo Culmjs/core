@@ -18,6 +18,12 @@ export type Look = {
   // Optional tokens: absent means today's behaviour.
   /** A second colour; text on it uses ink. */
   accent?: `#${string}`
+  /** The page background in the dark scheme. Absent: #16151b on a light look, `bg` on a dark one. */
+  darkBg?: `#${string}`
+  /** The text colour in the dark scheme. Absent: #ecebf0 on a light look, `ink` on a dark one. */
+  darkInk?: `#${string}`
+  /** The brand colour in the dark scheme. Absent: the brand mixed 45% toward white on a light look, `brand` on a dark one. */
+  darkBrand?: `#${string}`
   /** Dates, venues, menus, buttons. */
   labelFont?: FontRef
   /** Absent: a hairline in the line colour. */
@@ -126,7 +132,13 @@ export type Space =
 export type SpaceBox = Space | [Space, Space, Space, Space]
 /** Named colours, text styles, spacing steps and shadows kept on the site; every style field can point at them. */
 export type SiteStyles = {
-  colors: { id: string; name: string; value: `#${string}` }[]
+  colors: {
+    id: string
+    name: string
+    value: `#${string}`
+    /** The colour in the dark scheme. Absent: the value, lightened as the brand is when the look's background is light. */
+    darkValue?: `#${string}`
+  }[]
   text: {
     id: string
     name: string
@@ -353,6 +365,8 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
+  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px). The field's other styles stay on its label.
+  input: { bg?: Color; color?: Color; border?: Color; radius?: number }
   // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
   unitHover: { yPx: number; color?: Color }
   // `spotlight`, on a container: a soft radial glow of `color` at `strength` (0.05 to 1) and `size` px, centred on the pointer (on the middle without it).
@@ -471,6 +485,9 @@ export type Repeat = {
 
 export type Link =
   { page: string } | { file: string } | { url: string } | { email: string }
+/** One choice of a field that is a `select` or a `radio`: `value` is what it posts, `label` what the visitor reads. */
+export type FieldOption = { value: string; label: string }
+
 export type Run = {
   /** `{ br: true }` is a line break and has no other field */
   br?: true
@@ -744,6 +761,8 @@ export type Tool = {
   description: string
   /** Form tools only. Absent: the form submits when the tool is called. */
   confirm?: 'visitor'
+  /** A trigger-loaded read tool whose node is not a form: a call also answers the node's visible text. */
+  returns?: 'text'
 }
 /** Absent from a site: tools are off. */
 export type Agents = { tools: true }
@@ -837,6 +856,8 @@ export type Page = {
   title: string
   slug: string
   icon: string
+  /** The words of its menu entries, 1 to 60 characters; `title` when unset. The `<title>`, breadcrumbs and llms.txt keep `title`. */
+  navLabel?: string
   on: boolean
   inMenu: boolean
   inFooter: boolean

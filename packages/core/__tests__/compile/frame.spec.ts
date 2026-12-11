@@ -206,3 +206,66 @@ test('compileFrame takes every size it states, up to 4096, as a page frame and a
   )
   assert.equal(over.ok, false)
 })
+
+// recorded from the parent commit, before the lift
+const PLAIN_DOT_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" aria-hidden="true" style="--s-ar:1/1;fill:#2255aa"><ellipse cx="50%" cy="50%" rx="50%" ry="50%"></ellipse></svg>'
+
+test('compileFrame lifts a node from a grid and lets a follow stand in a frame of its own', () => {
+  const dot = (extra: Partial<Node> = {}): Node => ({
+    ...shape({ geometry: { type: 'ellipse' }, fill: 'brand' }, 'dot'),
+    ...extra,
+  })
+  const frame = (n: Node) =>
+    compileFrame(
+      { node: n, width: 200, height: 200, look: LOOK, format: 'svg' },
+      { registry: reg },
+    )
+  const gridChild = frame(dot({ slot: { cols: 2 } }))
+  assert.equal(
+    gridChild.ok,
+    true,
+    JSON.stringify(!gridChild.ok && gridChild.problems),
+  )
+  const held = { state: [{ name: 's', values: 'on-off', initial: 'off' }] }
+  for (const extra of [
+    { style: { base: { follow: { x: 10 } } } },
+    { style: { hover: { follow: { x: 10 } } } },
+    {
+      ...held,
+      style: { when: [{ state: 's', is: 'on', decl: { follow: { x: 10 } } }] },
+    },
+  ] as Partial<Node>[]) {
+    const f = frame(dot(extra))
+    assert.equal(f.ok, true, JSON.stringify(!f.ok && f.problems))
+  }
+  // a node with neither compiles to the same bytes as before the change
+  const plain = frame(dot())
+  assert.equal(plain.ok && plain.svg, PLAIN_DOT_SVG)
+})
+
+test('compileFrame takes an absent style layer, and leaves a malformed one to validation', () => {
+  const frame = (style: unknown) =>
+    compileFrame(
+      {
+        node: { ...text('t', 'x'), style: style as Node['style'] },
+        width: 100,
+        height: 100,
+        look: LOOK,
+      },
+      { registry: reg },
+    )
+  assert.equal(frame({ base: undefined }).ok, true)
+  for (const [style, path] of [
+    [{ base: null }, 'style.base'],
+    [{ when: 5 }, 'style.when'],
+    [{ when: [null] }, 'style.when[0]'],
+  ] as const) {
+    const f = frame(style)
+    assert.deepEqual(
+      !f.ok && f.problems.map(p => [p.code, p.nodeId, p.path]),
+      [['INVALID_NODE', 't', path]],
+      JSON.stringify(style),
+    )
+  }
+})

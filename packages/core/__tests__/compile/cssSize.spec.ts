@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { compilePage } from '../../src/index.ts'
+import { compileStyles } from '../../src/compile/styles.ts'
+import type { Look, Node } from '../../src/document/index.ts'
+import { baseCss, BASE_GROUPS } from '../../src/style/baseCss.ts'
+import { SYSTEM_STACKS } from '../../src/style/fonts.ts'
+import {
+  agentRegistry,
+  LOOK,
+  pressTool,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
+import { counter, island, registryWith } from '../islandKit.ts'
+import {
+  beta3,
+  featuresDoc,
+  listDoc,
+  PAGES,
+  pageOf,
+  placeholderDoc,
+  plainDoc,
+  sameTree,
+  styleOf,
+} from './cssSize.fixtures.ts'
+
+const CORE_FIRST = ':where(*,*::before,*::after)'
+/** beta.3's `BASE_CSS`: its 4,505 B, from its first rule, in the plain page. */
+const beta3Base = () => {
+  const css = styleOf(beta3('plain'))
+  const at = css.indexOf(CORE_FIRST)
+  return css.slice(at, at + 4505)
+}
+const all = new Set(BASE_GROUPS)
+const FORM_LINK =
+  ':where(.s-embed-form){background:var(--s-ink);color:var(--s-bg)}' +
+  ':where(.s-embed-form) :where(span){background:none}'
+
+test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
+  const css = styleOf(pageOf(plainDoc()))
+  assert.ok(!css.includes('flex:0 1 auto'))
+  assert.ok(css.includes('flex:1 1 0%'))
+  assert.ok(css.includes('flex:0 1 200px'))
+})
+
+test("every page keeps beta.3's element tree", () => {
+  for (const [name, { doc, mode }] of Object.entries(PAGES))
+    sameTree(pageOf(doc(), mode), beta3(name))
+})
+
+test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rule", () => {
+  const was = beta3Base()
+  assert.equal(Buffer.byteLength(was), 4505)
+  assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
+  // the two rules beta.4 adds to the embed group, right after the link's rules
+  const at = was.indexOf(':where(.s-embed) :where(iframe)')
+  assert.equal(baseCss(all), was.slice(0, at) + FORM_LINK + was.slice(at))
+  assert.equal(baseCss(all).length, was.length + FORM_LINK.length)
+})
+
+test('a page writes only the base groups its markup uses', () => {
+  const plain = styleOf(pageOf(plainDoc()))
+  assert.ok(plain.includes('form button[type=submit]'))
+  assert.ok(plain.includes('.s-mk-end'))
+  for (const gone of [
+    's-embed-go',
+    'data-s-pattern=glow',
+    'dialog:not([open])',
+    's-placeholder',
+  ])
+    assert.ok(!plain.includes(gone), gone)
+  const features = styleOf(pageOf(featuresDoc()))
+  for (const kept of [
+    's-embed-go',
+    'data-s-pattern=glow',
+    'data-s-pattern=cells',
+    'dialog:not([open])',
+    '[popover]:not(:popover-open)',
+    '.s-mk-none',
+  ])
+    assert.ok(features.includes(kept), kept)
+  // it has no form, and no placeholder
+  assert.ok(
+    !features.includes('.s-trap') && !features.includes('.s-placeholder'),
+  )
+})
+
+test("a form inside a live list's row template keeps the form rules", () => {
+  const css = styleOf(pageOf(listDoc()))
+  assert.ok(css.includes('.s-trap') && css.includes('form button[type=submit]'))
+  assert.ok(!styleOf(pageOf(siteWith([text('t', 'x')]))).includes('.s-trap'))
+})
+
+test('edit mode writes the placeholder rule for a sample image, and the live page does not', () => {
+  const doc = placeholderDoc()
+  assert.ok(styleOf(pageOf(doc, 'edit')).includes(':where(.s-placeholder)'))
+  assert.ok(!styleOf(pageOf(doc, 'live')).includes('.s-placeholder'))
+})
+
+test('a page that draws an island, or carries a host script, keeps every base group', () => {
+  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
+  const page = (doc: ReturnType<typeof siteWith>, hostScripts?: string[]) => {
+    const r = compilePage(doc, 'home', {
+      registry: registryWith(counter()),
+      mode: 'live',
+      ...(hostScripts && { hostScripts }),
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return styleOf(r.html)
+  }
+  const bare = page(siteWith([text('t', 'x')]))
+  for (const g of grouped) assert.ok(!bare.includes(g), g)
+  for (const css of [
+    page(siteWith([island('a')])),
+    page(siteWith([text('t', 'x')]), ['window.a=1']),
+  ])
+    for (const g of grouped) assert.ok(css.includes(g), g)
+})
+
+test('a page with no group writes the core only', () => {
+  const css = styleOf(pageOf(siteWith([])))
+  const core = baseCss(new Set())
+  assert.equal(Buffer.byteLength(core), 4505 - 2392)
+  assert.equal(Buffer.byteLength(core), 2113)
+  // no font faces on this page: the style starts with the core rules
+  assert.ok(css.startsWith(core))
+  assert.ok(css.indexOf(CORE_FIRST) === 0)
+  for (const gone of [
+    '.s-trap',
+    's-mk-',
+    's-embed',
+    'data-s-pattern',
+    'popover',
+    's-placeholder',
+  ])
+    assert.ok(!core.includes(gone), gone)
+  assert.ok(core.includes('.s-vh') && core.includes('.s-sent'))
+})
+
+test("a page that loads a plug-in's tool script keeps every base group", () => {
+  const grouped = [':where(.s-trap)', 'dialog:not([open])', 's-embed-go']
+  const page = (tools: boolean, nodes = [pressTool('go')]) => {
+    const r = compilePage(
+      twoPages(nodes, [text('t', 'Hi')], tools ? { agents: { tools } } : {}),
+      'home',
+      { registry: agentRegistry('void 0'), mode: 'live' },
+    )
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return { css: styleOf(r.html), loads: r.html.includes('_culm/agent.js') }
+  }
+  const on = page(true)
+  assert.ok(on.loads)
+  for (const g of grouped) assert.ok(on.css.includes(g), g)
+  // tools off, or a page with no tool: the script is not loaded, and the groups follow the markup
+  for (const off of [page(false), page(true, [text('x', 'Hi')])]) {
+    assert.ok(!off.loads)
+    for (const g of grouped) assert.ok(!off.css.includes(g), g)
+  }
+})
+
+const STACKS = Object.values(SYSTEM_STACKS)
+
+test('a style that names a look font writes its variable', () => {
+  const css = styleOf(pageOf(plainDoc()))
+  for (const v of ['head', 'body', 'label'])
+    assert.match(
+      css,
+      new RegExp(`\\.c\\d+\\{[^}]*font-family:var\\(--s-${v}\\)`),
+      v,
+    )
+  // the look block holds the stacks; no class rule repeats one
+  for (const stack of STACKS)
+    assert.ok(!css.includes(`font-family:${stack}`), stack)
+})
+
+test('a font the look does not use stays literal', () => {
+  const doc = siteWith([
+    {
+      ...text('t', 'Hi'),
+      style: { base: { font: 'sys:mono' } },
+    },
+  ])
+  const css = styleOf(pageOf(doc))
+  assert.ok(css.includes(`font-family:${SYSTEM_STACKS.mono}`))
+  assert.ok(!css.includes('font-family:var(--s-label)'))
+})
+
+test('the look block still defines the variables with the stacks', () => {
+  const css = styleOf(pageOf(plainDoc()))
+  assert.ok(css.includes(`--s-head:${SYSTEM_STACKS.serif}`))
+  assert.ok(css.includes(`--s-body:${SYSTEM_STACKS.sans}`))
+  assert.ok(css.includes(`--s-label:${SYSTEM_STACKS.mono}`))
+  assert.ok(!css.includes('--s-head:var('))
+})
+
+test('a font ref with no family writes nothing, as before', () => {
+  // compileStyles takes the stored values as they are; the page compiler refuses a font the site lacks. The look's own ref is the one the guard must not turn into var(--s-head), whose stack would fall back to sans.
+  const ref = 'cat:nosuch'
+  const look = {
+    ...LOOK,
+    headingFont: ref,
+    bodyFont: ref,
+  } as Look
+  const node: Node = {
+    id: 't',
+    kind: 'text',
+    name: 't',
+    slot: {},
+    props: { level: 'p', runs: [] },
+    style: { base: { font: ref, padding: 8 } } as Node['style'],
+  }
+  const { css } = compileStyles(
+    { id: 'root', kind: 'free', name: 'P', slot: {}, children: [node] },
+    {
+      look,
+      mode: 'live',
+      style: { fileUrl: () => undefined, fontFamily: () => undefined },
+    },
+  )
+  assert.match(css, /\.c\d+\{[^}]*padding/, 'the class rule is written')
+  assert.ok(!/\.c\d+\{[^}]*font-family/.test(css))
+})

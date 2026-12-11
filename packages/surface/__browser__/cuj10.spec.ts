@@ -418,7 +418,7 @@ test('CUJ 10: every op outside the nine is refused, and an island, live data or 
       { id: 'z', kind: 'box', live: { source: 'feed', load: 'view' } },
       {},
       'surface.backend',
-      ['UNKNOWN_SOURCE', 'POLICY_VIOLATION'],
+      ['POLICY_VIOLATION', 'UNKNOWN_SOURCE'],
     ],
   ]
   for (const [what, node, more, rule, codes] of cases) {

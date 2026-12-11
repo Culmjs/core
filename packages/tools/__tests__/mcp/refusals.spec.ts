@@ -749,18 +749,20 @@ test('an alias never overwrites the field the schema names, and setPage reads th
 
 // Replayed from build-02.culm.1[0], build-04.culm.2[0], build-03.culm.3[1]
 test('op "site" with a name sets the site name; anything else is still an unknown op', async () => {
-  for (const op of [
-    { op: 'site', value: { name: 'Lakeside Pool' } },
-    { name: 'Lakeside Pool', op: 'site' },
-  ]) {
+  // the compact write lists `site`, so a name beside op is the documented form and draws no warning
+  {
     const { write, doc } = await connect()
-    const r = await write([op])
+    const r = await write([{ op: 'site', name: 'Lakeside Pool' }])
     assert.equal(r.error, false, r.text)
     assert.equal((await doc()).name, 'Lakeside Pool')
-    assert.match(
-      r.json.warning,
-      /^op "site" is not an op; the site name was set/,
-    )
+    assert.equal(r.json.warning, undefined)
+  }
+  {
+    const { write, doc } = await connect()
+    const r = await write([{ op: 'site', value: { name: 'Lakeside Pool' } }])
+    assert.equal(r.error, false, r.text)
+    assert.equal((await doc()).name, 'Lakeside Pool')
+    assert.match(r.json.warning, /^op "site" takes name beside op/)
   }
   const { write } = await connect()
   const bad = await write([{ op: 'site', value: { colour: 'red' } }])

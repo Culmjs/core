@@ -4,7 +4,9 @@ import test, { afterEach, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { hostAgent } from '../src/agentHost.ts'
 
-type Watch = { o: Observer; filter: string[] }
+type Watch = { o: Observer; filter?: string[] }
+
+let checks = 0
 
 class El extends EventTarget {
   tag: string
@@ -52,7 +54,11 @@ class El extends EventTarget {
   }
   setAttribute(n: string, v: string) {
     this.attrs[n] = v
-    for (const w of this.watches) if (w.filter.includes(n)) w.o.queue()
+    // a watch with a filter sees its own node; one without sees every descendant too
+    for (const w of this.watches)
+      if (!w.filter || w.filter.includes(n)) w.o.queue()
+    for (let a = this.parent; a; a = a.parent)
+      for (const w of a.watches) if (!w.filter) w.o.queue()
   }
   matches(sel: string) {
     if (!sel.startsWith('[')) return this.tag === sel
@@ -76,7 +82,14 @@ class El extends EventTarget {
     return this.querySelectorAll(sel)[0] ?? null
   }
   checkVisibility() {
+    checks++
     return this.shown
+  }
+  // the text of what is shown; an input's value is not text
+  get innerText(): string {
+    return this.kids
+      .filter(k => k.shown)
+      .reduce((all, k) => all + k.innerText, this.textContent)
   }
   did(what: string) {
     this.log.push(`${what} ${this.attrs.id ?? this.tag}`)
@@ -104,7 +117,7 @@ class Observer {
   constructor(cb: () => void) {
     this.cb = cb
   }
-  observe(node: El, opts: { attributeFilter: string[] }) {
+  observe(node: El, opts: { attributeFilter?: string[] }) {
     this.node = node
     node.watches.push({ o: this, filter: opts.attributeFilter })
   }
@@ -171,7 +184,10 @@ function boot(table: unknown, elements: El[], mc?: unknown) {
   }
   const all = (e: El): El[] => [e, ...e.kids.flatMap(all)]
   for (const e of all(root)) e.log = log
+  const doc = new EventTarget()
   const d = {
+    documentElement: root,
+    addEventListener: doc.addEventListener.bind(doc),
     querySelector: (s: string) => root.querySelector(s),
     getElementById: (id: string) => root.querySelector(`[id="${id}"]`),
     modelContext:
@@ -193,7 +209,9 @@ function boot(table: unknown, elements: El[], mc?: unknown) {
     log,
     call: (name: string, input: unknown = {}) =>
       tools.findLast(t => t.name === name)!.execute(input),
-    resize: () => w.dispatchEvent(new Event('resize')),
+    // the debounce runs after a resize
+    resize: () => (w.dispatchEvent(new Event('resize')), mock.timers.tick(99)),
+    toggle: () => doc.dispatchEvent(new Event('toggle')),
   }
 }
 
@@ -295,10 +313,26 @@ test('each class and kind registers its hints', () => {
   assert.deepEqual(
     page.tools.map(t => t.annotations),
     [
-      { readOnlyHint: true },
-      { consequentialHint: true },
-      {},
-      { untrustedContentHint: true },
+      {
+        readOnlyHint: true,
+        consequentialHint: false,
+        untrustedContentHint: false,
+      },
+      {
+        readOnlyHint: false,
+        consequentialHint: true,
+        untrustedContentHint: false,
+      },
+      {
+        readOnlyHint: false,
+        consequentialHint: false,
+        untrustedContentHint: false,
+      },
+      {
+        readOnlyHint: false,
+        consequentialHint: false,
+        untrustedContentHint: true,
+      },
     ],
   )
 })
@@ -388,13 +422,25 @@ test('a visible field is preferred, one that is not is still filled', async () =
 
 test('a confirm form: fields set, the submit button focused, nothing sent', async () => {
   const f = formPage('name')
-  f.form.valid = false
   const page = boot([save({ w: 1 })], [f.form])
   assert.deepEqual(await page.call('save', { title: 'Hello' }), {
     pending: 'visitor',
   })
   assert.equal(f.field.value, 'Hello')
   assert.equal(f.submit.focused, true)
+  assert.deepEqual(page.log, [])
+})
+
+test('a confirm form that fails its validity check is invalid: not focused, nothing sent', async () => {
+  const f = formPage('name')
+  f.form.valid = false
+  const page = boot([save({ w: 1 })], [f.form])
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    ok: false,
+    reason: 'invalid',
+  })
+  assert.equal(f.field.value, 'Hello')
+  assert.equal(f.submit.focused, false)
   assert.deepEqual(page.log, [])
 })
 
@@ -447,7 +493,13 @@ test('a reply of undefined or a circular object is null', async () => {
 })
 
 /** A trigger-loaded tool: the live node settles when `fire` is pressed. */
-function trigger(node: El, fire: El, root: El[], params = true) {
+function trigger(
+  node: El,
+  fire: El,
+  root: El[],
+  params = true,
+  extra: Record<string, unknown> = {},
+) {
   const settle = live(node, fire, fire.tag === 'form' ? 'submit' : 'click')
   const page = boot(
     [
@@ -455,6 +507,7 @@ function trigger(node: El, fire: El, root: El[], params = true) {
         c: 'r',
         l: 1,
         ...(params ? { i: input({ q: 'string' }), p: { q: 'q' } } : {}),
+        ...extra,
       }),
     ],
     root,
@@ -594,6 +647,61 @@ test('not-ready: an element no longer visible, and an act nobody acknowledges', 
   assert.deepEqual(await page.call('a'), notReady)
   assert.deepEqual(await page.call('sort'), notReady)
   assert.deepEqual(page.log, [])
+})
+
+/** A call on a tool that returns text, settled `ready` after `draw` has written the node. */
+async function returned(node: El, draw: () => void = () => {}) {
+  const fire = h('button', { id: 'go', 'data-tf': 'find' })
+  const { page, settle } = trigger(node, fire, [node, fire], false, { x: 1 })
+  const got = page.call('find')
+  await flush()
+  draw()
+  settle('ready')
+  return { result: await got, page }
+}
+
+test('returns text: the shown text of the node, read when the request has settled', async () => {
+  const row = h('li')
+  const node = h('div', { 'data-t': 'find' }, row)
+  const { result, page } = await returned(node, () => {
+    row.textContent = 'Open: 3 cabins'
+  })
+  assert.deepEqual(result, { state: 'ready', text: 'Open: 3 cabins' })
+  assert.deepEqual(page.tools[0]!.annotations, {
+    readOnlyHint: true,
+    consequentialHint: false,
+    untrustedContentHint: true,
+  })
+})
+
+test('returns text: at most 4,000 code units, and none from a node that is not visible', async () => {
+  const long = h('div', { 'data-t': 'find' })
+  long.textContent = 'a'.repeat(5000)
+  assert.equal((await returned(long)).result.text, 'a'.repeat(4000))
+
+  // a trigger-loaded tool is listed by its firing element, so the node may be hidden
+  const hidden = h('div', { 'data-t': 'find' })
+  hidden.textContent = 'SECRET'
+  hidden.shown = false
+  assert.deepEqual((await returned(hidden)).result, {
+    state: 'ready',
+    text: '',
+  })
+})
+
+test("returns text: no input's value and nothing hidden", async () => {
+  const field = h('input', { value: 'SECRET' })
+  field.value = 'SECRET'
+  const off = h('p')
+  off.textContent = 'SECRET'
+  off.shown = false
+  const shown = h('p')
+  shown.textContent = 'Name'
+  const node = h('div', { 'data-t': 'find' }, shown, field, off)
+  assert.deepEqual((await returned(node)).result, {
+    state: 'ready',
+    text: 'Name',
+  })
 })
 
 test('timeout: a request that never settles and an island that never replies, at 10 seconds', async () => {
@@ -798,6 +906,43 @@ test('invalid: arrays, non-finite numbers, inherited properties, and schemas wit
   assert.deepEqual(page.log, ['click button'])
 })
 
+test('invalid: an act input outside its enum or bounds never reaches the island', async () => {
+  const invalid = { ok: false, reason: 'invalid' }
+  const island = h('div', { 'data-t': 'pick' })
+  const seen: unknown[] = []
+  island.addEventListener('culm-act', e => {
+    e.preventDefault()
+    seen.push((e as CustomEvent).detail.input)
+    ;(e as CustomEvent).detail.reply({ ok: true })
+  })
+  const page = boot(
+    [
+      entry('pick', 'a', {
+        i: {
+          type: 'object',
+          properties: {
+            tone: { type: 'string', enum: ['calm', 'bold'] },
+            start: { type: 'number', minimum: 0, maximum: 10 },
+          },
+        },
+      }),
+    ],
+    [island],
+  )
+  for (const bad of [
+    { tone: 'loud' },
+    { start: -1 },
+    { start: 11 },
+    { start: Number.NaN },
+    { start: '5' },
+  ])
+    assert.deepEqual(await page.call('pick', bad), invalid)
+  assert.deepEqual(seen, [])
+  for (const good of [{ tone: 'bold', start: 10 }, { start: 0 }])
+    assert.deepEqual(await page.call('pick', good), { ok: true })
+  assert.deepEqual(seen, [{ tone: 'bold', start: 10 }, { start: 0 }])
+})
+
 test('not-ready: a trigger-loaded tool whose target data-t element is missing does not throw', async () => {
   const fire = h('button', { id: 'go', 'data-tf': 'find' })
   const page = boot([entry('find', 't', { c: 'r', l: 1 })], [fire])
@@ -815,6 +960,64 @@ test('timeout disconnects the MutationObserver so no observer leaks', async () =
   mock.timers.tick(10_000)
   assert.deepEqual(await pending, { ok: false, reason: 'timeout' })
   assert.equal(f.form.watches.length, 0)
+})
+
+test('a toggle on the document lists a tool the debounce then finds shown', () => {
+  const b = h('button', { 'data-t': 'b' })
+  b.shown = false
+  const page = boot([entry('b', 'c')], [b])
+  b.shown = true
+  page.toggle()
+  assert.equal(page.tools.length, 0, 'not before the debounce')
+  mock.timers.tick(99)
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['b'],
+  )
+})
+
+test('an attribute written on an ancestor lists a tool the debounce then finds shown', async () => {
+  const b = h('button', { 'data-t': 'b' })
+  b.shown = false
+  const panel = h('div', {}, b)
+  const page = boot([entry('b', 'c')], [panel])
+  b.shown = true
+  panel.setAttribute('data-s-panel', 'on')
+  await flush() // the observer's microtask
+  mock.timers.tick(99)
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['b'],
+  )
+})
+
+test('a burst of 100 style writes costs one check and no new registration', async () => {
+  const a = h('button', { 'data-t': 'a' })
+  const page = boot([entry('a', 'c')], [a])
+  const before = checks
+  for (let i = 0; i < 100; i++) a.setAttribute('style', `left: ${i}px`)
+  await flush() // the observer's microtask
+  mock.timers.tick(99)
+  assert.equal(page.tools.length, 1)
+  assert.equal(page.signals.length, 1)
+  assert.equal(page.signals[0]!.aborted, false)
+  assert.ok(checks - before <= 1, `${checks - before} checks`)
+})
+
+test('a writer that never pauses cannot hold the check off', async () => {
+  const b = h('button', { 'data-t': 'b' })
+  b.shown = false
+  const page = boot([entry('b', 'c')], [b])
+  for (let t = 0; t < 1000; t += 16) {
+    if (t >= 500) b.shown = true
+    b.setAttribute('style', `left: ${t}px`)
+    await flush()
+    mock.timers.tick(16)
+  }
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['b'],
+  )
 })
 
 test('malformed null or non-object entries in #culm-tools are ignored without breaking other tools', () => {

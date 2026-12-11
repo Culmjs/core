@@ -761,6 +761,48 @@ test('a node removed from the page acts no more: no rows, no replies, no goTo, n
   assert.equal(r.calls[0]!.init.signal.aborted, true)
 })
 
+test('a live form sends a checkbox as true or false, the chosen radio, and a select as its value', () => {
+  const box = (key: string, type: string, checked: boolean, value = '') =>
+    Object.assign(new El('input', { 'data-key': key }), {
+      type,
+      checked,
+      value,
+    })
+  const f = new El(
+    'form',
+    {
+      'data-l': JSON.stringify({
+        source: 'save',
+        load: 'submit',
+        send: {
+          agree: { field: 'agree' },
+          later: { field: 'later' },
+          size: { field: 'size' },
+          none: { field: 'none' },
+          topic: { field: 'topic' },
+        },
+      }),
+    },
+    [
+      box('agree', 'checkbox', true, 'on'),
+      box('later', 'checkbox', false, 'on'),
+      box('size', 'radio', false, 's'),
+      box('size', 'radio', true, 'm'),
+      box('size', 'radio', false, 'l'),
+      box('none', 'radio', false, 'x'),
+      box('topic', 'select-one', false, 'b'),
+    ],
+  )
+  const r = rig({ config: cfg(), html: [f] })
+  f.fire('submit')
+  assert.deepEqual(JSON.parse(r.calls[0]!.init.body!), {
+    agree: true,
+    later: false,
+    size: 'm',
+    topic: 'b',
+  })
+})
+
 test('trap field: a filled website field sends nothing', () => {
   const f = new El(
     'form',

@@ -10,7 +10,13 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compilePage, SCHEMA_VERSION, validateSite } from '@culmjs/core'
+import {
+  compilePage,
+  SCHEMA_VERSION,
+  TARGET_KEYS,
+  targetOf,
+  validateSite,
+} from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { derivedId } from '../../src/folder/ids.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
@@ -404,6 +410,27 @@ test('a node that a trigger refers to but that has no written id', async () => {
   // the same trigger at a node with a written id is fine
   const ok = await load({ 'pages/menu.json': t.replace(target, 'cards1') })
   assert.deepEqual(ok.problems, [])
+})
+
+test("targetOf is core's one list: a list tool's own word names no node, any other string does", () => {
+  assert.equal(targetOf({ copy: 'address' }), undefined)
+  assert.equal(targetOf({ progress: 'page' }), undefined)
+  assert.equal(targetOf({ more: 'rows' }), 'rows')
+  assert.equal(targetOf({ turn: 'x' }), 'x')
+  assert.ok(TARGET_KEYS.includes('turn'))
+})
+
+test('a list tool action that names an unwritten id is refused as before', async () => {
+  const target = derivedId('pages/menu.json', ['root', 'children', 2])
+  const at = (d: string) =>
+    swap(
+      'pages/menu.json',
+      '"name": "Page",',
+      `"name": "Page",\n    "on": [{ "on": "click", "do": ${d} }],`,
+    )
+  const l = await load({ 'pages/menu.json': at(`{ "turn": "${target}" }`) })
+  assert.equal(l.doc, undefined)
+  assert.match(l.problems[0]!.message, /no written id/)
 })
 
 test('a JSON syntax error in a file the loader owns is one problem and the load returns no document', async () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { walk } from '../../src/document/tree.ts'
 import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
@@ -169,6 +170,95 @@ test('a password in the form is a policy violation, on whichever node carries th
   assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
 })
 
+test('a checkbox or radio in the form refuses the tool with its own message, not the password one; a select and a number keep their choices and bounds', () => {
+  for (const input of ['checkbox', 'radio'])
+    for (const kids of [
+      [
+        field('c', {
+          input,
+          label: 'Agree',
+          ...(input === 'radio'
+            ? { options: [{ value: 'a', label: 'A' }] }
+            : {}),
+        }),
+        press('peek'),
+      ],
+    ]) {
+      const doc = site([x, form('f', kids, { tool: tool('go') })])
+      const got = validateSite(doc, reg).filter(p => p.nodeId === 'f')
+      assert.deepEqual(
+        got.map(p => [p.code, p.message]),
+        [
+          [
+            'INVALID_NODE',
+            'A tool cannot fill a checkbox or radio field; a visitor fills it (field "c").',
+          ],
+        ],
+        input,
+      )
+    }
+  // a password beside a checkbox still says password
+  const both = site([
+    x,
+    form(
+      'f',
+      [
+        field('c', { input: 'checkbox', name: 'subject', label: 'Agree' }),
+        field('p', { input: 'password', label: 'Password' }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(
+    validateSite(both, reg).map(p => p.code),
+    ['POLICY_VIOLATION'],
+  )
+  const ok = site([
+    x,
+    form(
+      'f',
+      [
+        field('s', {
+          name: 'subject',
+          input: 'select',
+          label: 'Topic',
+          options: [
+            { value: 'a', label: 'A' },
+            { value: 'b', label: 'B' },
+          ],
+        }),
+        field('n', {
+          name: 'message',
+          input: 'number',
+          label: 'Count',
+          min: 1,
+          max: 9,
+        }),
+        field('d', { input: 'date', label: 'Day', min: '2026-01-01' }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(ok), [])
+  const input = toolsOf(ok, reg, 'home')[0]!.input as {
+    properties: Record<string, Record<string, unknown>>
+  }
+  // an optional select can be cleared with the blank value, as a visitor clears it
+  assert.deepEqual(input.properties.subject!.enum, ['', 'a', 'b'])
+  const must = structuredClone(ok)
+  walk(must.pages[0]!.root, n => {
+    if (n.id === 's') n.props!.required = true
+  })
+  assert.deepEqual(
+    (toolsOf(must, reg, 'home')[0]!.input as typeof input).properties.subject!
+      .enum,
+    ['a', 'b'],
+  )
+  assert.equal(input.properties.message!.minimum, 1)
+  assert.equal(input.properties.message!.maximum, 9)
+  assert.deepEqual(Object.keys(input.properties.name!), ['type', 'description'])
+})
+
 test('a password in any enclosing form refuses the tool, through nested forms', () => {
   const password = field('p', { input: 'password', label: 'Password' })
   const outer = (kids: Node[]) =>
@@ -318,6 +408,68 @@ test('confirm on a tool that is not a form’s is refused', () => {
     found(site([lazy({ tool: confirmed }), button('g', { on: [loads] })])),
     [bad('out')],
   )
+})
+
+test('returns: "text" is for a trigger-loaded read tool whose node is not a form', () => {
+  const opted = { ...tool('a'), returns: 'text' as const }
+  const fire = button('g', { on: [loads] })
+  const plain = site([lazy({ tool: tool('a') }), fire])
+  const doc = site([lazy({ tool: opted }), fire])
+  assert.deepEqual(found(doc), [])
+  const [before] = toolsOf(plain, reg, 'home')
+  assert.ok(!('returns' in before!))
+  assert.deepEqual(toolsOf(doc, reg, 'home'), [{ ...before!, returns: 'text' }])
+
+  const sends = (x: Partial<SiteDocument>) =>
+    site([lazy({ tool: opted }), fire], x)
+  const cases: [SiteDocument, string][] = [
+    [site([x, press('b', { tool: opted })]), 'b'],
+    [
+      site([
+        form('f', [], {
+          tool: opted,
+          live: { source: 'read', load: 'submit' },
+        }),
+      ]),
+      'f',
+    ],
+    [
+      site([
+        form('f', [], {
+          tool: opted,
+          live: { source: 'read', load: 'trigger' },
+        }),
+        button('g', { on: [{ on: 'click', do: { load: 'f' } }] }),
+      ]),
+      'f',
+    ],
+    [
+      sends({
+        liveSources: [
+          { name: 'read', backend: 'api', path: '/r', method: 'POST' },
+        ],
+      }),
+      'out',
+    ],
+    [
+      site([lazy({ tool: { ...tool('a'), returns: 'html' as never } }), fire]),
+      'out',
+    ],
+  ]
+  for (const [doc, id] of cases)
+    assert.deepEqual(
+      validateSite(doc, reg)
+        .filter(p => p.nodeId === id)
+        .map(p => [p.code, p.message, p.path?.endsWith('tool.returns')]),
+      [
+        [
+          'INVALID_NODE',
+          'Only a trigger-loaded read tool whose node is not a form can return text.',
+          true,
+        ],
+      ],
+      JSON.stringify(doc.pages[0]!.root),
+    )
 })
 
 test('a tool is a plain name and description, and nothing else', () => {
@@ -559,4 +711,47 @@ test('header and footer tools are validated even when the site has no pages, and
     }),
   ])
   assert.deepEqual(found(wsField), [bad('f')])
+})
+
+// An act's input schema lists a select's values and a number's bounds.
+const picking = (input: object[], name = 'pick') =>
+  registryWith(
+    counter({
+      acts: [
+        { name, description: 'Picks.', class: 'page', input: input as never },
+      ],
+    }),
+  )
+const pickDoc = () => site([island('chart', {}, { acts: ['pick'] })])
+const inputOf = (input: object[]) => {
+  const doc = pickDoc()
+  return toolsOf(doc, picking(input), doc.pages[0]!.id)[0]!.input
+}
+const settings = counter().settings!
+
+test('an act input gives a select its values and a number its bounds', () => {
+  const [, start, , tone] = settings
+  assert.deepEqual(inputOf([tone!, start!]), {
+    type: 'object',
+    properties: {
+      tone: { type: 'string', description: 'Tone', enum: ['calm', 'bold'] },
+      start: { type: 'number', description: 'Start', minimum: 0, maximum: 10 },
+    },
+  })
+})
+
+test('an act number without bounds and a text input carry neither key', () => {
+  assert.deepEqual(
+    inputOf([
+      { key: 'row', label: 'Row number, from 0', type: 'number' },
+      { key: 'label', label: 'Label', type: 'text' },
+    ]),
+    {
+      type: 'object',
+      properties: {
+        row: { type: 'number', description: 'Row number, from 0' },
+        label: { type: 'string', description: 'Label' },
+      },
+    },
+  )
 })

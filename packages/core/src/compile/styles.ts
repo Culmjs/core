@@ -56,6 +56,7 @@ import {
   GRAIN,
   KIND_CSS,
   MARKERS,
+  PRESSED_SEL,
   STATE_SEL,
   TF,
   PULSES,
@@ -120,6 +121,8 @@ const classStart = (p: string) => {
 }
 
 /** The styles of a field that sit on its input, not the label round it (under `centreMaxWidth`). */
+/** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
+const FIELD_WRAPS = new Set<CompileKind>(['field', 'field-row', 'field-group'])
 const FIELD_INPUT = ['height', 'minHeight', 'padding'] as const
 const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
 /** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
@@ -158,6 +161,8 @@ export function prepareStyles(
     /** The site's `centreMaxWidth`: a block with a max width and no slot align of its own centres in its parent. */
     centre?: boolean
     mode: 'edit' | 'live'
+    /** Live output that holds still: a measured site page (a surface plays its own). */
+    still?: boolean
     style: StyleCtx
     styles?: SiteStyles
     dir?: 'rtl'
@@ -167,7 +172,26 @@ export function prepareStyles(
   },
 ) {
   const classOf = new Map<string, string>()
+  // pulse and drift play on a live page, never in the editor or under a measure
+  const moves = ctx.mode === 'live' && !ctx.still
   const prefix = classStart(ctx.prefix ?? '')
+  // A class rule names a look font by the look's variable, which holds the same stack; the look block itself keeps `ctx.style`, or it would write `--s-head:var(--s-head)`.
+  const { headingFont, bodyFont, labelFont } = ctx.look
+  const declStyle: StyleCtx = {
+    ...ctx.style,
+    fontFamily: ref => {
+      const stack = ctx.style.fontFamily(ref)
+      return stack === undefined
+        ? stack
+        : ref === headingFont
+          ? 'var(--s-head)'
+          : ref === bodyFont
+            ? 'var(--s-body)'
+            : labelFont !== undefined && ref === labelFont
+              ? 'var(--s-label)'
+              : stack
+    },
+  }
   const rtl = ctx.dir === 'rtl'
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const siteStyles = stylesOf({
@@ -184,6 +208,7 @@ export function prepareStyles(
       r: Record<Variant, string>
       inline?: Partial<Record<Variant, string>>
       extra?: Extra
+      pressed?: boolean
     }
   >()
   const byKind = new Map<CompileKind, string[]>()
@@ -211,7 +236,13 @@ export function prepareStyles(
   const desktopBoxes = new Map<string, Map<string, Box>>()
   const tabletBoxes = new Map<string, Map<string, Box>>()
 
-  const add = (id: string, kind: CompileKind, rules: Rules, extra?: Extra) => {
+  const add = (
+    id: string,
+    kind: CompileKind,
+    rules: Rules,
+    extra?: Extra,
+    pressed = false,
+  ) => {
     const r = Object.fromEntries(
       VARIANTS.map(v => [v, rules[v].join(';')]),
     ) as Record<Variant, string>
@@ -222,10 +253,18 @@ export function prepareStyles(
       kind,
       ...VARIANTS.map(v => r[v]),
       extra?.key ?? '',
+      // only a class that has a current layer differs by it
+      pressed && !!r.current,
     ])
     let e = classes.get(key)
     if (!e) {
-      e = { cls: `${prefix}c${classes.size.toString(36)}`, kind, r, extra }
+      e = {
+        cls: `${prefix}c${classes.size.toString(36)}`,
+        kind,
+        r,
+        extra,
+        pressed: pressed && !!r.current,
+      }
       // Keep explicit show/restore declarations in their original cascade positions.
       // An actual inline motion target can opt into an atomic box at these points.
       for (const v of VARIANTS)
@@ -286,14 +325,17 @@ export function prepareStyles(
     const reversed = props.reversed === true
     // `expand` runs before compiling, so the children are the real items.
     const count = w.children?.length ?? 0
-    if (w.kind === 'embed') {
-      const h =
-        typeof props.provider === 'string' &&
-        Object.hasOwn(EMBEDS, props.provider)
-          ? EMBEDS[props.provider].h
-          : undefined
-      if (h) r.base.push(`aspect-ratio:auto;height:${h}px`)
-    }
+    const embed =
+      w.kind === 'embed' &&
+      typeof props.provider === 'string' &&
+      Object.hasOwn(EMBEDS, props.provider)
+        ? EMBEDS[props.provider]
+        : undefined
+    // A form has no frame until a host's script adds one, so it is a compact link until then (the frame's height is the `more` rule below).
+    if (embed?.h)
+      r.base.push(
+        `aspect-ratio:auto;${embed.form ? 'min-height:120px' : `height:${embed.h}px`}`,
+      )
     if (
       w.kind === 'image' &&
       typeof props.fit === 'string' &&
@@ -307,12 +349,23 @@ export function prepareStyles(
       else if (!st.phone?.direction && !ctx.centre)
         r.phone.push('flex-direction:column')
     }
+    // where the centred button's reset goes, before the author's declarations; -1 for none
+    let resetAt = -1
     if (ctx.centre && w.kind === 'button') {
       // a button centres its label; an author's paint wins over the form button's line and weight
       r.base.push('justify-content:center')
       if (st.base?.bg !== undefined || st.base?.color !== undefined)
-        r.base.push('border:0;font-weight:inherit')
+        resetAt = r.base.length
     }
+    const isCode = w.kind === 'text' && props.level === 'code'
+    // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
+    if (ctx.centre && isCode)
+      r.base.push(
+        // a width of any layer sizes the box itself: containment would zero the size `fit` works from
+        [st.base, st.tablet, st.phone].some(x => x?.width !== undefined)
+          ? 'min-width:0;max-width:100%'
+          : 'min-width:0;contain:inline-size;width:100%',
+      )
     const pattern = props.pattern as Pattern | undefined
     if (pattern && w.kind !== 'free')
       r.base.push('position:relative;isolation:isolate')
@@ -333,18 +386,21 @@ export function prepareStyles(
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
       // under `centreMaxWidth` a text item never shrinks below its longest word
-      r.base.push(
-        ctx.centre && w.kind === 'text'
-          ? 'min-width:min-content'
-          : 'min-width:0',
-      )
+      // (a code text under `centreMaxWidth` has its `min-width:0` from the rule above)
+      if (!(ctx.centre && isCode))
+        r.base.push(
+          ctx.centre && w.kind === 'text'
+            ? 'min-width:min-content'
+            : 'min-width:0',
+        )
       const grow = Number.isFinite(f.grow) && f.grow! >= 0 ? f.grow : undefined
       const basis = f.basis
-        ? declCss(checkedDecl({ width: f.basis }), ctx.style)
+        ? declCss(checkedDecl({ width: f.basis }), declStyle)
         : ''
-      if (grow !== undefined || basis)
+      // `flex:0 1 auto` is the initial value, and no rule of lower weight sets `flex` on a node element (`main`, the one base rule with `flex`, is not a node)
+      if (grow || basis)
         r.base.push(
-          `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : grow ? '0%' : 'auto'}`,
+          `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : '0%'}`,
         )
       // a row that folds to a column on a phone has no width left to share: a grow child sizes by its content or its height, not from 0
       if (
@@ -402,6 +458,7 @@ export function prepareStyles(
           ? KINDS.field.styles.filter(
               k =>
                 !STYLE_GROUPS.PAINT.includes(k) &&
+                k !== 'input' &&
                 !(ctx.centre && FIELD_INPUT.some(f => f === k)),
             )
           : spec.styles,
@@ -418,7 +475,7 @@ export function prepareStyles(
       // The divider's border is its top edge, so a `sides` list has no meaning there.
       if (w.kind === 'divider' && d.border)
         d.border = { ...d.border, sides: undefined }
-      let s = declCss(d, ctx.style, v !== 'base')
+      let s = declCss(d, declStyle, v !== 'base')
       // A divider is one rule: its border is the top edge only, or an hr draws it twice as thick.
       if (w.kind === 'divider')
         s = s.replace(/(^|;)border:/, '$1border:0;border-top:')
@@ -432,6 +489,15 @@ export function prepareStyles(
         r[v].push(
           `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
         )
+    }
+    if (resetAt >= 0) {
+      // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
+      const own = r.base.join(';')
+      const reset = [
+        !/(^|;)border:/.test(own) && 'border:0',
+        !/(^|;)font-weight:/.test(own) && 'font-weight:inherit',
+      ].filter(Boolean)
+      if (reset.length) r.base.splice(resetAt, 0, reset.join(';'))
     }
     if (st.base?.fitWidth) {
       r.base.push(
@@ -512,7 +578,7 @@ export function prepareStyles(
             w.kind === 'shape')
         )
           target.push(
-            `width:${declCss({ width: size('width') ?? 'fill' }, ctx.style).slice(6)};height:${declCss({ height: size('height') ?? 'fit' }, ctx.style).slice(7)}`,
+            `width:${declCss({ width: size('width') ?? 'fill' }, declStyle).slice(6)};height:${declCss({ height: size('height') ?? 'fit' }, declStyle).slice(7)}`,
           )
         if (!wrapping(w, layout)) {
           target.push('float:none')
@@ -624,7 +690,7 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
-        const css = declCss(d, ctx.style, true),
+        const css = declCss(d, declStyle, true),
           at = site
             ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
             : `[data-s-${x.state}="${x.is}"]`
@@ -648,6 +714,7 @@ export function prepareStyles(
         ? KINDS.field.styles.filter(
             k =>
               !STYLE_GROUPS.PAINT.includes(k) &&
+              k !== 'input' &&
               !(ctx.centre && FIELD_INPUT.some(f => f === k)),
           )
         : spec.styles,
@@ -828,6 +895,12 @@ export function prepareStyles(
         key: 'icon-fill',
         rules: cls => `.${cls}>svg{width:100%;height:100%}`,
       })
+    if (embed?.form && embed.h)
+      more.push({
+        key: `embed-form|${embed.h}`,
+        // zero specificity, so a height the author set on the embed still wins
+        rules: cls => `:where(.${cls}:has(iframe)){height:${embed.h}px}`,
+      })
     const lh =
       w.kind === 'menu' ? declsOf(st).flatMap(d => d.linkHover ?? []) : []
     if (lh.length)
@@ -861,7 +934,6 @@ export function prepareStyles(
             show: whenFn(whens, true),
           }
         : undefined
-    const isCode = w.kind === 'text' && props.level === 'code'
     if (isCode)
       for (const run of (Array.isArray(props.runs)
         ? props.runs
@@ -888,7 +960,21 @@ export function prepareStyles(
     )
     if (w.kind === 'image' && pw > 0 && ph > 0)
       r.base.unshift(`height:auto;aspect-ratio:${pw}/${ph}`)
-    add(w.id, isCode ? 'code' : w.kind, r, extra)
+    add(
+      w.id,
+      isCode
+        ? 'code'
+        : w.kind === 'field' && props.input === 'checkbox'
+          ? 'field-row'
+          : w.kind === 'field' && props.input === 'radio'
+            ? 'field-group'
+            : w.kind,
+      r,
+      extra,
+      // a filter or scheme button the tools script marks aria-pressed
+      w.kind === 'button' &&
+        !!w.on?.some(t => 'filter' in t.do || 'scheme' in t.do),
+    )
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (st.base?.textFill) filled.push(w.id)
@@ -909,7 +995,7 @@ export function prepareStyles(
       tips = true
     if (decls.some(d => d.spotlight)) spotty.push(w.id)
     const pulses = decls.flatMap(d => d.pulse ?? [])
-    if (pulses.length) {
+    if (pulses.length && moves) {
       pulsing.push(w.id)
       for (const x of pulses) pulseKinds.add(x.kind)
     }
@@ -925,12 +1011,15 @@ export function prepareStyles(
 
     if (w.kind === 'field') {
       const control = noRules()
+      const ticked = props.input === 'checkbox' || props.input === 'radio'
+      if (props.input === 'radio') add(`${w.id}:opt`, 'field-opt', noRules())
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
         const keys = [
           ...STYLE_GROUPS.PAINT,
           'nowrap',
           ...(ctx.centre ? FIELD_INPUT : []),
+          'input',
         ] as (keyof Decl)[]
         // an author's background and no line of its own: no border, as in a reset stylesheet
         if (
@@ -944,7 +1033,7 @@ export function prepareStyles(
           control[v].push('border:0')
         if (ctx.centre && v === 'base' && st.base?.height !== undefined)
           control[v].push('min-height:0')
-        const s = declCss(pick(st[v], keys), ctx.style, v !== 'base')
+        const s = declCss(pick(st[v], keys), declStyle, v !== 'base')
         if (s) control[v].push(s)
       }
       // A field's paint reacts to states on its control.
@@ -953,12 +1042,13 @@ export function prepareStyles(
           ...STYLE_GROUPS.PAINT,
           'nowrap',
           ...(ctx.centre ? FIELD_INPUT : []),
+          'input',
         ] as (keyof Decl)[],
         false,
       )
       add(
         `${w.id}:control`,
-        'field-control',
+        ticked ? 'field-check' : 'field-control',
         control,
         cw.length
           ? { key: JSON.stringify(cw), when: whenFn(cw, false) }
@@ -988,7 +1078,9 @@ export function prepareStyles(
           `-webkit-mask-image:linear-gradient(${dense},rgb(0 0 0/.06),#000);mask-image:linear-gradient(${dense},rgb(0 0 0/.06),#000)`,
         )
       // a drift moves the tiles by one tile per cycle, never for reduced motion
-      const drift = drifting(pattern, ctx.look.brand, ctx.look.ink)
+      const drift = moves
+        ? drifting(pattern, ctx.look.brand, ctx.look.ink)
+        : undefined
       if (drift) base[1] = `background:${drift.bg}`
       const ms = driftMs(pattern)
       add(
@@ -1014,7 +1106,7 @@ export function prepareStyles(
         const rs = rtl ? mirror(safe) : safe
         const s =
           rs &&
-          declCss(pick(rs, [...STYLE_GROUPS.TYPE, 'bg', 'radius']), ctx.style)
+          declCss(pick(rs, [...STYLE_GROUPS.TYPE, 'bg', 'radius']), declStyle)
         // An explicit phone Text setting wins over only the same run-level typography.
         const override =
           safe &&
@@ -1025,7 +1117,7 @@ export function prepareStyles(
                 STYLE_GROUPS.TYPE.includes(key as keyof Decl),
               ) as (keyof Decl)[],
             ),
-            ctx.style,
+            declStyle,
             true,
           )
         if (s || override)
@@ -1045,12 +1137,15 @@ export function prepareStyles(
   // Classes are needed to render the elements. Finish the sheet once the page
   // knows which of those elements actually received transform motion.
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
-    const rules = (v: Variant, sel: (c: string, kind: CompileKind) => string) =>
+    const rules = (
+      v: Variant,
+      sel: (c: string, kind: CompileKind, pressed?: boolean) => string,
+    ) =>
       all
         .map(
           e =>
             (e.r[v]
-              ? `${sel(e.cls, e.kind)}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
+              ? `${sel(e.cls, e.kind, e.pressed)}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
               : '') + (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : ''),
         )
         .join('')
@@ -1072,12 +1167,18 @@ export function prepareStyles(
     // A menu's current layer styles its current link, the one place a menu renders aria-current.
     // A Form field's wrapper is never focused itself: its focus layer applies while the control inside has focus.
     for (const [v, tail] of STATE_SEL)
-      css += rules(v, (c, k) =>
+      css += rules(v, (c, k, pressed) =>
         v === 'current' && k === 'menu'
           ? `.${c} ${tail}`
-          : v === 'focus' && k === 'field'
-            ? `.${c}:where(:focus-within)`
-            : `.${c}${tail}`,
+          : v === 'current' && pressed
+            ? `.${c}${PRESSED_SEL}`
+            : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
+              (v === 'checked' || v === 'invalid') &&
+                (k === 'field-row' || k === 'field-group')
+              ? `.${c}:where(:has(input${tail.slice(7, -1)}))`
+              : v === 'focus' && FIELD_WRAPS.has(k)
+                ? `.${c}:where(:focus-within)`
+                : `.${c}${tail}`,
       )
     const dark = rules('dark', c => `:where(.s-site.s-scheme-dark) .${c}`)
     if (dark)

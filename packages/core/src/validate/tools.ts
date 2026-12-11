@@ -7,9 +7,14 @@ import {
   type SiteDocument,
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
-import { isToolName, TOOL_NAME_RULE } from '../document/tools.ts'
+import { isToolName, postedName, TOOL_NAME_RULE } from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
-import { originsOf, type Found, type Reason } from './origins.ts'
+import {
+  originsOf,
+  sharedPostNames,
+  type Found,
+  type Reason,
+} from './origins.ts'
 
 type Say = (w: Node, message: string, path: string, code?: Code) => void
 
@@ -22,7 +27,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   manyOrigins:
     'It could run a tool in more than one way; it needs exactly one.',
   notOffered:
-    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page, or a form that posts with no submit trigger or live part.',
+    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, filter, more, turn or scheme), or a form that posts with no submit trigger or live part.',
   secondTrigger:
     'It does more than the one thing the tool runs: a second trigger on the event, a link or a command of its own (on a live form, any submit trigger).',
   noFire: 'No trigger loads it, so nothing can run the tool.',
@@ -35,6 +40,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   undescribed: 'A field of it has no description, label or placeholder',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
+  choice: 'A tool cannot fill a checkbox or radio field; a visitor fills it',
 }
 
 export const textBad = (v: unknown) =>
@@ -55,7 +61,7 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
   if (
     !isObj(tool) ||
     Object.keys(tool).some(
-      k => !['name', 'description', 'confirm'].includes(k),
+      k => !['name', 'description', 'confirm', 'returns'].includes(k),
     ) ||
     (tool.confirm !== undefined && tool.confirm !== 'visitor')
   )
@@ -78,6 +84,17 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
       "Only a form's tool can ask the visitor to confirm.",
       'tool.confirm',
     ]
+  // only a trigger-loaded origin has a class; a form draws no rows, so its text is its labels
+  if (
+    tool.returns !== undefined &&
+    (tool.returns !== 'text' ||
+      (f.origin as { class?: string }).class !== 'read' ||
+      f.node.kind === 'form')
+  )
+    return [
+      'Only a trigger-loaded read tool whose node is not a form can return text.',
+      'tool.returns',
+    ]
   return null
 }
 
@@ -96,16 +113,9 @@ function declared(doc: SiteDocument) {
   return any
 }
 
-/** Expects a tree that has passed the tree checks. A header or footer is judged on every page, and each problem is told once. */
-export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
-  if (!declared(doc)) return
-  const told = new Set<string>()
-  const tell: Say = (w, message, path, code) => {
-    const key = `${w.id} ${message}`
-    if (!told.has(key)) say(w, message, path, code)
-    told.add(key)
-  }
-  const pages = doc.pages.length
+/** Each page to judge; a site with none is judged as one empty page, so its header and footer still are. */
+function pagesOf(doc: SiteDocument) {
+  return doc.pages.length
     ? doc.pages.map(p => ({ doc, pageId: p.id }))
     : [
         {
@@ -127,7 +137,18 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
           pageId: 'home',
         },
       ]
-  for (const { doc: targetDoc, pageId } of pages) {
+}
+
+/** Expects a tree that has passed the tree checks. A header or footer is judged on every page, and each problem is told once. */
+export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
+  if (!declared(doc)) return
+  const told = new Set<string>()
+  const tell: Say = (w, message, path, code) => {
+    const key = `${w.id} ${message}`
+    if (!told.has(key)) say(w, message, path, code)
+    told.add(key)
+  }
+  for (const { doc: targetDoc, pageId } of pagesOf(doc)) {
     const names = new Set<string>()
     for (const f of originsOf(targetDoc, registry, pageId)) {
       const path = f.node.tool === undefined ? 'acts' : 'tool'
@@ -160,4 +181,40 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
       }
     }
   }
+}
+
+/** A checkbox or radio in a static form posts under a name no other field there uses, on every page, with component uses unrolled. */
+export function postNameProblems(
+  doc: SiteDocument,
+  registry: Registry,
+  say: Say,
+) {
+  // a cheap gate before every page is composed: a tick box can come from a node, a component's variant, or a use's override or the values it sets
+  const tick = (v: unknown) =>
+    /"(checkbox|radio)"/.test(JSON.stringify(v) ?? '')
+  let any = doc.components.some(c => tick(c.variants))
+  for (const root of [
+    doc.header,
+    doc.footer,
+    ...doc.pages.map(p => p.root),
+    ...doc.components.map(c => c.root),
+  ])
+    walk(root, w => {
+      any ||=
+        w.props?.input === 'checkbox' ||
+        w.props?.input === 'radio' ||
+        (w.kind === 'instance' && tick([w.overrides, w.set]))
+    })
+  if (!any) return
+  const told = new Set<string>()
+  for (const { doc: d, pageId } of pagesOf(doc))
+    for (const w of sharedPostNames(d, registry, pageId))
+      if (!told.has(w.id)) {
+        told.add(w.id)
+        say(
+          w,
+          `Another field of its form also posts as "${postedName({ ...w.props })}"; a field posts under the name email, message or subject when it has it, and as "name" otherwise.`,
+          'props.name',
+        )
+      }
 }

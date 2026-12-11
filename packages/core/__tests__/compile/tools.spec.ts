@@ -414,7 +414,7 @@ test('emission: a page with no tool, on a site whose other page has one, differs
   )
 })
 
-test('the tool tag sits after the live and nav tags and before the island tags', () => {
+test('the tool tag sits after the live tag and before the island tags', () => {
   const reg = registryWith(counter(), 'in-page', {
     runs: ['build', 'browser'],
     toolScript: { code: SCRIPT },
@@ -440,15 +440,15 @@ test('the tool tag sits after the live and nav tags and before the island tags',
       /<script[^>]*(?:id="culm-[a-z]+"|src="([^"]+)")/g,
     ),
   ].map(m => m[1] ?? m[0].match(/id="([^"]+)"/)![1])
-  assert.deepEqual(srcs.slice(0, 5), [
+  // the page loads in full, so it carries no nav tag
+  assert.deepEqual(srcs.slice(0, 4), [
     'culm-live',
     '/_culm/live.js',
-    '/_culm/nav.js',
     'culm-tools',
     '/_culm/agent.js',
   ])
   assert.ok(
-    srcs.slice(5).length > 0 && srcs.slice(5).every(x => x!.includes('island')),
+    srcs.slice(4).length > 0 && srcs.slice(4).every(x => x!.includes('island')),
     String(srcs),
   )
 })
@@ -754,4 +754,48 @@ test('an element with several acts keeps the names its table lists', () => {
   const none = tree(marked('x', 'y'))
   assert.equal(lowerTools(none, [plan('q')]), undefined)
   assert.equal(writeHtml(none), '<div><div></div></div>')
+})
+
+test('only a tool that returns text carries x in the table', () => {
+  const lazy = { kind: 'trigger', class: 'read', live: true } as const
+  const out = lowerTools(tree(marked('a b'), marked(undefined, 'a b')), [
+    plan('a', { ...lazy, fire: 'go', returns: 'text' }),
+    plan('b', { ...lazy, fire: 'go' }),
+  ])
+  assert.deepEqual(
+    read(out).map(e => [e.n, e.x]),
+    [
+      ['a', 1],
+      ['b', undefined],
+    ],
+  )
+  assert.equal(out!.node.raw!.content.split('"x":1').length, 2)
+})
+
+test("an act input's enum and bounds reach the table", () => {
+  const [, start, , tone] = counter().settings!
+  const reg = registryWith(
+    counter({
+      acts: [
+        {
+          name: 'pick',
+          description: 'Picks.',
+          class: 'page',
+          input: [tone!, start!],
+        },
+      ],
+    }),
+  )
+  const doc = twoPages([island('chart', {}, { acts: ['pick'] })], [], {
+    agents: { tools: true },
+  })
+  const plans = toolPlans(doc, reg, 'home')
+  const out = lowerTools(tree(marked('pick')), plans)
+  assert.deepEqual(read(out)[0]!.i, {
+    type: 'object',
+    properties: {
+      tone: { type: 'string', description: 'Tone', enum: ['calm', 'bold'] },
+      start: { type: 'number', description: 'Start', minimum: 0, maximum: 10 },
+    },
+  })
 })

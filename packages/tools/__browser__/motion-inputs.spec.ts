@@ -341,8 +341,13 @@ test('path drawing respects a pre-calibrated SVG length and restores exact inlin
   })
 })
 
-for (const width of [1280, 390])
-  test(`frozen one-shot marker at ${width}×900`, async t => {
+// Chrome may deliver an IntersectionObserver's entries frames after the scroll that caused them; `late` holds them back on purpose
+for (const [width, late] of [
+  [1280, false],
+  [390, false],
+  [1280, true],
+] as const)
+  test(`frozen one-shot marker at ${width}×900${late ? ', its entries delivered late' : ''}`, async t => {
     const owner = text('marker', 'Reed notches', {
       motion: {
         trigger: 'enter-view',
@@ -368,7 +373,10 @@ for (const width of [1280, 390])
           [number, number[], number, boolean]
         >(`(async()=>{
       const el=get('marker');const before=el.getBoundingClientRect().left;
-      await at(1200);const a=el.getAnimations()[0];a.pause();
+      await at(1200);
+      // the animation starts when the observer's entries arrive, which may be frames after the scroll
+      for(let n=0;n<300&&!el.getAnimations().length;n++)await tick();
+      const a=el.getAnimations()[0];if(!a)throw Error('no animation 300 frames after the scroll');a.pause();
       const readings=[0,250,500].map(ms=>{a.currentTime=ms;return el.getBoundingClientRect().left});
       a.finish();await at(0);await at(1200);return [before,readings,el.getBoundingClientRect().left,el.getAnimations()[0]===a]
     })()`)
@@ -379,7 +387,12 @@ for (const width of [1280, 390])
         near(settled, start + 500, 2)
         assert.ok(same)
       },
-      { width },
+      {
+        width,
+        setup: late
+          ? `<script>{const IO=IntersectionObserver;window.IntersectionObserver=class extends IO{constructor(f,o){super((e,s)=>setTimeout(()=>f(e,s),80),o)}}}</script>`
+          : '',
+      },
     )
   })
 

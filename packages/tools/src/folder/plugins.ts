@@ -6,6 +6,7 @@ import {
   checkRows,
   createRegistry,
   emptySite,
+  HOST_LIMITS,
   validateSite,
 } from '@culmjs/core'
 import type {
@@ -18,6 +19,7 @@ import type {
   Registry,
   Row,
   Limits,
+  HostLimits,
 } from '@culmjs/core'
 import { ID_RE, PLAIN, SOURCES, isObj } from '../shared.ts'
 import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
@@ -268,6 +270,8 @@ export type ProjectConfig = {
   features?: { llms?: boolean }
   /** The CSS ceiling of a page, when the site moves it: a whole number from 1, or `false` for none. */
   limits?: Limits
+  /** The depth and app-script ceilings of a page, when the site raises them: they go to the registry. */
+  hostLimits?: HostLimits
   /** The favicon, as the file id under assets/ that compile options take: culm.json's `assets/favicon.ico` is `favicon.ico`. */
   favicon?: string
 }
@@ -423,13 +427,31 @@ export async function loadPlugins(
         if (!isObj(limits))
           bad('INVALID_DOCUMENT', 'limits must be an object.', ['limits'])
         else {
+          const host: { depth?: number; appScripts?: number } = {}
           for (const key of Object.keys(limits))
-            if (key !== 'css')
+            if (key !== 'css' && !Object.hasOwn(HOST_LIMITS, key))
               bad(
                 'INVALID_DOCUMENT',
-                'Unknown limit. The CSS ceiling is the one a site can change.',
+                'Unknown limit. A site can change css, depth and appScripts.',
                 ['limits', key],
               )
+          for (const key of ['depth', 'appScripts'] as const) {
+            const v = limits[key]
+            const { from, to } = HOST_LIMITS[key]
+            if (
+              Number.isInteger(v) &&
+              (v as number) >= from &&
+              (v as number) <= to
+            )
+              host[key] = v as number
+            else if (v !== undefined)
+              bad(
+                'INVALID_DOCUMENT',
+                `limits.${key} must be a whole number from ${from} to ${to}.`,
+                ['limits', key],
+              )
+          }
+          if (Object.keys(host).length) config.hostLimits = host
           const css = limits.css
           if (
             css === false ||
@@ -585,6 +607,7 @@ export async function loadPlugins(
       }
       registry = createRegistry({
         ...(gpu ? { gpu: { enabled: true } } : {}),
+        ...(config.hostLimits ? { limits: config.hostLimits } : {}),
         packages: entries.map(entry),
       })
       if (plugins !== undefined && !Array.isArray(plugins))

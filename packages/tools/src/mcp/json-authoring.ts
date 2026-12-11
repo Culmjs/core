@@ -197,7 +197,7 @@ export const examples = {
   },
 }
 export const JSON_GUIDE =
-  'Author with JSON operations. Batch related edits at one baseRevision; pass page:"header" or "footer" to edit chrome. Each insert appends one custom subtree: {op:"insert",node:{kind:"column",id:"intro",children:[{kind:"text",level:"h1",text:"Hello",style:{size:"14rem"},phone:{size:64}}]}}. Use lower-case alphanumeric ids (1–20). Build with row, column, grid (cols,phoneCols), text, button (label,link), image and shape. Style keys include bg,color,size,font,weight,gap,padding,width,align,justify; null clears a style key. update also accepts set, slot, placement, hide, state and on. update also takes tool:{name,description,confirm?:"visitor"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >. A field\'s props.description describes its parameter. A person turns tools on. New sites give H1/H2 a separate display range and tight leading; override lineHeight and letterSpacing per layer. Compose the phone layout explicitly: stack competing copy, annotations and actions with phone:{direction:"column",align:"start"}; preserve useful horizontal pairs. Visuals: shape accepts compact shorthands contours:{seed:7,bands?:10,scale?}, stamp:{text:"...",center?:"01",teeth?:24,rings?:2}, wave:{amp:18,freq:3,y?,closeBottom?}, chart:{chart:"bar"|"line"|"area"|"donut"|"spark",series:[{name?,values:[...],color?}],labels?,legend?}, diagram:{dir?:"LR"|"TB",nodes:[{id,label,sub?,fill?}],edges:[["a","b",label?]]}, curve:{points:[[x,y],...]}, arc:{cx,cy,r,start,end}, or marks:[{rect:[x,y,w,h,rx?]|circle:[cx,cy,r]|ellipse:[cx,cy,rx,ry]|line:[x1,y1,x2,y2]|wave:{amp,freq,y?}|grid:{cols,rows}|path|label,at?:[x,y],fill?,stroke?:"ink/2",repeat?:{count,step?:[dx,dy],opacity?:[from,to]}}], plus fill:{radial:[cx,cy,r],from,to} and blur/grain. For photos/AI visuals use {kind:"image",generate:"prompt...",aspect:"16:9",alt:"..."}. Call render {out,node|id,size:"og"|"square"|"poster"}. Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,repeat?:"loop",steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw,blur); pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, mask is for split text, and draw (0–1) is for stroked path shapes. On the last write of a batch pass measure:true (findings, new and fixed, for the pages written; every page after a header, footer, menu, theme or site change, 8 at most, the rest in skipped) and read:true (the nodes written) instead of measure and find. Update the parent ids a finding suggests. Every reply is one JSON text in content[0].text; read that, not the whole result.'
+  'Author with JSON operations. Batch related edits at one baseRevision; pass page:"header" or "footer" to edit chrome. Each insert appends one custom subtree: {op:"insert",node:{kind:"column",id:"intro",children:[{kind:"text",level:"h1",text:"Hello",style:{size:"14rem"},phone:{size:64}}]}}. Use lower-case alphanumeric ids (1–20). Build with row, column, grid (cols,phoneCols), text, button (label,link), image and shape. Style keys include bg,color,size,font,weight,gap,padding,width,align,justify; null clears a style key. update also accepts set, slot, placement, hide, state and on. update also takes tool:{name,description,confirm?:"visitor",returns?:"text"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >. A field\'s props.description describes its parameter. A person turns tools on. New sites give H1/H2 a separate display range and tight leading; override lineHeight and letterSpacing per layer. Compose the phone layout explicitly: stack competing copy, annotations and actions with phone:{direction:"column",align:"start"}; preserve useful horizontal pairs. Visuals: shape accepts compact shorthands contours:{seed:7,bands?:10,scale?}, stamp:{text:"...",center?:"01",teeth?:24,rings?:2}, wave:{amp:18,freq:3,y?,closeBottom?}, chart:{chart:"bar"|"line"|"area"|"donut"|"spark",series:[{name?,values:[...],color?}],labels?,legend?}, diagram:{dir?:"LR"|"TB",nodes:[{id,label,sub?,fill?}],edges:[["a","b",label?]]}, curve:{points:[[x,y],...]}, arc:{cx,cy,r,start,end}, or marks:[{rect:[x,y,w,h,rx?]|circle:[cx,cy,r]|ellipse:[cx,cy,rx,ry]|line:[x1,y1,x2,y2]|wave:{amp,freq,y?}|grid:{cols,rows}|path|label,at?:[x,y],fill?,stroke?:"ink/2",repeat?:{count,step?:[dx,dy],opacity?:[from,to]}}], plus fill:{radial:[cx,cy,r],from,to} and blur/grain. For photos/AI visuals use {kind:"image",generate:"prompt...",aspect:"16:9",alt:"..."}. Call render {out,node|id,size:"og"|"square"|"poster"}. Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,repeat?:"loop",steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw,blur); pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, mask is for split text, and draw (0–1) is for stroked path shapes. On the last write of a batch pass measure:true (findings, new and fixed, for the pages written; every page after a header, footer, menu, theme or site change, 8 at most, the rest in skipped) and read:true (the nodes written) instead of measure and find. Update the parent ids a finding suggests. Every reply is one JSON text in content[0].text; read that, not the whole result.'
 /** The compact profile's `instructions`: Codex appends `instructions` to every tool entry, so the guide itself is served once, by `describe`. It names the tools an agent searches for and does not order them. */
 export const MCP_POINTER =
   'Culm site tools: build and edit a static site. describe returns the authoring guide; write commits ordered JSON ops.'
@@ -215,8 +215,13 @@ const operation = (
   required: ['op', ...required],
   additionalProperties: false,
 })
-/** The ordered operations; `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. */
-export const editSchema = (live: boolean, gpu: boolean) => ({
+/** The ordered operations; `site` adds the site-name op, and `limits` the op that moves `culm.json` `limits.css` (a server that can write `culm.json`), which only the compact `write` lists (`--full` refuses them); `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. */
+export const editSchema = (
+  live: boolean,
+  gpu: boolean,
+  site = false,
+  limits = false,
+) => ({
   type: 'array',
   minItems: 1,
   maxItems: 32,
@@ -280,6 +285,14 @@ export const editSchema = (live: boolean, gpu: boolean) => ({
       ]),
       operation('remove', { id: str }, ['id']),
       operation('theme', { value: obj }, ['value']),
+      ...(site ? [operation('site', { name: str }, ['name'])] : []),
+      ...(limits
+        ? [
+            operation('limits', { css: { type: 'integer', minimum: 1 } }, [
+              'css',
+            ]),
+          ]
+        : []),
       operation(
         'addPage',
         {
@@ -291,6 +304,7 @@ export const editSchema = (live: boolean, gpu: boolean) => ({
           inMenu: bool,
           inFooter: bool,
           icon: str,
+          navLabel: str,
         },
         ['title', 'slug'],
       ),
@@ -305,6 +319,7 @@ export const editSchema = (live: boolean, gpu: boolean) => ({
           inMenu: bool,
           inFooter: bool,
           icon: str,
+          navLabel: { anyOf: [str, { type: 'null' }] },
         },
         ['page'],
       ),

@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3305
+const DESCRIBE_REPLY = 3323
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -270,7 +270,7 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 // Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '6106f8ea7855e6126a9b9e641b3b54546548e9d6fdf6cc72cd250720067fb232',
+  full: '11af196f94e6421654cfe99ee109b847cb74e0f5bdaee8570bc4d518c8e189bd',
   sections: '42d522ef10f959f5057993d068af94be35884a6d19c7dcce1c61ccf281d480ea',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
@@ -308,14 +308,14 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
-      write: { description: 910, schema: 2468 },
+      write: { description: 967, schema: 2688 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6410,
+    codexListing: 6687,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -337,7 +337,7 @@ test('first_write_facts: the write description says what a first write needs, an
   )
   assert.match(
     write,
-    /theme\.value keys: brand, ink, bg, headingFont, bodyFont, corners \(px number or "square"\), dark\./,
+    /theme\.value keys: brand, ink, bg, headingFont, bodyFont \("google:Family"; a bare name too on a folder site\), corners \(px number or "square"\), dark\./,
   )
 })
 
@@ -345,7 +345,7 @@ test('first_write_facts: the write description says what a first write needs, an
 const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
   tools: [
     // default: the guide in the describe reply (the field sentence names no word, but exists only for tools)
-    'update also takes tool:{name,description,confirm?:"visitor"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >. ',
+    'update also takes tool:{name,description,confirm?:"visitor",returns?:"text"} on a form, a trigger-loaded live node or a click-trigger node (null clears); name is unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >. ',
     "A field's props.description describes its parameter. ",
     'A person turns tools on. ',
     // full: the instructions
@@ -356,7 +356,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     ',"tool":{"type":"object"}',
     ',"tool":{"anyOf":[{"type":"object"},{"type":"null"}]}',
     // full and sections: a ceiling in the describe reply
-    '"toolScript":3000,',
+    '"toolScript":3200,',
   ],
   motion: [
     // default: the guide in the describe reply
@@ -397,8 +397,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [156, 156, 147, 156],
-    'write.description': [910, 904, 813, 910],
-    'write.schema': [2468, 2390, 2386, 2468],
+    'write.description': [967, 961, 870, 967],
+    'write.schema': [2688, 2610, 2606, 2688],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
@@ -409,7 +409,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3305, 3001, 2701, 3305],
+    'describe reply': [3323, 3001, 2719, 3323],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -418,7 +418,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
-    'write.schema': [3250, 3172, 3168, 3250],
+    'write.schema': [3336, 3258, 3254, 3336],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
     'catalogue.description': [242, 242, 242, 242],
@@ -461,13 +461,13 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1018, 1012, 921, 910],
-    'write.schema': [3252, 3174, 3170, 2468],
-    'describe reply': [3329, 3025, 2725, 3329],
+    'write.description': [1075, 1069, 978, 967],
+    'write.schema': [3472, 3394, 3390, 2688],
+    'describe reply': [3347, 3025, 2743, 3347],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
-    'write.schema': [4034, 3956, 3952, 3250],
+    'write.schema': [4120, 4042, 4038, 3336],
     'guide reply': [4920, 4920, 4920, 4556],
   },
   'sections gpu': FEATURE_SIZES.sections,
@@ -475,10 +475,10 @@ Object.assign(FEATURE_SIZES, {
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the two ceilings of the describe reply
-  default: { tools: 388, motion: 800, gpu: 0 },
+  default: { tools: 406, motion: 800, gpu: 0 },
   full: { tools: 177, motion: 113, gpu: 43 },
   sections: { tools: 18, motion: 31, gpu: 43 },
-  'default gpu': { tools: 388, motion: 800, gpu: 892 },
+  'default gpu': { tools: 406, motion: 800, gpu: 892 },
   'full gpu': { tools: 177, motion: 113, gpu: 1191 },
   'sections gpu': { tools: 18, motion: 31, gpu: 43 },
 }

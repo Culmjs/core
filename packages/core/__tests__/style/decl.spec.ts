@@ -272,6 +272,21 @@ test('gradient and backdrop blur', () => {
     assert.equal(bad('box', d), 1, JSON.stringify(d))
 })
 
+test('a four-value box is written in its shortest form', () => {
+  const css = (d: object) => declCss(d, ctx)
+  assert.equal(css({ padding: [10, 16, 10, 16] }), 'padding:10px 16px')
+  assert.equal(css({ margin: [8, 8, 8, 8] }), 'margin:8px')
+  assert.equal(css({ padding: [1, 2, 3, 2] }), 'padding:1px 2px 3px')
+  assert.equal(css({ padding: [1, 2, 1, 3] }), 'padding:1px 2px 1px 3px')
+  assert.equal(css({ radius: [4, 4, 4, 4] }), 'border-radius:4px')
+  assert.equal(
+    css({
+      padding: [{ step: 's' }, { step: 'm' }, { step: 's' }, { step: 'm' }],
+    }),
+    'padding:var(--s-space-s) var(--s-space-m)',
+  )
+})
+
 test('margin allows negatives, padding goes to 400, vh and vw sizes, pin', () => {
   assert.equal(
     good('box', { margin: [-400, 0, 400, -8] }),
@@ -727,7 +742,7 @@ test('site style references: safe ids only, steps are a closed set, missing ones
       },
       ctx,
     ),
-    'margin:var(--s-space-s) 0px 0px 0px;gap:var(--s-space-2xl);color:var(--s-c-accent);box-shadow:var(--s-sh-soft)',
+    'margin:var(--s-space-s) 0px 0px;gap:var(--s-space-2xl);color:var(--s-c-accent);box-shadow:var(--s-sh-soft)',
   )
   for (const bad of [
     { style: 'A' },

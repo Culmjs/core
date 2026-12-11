@@ -82,6 +82,19 @@ test('the head holds the charset, the script policy, the viewport, the title and
   assert.ok(head.includes('.s-site{--s-brand:'), 'the look')
 })
 
+test('a menu entry shows the page navLabel while the title stays the page title', () => {
+  const mn = { ...node('mn', 'menu'), props: { which: 'menu' } }
+  const doc = siteWith([mn], {
+    name: 'Ada',
+    title: 'Selected writing 2010–2026',
+  })
+  doc.pages[0] = { ...doc.pages[0], inMenu: true, navLabel: 'Writing' }
+  const r = page(doc)
+  assert.match(r.html, /<a[^>]*>Writing<\/a>/)
+  assert.ok(!/<a[^>]*>Selected writing/.test(r.html))
+  assert.ok(r.html.includes('<title>Selected writing 2010–2026 · Ada</title>'))
+})
+
 test('a favicon is one icon link in the head at the file address; without one the page is the same bytes', () => {
   const doc = siteWith([text('t', 'Hi')])
   const links = {
@@ -1016,6 +1029,27 @@ test('measure mode is live mode plus data-id', () => {
     )
     assert.equal(measured.css, live.css, name)
     assert.deepEqual(measured.scripts, live.scripts, name)
+  }
+})
+
+test('pulse and drift animate on a live page only: edit and measure hold still, the pattern stays', () => {
+  const doc = siteWith([
+    {
+      ...node('p', 'box', []),
+      style: { base: { pulse: { kind: 'ping', ms: 1800 } } },
+      props: {
+        pattern: { tile: 'dots', color: 'brand', strength: 40, drift: 'x' },
+      },
+    },
+  ])
+  const live = page(doc, { mode: 'live' }).css
+  assert.ok(live.includes('animation:var(--s-pu)'))
+  assert.ok(live.includes('@keyframes s-dr-'))
+  for (const mode of ['edit', 'measure'] as const) {
+    const css = page(doc, { mode }).css
+    assert.ok(!css.includes('animation:var(--s-pu)'), mode)
+    assert.ok(!css.includes('@keyframes s-dr-'), mode)
+    assert.ok(css.includes('background:'), `${mode}: the pattern stays`)
   }
 })
 

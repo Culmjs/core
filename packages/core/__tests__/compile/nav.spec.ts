@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import test from 'node:test'
+import {
+  compilePage,
+  compileSite,
+  type CompiledSite,
+  type Node,
+  type SiteDocument,
+} from '../../src/index.ts'
+import { itemsRegistry, node, siteWith, text, twoPages } from '../kit.ts'
+import {
+  NAV_INTEGRITY,
+  SCHEME_INTEGRITY,
+} from '../../src/scripts/scriptsMin.ts'
+
+const registry = itemsRegistry()
+const btn = (id: string, d: object): Node => ({
+  ...node(id, 'button'),
+  props: { label: id },
+  on: [{ on: 'click', do: d }] as Node['on'],
+})
+const swap = (nodes: Node[]) => siteWith(nodes, { navigation: 'swap' })
+const page = (doc: SiteDocument) => {
+  const r = compilePage(doc, 'home', { registry, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  return r
+}
+const files = (s: CompiledSite) => s.files.map(f => f.path)
+const file = (s: CompiledSite, path: string) =>
+  s.files.find(f => f.path === path)!.content
+const NAV = '<script defer src="/_culm/nav.js"'
+const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+const PLAIN_SWAP_SHA =
+  '8bbfa9715ceaa56b346402a28fc45c0d2e7da629b93ff3d1496fc2586e52b2c0'
+
+test('a page that loads in full (a scheme button) loads no nav.js', () => {
+  const r = page(swap([btn('b', { scheme: 'toggle' })]))
+  assert.match(r.html, /<html[^>]* data-n="0"/)
+  assert.ok(!r.html.includes('nav.js'))
+  assert.ok(!r.assets?.some(a => a.path === '_culm/nav.js'))
+  assert.ok(!r.scripts.some(s => s.name === 'nav'))
+  assert.equal(r.stats.scriptBytes.nav, undefined)
+})
+
+test('a plain page of a swap site still loads nav.js, and its HTML is the parent commit', () => {
+  const r = page(swap([text('a', 'Hello')]))
+  assert.match(r.html, /<html[^>]* data-n="1"/)
+  assert.ok(r.html.includes(NAV))
+  assert.equal(r.stats.scriptBytes.nav, 2381)
+  assert.equal(sha(r.html), PLAIN_SWAP_SHA)
+})
+
+test('one page can swap: nav.js, its hash and connect-src stay, on that page only', () => {
+  const doc = twoPages([text('a', 'Hello')], [btn('c', { copy: 'address' })], {
+    navigation: 'swap',
+  })
+  const s = compileSite(doc, { registry })
+  assert.deepEqual(s.problems, [])
+  assert.ok(files(s).includes('_culm/nav.js'))
+  assert.match(file(s, '_headers'), /connect-src 'self'/)
+  assert.ok(file(s, '_headers').includes(`'sha256-`))
+  assert.ok(file(s, 'index.html').includes(NAV))
+  assert.ok(!file(s, 'about/index.html').includes('nav.js'))
+  assert.match(file(s, 'about/index.html'), /data-n="0"/)
+})
+
+test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
+  const doc = twoPages(
+    [btn('b', { scheme: 'toggle' })],
+    [btn('c', { copy: 'address' })],
+    { navigation: 'swap' },
+  )
+  const s = compileSite(doc, { registry })
+  assert.deepEqual(s.problems, [])
+  assert.ok(!files(s).includes('_culm/nav.js'))
+  assert.ok(!s.manifest.scripts.some(x => x.name === 'nav'))
+  assert.match(file(s, '_headers'), /connect-src 'none'/)
+  for (const f of s.files) assert.ok(!f.content.includes('nav.js'), f.path)
+  // the nav hash is the one thing a swap site adds to script-src
+  const swapping = compileSite(
+    twoPages([text('a', 'Hi')], [btn('c', { copy: 'address' })], {
+      navigation: 'swap',
+    }),
+    { registry },
+  )
+  const hashes = (s: CompiledSite) =>
+    new Set(file(s, '_headers').match(/'sha256-[^']+'/g))
+  // the scheme page's restore script adds its own hash where the swap site adds nav's, so the two sets are as large
+  assert.ok(hashes(swapping).has(`'${NAV_INTEGRITY}'`))
+  assert.ok(!hashes(s).has(`'${NAV_INTEGRITY}'`))
+  assert.ok(hashes(s).has(`'${SCHEME_INTEGRITY}'`))
+  assert.equal(hashes(swapping).size, hashes(s).size)
+})

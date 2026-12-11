@@ -8,13 +8,13 @@ A site can say which of its actions are **tools**: a form, a live load, a click,
 
 All keys are optional and live in the site document at schema version 2.
 
-| Where          | Key                                            | Holds                                                                                                    |
-| -------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| The site       | `agents: { tools: true }`                      | The site's switch. Absent: tools are off                                                                 |
-| A node         | `tool: { name, description, confirm? }`        | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called |
-| An island node | `acts: ["name", …]`                            | Which of the island's declared acts the page offers                                                      |
-| A `field`      | `props.description`                            | The description of its parameter                                                                         |
-| An island      | `acts: [{ name, description, class, input? }]` | The acts it has, in its descriptor ([islands.md](islands.md))                                            |
+| Where          | Key                                               | Holds                                                                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The site       | `agents: { tools: true }`                         | The site's switch. Absent: tools are off                                                                                                                                                                                                |
+| A node         | `tool: { name, description, confirm?, returns? }` | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called. `returns: "text"` is for a trigger-loaded `read` tool whose node is not a `form`: a call also returns the node's visible text |
+| An island node | `acts: ["name", …]`                               | Which of the island's declared acts the page offers                                                                                                                                                                                     |
+| A `field`      | `props.description`                               | The description of its parameter                                                                                                                                                                                                        |
+| An island      | `acts: [{ name, description, class, input? }]`    | The acts it has, in its descriptor ([islands.md](islands.md))                                                                                                                                                                           |
 
 A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop. A `description` is plain text: not empty after trimming, with no `<` and no `>`. Culm sets no length limit on a description, no limit on how many tools a page has, and does not refuse control characters in it.
 
@@ -24,14 +24,16 @@ A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full 
 
 A `tool` needs exactly one of these origins. An island node carries `acts` and no `tool`.
 
-| Origin                                                                                       | The declaration is on      | Parameters                                                            | Class            |
-| -------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------- | ---------------- |
-| Live form (`live.load: "submit"`)                                                            | The `form`                 | One for each visible field its `send` reads, named as `send` names it | `send`           |
-| Static form (posts to the deploy host's form address)                                        | The `form`                 | One for each visible field, by the name it posts under                | `send`           |
-| Trigger-loaded live node (`live.load: "trigger"`)                                            | The live node              | One for each visible field its `send` reads, named as `send` names it | `read` or `send` |
-| Click trigger doing `set`, `toggle`, `step` or `scrollTo`                                    | The node with the trigger  | None                                                                  | `page`           |
-| Click trigger doing `open` or `close` of a layer, on a `button` with no `command` of its own | The button                 | None                                                                  | `page`           |
-| An act of an in-page island                                                                  | The island node, in `acts` | The act's declared inputs                                             | As declared      |
+| Origin                                                                                        | The declaration is on      | Parameters                                                            | Class            |
+| --------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------- | ---------------- |
+| Live form (`live.load: "submit"`)                                                             | The `form`                 | One for each visible field its `send` reads, named as `send` names it | `send`           |
+| Static form (posts to the deploy host's form address)                                         | The `form`                 | One for each visible field, by the name it posts under                | `send`           |
+| Trigger-loaded live node (`live.load: "trigger"`)                                             | The live node              | One for each visible field its `send` reads, named as `send` names it | `read` or `send` |
+| Click trigger doing `set`, `toggle`, `step`, `scrollTo`, `filter`, `more`, `turn` or `scheme` | The node with the trigger  | None                                                                  | `page`           |
+| Click trigger doing `open` or `close` of a layer, on a `button` with no `command` of its own  | The button                 | None                                                                  | `page`           |
+| An act of an in-page island                                                                   | The island node, in `acts` | The act's declared inputs                                             | As declared      |
+
+A static form posts under at most four names (`name`, `email`, `subject`, `message`); two fields with one name refuse the tool. A live form names its parameters by `send` and has no such cap.
 
 - **A trigger-loaded tool is class `read`** when its live source is read with `GET` (the default) and none of the node's `then` or `else` replies stores a value, clears one or navigates. Otherwise it is `send`.
 - **A trigger-loaded live node needs exactly one firing node**: one other node whose `click` or `submit` trigger does `load` of it. `toolsOf` reports it as `fire`.
@@ -58,14 +60,14 @@ A `tool` needs exactly one of these origins. An island node carries `acts` and n
 | `select`, `text`, `textarea`, `color`, `asset` | `string`                          |
 | `link`                                         | no row: it cannot be an act input |
 
-A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`.
+A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`. A `select` input also lists its option values as `enum` (an optional form `select`'s list starts with `""`, which clears it), and a `number` input lists a finite `min` as `minimum` and a finite `max` as `maximum`; no other input carries these keys.
 
 ## What a built page carries
 
 A page carries something only when all of these hold: the build is of a published page (not an editing or measuring build), the site's tools are on, a listed plug-in supplies a tool script, and at least one of the page's tools has an element that was drawn.
 
 - **Marks.** `data-t="<name>"` on a tool's element (several acts of one island are separated by spaces) and `data-tf="<name>"` on the firing element of a trigger-loaded tool. A tool whose element is not drawn, or whose firing element is not, is left out.
-- **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `c` class (`r`, `p` or `s`), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to its field's `data-key` (live) or posted name (static); `s`, the state a click changes. The table and the marks are experimental.
+- **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `c` class (`r`, `p` or `s`), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to its field's `data-key` (live) or posted name (static); `s`, the state a click changes; `x: 1` when a call also returns the node's text. The table and the marks are experimental.
 - **The script.** `<script defer src="/_culm/agent.js">` with an `integrity` hash, which the site policy lists ([policy.md](policy.md)).
 - **Full loads.** On a `swap` site a page with a table is loaded in full, not changed in place.
 
@@ -82,6 +84,7 @@ type ToolEntry = {
   node: string // the node that carries the declaration
   fire?: string // the node whose trigger loads a live node
   confirm?: 'visitor'
+  returns?: 'text'
 }
 ```
 
@@ -101,7 +104,7 @@ With `INVALID_NODE`:
 - two visible fields of a static form that post under one name;
 - a parameter with no description, label or placeholder;
 - a declaration inside a repeating node, inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
-- a `tool` with a key other than `name`, `description` and `confirm`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool;
+- a `tool` with a key other than `name`, `description`, `confirm` and `returns`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool; `returns` other than `"text"`, or on anything but a trigger-loaded `read` tool whose node is not a `form`;
 - two tools or acts of one name on a page;
 - `acts` on a node that is not an in-page island, beside a `tool`, empty, or naming an act the island does not declare.
 
@@ -140,6 +143,7 @@ createMcpServer({
 ## The command line
 
 - `culm agents on` prints every declared tool and a count, then asks for the site's name, typed. With input or output not a terminal it exits 2 and changes nothing. The change is a recorded revision. If the site changes while the question is open, nothing is turned on.
+- `culm agents on --name <text>` needs no terminal, only `"agents": { "mayTurnToolsOn": true }` in `culm.json`; without it, it exits 2 and reads nothing else. The name must equal the site's name, or it exits 1 and changes nothing. It prints the tools and the count, then makes the same recorded revision. A consent taken out of `culm.json` while it runs refuses the change: the store reads `culm.json` again just before it writes. `--name` with `agents off` or any other command is usage, exit 2.
 - `culm agents off` asks nothing and needs no terminal.
 - `culm check` prints, for each page that declares one, each tool's name, class, whether it waits for the visitor, and description, on or off, and says which. It does not change the exit code. Long texts are cut and unprintable characters are shown as `\u{hex}`.
 - `culm approve` lists the acts a package's islands declare ([packages.md](packages.md)).
@@ -153,7 +157,7 @@ Over MCP, `find` returns a node's tool entry with its input schema, and `update`
 Accepted by the owner:
 
 - **Once tools are on, an agent can declare a `send` tool that submits without the visitor**, even with the project setting off. `culm check` shows every tool and whether it waits; `confirm: "visitor"` makes a form's tool wait.
-- **With `mayTurnToolsOn` on, an agent can turn tools on**, with no person involved at either end. It is off by default and never honoured for a remote caller ([hosting the MCP server](../hosting-mcp.md)).
+- **With `mayTurnToolsOn` on, an agent can turn tools on**, with no person involved at either end; `culm agents on --name <site name>` does it from a shell with no terminal. It is off by default and never honoured for a remote caller ([hosting the MCP server](../hosting-mcp.md)).
 - **No limit on tools per page or on description length**, and a name valid today may be refused once a protocol's limits are applied.
 
 Also true, and not prevented:

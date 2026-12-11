@@ -389,3 +389,31 @@ test('batch & write: explicit addPage + insert in same batch, slot+placement mer
     '#004488',
   )
 })
+
+test('write: an italic the writer inferred does not make an author’s own italic automatic', () => {
+  const d = doc()
+  const lora = { google: 'Lora', weights: [400] }
+  for (const fonts of [
+    [
+      { ...lora, italic: true, autoItalic: true },
+      { ...lora, italic: true },
+    ],
+    [
+      { ...lora, italic: true },
+      { ...lora, italic: true, autoItalic: true },
+    ],
+  ]) {
+    d.fonts = fonts as unknown as typeof d.fonts
+    const b = buildWrite(d, reg(), {
+      page: 'home',
+      jsx: '<Site fonts={{ heading: "google:Lora" }} /><Text>Hi</Text>',
+    })
+    assert.ok(b.ok, JSON.stringify(b))
+    const set = b.ops.find(o => o.op === 'setFonts') as {
+      fonts: Record<string, unknown>[]
+    }
+    const f = set.fonts.find(x => x.google === 'Lora')!
+    assert.equal(f.italic, true)
+    assert.equal(f.autoItalic, undefined, JSON.stringify(set.fonts))
+  }
+})

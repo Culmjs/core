@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import type { Allow } from '@culmjs/core/ops'
@@ -6,7 +7,7 @@ import { buildSite, fileHashes } from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
-import { parseFile } from '../folder/jsonc.ts'
+import { editFile, parseFile } from '../folder/jsonc.ts'
 import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import { fileStore } from '../folder/store.ts'
@@ -140,6 +141,61 @@ export async function folderMcpOptions(
         defer,
       ),
     held: () => readHeld(cwd),
+    // culm.json is edited by the store under its lock, from the file as it is then, and recorded as a revision of its own; a person's comments stay
+    async setLimits(
+      { css }: { css: number },
+      h: { revision: number; doc: SiteDocument; readStamp?: string },
+    ) {
+      let bad = false
+      const key = `limits-${randomUUID()}`
+      const c = await store.commit('', {
+        expected: h.revision,
+        ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
+        doc: h.doc,
+        key,
+        request: key,
+        result: {
+          ok: true,
+          revision: h.revision + 1,
+          created: [],
+          changed: [],
+          pages: [],
+          notes: [],
+        },
+        own: {
+          path: 'culm.json',
+          edit: (text: string) => {
+            const next = editFile(text, ['limits', 'css'], css)
+            bad = next === undefined
+            return next
+          },
+        },
+      })
+      if (c.ok) return { ok: true as const, revision: c.revision }
+      return {
+        ok: false as const,
+        problems: bad
+          ? [
+              {
+                code: 'INVALID_DOCUMENT',
+                file: 'culm.json',
+                path: 'limits',
+                message:
+                  'culm.json cannot take limits.css here: fix its syntax or its "limits" value first.',
+              } as Problem,
+            ]
+          : (c.problems ?? [
+              {
+                code: c.code,
+                message:
+                  c.code === 'KEY_CONFLICT'
+                    ? 'The store refused the change.'
+                    : 'The folder changed after it was read; nothing was written. Read it again and send the op from its revision.',
+                path: 'baseRevision',
+              } as Problem,
+            ]),
+      }
+    },
     ...(project.config.limits ? { limits: project.config.limits } : {}),
     ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
     assets: (p: string) => readAsset(cwd, p),

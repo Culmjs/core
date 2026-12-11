@@ -1,7 +1,7 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import {
   cp,
@@ -818,6 +818,95 @@ test('culm agents on: a change committed while the person decides turns nothing 
   assert.equal(r.code, 1, r.out)
   assert.match(r.err, /changed while you were deciding/)
   assert.doesNotMatch(await siteText(dir), /"agents"/)
+})
+
+test('culm agents on --name: consent withdrawn while it runs leaves tools off', async () => {
+  const dir = await sample()
+  await edit(dir, 'culm.json', ['agents'], { mayTurnToolsOn: true })
+  const culm = join(dir, 'culm.json')
+  const before = await siteText(dir)
+  let err = ''
+  const code = await main(['agents', 'on', '--name', 'Sample app'], {
+    cwd: dir,
+    // the tools are listed after the site is read and before the change is made
+    out: () =>
+      writeFileSync(
+        culm,
+        readFileSync(culm, 'utf8').replace(
+          /("mayTurnToolsOn":\s*)true/,
+          '$1false',
+        ),
+      ),
+    err: s => void (err += s),
+  })
+  assert.match(await readFile(culm, 'utf8'), /"mayTurnToolsOn":\s*false/)
+  assert.equal(code, 1)
+  assert.match(err, /needs "agents": \{ "mayTurnToolsOn": true \}/)
+  assert.equal(await siteText(dir), before)
+})
+
+test('culm agents on --name: culm.json’s consent stands in for the terminal; the exact name is the typed word', async () => {
+  const pipes = async (argv: string[], cwd: string) => {
+    let out = ''
+    let err = ''
+    const code = await main(argv, {
+      cwd,
+      out: s => void (out += s),
+      err: s => void (err += s),
+      terminal: {
+        input: Object.assign(new PassThrough(), { isTTY: false }),
+        output: Object.assign(new PassThrough(), { isTTY: false }),
+      },
+    })
+    return { code, out, err }
+  }
+  const named = (dir: string, name: string) =>
+    pipes(['agents', 'on', '--name', name], dir)
+  const dir = await sample()
+  const before = await siteText(dir)
+  const had = (await revisions(dir)).length
+  // no consent in culm.json: exit 2, the message, nothing changed
+  const refused = await named(dir, 'Sample app')
+  assert.equal(refused.code, 2)
+  assert.match(
+    refused.err,
+    /^culm agents on --name needs "agents": \{ "mayTurnToolsOn": true \} in culm\.json; without it, run culm agents on at a terminal\.$/m,
+  )
+  assert.equal(await siteText(dir), before)
+  // a folder with no culm.json at all is the same refusal
+  const empty = await mkdtemp(join(tmpdir(), 'culm-none-'))
+  made.push(empty)
+  assert.equal((await named(empty, 'x')).code, 2)
+
+  await edit(dir, 'culm.json', ['agents'], { mayTurnToolsOn: true })
+  for (const wrong of ['', 'sample app', 'Sample', ' Sample app']) {
+    const r = await named(dir, wrong)
+    assert.equal(r.code, 1, wrong)
+    assert.match(
+      r.err,
+      /The name does not match the site name\. Nothing was changed\./,
+    )
+    assert.equal(await siteText(dir), before)
+  }
+  assert.equal((await revisions(dir)).length, had)
+
+  const on = await named(dir, 'Sample app')
+  assert.equal(on.code, 0, on.err)
+  assert.match(on.out, /highlight {2}page .*Highlight the bar of one row\./)
+  // the count ends its own line
+  assert.match(on.out, /^Tools are on\./m)
+  assert.match(await siteText(dir), /"tools": true/)
+  assert.ok((await revisions(dir)).length > had)
+
+  // off and any other command refuse the flag as usage
+  for (const argv of [
+    ['agents', 'off', '--name', 'Sample app'],
+    ['build', '--name', 'Sample app'],
+  ]) {
+    const r = await pipes(argv, dir)
+    assert.equal(r.code, 2, argv.join(' '))
+    assert.match(r.err, /--name is for culm agents on\./)
+  }
 })
 
 test('culm check prints each page’s tools and whether tools are on, and keeps its exit code', async () => {

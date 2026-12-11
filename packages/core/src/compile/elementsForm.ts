@@ -35,7 +35,7 @@ function embed({ p, attrs, cls, plate }: Build): HtmlNode | null {
     el(
       'a',
       {
-        class: 's-embed-go',
+        class: spec.form ? 's-embed-go s-embed-form' : 's-embed-go',
         href: src,
         target: '_blank',
         rel: 'noopener noreferrer',
@@ -65,6 +65,7 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   password: { type: 'password', autocomplete: 'current-password' },
   search: { type: 'search' },
   number: { type: 'number' },
+  date: { type: 'date' },
 }
 
 const TOGGLES = ['icon', 'box', 'outline']
@@ -163,7 +164,7 @@ function menu(b: Build): HtmlNode | null {
         'aria-current': pg.id === ctx.current ? 'page' : undefined,
       },
       // `icons: on` draws each page's own icon above its name; the name stays the link's words
-      [p.icons === 'on' && glyph(pg.icon), pg.title],
+      [p.icons === 'on' && glyph(pg.icon), pg.navLabel ?? pg.title],
     ),
   )
   if (all !== undefined)
@@ -179,7 +180,9 @@ function menu(b: Build): HtmlNode | null {
         [
           typeof p.viewAllLabel === 'string' && p.viewAllLabel
             ? p.viewAllLabel
-            : (allPage?.title ?? 'View all'),
+            : allPage
+              ? (allPage.navLabel ?? allPage.title)
+              : 'View all',
         ],
       ),
     )
@@ -227,21 +230,38 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
 }
 
 /** Takes the `name` off every control below, so a native submit would carry nothing. An element with the tag `keep` is no control and keeps its own. */
-function unname(nodes: (HtmlNode | string)[], keep?: string): void {
+function unname(
+  nodes: (HtmlNode | string)[],
+  keep?: string,
+  seq = { n: 0 },
+  group?: string,
+): void {
   for (const n of nodes)
     if (typeof n !== 'string') {
-      if (n.attrs && n.tag !== keep) delete n.attrs.name
-      if (n.children) unname(n.children, keep)
+      // a radio group needs one name to stay a group: its key, or one of its fieldset's own (no key starts with "_"); a native submit never sends it
+      if (n.attrs?.type === 'radio') n.attrs.name = n.attrs['data-key'] ?? group
+      else if (n.attrs && n.tag !== keep) delete n.attrs.name
+      if (n.children)
+        unname(
+          n.children,
+          keep,
+          seq,
+          n.tag === 'fieldset' ? `_${seq.n++}` : group,
+        )
     }
 }
 
 function field({ p, attrs, ctx, w }: Build): HtmlNode {
   const name = postedName(p)
   const bare = !str(p.label) && !!str(p.placeholder)
+  const choice =
+    p.input === 'select' || p.input === 'checkbox' || p.input === 'radio'
+      ? p.input
+      : undefined
   const input: Attrs = {
     name,
     class: ctx.classOf.get(`${w.id}:control`),
-    placeholder: str(p.placeholder) || undefined,
+    placeholder: choice ? undefined : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
     required: p.required ? '' : undefined,
@@ -249,19 +269,67 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
+  const label = bare ? '' : str(p.label, UI[name])
+  const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
+  if (choice === 'select')
+    return el('label', attrs, [
+      label,
+      // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
+      el('select', input, [
+        el('option', { value: '' }, [str(p.placeholder)]),
+        ...options.map(o =>
+          el('option', { value: str(o.value) }, [str(o.label)]),
+        ),
+      ]),
+    ])
+  if (choice === 'checkbox')
+    return el('label', attrs, [
+      { tag: 'input', attrs: { ...input, type: 'checkbox' } },
+      label,
+    ])
+  if (choice === 'radio')
+    return el('fieldset', { ...attrs, 'aria-label': input['aria-label'] }, [
+      label && el('legend', {}, [label]),
+      ...options.map(o =>
+        el('label', { class: ctx.classOf.get(`${w.id}:opt`) }, [
+          {
+            tag: 'input',
+            attrs: {
+              ...input,
+              'aria-label': undefined,
+              type: 'radio',
+              value: str(o.value),
+            },
+          },
+          str(o.label),
+        ]),
+      ),
+    ])
   const kind =
     typeof p.input === 'string' && Object.hasOwn(INPUT, p.input)
       ? INPUT[p.input]
       : undefined
+  const bound = (k: string) =>
+    kind && (p.input === 'number' || p.input === 'date') && p[k] !== undefined
+      ? str(p[k])
+      : undefined
   return el('label', attrs, [
-    bare ? '' : str(p.label, UI[name]),
-    name === 'message'
+    label,
+    // a `message` is a textarea, as it always was, unless it is a date or has a bound, which a textarea cannot hold
+    name === 'message' &&
+    p.input !== 'date' &&
+    !bound('min') &&
+    !bound('max') &&
+    !bound('step')
       ? el('textarea', { ...input, rows: 3 })
       : {
           tag: 'input',
           attrs: {
             ...input,
             type: kind?.type ?? (name === 'email' ? 'email' : undefined),
+            min: bound('min'),
+            max: bound('max'),
+            step: bound('step'),
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined

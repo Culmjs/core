@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import type { Problem } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
@@ -61,12 +62,14 @@ function both(core: string[], outline: string) {
       patches: [...ra.patches, ...ca.patches],
       counts: [ca.applied, ca.refused],
       doc: a.state().document,
+      snap: a.snapshot(),
     },
     outline: {
       did: did([...rb.lines, ...cb.lines]),
       patches: [...rb.patches, ...cb.patches],
       counts: [cb.applied, cb.refused],
       doc: b.state().document,
+      snap: b.snapshot(),
     },
   }
 }
@@ -91,10 +94,17 @@ test('every fixture and recorded output gives the same ops, patches, refusals an
       all += outline.length
       json += outline.filter(l => l.startsWith('{')).length
       const r = both(lines, outline.join('\n') + '\n')
-      assert.deepEqual(r.outline.did, r.core.did, `${name} inline=${inline}`)
-      assert.deepEqual(r.outline.patches, r.core.patches, name)
-      assert.deepEqual(r.outline.counts, r.core.counts, name)
-      assert.deepEqual(r.outline.doc, r.core.doc, name)
+      const at = `${name} inline=${inline}`
+      assert.deepEqual(r.outline.doc, r.core.doc, at)
+      if (inline) {
+        // a style or action travels in its node's add, so the ops, patches and counts differ; the page drawn does not
+        assert.deepEqual(r.outline.snap.css, r.core.snap.css, at)
+        assert.deepEqual(r.outline.snap.nodes, r.core.snap.nodes, at)
+      } else {
+        assert.deepEqual(r.outline.did, r.core.did, at)
+        assert.deepEqual(r.outline.patches, r.core.patches, at)
+        assert.deepEqual(r.outline.counts, r.core.counts, at)
+      }
     }
   // the encoder spells nearly every line as outline: the comparison is of the outline, not of JSON passed through
   console.log(`outline fixtures: ${json} JSON lines of ${all}`)
@@ -141,11 +151,9 @@ test('a section is one add of the node and the lines below it, sent when the nex
     [2, true],
   ])
   const next = s.write(CONTACT.slice(5).join('\n') + '\n')
-  // the form's add, then its action; the card's add, then its style; then the setText
+  // the form's add with its action, the card's add with its style, then the setText
   assert.deepEqual(codes(next), [
     [3, true],
-    [3, true],
-    [6, true],
     [6, true],
     [9, true],
   ])
@@ -154,6 +162,7 @@ test('a section is one add of the node and the lines below it, sent when the nex
   assert.deepEqual(form.ok && form.op.op === 'add' && form.op.node, {
     id: 'f',
     kind: 'form',
+    action: { name: 'contact', description: 'Send a message' },
     children: [
       {
         id: 'n4',
@@ -169,14 +178,12 @@ test('a section is one add of the node and the lines below it, sent when the nex
       { id: 'n5', kind: 'button', props: { label: 'Send' } },
     ],
   })
-  assert.deepEqual(next.lines[1]!.ok && next.lines[1]!.op, {
-    op: 'setAction',
-    tree: { page: 'home' },
-    id: 'f',
-    action: { name: 'contact', description: 'Send a message' },
+  const card = next.lines[1]!
+  assert.deepEqual(card.ok && card.op.op === 'add' && card.op.node.style, {
+    base: { color: 'brand' },
   })
   const end = s.close()
-  assert.deepEqual([end.lines, end.applied, end.refused], [[], 7, 0])
+  assert.deepEqual([end.lines, end.applied, end.refused], [[], 5, 0])
 })
 
 test('unnamed nodes are n1, n2, ... counting every node and block written; an id of n and digits is refused', () => {
@@ -231,7 +238,7 @@ test('default indexes follow what the surface accepted: a refused add does not s
   )
   assert.deepEqual(codes(r), [
     [1, true],
-    [2, 'UNKNOWN_KIND'],
+    [2, 'POLICY_VIOLATION'],
     [3, true],
     [4, true],
     [5, true],
@@ -264,7 +271,7 @@ test('results name the model line: blank lines are not counted, a section names 
   )
   assert.deepEqual(
     codes(r).map(x => x[0]),
-    [1, 1, 5],
+    [1, 5],
   )
   assert.ok(!r.lines[0]!.ok)
   const p = r.lines[0]!.ok ? undefined : r.lines[0]!.problems[0]!
@@ -482,6 +489,10 @@ test('the per-line cap holds for each model line, each emitted line, and a secti
     [1, 'RESOURCE_LIMIT_EXCEEDED'],
     [1202, true],
   ])
+  const sect = long.lines[0]!
+  assert.ok(!sect.ok)
+  assert.equal(sect.problems[0]!.limit, MAX_REQUEST_CHARS)
+  assert.ok(Number(sect.problems[0]!.measured) > MAX_REQUEST_CHARS)
 })
 
 test('3000-deep indentation is refused, never thrown', () => {
@@ -700,4 +711,189 @@ test('a second outline stream on the same surface goes on after the n<k> ids alr
   const hs = huge.stream({ spelling: 'outline' })
   const hr = [...hs.write('First\nSecond\n').lines, ...hs.close().lines]
   assert.deepEqual(ids(hr), ['n9007199254740993', 'n9007199254740994'])
+})
+
+const QUOTES = 'goes in "quotes".'
+const messages = (r: { lines: Lines }) =>
+  r.lines.flatMap(x => (x.ok ? [] : x.problems.map(p => p.message)))
+
+test('a section with a style on every node is one result, one patch and a few kilobytes', () => {
+  const rows = Array.from(
+    { length: 16 },
+    (_, i) =>
+      ` text.c${i} | size=${12 + i} weight=${100 * (1 + (i % 9))} C${i}`,
+  )
+  const src = ['column.t | gap=8', ...rows, 'text.after Done'].join('\n') + '\n'
+  const r = run(src)
+  assert.deepEqual(codes(r), [
+    [1, true],
+    [18, true],
+  ])
+  assert.equal(r.patches.length, 2)
+  assert.deepEqual(r.counts, [2, 0])
+  assert.ok(JSON.stringify(r.patches).length < 20000)
+  // the same page as the two JSON adds
+  const node = (id: string, text: string, size: number, weight: number) => ({
+    id,
+    kind: 'text',
+    props: { runs: [{ text }] },
+    style: { base: { size, weight } },
+  })
+  const json = make({ id: 's' })
+  const jr = json.apply([
+    {
+      op: 'add',
+      tree: { page: 'home' },
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 't',
+        kind: 'column',
+        style: { base: { gap: 8 } },
+        children: rows.map((_, i) =>
+          node(`c${i}`, `C${i}`, 12 + i, 100 * (1 + (i % 9))),
+        ),
+      },
+    },
+    {
+      op: 'add',
+      tree: { page: 'home' },
+      parent: 'homeroot',
+      index: 1,
+      node: { id: 'after', kind: 'text', props: { runs: [{ text: 'Done' }] } },
+    },
+  ])
+  assert.ok(jr.ok, JSON.stringify(jr))
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write(src)
+  s.close()
+  assert.deepEqual(mine.state().document, json.state().document)
+})
+
+test('a bad style or action refuses the whole section, naming the node', () => {
+  const bad = run('text.t | color=nope Hi\n')
+  assert.deepEqual(codes(bad), [[1, 'INVALID_NODE']])
+  const p = bad.lines[0]!.ok ? undefined : bad.lines[0]!.problems[0]
+  assert.equal(p?.nodeId, 't')
+  assert.equal(p?.path, 'style.base.color')
+  assert.deepEqual(bad.counts, [0, 1])
+  const surface = make({ id: 's' })
+  const t = surface.stream({ spelling: 'outline' })
+  t.write('text.t | color=nope Hi\n')
+  t.close()
+  assert.ok(!JSON.stringify(surface.state().document).includes('"t"'))
+})
+
+test('a form with an action carries it in its add', () => {
+  const ok = run(
+    'form.f !contact="Send"\n field key=email name=email input=email Email\n button Send\n',
+  )
+  assert.deepEqual(codes(ok), [[1, true]])
+  const l = ok.lines[0]!
+  assert.deepEqual(l.ok && l.op.op === 'add' && l.op.node.action, {
+    name: 'contact',
+    description: 'Send',
+  })
+  const no = run('form.f !go="Go"\n button.b !press="P" Go\n')
+  assert.equal(no.lines.length, 1)
+  assert.ok(!no.lines[0]!.ok)
+  assert.ok(
+    no.lines[0]!.problems.some(p => p.rule?.startsWith('surface.')),
+    JSON.stringify(no.lines[0]),
+  )
+})
+
+test('a bare !name keeps its section, as in beta.3, and only the action is refused, with its own reason', () => {
+  for (const src of [
+    'form.f !contact\n field key=email name=email input=email Email\n button Send\n',
+    'button.b !go Go\n',
+  ]) {
+    const r = run(src)
+    assert.deepEqual(codes(r), [
+      [1, true],
+      [1, 'INVALID_DOCUMENT'],
+    ])
+    const p = r.lines[1]!.ok ? undefined : r.lines[1]!.problems[0]
+    assert.equal(p?.rule, 'surface.action')
+    assert.match(p?.message ?? '', /!name="description"/)
+    assert.deepEqual(r.counts, [1, 1])
+    const l = r.lines[0]!
+    assert.equal(l.ok && l.op.op === 'add' && l.op.node.action, undefined)
+  }
+  // no decoder message teaches the bare form
+  assert.ok(messages(run('text.t !a !b Hi\n')).every(m => !/!name or/.test(m)))
+})
+
+test('a refused section sends none of its style and action ops', () => {
+  const r = run('nosuchkind.a | color=brand !go="x"\n child.b | color=brand\n')
+  assert.equal(r.lines.length, 1)
+  assert.equal(r.lines[0]!.line, 1)
+  assert.ok(!r.lines[0]!.ok)
+  assert.deepEqual(r.counts, [0, 1])
+  assert.ok(!messages(r).some(m => /No node/.test(m)))
+})
+
+test('a line the decoder cannot read is refused with its own reason, not read as JSON', () => {
+  const two = run('text.t "a" "b"\n')
+  assert.equal(two.lines.length, 1)
+  const p = two.lines[0]!.ok ? undefined : two.lines[0]!.problems[0]
+  assert.equal(p?.code, 'INVALID_OPERATION')
+  assert.equal(p?.path, 'line')
+  assert.equal(p?.message, 'This is not an outline line: a line has one text.')
+  assert.ok(!messages(two).some(m => m.includes('JSON object')))
+  assert.deepEqual(
+    messages(run('text.pt11 | font="sys:mono" size=13 c7g-ingress\n')),
+    [
+      `This is not an outline line: after | every word is key=value. Text that does not start with A to Z, a digit or $ ${QUOTES}`,
+    ],
+  )
+  const col = run('column.c\n -12% latency\n')
+  assert.deepEqual(codes(col), [
+    [1, true],
+    [2, 'INVALID_OPERATION'],
+  ])
+  assert.ok(messages(col)[0]!.endsWith(QUOTES))
+  const bare = run('c7g-ingress\n')
+  assert.equal(bare.lines.length, 1)
+  assert.ok(!bare.lines[0]!.ok)
+  const kind = (bare.lines[0] as { problems: Problem[] }).problems.filter(
+    x => x.code === 'UNKNOWN_KIND' || x.rule === 'surface.kind',
+  )
+  assert.ok(kind.length > 0)
+  assert.ok(kind.every(x => x.message.endsWith(QUOTES)))
+  // a JSON line keeps the core's message
+  assert.deepEqual(messages(run('{"op":"add"\n')), [
+    'A line is one op written as a JSON object.',
+  ])
+})
+
+test('a null after | deletes the style, as a setStyle does', () => {
+  const brand = { color: 'brand' }
+  for (const [head, style] of [
+    ['column.card | color=null', undefined],
+    ['column.card | color=null padding=8', { base: { padding: 8 } }],
+    [
+      'column.card $style={"base":{"color":"brand","padding":8}} | color=null',
+      { base: { padding: 8 } },
+    ],
+    [`column.card $style=${JSON.stringify({ base: brand })} | color=null`],
+    [
+      `column.card $style=${JSON.stringify({ hover: brand })} | color=null`,
+      { hover: brand },
+    ],
+  ] as const) {
+    const surface = make({ id: 's' })
+    const stream = surface.stream({ spelling: 'outline' })
+    const lines = [
+      ...stream.write(`${head}\n text.t Hi\n`).lines,
+      ...stream.close().lines,
+    ]
+    assert.ok(
+      lines.every(l => l.ok),
+      `${head}: ${JSON.stringify(lines)}`,
+    )
+    const card = surface.state().document.pages[0]!.root.children![0]!
+    assert.deepEqual(card.style, style, head)
+  }
 })

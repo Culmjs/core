@@ -197,10 +197,14 @@ function ownFilter(n: Node | undefined): boolean {
 
 /** An animated blur writes `filter`, and its fill keeps it after the motion ends,
  * so it would replace a filter of the target's own for good. Split units are
- * spans of their own and carry no filter. */
+ * spans of their own and carry no filter, and a path target blurs the path, not
+ * the shape. A use's part is judged on the composed tree, where its overrides are
+ * merged (`checkComposedMotions`). */
 function checkBlur(owner: Node, steps: Step[], say: Say) {
   steps.forEach((s, i) => {
     if (!('blur' in s.from)) return
+    const t = s.target
+    if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
     if (stepTargets(owner, s).some(ownFilter))
       say(
         "A blur entrance would replace this node's own filter (its filter style, a flip's blur, or a shape's shadow, blur or grain), and it stays after the motion ends.",

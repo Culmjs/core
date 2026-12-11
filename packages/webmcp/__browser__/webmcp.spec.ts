@@ -66,6 +66,15 @@ const attr = (selector: string, name: string) =>
 const FOCUS = `document.activeElement.outerHTML`
 const BARS = `[...document.querySelectorAll('[data-i=chart] > div')]`
 
+/** The condition holds within 500 ms: a toggle, an attribute write or a resize, then one throttled check. */
+async function within(ok: () => Promise<boolean>, what: string) {
+  for (let n = 0; n < 25; n++) {
+    if (await ok()) return
+    await sleep(20)
+  }
+  assert.fail(what)
+}
+
 const untilTrue = (p: Page, expression: string) =>
   until(() => p.evaluate<boolean>(expression), expression)
 
@@ -163,6 +172,17 @@ test('CUJ 2: sendContact fills the form, focuses its button and waits for the vi
   )
   assert.equal(await p.evaluate(FOCUS), await q.evaluate(FOCUS))
   assert.ok(await p.evaluate(`document.activeElement.matches('[type=submit]')`))
+  assert.deepEqual(site.posts, [])
+})
+
+test('sendContact with a bad email is invalid: the form that waits is checked, and posts nothing', async t => {
+  const site = await serveSite(t)
+  const p = await openPage(t, site.origin + '/about/')
+  assert.deepEqual(
+    await run(p, 'sendContact', { email: 'not-an-email', message: 'hi' }),
+    failed('invalid'),
+  )
+  await sleep(500)
   assert.deepEqual(site.posts, [])
 })
 
@@ -446,10 +466,122 @@ test('a tool inside a closed details is neither listed nor callable', async t =>
     )
   assert.equal(await listed(), false, 'listed while closed')
   await open(true)
-  // opening fires no resize
-  await p.setViewport(1200, 900)
-  await until(listed, 'not listed once open')
+  await within(async () => (await listed()) === true, 'not listed once open')
   await open(false)
-  assert.deepEqual(await run(p, 'toggleMenu'), failed('not-ready'))
+  await within(async () => (await listed()) === false, 'listed once closed')
   assert.equal(await p.evaluate(attr('[data-s-menu]', 'data-s-menu')), 'off')
+})
+
+test('a scheme button with a tool sets the scheme as the visitor’s press does, and returns {}', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      // appended to the about page's top-level children, after the sample's own
+      edit(dir, 'pages/about.json', ['root', 'children', 99], {
+        id: 'darkbtn',
+        kind: 'button',
+        props: { label: 'Dark' },
+        tool: { name: 'goDark', description: 'Make the site dark.' },
+        on: [{ on: 'click', do: { scheme: 'dark' } }],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/about/')
+  const scheme = `document.querySelector('.s-site').className.match(/s-scheme-\\w+/)[0]`
+  assert.notEqual(await p.evaluate(scheme), 's-scheme-dark')
+  await untilTrue(p, `!!document.querySelector('[data-t=goDark]')`)
+  assert.deepEqual(await run(p, 'goDark'), {})
+  assert.equal(await p.evaluate(scheme), 's-scheme-dark')
+  assert.equal(await p.evaluate(`localStorage.getItem('culm-scheme')`), 'dark')
+})
+
+test('a tool inside a popover is listed within 500 ms of showPopover() and unlisted within 500 ms of hidePopover()', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      // the popover's text becomes a tool's button
+      edit(
+        dir,
+        'pages/items.json',
+        ['root', 'children', 6, 'children', 3, 'children', 0],
+        {
+          id: 'popbtn',
+          kind: 'button',
+          props: { label: 'Inside' },
+          tool: {
+            name: 'insidePopover',
+            description: 'Press inside the popover.',
+          },
+          on: [{ on: 'click', do: { toggle: 'menu' } }],
+        },
+      ),
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const listed = async () => (await names(p)).includes('insidePopover')
+  const pop = (m: string) =>
+    p.evaluate(`document.querySelector('[popover]').${m}()`)
+  assert.equal(await listed(), false, 'listed while closed')
+  await pop('showPopover')
+  await within(async () => (await listed()) === true, 'not listed once open')
+  await pop('hidePopover')
+  await within(async () => (await listed()) === false, 'listed once closed')
+})
+
+test('a read tool with returns: "text" answers the visible text of its list', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      // a second list on the items source, and the button that loads it
+      edit(dir, 'pages/items.json', ['root', 'children', 99], {
+        id: 'readwrap',
+        kind: 'column',
+        children: [
+          {
+            id: 'readlist',
+            kind: 'list',
+            repeat: { source: 'feed' },
+            live: { source: 'items', load: 'trigger', rows: 'rows' },
+            tool: {
+              name: 'readItems',
+              description: 'Read the items.',
+              returns: 'text',
+            },
+            children: [
+              {
+                id: 'readrow',
+                kind: 'column',
+                children: [
+                  {
+                    id: 'readtitle',
+                    kind: 'text',
+                    props: {
+                      level: 'p',
+                      runs: [
+                        { text: '', bind: { from: 'item', field: 'title' } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'readbtn',
+            kind: 'button',
+            props: { label: 'Read' },
+            on: [{ on: 'click', do: { load: 'readlist' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  // not `run`: this result is meant to carry the rows
+  const result = (await call(p, 'readItems')) as {
+    state: string
+    text: string
+  }
+  assert.equal(result.state, 'ready')
+  const first = await p.evaluate<string>(
+    `document.querySelector('[data-t=readItems]').firstElementChild.innerText`,
+  )
+  assert.match(first, /^item /)
+  assert.ok(result.text.includes(first), result.text)
+  assert.deepEqual(await run(p, 'filterItems', { q: 'a' }), { state: 'ready' })
 })

@@ -42,7 +42,17 @@ function mergeFonts(list: unknown[]) {
     )
       merged.set(ref, {
         ...before,
-        ...(before.italic || f.italic ? { italic: true } : {}),
+        // an italic the author asked for stays strict, whichever entry comes first; one only the compiler asked for stays automatic
+        ...(before.italic || f.italic
+          ? {
+              italic: true,
+              autoItalic:
+                (!before.italic || before.autoItalic) &&
+                (!f.italic || f.autoItalic)
+                  ? true
+                  : undefined,
+            }
+          : {}),
         weights: [...new Set([...before.weights, ...f.weights])].sort(
           (a, b) => a - b,
         ),
@@ -125,7 +135,11 @@ function siteOps(
     refs: Record<string, 'heading' | 'body'>,
   ) => Record<'heading' | 'body', number[]>,
   theme?: unknown,
-  conv: { convert?: boolean; say?: (message: string) => void } = {},
+  conv: {
+    convert?: boolean
+    fetchFonts?: boolean
+    say?: (message: string) => void
+  } = {},
 ): Obj[] {
   if (el.children.length || el.text !== undefined || el.parts)
     throw new JsxError('<Site /> holds nothing between the tags.', el.at)
@@ -158,7 +172,7 @@ function siteOps(
       const family = firstFamily(value)
       fonts[role] = family.startsWith('sys:')
         ? family
-        : Object.hasOwn(FONTS, fontSlug(family))
+        : Object.hasOwn(FONTS, fontSlug(family)) && !conv.fetchFonts
           ? `cat:${fontSlug(family)}`
           : `google:${family}`
     }
@@ -385,6 +399,27 @@ const findParent = (n: Node, id: string): Node | undefined => {
   }
 }
 
+/** Whether the site holds italic text after the ops: a run or a decl layer with `italic: true`, in the document or in the ops (a font entry's own `italic` is not text). */
+export function usesItalic(doc: SiteDocument, ops: Obj[]): boolean {
+  const walk = (v: unknown): boolean =>
+    Array.isArray(v)
+      ? v.some(walk)
+      : isObj(v) && (v.italic === true || Object.values(v).some(walk))
+  return walk(doc) || ops.some(o => o.op !== 'setFonts' && walk(o))
+}
+
+/** The Google families a write adds get their italic faces when the site uses italic text; `autoItalic` marks the request as Culm's own, so a family with no italic keeps its upright faces. shortcut: italic text added later, under a family fetched earlier, does not refetch its italic face; upgrade when the writer can read held fonts. */
+export function italicFonts(ops: Obj[], doc: SiteDocument): void {
+  if (!ops.some(o => o.op === 'setFonts') || !usesItalic(doc, ops)) return
+  for (const o of ops)
+    if (o.op === 'setFonts')
+      o.fonts = (o.fonts as unknown[]).map(f =>
+        isObj(f) && typeof f.google === 'string' && f.italic === undefined
+          ? { ...f, italic: true, autoItalic: true }
+          : f,
+      )
+}
+
 export function buildWrite(
   doc: SiteDocument,
   registry: Registry,
@@ -396,7 +431,7 @@ export function buildWrite(
     target?: string
     append?: boolean
   },
-  opts: { convert?: boolean } = {},
+  opts: { convert?: boolean; fetchFonts?: boolean } = {},
 ): Built {
   let els: El[]
   /** What the site's palette and text presets are synced to: the theme as written, or as converted. */
@@ -646,6 +681,7 @@ export function buildWrite(
       if (typeof v === 'string')
         siteRefs.add(v.startsWith('google:') ? `up:${fontSlug(v.slice(7))}` : v)
   const needs = new Map<string, FontNeed | 'cat'>()
+  const aliases = new Map<string, { count: number; first: Warning }>()
   normalise(all, {
     doc,
     registry,
@@ -653,7 +689,18 @@ export function buildWrite(
     warns,
     needs,
     convert: opts.convert,
+    fetchFonts: opts.fetchFonts,
+    aliases,
   })
+  if (aliases.size)
+    warns.push({
+      message:
+        `CSS names were read as style keys: ${[...aliases].map(([k, a]) => `${k} (${a.count})`).join(', ')}. Write the style keys to skip this warning.`.slice(
+          0,
+          220,
+        ),
+      jsx: [...aliases.values()][0]!.first.jsx,
+    })
 
   let site: Obj[] = []
   let siteAt: JsxError['at'] | undefined
@@ -667,6 +714,7 @@ export function buildWrite(
     try {
       site = siteOps(first, base, weightsByRole(all, doc), theme, {
         convert: opts.convert,
+        fetchFonts: opts.fetchFonts,
         say: message =>
           warns.push({
             message,
@@ -695,7 +743,8 @@ export function buildWrite(
         : {
             google: n.family,
             weights: [...n.weights].sort((x, y) => x - y),
-            ...(n.italic ? { italic: true } : {}),
+            // inferred from the text, so a family with no italic keeps its upright faces
+            ...(n.italic ? { italic: true, autoItalic: true } : {}),
           },
     )
     const op = pre.find(o => o.op === 'setFonts')
@@ -827,9 +876,11 @@ export function buildWrite(
     made.byId.forEach((w, id) => byId.set(id, w))
     made.kinds.forEach((k, id) => kinds.set(id, k))
   }
+  const ops = entries.map(e => e.op)
+  if (opts.fetchFonts) italicFonts(ops, doc)
   return {
     ok: true,
-    ops: entries.map(e => e.op),
+    ops,
     trees: specs.map(sp => sp.tree),
     ...(target !== undefined ? { target } : {}),
     plan: { entries, byId, kinds },

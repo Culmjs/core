@@ -48,6 +48,7 @@ export const PAGE_KEYS = fieldsOf<Page>({
   title: true,
   slug: true,
   icon: true,
+  navLabel: true,
   on: true,
   inMenu: true,
   inFooter: true,
@@ -65,6 +66,9 @@ export const LOOK_KEYS = fieldsOf<Look>({
   corners: true,
   dark: true,
   accent: true,
+  darkBg: true,
+  darkInk: true,
+  darkBrand: true,
   labelFont: true,
   edge: true,
   shadow: true,
@@ -92,6 +96,7 @@ export const STYLE_ENTRY_KEYS = {
     id: true,
     name: true,
     value: true,
+    darkValue: true,
   }),
   text: fieldsOf<SiteStyles['text'][number]>({
     id: true,
@@ -190,6 +195,16 @@ export function checkDocument(
           )
       for (const k of ['title', 'icon'] as const)
         if (!isStr(p[k])) bad(`A page ${k} must be text.`, `${at}.${k}`)
+      if (
+        p.navLabel !== undefined &&
+        (!isStr(p.navLabel, 60) ||
+          !p.navLabel ||
+          p.navLabel !== p.navLabel.trim())
+      )
+        bad(
+          'A page navLabel is 1 to 60 characters of text, with no space at either end.',
+          `${at}.navLabel`,
+        )
       for (const k of ['on', 'inMenu', 'inFooter'] as const)
         if (typeof p[k] !== 'boolean')
           bad(`A page ${k} must be on or off.`, `${at}.${k}`)
@@ -349,6 +364,7 @@ export function checkDocument(
   if (!hasSiteShape) return
   for (const [name, d] of custom) effects.set(name, d)
   const definitionsOk = !out.length
+  const firstTree = out.length
   const projected = checkTrees(
     doc as unknown as SiteDocument,
     registry,
@@ -357,11 +373,14 @@ export function checkDocument(
   )
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return
-  out.push(
-    ...(surface
-      ? surfaceProblems(doc as unknown as SiteDocument, registry, surface)
-      : siteActionProblems(doc as unknown as SiteDocument, registry)),
-  )
+  // On a surface, its refusals lead the tree's own problems.
+  if (surface)
+    out.splice(
+      firstTree,
+      0,
+      ...surfaceProblems(doc as unknown as SiteDocument, registry, surface),
+    )
+  else out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))

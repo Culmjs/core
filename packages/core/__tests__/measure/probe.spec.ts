@@ -318,6 +318,44 @@ test('wide lists what reaches past the window, unless fixed or cut by a clipping
   assert.deepEqual(measureNodes(doc, win, 1000).wide, [{ id: 'out', by: 100 }])
 })
 
+const overflowCases: [string, Record<string, string>, boolean, boolean][] = [
+  ['overflowX auto', { overflowX: 'auto' }, true, false],
+  ['overflowY scroll', { overflowY: 'scroll' }, true, false],
+  ['overflowY hidden', { overflowY: 'hidden' }, false, true],
+]
+const dashCases: [string, string, number, boolean][] = [
+  ['letters after an em dash on the next line', 'building—replacing', 9, false],
+  ['an em dash that starts a line', 'building—ring', 8, false],
+  ['letters after an en dash on the next line', '3,000–5,500', 6, false],
+  ['a word split mid-word', 'buildingreplacing', 8, true],
+]
+
+for (const shipped of [false, true]) {
+  const run = (doc: Document, win: Window) =>
+    shipped
+      ? new Function(`return (${PROBE_SCRIPT})`)()(doc, win, 1000)
+      : measureNodes(doc, win, 1000)
+  const who = shipped ? 'PROBE_SCRIPT' : 'measureNodes'
+  for (const [name, style, scroll, clip] of overflowCases)
+    test(`${who}: ${name} gives scroll ${scroll} and clip ${clip}`, () => {
+      const { doc, win } = page(root => {
+        new El('div', { 'data-id': 'b' }, rect(0, 0, 100, 20), root).style =
+          style
+      })
+      const [n] = run(doc, win).nodes
+      assert.equal(n.clip, clip)
+      assert.equal(n.scroll, scroll ? true : undefined)
+      assert.equal('scroll' in n, scroll)
+    })
+  for (const [name, text, perLine, broken] of dashCases)
+    test(`${who}: ${name} gives broken ${broken}`, () => {
+      const { doc, win } = page(root => {
+        new El('p', { 'data-id': 'p' }, rect(0, 100, 200, 60), root, text)
+      }, perLine)
+      assert.equal(run(doc, win).nodes[0].text?.broken, broken)
+    })
+}
+
 test('PROBE_SCRIPT is measureNodes shipped as a function of (document, window, width)', () => {
   const { doc, win } = page(root => {
     new El('p', { 'data-id': 'p' }, rect(0, 0, 1200, 20), root, 'abc')

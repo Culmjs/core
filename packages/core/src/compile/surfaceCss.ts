@@ -63,3 +63,26 @@ export function surfaceReset(texts: string[], rtl: boolean): string {
       names.add(name!)
   return `:where(.s-site){all:initial;visibility:inherit;pointer-events:inherit;direction:${rtl ? 'rtl' : 'ltr'}${[...names].map(n => `;${n}:initial`).join('')}}`
 }
+
+/** The declarations of a style attribute, split at the `;` that sits outside quotes and parentheses (a `url(data:...;base64,...)` stays whole). */
+export function declarations(style: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let quote = ''
+  let from = 0
+  for (let i = 0; i <= style.length; i++) {
+    const c = style[i]
+    if (quote) {
+      if (c === '\\') i++
+      else if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === '(') depth++
+    else if (c === ')') depth = Math.max(0, depth - 1)
+    else if ((c === ';' && depth === 0) || c === undefined) {
+      const d = style.slice(from, i).trim()
+      if (d) out.push(d)
+      from = i + 1
+    }
+  }
+  return out
+}

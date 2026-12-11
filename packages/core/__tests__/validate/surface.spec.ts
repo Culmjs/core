@@ -203,6 +203,20 @@ const rows: Row[] = [
     'surface.password',
     'x',
   ],
+  ...(
+    [
+      { input: 'select', options: [{ value: 'a', label: 'A' }] },
+      { input: 'checkbox' },
+      { input: 'radio', options: [{ value: 'a', label: 'A' }] },
+      { input: 'number', min: 1 },
+      { input: 'date', max: '2026-01-01' },
+    ] as object[]
+  ).map((more, i): [string, ReturnType<typeof one>, string, string] => [
+    `control ${i}`,
+    one('field', { props: { name: 'name', label: 'C', ...more } }),
+    'surface.control',
+    'x',
+  ]),
   [
     'math',
     one('text', { props: { runs: [{ text: 'a' }, { math: '<math/>' }] } }),
@@ -306,6 +320,54 @@ const rows: Row[] = [
     'surface.trigger',
     'x',
   ],
+  ['track', one('box', { props: { track: true } }), 'surface.cursor', 'x'],
+  [
+    'track page',
+    one('box', { props: { track: 'page' } }),
+    'surface.cursor',
+    'x',
+  ],
+  [
+    'follow',
+    one('box', {
+      props: { track: true },
+      style: { base: { follow: { x: 12, y: 12 } } },
+    }),
+    'surface.cursor',
+    'x',
+  ],
+  [
+    'follow in a state layer',
+    styled({
+      when: [{ state: 'm', is: 'on', decl: { follow: { x: 4 } } }],
+    }),
+    'surface.cursor',
+    'x',
+  ],
+  [
+    'spotlight',
+    styled({
+      base: { spotlight: { size: 300, color: 'brand', strength: 0.5 } },
+    }),
+    'surface.cursor',
+    'x',
+  ],
+  ['tag', one('box', { props: { tag: 'ai' } }), 'surface.trigger', 'x'],
+  ['chunk', one('list', { props: { chunk: 3 } }), 'surface.trigger', 'x'],
+  [
+    'showFirst',
+    one('list', { props: { showFirst: true } }),
+    'surface.trigger',
+    'x',
+  ],
+  ['done', button({ done: 'saved' }), 'surface.trigger', 'x'],
+  ['busy', button({ busy: 'saving' }), 'surface.trigger', 'x'],
+  [
+    'bind tag',
+    one('box', { bind: { tag: { from: 'site', field: 'a' } } }),
+    'surface.trigger',
+    'x',
+  ],
 ]
 
 test('a surface refuses what a generated panel must not hold', () => {
@@ -318,6 +380,40 @@ test('a surface refuses what a generated panel must not hold', () => {
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('a date field with no bound is allowed on a surface', () => {
+  const doc = surfaceDoc(
+    n('fm', 'form', {
+      children: [
+        n('x', 'field', {
+          props: { name: 'name', label: 'Day', input: 'date' },
+        }),
+      ],
+    }),
+  )
+  assert.deepEqual(
+    validateSite(doc, surfaceRegistry(), PROFILE).map(p => p.message),
+    [],
+  )
+})
+
+test('pulse and a pattern drift are CSS, and stay allowed', () => {
+  assert.deepEqual(
+    found(
+      surfaceDoc(
+        n('p', 'box', {
+          style: { base: { pulse: { kind: 'ping', ms: 1600 } } },
+        }),
+        n('q', 'box', {
+          props: {
+            pattern: { tile: 'dots', color: 'brand', strength: 20, drift: 'x' },
+          },
+        }),
+      ),
+    ),
+    [],
+  )
 })
 
 test('plain asset ids stay allowed', () => {
@@ -928,5 +1024,43 @@ test('a profile whose pieces is not a list of texts names nothing', () => {
   assert.equal(
     compileSurface(d, { registry: surfaceRegistry(), profile: bad }).ok,
     false,
+  )
+})
+
+test('on a surface, the surface.* problems come before the generic ones', () => {
+  const piece = found(
+    withPieces([], use(), n('z', 'column', { nonsense: 1 })),
+    { ...PROFILE, pieces: [] },
+  )
+  assert.equal(piece[0][1], 'surface.piece')
+  assert.ok(piece.some(x => x[0] === 'INVALID_NODE'))
+  const tool = found(
+    surfaceDoc(
+      n('d', 'details', {
+        props: { summary: 's' },
+        tool: { name: 'go', description: 'Go.' },
+      }),
+    ),
+  )
+  assert.equal(tool[0][1], 'surface.tool')
+  const kind = found(surfaceDoc(n('k', 'nosuchkind')))
+  assert.equal(kind[0][1], 'surface.kind')
+  assert.ok(kind.some(x => x[0] === 'UNKNOWN_KIND'))
+})
+
+test('a site keeps its action problems after the tree problems', () => {
+  const p = validateSite(
+    surfaceDoc(
+      n('b', 'button', { action: go, props: { label: 'x' } }),
+      n('z', 'column', { nonsense: 1 }),
+    ),
+    surfaceRegistry(),
+  )
+  assert.deepEqual(
+    p.map(x => [x.code, x.nodeId]),
+    [
+      ['INVALID_NODE', 'z'],
+      ['POLICY_VIOLATION', 'b'],
+    ],
   )
 })

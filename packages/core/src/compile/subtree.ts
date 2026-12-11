@@ -1,6 +1,7 @@
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
-import { BASE_CSS } from '../style/baseCss.ts'
+import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss } from '../style/fonts.ts'
+import { baseGroups } from './baseGroups.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
 import {
   cutProblems,
@@ -100,6 +101,7 @@ function pageWideCss(
   doc: SiteDocument,
   p: ReturnType<typeof prepare>,
   sheet: { css: string; rules: string },
+  site: HtmlNode,
 ): string {
   // `compileStyles` writes the look first and the rules last: the look is what comes before them
   if (!sheet.css.endsWith(sheet.rules))
@@ -107,7 +109,7 @@ function pageWideCss(
   const look = sheet.css.slice(0, sheet.css.length - sheet.rules.length)
   return (
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    BASE_CSS +
+    baseCss(baseGroups(site)) +
     look +
     split(sheet.rules, new Set(p.classOf.values()), false)
   )
@@ -169,10 +171,8 @@ export function compileSubtree(
       { ...options, mode: 'edit' },
       nodeId,
     )
-    const found = elementsFor(
-      siteElement(doc, page, p, { used: false }),
-      nodeId,
-    )
+    const site = siteElement(doc, page, p, { used: false })
+    const found = elementsFor(site, nodeId)
     const used = new Set<string>()
     for (const e of found) classesOf(e, used)
     const sheet = p.sheet()
@@ -180,7 +180,7 @@ export function compileSubtree(
       ok: true,
       html: found.map(writeHtml).join(''),
       css: split(sheet.rules, used, true),
-      pageCss: pageWideCss(doc, p, sheet),
+      pageCss: pageWideCss(doc, p, sheet, site),
       problems: cutProblems(p.over, options.registry.limits.depth),
     }
   } catch (e) {

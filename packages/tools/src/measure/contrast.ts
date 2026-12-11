@@ -226,7 +226,24 @@ function textItems(): Item[] {
         b + win.scrollY,
       ] as Rect,
     }
-    if (sampled) return void items.push({ ...common, fg: toHex(fgc), bg: null })
+    if (sampled) {
+      // A text on a path fills only a band of its box (a ring of words boxes its rings too). Chrome gives each glyph a box: look under the middle of each.
+      // shortcut: a stroke that crosses only the head or foot of the glyphs is not seen; take more of each box if something draws one.
+      const boxes = el.closest('textPath')
+        ? rects.map(
+            q =>
+              [
+                q.left + q.width / 3 + win.scrollX,
+                q.top + q.height / 3 + win.scrollY,
+                q.right - q.width / 3 + win.scrollX,
+                q.bottom - q.height / 3 + win.scrollY,
+              ] as Rect,
+          )
+        : [common.rect]
+      for (const rect of boxes)
+        items.push({ ...common, rect, fg: toHex(fgc), bg: null })
+      return
+    }
     // Colour layers (bottom first) put over white, the browser's canvas.
     let R = 255
     let G = 255

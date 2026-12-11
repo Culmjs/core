@@ -25,7 +25,7 @@ type E = HTMLElement & {
  * Filter, more and turn of one list share its state (`_q` the tag, `_k` the chunks shown, `_f` the place): `draw` is the only writer of which
  * rows show, so a filter keeps the chunk and the place of the rows it keeps, and a new filter starts again at the first chunk.
  * - scheme: a click makes the site light, dark or automatic (`s-scheme-<which>` on `.s-site`, and `color-scheme` on the root), or flips it, and
- *   remembers the choice in `localStorage` under `culm-scheme`, which the script applies again when a page that has a scheme button opens.
+ *   remembers the choice in `localStorage` under `culm-scheme`, which the inline script of `schemeHost.ts` applies again before a page that has a scheme button paints.
  * A button's words are written into its `[data-s-label]` span, so an icon stays. Each trigger is wired once, however often the script runs.
  * Keep it plain: the minified text must stay within the 4,500 byte budget.
  */
@@ -53,10 +53,9 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
     },
     label = (e: Element) => (e.querySelector('[data-s-label]') || e) as E,
     site = d.querySelector('.s-site'),
-    store = (v?: string) => {
+    store = (v: string) => {
       try {
-        if (v) w.localStorage.setItem(KEY, v)
-        return w.localStorage.getItem(KEY)
+        w.localStorage.setItem(KEY, v)
       } catch {
         /* storage blocked */
       }
@@ -84,12 +83,8 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         m = all.filter(r => !q || tags(r).includes(' ' + q + ' ')),
         n = +ga(t, 'data-s-chunk'),
         b = t._b!,
-        size = Math.min(
-          m.length,
-          n && b.some(x => x[1] == 'more' || x[1] == 'turn')
-            ? n * (t._k || 1)
-            : m.length,
-        )
+        k = b.some(x => x[1] != 'filter'),
+        size = Math.min(m.length, n && k ? n * (t._k || 1) : m.length)
       all.forEach(r => sh(r, true))
       for (let i = 0; i < size; i++) {
         const r = m[((t._f || 0) + i) % m.length]
@@ -144,14 +139,9 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
       })
     }
   const list = Array.from(d.querySelectorAll<E>('[data-s-on]'))
-  if (site && list.some(e => ga(e, 'data-s-on').includes(':scheme:'))) {
-    const v = store()
-    paint(
-      v == 'light' || v == 'dark' || v == 'auto'
-        ? v
-        : /s-scheme-(\w+)/.exec(site.className)![1],
-    )
-  }
+  // the choice is already on the page (the inline scheme script ran before paint), so the buttons only learn from the class
+  if (site && list.some(e => ga(e, 'data-s-on').includes(':scheme:')))
+    paint(/s-scheme-(\w+)/.exec(site.className)![1])
   list.forEach(el => {
     if (el._u) return
     el._u = 1

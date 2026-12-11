@@ -10,6 +10,7 @@ import {
   sleep,
   snapshot,
   until,
+  WEBMCP_FLAGS,
 } from './fixtures/site.ts'
 
 const DELETE =
@@ -17,7 +18,7 @@ const DELETE =
 
 async function browser(t: TestContext, initScript?: string) {
   const b = await openBrowser({
-    addArgs: ['--enable-features=WebMCPTesting'],
+    addArgs: [...WEBMCP_FLAGS],
     initScript,
   })
   assert.ok(b.ok, JSON.stringify(b))

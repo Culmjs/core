@@ -125,10 +125,13 @@ function siteVars(
     /var\(--s-c-([a-z0-9-]+)\)/g,
   )
   for (const c of s.colors.filter(
-    x => colorIds.has(x.id) && SITE_HEX.test(x.value),
+    x =>
+      colorIds.has(x.id) &&
+      SITE_HEX.test(x.value) &&
+      (x.darkValue === undefined || SITE_HEX.test(x.darkValue)),
   )) {
     light.push(`--s-c-${c.id}:${c.value}`)
-    const d = darkOf(look, c.value)
+    const d = c.darkValue ?? darkOf(look, c.value)
     if (d.toLowerCase() !== c.value.toLowerCase())
       dark.push(`--s-c-${c.id}:${d}`)
   }
@@ -140,7 +143,11 @@ function siteVars(
       d = deep(siteColors(look).dark)
     const ok = (x: string[]) => x.every(c => HEX.test(c))
     if (ok(l)) light.push(`--s-deep:${l[0]}`, `--s-on-deep:${l[1]}`)
-    if (ok(d) && d[0] !== l[0])
+    // a chosen dark ink or background is written even when the deep stays the light one
+    if (
+      ok(d) &&
+      (d[0] !== l[0] || (d[1] !== l[1] && (look.darkInk || look.darkBg)))
+    )
       dark.push(`--s-deep:${d[0]}`, `--s-on-deep:${d[1]}`)
   }
   return { light, dark }
@@ -453,6 +460,9 @@ export const HEX = /^#[0-9a-f]{6}$/i
 /** The optional tokens a look can carry, in one place for the type's other readers (the save check, the catalog import, the merge of an edited look). */
 export const LOOK_TOKENS = [
   'accent',
+  'darkBg',
+  'darkInk',
+  'darkBrand',
   'labelFont',
   'edge',
   'shadow',
@@ -512,6 +522,8 @@ export function badTokens(look: Record<string, unknown>): string[] {
     if (v === undefined) return false
     if (k in LOOK_VOCAB)
       return !LOOK_VOCAB[k as keyof typeof LOOK_VOCAB].includes(v as string)
+    if (k === 'darkBg' || k === 'darkInk' || k === 'darkBrand')
+      return typeof v !== 'string' || !HEX.test(v)
     if (k === 'labelFont') return !isFontRef(v)
     if (k === 'edge')
       return !(
@@ -539,6 +551,9 @@ export function checkLook(look: Look): string[] {
     ink: look.ink,
     bg: look.bg,
     ...(look.accent !== undefined ? { accent: look.accent } : {}),
+    ...(look.darkBg !== undefined ? { darkBg: look.darkBg } : {}),
+    ...(look.darkInk !== undefined ? { darkInk: look.darkInk } : {}),
+    ...(look.darkBrand !== undefined ? { darkBrand: look.darkBrand } : {}),
   }
   const bad = Object.entries(colors)
     .filter(([, v]) => typeof v !== 'string' || !HEX.test(v))

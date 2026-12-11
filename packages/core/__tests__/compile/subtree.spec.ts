@@ -240,6 +240,27 @@ test('pageCss gains the tooltip block with the first tooltip, and is unchanged b
   assert.ok(!tip.css.includes('data-tip'))
 })
 
+test("pageCss carries the form group once the page has a form, and the page's own css holds it too", () => {
+  const form = node('fm', 'form', [
+    { ...node('fe', 'field'), props: { name: 'email', label: 'Email' } },
+  ])
+  const before = compileSubtree(siteWith([text('a', 'Hi')]), 'home', 'a', {
+    registry,
+  })
+  const after = compileSubtree(siteWith([text('a', 'Hi'), form]), 'home', 'a', {
+    registry,
+  })
+  assert.ok(before.ok && after.ok)
+  assert.ok(!before.pageCss.includes('.s-trap'))
+  assert.ok(after.pageCss.includes('.s-trap'))
+  assert.ok(!after.css.includes('.s-trap'))
+  const page = compilePage(siteWith([text('a', 'Hi'), form]), 'home', {
+    registry,
+    mode: 'edit',
+  })
+  assert.ok(page.ok && page.css.includes('.s-trap'))
+})
+
 test('pageCss is the rules of the compilePage css that name no node class, in order', () => {
   const tip = text('tp', 'Hi', {
     props: { level: 'p', runs: [{ text: 'Hi' }], tip: 'Help' },

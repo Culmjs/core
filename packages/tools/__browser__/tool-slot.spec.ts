@@ -55,12 +55,17 @@ async function build(dir: string) {
 
 const META = /<meta http-equiv="Content-Security-Policy" content="[^"]*">/
 /**
- * A page without what tools add: the table, the marks, the tool script tag, the `data-n` value and the policy tag, and the live
+ * A page without what tools add: the table, the marks, the tool script tag, the `data-n` value, the policy tag and the nav tag (a page loaded in full has none), and the live
  * row ceilings, which fall because the table and the tag take two of the page's elements (Component 5).
  */
 const strip = (html: string) =>
   html
     .replace(META, '')
+    // a page that loads the tool script keeps every base rule group (beta.4 B2): the tools-off page may hold fewer
+    .replace(
+      /:where\(\*,\*::before,\*::after\)\{box-sizing:border-box\}.*?font:500 14px\/1\.4 system-ui,sans-serif\}/,
+      '',
+    )
     .replace(/ data-l-max="\d+"/g, ' data-l-max=""')
     .replace(/ data-n="[^"]*"/, ' data-n=""')
     .replace(TABLE, '')
@@ -69,6 +74,11 @@ const strip = (html: string) =>
       '',
     )
     .replace(/ data-tf?="[^"]*"/g, '')
+    // a page loaded in full never swaps, so the tools-on page does not load the file the tools-off page does
+    .replace(
+      /<script defer src="\/_culm\/nav\.js" integrity="[^"]*"><\/script>/,
+      '',
+    )
 const TABLE =
   /<script type="application\/json" id="culm-tools">([^<]*)<\/script>/
 /** The table as shipped: its tool names and its bytes. */

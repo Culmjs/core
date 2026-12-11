@@ -217,10 +217,13 @@ export function drifting(
       )
       .concat(p.color === 'gradient' ? ['0 0'] : [])
       .join(',')
+  const [from, to] = [at(false), at(true)]
+  // an axis the lines do not run along moves nothing: no keyframes, the plain background
+  if (from === to) return undefined
   return {
     bg: withGradient(layers.map(l => l.css).join(', '), p.color),
-    from: at(false),
-    to: at(true),
+    from,
+    to,
   }
 }
 

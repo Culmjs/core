@@ -156,7 +156,7 @@ const hand = (
   writeFileSync(p, t.replace(from, to))
 }
 
-test('a hand edit becomes one outside revision on the next apply, and that apply is REVISION_CONFLICT', async () => {
+test('a hand edit is named by head as the next revision and recorded as outside by the next apply', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision
   assert.ok(
@@ -164,27 +164,161 @@ test('a hand edit becomes one outside revision on the next apply, and that apply
   )
   hand(dir, 'Mine', 'Hand')
   const seen = await headOf(store)
-  assert.equal(seen.revision, r0 + 1, 'head does not record the edit')
+  assert.equal(
+    seen.revision,
+    r0 + 2,
+    'head names the edit as the next revision',
+  )
+  assert.ok(!existsSync(join(dir, `.culm/revisions/${r0 + 2}.json`)))
+  // before any apply, that revision reads as the document head holds
+  assert.deepEqual(await store.get(SITE, r0 + 2), seen.doc)
   const r = await apply(
     store,
     registry,
     req(r0 + 1, 'b', [set('a1', 'X', { page: 'about' })]),
   )
   assert.equal(codeOf(r), 'REVISION_CONFLICT')
-  const now = await headOf(store)
-  assert.equal(now.revision, r0 + 2)
-  const rec = JSON.parse(
-    readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
-  )
-  assert.equal(rec.by, 'outside')
   assert.equal(await store.replay(SITE, 'b'), undefined)
-  assert.deepEqual(await store.get(SITE, r0 + 2), now.doc)
+  assert.equal((await headOf(store)).revision, r0 + 2)
   const ok = await apply(
     store,
     registry,
     req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
   )
   assert.ok(ok.ok && ok.revision === r0 + 3)
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
+  )
+  assert.equal(rec.by, 'outside')
+  assert.deepEqual(await store.get(SITE, r0 + 2), seen.doc)
+})
+
+test('the base head named for a hand edit is applied on top of it', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  assert.equal(named, r0 + 2)
+  const ok = await apply(
+    store,
+    registry,
+    req(named, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === r0 + 3, JSON.stringify(ok))
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
+  )
+  assert.equal(rec.by, 'outside')
+  assert.ok(readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'))
+})
+
+test('a second hand edit after head named the first one makes the apply REVISION_CONFLICT', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  assert.equal((await headOf(store)).revision, r0 + 2)
+  hand(dir, 'Hand', 'Again')
+  const r = await apply(
+    store,
+    registry,
+    req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.equal(codeOf(r), 'REVISION_CONFLICT')
+  assert.equal(await store.replay(SITE, 'b'), undefined)
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+  // the number named for the first edit never names the second
+  assert.equal(await store.get(SITE, r0 + 2), undefined)
+  const now = (await headOf(store)).revision
+  assert.ok(now > r0 + 2)
+  const ok = await apply(
+    store,
+    registry,
+    req(now, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === now + 1)
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${now}.json`), 'utf8'),
+  )
+  assert.equal(rec.by, 'outside')
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+})
+
+test('a hand save read after head named an earlier one applies at once, and the earlier number stays refused', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const first = (await headOf(store)).revision
+  hand(dir, 'Hand', 'Again')
+  const second = (await headOf(store)).revision
+  assert.notEqual(second, first)
+  const ok = await apply(
+    store,
+    registry,
+    req(second, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === second + 1, JSON.stringify(ok))
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+  const stale = await apply(
+    store,
+    registry,
+    req(first, 'c', [set('a1', 'Y', { page: 'about' })]),
+  )
+  assert.equal(codeOf(stale), 'REVISION_CONFLICT')
+})
+
+test('a save between the read and the commit of a named hand edit is REVISION_CONFLICT, read again', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  const held: SiteStore = {
+    ...store,
+    commit: async (s, c) => (hand(dir, 'Hand', 'Again'), store.commit(s, c)),
+  }
+  const r = await apply(
+    held,
+    registry,
+    req(named, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.equal(codeOf(r), 'REVISION_CONFLICT')
+  assert.deepEqual(r.ok ? [] : r.problems.slice(1), [
+    {
+      code: 'REVISION_CONFLICT',
+      message: 'The folder changed again after it was read; read it again.',
+      path: 'baseRevision',
+    },
+  ])
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+  const now = (await headOf(store)).revision
+  assert.ok(
+    (
+      await apply(
+        store,
+        registry,
+        req(now, 'c', [set('a1', 'X', { page: 'about' })]),
+      )
+    ).ok,
+  )
 })
 
 test('several hand saves between two batches are one outside revision', async () => {
@@ -201,9 +335,11 @@ test('several hand saves between two batches are one outside revision', async ()
     'REVISION_CONFLICT',
   )
   assert.equal((await headOf(store)).revision, r0 + 2)
+  const ok = await apply(store, registry, req(r0 + 2, 'b', [set('t1', 'Z')]))
+  assert.ok(ok.ok && ok.revision === r0 + 3)
   assert.deepEqual(
     readdirSync(join(dir, '.culm/revisions')).sort(),
-    [r0, r0 + 1, r0 + 2].map(n => `${n}.json`),
+    [r0, r0 + 1, r0 + 2, r0 + 3].map(n => `${n}.json`),
   )
 })
 
@@ -950,4 +1086,364 @@ test('setSite turns centreMaxWidth off on a folder site, and on again', async ()
     !readFileSync(join(dir, 'site.json'), 'utf8').includes('centreMaxWidth'),
   )
   assert.ok((await flag(n + 2, 'c', true)).ok)
+})
+
+test('two applies that read a named hand edit, then a second save: neither writes over the save, and a new read applies', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  // both applies read the edit before the second save lands, then commit
+  let reads = 0
+  let read!: () => void
+  let go!: () => void
+  const bothRead = new Promise<void>(r => (read = r))
+  const gate = new Promise<void>(r => (go = r))
+  const held: SiteStore = {
+    ...store,
+    head: async s => {
+      const h = await store.head(s)
+      if (++reads === 2) read()
+      return h
+    },
+    commit: async (s, c) => (await gate, store.commit(s, c)),
+  }
+  const a = apply(
+    held,
+    registry,
+    req(named, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  const b = apply(
+    held,
+    registry,
+    req(named, 'c', [set('a1', 'Y', { page: 'about' })]),
+  )
+  await bothRead
+  hand(dir, 'Hand', 'Again')
+  go()
+  const done = await Promise.all([a, b])
+  assert.deepEqual(
+    done.map(r => r.ok),
+    [false, false],
+  )
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+  const now = (await headOf(store)).revision
+  const ok = await apply(
+    store,
+    registry,
+    req(now, 'd', [set('a1', 'Z', { page: 'about' })]),
+  )
+  assert.ok(ok.ok, JSON.stringify(ok))
+  assert.ok(
+    readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Again'),
+  )
+})
+
+test('a revision head named for a hand edit that was undone reads as nothing', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  assert.equal((await headOf(store)).revision, r0 + 2)
+  assert.ok(await store.get(SITE, r0 + 2))
+  hand(dir, 'Hand', 'Mine')
+  assert.equal(await store.get(SITE, r0 + 2), undefined)
+  assert.equal((await headOf(store)).revision, r0 + 1)
+  // a folder with no history: the number head named before a save
+  const plain = await project(two())
+  const s2 = await fileStore(plain.dir, plain.registry)
+  const n1 = (await headOf(s2)).revision
+  assert.ok(await s2.get(SITE, n1))
+  hand(plain.dir, 'One', 'Saved')
+  const n2 = (await headOf(s2)).revision
+  assert.notEqual(n2, n1)
+  assert.equal(await s2.get(SITE, n1), undefined)
+  assert.ok(await s2.get(SITE, n2))
+})
+
+test("the server's own file is edited under the lock from the file as it is, and a save after that read refuses the commit", async () => {
+  let save = false
+  const { dir, store } = await open(two(), {
+    after: n => {
+      if (save && n === 3)
+        writeFileSync(
+          join(dir, 'culm.json'),
+          '{\n  "plugins": [],\n  "out": "site"\n}\n',
+        )
+    },
+  })
+  const own = (css: number) => ({
+    path: 'culm.json',
+    edit: (t: string) =>
+      t.replace('"out"', `"limits": { "css": ${css} },\n  "out"`),
+  })
+  const commit = async (key: string, css: number) => {
+    const h = await headOf(store)
+    return store.commit(SITE, {
+      expected: h.revision,
+      doc: h.doc,
+      key,
+      request: key,
+      result: {
+        ok: true,
+        revision: 0,
+        created: [],
+        changed: [],
+        pages: [],
+        notes: [],
+      },
+      own: own(css),
+    } as Parameters<SiteStore['commit']>[1])
+  }
+  const r0 = (await headOf(store)).revision
+  const ok = await commit('l1', 24000)
+  assert.ok(ok.ok && ok.revision === r0 + 1, JSON.stringify(ok))
+  assert.match(readFileSync(join(dir, 'culm.json'), 'utf8'), /"css": 24000/)
+  assert.equal((await headOf(store)).revision, r0 + 1)
+  save = true
+  const late = await commit('l2', 30000)
+  assert.equal(late.ok ? 'ok' : late.code, 'SOURCE_CONFLICT')
+  assert.equal(
+    readFileSync(join(dir, 'culm.json'), 'utf8'),
+    '{\n  "plugins": [],\n  "out": "site"\n}\n',
+  )
+})
+
+test("a commit of the server's own file that fails after the write puts the file back, unless a person saved it since", async () => {
+  for (const later of [false, true]) {
+    let fail = false
+    let dir = ''
+    const o = await open(two(), {
+      after: n => {
+        if (!fail || n !== 7) return
+        fail = false
+        if (later)
+          writeFileSync(
+            join(dir, 'culm.json'),
+            '{\n  "plugins": [],\n  "out": "site"\n}\n',
+          )
+        throw new Error('disk full')
+      },
+    })
+    dir = o.dir
+    const before = readFileSync(join(dir, 'culm.json'), 'utf8')
+    const h = await headOf(o.store)
+    fail = true
+    await assert.rejects(
+      o.store.commit(SITE, {
+        expected: h.revision,
+        doc: h.doc,
+        key: 'l',
+        request: 'l',
+        result: {
+          ok: true,
+          revision: 0,
+          created: [],
+          changed: [],
+          pages: [],
+          notes: [],
+        },
+        own: {
+          path: 'culm.json',
+          edit: (t: string) =>
+            t.replace('"out"', '"limits": { "css": 24000 },\n  "out"'),
+        },
+      } as Parameters<SiteStore['commit']>[1]),
+      /disk full/,
+    )
+    assert.equal(
+      readFileSync(join(dir, 'culm.json'), 'utf8'),
+      later ? '{\n  "plugins": [],\n  "out": "site"\n}\n' : before,
+      later ? 'the later save is kept' : 'the ceiling is put back',
+    )
+    // the save is a hand edit, named as the next revision
+    assert.equal((await headOf(o.store)).revision, h.revision + (later ? 1 : 0))
+  }
+})
+
+test('a save during the publication, of a file the commit writes or of culm.json, refuses it: what was written is put back and the save is kept', async () => {
+  const SAVED = '{\n  "plugins": [],\n  "out": "site"\n}\n'
+  for (const [step, what] of [
+    [5, 'page'],
+    [6, 'page'],
+    [5, 'culm.json'],
+    [6, 'culm.json'],
+  ] as const) {
+    let on = false
+    let dir = ''
+    const o = await open(two(), {
+      after: n => {
+        if (!on || n !== step) return
+        on = false
+        if (what === 'culm.json')
+          return writeFileSync(join(dir, 'culm.json'), SAVED)
+        // the target not renamed yet
+        const p = readFileSync(join(dir, 'pages/home.json'), 'utf8').includes(
+          '"One"',
+        )
+          ? 'pages/home.json'
+          : 'pages/about.json'
+        const t = readFileSync(join(dir, p), 'utf8')
+        writeFileSync(join(dir, p), t.replace(/"(One|Two)"/, '"Saved"'))
+      },
+    })
+    dir = o.dir
+    const r0 = (await headOf(o.store)).revision
+    on = true
+    const r = await apply(o.store, o.registry, both(r0, 'k'))
+    assert.equal(codeOf(r), 'SOURCE_CONFLICT', `${what} ${step}`)
+    const home = readFileSync(join(dir, 'pages/home.json'), 'utf8')
+    const about = readFileSync(join(dir, 'pages/about.json'), 'utf8')
+    assert.ok(
+      !home.includes('"A"') && !about.includes('"B"'),
+      `${what} ${step}`,
+    )
+    if (what === 'culm.json') {
+      assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), SAVED)
+      assert.ok(home.includes('"One"') && about.includes('"Two"'))
+    } else assert.ok((home + about).includes('"Saved"'), `${what} ${step}`)
+    assert.equal(await o.store.replay(SITE, 'k'), undefined)
+    assert.ok(!readdirSync(join(dir, '.culm')).includes('journal.json'))
+    const now = (await headOf(o.store)).revision
+    assert.ok(
+      (await apply(o.store, o.registry, both(now, 'k2'))).ok,
+      `${what} ${step}`,
+    )
+  }
+})
+
+test('a number one store named for a hand save is refused once another store has committed under it', async () => {
+  const { dir, registry, store: a } = await open(two())
+  const b = await fileStore(dir, registry)
+  const r0 = (await headOf(a)).revision
+  assert.ok((await apply(a, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok)
+  hand(dir, 'Mine', 'Hand')
+  await headOf(a)
+  hand(dir, 'Hand', 'Again')
+  const seenByA = (await headOf(a)).revision
+  // the other store had not read the first save, so it names the second by the next number
+  const m = (await headOf(b)).revision
+  assert.ok(
+    (await apply(b, registry, req(m, 'b', [set('a1', 'B', { page: 'about' })])))
+      .ok,
+  )
+  // a reader of a's number did not see b's write
+  const stale = await apply(
+    a,
+    registry,
+    req(seenByA, 'c', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.equal(codeOf(stale), 'REVISION_CONFLICT')
+  assert.ok(readFileSync(join(dir, 'pages/about.json'), 'utf8').includes('"B"'))
+  // nor does a read of that number, for a diff or a restore, return b's document as if it were the save a named
+  assert.ok((await b.get('', seenByA)) !== undefined)
+  assert.equal(await a.get('', seenByA), undefined)
+  const now = (await headOf(a)).revision
+  assert.ok(
+    (
+      await apply(
+        a,
+        registry,
+        req(now, 'd', [set('a1', 'Y', { page: 'about' })]),
+      )
+    ).ok,
+  )
+})
+
+test("a hand save that was named and then undone does not rename the store's own next commit, nor lend it its number", async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  const r1 = r0 + 1
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  assert.equal(named, r1 + 1)
+  hand(dir, 'Hand', 'Mine')
+  assert.equal((await headOf(store)).revision, r1)
+  const ok = await apply(
+    store,
+    registry,
+    req(r1, 'b', [set('a1', 'B', { page: 'about' })]),
+  )
+  // the next commit takes a number above the one named for the hand save
+  assert.ok(ok.ok && ok.revision === named + 1, JSON.stringify(ok))
+  assert.equal((await headOf(store)).revision, named + 1)
+  // a request that read the hand save is stale, whatever its key
+  const stale = await apply(
+    store,
+    registry,
+    req(named, 'z', [set('a1', 'Z', { page: 'about' })]),
+  )
+  assert.equal(codeOf(stale), 'REVISION_CONFLICT')
+  assert.ok(
+    (
+      await apply(
+        store,
+        registry,
+        req(named + 1, 'c', [set('a1', 'C', { page: 'about' })]),
+      )
+    ).ok,
+  )
+})
+
+test('on a folder with no history, a number one store named is refused once another store commits other files under it', async () => {
+  const { dir, registry } = await project(two())
+  const a = await fileStore(dir, registry, { now: () => 1_000_900 })
+  const b = await fileStore(dir, registry, { now: () => 1_001_100 })
+  const nb = (await headOf(b)).revision
+  hand(dir, 'Two', 'Hand', 'pages/about.json')
+  const na = (await headOf(a)).revision
+  const ok = await apply(a, registry, req(na, 'a', [set('t1', 'A')]))
+  assert.ok(ok.ok && ok.revision === nb, JSON.stringify([ok, nb]))
+  const stale = await apply(
+    b,
+    registry,
+    req(nb, 'b', [set('a1', 'B', { page: 'about' })]),
+  )
+  assert.equal(codeOf(stale), 'REVISION_CONFLICT')
+  assert.ok(
+    readFileSync(join(dir, 'pages/about.json'), 'utf8').includes('Hand'),
+  )
+})
+
+test('a conflict during the publication puts back only the files the commit renamed: a save of the planned bytes into a file it had not reached is kept', async () => {
+  // the bytes the batch writes, from the same batch on a copy
+  const ref = await open(two())
+  const rr = (await headOf(ref.store)).revision
+  assert.ok((await apply(ref.store, ref.registry, both(rr, 'k'))).ok)
+  const planned = ['pages/home.json', 'pages/about.json'].map(p => [
+    p,
+    readFileSync(join(ref.dir, p), 'utf8'),
+  ])
+  let on = false
+  let dir = ''
+  const o = await open(two(), {
+    after: n => {
+      if (!on || n !== 5) return
+      on = false
+      for (const [p, t] of planned) writeFileSync(join(dir, p), t)
+      writeFileSync(
+        join(dir, 'culm.json'),
+        '{\n  "plugins": [],\n  "out": "site"\n}\n',
+      )
+    },
+  })
+  dir = o.dir
+  const r0 = (await headOf(o.store)).revision
+  on = true
+  assert.equal(
+    codeOf(await apply(o.store, o.registry, both(r0, 'k'))),
+    'SOURCE_CONFLICT',
+  )
+  for (const [p, t] of planned)
+    assert.equal(readFileSync(join(dir, p), 'utf8'), t, p)
 })
