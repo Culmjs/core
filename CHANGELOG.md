@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **The MCP Apps frame ceiling (`FRAME_SOURCE`) is 11,200 bytes**, up from 11,000, so that the frame can measure its body and shrink.
 - **The tool script ceiling (`toolScript`, `TOOL_SCRIPT_MAX`) is 3,456 bytes**, up from 3,200, so that the script can leave out a tool behind an open modal or an inert subtree.
 - **An act or island setting is refused when a number has `min` above `max`, or a select has an empty value or two options of one value.** A setting that beta.4 accepted with either is now an `INVALID_NODE` problem at `settings.<i>.min` or `.options` (and at `acts.<i>.input.<j>` for an act input).
 - **The surface client bundle ceiling is 140,150 bytes**, up from 140,090. `client.js` is 140,135 bytes Brotli after a dark page declared its scheme, a menu's current rule gained weight and the Markdown twin parted adjacent inline elements.

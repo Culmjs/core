@@ -439,7 +439,7 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 10
   )
 })
 
-test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 11,000 bytes', async t => {
+test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 11,200 bytes', async t => {
   assert.equal(
     readFileSync(
       new URL('../../packages/surface/src/frameSource.ts', import.meta.url),
@@ -456,7 +456,7 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
   const { MCP_APPS_ACTION_TOOL } =
     await import('../../packages/surface/src/mcpApps.ts')
   assert.ok(FRAME_SOURCE.includes(`"${MCP_APPS_ACTION_TOOL}"`))
-  assert.ok(bytes <= 11_000, `${bytes} bytes`)
+  assert.ok(bytes <= 11_200, `${bytes} bytes`)
   assert.match(FRAME_SOURCE, /^<!doctype html><meta charset=utf-8><title>/)
   // one inline module, no other script, nothing fetched
   assert.equal(FRAME_SOURCE.match(/<script/gi)?.length, 1)
