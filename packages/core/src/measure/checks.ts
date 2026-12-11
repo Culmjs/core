@@ -654,6 +654,8 @@ export function runChecks(input: Input): Finding[] {
       }
     }
 
+    // The edge a line of text starts from: the left on a ltr page, the right on a rtl one.
+    const start = (b: Box) => (dir === 'rtl' ? right(b) : b.x)
     // Siblings: overlap, alignment, symmetry and stacked rows.
     for (const [parent, ids] of kids) {
       if (widgets.get(parent)?.kind === 'shape') continue
@@ -711,19 +713,19 @@ export function runChecks(input: Input): Finding[] {
         if (parent !== root.id && lefts.length > 1) {
           const count = new Map<number, number>()
           for (const m of lefts)
-            count.set(px(m.box.x), (count.get(px(m.box.x)) ?? 0) + 1)
+            count.set(px(start(m.box)), (count.get(px(start(m.box))) ?? 0) + 1)
           const edge = [...count].reduce((best, e) =>
             e[1] > best[1] ? e : best,
           )[0]
-          const ref = lefts.find(m => px(m.box.x) === edge)!
-          const off = lefts.filter(m => Math.abs(m.box.x - edge) > T.align)
+          const ref = lefts.find(m => px(start(m.box)) === edge)!
+          const off = lefts.filter(m => Math.abs(start(m.box) - edge) > T.align)
           if (off.length)
             add(
               'alignment',
               [ref.id, ...off.map(m => m.id)],
-              px(Math.max(...off.map(m => Math.abs(m.box.x - edge)))),
-              `left edges within ${T.align} px of the usual edge (${edge} px)`,
-              `In ${label(parent)} ${on}, ${off.map(m => `${label(m.id)} starts at ${px(m.box.x)} px`).join(', ')} while ${label(ref.id)} starts at ${edge} px.`,
+              px(Math.max(...off.map(m => Math.abs(start(m.box) - edge)))),
+              `${dir === 'rtl' ? 'right' : 'left'} edges within ${T.align} px of the usual edge (${edge} px)`,
+              `In ${label(parent)} ${on}, ${off.map(m => `${label(m.id)} starts at ${px(start(m.box))} px`).join(', ')} while ${label(ref.id)} starts at ${edge} px.`,
             )
         }
       } else {
@@ -1015,6 +1017,7 @@ export function runChecks(input: Input): Finding[] {
       const said = runs
         .map(r => r.text ?? '')
         .join('')
+        .replace(/\p{M}/gu, '') // the probe counts a mark's glyph with its letter's
         .replace(/\s+/g, ' ')
       // a word that fills as much as the longest line is a poster line, not a leftover
       const lone =
@@ -1033,7 +1036,6 @@ export function runChecks(input: Input): Finding[] {
 
     // The header and the footer start where the sections' text starts.
     if (L.layout !== 'phone') {
-      const start = (b: Box) => (dir === 'rtl' ? right(b) : b.x)
       const count = new Map<number, number>()
       for (const s of secs) {
         const ink = textInk(s.id)
@@ -1190,7 +1192,11 @@ export function runChecks(input: Input): Finding[] {
     // Headings in reading order on desktop.
     const heads = L.nodes
       .filter(n => n.box && /^h[1-6]$/.test(n.tag))
-      .sort((a, c) => a.box!.y - c.box!.y || a.box!.x - c.box!.x)
+      .sort(
+        (a, c) =>
+          a.box!.y - c.box!.y ||
+          (dir === 'rtl' ? start(c.box!) - start(a.box!) : a.box!.x - c.box!.x),
+      )
     heads.forEach((h, i) => {
       const prev = heads[i - 1]
       if (prev && Number(h.tag[1]) > Number(prev.tag[1]) + 1)

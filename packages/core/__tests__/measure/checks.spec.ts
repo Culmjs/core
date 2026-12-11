@@ -2413,3 +2413,51 @@ test('orphan-heading: a one-word last line as long as the longest line is not an
   )
   assert.deepEqual(ids(at("KINETIK '26", 3, 7), 'orphan-heading'), ['h'])
 })
+
+/** The same page mirrored for a right-to-left reader: x becomes W - right. */
+const mirror = (nodes: NodeRaw[], width = 1280): NodeRaw[] =>
+  nodes.map(n =>
+    n.box ? { ...n, box: { ...n.box, x: width - n.box.x - n.box.w } } : n,
+  )
+
+test('rtl twin reports what ltr reports', () => {
+  const both = (root: Node, nodes: NodeRaw[], check: string) => [
+    ids(run([desk(nodes)], root), check),
+    ids(run([desk(mirror(nodes))], root, { dir: 'rtl' }), check),
+  ]
+  // alignment: start edges 120 and 126 differ by 6, 120 and 123 by 3, whatever the widths
+  const align = page(w('column', 'sec', [w('text', 'a'), w('text', 'b')]))
+  const at = (x: number) => [
+    nr('sec', b(80, 0, 1120, 400)),
+    nr('a', b(120, 0, 400, 40)),
+    nr('b', b(x, 60, 300, 40)),
+  ]
+  assert.deepEqual(both(align, at(126), 'alignment'), [['a,b'], ['a,b']])
+  assert.deepEqual(both(align, at(123), 'alignment'), [[], []])
+  // heading-order: two headings on one row are read from the start side
+  const heads = page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h3'))
+  const row = [
+    nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+    nr('b', b(700, 0, 400, 40), { tag: 'h3' }),
+  ]
+  assert.deepEqual(both(heads, row, 'heading-order'), [['a,b'], ['a,b']])
+})
+
+test('tashkeel does not orphan a heading', () => {
+  // the last line is "و بَرّ": 4 glyphs and two words, but 5 code units with the shadda and fatha
+  const at = (words: string) =>
+    run(
+      [
+        desk([
+          nr('h', b(80, 0, 400, 100), {
+            tag: 'h2',
+            text: { lines: 2, longest: 10, last: 4, size: 32, weight: 700 },
+          }),
+        ]),
+      ],
+      page(heading('h', words)),
+      { dir: 'rtl' },
+    )
+  assert.deepEqual(ids(at('ذهب الولد إلى و بَرّ'), 'orphan-heading'), [])
+  assert.deepEqual(ids(at('ذهب الولد كِتَابٌ'), 'orphan-heading'), ['h'])
+})
