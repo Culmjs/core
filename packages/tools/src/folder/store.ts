@@ -897,17 +897,30 @@ export async function fileStore(
           /** What culm.json holds now: as loaded, or this commit's own edit once it is renamed. */
           let cfg = was.get('culm.json') ?? null
           const done = new Set<string>()
-          /** What `p` reads now: as loaded, or, for a shader link that now ends at a file this commit renamed, that file's new text. */
+          const at = (p: string) =>
+            realpath(join(dir, p)).catch(() => undefined)
+          /** Where each shader path ended when this loop began, and which of them were links then: only a link that ended where a
+           * file this commit renamed did, and still ends at it, may read that file's new text; a link made since is a person's save. */
+          const start = new Map<string, string | undefined>()
+          const links = new Set<string>()
+          for (const [p] of steps)
+            if (shaderPath(p)) {
+              start.set(p, await at(p))
+              if (
+                (
+                  await lstat(join(dir, p)).catch(() => undefined)
+                )?.isSymbolicLink()
+              )
+                links.add(p)
+            }
           const expected = async (p: string) => {
-            const at =
-              shaderPath(p) && done.size
-                ? await realpath(join(dir, p)).catch(() => undefined)
-                : undefined
-            if (at)
+            const now0 = links.has(p) && start.get(p) ? await at(p) : undefined
+            if (now0)
               for (const d of done)
                 if (
                   writes[d] !== undefined &&
-                  at === (await realpath(join(dir, d)).catch(() => undefined))
+                  start.get(d) === start.get(p) &&
+                  (await at(d)) === now0
                 )
                   return writes[d]
             return was.get(p) ?? null

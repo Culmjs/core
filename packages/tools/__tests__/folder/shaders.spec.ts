@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import {
   mkdir,
   readFile,
@@ -576,3 +576,46 @@ for (const [target, alias] of [
     assert.equal(after['effects/mist.frag'], before['effects/mist.frag'])
     assert.equal(after['effects/cloud.frag'], before['effects/cloud.frag'])
   })
+
+test('a link a person makes during a restore, to a shader the restore renamed already, refuses it and is kept', async () => {
+  const dir = await copyFixture('site-basic')
+  await gpuFolder(dir, true)
+  const { registry } = await openProject(dir)
+  let relink = false
+  const effects = join(dir, 'effects')
+  const store = await fileStore(dir, registry, {
+    after: n => {
+      if (n !== 6 || !relink) return
+      relink = false
+      rmSync(join(effects, 'cloud.frag'))
+      symlinkSync('mist.frag', join(effects, 'cloud.frag'))
+    },
+  })
+  const first = await store.head('s')
+  assert.ok('doc' in first)
+  const cloud = { ...mist, name: 'cloud', source: '// cloud\n' + mist.source }
+  const saved = await apply(store, registry, {
+    site: 's',
+    key: 'both',
+    baseRevision: first.revision,
+    ops: [{ ...define, effect: cloud }, attach],
+  })
+  assert.ok(saved.ok, JSON.stringify(saved))
+  // a hand save of both shaders, as regular files
+  await writeFile(join(effects, 'mist.frag'), '// hand mist\n' + mist.source)
+  await writeFile(join(effects, 'cloud.frag'), '// hand cloud\n' + mist.source)
+  const h = await store.head('s')
+  assert.ok('doc' in h)
+  relink = true
+  const r = await restore(store, registry, {
+    site: 's',
+    key: 'restore',
+    to: saved.revision,
+    baseRevision: h.revision,
+  })
+  assert.ok(
+    !r.ok && r.problems[0].code === 'SOURCE_CONFLICT',
+    JSON.stringify(r),
+  )
+  assert.equal(await readlink(join(effects, 'cloud.frag')), 'mist.frag')
+})
