@@ -257,7 +257,7 @@ test('a second hand edit after head named the first one makes the apply REVISION
   assert.ok(ok.ok && ok.revision === r0 + 3)
 })
 
-test('a second hand edit before describe is the one recorded: head names the edit again and an apply on that number is accepted', async () => {
+test('a commit that names the files its caller last read is judged by them, not by the files head named first', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision
   assert.ok(
@@ -266,11 +266,26 @@ test('a second hand edit before describe is the one recorded: head names the edi
   hand(dir, 'Mine', 'Hand')
   assert.equal((await headOf(store)).revision, r0 + 2)
   hand(dir, 'Hand', 'Again')
-  // a client's read (describe) names the edit again; a write's own read does not
-  const again = await store.head(SITE, true)
-  assert.ok('revision' in again && again.revision === r0 + 2)
+  const read = await headOf(store)
+  assert.equal(read.revision, r0 + 2)
+  const saw = (stamp: string | undefined) =>
+    ({
+      ...store,
+      commit: (s, c) => store.commit(s, { ...c, saw: stamp } as never),
+    }) as SiteStore
+  // what it read is not what is there now
+  assert.equal(
+    codeOf(
+      await apply(
+        saw('stale'),
+        registry,
+        req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
+      ),
+    ),
+    'REVISION_CONFLICT',
+  )
   const ok = await apply(
-    store,
+    saw(read.readStamp),
     registry,
     req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
   )

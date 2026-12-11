@@ -98,7 +98,6 @@ export async function folderMcpOptions(
   })
   return {
     store,
-    headForRead: () => store.head('site', true),
     registry: project.registry,
     site: 'site',
     // name and version only: where a plug-in is on disk is not an agent's to read
@@ -145,13 +144,19 @@ export async function folderMcpOptions(
     // culm.json is edited by the store under its lock, from the file as it is then, and recorded as a revision of its own; a person's comments stay
     async setLimits(
       { css }: { css: number },
-      h: { revision: number; doc: SiteDocument; readStamp?: string },
+      h: {
+        revision: number
+        doc: SiteDocument
+        readStamp?: string
+        saw?: string
+      },
     ) {
       let bad = false
       const key = `limits-${randomUUID()}`
       const c = await store.commit('', {
         expected: h.revision,
         ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
+        ...(h.saw !== undefined ? { saw: h.saw } : {}),
         doc: h.doc,
         key,
         request: key,

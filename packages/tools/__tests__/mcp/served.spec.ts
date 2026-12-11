@@ -308,14 +308,14 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
-      write: { description: 967, schema: 2688 },
+      write: { description: 978, schema: 2688 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6687,
+    codexListing: 6698,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -337,7 +337,7 @@ test('first_write_facts: the write description says what a first write needs, an
   )
   assert.match(
     write,
-    /theme\.value keys: brand, ink, bg, headingFont, bodyFont \("google:Family"; a bare name too on a folder site\), corners \(px number or "square"\), dark\./,
+    /theme\.value keys: brand, ink, bg, headingFont, bodyFont, labelFont \("google:Family"; a bare name too on a folder site\), corners \(px number or "square"\), dark\./,
   )
 })
 
@@ -397,7 +397,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [156, 156, 147, 156],
-    'write.description': [967, 961, 870, 967],
+    'write.description': [978, 972, 881, 978],
     'write.schema': [2688, 2610, 2606, 2688],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
@@ -461,7 +461,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1075, 1069, 978, 967],
+    'write.description': [1086, 1080, 989, 978],
     'write.schema': [3472, 3394, 3390, 2688],
     'describe reply': [3756, 3416, 3130, 3713],
   },

@@ -635,6 +635,31 @@ test('theme takes a colour with darkValue: written as a site colour with its dar
   }
 })
 
+test('text presets follow their own font role: a shared font does not tie the body to the heading, and a bodyFont-only theme leaves the headings', async () => {
+  const { write, doc } = await connect()
+  const font = (d: Awaited<ReturnType<typeof doc>>, id: string) =>
+    (d.styles!.text.find(t => t.id === id)!.decl as { font?: string }).font
+  const a = await write([
+    { op: 'theme', value: { headingFont: 'sys:serif', bodyFont: 'sys:serif' } },
+  ])
+  assert.equal(a.error, false, a.text)
+  const before = await doc()
+  const b = await write([{ op: 'theme', value: { headingFont: 'sys:mono' } }])
+  assert.equal(b.error, false, b.text)
+  const d = await doc()
+  assert.equal(d.look.bodyFont, 'sys:serif')
+  for (const id of ['h1', 'h2', 'h3']) assert.equal(font(d, id), 'sys:mono', id)
+  for (const id of ['lead', 'body', 'eyebrow'])
+    assert.equal(font(d, id), font(before, id), id)
+  // a bodyFont-only theme moves the body presets and leaves the headings
+  const c = await write([{ op: 'theme', value: { bodyFont: 'sys:sans' } }])
+  assert.equal(c.error, false, c.text)
+  const e = await doc()
+  for (const id of ['h1', 'h2', 'h3']) assert.equal(font(e, id), 'sys:mono', id)
+  for (const id of ['lead', 'body', 'eyebrow'])
+    assert.equal(font(e, id), 'sys:sans', id)
+})
+
 test('a colour with no name is refused cleanly', async () => {
   const { write } = await connect()
   const r = await write([{ op: 'theme', value: { colors: { '': '#ffffff' } } }])

@@ -251,11 +251,11 @@ export async function writeAtomic(
  */
 /** A commit that also writes one file of the server's own, edited from its text under the lock (`undefined`: the text cannot take the edit, and nothing is written). */
 type OwnCommit = Parameters<SiteStore['commit']>[1] & {
+  /** The `readStamp` of the files the caller last read at `expected`, when that is a hand edit: the commit is refused (`REVISION_CONFLICT`) if the files have changed since. Absent: the files `head` named first. */
+  saw?: string
   own?: { path: string; edit(text: string): string | undefined }
 }
 export type FileStore = SiteStore & {
-  /** `read`: a client reading the folder (describe, find, read), not a write's own read. */
-  head(site: string, read?: boolean): ReturnType<SiteStore['head']>
   commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
 }
 
@@ -574,7 +574,7 @@ export async function fileStore(
 
   // ------------------------------------------------------------------- store
   const store: FileStore = {
-    async head(_site, read = false) {
+    async head() {
       if (await exists(journalPath)) await recover() // another process's half-written commit
       const st = await state()
       if (st.kind === 'bad') return { problems: [st.problem] }
@@ -595,11 +595,7 @@ export async function fileStore(
           return { revision: st.revision, doc: loaded.doc, ...readSet }
         }
         // a hand edit: named as the next revision, which the next commit records; nothing is written here
-        // a client's read names the edit as it is now, so a save since its last read is the one it sees; a write's own read keeps what the client read, and a save after that is a conflict
-        if (
-          outside?.n !== st.revision + 1 ||
-          (read && !sameFiles(files, outside.files))
-        )
+        if (outside?.n !== st.revision + 1)
           outside = { n: st.revision + 1, files }
         seen(outside.n)
         // stamped even without the GPU: a commit that failed on a later save records it under this number, and a second reader of this edit must not pass
@@ -711,7 +707,11 @@ export async function fileStore(
             // the files changed again after `head` named the first edit: the caller read an older document
             const named = outside
             outside = undefined
-            if (named && !sameFiles(hashes(mine), named.files))
+            if (
+              c.saw !== undefined
+                ? c.saw !== stamp(loaded.files)
+                : named && !sameFiles(hashes(mine), named.files)
+            )
               return end<Refusal>({
                 ok: false,
                 code: 'REVISION_CONFLICT',

@@ -166,14 +166,13 @@ function siteOps(
   }
   const look: Obj = { ...objOf('look') }
   const fonts: Obj = { ...objOf('fonts') }
-  /** The font role a theme change moves a text preset to: the preset's own (heading levels, or body), or the role whose old font it names. */
-  const presetRole = (t: { id: string; decl: { font?: unknown } }) => {
+  /** The font role a theme change moves a text preset to, by the preset's id: the heading levels, title and heading follow the heading font, every other preset the body font. */
+  const presetRole = (t: { id: string }) => {
     if (!isObj(theme)) return undefined
-    const own = /^h[1-6]$/.test(t.id) ? 'headingFont' : 'bodyFont'
-    if (theme[own] !== undefined) return own
-    return (['headingFont', 'bodyFont'] as const).find(
-      k => theme[k] !== undefined && t.decl.font === doc.look[k],
-    )
+    const own = /^(h[1-6]|title|heading)$/.test(t.id)
+      ? 'headingFont'
+      : 'bodyFont'
+    return theme[own] !== undefined ? own : undefined
   }
   for (const [role, field] of FONT_ROLES) {
     if (look[field] !== undefined) {

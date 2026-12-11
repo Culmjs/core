@@ -1160,6 +1160,36 @@ test('a second hand save before describe is the one a write is judged against', 
   assert.match(readFileSync(file, 'utf8'), /Saved again/)
 })
 
+test('a read counts for its own session: another session reading the hand save does not stand for it', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = {
+    ...(await folderMcpOptions(dir, await openProject(dir))),
+    jsonOps: true,
+  }
+  const a = await connectClient(createMcpServer(options))
+  const b = await connectClient(createMcpServer(options))
+  const first = await a('write', {
+    baseRevision: (await a('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const file = join(dir, 'pages/home.json')
+  const save = (from: string, to: string) =>
+    writeFileSync(file, readFileSync(file, 'utf8').replace(from, to))
+  save('Mine', 'By hand')
+  const n = (await a('describe')).json.revision as number
+  save('By hand', 'Saved again')
+  assert.equal((await b('describe')).json.revision, n)
+  const ops = [{ op: 'update', id: 'intro', text: 'After' }]
+  // A read the first save, B the second: A's write is refused, B's lands
+  const lost = await a('write', { baseRevision: n, page: 'home', ops })
+  assert.equal(lost.error, true, JSON.stringify(lost.json))
+  assert.equal(lost.json.problems[0].code, 'REVISION_CONFLICT')
+  const ok = await b('write', { baseRevision: n, page: 'home', ops })
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+})
+
 test('a hand save the agent never read, made before its limits op, refuses the op and is kept', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
