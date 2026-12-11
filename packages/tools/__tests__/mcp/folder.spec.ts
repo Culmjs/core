@@ -1023,3 +1023,45 @@ test('a fonts/ that cannot be written refuses the write before its commit', asyn
     await chmod(fonts, 0o755)
   }
 })
+
+test('a commit that lands and then throws, with the head unreadable after it, keeps the fonts it fetched', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  let landed = false
+  const call = await connectClient(
+    createMcpServer({
+      ...options,
+      store: {
+        ...options.store,
+        head: s => {
+          if (landed) throw new Error('the head cannot be read')
+          return options.store.head(s)
+        },
+        commit: async (s, c) => {
+          await options.store.commit(s, c)
+          landed = true
+          throw new Error('cleanup failed after the head moved')
+        },
+      },
+    }),
+  )
+  const n = (await call('describe')).json.revision as number
+  await call('apply', {
+    baseRevision: n,
+    key: 'unknown',
+    ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
+  }).catch(() => undefined)
+  assert.ok(landed)
+  assert.ok(
+    (await openProject(dir)).loaded.doc!.fonts.includes('up:roboto-slab'),
+  )
+  assert.ok(
+    (await readdir(join(dir, 'fonts/roboto-slab'))).includes('font.json'),
+  )
+})
