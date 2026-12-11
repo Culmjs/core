@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   checkSiteFont,
@@ -343,78 +351,65 @@ const plain = async (p: string) => {
   }
 }
 
-/** Writes the fetched families: each is built whole in a temporary folder, then swapped in by rename. */
+/**
+ * Writes the fetched families, adding only: a new family is built whole in a temporary folder and renamed in; a held one gains the
+ * files it lacks, and font.json gains their entries. No file in fonts/ is replaced or removed, so a write refused after this, or
+ * one that read the family before another stored to it, takes nothing away.
+ */
 async function store(dir: string, got: Fetched[]): Promise<void> {
-  const s = await stage(dir, got)
-  try {
-    await s.swap()
-  } finally {
-    await s.drop()
-  }
-}
-
-/** Builds each fetched family whole in a temporary folder under fonts/; `swap` renames them in, `drop` removes what is left. */
-async function stage(dir: string, got: Fetched[]) {
   const root = join(dir, 'fonts')
   if ((await plain(root)) === false) refuse('fonts/ is not a plain folder')
   await mkdir(root, { recursive: true })
   if ((await plain(root)) !== true) refuse('fonts/ is not a plain folder')
-  const made: string[] = []
-  const drop = async () => {
-    for (const m of made.splice(0))
-      await rm(m, { recursive: true, force: true })
-  }
-  /** The commit did not land: drop the staged folders and the new families this write created. */
-  const created: string[] = []
-  const undo = async () => {
-    made.push(...created.splice(0))
-    await drop()
-  }
-  const staged = got.map(g => {
+  /** Writes `bytes` to `to` by rename, so a reader never sees half a file. */
+  const put = async (to: string, bytes: string | Uint8Array) => {
     const tmp = join(root, `.fetch-${randomUUID()}`)
-    made.push(tmp)
-    return { g, tmp }
-  })
-  try {
-    for (const { g, tmp } of staged) {
-      if ((await plain(join(root, g.slug))) === false)
-        refuse(`fonts/${g.slug} is not a plain folder`)
-      await mkdir(tmp)
-      await writeFile(join(tmp, 'LICENSE'), g.licence)
-      for (const [name, bytes] of g.woff2)
-        await writeFile(join(tmp, name), bytes)
-      await writeFile(
-        join(tmp, 'font.json'),
-        `${JSON.stringify(g.font, null, 2)}\n`,
-      )
-    }
-    // a new family goes in under its name now: no document names it before the commit lands
-    for (const x of staged) {
-      const to = join(root, x.g.slug)
-      if (await plain(to)) continue
-      await rename(x.tmp, to)
-      made.splice(made.indexOf(x.tmp), 1)
-      created.push(to)
-      x.tmp = ''
-    }
-  } catch (e) {
-    await undo()
-    throw e
-  }
-  /** A replaced family's files wait in their `.fetch-*` folder until this. */
-  const swap = async () => {
-    for (const { g, tmp } of staged) {
-      if (!tmp) continue
-      const to = join(root, g.slug)
-      if (await plain(to)) {
-        const old = join(root, `.old-${randomUUID()}`)
-        made.push(old)
-        await rename(to, old)
-      }
+    try {
+      await writeFile(tmp, bytes)
       await rename(tmp, to)
+    } finally {
+      await rm(tmp, { force: true })
     }
   }
-  return { swap, drop, undo }
+  const json = (f: SiteFont) => `${JSON.stringify(f, null, 2)}\n`
+  for (const g of got) {
+    const to = join(root, g.slug)
+    const held = await plain(to)
+    if (held === false) refuse(`fonts/${g.slug} is not a plain folder`)
+    if (!held) {
+      const tmp = join(root, `.fetch-${randomUUID()}`)
+      try {
+        await mkdir(tmp)
+        await writeFile(join(tmp, 'LICENSE'), g.licence)
+        for (const [name, bytes] of g.woff2)
+          await writeFile(join(tmp, name), bytes)
+        await writeFile(join(tmp, 'font.json'), json(g.font))
+        await rename(tmp, to)
+      } finally {
+        await rm(tmp, { recursive: true, force: true })
+      }
+      continue
+    }
+    const has = new Set(await readdir(to))
+    if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
+    for (const [name, bytes] of g.woff2)
+      if (!has.has(name)) await put(join(to, name), bytes)
+    // read again just before writing, so entries another write added since are kept
+    const now = checkSiteFont(
+      await readFile(join(to, 'font.json'), 'utf8')
+        .then(t => JSON.parse(t) as unknown)
+        .catch(() => undefined),
+    )
+    const files = now?.files ?? []
+    const named = new Set(files.map(f => f.file))
+    await put(
+      join(to, 'font.json'),
+      json({
+        ...(now ?? g.font),
+        files: [...files, ...g.font.files.filter(f => !named.has(f.file))],
+      }),
+    )
+  }
 }
 
 // ---- icons ----
@@ -662,8 +657,6 @@ export async function fetchFor(
       ok: true
       ops: unknown[]
       publish?: (planOnly?: boolean) => Promise<Problem[]>
-      /** After `publish()`: the fetched fonts go in once the commit has landed, and are dropped when it did not. */
-      settle?: (landed: boolean) => Promise<void>
     }
   | { ok: false; problems: Problem[] }
 > {
@@ -805,21 +798,7 @@ export async function fetchFor(
   const generate = imgRes.generate
   if (!imgRes.pending && !wantIcons.length && !families.size)
     return { ok: true, ops: imgRes.ops }
-  // a write's fonts wait for its commit, so a refused one leaves fonts/ as it was
-  let staged: Awaited<ReturnType<typeof stage>> | undefined
-  const settle = async (landed: boolean) => {
-    const s = staged
-    staged = undefined
-    if (!s) return
-    if (!landed) return s.undo()
-    try {
-      await s.swap()
-    } finally {
-      // the commit stands whatever is left here: what could not be removed is only a dot-folder
-      await s.drop().catch(() => {})
-    }
-  }
-  if (defer) return { ok: true, ops: imgRes.ops, publish, settle }
+  if (defer) return { ok: true, ops: imgRes.ops, publish }
   const failed = await publish()
   return failed.length
     ? { ok: false, problems: failed }
@@ -900,8 +879,7 @@ export async function fetchFor(
       }
     }
     try {
-      if (got.length && defer && !planOnly) staged = await stage(dir, got)
-      else if (got.length) await store(dir, got)
+      if (got.length) await store(dir, got)
       await storeIcons(dir, icons)
     } catch (e) {
       return [

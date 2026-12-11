@@ -332,7 +332,7 @@ test('italic text in a family with no italic face still writes: the italic the c
   }
 })
 
-test('a held family is not fetched again; asking 300 fetches only 300 and swaps the folder whole', async () => {
+test('a held family is not fetched again; asking 300 adds the file that has it beside the held one', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set(slab()), o)
   fake.hits.length = 0
@@ -350,7 +350,10 @@ test('a held family is not fetched again; asking 300 fetches only 300 and swaps 
   )!
   assert.deepEqual(
     f.files.map(x => x.weight),
-    [[300, 700]],
+    [
+      [400, 700],
+      [300, 700],
+    ],
   )
   assert.deepEqual(await fontsDir(dir), ['roboto-slab'])
 })
@@ -817,4 +820,69 @@ test('a family with none of the weights asked is still refused', async () => {
     s.o,
   )
   assert.equal(r.ok, false)
+})
+
+type Deferred = {
+  publish?: () => Promise<unknown[]>
+  settle?: (landed: boolean) => Promise<void>
+}
+
+test('two writes that read the same held family both keep their faces, whichever stores last', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+  const held = (await openProject(dir)).loaded.doc!
+  // both read the held 400 before either stores
+  const a = (await fetchFor(
+    dir,
+    held,
+    set({ google: 'Lato', weights: [700] }),
+    o,
+    true,
+  )) as Deferred
+  const b = (await fetchFor(
+    dir,
+    held,
+    set({ google: 'Lato', weights: [900] }),
+    o,
+    true,
+  )) as Deferred
+  assert.deepEqual(await a.publish!(), [])
+  await a.settle?.(true)
+  assert.deepEqual(await b.publish!(), [])
+  await b.settle?.(true)
+  const f = checkSiteFont(
+    JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+  )!
+  assert.deepEqual(
+    [...new Set(f.files.map(x => x.weight))].sort(),
+    [400, 700, 900],
+  )
+  for (const x of f.files) await readFile(join(dir, 'fonts/lato', x.file)) // every entry has its file
+})
+
+test('a fetch for a held family adds files and entries; a file the family holds keeps its bytes and its entry', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)
+  const at = join(dir, 'fonts/amiri')
+  // a file replaced by hand, with the range its author gave it
+  await writeFile(join(at, '400.woff2'), 'wOF2 by hand')
+  const j = JSON.parse(await readFile(join(at, 'font.json'), 'utf8'))
+  j.files[0].range = 'U+0000-00FF, U+0600-06FF'
+  await writeFile(join(at, 'font.json'), JSON.stringify(j))
+  const r = await fetchFor(
+    dir,
+    saying(doc, 'Ελληνικά'),
+    set({ google: 'Amiri', weights: [400, 700] }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(await readFile(join(at, '400.woff2'), 'utf8'), 'wOF2 by hand')
+  const f = checkSiteFont(
+    JSON.parse(await readFile(join(at, 'font.json'), 'utf8')),
+  )!
+  assert.deepEqual(
+    f.files.find(x => x.file === '400.woff2'),
+    j.files[0],
+  )
+  assert.ok(f.files.some(x => x.weight === 700))
 })

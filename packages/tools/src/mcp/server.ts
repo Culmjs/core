@@ -804,7 +804,7 @@ export function createMcpServer(o: McpOptions): Server {
     if (!o.fetch || !Array.isArray(a.ops)) return { ops: a.ops }
     const r = await o.fetch(a.ops, doc, offline, !offline)
     return r.ok
-      ? { ops: r.ops, publish: r.publish, settle: r.settle }
+      ? { ops: r.ops, publish: r.publish }
       : { refusal: fail(r.problems) }
   }
   // `measure` continues from the report it made, not a second run
@@ -1103,31 +1103,14 @@ export function createMcpServer(o: McpOptions): Server {
               get: (s, n) => store.get(s, n),
               commit: async (s, c) => {
                 tried = true
-                let landed = false
-                try {
-                  const problems = await f.publish?.()
-                  if (problems?.length) throw new AssetRefusal(problems)
-                  const receipt = ordered && {
-                    identity: ordered.identity,
-                    text: ordered.response(c.doc, c.expected + 1).content[0]!
-                      .text,
-                  }
-                  const r = await store.commit(
-                    s,
-                    receipt ? { ...c, receipt } : c,
-                  )
-                  landed = r.ok
-                  return r
-                } catch (e) {
-                  // a store can move its head and fail after: the head says whether the commit landed
-                  landed = await store.head(s).then(
-                    h => 'revision' in h && h.revision > c.expected,
-                    () => false,
-                  )
-                  throw e
-                } finally {
-                  await f.settle?.(landed).catch(() => {})
+                const problems = await f.publish?.()
+                if (problems?.length) throw new AssetRefusal(problems)
+                const receipt = ordered && {
+                  identity: ordered.identity,
+                  text: ordered.response(c.doc, c.expected + 1).content[0]!
+                    .text,
                 }
+                return store.commit(s, receipt ? { ...c, receipt } : c)
               },
             }
       const r = await apply(

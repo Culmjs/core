@@ -424,11 +424,10 @@ test('apply, restore to before, apply 400 and 700: restore keeps the files, buil
     fake.hits.find(h => h.startsWith('/css2'))!,
     /wght@0,400;0,700/,
   )
-  assert.deepEqual((await readdir(join(dir, 'fonts/roboto-slab'))).sort(), [
-    '400-700.woff2',
-    'LICENSE',
-    'font.json',
-  ])
+  // a fetch only adds: the 400 file of the first apply stays beside the wider one
+  assert.ok(
+    (await readdir(join(dir, 'fonts/roboto-slab'))).includes('400-700.woff2'),
+  )
   assert.deepEqual(await readdir(join(dir, 'fonts')), ['roboto-slab'])
   const built = await buildSite(await openProject(dir))
   assert.ok(built.ok, JSON.stringify(built))
@@ -864,7 +863,7 @@ test('a font fetched for a commit that lands stays, even when the store throws a
   )
 })
 
-test('a font fetched again for a refused commit leaves the fonts folder byte for byte as it was', async () => {
+test('a font fetched again for a refused commit takes nothing away: every held file keeps its bytes, and font.json every entry', async () => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })
   const n = (await call('describe')).json.revision as number
@@ -921,7 +920,24 @@ test('a font fetched again for a refused commit leaves the fonts folder byte for
     fake.hits.some(h => /arabic|css2/.test(h)),
     'it fetched',
   )
-  assert.deepEqual(await bytes(), before)
+  const after = await bytes()
+  for (const [f, b] of Object.entries(before))
+    if (f !== 'font.json') assert.equal(after[f], b, f)
+  const entries = (t: Record<string, string>) =>
+    (
+      JSON.parse(Buffer.from(t['font.json']!, 'base64').toString()) as {
+        files: unknown[]
+      }
+    ).files
+  for (const e of entries(before))
+    assert.deepEqual(
+      entries(after).filter(x => JSON.stringify(x) === JSON.stringify(e)),
+      [e],
+    )
+  assert.ok(
+    entries(after).length > entries(before).length,
+    'it added the arabic face',
+  )
   assert.deepEqual(await readdir(join(dir, 'fonts')), listed)
 })
 
@@ -949,17 +965,6 @@ const servedWith = async (
   )
 }
 
-/** Every file under `dir`, with its bytes. */
-const tree = async (dir: string): Promise<Record<string, string>> => {
-  const out: Record<string, string> = {}
-  for (const e of await readdir(dir, { recursive: true, withFileTypes: true }))
-    if (e.isFile()) {
-      const p = join(e.parentPath, e.name)
-      out[p.slice(dir.length)] = (await readFile(p)).toString('base64')
-    }
-  return out
-}
-
 test('a new family is in fonts/ under its own name before the commit lands', async () => {
   const dir = await copyFixture('site-basic')
   let during: string[] = []
@@ -979,11 +984,8 @@ test('a new family is in fonts/ under its own name before the commit lands', asy
   assert.ok(during.includes('font.json'), `${during}`)
 })
 
-test('a new family fetched for a refused commit leaves fonts/ byte for byte as it was', async () => {
+test('a new family fetched for a refused commit stays in fonts/, named by no document, and nothing else is left', async () => {
   const dir = await copyFixture('site-basic')
-  await mkdir(join(dir, 'fonts'), { recursive: true })
-  const before = await tree(join(dir, 'fonts'))
-  const listed = await readdir(join(dir, 'fonts'))
   const call = await servedWith(
     dir,
     async () => ({ ok: false, code: 'SOURCE_CONFLICT' }) as const,
@@ -995,36 +997,27 @@ test('a new family fetched for a refused commit leaves fonts/ byte for byte as i
     ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
   })
   assert.equal(r.error, true, JSON.stringify(r.json))
-  assert.ok(fake.hits.length > 0, 'it fetched')
-  assert.deepEqual(await readdir(join(dir, 'fonts')), listed)
-  assert.deepEqual(await tree(join(dir, 'fonts')), before)
+  assert.deepEqual(await readdir(join(dir, 'fonts')), ['roboto-slab'])
+  assert.ok(
+    !(await openProject(dir)).loaded.doc!.fonts.includes('up:roboto-slab'),
+  )
 })
 
-test('a commit that lands stays a success when the old files of the family it replaced cannot be moved away', async () => {
+test('a fonts/ that cannot be written refuses the write before its commit', async () => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })
   const n = (await call('describe')).json.revision as number
-  const amiri = (w: number) => [
-    { op: 'setFonts', fonts: [{ google: 'Amiri', weights: [w] }] },
-  ]
-  assert.equal(
-    (await call('apply', { baseRevision: n, key: 'a', ops: amiri(400) })).error,
-    false,
-  )
   const fonts = join(dir, 'fonts')
-  const locked = await servedWith(dir, async (real, s, c) => {
-    const r = await real(s, c)
-    // the swap after the commit now fails: nothing under fonts/ can be renamed
-    await chmod(fonts, 0o555)
-    return r
-  })
+  await mkdir(fonts, { recursive: true })
+  await chmod(fonts, 0o555)
   try {
-    const r = await locked('apply', {
-      baseRevision: n + 1,
-      key: 'b',
-      ops: amiri(700),
+    const r = await call('apply', {
+      baseRevision: n,
+      key: 'locked',
+      ops: [{ op: 'setFonts', fonts: [{ google: 'Amiri', weights: [400] }] }],
     })
-    assert.equal(r.error, false, JSON.stringify(r.json))
+    assert.equal(r.error, true, JSON.stringify(r.json))
+    assert.equal((await call('describe')).json.revision, n)
   } finally {
     await chmod(fonts, 0o755)
   }
