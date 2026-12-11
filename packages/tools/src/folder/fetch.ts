@@ -728,7 +728,10 @@ export async function fetchFor(
     walk(r, n => said.push(textOf(n)))
   // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
   said.push(JSON.stringify(ops))
-  const need = new Set(['latin', ...scriptsIn(said.join(' '))])
+  // a replay (offline) asks only what its commit asked: text written since does not make it fetch
+  const need = new Set(
+    o.offline ? ['latin'] : ['latin', ...scriptsIn(said.join(' '))],
+  )
   const wantIcons = [...iconNames(doc, ops)].filter(
     ([n]) => !Object.hasOwn(heldAll.icons, n),
   )

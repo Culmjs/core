@@ -607,6 +607,27 @@ test('a seen key with different ops that name a new font makes no fetch and is r
   assert.deepEqual(fake.hits, [])
 })
 
+test('a committed font apply still replays after later text needs a script the held font lacks', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const amiri = [
+    { op: 'setFonts', fonts: [{ google: 'Amiri', weights: [400] }] },
+  ]
+  const first = await call('apply', { baseRevision: n, key: 'am', ops: amiri })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const said = await call('apply', {
+    baseRevision: n + 1,
+    key: 'said',
+    ops: [{ op: 'setText', tree: home, id: 'intro', text: 'مرحبا' }],
+  })
+  assert.equal(said.error, false, JSON.stringify(said.json))
+  fake.hits.length = 0
+  const retry = await call('apply', { baseRevision: n, key: 'am', ops: amiri })
+  assert.deepEqual(retry.json, first.json)
+  assert.deepEqual(fake.hits, [])
+})
+
 test('a reused key with other ops is KEY_CONFLICT at the head revision with no request and no write; a non-integer baseRevision is refused before any fetch; the true retry still replays', async () => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })
