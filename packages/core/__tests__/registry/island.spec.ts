@@ -233,6 +233,31 @@ test('withMountAsValue reads a division after ++ or -- and a regular expression 
     )
 })
 
+test('withMountAsValue reads a regular expression after separate signs and after the of of a for, and a division after a name of', () => {
+  const fake = 'const f="export default no";'
+  for (const mid of [
+    "const x = 1 + + /\"/.test('');",
+    "const y = 1 - - /\"/.test('');",
+    'n+++/"/.test(s);',
+    'for(const x of /"/.exec("a")){}',
+    'for (const [a] of /"/.exec("a")) {}',
+    'of / 2 / "/".length;',
+    'for (; of / 2 / "/".length; ) {}',
+  ])
+    assert.equal(
+      withMountAsValue(`${fake}${mid}export default m;const r="x"`),
+      `${fake}${mid}var __m = m;const r="x"`,
+      mid,
+    )
+  // the review's module: the real export list, not the string's text
+  const list =
+    'const x = 1 + + /"/.test(\'\');const fake = "export default wrong";function mount() {}export { mount as default };const tail = "x";'
+  assert.equal(
+    withMountAsValue(list),
+    'const x = 1 + + /"/.test(\'\');const fake = "export default wrong";function mount() {}var __m = mount;const tail = "x";',
+  )
+})
+
 test('withMountAsValue reads a regular expression after the parentheses of if, while, for and with, and a division after any others', () => {
   const fake = 'const f="export default no";'
   for (const mid of [

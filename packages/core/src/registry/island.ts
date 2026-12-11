@@ -321,10 +321,10 @@ const DEFAULT_NAMED =
 const DEFAULT_EXPR = /\bexport\s+default\b/
 // A module's comments, strings, templates and regular expression literals (text that only looks like code), masked to the same length.
 // One pass over its tokens: a `/` opens a regular expression where code would read one (after `)` only when the parentheses follow
-// `if`, `while`, `for` or `with`). shortcut: no parser, so a template inside `${}` is not nested (inside one, a `)` closes nothing outside it), and a `}` always ends a block; a
+// `if`, `while`, `for` or `with`, and after `of` only inside those parentheses). shortcut: no parser, so a template inside `${}` is not nested (inside one, a `)` closes nothing outside it), and a `}` always ends a block; a
 // misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
 const TOKEN =
-  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[\w$]+|\S/g
+  /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[\w$]+|\+\+|--|\S/g
 const KEYWORD =
   /^(?:return|typeof|case|else|throw|void|delete|in|instanceof|do|await|yield)$/
 const CONTROL = /^(?:if|while|for|with)$/
@@ -346,12 +346,13 @@ function masked(module: string) {
       const opens =
         prev === ')'
           ? control
-          : /^[\w$]/.test(prev)
-            ? KEYWORD.test(prev) && before !== '.'
-            : '([{};,:=!&|?*%<>~^'.includes(prev) ||
-              ((prev === '+' || prev === '-') &&
-                before !== '+' &&
-                before !== '-')
+          : prev === 'of'
+            ? // the `of` of a `for (x of …)`, not a name
+              parens.at(-1) === true && /^[\w$\]}]/.test(before)
+            : /^[\w$]/.test(prev)
+              ? KEYWORD.test(prev) && before !== '.'
+              : // a lone sign; `++` and `--` are one token, and a division follows them
+                '([{};,:=!&|?*%<>~^+-'.includes(prev)
       if (!opens) {
         t = '/'
         TOKEN.lastIndex = m.index + 1
