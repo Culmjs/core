@@ -1004,3 +1004,27 @@ test('a run of spaces past the limit waits for its first other character, whatev
   assert.deepEqual(streamed([head + spaces, rest]), whole)
   assert.deepEqual(streamed([head, spaces, rest]), whole)
 })
+
+test('an op prefix past the limit is read when its id ends, whatever the chunks', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
+  for (const rest of ['-a\nHello\n', '-$a\nHello\n', '-ab$\nHello\n']) {
+    const whole = streamed([head + spaces + rest])
+    for (let i = 1; i < rest.indexOf('\n'); i++)
+      assert.deepEqual(
+        streamed([head + spaces + rest.slice(0, i), rest.slice(i)]),
+        whole,
+        JSON.stringify([rest, i]),
+      )
+  }
+})
+
+test('spaces past the limit written one at a time are not read again on each write', () => {
+  const s = make({ id: 's' }).stream({ spelling: 'outline' })
+  s.write('column.a\n text.t "a" "b"\n' + ' '.repeat(MAX_REQUEST_CHARS + 1))
+  const t = performance.now()
+  for (let i = 0; i < 3000; i++) s.write(' ')
+  // reading the whole run again on each write took seconds here
+  assert.ok(performance.now() - t < 1000, `${performance.now() - t} ms`)
+  s.close()
+})

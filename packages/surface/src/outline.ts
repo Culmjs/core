@@ -307,6 +307,34 @@ export function openOutline(
 ): SurfaceStream {
   let buffer = ''
   let dropping = false
+  /**
+   * A line past the limit, read a character at a time only until its start says what it is: indented or not, and an op
+   * (`opLine`'s mark, an id, then a space or the end) or not. Chunks that cut it anywhere read the same, and a long start is never
+   * scanned twice.
+   */
+  let over:
+    { indented: boolean; mark: string; id: number; head?: string } | undefined
+  const feed = (s: string) => {
+    const o = over!
+    for (let i = 0; o.head === undefined && i < s.length; i++) {
+      const ch = s[i]!
+      if (!o.mark) {
+        if (ch === ' ') o.indented = true
+        else if ('~=*>%!-'.includes(ch)) o.mark = ch
+        else o.head = ch
+      } else if (/[A-Za-z0-9_-]/.test(ch)) o.id++
+      else
+        o.head =
+          o.id && (ch === ' ' || ch === '\r') ? `${o.mark}a ` : `${o.mark}$`
+    }
+  }
+  /** The line as take reads it: its start, kept past the limit. */
+  const overLine = () => {
+    const o = over!
+    over = undefined
+    const head = o.head ?? (o.mark ? (o.id ? `${o.mark}a` : `${o.mark}$`) : '')
+    return `${o.indented ? ' ' : ''}${head}`.padEnd(MAX + 1, ' ')
+  }
   let line = 0
   // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
   // so a second stream on the same surface never reuses an id
@@ -533,19 +561,28 @@ export function openOutline(
       step = { lines: [], patches: [] }
       let start = 0
       for (let end; !halted && (end = chunk.indexOf('\n', start)) >= 0;) {
-        const raw = buffer + chunk.slice(start, end)
-        buffer = ''
+        const part = chunk.slice(start, end)
         start = end + 1
         if (dropping) dropping = false
-        else take(raw)
+        else if (over) {
+          feed(part)
+          take(overLine())
+        } else {
+          const raw = buffer + part
+          buffer = ''
+          take(raw)
+        }
       }
-      if (!halted && !dropping) buffer += chunk.slice(start)
-      // spaces alone do not say what the line is: past the limit, keep one more than it until another character comes
-      if (!halted && buffer.length > MAX && !/[^ ]/.test(buffer))
-        buffer = buffer.slice(0, MAX + 1)
-      else if (!halted && buffer.length > MAX) {
-        take(buffer)
+      if (halted || dropping) return ended()
+      if (!over) {
+        buffer += chunk.slice(start)
+        if (buffer.length <= MAX) return ended()
+        over = { indented: false, mark: '', id: 0 }
+        feed(buffer)
         buffer = ''
+      } else feed(chunk.slice(start))
+      if (over.head !== undefined) {
+        take(overLine())
         dropping = true
       }
       return ended()
@@ -553,10 +590,12 @@ export function openOutline(
     close() {
       step = { lines: [], patches: [] }
       if (!halted && !closed) {
-        if (!dropping && buffer) take(buffer)
+        if (over) take(overLine())
+        else if (!dropping && buffer) take(buffer)
         if (!halted) flush()
       }
       buffer = ''
+      over = undefined
       closed = true
       const last = core.close()
       return {
