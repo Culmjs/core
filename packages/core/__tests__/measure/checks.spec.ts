@@ -1934,6 +1934,25 @@ test('bleed-gutter: a bleed section with text at 32 px fires; at 56 not; a non-b
   assert.deepEqual(ids(at(32, null), 'bleed-gutter'), [])
 })
 
+test('bleed-gutter clips ink to a scroll-x ancestor', () => {
+  const at = (scroll: boolean, x = 0) =>
+    run(
+      [
+        desk([
+          nr('s1', b(0, 0, 1280, 300), { bg: '#eeeeee' }),
+          nr('sc', b(56, 20, 1168, 100), scroll ? { scroll: true } : {}),
+          tx('t', b(x, 40, 2000, 40)),
+        ]),
+      ],
+      page(w('column', 's1', [w('row', 'sc', [text('t', 'Words')])])),
+    )
+  // a row that scrolls sideways: the part of its words past the box is not on the page
+  assert.deepEqual(ids(at(true), 'bleed-gutter'), [])
+  assert.deepEqual(ids(at(false), 'bleed-gutter'), ['s1'])
+  // words inside the scroller that start before its box are cut at the box
+  assert.deepEqual(ids(at(true, 20), 'bleed-gutter'), [])
+})
+
 test('all-stacked: a page of stacked sections fires with nodes [root]; one split row clears; a row of buttons or a nav row does not clear; a long-form page skips', () => {
   const sec = (id: string, kids?: Node[]) =>
     w('column', id, kids ?? [heading(`${id}h`, 'Head'), text(`${id}p`, 'Body')])

@@ -394,3 +394,20 @@ test('a member of a bound tag list that is no text or number is dropped, not coe
   assert.ok(r.ok, JSON.stringify(r.problems))
   assert.match(r.html, /data-s-tag="ai 7"/)
 })
+
+test('measure mode reports the same styleBytes as live, though it writes no tools css', () => {
+  for (const nodes of [
+    [rows(), btn('b', [click({ filter: 'rows' })])],
+    [rows('rows', { chunk: 2 }), btn('b', [click({ more: 'rows' })])],
+    [btn('b', [click({ scheme: 'toggle' })])],
+    [text('t', 'Words')],
+  ] as Node[][]) {
+    const doc = siteWith(nodes)
+    const stats = (mode: 'live' | 'measure') => {
+      const r = compilePage(doc, 'home', { registry, mode, data })
+      assert.ok(r.ok, JSON.stringify(r.problems))
+      return r.stats.styleBytes
+    }
+    assert.equal(stats('measure'), stats('live'))
+  }
+})

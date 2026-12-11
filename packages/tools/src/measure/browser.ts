@@ -712,9 +712,13 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
         deviceScaleFactor,
         mobile: false,
       }),
-    setScheme: value => {
+    setScheme: async value => {
       scheme = value
-      return media()
+      await media()
+      // a site fixed to one scheme that has a scheme button shows the other when the visitor presses it, so the class follows (an auto site follows the media)
+      await s('Runtime.evaluate', {
+        expression: `((v,s=document.querySelector('.s-site'))=>{if(s&&!/s-scheme-auto/.test(s.className)&&document.querySelector('[data-s-on*=":scheme:"]')){s.className=s.className.replace(/s-scheme-\\w+/,'s-scheme-'+v);document.documentElement.style.colorScheme=v}})(${JSON.stringify(value)})`,
+      })
     },
     setReducedMotion: value => {
       reduce = value

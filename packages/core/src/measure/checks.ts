@@ -889,10 +889,18 @@ export function runChecks(input: Input): Finding[] {
         const w = Math.min(own.w, label + own.h)
         own = { ...own, w, x: dir === 'rtl' ? right(own) - w : own.x }
       }
-      return (kids.get(id) ?? []).reduce<Box | null>(
+      const ink = (kids.get(id) ?? []).reduce<Box | null>(
         (u, k) => union(u, textInk(k, marks && !floats)),
         own,
       )
+      // a scrolling block shows only what is inside its box
+      const c = n?.scroll ? n.box : null
+      if (!ink || !c) return ink
+      const x = Math.max(ink.x, c.x)
+      const y = Math.max(ink.y, c.y)
+      const x1 = Math.min(right(ink), right(c))
+      const y1 = Math.min(bottom(ink), bottom(c))
+      return x1 > x && y1 > y ? { x, y, w: x1 - x, h: y1 - y } : null
     }
     const area = (b: Box) => b.w * b.h
 

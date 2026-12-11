@@ -222,3 +222,25 @@ test('a font ref with no family writes nothing, as before', () => {
   assert.match(css, /\.c\d+\{[^}]*padding/, 'the class rule is written')
   assert.ok(!/\.c\d+\{[^}]*font-family/.test(css))
 })
+
+test('measure mode reports the styleBytes of the build for a page with an island or a tool table', () => {
+  const links = { page: (s: string) => s, file: (s: string) => s }
+  const cases = [
+    [siteWith([island('a')]), registryWith(counter())],
+    [
+      twoPages([pressTool('go')], [text('w', 'About')], {
+        agents: { tools: true },
+        navigation: 'swap',
+      }),
+      agentRegistry('x()'),
+    ],
+  ] as const
+  for (const [doc, registry] of cases) {
+    const bytes = (mode: 'live' | 'measure') => {
+      const r = compilePage(doc, 'home', { registry, links, mode })
+      assert.ok(r.ok)
+      return r.stats.styleBytes
+    }
+    assert.equal(bytes('measure'), bytes('live'))
+  }
+})

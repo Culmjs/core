@@ -99,6 +99,51 @@ test('a text of #777 on #888 raises contrast, with the ratio as observed', async
   )
 })
 
+test('a fixed-dark site with a scheme toggle is measured light too, and one without is not', async () => {
+  const seen = async (toggle: boolean) => {
+    const d = clone()
+    d.look.dark = 'dark'
+    if (toggle)
+      d.pages
+        .find(p => p.id === 'home')!
+        .root.children!.push({
+          id: 'sw',
+          name: 'sw',
+          kind: 'button',
+          slot: {},
+          props: { label: 'Scheme' },
+          on: [{ on: 'click', do: { scheme: 'toggle' } }],
+        })
+    const classes: string[] = []
+    const spy: Browser = {
+      ...browser,
+      newPage: async () => {
+        const page = await browser.newPage()
+        const set = page.setScheme.bind(page)
+        page.setScheme = async v => {
+          await set(v)
+          classes.push(
+            `${v}:${await page.evaluate<string>(`(document.querySelector('.s-site')?.className.match(/s-scheme-\\w+/)||[''])[0]`)}`,
+          )
+        }
+        return page
+      },
+    }
+    await runMeasure(
+      input({ doc: d, browser: spy, pages: ['home'], widths: [1280] }),
+    )
+    return [...new Set(classes)].sort()
+  }
+  assert.deepEqual(await seen(true), [
+    'dark:s-scheme-dark',
+    'light:s-scheme-light',
+  ])
+  assert.deepEqual(await seen(false), [
+    'dark:s-scheme-dark',
+    'light:s-scheme-dark',
+  ])
+})
+
 test('two runs of one revision give equal finding keys and equal build identities', async () => {
   const files = await fileHashes(dir)
   const a = await runMeasure(input({ files }))

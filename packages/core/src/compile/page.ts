@@ -678,10 +678,11 @@ export function build(
       })
   const rendered = hasGpu || hasSteps ? new Map<Node, HtmlNode>() : undefined
   // tools ship on a published page of a site that turns them on, when a plug-in supplies the script
-  const agent =
-    mode === 'live' && !p.ids && doc.agents?.tools === true
+  const asked =
+    mode === 'live' && doc.agents?.tools === true
       ? options.registry.toolScript()
       : undefined
+  const agent = p.ids ? undefined : asked
   const plans = agent && toolPlans(doc, options.registry, page.id)
   const missingMedia = new Map<string, Problem>()
   const site = siteElement(
@@ -776,13 +777,11 @@ export function build(
     !p.ids &&
     anyElement(site, e => e.attrs?.['data-track'] !== undefined)
   // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
-  const listTools =
-    mode === 'live' &&
-    !p.ids &&
-    anyElement(site, e => {
-      const on = e.attrs?.['data-s-on']
-      return typeof on === 'string' && on.split(' ').some(toolEntry)
-    })
+  const hasToolEntry = anyElement(site, e => {
+    const on = e.attrs?.['data-s-on']
+    return typeof on === 'string' && on.split(' ').some(toolEntry)
+  })
+  const listTools = mode === 'live' && !p.ids && hasToolEntry
   // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
   const scheme =
     listTools &&
@@ -886,14 +885,20 @@ export function build(
     })
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
+  // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
+  const base = (every: boolean) =>
+    baseCss(every ? new Set(BASE_GROUPS) : baseGroups(site))
+  const every = !!(hasIslands || hostScripts.length || (tools && agent))
+  // what a build would add to a measured page, which loads no script: the groups its islands and tool table ask for, and the tools css
+  const built =
+    p.ids &&
+    (every ||
+      usedIslands(site, p.islands).length > 0 ||
+      usedFrames(site, p.islands).length > 0 ||
+      (!!asked && toolPlans(doc, options.registry, page.id).length > 0))
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-    baseCss(
-      hasIslands || hostScripts.length || (tools && agent)
-        ? new Set(BASE_GROUPS)
-        : baseGroups(site),
-    ) +
+    base(every) +
     p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
     (listTools ? TOOLS_CSS : '') +
     (motion?.css ?? '') +
@@ -1040,7 +1045,14 @@ export function build(
 
   const stats: PageStats = {
     bytes: byteLength(html),
-    styleBytes: byteLength(css),
+    // a measured page counts the css a build would add, so its figure is the build's
+    styleBytes:
+      byteLength(css) +
+      (p.ids
+        ? byteLength(base(built)) -
+          byteLength(base(every)) +
+          (hasToolEntry ? byteLength(TOOLS_CSS) : 0)
+        : 0),
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
