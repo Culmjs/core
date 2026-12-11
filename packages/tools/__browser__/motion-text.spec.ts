@@ -294,9 +294,8 @@ test('wrap fallback retries on metric changes only and releases watches on reduc
       t.diagnostic(JSON.stringify(samples))
       assert.deepEqual(
         samples.map(r => r[0]),
-        [1, 1, 1, 1],
+        [1, 0, 1, 0],
       )
-      // A refused split moves the text as one block: a track, no spans, the text node kept.
       assert.deepEqual(samples[1].slice(1, 3), [0, 1])
       await p.setReducedMotion(true)
       await p.evaluate('tick()')
@@ -339,15 +338,13 @@ test('settled entrance survives a reduced-motion remount that initially refuses 
           `[tracks().length,h().childElementCount,h().firstChild===original,h().textContent,getComputedStyle(h()).opacity]`,
         )
       const originalDom = [0, 0, true, 'waterlogged reeds', '1']
-      // A refused split keeps the text node and plays the settled entrance on the whole block.
-      const blockDom = [1, 0, true, 'waterlogged reeds', '1']
       await p.setReducedMotion(true)
       await p.evaluate('tick()')
       assert.deepEqual(await staticDom(), originalDom)
       await p.setViewport(68, 900)
       await p.setReducedMotion(false)
       await p.evaluate('tick()')
-      assert.deepEqual(await staticDom(), blockDom)
+      assert.deepEqual(await staticDom(), originalDom)
       // Sample in the mutation microtask of the first successful acquisition,
       // before a fresh entrance could play through to a misleading final frame.
       await p.evaluate(`window.first=null;const observer=new MutationObserver(()=>{
@@ -398,7 +395,6 @@ test('a refused inline split sleeps at native width and retries once per real re
         const state = () =>
           p.evaluate(`[getComputedStyle(h()).display,h().clientWidth,h().firstChild===original,
       h().childElementCount,h().hasAttribute('data-cm-on'),tracks().length,watches.size,attempts]`)
-        // An inline text has no box to move: a refused split plays nothing on it, as in 0.0.1-beta.3.
         const expected = ['inline', 0, true, 0, false, 0]
         // Text metrics and the self-x scene's neutral layout each have a watch.
         assert.deepEqual(await state(), [...expected, 2, 1])
@@ -781,8 +777,7 @@ for (const mode of ['long', 'page', 'segmenter', 'reduced', 'js-off'])
           await p.evaluate(
             `(()=>{const h=document.querySelector('h2');return [h.textContent,h.childElementCount,h.getAnimations({subtree:true}).length]})()`,
           ),
-          // A refused split plays the motion on the whole block; reduced motion and no script play none.
-          [s, 0, mode === 'reduced' || mode === 'js-off' ? 0 : 1],
+          [s, 0, 0],
         )
       },
       {
@@ -810,7 +805,7 @@ test('letter boxes cannot break contextual shaping or bisect a grapheme across s
       await p.evaluate('tick()')
       assert.deepEqual(await p.evaluate(`[h().textContent,tracks().length]`), [
         runs.map(r => r.text).join(''),
-        1, // refused: the whole block moves
+        0,
       ])
     })
   }

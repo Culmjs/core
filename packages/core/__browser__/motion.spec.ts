@@ -16,6 +16,21 @@ before(async () => {
   browser = b.browser
 })
 after(() => browser?.close())
+/** A second browser whose pages note each heading an animation is made on, from before any page script runs (the page policy runs no script of the test's own). Opened for one test and closed after it. */
+async function recording(run: (b: Browser) => Promise<void>) {
+  const r = await openBrowser({
+    initScript:
+      "{const a=Element.prototype.animate;window.__made=[];Element.prototype.animate=function(...x){const h=this.closest('h2');window.__made.push(h?[...document.querySelectorAll('h2')].indexOf(h):-1);return a.apply(this,x)}}",
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  try {
+    await run(r.browser)
+  } finally {
+    await r.browser.close()
+  }
+}
+/** How many animations each heading has been given so far, by its place among the page's headings. */
+const made = `JSON.stringify([...document.querySelectorAll('h2')].map((_,i)=>window.__made.filter(n=>n===i).length))`
 
 const url = 'https://site.culm.invalid/'
 // The page's policy runs no script of the test's own, so the wait is evaluated.
@@ -25,6 +40,7 @@ async function open(
   run: (p: Page) => Promise<void>,
   reduced = false,
   edit: (html: string) => string = h => h,
+  using = browser,
 ) {
   const r = compilePage(siteWith(nodes), 'home', {
     registry: sampleRegistry(),
@@ -39,7 +55,7 @@ async function open(
     ),
   )
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
-  const p = await browser.newPage()
+  const p = await using.newPage()
   try {
     await p.answer(async u =>
       u === url
@@ -371,24 +387,33 @@ test('a centred, balanced heading splits into letters on the lines it had', asyn
 })
 
 // Known limit: under `balance` a punctuation unit can take a break away from its word (it depends
-// on the width). The mend never recovers it, so the split is refused and the text moves as one block.
-test('a balanced, centred letter split that would part a comma from its word is refused and moves as one block', async () => {
-  await open([split(LONG, 'letters', { style: centred })], async p => {
-    await p.evaluate(wait(50))
-    // The block itself moves: an animation on the heading, not on a leaf.
-    assert.ok(
-      await p.evaluate<boolean>(
-        `document.querySelector('h2').getAnimations().length>0`,
-      ),
-    )
-    await p.evaluate(wait(1450))
-    const r = await p.evaluate<Placed>(placed(LONG))
-    assert.equal(r.count, 0, `${r.count} leaves`)
-    assert.equal(
-      await p.evaluate<string>(`document.querySelector('h2').textContent`),
-      LONG,
-    )
-  })
+// on the width). The mend never recovers it, so the split is refused and the text stays static.
+test('a balanced, centred letter split that would part a comma from its word is refused and stays static', async () => {
+  // a heading of the same motion that splits, first, shows that the trigger ran
+  const control = {
+    ...split(KERNED, 'letters', { style: centred }),
+    id: 'control',
+    name: 'control',
+  }
+  await recording(rec =>
+    open(
+      [control, split(LONG, 'letters', { style: centred })],
+      async p => {
+        await p.evaluate(wait(600))
+        await p.evaluate(`document.querySelectorAll('h2')[1].scrollIntoView()`)
+        await p.evaluate(wait(900))
+        const [split1, refused] = JSON.parse(await p.evaluate<string>(made))
+        assert.ok(split1 >= 60, `${split1} animations on the control`)
+        assert.equal(refused, 0)
+        const h = `document.querySelectorAll('h2')[1]`
+        assert.equal(await p.evaluate<number>(`${h}.childElementCount`), 0)
+        assert.equal(await p.evaluate<string>(`${h}.textContent`), LONG)
+      },
+      false,
+      undefined,
+      rec,
+    ),
+  )
 })
 
 // Without a width, `balance` refuses the split at 800 px and takes it at 600 px.
@@ -452,307 +477,82 @@ for (const mask of [false, true])
     })
   })
 
-test('a text that cannot be split moves as one block', async () => {
-  const AR = 'مرحبا بالعالم'
+// As in 0.0.1-beta.3, a text whose split is refused plays no motion and stands still, in place and fully shown, whatever the trigger and wherever its first frame would put it.
+for (const [why, words, extra] of [
+  ['Arabic letters', 'مرحبا بالعالم', {}],
+  ['more than 2,000 elements', 'a'.repeat(2001), {}],
+  ['Mongolian letters', 'ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ', {}],
+] as [string, string, Record<string, unknown>][])
+  for (const trigger of ['load', 'enter-view'] as const)
+    test(`a refused split (${why}, ${trigger}) plays nothing and stays static`, async () => {
+      const title = text('title', '', {
+        props: { level: 'h2', runs: [{ text: words }], ...extra },
+        motion: {
+          trigger,
+          steps: [
+            {
+              target: 'letters',
+              from: { opacity: 0, xPx: 2000 },
+              to: { opacity: 1, xPx: 0 },
+              durationMs: 600,
+              ease: 'linear',
+            },
+          ],
+        },
+      } as Partial<Node>)
+      await open([title], async p => {
+        for (const ms of [50, 900]) {
+          await p.evaluate(wait(ms))
+          const r = JSON.parse(
+            await p.evaluate<string>(
+              `(()=>{const h=document.querySelector('h2'),c=getComputedStyle(h);return JSON.stringify([h.getAnimations({subtree:true}).length,+c.opacity,c.translate,h.childElementCount,h.textContent])})()`,
+            ),
+          )
+          assert.deepEqual(r, [0, 1, 'none', 0, words], `${why} ${ms} ms`)
+        }
+      })
+    })
+
+test('a refused split on a scroll trigger plays nothing and stays static as it is scrolled through', async () => {
+  const far: Node = {
+    ...node('spacer', 'box'),
+    style: { base: { height: { n: 100, unit: 'vh' } } },
+  }
   const title = text('title', '', {
-    props: { level: 'h2', runs: [{ text: AR }] },
+    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
     motion: {
-      trigger: 'load',
+      trigger: 'scroll',
       steps: [
         {
           target: 'letters',
-          from: { opacity: 0, yPx: 12 },
+          from: { opacity: 0, yPx: 40 },
           to: { opacity: 1, yPx: 0 },
           durationMs: 600,
           ease: 'linear',
         },
       ],
     },
-  })
-  await open([title], async p => {
-    const alpha = `+getComputedStyle(document.querySelector('h2')).opacity`
-    assert.ok(await p.evaluate<boolean>(`document.getAnimations().length>0`))
-    assert.equal(
-      await p.evaluate<string>(
-        `String(document.querySelector('h2').getAnimations()[0].effect.getKeyframes()[0].opacity)`,
-      ),
-      '0',
-    )
-    await p.evaluate(wait(900))
-    assert.equal(await p.evaluate<number>(alpha), 1)
-    assert.equal(
-      await p.evaluate<number>(`document.querySelectorAll('.cm-frag').length`),
-      0,
-    )
-  })
-})
-
-// A refused split moves the text itself, so its own first frame may carry it out of view: it must still play.
-const refused = (
-  from: Record<string, number>,
-  trigger: 'load' | 'enter-view' | 'scroll' = 'load',
-  words = 'مرحبا بالعالم',
-  target: 'letters' | 'self' = 'letters',
-) =>
-  text('title', '', {
-    props: { level: 'h2', runs: [{ text: words }] },
-    motion: {
-      trigger,
-      steps: [
-        {
-          target,
-          from: { opacity: 0, ...from },
-          to: {
-            opacity: 1,
-            ...Object.fromEntries(Object.keys(from).map(k => [k, 0])),
-          },
-          durationMs: 600,
-          ease: 'linear',
-        },
-      ],
-    },
   } as Partial<Node>)
-const settled = `(()=>{const h=document.querySelector('h2'),c=getComputedStyle(h);return JSON.stringify({op:+c.opacity,tr:c.translate,frags:document.querySelectorAll('.cm-frag').length})})()`
-const shown = (r: { op: number; tr: string }, what: string) => {
-  assert.equal(r.op, 1, `${what}: ${JSON.stringify(r)}`)
-  assert.ok(/^(none|0px|0%)$/.test(r.tr), `${what}: ${JSON.stringify(r)}`)
-}
-const below = (id = 'gap'): Node => ({
-  ...node(id, 'box'),
-  style: { base: { height: { n: 1200, unit: 'px' } } },
-})
-
-for (const trigger of ['load', 'enter-view'] as const)
-  for (const from of [
-    { xPx: 2000 },
-    { xPx: -2000 },
-    { xPercent: 120 },
-    { yPx: -2000 },
-  ] as Record<string, number>[])
-    test(`a refused split whose first frame is out of view still plays (${trigger} ${JSON.stringify(from)})`, async () => {
-      await open([refused(from, trigger)], async p => {
-        await p.evaluate(wait(1200))
-        const r = JSON.parse(await p.evaluate<string>(settled))
-        assert.equal(r.frags, 0)
-        shown(r, `${trigger} ${JSON.stringify(from)}`)
-      })
-    })
-
-for (const from of [{ xPx: 2000 }, {}] as Record<string, number>[])
-  test(`a refused split whose state turns on out of view plays once it is scrolled to (${JSON.stringify(from)})`, async () => {
-    const n = refused(from)
-    n.state = [
-      { name: 'mode', values: 'on-off', initial: 'off' },
-    ] as Node['state']
-    n.motion!.trigger = { state: 'mode', is: 'on' } as never
-    await open([below('g1'), n, below('g2')], async p => {
-      await p.evaluate(wait(300))
-      await p.evaluate(
-        `document.querySelector('[data-s-mode]').setAttribute('data-s-mode','on')`,
-      )
-      await p.evaluate(wait(300))
-      await p.evaluate(`document.querySelector('h2').scrollIntoView()`)
-      await p.evaluate(wait(1500))
-      shown(JSON.parse(await p.evaluate<string>(settled)), 'state on')
-    })
-  })
-
-test('a refused split that fades in ends at the text’s own opacity', async () => {
-  for (const [to, end] of [
-    [1, 0.5],
-    [0.6, 0.3],
-  ])
-    await open(
-      [
-        text('title', '', {
-          props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
-          style: { base: { opacity: 0.5 } },
-          motion: {
-            trigger: 'load',
-            steps: [
-              {
-                target: 'letters',
-                from: { opacity: 0 },
-                to: { opacity: to },
-                durationMs: 300,
-                ease: 'linear',
-              },
-            ],
-          },
-        } as Partial<Node>),
-      ],
+  await recording(rec =>
+    open(
+      [far, title, { ...far, id: 'spacer2', name: 'spacer2' }],
       async p => {
-        await p.evaluate(wait(900))
-        const op = await p.evaluate<string>(
-          `getComputedStyle(document.querySelector('h2')).opacity`,
-        )
-        assert.ok(Math.abs(Number(op) - end) < 0.01, `to ${to}: ${op}`)
+        for (const y of [0, 400, 500, 600, 700]) {
+          await p.evaluate(`scrollTo(0,${y})`)
+          await p.evaluate(wait(200))
+          const r = JSON.parse(
+            await p.evaluate<string>(
+              `(()=>{const h=document.querySelector('h2'),c=getComputedStyle(h);return JSON.stringify([h.getAnimations({subtree:true}).length,+c.opacity,c.translate,h.childElementCount,h.textContent,window.__made.length])})()`,
+            ),
+          )
+          assert.deepEqual(r, [0, 1, 'none', 0, 'مرحبا بالعالم', 0], `at ${y}`)
+        }
       },
-    )
-})
-
-test('a refused split with a load entrance below the fold plays once it is scrolled to', async () => {
-  await open([below(), refused({ xPx: 2000 })], async p => {
-    await p.evaluate(wait(500))
-    await p.evaluate(`document.querySelector('h2').scrollIntoView()`)
-    await p.evaluate(wait(1200))
-    shown(JSON.parse(await p.evaluate<string>(settled)), 'below the fold')
-  })
-})
-
-test('controls: in view, a split that succeeds and a whole block play as before', async () => {
-  for (const [n, what] of [
-    [refused({ yPx: 12 }), 'in view'],
-    [refused({ xPx: 2000 }, 'load', 'Hello world'), 'latin split'],
-    [refused({ xPx: 2000 }, 'load', 'مرحبا بالعالم', 'self'), 'whole block'],
-  ] as const)
-    await open([n], async p => {
-      await p.evaluate(wait(1200))
-      const r = JSON.parse(await p.evaluate<string>(settled))
-      if (what === 'latin split') assert.ok(r.frags > 0, JSON.stringify(r))
-      else shown(r, what)
-    })
-})
-
-test('a scroll-scrubbed refused split keeps its animations as the page scrolls', async () => {
-  await open(
-    [below(), refused({ yPx: 40 }, 'scroll'), below('gap2')],
-    async p => {
-      const count = `document.getAnimations().length`
-      await p.evaluate(`scrollTo(0,400)`)
-      await p.evaluate(wait(300))
-      const first = await p.evaluate<number>(count)
-      assert.ok(first > 0)
-      const ops: number[] = []
-      for (const y of [500, 600, 700]) {
-        await p.evaluate(`scrollTo(0,${y})`)
-        await p.evaluate(wait(200))
-        assert.equal(await p.evaluate<number>(count), first)
-        ops.push(JSON.parse(await p.evaluate<string>(settled)).op)
-      }
-      assert.ok(ops[0] < ops[2], JSON.stringify(ops))
-    },
+      false,
+      undefined,
+      rec,
+    ),
   )
-})
-
-test('a refused split on an inline text stays still, as in 0.0.1-beta.3, while a block one moves', async () => {
-  const at = (level: string) =>
-    text('title', '', {
-      props: { level, runs: [{ text: 'مرحبا بالعالم' }] },
-      motion: {
-        trigger: 'load',
-        steps: [
-          {
-            target: 'letters',
-            from: { opacity: 0, xPx: 40 },
-            to: { opacity: 1, xPx: 0 },
-            durationMs: 1000,
-            ease: 'linear',
-          },
-        ],
-      },
-    } as Partial<Node>)
-  const probe = `(()=>{const e=document.querySelector('[data-culm-motion]');return JSON.stringify({n:e.getAnimations().length,op:+getComputedStyle(e).opacity,tag:e.tagName,w:e.clientWidth,pd:getComputedStyle(e.parentElement).display,d:getComputedStyle(e).display})})()`
-  await open([node('wrap', 'box', [at('span')])], async p => {
-    await p.evaluate(wait(200))
-    const r = JSON.parse(await p.evaluate<string>(probe))
-    assert.equal(r.tag, 'SPAN', JSON.stringify(r))
-    assert.equal(r.d, 'inline', JSON.stringify(r))
-    assert.equal(r.n, 0, JSON.stringify(r))
-    assert.equal(r.op, 1, JSON.stringify(r))
-  })
-  await open([node('col', 'column', [at('h2')])], async p => {
-    await p.evaluate(wait(200))
-    const r = JSON.parse(await p.evaluate<string>(probe))
-    assert.equal(r.tag, 'H2', JSON.stringify(r))
-    assert.ok(r.n > 0 && r.op < 1, JSON.stringify(r))
-  })
-})
-
-test('a refused split that blurs in keeps the text’s own filter', async () => {
-  const title = text('title', '', {
-    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
-    style: { base: { filter: { grayscale: 1 } } },
-    motion: {
-      trigger: 'load',
-      steps: [
-        {
-          target: 'letters',
-          from: { blur: 8 },
-          to: { blur: 0 },
-          durationMs: 300,
-          ease: 'linear',
-        },
-      ],
-    },
-  } as Partial<Node>)
-  await open([title], async p => {
-    await p.evaluate(wait(900))
-    const f = await p.evaluate<string>(
-      `getComputedStyle(document.querySelector('h2')).filter`,
-    )
-    assert.match(f, /grayscale\(1\)/)
-  })
-})
-
-test('a refused split that grows in ends at its own size', async () => {
-  const title = text('title', '', {
-    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
-    motion: {
-      trigger: 'load',
-      steps: [
-        {
-          target: 'letters',
-          from: { scale: 0.5 },
-          to: { scale: 1 },
-          durationMs: 300,
-          ease: 'linear',
-        },
-      ],
-    },
-  } as Partial<Node>)
-  await open([title], async p => {
-    await p.evaluate(wait(900))
-    const w = await p.evaluate<string>(
-      `(() => { const h = document.querySelector('h2'); return h.getBoundingClientRect().width / h.offsetWidth })()`,
-    )
-    assert.ok(Math.abs(Number(w) - 1) < 0.01, w)
-  })
-})
-
-test('a refused split that rotates in keeps the text’s own follow rotate', async () => {
-  const title = text('title', '', {
-    props: { level: 'h2', runs: [{ text: 'مرحبا بالعالم' }] },
-    style: { base: { follow: { rotate: 20 } } },
-    motion: {
-      trigger: 'load',
-      steps: [
-        {
-          target: 'letters',
-          from: { rotateDeg: 0 },
-          to: { rotateDeg: 20 },
-          durationMs: 300,
-          ease: 'linear',
-        },
-      ],
-    },
-  } as Partial<Node>)
-  const stage: Node = {
-    ...node('stage', 'column', [title]),
-    props: { track: true },
-    style: {
-      base: { width: { n: 400, unit: 'px' }, margin: [200, 0, 0, 300] },
-    },
-  } as Node
-  await open([stage], async p => {
-    await p.evaluate(wait(900))
-    // the pointer host writes --pdx on the tracked container; set it as the host would at the right edge
-    const r = await p.evaluate<string>(
-      `(() => { document.querySelector('[data-track]').style.setProperty('--pdx', '1'); return getComputedStyle(document.querySelector('h2')).rotate })()`,
-    )
-    // the follow adds its 20deg on top of the entrance's 20deg
-    assert.ok(parseFloat(r) > 30, r)
-  })
 })
 
 test('a loop that remounts pauses again while it is off-screen', async () => {

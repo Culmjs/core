@@ -556,9 +556,11 @@ function checkComposedTrees(
             'props.command',
           )
       }
+      const from = authored.get(w.id)
+      // a use, a set value or a look can bring a second of the effects that share the ::after
+      if (!from || from.kind === 'instance') checkAfterEffects(w, say)
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
-        const from = authored.get(w.id)
         if (
           (!from || from.kind === 'instance') &&
           declsOf(w.style).some(d => d?.follow?.scale) &&

@@ -263,3 +263,76 @@ test('withMountAsValue reads a division after ++ or -- and a regular expression 
       `${fake}${mid}var __m = m;const r="x"`,
     )
 })
+
+test('withMountAsValue reads a regular expression after separate signs and after the of of a for, and a division after a name of', () => {
+  const fake = 'const f="export default no";'
+  for (const mid of [
+    "const x = 1 + + /\"/.test('');",
+    "const y = 1 - - /\"/.test('');",
+    'n+++/"/.test(s);',
+    'for(const x of /"/.exec("a")){}',
+    'for (const [a] of /"/.exec("a")) {}',
+    'of / 2 / "/".length;',
+    'for (; of / 2 / "/".length; ) {}',
+    'if (typeof of / "/".length / 2) {}',
+    'for (a in of / "/".length / 2) {}',
+  ])
+    assert.equal(
+      withMountAsValue(`${fake}${mid}export default m;const r="x"`),
+      `${fake}${mid}var __m = m;const r="x"`,
+      mid,
+    )
+  // the review's module: the real export list, not the string's text
+  const list =
+    'const x = 1 + + /"/.test(\'\');const fake = "export default wrong";function mount() {}export { mount as default };const tail = "x";'
+  assert.equal(
+    withMountAsValue(list),
+    'const x = 1 + + /"/.test(\'\');const fake = "export default wrong";function mount() {}var __m = mount;const tail = "x";',
+  )
+})
+
+test('withMountAsValue reads a regular expression after the parentheses of if, while, for and with, and a division after any others', () => {
+  const fake = 'const f="export default no";'
+  for (const mid of [
+    'if(a)/"/.test(s);',
+    'while (a) /"/.test(s);',
+    'for(;;)/"/.test(s);',
+    'with(o)/"/.test(s);',
+    'if (s === ")") /"/.test(s);',
+    'if (f(a)) /"/.test(s);',
+    '(a) / b / "/".length;',
+    'f(a) / 2 / "/".length;',
+    'o.if(a) / 2 / "/".length;',
+    // a comment between is not what the / follows
+    'x=1; // c;\n/"/.test(s);',
+    'if (a) /* why */ /"/.test(s);',
+    'n = a /* half */ / 2 / "/".length;',
+  ])
+    assert.equal(
+      withMountAsValue(`${fake}${mid}export default m;const r="x"`),
+      `${fake}${mid}var __m = m;const r="x"`,
+      mid,
+    )
+})
+
+test('withMountAsValue reads parentheses as before inside a template that nests one in ${}', () => {
+  for (const [head, tail] of [
+    [
+      "if(g(`${`)`}`)/2>0)globalThis.x='/';",
+      ";globalThis.s='export default 1';",
+    ],
+    ["while(g(`${`)${v}`}`)/2>9){x=1}p='/';", ";s='export default 1/';"],
+    // a closed nested template leaves later parentheses matched
+    [
+      "globalThis.t=`a${`b`}c`;if(globalThis.a)/\"/.test('');",
+      ';globalThis.s="export default 1";',
+    ],
+  ])
+    assert.equal(
+      withMountAsValue(
+        `${head}export default function m(){return 'MOUNT'}${tail}`,
+      ),
+      `${head}var __m = function m(){return 'MOUNT'}${tail}`,
+      head,
+    )
+})

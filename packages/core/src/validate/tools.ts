@@ -189,7 +189,10 @@ export function postNameProblems(
   registry: Registry,
   say: Say,
 ) {
-  let any = false
+  // a cheap gate before every page is composed: a tick box can come from a node, a component's variant, or a use's override or the values it sets
+  const tick = (v: unknown) =>
+    /"(checkbox|radio)"/.test(JSON.stringify(v) ?? '')
+  let any = doc.components.some(c => tick(c.variants))
   for (const root of [
     doc.header,
     doc.footer,
@@ -197,7 +200,10 @@ export function postNameProblems(
     ...doc.components.map(c => c.root),
   ])
     walk(root, w => {
-      any ||= w.props?.input === 'checkbox' || w.props?.input === 'radio'
+      any ||=
+        w.props?.input === 'checkbox' ||
+        w.props?.input === 'radio' ||
+        (w.kind === 'instance' && tick([w.overrides, w.set]))
     })
   if (!any) return
   const told = new Set<string>()

@@ -143,7 +143,7 @@ createMcpServer({
 ## The command line
 
 - `culm agents on` prints every declared tool and a count, then asks for the site's name, typed. With input or output not a terminal it exits 2 and changes nothing. The change is a recorded revision. If the site changes while the question is open, nothing is turned on.
-- `culm agents on --name <text>` needs no terminal, only `"agents": { "mayTurnToolsOn": true }` in `culm.json`; without it, it exits 2 and reads nothing else. The name must equal the site's name, or it exits 1 and changes nothing. It prints the tools and the count, then makes the same recorded revision. `--name` with `agents off` or any other command is usage, exit 2.
+- `culm agents on --name <text>` needs no terminal, only `"agents": { "mayTurnToolsOn": true }` in `culm.json`; without it, it exits 2 and reads nothing else. The name must equal the site's name, or it exits 1 and changes nothing. It prints the tools and the count, then makes the same recorded revision. A consent taken out of `culm.json` while it runs refuses the change: the store reads `culm.json` again just before it writes. `--name` with `agents off` or any other command is usage, exit 2.
 - `culm agents off` asks nothing and needs no terminal.
 - `culm check` prints, for each page that declares one, each tool's name, class, whether it waits for the visitor, and description, on or off, and says which. It does not change the exit code. Long texts are cut and unprintable characters are shown as `\u{hex}`.
 - `culm approve` lists the acts a package's islands declare ([packages.md](packages.md)).
