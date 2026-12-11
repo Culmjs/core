@@ -18,7 +18,7 @@ import type {
   NodeRaw,
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
-import type { SiteFonts } from '../../src/style/fonts.ts'
+import { checkSiteFont, type SiteFonts } from '../../src/style/fonts.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 type Box = MeasuredBox
@@ -906,7 +906,7 @@ const heldFont = (...ranges: (string | undefined)[]): SiteFonts => ({
     files: ranges.map((range, i) => ({
       weight: 400,
       style: 'normal' as const,
-      file: range ? `400-x${i}.woff2` : '400.woff2',
+      file: range ? `400-${'abcdefgh'[i]}.woff2` : '400.woff2',
       ...(range ? { range } : {}),
     })),
   },
@@ -966,6 +966,8 @@ test('fonts finding: none when a held face covers the script, when the site hold
   const root = page(text('a', 'مرحبا'))
   const arabic = heldFont(undefined, 'U+0600-06FF, U+0750-077F')
   const doc = docOf(root, { fonts: ['up:amiri'] })
+  // the fixture is a font the check reads, not one it drops before looking
+  assert.ok(checkSiteFont(arabic.amiri))
   assert.deepEqual(only(run([], root, { doc, held: arabic }), 'fonts'), [])
   assert.deepEqual(
     only(run([], root, { doc: docOf(root, { fonts: ['sys:sans'] }) }), 'fonts'),
