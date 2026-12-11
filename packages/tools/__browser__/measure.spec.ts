@@ -147,13 +147,13 @@ test('a fixed-dark site with a scheme toggle is measured light too, and one with
 test('a fixed-dark site measured light presses its Light button, as the tools script would', async () => {
   const d = clone()
   d.look.dark = 'dark'
-  const button = (v: string) => ({
+  const button = (v: 'light' | 'dark' | 'toggle'): Node => ({
     id: v,
     name: v,
-    kind: 'button' as const,
+    kind: 'button',
     slot: {},
     props: { label: v },
-    on: [{ on: 'click' as const, do: { scheme: v } }],
+    on: [{ on: 'click', do: { scheme: v } }],
   })
   d.pages
     .find(p => p.id === 'home')!
