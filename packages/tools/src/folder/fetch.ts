@@ -202,10 +202,18 @@ async function fetchFamily(
   hosts: FetchHosts,
   get: Get,
 ): Promise<Fetched | undefined> {
+  // each face asked has every script in a file of its own weight and style
+  const face = (f: SiteFont, p: Pair) => ({
+    ...f,
+    files: f.files.filter(x => covers({ ...f, files: [x] }, p)),
+  })
   if (
     held &&
-    asked.every(p => covers(held, p)) &&
-    [...need].every(s => s === 'latin' || coversScript(held, s))
+    asked.every(
+      p =>
+        covers(held, p) &&
+        [...need].every(s => s === 'latin' || coversScript(face(held, p), s)),
+    )
   )
     return undefined
   const pairs = new Map<string, Pair>()

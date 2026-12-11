@@ -886,3 +886,21 @@ test('a fetch for a held family adds files and entries; a file the family holds 
   )
   assert.ok(f.files.some(x => x.weight === 700))
 })
+
+test('a held family is fetched again when an asked weight has the script only in another weight', async () => {
+  const { dir, doc, o } = await site()
+  const said = saying(doc, 'مرحبا')
+  await fetchFor(dir, said, set({ google: 'Amiri', weights: [400] }), o)
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [700] }), o)
+  const r = await fetchFor(
+    dir,
+    said,
+    set({ google: 'Amiri', weights: [700] }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.ok(
+    (await readdir(join(dir, 'fonts/amiri'))).includes('700-arabic.woff2'),
+    `${await readdir(join(dir, 'fonts/amiri'))}`,
+  )
+})
