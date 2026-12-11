@@ -324,3 +324,54 @@ test('a stamp takes its ring and text colour from the shape stroke, and its cent
   ])
   assert.deepEqual(colours().strokes, ['brand', 'brand'])
 })
+
+test('a diagram edge label reads in ink on a bg halo', () => {
+  const l = lowerSceneGeometry({
+    type: 'diagram',
+    nodes: [
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+    ],
+    edges: [['a', 'b', 'calls']],
+  })!
+  const lbl = l.primitives.find(p => p.kind === 'text' && p.text === 'calls')
+  assert.ok(lbl && lbl.kind === 'text')
+  assert.equal(lbl.fill, 'ink')
+  assert.equal(lbl.halo, 'bg')
+})
+
+test('the stamp text path keeps the text inside the ring', () => {
+  for (const view of [
+    [160, 160],
+    [60, 60],
+    [400, 400],
+  ] as [number, number][]) {
+    const l = lowerSceneGeometry(
+      { type: 'stamp', text: 'SEAL', view },
+      undefined,
+      's',
+    )!
+    const track = l.primitives.find(p => p.kind === 'path' && p.pathId)
+    const text = l.primitives.find(p => p.kind === 'text' && p.textPath)
+    assert.ok(track && track.kind === 'path' && text && text.kind === 'text')
+    const rText = Number(/A([\d.]+),/.exec(track.d)![1])
+    const rOuter = Math.min(...view) * 0.45
+    assert.ok(rText + text.size! <= rOuter * 0.9 - 2 + 0.01, `${view}`)
+  }
+})
+
+test('a line chart leaves room for half its last x label', () => {
+  const labels = ['Mon', 'Tue', 'Wednesday-long']
+  const l = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'line',
+    series: [{ values: [1, 3, 2] }],
+    labels,
+  })!
+  const last = l.primitives.find(p => p.kind === 'text' && p.text === labels[2])
+  assert.ok(last && last.kind === 'text')
+  assert.ok(
+    last.x + (labels[2]!.length * 11 * 0.6) / 2 <= 480 + 0.01,
+    `label ends at ${last.x}`,
+  )
+})

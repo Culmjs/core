@@ -689,3 +689,31 @@ test('a shape-level stroke keeps the brand fill of an arc, a wave, a closed curv
     /^fill:none;/,
   )
 })
+
+test('scene text carries no stroke of its own; an edge label has a bg halo', () => {
+  const stamp = html(
+    shape({
+      geometry: { type: 'stamp', text: 'SEAL' },
+      stroke: { color: 'ink', width: 2 },
+    }),
+  )
+  const texts = stamp.match(/<text[^>]*style="[^"]*"/g) ?? []
+  assert.ok(texts.length > 0)
+  for (const t of texts) assert.match(t, /stroke:none/)
+  const diagram = html(
+    shape({
+      geometry: {
+        type: 'diagram',
+        nodes: [
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' },
+        ],
+        edges: [['a', 'b', 'calls']],
+      },
+    }),
+  )
+  assert.match(
+    diagram,
+    /<text[^>]*style="[^"]*paint-order:stroke[^"]*"[^>]*>calls</,
+  )
+})
