@@ -243,6 +243,8 @@ test('withMountAsValue reads a regular expression after separate signs and after
     'for (const [a] of /"/.exec("a")) {}',
     'of / 2 / "/".length;',
     'for (; of / 2 / "/".length; ) {}',
+    'if (typeof of / "/".length / 2) {}',
+    'for (a in of / "/".length / 2) {}',
   ])
     assert.equal(
       withMountAsValue(`${fake}${mid}export default m;const r="x"`),

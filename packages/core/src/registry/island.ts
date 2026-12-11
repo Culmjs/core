@@ -348,7 +348,9 @@ function masked(module: string) {
           ? control
           : prev === 'of'
             ? // the `of` of a `for (x of …)`, not a name
-              parens.at(-1) === true && /^[\w$\]}]/.test(before)
+              parens.at(-1) === true &&
+              /^[\w$\]}]/.test(before) &&
+              !KEYWORD.test(before)
             : /^[\w$]/.test(prev)
               ? KEYWORD.test(prev) && before !== '.'
               : // a lone sign; `++` and `--` are one token, and a division follows them
