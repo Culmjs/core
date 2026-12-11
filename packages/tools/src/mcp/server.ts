@@ -647,12 +647,16 @@ export function createMcpServer(o: McpOptions): Server {
   /** What this session last read of the folder: a hand edit it names is judged by those files, so another session's read never stands for this one's. */
   let lastRead: { n: number; stamp: string } | undefined
   const sawOf = (n: number) => (lastRead?.n === n ? lastRead.stamp : undefined)
-  const store: SiteStore = Object.assign(Object.create(o.store), {
-    commit: (s: string, c: Parameters<SiteStore['commit']>[1]) => {
+  // every method runs on the store given, so a class store's private fields stay readable
+  const store: SiteStore = {
+    head: s => o.store.head(s),
+    get: (s, n) => o.store.get(s, n),
+    replay: (s, k) => o.store.replay(s, k),
+    commit: (s, c) => {
       const saw = sawOf(c.expected)
       return o.store.commit(s, saw === undefined ? c : ({ ...c, saw } as never))
     },
-  })
+  }
   const sectionTools = [
     'describe',
     'find',

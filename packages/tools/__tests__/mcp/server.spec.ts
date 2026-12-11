@@ -173,6 +173,33 @@ test('describe reports the versions, the revision, the ceilings, READ_CAP, the r
   assert.equal(f.json.folder, true)
 })
 
+test('a class store whose methods read private fields serves describe, read and apply', async () => {
+  class Held implements SiteStore {
+    #inner = memoryStore({ s: siteWith([text('t1', 'x')]) })
+    head(s: string) {
+      return this.#inner.head(s)
+    }
+    get(s: string, n: number) {
+      return this.#inner.get(s, n)
+    }
+    replay(s: string, k: string) {
+      return this.#inner.replay(s, k)
+    }
+    commit(s: string, c: Parameters<SiteStore['commit']>[1]) {
+      return this.#inner.commit(s, c)
+    }
+  }
+  const { call } = await connect(siteWith([]), {}, new Held())
+  const d = await call('describe')
+  assert.equal(d.error, false, JSON.stringify(d.json))
+  const ops = [{ op: 'setText', tree: T, id: 't1', text: 'y' }]
+  const first = await call('apply', { baseRevision: 0, key: 'k', ops })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const again = await call('apply', { baseRevision: 0, key: 'k', ops })
+  assert.deepEqual(again.json, first.json)
+  assert.equal((await call('diff', { from: 0, to: 1 })).error, false)
+})
+
 test('the compact write lists the site op; --full does not', async () => {
   const ops = async (jsonOps: boolean) => {
     const { client } = await connect(base(), { jsonOps })
