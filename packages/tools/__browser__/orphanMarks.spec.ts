@@ -61,24 +61,32 @@ async function heading(words: string, width = 360) {
 
 const head = 'ذَهَبَ الْوَلَدُ إِلَى الْمَدْرَسَةِ الْكَبِيرَةِ فِي الصَّبَاحِ'
 
+type Text = { lines: number; longest: number; last: number }
+
+/** Where the lines break depends on the system Arabic font, so these hold on any font: the probe's last line starts on a word, marks counted with their letters, and the check says orphan exactly when that line is one word or under a quarter of the longest. */
+function agrees(said: string, t: Text, orphans: number) {
+  const tail = said.slice(-t.last)
+  assert.ok(t.lines >= 2, JSON.stringify(t))
+  assert.equal(
+    said.at(-t.last - 1),
+    ' ',
+    `last line ${JSON.stringify(tail)} starts mid-word`,
+  )
+  const one = !tail.includes(' ') || t.last < 0.25 * t.longest
+  assert.equal(orphans, one ? 1 : 0, JSON.stringify(t))
+}
+
 test('a diacritized Arabic heading that ends on one long word is an orphan', async () => {
-  const r = await heading(head + ' الْمُسْتَشْفَى', 260)
-  // the word is 14 code points, each mark counted with its letter; the lines hold 36 at most
-  assert.deepEqual(r.text, {
-    lines: 3,
-    longest: 36,
-    last: 14,
-    broken: false,
-    x0: 1028.1,
-    x1: 1264,
-    size: 32,
-    weight: 700,
-  })
+  const said = head + ' الْمُسْتَشْفَى'
+  const r = await heading(said, 260)
+  // the word is 14 code points, each mark counted with its letter
+  assert.equal((r.text as Text).last, 14)
   assert.equal(r.orphan.length, 1)
+  agrees(said, r.text as Text, r.orphan.length)
 })
 
-test('a diacritized Arabic heading that ends on two words is not', async () => {
-  const r = await heading(head + ' عَادَ إِلَى الْبَيْتِ', 260)
-  assert.equal((r.text as { last: number }).last, 15)
-  assert.deepEqual(r.orphan, [])
+test('a diacritized Arabic heading is an orphan only when its last line is', async () => {
+  const said = head + ' عَادَ إِلَى الْبَيْتِ'
+  const r = await heading(said, 260)
+  agrees(said, r.text as Text, r.orphan.length)
 })
