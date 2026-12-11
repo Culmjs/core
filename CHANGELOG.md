@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [0.0.1-beta.5] - 2026-12-10
+
+This release fixes what an audit of 0.0.1-beta.4 found: fonts for the scripts a site writes in, list and tool behaviour, dark pages, `culm check`, MCP authoring, surfaces and shapes. It raises three ceilings: the tool script, the MCP Apps frame and the surface client bundle. Some documents that beta.4 accepted are now refused, and every page's base CSS changes; both are listed under **Compatibility**.
+
 ### Fixed
 
 - **A second hand edit before `describe` is the one a write is judged against; the compact `describe` lists `ceilings`; a theme colour takes `darkValue`; a bare `labelFont` is fetched; a replaced `up:` font leaves the list; the schema types a field's `options` and bounds and has an island definition.** After a hand save, `describe` named the edit and a second save before the next `describe` kept the first save's files, so the write after that `describe` was refused as `REVISION_CONFLICT`; the server keeps what each session last read (`describe`, `find`, `read`), and a write is judged by the files its own session read: a second save before that read is accepted, a save after it is still a conflict, and another session's read stands for neither. The default (compact) `describe` had no `ceilings`; it has the object the full reply has (409 characters; the `describe {}` reply is 3,732). `theme.value.colors.<name>` takes `{ value, darkValue? }` as well as `"#rrggbb"`: a site colour with its dark value (`brand`, `ink`, `bg` and `accent` in that form no longer move to the look). A theme's `labelFont` (and `fonts.label`) now goes through the font fetch a `headingFont` does, and a site with no `fonts` list reads `look.labelFont` into it. A `setFonts` that replaces a role's `up:` font no longer keeps the old entry when the look, no node and no text preset still names it (the files stay for a restore), and a text preset follows the role its id names (`h1` to `h6`, `title` and `heading`: the heading font; every other preset: the body font), so a theme with only a `bodyFont` no longer rewrites `title` and `heading`. The write description's theme keys name `labelFont`. The authoring schema types a field's `options` (`{ value, label }` choices) and `min`, `max`, `step` (a number or a text), and has an `island` definition for `islands/<name>.json`.
@@ -254,7 +258,8 @@ Nothing to change: every new option is optional. A site compiled without the new
 
 The first beta published to npm by the release workflow.
 
-[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.4...HEAD
+[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.5...HEAD
+[0.0.1-beta.5]: https://github.com/Culmjs/core/compare/v0.0.1-beta.4...v0.0.1-beta.5
 [0.0.1-beta.4]: https://github.com/Culmjs/core/compare/v0.0.1-beta.3...v0.0.1-beta.4
 [0.0.1-beta.3]: https://github.com/Culmjs/core/compare/v0.0.1-beta.2...v0.0.1-beta.3
 [0.0.1-beta.2]: https://github.com/Culmjs/core/compare/v0.0.1-beta.1...v0.0.1-beta.2
