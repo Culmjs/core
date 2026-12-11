@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRegistry, emptySite } from '@culmjs/core'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
+import { buildRequest } from '../../src/jsx/batch.ts'
 import { buildWrite } from '../../src/jsx/write.ts'
 
 type Fonts = { op: string; fonts: unknown[] }
@@ -56,4 +57,30 @@ test('a font a node of the same write uses stays in the list when the theme move
   )
   assert.ok(r.ok, JSON.stringify(r))
   assert.ok(setFonts(r)!.fonts.includes('up:roboto-slab'))
+})
+
+test('a font a later edit of the same batch uses stays in the list when an earlier theme edit moves off it', () => {
+  const doc = {
+    ...emptySite('Ada', { ...LOOK, headingFont: 'up:roboto-slab' as const }),
+    styles: STYLES,
+    fonts: ['up:roboto-slab' as const],
+  }
+  const r = buildRequest(
+    doc,
+    createRegistry(),
+    {
+      page: 'home',
+      ops: [
+        { op: 'theme', value: { headingFont: 'sys:sans' } },
+        {
+          op: 'insert',
+          node: { kind: 'text', text: 'Hi', style: { font: 'up:roboto-slab' } },
+        },
+      ],
+    },
+    { convert: true, fetchFonts: true },
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const op = r.ops.find(o => o.op === 'setFonts') as Fonts | undefined
+  assert.ok(op?.fonts.includes('up:roboto-slab'), JSON.stringify(op))
 })

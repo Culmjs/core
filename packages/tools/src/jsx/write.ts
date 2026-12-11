@@ -475,7 +475,12 @@ export function buildWrite(
     target?: string
     append?: boolean
   },
-  opts: { convert?: boolean; fetchFonts?: boolean } = {},
+  opts: {
+    convert?: boolean
+    fetchFonts?: boolean
+    /** The rest of the batch this write is one edit of, as JSON: a font it names stays in use. */
+    batch?: string
+  } = {},
 ): Built {
   let els: El[]
   /** What the site's palette and text presets are synced to: the theme as written, or as converted. */
@@ -758,7 +763,7 @@ export function buildWrite(
       site = siteOps(first, base, weightsByRole(all, doc), theme, {
         convert: opts.convert,
         fetchFonts: opts.fetchFonts,
-        incoming: JSON.stringify(all),
+        incoming: JSON.stringify(all) + (opts.batch ?? ''),
         say: message =>
           warns.push({
             message,
