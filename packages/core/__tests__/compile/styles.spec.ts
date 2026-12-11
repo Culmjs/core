@@ -2631,7 +2631,7 @@ test('the dot mark of a menu hangs 11 px out, in the middle of the gap; rows: li
   assert.ok(css({ rows: 'lines' }).includes('--dot-x:2px'))
 })
 
-test('a dropdown keeps its dot inside the panel, and its panel opens inward when the menu is the last item', () => {
+test('a dropdown keeps its dot inside the panel, and where the browser can anchor its panel flips to stay in view', () => {
   const css = (props: Node['props'] & object) =>
     compileStyles(
       {
@@ -2649,9 +2649,16 @@ test('a dropdown keeps its dot inside the panel, and its panel opens inward when
       ctx(),
     ).css
   assert.match(css({}), /details>div\{[^}]*padding:6px;--dot-x:2px;/)
-  assert.match(
-    css({}),
-    /:last-child:not\(:first-child\) details>div\{inset-inline:auto 0\}/,
+  assert.doesNotMatch(css({}), /:last-child/)
+  // without anchor positioning the panel hangs from its start edge, as in beta.4
+  assert.match(css({}), /details>div\{position:absolute;inset-inline-start:0;/)
+  const anchored =
+    /@supports \(position-try-fallbacks:flip-inline\)\{(\.\w+) details\{anchor-scope:--s-dd\}\1 summary\{anchor-name:--s-dd\}\1 details>div\{position:fixed;position-anchor:--s-dd;top:calc\(anchor\(bottom\) \+ 6px\);inset-inline:anchor\(start\) auto;position-try-fallbacks:flip-inline\}\1 details\[data-up\]\[open\]>div\{top:auto;bottom:calc\(anchor\(top\) \+ 6px\)\}\}/
+  assert.match(css({}), anchored)
+  // the folded menu's tablet row comes after, so its static panel still wins there
+  const folded = css({ foldOn: 'phone' })
+  assert.ok(
+    folded.search(anchored) < folded.indexOf('details>div{position:static'),
   )
   // from the tablet width up the folded panel is the link row again, which hangs its dot out as a menu does
   assert.match(css({ foldOn: 'phone' }), /padding:0;--dot-x:inherit;/)

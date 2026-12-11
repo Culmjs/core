@@ -118,12 +118,13 @@ test('under reduced motion a pulse and a drifting pattern hold still', async () 
   )
 })
 
-/** A page of `nodes` under `centreMaxWidth`, opened 390 px wide in the given scheme; `run` reads it. */
+/** A page of `nodes` under `centreMaxWidth`, opened `width` px wide (390 by default) in the given scheme; `run` reads it. */
 async function phone(
   nodes: Node[],
   run: (p: Page) => Promise<void>,
   scheme: 'light' | 'dark' = 'light',
   more: Partial<SiteDocument> = {},
+  width = 390,
 ) {
   const r = compilePage(
     siteWith(nodes, { centreMaxWidth: true, ...more }),
@@ -143,7 +144,7 @@ async function phone(
           ? { type: 'image/x-icon', body: '' }
           : undefined,
     )
-    await p.setViewport(390, 800)
+    await p.setViewport(width, 800)
     await p.setScheme(scheme)
     assert.ok((await p.goto(url, 15000)).ok)
     await run(p)
@@ -461,4 +462,120 @@ test('in a right-to-left page the last dropdown stays in view, and its dot sits 
     'light',
     { languages: [{ code: 'ar', dir: 'rtl' }] },
   )
+})
+
+/** A dropdown menu of four long page names in a row of `kids`, opened `width` px wide: the summary's and the open panel's [left, right, top, bottom]. */
+async function dropdownAt(
+  kids: (menu: Node) => Node[],
+  o: {
+    width: number
+    dir: 'ltr' | 'rtl'
+    justify: 'start' | 'between' | 'end'
+    props: Record<string, unknown>
+  },
+) {
+  const menu = {
+    ...node('menu', 'menu'),
+    props: { which: 'menu', currentMark: 'dot', ...o.props },
+  } as Node
+  // the row sits 300 px down, so a panel that opens upward has room
+  const row = {
+    ...node('row', 'row', kids(menu)),
+    style: { base: { justify: o.justify, padding: [300, 0, 0, 0] } },
+  } as Node
+  const site = siteWith([row])
+  const pages = ['about', 'journal', 'contactus'].map(id => ({
+    ...site.pages[0],
+    id,
+    slug: '/' + id,
+    title: id + ' page title long',
+    root: node(id + 'root', 'box'),
+  }))
+  let m = { s: [] as number[], q: [] as number[] }
+  await phone(
+    [row],
+    async p => {
+      m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const d = document.querySelector('details'); d.open = true; const r = e => { const b = e.getBoundingClientRect(); return [b.left, b.right, b.top, b.bottom] }; return JSON.stringify({ s: r(d.querySelector('summary')), q: r(d.querySelector('div')) }) })()`,
+        ),
+      ) as typeof m
+    },
+    'light',
+    {
+      pages: [site.pages[0], ...pages],
+      ...(o.dir === 'rtl' ? { languages: [{ code: 'ar', dir: 'rtl' }] } : {}),
+    },
+    o.width,
+  )
+  return m
+}
+const word = (id: string, text: string): Node => ({
+  ...node(id, 'text'),
+  props: { level: 'p', runs: [{ text }] },
+})
+const inView = (m: { q: number[] }, width: number, what: string) =>
+  assert.ok(
+    m.q[0] >= 0 && m.q[1] <= width && m.q[2] >= 0,
+    `${what}: panel ${m.q.map(Math.round)} in 0..${width}`,
+  )
+
+test('a phone dropdown between a brand and actions in a right-to-left header opens on the screen', async () => {
+  const m = await dropdownAt(
+    // a wide brand and two scheme buttons push the summary toward the page's left edge, as on the audit's Arabic site
+    menu => [
+      word('brand', 'The house of the written line'),
+      menu,
+      word('act', 'Day Night'),
+    ],
+    { width: 390, dir: 'rtl', justify: 'between', props: { foldOn: 'phone' } },
+  )
+  inView(m, 390, 'rtl [brand, menu, actions]')
+})
+
+test('a phone dropdown packed at the start of a row opens on the screen, in either direction', async () => {
+  for (const dir of ['ltr', 'rtl'] as const)
+    for (const props of [{ foldOn: 'phone' }, { as: 'dropdown' }])
+      inView(
+        await dropdownAt(menu => [word('logo', 'Logo'), menu], {
+          width: 390,
+          dir,
+          justify: 'start',
+          props,
+        }),
+        390,
+        `${dir} ${JSON.stringify(props)} [logo, menu] start`,
+      )
+})
+
+test('a desktop dropdown that is the last item of its row opens on the screen', async () => {
+  for (const dir of ['ltr', 'rtl'] as const)
+    for (const justify of ['start', 'between', 'end'] as const)
+      inView(
+        await dropdownAt(menu => [word('logo', 'Logo'), menu], {
+          width: 1280,
+          dir,
+          justify,
+          props: { as: 'dropdown' },
+        }),
+        1280,
+        `${dir} ${justify} [logo, menu]`,
+      )
+})
+
+test('a dropdown that opens upward stays on the screen, just above its summary', async () => {
+  for (const width of [390, 1280])
+    for (const dir of ['ltr', 'rtl'] as const) {
+      const m = await dropdownAt(menu => [word('logo', 'Logo'), menu], {
+        width,
+        dir,
+        justify: 'between',
+        props: { as: 'dropdown', drop: 'up' },
+      })
+      inView(m, width, `${width} ${dir} up`)
+      assert.ok(
+        m.q[3] <= m.s[2] && m.s[2] - m.q[3] < 20,
+        `${width} ${dir}: panel ${m.q.map(Math.round)} above summary ${m.s.map(Math.round)}`,
+      )
+    }
 })
