@@ -1151,7 +1151,8 @@ test('a second hand save before describe is the one a write is judged against', 
   const named = (await call('describe')).json.revision as number
   save('By hand', 'Saved again')
   const seen = (await call('describe')).json.revision as number
-  assert.equal(seen, named)
+  // the second save is named by a new number
+  assert.ok(seen > named)
   const w = await call('write', {
     baseRevision: seen,
     ops: [{ op: 'limits', css: 31000 }],
@@ -1180,13 +1181,14 @@ test('a read counts for its own session: another session reading the hand save d
   save('Mine', 'By hand')
   const n = (await a('describe')).json.revision as number
   save('By hand', 'Saved again')
-  assert.equal((await b('describe')).json.revision, n)
+  const m = (await b('describe')).json.revision as number
+  assert.ok(m > n)
   const ops = [{ op: 'update', id: 'intro', text: 'After' }]
   // A read the first save, B the second: A's write is refused, B's lands
   const lost = await a('write', { baseRevision: n, page: 'home', ops })
   assert.equal(lost.error, true, JSON.stringify(lost.json))
   assert.equal(lost.json.problems[0].code, 'REVISION_CONFLICT')
-  const ok = await b('write', { baseRevision: n, page: 'home', ops })
+  const ok = await b('write', { baseRevision: m, page: 'home', ops })
   assert.equal(ok.error, false, JSON.stringify(ok.json))
 })
 

@@ -330,8 +330,9 @@ test('a commit that names the files its caller last read is judged by them, not 
   hand(dir, 'Mine', 'Hand')
   assert.equal((await headOf(store)).revision, r0 + 2)
   hand(dir, 'Hand', 'Again')
+  // the second save is named by a new number; the first one reads as nothing
   const read = await headOf(store)
-  assert.equal(read.revision, r0 + 2)
+  assert.equal(read.revision, r0 + 3)
   const saw = (stamp: string | undefined) =>
     ({
       ...store,
@@ -343,7 +344,7 @@ test('a commit that names the files its caller last read is judged by them, not 
       await apply(
         saw('stale'),
         registry,
-        req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
+        req(read.revision, 'b', [set('a1', 'X', { page: 'about' })]),
       ),
     ),
     'REVISION_CONFLICT',
@@ -351,11 +352,11 @@ test('a commit that names the files its caller last read is judged by them, not 
   const ok = await apply(
     saw(read.readStamp),
     registry,
-    req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
+    req(read.revision, 'b', [set('a1', 'X', { page: 'about' })]),
   )
-  assert.ok(ok.ok && ok.revision === r0 + 3, JSON.stringify(ok))
+  assert.ok(ok.ok && ok.revision === r0 + 4, JSON.stringify(ok))
   const rec = JSON.parse(
-    readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
+    readFileSync(join(dir, `.culm/revisions/${r0 + 3}.json`), 'utf8'),
   )
   assert.ok(
     Object.values(rec.files).some(h =>
