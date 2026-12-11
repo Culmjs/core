@@ -40,7 +40,9 @@ const SCRIPTS: Record<
   cyrillic: [within(/[\u0400-\u04FF]/), 0x416],
   greek: [within(/[\u0370-\u03FF]/), 0x3b1],
   arabic: [
-    within(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFC]/),
+    within(
+      /[\u0600-\u06FF\u0750-\u077F\u0870-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]/,
+    ),
     0x627,
   ],
   hebrew: [within(/[\u0590-\u05FF]/), 0x5d0],
@@ -48,13 +50,23 @@ const SCRIPTS: Record<
   thai: [within(/[\u0E00-\u0E7F]/), 0xe01],
 }
 
-/** What a text or button node says. */
+/** What a text, button or field node says (a field: its label, placeholder and choices). */
 export const textOf = (n: Node): string =>
   n.kind === 'button'
     ? String(n.props?.label ?? '')
-    : Array.isArray(n.props?.runs)
-      ? (n.props.runs as { text?: string }[]).map(r => r.text ?? '').join('')
-      : ''
+    : n.kind === 'field'
+      ? [
+          n.props?.label,
+          n.props?.placeholder,
+          ...(Array.isArray(n.props?.options)
+            ? (n.props.options as { label?: unknown }[]).map(o => o?.label)
+            : []),
+        ]
+          .filter(s => typeof s === 'string')
+          .join(' ')
+      : Array.isArray(n.props?.runs)
+        ? (n.props.runs as { text?: string }[]).map(r => r.text ?? '').join('')
+        : ''
 
 /** The scripts other than latin that a text touches. */
 export const scriptsIn = (text: string): string[] =>

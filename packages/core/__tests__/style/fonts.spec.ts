@@ -10,7 +10,7 @@ import {
   isFontRef,
   type SiteFonts,
 } from '../../src/style/fonts.ts'
-import { coversScript, scriptsIn } from '../../src/style/scripts.ts'
+import { coversScript, scriptsIn, textOf } from '../../src/style/scripts.ts'
 import { lookCss } from '../../src/style/look.ts'
 import type { Look } from '../../src/document/index.ts'
 
@@ -251,4 +251,24 @@ test('a look with headingFont up:roboto-slab writes --s-head with the family', (
     /--s-head:"Roboto Slab", Georgia/,
   )
   assert.doesNotMatch(lookCss(look), /Roboto Slab/)
+})
+
+test('scriptsIn reads Arabic Extended-A as arabic', () => {
+  assert.deepEqual(scriptsIn('\u08A0'), ['arabic'])
+  assert.deepEqual(scriptsIn('\u0627'), ['arabic'])
+})
+
+test("textOf reads a field's label, placeholder and option labels", () => {
+  const field = {
+    id: 'f',
+    kind: 'field',
+    name: 'f',
+    slot: {},
+    props: {
+      label: 'مرحبا',
+      placeholder: 'Привет',
+      options: [{ value: 'a', label: 'שלום' }],
+    },
+  }
+  assert.deepEqual(scriptsIn(textOf(field)), ['cyrillic', 'arabic', 'hebrew'])
 })
