@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test'
 import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createRegistry, emptySite } from '@culmjs/core'
+import { createRegistry, emptySite, type SiteFonts } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -12,7 +12,7 @@ import { createMcpServer } from '../src/mcp/server.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 import { decodePng } from '../src/measure/png.ts'
 import { renderImage } from '../src/render/render.ts'
-import { LOOK } from '../../core/__tests__/kit.ts'
+import { LOOK, siteWith } from '../../core/__tests__/kit.ts'
 
 let browser: Browser
 const dirs: string[] = []
@@ -435,4 +435,46 @@ test('a throwaway svg render of a node fetches nothing: a layout node is refused
   } finally {
     await client.close()
   }
+})
+
+test('a page render reads the held fonts: a held face that covers the text clears the fonts finding beside a catalogue font', async () => {
+  const doc = siteWith(
+    [
+      {
+        id: 'ar',
+        kind: 'text',
+        name: 'Arabic',
+        slot: {},
+        props: { level: 'p', runs: [{ text: 'مرحبا بالعالم' }] },
+      },
+    ],
+    { fonts: ['cat:inter', 'up:amiri'] },
+  )
+  const amiri = (range?: string): SiteFonts => ({
+    amiri: {
+      family: 'Amiri',
+      kind: 'serif',
+      licence: 'OFL-1.1',
+      source: 'https://fonts.googleapis.com/css2?family=Amiri',
+      files: [
+        {
+          weight: 400,
+          style: 'normal',
+          file: range ? '400-arabic.woff2' : '400.woff2',
+          ...(range ? { range } : {}),
+        },
+      ],
+    },
+  })
+  const fontsOf = async (fonts: SiteFonts) => {
+    const r = await renderImage(
+      { page: 'home', size: '800x600' },
+      { doc, fonts, browser, registry: createRegistry(), lenient: true },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.findings.filter(f => f.check === 'fonts')
+  }
+  assert.deepEqual(await fontsOf(amiri('U+0600-06FF, U+0750-077F')), [])
+  // the control: a latin-only held face leaves the arabic text uncovered
+  assert.equal((await fontsOf(amiri())).length, 1)
 })

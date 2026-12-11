@@ -823,6 +823,7 @@ export async function renderImage(
       registry,
       loaded: { fonts: true, assets: true },
       problems: compileProblems,
+      ...(fonts ? { fonts } : {}),
     }).filter(f =>
       input.node !== undefined || input.id !== undefined
         ? FRAME_CHECKS.has(f.check)
