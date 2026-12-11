@@ -609,7 +609,9 @@ export async function fileStore(
       if (st.kind === 'ok') {
         pending = undefined
         const files = hashes(mineOf(loaded))
-        for (const n of namedFor.keys()) if (n < st.revision) namedFor.delete(n)
+        // kept while a record can hold the number: `get` checks them too
+        const oldest = Math.min(st.revision, ...(await numbers()))
+        for (const n of namedFor.keys()) if (n < oldest) namedFor.delete(n)
         if (sameFiles(files, st.rec.files) && heldAs(st.revision, files)) {
           outside = undefined
           seen(st.revision)
@@ -656,7 +658,8 @@ export async function fileStore(
       }
       if (revision > st.revision) return undefined
       const rec = await readRec(revision)
-      if (!rec) return undefined
+      // another process committed other files under a number this store named: not the document its reader chose
+      if (!rec || !heldAs(revision, rec.files)) return undefined
       try {
         const files = new Map<string, string>()
         for (const [p, h] of Object.entries(rec.files))

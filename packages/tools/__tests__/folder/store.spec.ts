@@ -1342,6 +1342,9 @@ test('a number one store named for a hand save is refused once another store has
   )
   assert.equal(codeOf(stale), 'REVISION_CONFLICT')
   assert.ok(readFileSync(join(dir, 'pages/about.json'), 'utf8').includes('"B"'))
+  // nor does a read of that number, for a diff or a restore, return b's document as if it were the save a named
+  assert.ok((await b.get('', seenByA)) !== undefined)
+  assert.equal(await a.get('', seenByA), undefined)
   const now = (await headOf(a)).revision
   assert.ok(
     (
