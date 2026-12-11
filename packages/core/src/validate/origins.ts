@@ -75,6 +75,8 @@ export type JsonSchema = {
       enum?: string[]
       minimum?: number
       maximum?: number
+      format?: 'date'
+      multipleOf?: number
     }
   >
   required?: string[]

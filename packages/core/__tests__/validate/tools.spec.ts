@@ -335,13 +335,13 @@ test('a step binary cannot hold is described, not a multipleOf, and one-sided da
     ),
   ])
   assert.deepEqual(found(doc), [])
-  const schema = toolsOf(doc, reg, 'home')[0]!.input as {
-    properties: Record<string, Record<string, unknown>>
-  }
+  // the public type names format and multipleOf: no cast
+  const schema = toolsOf(doc, reg, 'home')[0]!.input
   const { name: a, email: b, message: c, subject: d } = schema.properties
   assert.deepEqual(a, { type: 'number', description: 'A (steps of 0.1)' })
   assert.equal(b!.description, 'B (steps of 0.01)')
   assert.equal(b!.multipleOf, undefined)
+  assert.equal(c!.format, 'date')
   assert.equal(c!.description, 'C (from 2026-01-01)')
   assert.equal(d!.description, 'D (to 2026-12-31)')
   const ok = new Ajv2020({ strict: false }).compile(schema as object)
