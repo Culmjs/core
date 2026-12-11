@@ -375,3 +375,19 @@ test('a line chart leaves room for half its last x label', () => {
     `label ends at ${last.x}`,
   )
 })
+
+test("a narrow chart's long last label does not part the grid from the data", () => {
+  const l = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'line',
+    view: [160, 260],
+    series: [{ values: [1, 2] }],
+    labels: ['a', 'x'.repeat(40)],
+  })!
+  const grid = l.primitives.find(p => p.kind === 'line')
+  const dots = l.primitives.filter(p => p.kind === 'ellipse')
+  assert.ok(grid && grid.kind === 'line')
+  const last = dots.at(-1)
+  assert.ok(last && last.kind === 'ellipse')
+  assert.equal(grid.x2, last.cx)
+})

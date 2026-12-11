@@ -371,11 +371,14 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
   const [vw, vh] = view
   const primitives: LoweredPrimitive[] = []
   const count = Math.max(1, ...g.series.map(s => s.values.length))
-  // a label sits centred on its point, so the last one needs half its width (an estimate) past the plot
+  // a label sits centred on its point, so the last one needs half its width (an estimate) past the plot, while the plot keeps its 20 px floor
   const lastLabel = g.labels?.slice(0, count).at(-1)
   const padR =
     lastLabel && g.chart !== 'bar'
-      ? Math.max(20, Math.ceil((lastLabel.length * 11 * 0.6) / 2))
+      ? Math.max(
+          20,
+          Math.min(Math.ceil((lastLabel.length * 11 * 0.6) / 2), vw - 66),
+        )
       : 20
   const pad =
     g.chart === 'spark'
