@@ -349,6 +349,17 @@ test('a commit that names the files its caller last read is judged by them, not 
     ),
     'REVISION_CONFLICT',
   )
+  // a retry with the same stale read, now that the revision is recorded, is still refused
+  assert.equal(
+    codeOf(
+      await apply(
+        saw('stale'),
+        registry,
+        req(read.revision, 'b', [set('a1', 'X', { page: 'about' })]),
+      ),
+    ),
+    'REVISION_CONFLICT',
+  )
   const ok = await apply(
     saw(read.readStamp),
     registry,

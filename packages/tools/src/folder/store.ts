@@ -734,33 +734,34 @@ export async function fileStore(
         } else {
           head = st.revision
           const f = hashes(mine)
+          let named: typeof outside
           if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
-            const named = outside?.over === st.revision ? outside : undefined
+            named = outside?.over === st.revision ? outside : undefined
             outside = undefined
             head =
               named && sameFiles(f, named.files)
                 ? named.n
                 : Math.max(st.revision, last) + 1
             await record(head, mine, 'outside')
-            // the files changed since the caller read them (`saw`), or again after `head` named the edit: the caller read an older document
-            if (
-              c.saw !== undefined
-                ? c.saw !== stamp(loaded.files)
-                : named && head !== named.n
-            )
-              return end<Refusal>({
-                ok: false,
-                code: 'REVISION_CONFLICT',
-                problems: [
-                  {
-                    code: 'REVISION_CONFLICT',
-                    message:
-                      'The folder changed again after it was read; read it again.',
-                    path: 'baseRevision',
-                  },
-                ],
-              })
           }
+          // the files changed since the caller read them (`saw`; also on a retry, once the edit is recorded), or again after `head` named the edit: the caller read an older document
+          if (
+            c.saw !== undefined
+              ? c.saw !== stamp(loaded.files)
+              : named && head !== named.n
+          )
+            return end<Refusal>({
+              ok: false,
+              code: 'REVISION_CONFLICT',
+              problems: [
+                {
+                  code: 'REVISION_CONFLICT',
+                  message:
+                    'The folder changed again after it was read; read it again.',
+                  path: 'baseRevision',
+                },
+              ],
+            })
           outside = undefined
         }
         seen(head)
