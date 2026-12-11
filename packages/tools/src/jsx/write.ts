@@ -146,6 +146,8 @@ function siteOps(
     convert?: boolean
     fetchFonts?: boolean
     say?: (message: string) => void
+    /** The nodes this write brings, as JSON: a font they name is in use. */
+    incoming?: string
   } = {},
 ): Obj[] {
   if (el.children.length || el.text !== undefined || el.parts)
@@ -264,12 +266,13 @@ function siteOps(
     const named = Object.values({ ...doc.look, ...refs })
     // the text presets a theme font rewrites below no longer name the old one
     const presets = (doc.styles?.text ?? []).filter(t => !presetRole(t))
-    const used = JSON.stringify({
-      ...doc,
-      fonts: 0,
-      look: 0,
-      styles: doc.styles && { ...doc.styles, text: presets },
-    })
+    const used =
+      JSON.stringify({
+        ...doc,
+        fonts: 0,
+        look: 0,
+        styles: doc.styles && { ...doc.styles, text: presets },
+      }) + (conv.incoming ?? '')
     const keep = doc.fonts.filter(
       f =>
         !Object.values(refs).includes(f) &&
@@ -407,7 +410,10 @@ function weightsByRole(wants: Want[], doc: SiteDocument) {
     walk(wants, refs)
     for (const t of doc.styles?.text ?? [])
       if (ok(t.decl.weight))
-        found[/^h[1-6]$/.test(t.id) ? 'heading' : 'body'].add(t.decl.weight)
+        // the same roles a theme font moves the presets by
+        found[/^(h[1-6]|title|heading)$/.test(t.id) ? 'heading' : 'body'].add(
+          t.decl.weight,
+        )
     const sorted = (x: Set<number>) => [...x].sort((a, b) => a - b)
     return { heading: sorted(found.heading), body: sorted(found.body) }
   }
@@ -752,6 +758,7 @@ export function buildWrite(
       site = siteOps(first, base, weightsByRole(all, doc), theme, {
         convert: opts.convert,
         fetchFonts: opts.fetchFonts,
+        incoming: JSON.stringify(all),
         say: message =>
           warns.push({
             message,
