@@ -438,7 +438,7 @@ Beta.4, the tool script changed: a call on a trigger-loaded `read` tool with `re
 
 Beta.5, owner decision (2026-12-10): the tool script's ceiling (`TOOL_SCRIPT_MAX`, `toolScript`) is 3,456 B, up from 3,200, so that the script can leave out a tool behind an open modal or an inert subtree.
 
-Beta.5, the tool script changed: a tool inside an `inert` subtree is not listed, and while a modal `dialog` is open only the tools inside it are. With several modals open, only a tool inside every one of them is listed. `byteLength(AGENT_SOURCE)` is 3,206 B (ceiling 3,456).
+Beta.5, the tool script changed: a tool inside an `inert` subtree is not listed, and while a modal `dialog` is open only the tools inside it are. With several modals open, only a tool inside every one of them is listed, so two modals side by side (neither inside the other) list none until one closes. Listing the top one's tools would need the order the modals opened in, about 50 more bytes than the ceiling leaves (measured 3,482 to 3,505 B on 2026-12-11), so the script fails closed. `byteLength(AGENT_SOURCE)` is 3,206 B (ceiling 3,456).
 
 Beta.5, the tool script changed: a click tool on a list button returns when the button's `aria-busy` leaves (`timeout` after 2 s), a call on a busy button is `busy`, and a tool whose button is `aria-disabled="true"` is not listed. `byteLength(AGENT_SOURCE)` is 3,435 B (ceiling 3,456).
 
