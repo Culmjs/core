@@ -90,6 +90,8 @@ export type McpOptions = {
   files?(): Promise<{ path: string; sha256: string }[]>
   /** Folder sites: the bytes of a project file the measured page asks for (`assets/…`, `fonts/…`), or undefined. */
   assets?(path: string): Promise<Uint8Array | undefined>
+  /** Folder sites: the head as a client's read (describe, find, read): a hand edit it names is the one a later write is judged against. Absent: `store.head`. */
+  headForRead?(): ReturnType<SiteStore['head']>
   /** Folder sites: adds file and line to a problem. */
   locate?<P extends Problem>(p: P): P
   /** Folder sites: the file of a page, for a finding whose node cannot be placed. */
@@ -745,15 +747,17 @@ export function createMcpServer(o: McpOptions): Server {
 
   const fail = (problems: Problem[]) => refuse(problems, locate)
   const drafts = writeDrafts()
-  const headOf = async (): Promise<Head | Result> => {
-    const h = await store.head(site)
+  const headOf = async (reading = false): Promise<Head | Result> => {
+    const h = await (reading && o.headForRead
+      ? o.headForRead()
+      : store.head(site))
     return 'problems' in h ? fail(h.problems) : h
   }
   /** The head as an agent reads it. */
   const readable = <H extends { doc: SiteDocument }>(h: H): H =>
     o.redact ? { ...h, doc: o.redact(h.doc) } : h
   const readHead = async (): Promise<Head | Result> => {
-    const h = await headOf()
+    const h = await headOf(true)
     return 'content' in h ? h : readable(h)
   }
   /** A core reply: a refusal, or the reply itself. */
@@ -824,7 +828,7 @@ export function createMcpServer(o: McpOptions): Server {
     (a: Obj, snapshot?: Head, ordered?: OrderedWrite) => Promise<Result>
   > = {
     async describe(a) {
-      const h = await headOf()
+      const h = await headOf(true)
       if ('content' in h) return h
       if (a.example !== undefined) {
         if (
@@ -845,6 +849,20 @@ export function createMcpServer(o: McpOptions): Server {
         name,
         npmVersion,
       }))
+      /** The limits an agent plans for; both profiles report this object. */
+      const ceilings = () => ({
+        page: {
+          ...BUDGETS,
+          depth: registry.limits.depth,
+          appScripts: registry.limits.appScripts,
+          // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
+          ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
+        },
+        nodes: MAX_NODES,
+        treeDepth: registry.limits.depth,
+        operations: 200,
+        requestChars: 1_000_000,
+      })
       // the guide is served here once: `fit` counts it but trims only the outline, then the pages
       if (compact) {
         const { doc } = readable(h)
@@ -857,6 +875,7 @@ export function createMcpServer(o: McpOptions): Server {
               ...(doc.styles?.textRange
                 ? { textRange: doc.styles.textRange }
                 : {}),
+              ceilings: ceilings(),
               plugins,
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
@@ -880,19 +899,7 @@ export function createMcpServer(o: McpOptions): Server {
             site,
             name: s.name,
             revision: h.revision,
-            ceilings: {
-              page: {
-                ...BUDGETS,
-                depth: registry.limits.depth,
-                appScripts: registry.limits.appScripts,
-                // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
-                ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
-              },
-              nodes: MAX_NODES,
-              treeDepth: registry.limits.depth,
-              operations: 200,
-              requestChars: 1_000_000,
-            },
+            ceilings: ceilings(),
             readCap: READ_CAP,
             required: s.required,
             textRange: s.textRange ?? null,

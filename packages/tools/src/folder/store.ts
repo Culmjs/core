@@ -254,6 +254,8 @@ type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   own?: { path: string; edit(text: string): string | undefined }
 }
 export type FileStore = SiteStore & {
+  /** `read`: a client reading the folder (describe, find, read), not a write's own read. */
+  head(site: string, read?: boolean): ReturnType<SiteStore['head']>
   commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
 }
 
@@ -572,7 +574,7 @@ export async function fileStore(
 
   // ------------------------------------------------------------------- store
   const store: FileStore = {
-    async head() {
+    async head(_site, read = false) {
       if (await exists(journalPath)) await recover() // another process's half-written commit
       const st = await state()
       if (st.kind === 'bad') return { problems: [st.problem] }
@@ -593,7 +595,11 @@ export async function fileStore(
           return { revision: st.revision, doc: loaded.doc, ...readSet }
         }
         // a hand edit: named as the next revision, which the next commit records; nothing is written here
-        if (outside?.n !== st.revision + 1)
+        // a client's read names the edit as it is now, so a save since its last read is the one it sees; a write's own read keeps what the client read, and a save after that is a conflict
+        if (
+          outside?.n !== st.revision + 1 ||
+          (read && !sameFiles(files, outside.files))
+        )
           outside = { n: st.revision + 1, files }
         seen(outside.n)
         // stamped even without the GPU: a commit that failed on a later save records it under this number, and a second reader of this edit must not pass

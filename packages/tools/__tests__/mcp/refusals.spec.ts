@@ -602,6 +602,39 @@ test('theme {brand} next to colors {brand} keeps both and says so', async () => 
   assert.equal(d.styles!.colors.find(c => c.id === 'brand')?.value, '#25362a')
 })
 
+test('theme takes a colour with darkValue: written as a site colour with its dark value, and a bad one is refused', async () => {
+  const { write, doc } = await connect()
+  const r = await write([
+    {
+      op: 'theme',
+      value: {
+        colors: {
+          accent: { value: '#112233', darkValue: '#DDEEFF' },
+          sand: { value: '#e9e1d1' },
+          plain: '#445566',
+        },
+      },
+    },
+  ])
+  assert.equal(r.error, false, r.text)
+  const d = await doc()
+  const c = (id: string) => d.styles!.colors.find(x => x.id === id)
+  assert.equal(c('accent')?.value, '#112233')
+  assert.equal(c('accent')?.darkValue, '#ddeeff')
+  assert.equal(c('sand')?.value, '#e9e1d1')
+  assert.equal(c('sand')?.darkValue, undefined)
+  assert.equal(c('plain')?.value, '#445566')
+  for (const bad of [
+    { darkValue: '#ddeeff' },
+    { value: '#112233', darkValue: 5 },
+    { value: '#112233', extra: 1 },
+  ]) {
+    const x = await write([{ op: 'theme', value: { colors: { accent: bad } } }])
+    assert.equal(x.error, true, JSON.stringify(bad))
+    assert.match(messages(x)[0]!, /colors\.accent/)
+  }
+})
+
 test('a colour with no name is refused cleanly', async () => {
   const { write } = await connect()
   const r = await write([{ op: 'theme', value: { colors: { '': '#ffffff' } } }])

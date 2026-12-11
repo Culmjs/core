@@ -85,6 +85,18 @@ test('describe_outline_equals_find: the compact describe carries the outline a b
   assert.ok(keys.indexOf('guide') > keys.indexOf('outline'), 'guide last')
 })
 
+test('compact describe lists ceilings: the object the full describe reports, with the CSS ceiling culm.json sets', async () => {
+  const limits = { css: 24000 }
+  const compact = await connect(bigSite(1, 1), { limits })
+  const full = await connect(bigSite(1, 1), { limits, jsonOps: false })
+  const c = (await compact('describe')).json
+  const f = (await full('describe')).json
+  assert.ok(c.ceilings, 'the compact reply names ceilings')
+  assert.deepEqual(c.ceilings, f.ceilings)
+  assert.equal(c.ceilings.page.css, 24000)
+  assert.equal(c.ceilings.operations, 200)
+})
+
 test('describe_example_unchanged: describe {example} carries no outline', async () => {
   const call = await connect(bigSite(2, 2))
   const d = await call('describe', { example: 'figure' })

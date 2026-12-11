@@ -288,6 +288,79 @@ test('write theme with a bare family name fetches it from Google on a folder sit
   assert.equal(b.error, false, JSON.stringify(b.json))
 })
 
+test('write theme with a bare labelFont fetches it too, and the site fonts name it', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const w = await call('write', {
+    baseRevision: n,
+    theme: { labelFont: 'Lato' },
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.ok(await isDir(join(dir, 'fonts/lato')))
+  const site = parse(await readFile(join(dir, 'site.json'), 'utf8'))
+  assert.equal(site.look.labelFont, 'up:lato')
+  assert.ok(site.fonts.includes('up:lato'), JSON.stringify(site.fonts))
+  const b = await call('build')
+  assert.equal(b.error, false, JSON.stringify(b.json))
+})
+
+test('a replaced up: font leaves the site fonts, and its files stay for a restore; one a node still names stays', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const fontsOf = async () =>
+    parse(await readFile(join(dir, 'site.json'), 'utf8')).fonts as string[]
+  let n = (await call('describe')).json.revision as number
+  const a = await call('write', {
+    baseRevision: n,
+    theme: { headingFont: 'Roboto Slab' },
+  })
+  assert.equal(a.error, false, JSON.stringify(a.json))
+  assert.deepEqual(await fontsOf(), ['up:roboto-slab', 'sys:serif', 'sys:sans'])
+  n = a.json.revision
+  const b = await call('write', {
+    baseRevision: n,
+    theme: { headingFont: 'Lato' },
+  })
+  assert.equal(b.error, false, JSON.stringify(b.json))
+  const now = await fontsOf()
+  assert.ok(now.includes('up:lato'), JSON.stringify(now))
+  assert.ok(!now.includes('up:roboto-slab'), JSON.stringify(now))
+  assert.ok(now.includes('sys:sans'), 'a font still named stays')
+  // the files are the history's: a restore to before needs them
+  assert.ok(await isDir(join(dir, 'fonts/roboto-slab')))
+  const back = await call('restore', {
+    to: n,
+    baseRevision: b.json.revision,
+    key: 'rb',
+  })
+  assert.equal(back.error, false, JSON.stringify(back.json))
+  assert.ok((await fontsOf()).includes('up:roboto-slab'))
+  // a node that still names the old font keeps it listed
+  const put = await call('write', {
+    baseRevision: back.json.revision,
+    page: 'home',
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'text',
+          id: 'slabbed',
+          props: { runs: [{ text: 'Slab' }] },
+          style: { font: 'up:roboto-slab' },
+        },
+      },
+    ],
+  })
+  assert.equal(put.error, false, JSON.stringify(put.json))
+  const c = await call('write', {
+    baseRevision: put.json.revision,
+    theme: { headingFont: 'Lato' },
+  })
+  assert.equal(c.error, false, JSON.stringify(c.json))
+  assert.ok((await fontsOf()).includes('up:roboto-slab'))
+})
+
 test('a failed fetch leaves the revision as it was, and the retry against a healthy fake succeeds', async () => {
   const dir = await copyFixture('site-basic')
   const { call, project } = await serve(dir, undefined, { hosts: fake.hosts })

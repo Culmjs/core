@@ -257,6 +257,36 @@ test('a second hand edit after head named the first one makes the apply REVISION
   assert.ok(ok.ok && ok.revision === r0 + 3)
 })
 
+test('a second hand edit before describe is the one recorded: head names the edit again and an apply on that number is accepted', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  assert.equal((await headOf(store)).revision, r0 + 2)
+  hand(dir, 'Hand', 'Again')
+  // a client's read (describe) names the edit again; a write's own read does not
+  const again = await store.head(SITE, true)
+  assert.ok('revision' in again && again.revision === r0 + 2)
+  const ok = await apply(
+    store,
+    registry,
+    req(r0 + 2, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === r0 + 3, JSON.stringify(ok))
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${r0 + 2}.json`), 'utf8'),
+  )
+  assert.ok(
+    Object.values(rec.files).some(h =>
+      readFileSync(join(dir, '.culm/blobs', h as string), 'utf8').includes(
+        'Again',
+      ),
+    ),
+  )
+})
+
 test('several hand saves between two batches are one outside revision', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision

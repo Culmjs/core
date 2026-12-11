@@ -1029,7 +1029,7 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   assert.equal(w.json.revision, r + 1)
   const d = (await call('describe')).json
   assert.equal(w.json.revision, d.revision)
-  // the server reads the new ceiling from here, and so does a server opened on the folder afterwards (the compact describe has no ceilings)
+  // the server reads the new ceiling from here, and so does a server opened on the folder afterwards
   assert.equal(options.limits?.css, 24000)
   const reopened = await connectClient(
     createMcpServer(await folderMcpOptions(dir, await openProject(dir))),
@@ -1128,6 +1128,36 @@ test('each limits op is a recorded revision of its own, so an op from an earlier
   assert.deepEqual(parse(readFileSync(join(dir, 'culm.json'), 'utf8')).limits, {
     css: 30000,
   })
+})
+
+test('a second hand save before describe is the one a write is judged against', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const file = join(dir, 'pages/home.json')
+  const save = (from: string, to: string) =>
+    writeFileSync(file, readFileSync(file, 'utf8').replace(from, to))
+  save('Mine', 'By hand')
+  const named = (await call('describe')).json.revision as number
+  save('By hand', 'Saved again')
+  const seen = (await call('describe')).json.revision as number
+  assert.equal(seen, named)
+  const w = await call('write', {
+    baseRevision: seen,
+    ops: [{ op: 'limits', css: 31000 }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.match(readFileSync(file, 'utf8'), /Saved again/)
 })
 
 test('a hand save the agent never read, made before its limits op, refuses the op and is kept', async () => {

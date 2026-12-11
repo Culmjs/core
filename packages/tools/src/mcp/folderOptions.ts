@@ -98,6 +98,7 @@ export async function folderMcpOptions(
   })
   return {
     store,
+    headForRead: () => store.head('site', true),
     registry: project.registry,
     site: 'site',
     // name and version only: where a plug-in is on disk is not an agent's to read
