@@ -179,7 +179,7 @@ export const FIX: Partial<Record<CheckId, string>> = {
   glow: 'Use a shadow with an offset, such as soft, or none.',
   'emoji-icon': 'Use the icon kind or a small shape in its place, or drop it.',
   fonts:
-    'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs.',
+    'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs, replacing its files. If a held file already has the script, give its entry in font.json a `range` that holds it instead.',
 }
 
 export function findingKey(
@@ -445,7 +445,7 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
-  // Text in a script that none of the site's fonts has a face for: the browser then uses another font. A site with system fonts only has none to miss.
+  // Text in a script that none of the site's fonts declares a face for (a `range` in font.json; a face with none is read as latin, as the file is not opened): the browser may then use another font. A site with system fonts only has none to miss.
   const own = doc.fonts.filter(
     r => r.startsWith('cat:') || heldFont(r, input.fonts)?.font,
   )
@@ -462,8 +462,8 @@ export function runChecks(input: Input): Finding[] {
           docCell,
           ids,
           s,
-          `a font with a face for ${s}`,
-          `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and no font the site holds has a face for it, so the browser uses another font.`,
+          `a font that declares a face for ${s}`,
+          `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and no font the site holds declares a face (\`range\` in \`font.json\`) for it, so the browser may use another font.`,
         )
   }
 

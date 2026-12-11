@@ -924,7 +924,27 @@ test('check names text no held face covers: Latin-only fonts and Arabic text is 
   assert.equal(hit.class, 2)
   assert.deepEqual([...hit.nodes].sort(), ['a', 'b'])
   assert.match(hit.message, /arabic/)
+  // the check reads font.json, not the file: it says what the site declares
+  assert.match(
+    hit.message,
+    /no font the site holds declares a face \(`range` in `font\.json`\) for it/,
+  )
+  assert.equal(hit.expected, 'a font that declares a face for arabic')
   assert.match(hit.fix ?? '', /setFonts/)
+  assert.match(hit.fix ?? '', /`range`/)
+})
+
+test('fonts finding: none when a held face with no suffix declares a range that holds the script', () => {
+  const root = page(text('a', 'مرحبا'))
+  const held = heldFont(undefined)
+  held.amiri!.files[0]!.range = 'U+0000-00FF, U+0600-06FF'
+  assert.deepEqual(
+    only(
+      run([], root, { doc: docOf(root, { fonts: ['up:amiri'] }), held }),
+      'fonts',
+    ),
+    [],
+  )
 })
 
 test("fonts finding: French text, whose letters Google's latin block holds, gives none on a latin font; a letter only latin-ext holds does", () => {
