@@ -1028,3 +1028,26 @@ test('spaces past the limit written one at a time are not read again on each wri
   assert.ok(performance.now() - t < 1000, `${performance.now() - t} ms`)
   s.close()
 })
+
+test('a CR inside an op prefix past the limit reads the same whatever the chunks; a CR that ends the line is the line end', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
+  for (const rest of ['-a\r$\nHello\n', '-a\r\nHello\n']) {
+    const whole = streamed([head + spaces + rest])
+    for (let i = 0; i < rest.indexOf('\n'); i++)
+      assert.deepEqual(
+        streamed([head + spaces + rest.slice(0, i), rest.slice(i)]),
+        whole,
+        JSON.stringify([rest, i]),
+      )
+  }
+})
+
+test('a line past the limit is refused with the length received when it was read', () => {
+  const s = make({ id: 's' }).stream({ spelling: 'outline' })
+  const r = s.write('X'.repeat(MAX_REQUEST_CHARS + 100))
+  s.close()
+  const l = r.lines[0]!
+  assert.ok(!l.ok)
+  assert.equal(l.problems[0]!.measured, MAX_REQUEST_CHARS + 100)
+})

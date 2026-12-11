@@ -313,27 +313,38 @@ export function openOutline(
    * scanned twice.
    */
   let over:
-    { indented: boolean; mark: string; id: number; head?: string } | undefined
+    | {
+        indented: boolean
+        mark: string
+        id: number
+        /** A CR after the id: the line's end if the newline comes next, else no op. */
+        cr: boolean
+        head?: string
+        /** Characters received, which the refusal reports. */
+        length: number
+      }
+    | undefined
   const feed = (s: string) => {
     const o = over!
+    o.length += s.length
     for (let i = 0; o.head === undefined && i < s.length; i++) {
       const ch = s[i]!
-      if (!o.mark) {
+      if (o.cr) o.head = `${o.mark}$`
+      else if (!o.mark) {
         if (ch === ' ') o.indented = true
         else if ('~=*>%!-'.includes(ch)) o.mark = ch
         else o.head = ch
       } else if (/[A-Za-z0-9_-]/.test(ch)) o.id++
-      else
-        o.head =
-          o.id && (ch === ' ' || ch === '\r') ? `${o.mark}a ` : `${o.mark}$`
+      else if (ch === '\r' && o.id) o.cr = true
+      else o.head = o.id && ch === ' ' ? `${o.mark}a ` : `${o.mark}$`
     }
   }
-  /** The line as take reads it: its start, kept past the limit. */
+  /** The line as take reads it: its start, kept past the limit, as long as what was received. */
   const overLine = () => {
     const o = over!
     over = undefined
     const head = o.head ?? (o.mark ? (o.id ? `${o.mark}a` : `${o.mark}$`) : '')
-    return `${o.indented ? ' ' : ''}${head}`.padEnd(MAX + 1, ' ')
+    return `${o.indented ? ' ' : ''}${head}`.padEnd(o.length, ' ')
   }
   let line = 0
   // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
@@ -577,7 +588,7 @@ export function openOutline(
       if (!over) {
         buffer += chunk.slice(start)
         if (buffer.length <= MAX) return ended()
-        over = { indented: false, mark: '', id: 0 }
+        over = { indented: false, mark: '', id: 0, cr: false, length: 0 }
         feed(buffer)
         buffer = ''
       } else feed(chunk.slice(start))
