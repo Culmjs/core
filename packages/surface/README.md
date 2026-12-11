@@ -89,7 +89,7 @@ Options of `createSurface`:
 `apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
 
 - `baseRevision` makes the batch fail with `REVISION_CONFLICT` if the surface is at another revision.
-- `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered.
+- `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered, and `setData` and `setLayout` forget it: a retry after either is a new call, so with `baseRevision` it is `REVISION_CONFLICT`.
 
 `setData(data)` replaces all the rows. `setData({ rows: {} })` clears them. A call made while a change is being drawn (from code of yours that the drawing calls) is refused.
 

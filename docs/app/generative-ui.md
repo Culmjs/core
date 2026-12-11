@@ -160,7 +160,7 @@ The text is at most 6,000 characters. Past that, `describeSurface` returns `RESO
 
 What the view does:
 
-- It opens with `ui/initialize` (with `appInfo`), then sends `ui/notifications/initialized`, then `ui/notifications/size-changed` whenever its size changes.
+- It opens with `ui/initialize` (with `appInfo`), then sends `ui/notifications/initialized`, then `ui/notifications/size-changed` whenever its size changes. The size is the body's own, which has no margin: a frame the host has made tall still reports a shorter height when the content shrinks.
 - It draws the patch in `structuredContent` of a `ui/notifications/tool-result`, and of the result of its own `tools/call`.
 - Every press, submit and link leaves as `tools/call` of the action tool, `{ event }`. An action name is never a tool name, and a link is never `ui/open-link`. The product's server answers the call, and the patch in its result's `structuredContent` is drawn. The server must check the `event` argument itself, every value in it: a host may not enforce the tool's `inputSchema`, and the view reports what the person did and trusts none of it.
 - It answers `ping`, and `ui/resource-teardown`, which also empties the view. Any other host request gets the error `-32601`.

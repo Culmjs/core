@@ -767,14 +767,53 @@ test('nothing a caller keeps reaches the surface', () => {
   assert.ok(surface.snapshot().nodes['tt~k61'])
 })
 
-test('a retry is answered as first sent, after the rows changed', () => {
+test('a retry is answered as first sent, after a change that leaves the rows and layout alone', () => {
   const surface = listed()
   const ops = [text('t', 'Hi')]
   const k = { key: 'k', baseRevision: 0 }
   const first = accepted(surface, ops, k)
   accepted(surface, [text('u', 'U')])
-  set(surface, moved())
   assert.deepEqual(accepted(surface, ops, k), first)
+})
+
+test('a replayed key after setData or setLayout is refused as stale, not replayed', () => {
+  const stale = (change: (s: Surface) => unknown) => {
+    const surface = listed()
+    const k = { key: 'k', baseRevision: 0 }
+    const ops = [text('t', 'Hi')]
+    const first = accepted(surface, ops, k)
+    change(surface)
+    const again = refusal(surface, ops, k)
+    assert.deepEqual(
+      [again.code, again.path, again.message],
+      [
+        'REVISION_CONFLICT',
+        'baseRevision',
+        `The surface is at revision ${first.revision}, not 0.`,
+      ],
+    )
+    // the key is forgotten: other content under it is not a KEY_CONFLICT either
+    assert.equal(
+      refusal(surface, [text('u', 'U')], k).code,
+      'REVISION_CONFLICT',
+    )
+  }
+  stale(s => set(s, moved()))
+  stale(s => assert.ok(s.setLayout('phone').ok))
+})
+
+test('the revision limit names what it measured and its limit', () => {
+  const max = Number.MAX_SAFE_INTEGER
+  const surface = make({
+    look: undefined,
+    document: surfaceDoc(),
+    revision: max,
+  })
+  const p = refusal(surface, [text('u', 'U')])
+  assert.deepEqual(
+    [p.code, p.path, p.measured, p.limit],
+    ['RESOURCE_LIMIT_EXCEEDED', 'revision', max + 1, max],
+  )
 })
 
 test('setData and apply refuse each other while one is being applied', () => {

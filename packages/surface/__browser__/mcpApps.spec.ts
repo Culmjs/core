@@ -93,6 +93,12 @@ addEventListener('message', e => {
     } else if (m.test === 'fill') {
       root().querySelector(m.selector).value = m.value
       parent.postMessage({ test: m.test }, '*')
+    } else if (m.test === 'layout') {
+      // what a host does with size-changed: the frame takes the reported height; \`box\` stands in for the content's height
+      const d = inner.contentDocument
+      if (m.frame) inner.style.height = m.frame + 'px'
+      if (m.box) d.body.querySelector('div').style.height = m.box + 'px'
+      parent.postMessage({ test: m.test, margin: inner.contentWindow.getComputedStyle(d.body).margin }, '*')
     } else if (m.test === 'frames') {
       // two animation frames of the view, then answer
       const w = inner.contentWindow
@@ -264,6 +270,30 @@ test('AppBridge completes the handshake, receives appInfo and draws a tool resul
     ['go', 'lk'],
   )
   assert.deepEqual(await page.evaluate('errors'), [])
+})
+
+test('a frame whose content shrinks from 600 to 200 px reports a height of at most 216 px, and its body has no margin', async () => {
+  await open()
+  await page.evaluate(
+    `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(snapshot())} })`,
+  )
+  await drawn('lk')
+  const reported = () =>
+    page.evaluate<number>(
+      'seen.findLast(m => m.method === "ui/notifications/size-changed").params.height',
+    )
+  const size = async (box: number) => {
+    const { margin } = await ask<{ margin: string }>({ test: 'layout', box })
+    await ask({ test: 'frames' })
+    return { margin, height: await reported() }
+  }
+  const tall = await size(600)
+  assert.equal(tall.margin, '0px')
+  assert.ok(tall.height >= 600 && tall.height <= 616, `${tall.height}`)
+  // the host sizes the frame to the reported height, so a smaller content shows only if the frame measures its body
+  await ask({ test: 'layout', frame: tall.height })
+  const short = await size(200)
+  assert.ok(short.height >= 200 && short.height <= 216, `${short.height}`)
 })
 
 test('a press and a link leave as the one action tool, never as their own name or ui/open-link; the tool result draws', async () => {

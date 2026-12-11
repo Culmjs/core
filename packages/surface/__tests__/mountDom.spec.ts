@@ -536,7 +536,8 @@ test('FRAME_SOURCE handles MCP Apps handshake, resize dedup, source guard, isErr
     Object.defineProperty(doc.documentElement, 'scrollWidth', {
       get: () => scrollW,
     })
-    Object.defineProperty(doc.documentElement, 'scrollHeight', {
+    // the height is the body's: the root's never falls below the frame's
+    Object.defineProperty(doc.body, 'scrollHeight', {
       get: () => scrollH,
     })
     let roCallback: (() => void) | undefined
