@@ -132,7 +132,7 @@ Then make the surface with the same calls as in server mode, and send each patch
 
 ## Package pieces
 
-`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is 139,995 B Brotli with this (ceiling 140,000).
+`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is 140,051 B Brotli with this (ceiling 140,060).
 
 ## Streaming
 
