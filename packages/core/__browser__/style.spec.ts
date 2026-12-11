@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node } from '../src/index.ts'
+import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
 import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -123,11 +123,16 @@ async function phone(
   nodes: Node[],
   run: (p: Page) => Promise<void>,
   scheme: 'light' | 'dark' = 'light',
+  more: Partial<SiteDocument> = {},
 ) {
-  const r = compilePage(siteWith(nodes, { centreMaxWidth: true }), 'home', {
-    registry: sampleRegistry(),
-    mode: 'live',
-  })
+  const r = compilePage(
+    siteWith(nodes, { centreMaxWidth: true, ...more }),
+    'home',
+    {
+      registry: sampleRegistry(),
+      mode: 'live',
+    },
+  )
   assert.ok(r.ok, JSON.stringify(r.problems))
   const p = await browser.newPage()
   try {
@@ -401,4 +406,59 @@ test("a radio group's bg and radius paint its fieldset, and a text field's inval
     assert.equal(m.radius, '12px')
     assert.deepEqual([m.before, m.after], ['1', '0.5'])
   })
+})
+
+test('in a right-to-left page a code text reads left to right', async () => {
+  const code: Node = {
+    ...node('code', 'text'),
+    props: { level: 'code', runs: [{ text: 'a = 1' }] },
+  }
+  await phone(
+    [node('col', 'column', [code])],
+    async p => {
+      const m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const s = getComputedStyle(document.querySelector('pre')); return JSON.stringify([s.direction, s.unicodeBidi]) })()`,
+        ),
+      ) as string[]
+      assert.deepEqual(m, ['ltr', 'isolate'])
+    },
+    'light',
+    { languages: [{ code: 'ar', dir: 'rtl' }] },
+  )
+})
+
+test('in a right-to-left page the last dropdown stays in view, and its dot sits inside the panel', async () => {
+  const menu: Node = {
+    ...node('menu', 'menu'),
+    props: { which: 'menu', foldOn: 'phone', currentMark: 'dot' },
+  }
+  const row: Node = {
+    ...node('row', 'row', [
+      { ...node('t', 'text'), props: { level: 'p', runs: [{ text: 'x' }] } },
+      menu,
+    ]),
+    style: { base: { justify: 'between' } },
+  }
+  await phone(
+    [row],
+    async p => {
+      // the dot is generated content, so its box is read from its computed edge in the link
+      const m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const d = document.querySelector('details'); d.open = true; const b = e => e.getBoundingClientRect(), panel = b(d.querySelector('div')), a = document.querySelector('a[aria-current=page]'), l = b(a), s = getComputedStyle(a, '::before'), edge = l.right - parseFloat(s.right); return JSON.stringify({ panel: [panel.left, panel.right], dot: [edge - parseFloat(s.width), edge] }) })()`,
+        ),
+      ) as { panel: number[]; dot: number[] }
+      assert.ok(
+        m.panel[0] >= 0 && m.panel[1] <= 390,
+        `panel ${m.panel} in 0..390`,
+      )
+      assert.ok(
+        m.dot[0] >= m.panel[0] && m.dot[1] <= m.panel[1],
+        `dot ${m.dot} in panel ${m.panel}`,
+      )
+    },
+    'light',
+    { languages: [{ code: 'ar', dir: 'rtl' }] },
+  )
 })

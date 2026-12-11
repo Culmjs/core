@@ -1453,6 +1453,7 @@ test('a code text gets its box, and each colour its class with a dark rule for b
     css,
     /font-family:ui-monospace[^}]*overflow-x:auto[^}]*padding:16px[^}]*border-radius:var\(--s-radius\)/,
   )
+  assert.match(css, /margin:0;direction:ltr;unicode-bidi:isolate\}/)
   assert.equal(classOf.get('code:#112233|#aabbcc'), 'k0')
   assert.equal(
     css.split('.k0{color:#112233}').length,
@@ -2628,6 +2629,32 @@ test('the dot mark of a menu hangs 11 px out, in the middle of the gap; rows: li
     ).css
   assert.ok(css({}).includes('var(--dot-x,-11px)'))
   assert.ok(css({ rows: 'lines' }).includes('--dot-x:2px'))
+})
+
+test('a dropdown keeps its dot inside the panel, and its panel opens inward when the menu is the last item', () => {
+  const css = (props: Node['props'] & object) =>
+    compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'm',
+            kind: 'menu',
+            name: 'M',
+            slot: {},
+            props: { as: 'dropdown', ...props },
+          },
+        ],
+      },
+      ctx(),
+    ).css
+  assert.match(css({}), /details>div\{[^}]*padding:6px;--dot-x:2px;/)
+  assert.match(
+    css({}),
+    /:last-child:not\(:first-child\) details>div\{inset-inline:auto 0\}/,
+  )
+  // from the tablet width up the folded panel is the link row again, which hangs its dot out as a menu does
+  assert.match(css({ foldOn: 'phone' }), /padding:0;--dot-x:inherit;/)
 })
 
 test('a flow slot on a form field and on a list row compiles', () => {

@@ -41,8 +41,8 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
     'display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden',
   icon: 'display:inline-flex;align-items:center;justify-content:center;color:inherit;text-decoration:none',
   button: 'display:inline-flex;align-items:center;text-decoration:none',
-  // a text at level code: the look's own corners, scrolling sideways instead of wrapping
-  code: 'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-x:auto;padding:16px;border-radius:var(--s-radius);margin:0',
+  // a text at level code: the look's own corners, scrolling sideways instead of wrapping; code reads left to right in a right-to-left page
+  code: 'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-x:auto;padding:16px;border-radius:var(--s-radius);margin:0;direction:ltr;unicode-bidi:isolate',
   // the aspect ratio is --s-ar (set from the geometry); a width, height or aspect style on the node wins
   shape: 'display:block;width:100%;height:auto;aspect-ratio:var(--s-ar,auto)',
   divider: 'border:0;border-top:1px solid var(--s-line);margin:0',
@@ -296,11 +296,11 @@ export const dropdownRules =
   (cls: string) =>
     `.${cls} details{position:relative}.${cls} summary{display:inline-flex;align-items:center;gap:.4em;cursor:pointer;list-style:none}.${cls} summary::-webkit-details-marker{display:none}` +
     `.${cls} summary::after{content:"";width:.45em;height:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.1em) rotate(45deg)}.${cls} details[open]>summary::after{transform:translateY(.1em) rotate(225deg)}` +
-    `.${cls} details>div{position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:max-content;padding:6px;background-color:var(--s-bg);border:1px solid var(--s-line);border-radius:var(--s-radius);box-shadow:0 8px 24px rgb(0 0 0/.12)}` +
-    `.${cls} details[data-up]>div{top:auto;bottom:calc(100% + 6px)}${fold ? '' : `.${cls} details>div a{padding:.35em .7em}`}` +
+    `.${cls} details>div{position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:max-content;padding:6px;--dot-x:2px;background-color:var(--s-bg);border:1px solid var(--s-line);border-radius:var(--s-radius);box-shadow:0 8px 24px rgb(0 0 0/.12)}` +
+    `.${cls}:last-child:not(:first-child) details>div{inset-inline:auto 0}.${cls} details[data-up]>div{top:auto;bottom:calc(100% + 6px)}${fold ? '' : `.${cls} details>div a{padding:.35em .7em}`}` +
     // `foldOn: phone`: the summary and the links are 44 px tall; from the tablet width up, where a closed details can show its content, the panel is the link row (the menu's own flex, gap and wrap) and the summary is gone. Elsewhere it stays the dropdown.
     (fold
-      ? `.${cls} summary{min-height:44px}@media (max-width:600px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:601px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible${fix ? ';gap:inherit' : ''}}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;background:none;border:0;border-radius:0;box-shadow:none}}}`
+      ? `.${cls} summary{min-height:44px}@media (max-width:600px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:601px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible${fix ? ';gap:inherit' : ''}}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;--dot-x:inherit;background:none;border:0;border-radius:0;box-shadow:none}}}`
       : '') +
     (toggle
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`
