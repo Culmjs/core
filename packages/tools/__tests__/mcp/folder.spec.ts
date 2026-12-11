@@ -628,6 +628,62 @@ test('a committed font apply still replays after later text needs a script the h
   assert.deepEqual(fake.hits, [])
 })
 
+test('a font fetched again for a refused commit leaves the held files as they were', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const amiri = [
+    { op: 'setFonts', fonts: [{ google: 'Amiri', weights: [400] }] },
+  ]
+  assert.equal(
+    (await call('apply', { baseRevision: n, key: 'a', ops: amiri })).error,
+    false,
+  )
+  const said = await call('apply', {
+    baseRevision: n + 1,
+    key: 'said',
+    ops: [{ op: 'setText', tree: home, id: 'intro', text: 'مرحبا' }],
+  })
+  assert.equal(said.error, false, JSON.stringify(said.json))
+  const held = join(dir, 'fonts/amiri')
+  const before = await readdir(held)
+  const json = await readFile(join(held, 'font.json'), 'utf8')
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  const refused = connectClient(
+    createMcpServer({
+      ...options,
+      store: {
+        ...options.store,
+        commit: async () => ({ ok: false, code: 'SOURCE_CONFLICT' }) as const,
+      },
+    }),
+  )
+  const r = await (
+    await refused
+  )('apply', {
+    baseRevision: n + 2,
+    key: 'b',
+    ops: amiri,
+  })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.ok(
+    fake.hits.some(h => /arabic|css2/.test(h)),
+    'it fetched',
+  )
+  assert.deepEqual(await readdir(held), before)
+  assert.equal(await readFile(join(held, 'font.json'), 'utf8'), json)
+  assert.deepEqual(
+    (await readdir(join(dir, 'fonts'))).filter(f => f.startsWith('.')),
+    [],
+  )
+})
+
 test('a reused key with other ops is KEY_CONFLICT at the head revision with no request and no write; a non-integer baseRevision is refused before any fetch; the true retry still replays', async () => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })

@@ -344,7 +344,12 @@ const plain = async (p: string) => {
 }
 
 /** Writes the fetched families: each is built whole in a temporary folder, then swapped in by rename. */
-async function store(dir: string, got: Fetched[]): Promise<void> {
+/** `kept`: each family moved in, with the folder it replaced (kept, not removed), so a refused commit can put it back. */
+async function store(
+  dir: string,
+  got: Fetched[],
+  kept?: [slug: string, old: string | undefined][],
+): Promise<void> {
   const root = join(dir, 'fonts')
   if ((await plain(root)) === false) refuse('fonts/ is not a plain folder')
   await mkdir(root, { recursive: true })
@@ -370,12 +375,14 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
     }
     for (const { g, tmp } of staged) {
       const to = join(root, g.slug)
+      let old: string | undefined
       if (await plain(to)) {
-        const old = join(root, `.old-${randomUUID()}`)
-        made.push(old)
+        old = join(root, `.old-${randomUUID()}`)
+        if (!kept) made.push(old)
         await rename(to, old)
       }
       await rename(tmp, to)
+      kept?.push([g.slug, old])
     }
   } finally {
     for (const m of made) await rm(m, { recursive: true, force: true })
@@ -627,6 +634,8 @@ export async function fetchFor(
       ok: true
       ops: unknown[]
       publish?: (planOnly?: boolean) => Promise<Problem[]>
+      /** After a deferred publish: `true` once the commit has landed, `false` when it was refused, which puts the fonts back as they were. */
+      settle?: (landed: boolean) => Promise<void>
     }
   | { ok: false; problems: Problem[] }
 > {
@@ -768,7 +777,19 @@ export async function fetchFor(
   const generate = imgRes.generate
   if (!imgRes.pending && !wantIcons.length && !families.size)
     return { ok: true, ops: imgRes.ops }
-  if (defer) return { ok: true, ops: imgRes.ops, publish }
+  // the families a deferred publish moved in, until the commit settles them
+  const kept: [string, string | undefined][] = []
+  const settle = async (landed: boolean) => {
+    for (const [slug, old] of kept.splice(0)) {
+      const to = join(dir, 'fonts', slug)
+      if (!landed) await rm(to, { recursive: true, force: true })
+      if (old)
+        await (landed
+          ? rm(old, { recursive: true, force: true })
+          : rename(old, to))
+    }
+  }
+  if (defer) return { ok: true, ops: imgRes.ops, publish, settle }
   const failed = await publish()
   return failed.length
     ? { ok: false, problems: failed }
@@ -849,7 +870,9 @@ export async function fetchFor(
       }
     }
     try {
-      if (got.length) await store(dir, got)
+      // a deferred commit's fonts stay provisional (a plan's are kept: nothing settles them)
+      if (got.length)
+        await store(dir, got, defer && !planOnly ? kept : undefined)
       await storeIcons(dir, icons)
     } catch (e) {
       return [
