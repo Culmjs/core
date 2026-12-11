@@ -1017,7 +1017,6 @@ export function runChecks(input: Input): Finding[] {
       const said = runs
         .map(r => r.text ?? '')
         .join('')
-        .replace(/\p{M}/gu, '') // the probe counts a mark's glyph with its letter's
         .replace(/\s+/g, ' ')
       // a word that fills as much as the longest line is a poster line, not a leftover
       const lone =

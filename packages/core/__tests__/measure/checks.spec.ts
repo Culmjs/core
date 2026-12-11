@@ -2443,21 +2443,22 @@ test('rtl twin reports what ltr reports', () => {
   assert.deepEqual(both(heads, row, 'heading-order'), [['a,b'], ['a,b']])
 })
 
-test('tashkeel does not orphan a heading', () => {
-  // the last line is "و بَرّ": 4 glyphs and two words, but 5 code units with the shadda and fatha
-  const at = (words: string) =>
+test('a heading with vowel marks is judged on its code points, as the probe counts them', () => {
+  // the probe counts a mark with its letter: "الْمُسْتَشْفَى" is 14, "إِلَى الْبَيْتِ" is 15
+  const at = (words: string, last: number) =>
     run(
       [
         desk([
           nr('h', b(80, 0, 400, 100), {
             tag: 'h2',
-            text: { lines: 2, longest: 10, last: 4, size: 32, weight: 700 },
+            text: { lines: 3, longest: 36, last, size: 32, weight: 700 },
           }),
         ]),
       ],
       page(heading('h', words)),
       { dir: 'rtl' },
     )
-  assert.deepEqual(ids(at('ذهب الولد إلى و بَرّ'), 'orphan-heading'), [])
-  assert.deepEqual(ids(at('ذهب الولد كِتَابٌ'), 'orphan-heading'), ['h'])
+  const head = 'ذَهَبَ الْوَلَدُ إِلَى الْمَدْرَسَةِ الْكَبِيرَةِ فِي الصَّبَاحِ'
+  assert.deepEqual(ids(at(head + ' الْمُسْتَشْفَى', 14), 'orphan-heading'), ['h'])
+  assert.deepEqual(ids(at(head + ' عَادَ إِلَى الْبَيْتِ', 15), 'orphan-heading'), [])
 })
