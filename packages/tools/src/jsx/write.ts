@@ -127,18 +127,28 @@ const jsxProblem = (e: JsxError) =>
 /** The words for corners the compact write accepts, as a radius in px: the two agents write. */
 const CORNER_WORDS: Record<string, number> = { soft: 8, rounded: 12 }
 
+/** The site fonts a theme sets: the role `fonts` names, and the look field it becomes. */
+const FONT_ROLES = [
+  ['heading', 'headingFont'],
+  ['body', 'bodyFont'],
+  ['label', 'labelFont'],
+] as const
+
 /** `<Site fonts colors look />`: the setFonts, setLook and setSiteStyles that follow from it. */
 function siteOps(
   el: El,
   doc: SiteDocument,
   weights: (
     refs: Record<string, 'heading' | 'body'>,
+    moved: (t: { id: string }) => unknown,
   ) => Record<'heading' | 'body', number[]>,
   theme?: unknown,
   conv: {
     convert?: boolean
     fetchFonts?: boolean
     say?: (message: string) => void
+    /** The nodes this write brings, as JSON: a font they name is in use. */
+    incoming?: string
   } = {},
 ): Obj[] {
   if (el.children.length || el.text !== undefined || el.parts)
@@ -159,10 +169,15 @@ function siteOps(
   }
   const look: Obj = { ...objOf('look') }
   const fonts: Obj = { ...objOf('fonts') }
-  for (const [role, field] of [
-    ['heading', 'headingFont'],
-    ['body', 'bodyFont'],
-  ] as const) {
+  /** The font role a theme change moves a text preset to, by the preset's id: the heading levels, title and heading follow the heading font, every other preset the body font. */
+  const presetRole = (t: { id: string }) => {
+    if (!isObj(theme)) return undefined
+    const own = /^(h[1-6]|title|heading)$/.test(t.id)
+      ? 'headingFont'
+      : 'bodyFont'
+    return theme[own] !== undefined ? own : undefined
+  }
+  for (const [role, field] of FONT_ROLES) {
     if (look[field] !== undefined) {
       fonts[role] = look[field]
       delete look[field]
@@ -213,10 +228,7 @@ function siteOps(
     const refs: Record<string, unknown> = {}
     const roles: Record<string, 'heading' | 'body'> = {}
     const later: [{ weights: number[] }, 'heading' | 'body'][] = []
-    for (const [role, field] of [
-      ['heading', 'headingFont'],
-      ['body', 'bodyFont'],
-    ] as const) {
+    for (const [role, field] of FONT_ROLES) {
       const f = fonts[role]
       if (f === undefined) continue
       if (typeof f !== 'string')
@@ -232,24 +244,46 @@ function siteOps(
             el.at,
           )
         refs[field] = `up:${fontSlug(family)}`
-        roles[refs[field] as string] = role
+        // the label has no weights of its own: it takes the body's
+        const weighed = role === 'heading' ? role : 'body'
+        roles[refs[field] as string] = weighed
         const entry = { google: family, weights: [] as number[] }
-        later.push([entry, role])
+        later.push([entry, weighed])
         list.push(entry)
       } else {
         refs[field] = f
         list.push(f)
       }
     }
-    const wt = weights(roles)
+    const wt = weights(roles, presetRole)
     for (const [entry, role] of later) entry.weights = wt[role]
     for (const k of Object.keys(fonts))
-      if (k !== 'heading' && k !== 'body')
+      if (!FONT_ROLES.some(([role]) => role === k))
         throw new JsxError(
-          `fonts has heading and body; "${k}" is not one.`,
+          `fonts has heading, body and label; "${k}" is not one.`,
           a('fonts')!.at,
         )
-    const keep = doc.fonts.filter(f => !Object.values(refs).includes(f))
+    // an up: font the look no longer names and nothing else in the site uses leaves the list (its files stay, for a restore)
+    const named = Object.values({ ...doc.look, ...refs })
+    // the text presets a theme font rewrites below no longer name the old one
+    const presets = (doc.styles?.text ?? []).filter(t => !presetRole(t))
+    const used =
+      JSON.stringify({
+        ...doc,
+        fonts: 0,
+        look: 0,
+        styles: doc.styles && { ...doc.styles, text: presets },
+      }) + (conv.incoming ?? '')
+    const keep = doc.fonts.filter(
+      f =>
+        !Object.values(refs).includes(f) &&
+        !(
+          typeof f === 'string' &&
+          f.startsWith('up:') &&
+          !named.includes(f) &&
+          !used.includes(JSON.stringify(f))
+        ),
+    )
     ops.push({ op: 'setFonts', fonts: mergeFonts([...list, ...keep]) })
     Object.assign(look, refs)
   }
@@ -265,19 +299,29 @@ function siteOps(
           'A colour needs a name: colors.<name> is "#rrggbb".',
           a('colors')!.at,
         )
-      if (typeof value !== 'string')
-        throw new JsxError(
-          `colors.${id} must be a #rrggbb text.`,
-          a('colors')!.at,
-        )
+      // "#rrggbb", or { value, darkValue? } for a colour that changes in the dark scheme
+      const spec = isObj(value) ? value : { value }
+      for (const k of Object.keys(spec))
+        if (k !== 'value' && k !== 'darkValue')
+          throw new JsxError(
+            `colors.${id} has value and darkValue; "${k}" is not one.`,
+            a('colors')!.at,
+          )
+      for (const k of ['value', 'darkValue'])
+        if (spec[k] !== undefined ? typeof spec[k] !== 'string' : k === 'value')
+          throw new JsxError(
+            `colors.${id}${isObj(value) ? `.${k}` : ''} must be a #rrggbb text${isObj(value) ? '' : ', or { value, darkValue }'}.`,
+            a('colors')!.at,
+          )
+      const made = {
+        value: (colour(spec.value) ?? spec.value) as never,
+        ...(spec.darkValue === undefined
+          ? {}
+          : { darkValue: (colour(spec.darkValue) ?? spec.darkValue) as never }),
+      }
       const c = next.find(x => x.id === id)
-      if (c) c.value = (colour(value) ?? value) as never
-      else
-        next.push({
-          id,
-          name: id[0]!.toUpperCase() + id.slice(1),
-          value: (colour(value) ?? value) as never,
-        })
+      if (c) Object.assign(c, made)
+      else next.push({ id, name: id[0]!.toUpperCase() + id.slice(1), ...made })
     }
     ops.push({ op: 'setSiteStyles', styles: { colors: next } })
   }
@@ -287,10 +331,8 @@ function siteOps(
     const preset: Obj = {}
     if (theme.headingFont !== undefined || theme.bodyFont !== undefined) {
       preset.text = doc.styles.text.map(t => {
-        const role = /^h[1-6]$/.test(t.id) ? 'headingFont' : 'bodyFont'
-        return theme[role] !== undefined
-          ? { ...t, decl: { ...t.decl, font: look[role] } }
-          : t
+        const role = presetRole(t)
+        return role ? { ...t, decl: { ...t.decl, font: look[role] } } : t
       })
     }
     const existing = ops.find(op => op.op === 'setSiteStyles')
@@ -365,11 +407,17 @@ function weightsByRole(wants: Want[], doc: SiteDocument) {
       walk(w.children, refs)
     }
   }
-  return (refs: Record<string, 'heading' | 'body'>) => {
+  return (
+    refs: Record<string, 'heading' | 'body'>,
+    moved: (t: { id: string }) => unknown,
+  ) => {
     walk(wants, refs)
-    for (const t of doc.styles?.text ?? [])
-      if (ok(t.decl.weight))
-        found[/^h[1-6]$/.test(t.id) ? 'heading' : 'body'].add(t.decl.weight)
+    for (const t of doc.styles?.text ?? []) {
+      // the same roles a theme font moves the presets by; a preset left on a font this write names weighs on that font
+      const own = /^(h[1-6]|title|heading)$/.test(t.id) ? 'heading' : 'body'
+      const role = (!moved(t) && t.decl.font && refs[t.decl.font]) || own
+      if (ok(t.decl.weight)) found[role].add(t.decl.weight)
+    }
     const sorted = (x: Set<number>) => [...x].sort((a, b) => a - b)
     return { heading: sorted(found.heading), body: sorted(found.body) }
   }
@@ -431,7 +479,12 @@ export function buildWrite(
     target?: string
     append?: boolean
   },
-  opts: { convert?: boolean; fetchFonts?: boolean } = {},
+  opts: {
+    convert?: boolean
+    fetchFonts?: boolean
+    /** The rest of the batch this write is one edit of, as JSON: a font it names stays in use. */
+    batch?: string
+  } = {},
 ): Built {
   let els: El[]
   /** What the site's palette and text presets are synced to: the theme as written, or as converted. */
@@ -466,7 +519,9 @@ export function buildWrite(
           const rest: Obj = {}
           const kept: string[] = []
           for (const [k, v] of Object.entries(colors)) {
-            if (!['brand', 'ink', 'bg', 'accent'].includes(k)) rest[k] = v
+            // a colour with a dark value is a site colour, never the look's token
+            if (!['brand', 'ink', 'bg', 'accent'].includes(k) || isObj(v))
+              rest[k] = v
             else if (!(k in look)) look[k] = v
             else {
               rest[k] = v
@@ -485,13 +540,10 @@ export function buildWrite(
         } else if (colors !== undefined) look.colors = colors
         if (
           isObj(fonts) &&
-          Object.keys(fonts).every(k => k === 'heading' || k === 'body')
+          Object.keys(fonts).every(k => FONT_ROLES.some(([role]) => role === k))
         ) {
           let changed = false
-          for (const [role, field] of [
-            ['heading', 'headingFont'],
-            ['body', 'bodyFont'],
-          ] as const)
+          for (const [role, field] of FONT_ROLES)
             if (fonts[role] !== undefined && !(field in look)) {
               look[field] = fonts[role]
               changed = true
@@ -715,6 +767,7 @@ export function buildWrite(
       site = siteOps(first, base, weightsByRole(all, doc), theme, {
         convert: opts.convert,
         fetchFonts: opts.fetchFonts,
+        incoming: JSON.stringify(all) + (opts.batch ?? ''),
         say: message =>
           warns.push({
             message,

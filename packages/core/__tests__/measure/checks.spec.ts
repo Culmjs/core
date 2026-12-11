@@ -18,6 +18,7 @@ import type {
   NodeRaw,
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
+import { checkSiteFont, type SiteFonts } from '../../src/style/fonts.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 type Box = MeasuredBox
@@ -68,6 +69,7 @@ const page = (...children: Node[]): Node => w('column', 'root', children)
 type Extra = {
   contrast?: ContrastRaw[]
   fonts?: boolean
+  held?: SiteFonts
   problems?: Problem[]
   doc?: SiteDocument
   dir?: 'ltr' | 'rtl'
@@ -87,6 +89,7 @@ const run = (layouts: LayoutRaw[], root: Node, x: Extra = {}) =>
     doc: x.doc ?? docOf(root),
     registry: sampleRegistry(),
     loaded: { fonts: x.fonts ?? true, assets: true },
+    ...(x.held ? { fonts: x.held } : {}),
     ...(x.problems ? { problems: x.problems } : {}),
   })
 /** [class, width, nodes] of the findings of one check. */
@@ -891,6 +894,95 @@ test('fonts: false is carried into every finding of the call', () => {
   assert.ok(f.every(x => x.fonts === false && x.assets === true))
   assert.ok(
     run([layout('phone', 390, [], [], 512)], root).every(x => x.fonts === true),
+  )
+})
+
+const heldFont = (...ranges: (string | undefined)[]): SiteFonts => ({
+  amiri: {
+    family: 'Amiri',
+    kind: 'serif',
+    licence: 'OFL-1.1',
+    source: 'https://fonts.googleapis.com/css2?family=Amiri',
+    files: ranges.map((range, i) => ({
+      weight: 400,
+      style: 'normal' as const,
+      file: range ? `400-${'abcdefgh'[i]}.woff2` : '400.woff2',
+      ...(range ? { range } : {}),
+    })),
+  },
+})
+
+test('check names text no held face covers: Latin-only fonts and Arabic text is a fonts finding that names the script, once, with the nodes', () => {
+  const root = page(
+    text('a', 'مرحبا بالعالم'),
+    text('b', 'مرحبا مرة أخرى'),
+    text('c', 'Plain English'),
+  )
+  const doc = docOf(root, { fonts: ['up:amiri'] })
+  const f = run([], root, { doc, held: heldFont(undefined) })
+  const hit = one(f, 'fonts')
+  assert.equal(hit.class, 2)
+  assert.deepEqual([...hit.nodes].sort(), ['a', 'b'])
+  assert.match(hit.message, /arabic/)
+  // the check reads font.json, not the file: it says what the site declares
+  assert.match(
+    hit.message,
+    /no font the site holds declares a face \(`range` in `font\.json`\) for it/,
+  )
+  assert.equal(hit.expected, 'a font that declares a face for arabic')
+  assert.match(hit.fix ?? '', /setFonts/)
+  assert.match(hit.fix ?? '', /`range`/)
+})
+
+test('fonts finding: none when a held face with no suffix declares a range that holds the script', () => {
+  const root = page(text('a', 'مرحبا'))
+  const held = heldFont(undefined)
+  held.amiri!.files[0]!.range = 'U+0000-00FF, U+0600-06FF'
+  assert.deepEqual(
+    only(
+      run([], root, { doc: docOf(root, { fonts: ['up:amiri'] }), held }),
+      'fonts',
+    ),
+    [],
+  )
+})
+
+test("fonts finding: French text, whose letters Google's latin block holds, gives none on a latin font; a letter only latin-ext holds does", () => {
+  const at = (said: string) => {
+    const root = page(text('a', said))
+    return only(
+      run([], root, {
+        doc: docOf(root, { fonts: ['up:amiri'] }),
+        held: heldFont(undefined),
+      }),
+      'fonts',
+    )
+  }
+  assert.deepEqual(at('cœur, œuvre et l\u2019été'), [])
+  assert.deepEqual(at('Łódź'), [[2, 1280, ['a']]])
+})
+
+test('fonts finding: none when a held face covers the script, when the site holds no font of its own, or when the text is Latin', () => {
+  const root = page(text('a', 'مرحبا'))
+  const arabic = heldFont(undefined, 'U+0600-06FF, U+0750-077F')
+  const doc = docOf(root, { fonts: ['up:amiri'] })
+  // the fixture is a font the check reads, not one it drops before looking
+  assert.ok(checkSiteFont(arabic.amiri))
+  assert.deepEqual(only(run([], root, { doc, held: arabic }), 'fonts'), [])
+  assert.deepEqual(
+    only(run([], root, { doc: docOf(root, { fonts: ['sys:sans'] }) }), 'fonts'),
+    [],
+  )
+  const latin = page(text('a', 'Hello'))
+  assert.deepEqual(
+    only(
+      run([], latin, {
+        doc: docOf(latin, { fonts: ['up:amiri'] }),
+        held: heldFont(undefined),
+      }),
+      'fonts',
+    ),
+    [],
   )
 })
 
@@ -1864,6 +1956,25 @@ test('bleed-gutter: a bleed section with text at 32 px fires; at 56 not; a non-b
   assert.deepEqual(ids(at(32, null), 'bleed-gutter'), [])
 })
 
+test('bleed-gutter clips ink to a scroll-x ancestor', () => {
+  const at = (scroll: boolean, x = 0) =>
+    run(
+      [
+        desk([
+          nr('s1', b(0, 0, 1280, 300), { bg: '#eeeeee' }),
+          nr('sc', b(56, 20, 1168, 100), scroll ? { scroll: true } : {}),
+          tx('t', b(x, 40, 2000, 40)),
+        ]),
+      ],
+      page(w('column', 's1', [w('row', 'sc', [text('t', 'Words')])])),
+    )
+  // a row that scrolls sideways: the part of its words past the box is not on the page
+  assert.deepEqual(ids(at(true), 'bleed-gutter'), [])
+  assert.deepEqual(ids(at(false), 'bleed-gutter'), ['s1'])
+  // words inside the scroller that start before its box are cut at the box
+  assert.deepEqual(ids(at(true, 20), 'bleed-gutter'), [])
+})
+
 test('all-stacked: a page of stacked sections fires with nodes [root]; one split row clears; a row of buttons or a nav row does not clear; a long-form page skips', () => {
   const sec = (id: string, kids?: Node[]) =>
     w('column', id, kids ?? [heading(`${id}h`, 'Head'), text(`${id}p`, 'Body')])
@@ -2342,4 +2453,63 @@ test('orphan-heading: a one-word last line as long as the longest line is not an
     [],
   )
   assert.deepEqual(ids(at("KINETIK '26", 3, 7), 'orphan-heading'), ['h'])
+})
+
+/** The same page mirrored for a right-to-left reader: x becomes W - right. */
+const mirror = (nodes: NodeRaw[], width = 1280): NodeRaw[] =>
+  nodes.map(n =>
+    n.box ? { ...n, box: { ...n.box, x: width - n.box.x - n.box.w } } : n,
+  )
+
+test('rtl twin reports what ltr reports', () => {
+  const both = (root: Node, nodes: NodeRaw[], check: string) => [
+    ids(run([desk(nodes)], root), check),
+    ids(run([desk(mirror(nodes))], root, { dir: 'rtl' }), check),
+  ]
+  // alignment: start edges 120 and 126 differ by 6, 120 and 123 by 3, whatever the widths
+  const align = page(w('column', 'sec', [w('text', 'a'), w('text', 'b')]))
+  const at = (x: number) => [
+    nr('sec', b(80, 0, 1120, 400)),
+    nr('a', b(120, 0, 400, 40)),
+    nr('b', b(x, 60, 300, 40)),
+  ]
+  assert.deepEqual(both(align, at(126), 'alignment'), [['a,b'], ['a,b']])
+  assert.deepEqual(both(align, at(123), 'alignment'), [[], []])
+  // heading-order: two headings on one row are read from the start side
+  const heads = page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h3'))
+  const row = [
+    nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+    nr('b', b(700, 0, 400, 40), { tag: 'h3' }),
+  ]
+  assert.deepEqual(both(heads, row, 'heading-order'), [['a,b'], ['a,b']])
+})
+
+test('a heading with vowel marks is judged on its code points, as the probe counts them', () => {
+  // the probe counts a mark with its letter: "الْمُسْتَشْفَى" is 14, "إِلَى الْبَيْتِ" is 15
+  const at = (words: string, last: number) =>
+    run(
+      [
+        desk([
+          nr('h', b(80, 0, 400, 100), {
+            tag: 'h2',
+            text: { lines: 3, longest: 36, last, size: 32, weight: 700 },
+          }),
+        ]),
+      ],
+      page(heading('h', words)),
+      { dir: 'rtl' },
+    )
+  const head = 'ذَهَبَ الْوَلَدُ إِلَى الْمَدْرَسَةِ الْكَبِيرَةِ فِي الصَّبَاحِ'
+  assert.deepEqual(ids(at(head + ' الْمُسْتَشْفَى', 14), 'orphan-heading'), ['h'])
+  assert.deepEqual(ids(at(head + ' عَادَ إِلَى الْبَيْتِ', 15), 'orphan-heading'), [])
+})
+
+test('fonts findings for two scripts in one node have two keys', () => {
+  const root = page(text('a', 'مرحبا שלום'))
+  const doc = docOf(root, { fonts: ['up:amiri'] })
+  const f = run([], root, { doc, held: heldFont(undefined) }).filter(
+    x => x.check === 'fonts',
+  )
+  assert.equal(f.length, 2)
+  assert.equal(new Set(f.map(x => x.key)).size, 2)
 })

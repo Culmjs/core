@@ -322,3 +322,65 @@ test('writeMarkdown writes a table with more rows than a call takes arguments', 
   assert.equal(md.match(/^\| last \|$/gm)?.length, 1)
   assert.ok(md.trimEnd().endsWith('| last |'))
 })
+
+test('writeMarkdown skips an element with the hidden attribute', () => {
+  assert.equal(
+    write(
+      el('div', null, el('p', null, 'shown'), el('p', { hidden: '' }, 'gone')),
+    ),
+    '# T\n\nshown\n',
+  )
+  assert.equal(
+    write(el('p', null, 'a', el('span', { hidden: true }, 'x'), 'b')),
+    '# T\n\nab\n',
+  )
+})
+
+test('writeMarkdown leaves out a hidden list row', () => {
+  assert.equal(
+    write(
+      el(
+        'ul',
+        null,
+        el('li', null, el('p', null, 'One')),
+        el('li', { hidden: '' }, el('p', null, 'Two')),
+      ),
+    ),
+    '# T\n\n- One\n',
+  )
+})
+
+test('writeMarkdown parts separate inline elements in a block, and not the runs of one text', () => {
+  const box = (...k: (HtmlNode | string)[]) => write(el('div', null, ...k))
+  assert.equal(
+    box(el('span', null, '12'), el('span', null, 'k')),
+    '# T\n\n12 k\n',
+  )
+  // one space, not two, when a side already has one
+  assert.equal(box(el('b', null, 'a '), el('i', null, 'b')), '# T\n\na b\n')
+  // text next to an element is the same word
+  assert.equal(box('W', el('b', null, 'o'), 'rd'), '# T\n\nWord\n')
+  // the runs of one text: a styled run inside a word, a link run then a styled run
+  assert.equal(
+    write(
+      el('p', null, el('span', { class: 'a' }, 'Cul'), el('span', null, 'm')),
+    ),
+    '# T\n\nCulm\n',
+  )
+  assert.equal(
+    write(
+      el(
+        'p',
+        null,
+        el('a', { href: '/' }, 'Culm'),
+        el('span', { class: 'a' }, "'s"),
+      ),
+    ),
+    "# T\n\n[Culm](</>)\\'s\n",
+  )
+  // a text whose tag is a span holds runs too
+  assert.equal(
+    box(el('span', null, el('b', null, 'Fast'), el('i', null, '.'))),
+    '# T\n\nFast\\.\n',
+  )
+})

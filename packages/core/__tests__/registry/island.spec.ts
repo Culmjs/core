@@ -19,6 +19,37 @@ test('an island may declare acts, with or without an input', () => {
   assert.deepEqual(check([act(), act({ name: 'total', input: undefined })]), [])
 })
 
+test('an act number setting with min above max is refused', () => {
+  const num = (more: object) =>
+    check([act({ input: [{ key: 'k', label: 'K', type: 'number', ...more }] })])
+  assert.deepEqual(num({ min: 5, max: 1 }), [
+    ['INVALID_NODE', 'acts.0.input.0.min'],
+  ])
+  assert.deepEqual(num({ min: 3, max: 3 }), [])
+  assert.deepEqual(num({ min: 1 }), [])
+  const msg = islandProblems(
+    counter({
+      settings: [{ key: 'k', label: 'K', type: 'number', min: 5, max: 1 }],
+    }),
+  ).map(p => [p.path, p.message])
+  assert.equal(msg.length, 1)
+  assert.equal(msg[0]![0], 'settings.0.min')
+  assert.match(msg[0]![1]!, /min/)
+})
+
+test('an act select with a duplicate or empty value is refused', () => {
+  const sel = (options: object[]) =>
+    check([act({ input: [{ key: 'k', label: 'K', type: 'select', options }] })])
+  const a = { value: 'a', label: 'A' }
+  assert.deepEqual(sel([a, { value: 'b', label: 'B' }]), [])
+  assert.deepEqual(sel([a, { value: 'a', label: 'B' }]), [
+    ['INVALID_NODE', 'acts.0.input.0.options'],
+  ])
+  assert.deepEqual(sel([{ value: '', label: 'None' }]), [
+    ['INVALID_NODE', 'acts.0.input.0.options'],
+  ])
+})
+
 test('two acts of one name are refused', () => {
   assert.deepEqual(check([act(), act()]), [['INVALID_NODE', 'acts.1.name']])
 })

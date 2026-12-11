@@ -99,6 +99,93 @@ test('a text of #777 on #888 raises contrast, with the ratio as observed', async
   )
 })
 
+test('a fixed-dark site with a scheme toggle is measured light too, and one without is not', async () => {
+  const seen = async (toggle: boolean) => {
+    const d = clone()
+    d.look.dark = 'dark'
+    if (toggle)
+      d.pages
+        .find(p => p.id === 'home')!
+        .root.children!.push({
+          id: 'sw',
+          name: 'sw',
+          kind: 'button',
+          slot: {},
+          props: { label: 'Scheme' },
+          on: [{ on: 'click', do: { scheme: 'toggle' } }],
+        })
+    const classes: string[] = []
+    const spy: Browser = {
+      ...browser,
+      newPage: async () => {
+        const page = await browser.newPage()
+        const set = page.setScheme.bind(page)
+        page.setScheme = async v => {
+          await set(v)
+          classes.push(
+            `${v}:${await page.evaluate<string>(`(document.querySelector('.s-site')?.className.match(/s-scheme-\\w+/)||[''])[0]`)}`,
+          )
+        }
+        return page
+      },
+    }
+    await runMeasure(
+      input({ doc: d, browser: spy, pages: ['home'], widths: [1280] }),
+    )
+    return [...new Set(classes)].sort()
+  }
+  assert.deepEqual(await seen(true), [
+    'dark:s-scheme-dark',
+    'light:s-scheme-light',
+  ])
+  assert.deepEqual(await seen(false), [
+    'dark:s-scheme-dark',
+    'light:s-scheme-dark',
+  ])
+})
+
+test('a fixed-dark site measured light presses its Light button, as the tools script would', async () => {
+  const d = clone()
+  d.look.dark = 'dark'
+  const button = (v: 'light' | 'dark' | 'toggle'): Node => ({
+    id: v,
+    name: v,
+    kind: 'button',
+    slot: {},
+    props: { label: v },
+    on: [{ on: 'click', do: { scheme: v } }],
+  })
+  d.pages
+    .find(p => p.id === 'home')!
+    .root.children!.push(button('light'), button('dark'), {
+      ...button('toggle'),
+      id: 'tg',
+      name: 'tg',
+    })
+  const pressed: string[] = []
+  const spy: Browser = {
+    ...browser,
+    newPage: async () => {
+      const page = await browser.newPage()
+      const set = page.setScheme.bind(page)
+      page.setScheme = async v => {
+        await set(v)
+        pressed.push(
+          `${v}:${await page.evaluate<string>(`[...document.querySelectorAll('[data-s-on*=":scheme:"]')].map(e=>e.getAttribute('aria-pressed')).join()`)}`,
+        )
+      }
+      return page
+    },
+  }
+  await runMeasure(
+    input({ doc: d, browser: spy, pages: ['home'], widths: [1280] }),
+  )
+  assert.deepEqual([...new Set(pressed)].sort(), [
+    'dark:false,true,',
+    'light:true,false,',
+  ])
+})
+
 test('two runs of one revision give equal finding keys and equal build identities', async () => {
   const files = await fileHashes(dir)
   const a = await runMeasure(input({ files }))
@@ -291,6 +378,52 @@ test('a 600 px wide block is measured past the phone edge', async () => {
   const f = r.findings.find(x => x.nodes[0] === 'intro' && x.width === 390)
   assert.ok(f, JSON.stringify(r.findings.map(x => [x.check, x.nodes, x.width])))
   assert.equal(f.class, 2)
+})
+
+const textNode = (id: string, level: string, text: string): Node =>
+  ({
+    id,
+    kind: 'text',
+    name: id,
+    slot: {},
+    props: { level, runs: [{ text }] },
+  }) as Node
+
+test('a long code block at 390px is not off-screen: it scrolls inside itself', async () => {
+  const d = clone()
+  const home = d.pages.find(p => p.id === 'home')!.root
+  home.children = [
+    ...home.children!,
+    textNode('longcode', 'code', 'x'.repeat(200)),
+  ]
+  const r = await runMeasure(
+    input({ doc: d, pages: ['home'], widths: [390], themes: ['light'] }),
+  )
+  assert.deepEqual(
+    r.findings.filter(f => f.check === 'off-screen'),
+    [],
+  )
+})
+
+test('a non-scrolling paragraph whose nowrap text spills past 390px is still off-screen', async () => {
+  const d = clone()
+  const home = d.pages.find(p => p.id === 'home')!.root
+  home.children = [
+    ...home.children!,
+    {
+      ...textNode('longword', 'p', 'x'.repeat(200)),
+      style: { base: { nowrap: true } },
+    } as Node,
+  ]
+  const r = await runMeasure(
+    input({ doc: d, pages: ['home'], widths: [390], themes: ['light'] }),
+  )
+  assert.ok(
+    r.findings.some(
+      f => f.check === 'off-screen' && f.nodes.includes('longword'),
+    ),
+    JSON.stringify(r.findings.map(x => [x.check, x.nodes])),
+  )
 })
 
 test('the page of a list reports node ids without the repeat suffix', async () => {

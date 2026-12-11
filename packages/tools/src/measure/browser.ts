@@ -712,9 +712,14 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
         deviceScaleFactor,
         mobile: false,
       }),
-    setScheme: value => {
+    setScheme: async value => {
       scheme = value
-      return media()
+      await media()
+      // a site fixed to one scheme that has a scheme button shows the other when the visitor presses it, so the class follows (an auto site follows the media),
+      // and a button that names a scheme is pressed when it names this one, as the tools script's paint leaves it; a toggle names none
+      await s('Runtime.evaluate', {
+        expression: `((v,s=document.querySelector('.s-site'),b=document.querySelectorAll('[data-s-on*=":scheme:"]'))=>{if(s&&!/s-scheme-auto/.test(s.className)&&b.length){s.className=s.className.replace(/s-scheme-\\w+/,'s-scheme-'+v);document.documentElement.style.colorScheme=v;b.forEach(e=>e.getAttribute('data-s-on').split(' ').forEach(t=>{const[,k,a]=t.split(':');if(k=='scheme'&&a!='toggle')e.setAttribute('aria-pressed',''+(a==v))}))}})(${JSON.stringify(value)})`,
+      })
     },
     setReducedMotion: value => {
       reduce = value

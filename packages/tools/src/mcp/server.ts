@@ -52,7 +52,7 @@ import { createHash } from 'node:crypto'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
-import { buildRequest } from '../jsx/batch.ts'
+import { MAX_OPS, buildRequest } from '../jsx/batch.ts'
 import { writeDrafts } from './drafts.ts'
 import {
   findNodes,
@@ -109,7 +109,13 @@ export type McpOptions = {
   /** Folder sites: writes `limits.css` into culm.json (comments kept) and answers ok. Absent: the `limits` op is refused with UNSUPPORTED_CAPABILITY. */
   setLimits?(
     next: { css: number },
-    head: { revision: number; doc: SiteDocument; readStamp?: string },
+    head: {
+      revision: number
+      doc: SiteDocument
+      readStamp?: string
+      /** The files this session last read at this revision (`readStamp` of its read). */
+      saw?: string
+    },
   ): Promise<
     { ok: true; revision: number } | { ok: false; problems: Problem[] }
   >
@@ -637,7 +643,20 @@ export const servedText = (o: {
 }
 
 export function createMcpServer(o: McpOptions): Server {
-  const { store, registry, site, allow, locate } = o
+  const { registry, site, allow, locate } = o
+  /** What this session last read of the folder: a hand edit it names is judged by those files, so another session's read never stands for this one's. */
+  let lastRead: { n: number; stamp: string } | undefined
+  const sawOf = (n: number) => (lastRead?.n === n ? lastRead.stamp : undefined)
+  // every method runs on the store given, so a class store's private fields stay readable
+  const store: SiteStore = {
+    head: s => o.store.head(s),
+    get: (s, n) => o.store.get(s, n),
+    replay: (s, k) => o.store.replay(s, k),
+    commit: (s, c) => {
+      const saw = sawOf(c.expected)
+      return o.store.commit(s, saw === undefined ? c : ({ ...c, saw } as never))
+    },
+  }
   const sectionTools = [
     'describe',
     'find',
@@ -685,7 +704,7 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, labelFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section; update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, hover, dark, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
@@ -745,15 +764,20 @@ export function createMcpServer(o: McpOptions): Server {
 
   const fail = (problems: Problem[]) => refuse(problems, locate)
   const drafts = writeDrafts()
-  const headOf = async (): Promise<Head | Result> => {
+  const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
+    if (reading)
+      lastRead =
+        'revision' in h && h.readStamp !== undefined
+          ? { n: h.revision, stamp: h.readStamp }
+          : undefined
     return 'problems' in h ? fail(h.problems) : h
   }
   /** The head as an agent reads it. */
   const readable = <H extends { doc: SiteDocument }>(h: H): H =>
     o.redact ? { ...h, doc: o.redact(h.doc) } : h
   const readHead = async (): Promise<Head | Result> => {
-    const h = await headOf()
+    const h = await headOf(true)
     return 'content' in h ? h : readable(h)
   }
   /** A core reply: a refusal, or the reply itself. */
@@ -824,7 +848,7 @@ export function createMcpServer(o: McpOptions): Server {
     (a: Obj, snapshot?: Head, ordered?: OrderedWrite) => Promise<Result>
   > = {
     async describe(a) {
-      const h = await headOf()
+      const h = await headOf(true)
       if ('content' in h) return h
       if (a.example !== undefined) {
         if (
@@ -845,6 +869,20 @@ export function createMcpServer(o: McpOptions): Server {
         name,
         npmVersion,
       }))
+      /** The limits an agent plans for; both profiles report this object. */
+      const ceilings = () => ({
+        page: {
+          ...BUDGETS,
+          depth: registry.limits.depth,
+          appScripts: registry.limits.appScripts,
+          // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
+          ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
+        },
+        nodes: MAX_NODES,
+        treeDepth: registry.limits.depth,
+        operations: 200,
+        requestChars: 1_000_000,
+      })
       // the guide is served here once: `fit` counts it but trims only the outline, then the pages
       if (compact) {
         const { doc } = readable(h)
@@ -857,6 +895,8 @@ export function createMcpServer(o: McpOptions): Server {
               ...(doc.styles?.textRange
                 ? { textRange: doc.styles.textRange }
                 : {}),
+              // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
+              ceilings: { ...ceilings(), operations: MAX_OPS },
               plugins,
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
@@ -880,19 +920,7 @@ export function createMcpServer(o: McpOptions): Server {
             site,
             name: s.name,
             revision: h.revision,
-            ceilings: {
-              page: {
-                ...BUDGETS,
-                depth: registry.limits.depth,
-                appScripts: registry.limits.appScripts,
-                // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
-                ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
-              },
-              nodes: MAX_NODES,
-              treeDepth: registry.limits.depth,
-              operations: 200,
-              requestChars: 1_000_000,
-            },
+            ceilings: ceilings(),
             readCap: READ_CAP,
             required: s.required,
             textRange: s.textRange ?? null,
@@ -2135,7 +2163,11 @@ export function createMcpServer(o: McpOptions): Server {
           revision: h.revision,
         } as Problem,
       ])
-    const done = await o.setLimits({ css }, h)
+    const saw = sawOf(h.revision)
+    const done = await o.setLimits(
+      { css },
+      saw === undefined ? h : { ...h, saw },
+    )
     if (!done.ok) return fail(done.problems)
     // describe, measure and build read the ceiling from here
     o.limits = { ...o.limits, css }

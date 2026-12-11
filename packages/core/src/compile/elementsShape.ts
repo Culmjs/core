@@ -282,6 +282,7 @@ export function shapeRefs(p: Record<string, unknown>): string {
       for (const m of scene.primitives) {
         if ('fill' in m && m.fill !== undefined)
           colors.push(...paint('x', { fill: m.fill }, false).colors)
+        if ('halo' in m && m.halo) colors.push(colorCss(m.halo))
         if ('stroke' in m && m.stroke !== undefined)
           colors.push(
             ...paint('x', { fill: 'none', stroke: m.stroke }, false).colors,
@@ -335,8 +336,12 @@ function renderScenePrimitives(
         typeof m.baseline === 'string' && /^[a-z-]+$/.test(m.baseline)
           ? `dominant-baseline:${m.baseline}`
           : ''
+      // text is filled only: it must not take the shape's stroke
       const style = [
         tp.style,
+        m.halo
+          ? `stroke:${colorCss(m.halo)};stroke-width:3px;stroke-linejoin:round;paint-order:stroke`
+          : 'stroke:none',
         `font-size:${sz}px`,
         wt,
         fam ? `font-family:${fam}` : '',

@@ -49,8 +49,8 @@ A static form posts under at most four names (`name`, `email`, `subject`, `messa
 | Field                 | Schema type               |
 | --------------------- | ------------------------- |
 | `input` is `password` | none: the tool is refused |
-| `name` is `message`   | `string`                  |
 | `input` is `number`   | `number`                  |
+| `name` is `message`   | `string`                  |
 | anything else         | `string`                  |
 
 | Island setting type (an act's input)           | Schema type                       |
@@ -60,7 +60,7 @@ A static form posts under at most four names (`name`, `email`, `subject`, `messa
 | `select`, `text`, `textarea`, `color`, `asset` | `string`                          |
 | `link`                                         | no row: it cannot be an act input |
 
-A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`. A `select` input also lists its option values as `enum` (an optional form `select`'s list starts with `""`, which clears it), and a `number` input lists a finite `min` as `minimum` and a finite `max` as `maximum`; no other input carries these keys.
+A field parameter's description is the field's `description`, else its `label`, else its `placeholder`; a field with none of the three is refused. A field whose `required` prop is on is listed in `required`. A static form posts a field under `email`, `message`, `subject`, and otherwise `name`. An act's parameter takes the setting's `key` and `label`, and none is listed as `required`. A `select` input also lists its option values as `enum` (an optional form `select`'s list starts with `""`, which clears it), and a `number` input lists a finite `min` as `minimum` and a finite `max` as `maximum`; no other input carries these keys. A field named `message` with `input: "number"` is a `number`, like any other. A `number` with a `step` and no `min` also lists `multipleOf` when the step is a whole number of 1/1024ths (1, 0.5, 0.25); a step such as 0.1 is no `multipleOf`, because a validator's float division would refuse 0.3, and the description ends with `(steps of <step>)`. With a `min`, HTML counts steps from it, so `multipleOf` would refuse valid values and the description ends with `(steps of <step> from <min>)`. A `date` is `{ type: "string", format: "date" }`; JSON Schema has no date bound, so its `min` and `max` go in the description as `(from YYYY-MM-DD to YYYY-MM-DD)`, or `(from ...)` or `(to ...)` when only one is set. A `date`'s `step` (in days) is not stated, and an act's number setting has no `step`.
 
 ## What a built page carries
 

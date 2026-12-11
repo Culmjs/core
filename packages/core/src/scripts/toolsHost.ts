@@ -3,9 +3,12 @@ type E = HTMLElement & {
   _p?: number
   _l?: E
   _f?: number
+  _n?: number
+  _s?: E[]
   _q?: string
   _k?: number
   _b?: [E, string][]
+  _e?: () => void
 }
 
 /**
@@ -29,7 +32,10 @@ type E = HTMLElement & {
  * A button's words are written into its `[data-s-label]` span, so an icon stays. Each trigger is wired once, however often the script runs.
  * Keep it plain: the minified text must stay within the 4,500 byte budget.
  */
-export function hostTools(d: Document, w: Window & typeof globalThis): void {
+export function hostTools(
+  d: Document & { _h?: 1 },
+  w: Window & typeof globalThis,
+): void {
   const KEY = 'culm-scheme',
     q = w.matchMedia,
     rm = q && q('(prefers-reduced-motion: reduce)').matches,
@@ -85,13 +91,17 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
         b = t._b!,
         k = b.some(x => x[1] != 'filter'),
         size = Math.min(m.length, n && k ? n * (t._k || 1) : m.length)
+      // how many rows the filter keeps, for a turn to wrap round
+      t._n = m.length
+      // the rows that show, in the order they show: from the place, round the end of the matches when the window wraps
+      const f = t._f || 0
+      t._s = m.concat(m).slice(f, f + size)
       all.forEach(r => sh(r, true))
-      for (let i = 0; i < size; i++) {
-        const r = m[((t._f || 0) + i) % m.length]
+      t._s.forEach((r, i) => {
         sh(r, false)
         // the window that wraps round shows its rows in its own order
         r.style.order = t._f ? '' + i : ''
-      }
+      })
       b.forEach(([e, v]) => {
         const l = label(e) as E & { _w?: string | null }
         if (l._w === undefined) l._w = l.textContent
@@ -101,11 +111,13 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
           const rest = size < m.length
           if (rest) e.removeAttribute('aria-disabled')
           else e.setAttribute('aria-disabled', 'true')
-          // only a button with words has a label span to write into
-          if (l != e)
+          // only a button with words has a label span to write into, and a busy one keeps its busy words
+          if (l != e && !ga(e, 'aria-busy'))
             l.textContent =
               !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._w
         }
+        // a strip's arrows follow the rows that show; the end check is this list's only for its own turn entry (the button may page another)
+        if (v == 'turn' && e._e) e._e()
       })
     },
     // a filter starts the list again, and a page `more` still has on its way is dropped
@@ -224,16 +236,18 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
             el.addEventListener('click', () => {
               if (ga(el, 'aria-disabled') || ga(el, 'aria-busy')) return
               const go = () => {
-                const was = rows(t).filter(r => !r.hidden)
+                const was = t._s!
                 t._k = (t._k || 1) + 1
+                // the busy words end here, so that draw writes the label back
+                el.removeAttribute('aria-busy')
                 draw(t)
-                // the keyboard follows the new rows, and the button stays where it is so focus is never lost when it rests
-                const next = rows(t).find(r => !r.hidden && !was.includes(r))
+                // the keyboard follows the first new row as it shows (a window that wraps round shows its rows in its own order), and the
+                // button stays where it is so focus is never lost when it rests
+                const next = t._s!.find(r => !was.includes(r))
                 if (next) {
                   next.tabIndex = -1
                   next.focus()
                 }
-                el.removeAttribute('aria-busy')
               }
               // a short beat of the busy words (none for a reader who asked for less motion), so the button says something is coming
               if (busy && !rm) {
@@ -245,22 +259,26 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
             })
           } else {
             // a list with a chunk shows that many rows from one place and the button moves the place; any other list is scrolled by one row
-            const r = rows(t)
             el.addEventListener('click', () => {
               if (+ga(t, 'data-s-chunk')) {
-                const k = r.filter(
-                  x => !t._q || tags(x).includes(' ' + t._q + ' '),
-                ).length
+                const k = t._n!
+                // no row matches: there is no place to move
+                if (!k) return
                 t._f = ((((t._f || 0) + by) % k) + k) % k
                 draw(t)
-              } else if (r[0])
-                t.scrollBy({
-                  left:
-                    (w.getComputedStyle(t).direction == 'rtl' ? -1 : 1) *
-                    by *
-                    (r[0].offsetWidth + 16),
-                  behavior: rm ? 'auto' : 'smooth',
-                })
+              } else {
+                // by the first row that shows (a hidden row has no width) and the gap the strip has
+                const f = rows(t).find(x => !x.hidden),
+                  s = w.getComputedStyle(t)
+                if (f)
+                  t.scrollBy({
+                    left:
+                      (s.direction == 'rtl' ? -1 : 1) *
+                      by *
+                      (f.offsetWidth + (parseFloat(s.columnGap) || 0)),
+                    behavior: rm ? 'auto' : 'smooth',
+                  })
+              }
             })
           }
           // a strip that scrolls has two ends: the arrow that cannot go further says so; right to left, scrollLeft counts down from 0.
@@ -272,6 +290,7 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
                 el.setAttribute('aria-disabled', 'true')
               else el.removeAttribute('aria-disabled')
             }
+            el._e = end
             t.addEventListener('scroll', end, { passive: true })
             t.addEventListener('load', end, true)
             w.addEventListener('resize', end)
@@ -284,9 +303,8 @@ export function hostTools(d: Document, w: Window & typeof globalThis): void {
   fromHash()
   lists.forEach(draw)
   // once per document, however often the script runs
-  const dd = d as Document & { _h?: 1 }
-  if (!dd._h) {
-    dd._h = 1
+  if (!d._h) {
+    d._h = 1
     w.addEventListener('hashchange', fromHash)
   }
 }

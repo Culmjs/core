@@ -324,3 +324,92 @@ test('a stamp takes its ring and text colour from the shape stroke, and its cent
   ])
   assert.deepEqual(colours().strokes, ['brand', 'brand'])
 })
+
+test('a diagram edge label reads in ink on a bg halo', () => {
+  const l = lowerSceneGeometry({
+    type: 'diagram',
+    nodes: [
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+    ],
+    edges: [['a', 'b', 'calls']],
+  })!
+  const lbl = l.primitives.find(p => p.kind === 'text' && p.text === 'calls')
+  assert.ok(lbl && lbl.kind === 'text')
+  assert.equal(lbl.fill, 'ink')
+  assert.equal(lbl.halo, 'bg')
+})
+
+test('the stamp text path keeps the text inside the ring', () => {
+  for (const view of [
+    [160, 160],
+    [60, 60],
+    [400, 400],
+  ] as [number, number][]) {
+    const l = lowerSceneGeometry(
+      { type: 'stamp', text: 'SEAL', view },
+      undefined,
+      's',
+    )!
+    const track = l.primitives.find(p => p.kind === 'path' && p.pathId)
+    const text = l.primitives.find(p => p.kind === 'text' && p.textPath)
+    assert.ok(track && track.kind === 'path' && text && text.kind === 'text')
+    const rText = Number(/A([\d.]+),/.exec(track.d)![1])
+    const rOuter = Math.min(...view) * 0.45
+    assert.ok(rText + text.size! <= rOuter * 0.9 - 2 + 0.01, `${view}`)
+  }
+})
+
+test('a line chart leaves room for half its last x label', () => {
+  const labels = ['Mon', 'Tue', 'Wednesday-long']
+  const l = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'line',
+    series: [{ values: [1, 3, 2] }],
+    labels,
+  })!
+  const last = l.primitives.find(p => p.kind === 'text' && p.text === labels[2])
+  assert.ok(last && last.kind === 'text')
+  assert.ok(
+    last.x + (labels[2]!.length * 11 * 0.6) / 2 <= 480 + 0.01,
+    `label ends at ${last.x}`,
+  )
+})
+
+test("a narrow chart's long last label does not part the grid from the data", () => {
+  const l = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'line',
+    view: [160, 260],
+    series: [{ values: [1, 2] }],
+    labels: ['a', 'x'.repeat(40)],
+  })!
+  const grid = l.primitives.find(p => p.kind === 'line')
+  const dots = l.primitives.filter(p => p.kind === 'ellipse')
+  assert.ok(grid && grid.kind === 'line')
+  const last = dots.at(-1)
+  assert.ok(last && last.kind === 'ellipse')
+  assert.equal(grid.x2, last.cx)
+})
+
+test('a stamp text that is longer than its path is set smaller, so every character stays on the path', () => {
+  for (const [text, view] of [
+    ['ABCDEFGHIJKLMNOPQRST', [60, 60]],
+    ['x'.repeat(38), [160, 160]],
+    ['x'.repeat(120), [160, 160]],
+    ['SEAL', [160, 160]],
+    ['x'.repeat(120), [24, 24]],
+  ] as [string, [number, number]][]) {
+    const l = lowerSceneGeometry({ type: 'stamp', text, view }, undefined, 's')!
+    const track = l.primitives.find(p => p.kind === 'path' && p.pathId)
+    const t = l.primitives.find(p => p.kind === 'text' && p.textPath)
+    assert.ok(track && track.kind === 'path' && t && t.kind === 'text')
+    const rText = Number(/A([\d.]+),/.exec(track.d)![1])
+    // a 0.6 em monospace advance per character
+    assert.ok(
+      text.length * 0.6 * t.size! <= 2 * Math.PI * rText + 0.01,
+      `${text.length} at ${view}`,
+    )
+    assert.ok(t.size! > 0, `${text.length} at ${view}`)
+  }
+})

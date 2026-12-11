@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node } from '../src/index.ts'
+import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
 import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -118,16 +118,22 @@ test('under reduced motion a pulse and a drifting pattern hold still', async () 
   )
 })
 
-/** A page of `nodes` under `centreMaxWidth`, opened 390 px wide in the given scheme; `run` reads it. */
+/** A page of `nodes` under `centreMaxWidth`, opened `width` px wide (390 by default) in the given scheme; `run` reads it. */
 async function phone(
   nodes: Node[],
   run: (p: Page) => Promise<void>,
   scheme: 'light' | 'dark' = 'light',
+  more: Partial<SiteDocument> = {},
+  width = 390,
 ) {
-  const r = compilePage(siteWith(nodes, { centreMaxWidth: true }), 'home', {
-    registry: sampleRegistry(),
-    mode: 'live',
-  })
+  const r = compilePage(
+    siteWith(nodes, { centreMaxWidth: true, ...more }),
+    'home',
+    {
+      registry: sampleRegistry(),
+      mode: 'live',
+    },
+  )
   assert.ok(r.ok, JSON.stringify(r.problems))
   const p = await browser.newPage()
   try {
@@ -138,7 +144,7 @@ async function phone(
           ? { type: 'image/x-icon', body: '' }
           : undefined,
     )
-    await p.setViewport(390, 800)
+    await p.setViewport(width, 800)
     await p.setScheme(scheme)
     assert.ok((await p.goto(url, 15000)).ok)
     await run(p)
@@ -359,4 +365,217 @@ test("a required checkbox's invalid layer shows on its row after a blocked submi
     ) as { before: string; after: string; ticked: string }
     assert.deepEqual(m, { before: '1', after: '0.5', ticked: '1' })
   })
+})
+
+test("a radio group's bg and radius paint its fieldset, and a text field's invalid layer shows on its label", async () => {
+  const radio: Node = {
+    ...node('r', 'field'),
+    props: {
+      name: 'subject',
+      label: 'Size',
+      key: 'size',
+      input: 'radio',
+      options: [
+        { value: 's', label: 'Small' },
+        { value: 'l', label: 'Large' },
+      ],
+    } as never,
+    style: { base: { bg: 'brand', radius: 12 } },
+  }
+  const text: Node = {
+    ...node('t', 'field'),
+    props: { name: 'email', label: 'Email', key: 'email', required: true },
+    style: { invalid: { opacity: 0.5 } },
+  }
+  await phone([node('form', 'form', [radio, text])], async p => {
+    const m = JSON.parse(
+      await p.evaluate<string>(
+        `(() => {
+          const fs = document.querySelector('fieldset'), cs = getComputedStyle(fs)
+          const f = document.querySelector('form'), lab = f.querySelector('input[name=email]').closest('label')
+          const before = getComputedStyle(lab).opacity
+          f.requestSubmit()
+          return JSON.stringify({
+            bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
+            brand: getComputedStyle(document.documentElement).getPropertyValue('--s-brand'),
+            before, after: getComputedStyle(lab).opacity,
+          })
+        })()`,
+      ),
+    ) as { bg: string; radius: string; before: string; after: string }
+    assert.notEqual(m.bg, 'rgba(0, 0, 0, 0)', 'the fieldset is painted')
+    assert.equal(m.radius, '12px')
+    assert.deepEqual([m.before, m.after], ['1', '0.5'])
+  })
+})
+
+test('in a right-to-left page a code text reads left to right', async () => {
+  const code: Node = {
+    ...node('code', 'text'),
+    props: { level: 'code', runs: [{ text: 'a = 1' }] },
+  }
+  await phone(
+    [node('col', 'column', [code])],
+    async p => {
+      const m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const s = getComputedStyle(document.querySelector('pre')); return JSON.stringify([s.direction, s.unicodeBidi]) })()`,
+        ),
+      ) as string[]
+      assert.deepEqual(m, ['ltr', 'isolate'])
+    },
+    'light',
+    { languages: [{ code: 'ar', dir: 'rtl' }] },
+  )
+})
+
+test('in a right-to-left page the last dropdown stays in view, and its dot sits inside the panel', async () => {
+  const menu: Node = {
+    ...node('menu', 'menu'),
+    props: { which: 'menu', foldOn: 'phone', currentMark: 'dot' },
+  }
+  const row: Node = {
+    ...node('row', 'row', [
+      { ...node('t', 'text'), props: { level: 'p', runs: [{ text: 'x' }] } },
+      menu,
+    ]),
+    style: { base: { justify: 'between' } },
+  }
+  await phone(
+    [row],
+    async p => {
+      // the dot is generated content, so its box is read from its computed edge in the link
+      const m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const d = document.querySelector('details'); d.open = true; const b = e => e.getBoundingClientRect(), panel = b(d.querySelector('div')), a = document.querySelector('a[aria-current=page]'), l = b(a), s = getComputedStyle(a, '::before'), edge = l.right - parseFloat(s.right); return JSON.stringify({ panel: [panel.left, panel.right], dot: [edge - parseFloat(s.width), edge] }) })()`,
+        ),
+      ) as { panel: number[]; dot: number[] }
+      assert.ok(
+        m.panel[0] >= 0 && m.panel[1] <= 390,
+        `panel ${m.panel} in 0..390`,
+      )
+      assert.ok(
+        m.dot[0] >= m.panel[0] && m.dot[1] <= m.panel[1],
+        `dot ${m.dot} in panel ${m.panel}`,
+      )
+    },
+    'light',
+    { languages: [{ code: 'ar', dir: 'rtl' }] },
+  )
+})
+
+/** A dropdown menu of four long page names in a row of `kids`, opened `width` px wide: the summary's and the open panel's [left, right, top, bottom]. */
+async function dropdownAt(
+  kids: (menu: Node) => Node[],
+  o: {
+    width: number
+    dir: 'ltr' | 'rtl'
+    justify: 'start' | 'between' | 'end'
+    props: Record<string, unknown>
+  },
+) {
+  const menu = {
+    ...node('menu', 'menu'),
+    props: { which: 'menu', currentMark: 'dot', ...o.props },
+  } as Node
+  // the row sits 300 px down, so a panel that opens upward has room
+  const row = {
+    ...node('row', 'row', kids(menu)),
+    style: { base: { justify: o.justify, padding: [300, 0, 0, 0] } },
+  } as Node
+  const site = siteWith([row])
+  const pages = ['about', 'journal', 'contactus'].map(id => ({
+    ...site.pages[0],
+    id,
+    slug: '/' + id,
+    title: id + ' page title long',
+    root: node(id + 'root', 'box'),
+  }))
+  let m = { s: [] as number[], q: [] as number[] }
+  await phone(
+    [row],
+    async p => {
+      m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => { const d = document.querySelector('details'); d.open = true; const r = e => { const b = e.getBoundingClientRect(); return [b.left, b.right, b.top, b.bottom] }; return JSON.stringify({ s: r(d.querySelector('summary')), q: r(d.querySelector('div')) }) })()`,
+        ),
+      ) as typeof m
+    },
+    'light',
+    {
+      pages: [site.pages[0], ...pages],
+      ...(o.dir === 'rtl' ? { languages: [{ code: 'ar', dir: 'rtl' }] } : {}),
+    },
+    o.width,
+  )
+  return m
+}
+const word = (id: string, text: string): Node => ({
+  ...node(id, 'text'),
+  props: { level: 'p', runs: [{ text }] },
+})
+const inView = (m: { q: number[] }, width: number, what: string) =>
+  assert.ok(
+    m.q[0] >= 0 && m.q[1] <= width && m.q[2] >= 0,
+    `${what}: panel ${m.q.map(Math.round)} in 0..${width}`,
+  )
+
+test('a phone dropdown between a brand and actions in a right-to-left header opens on the screen', async () => {
+  const m = await dropdownAt(
+    // a wide brand and two scheme buttons push the summary toward the page's left edge, as on the audit's Arabic site
+    menu => [
+      word('brand', 'The house of the written line'),
+      menu,
+      word('act', 'Day Night'),
+    ],
+    { width: 390, dir: 'rtl', justify: 'between', props: { foldOn: 'phone' } },
+  )
+  inView(m, 390, 'rtl [brand, menu, actions]')
+})
+
+test('a phone dropdown packed at the start of a row opens on the screen, in either direction', async () => {
+  for (const dir of ['ltr', 'rtl'] as const)
+    for (const props of [{ foldOn: 'phone' }, { as: 'dropdown' }])
+      inView(
+        await dropdownAt(menu => [word('logo', 'Logo'), menu], {
+          width: 390,
+          dir,
+          justify: 'start',
+          props,
+        }),
+        390,
+        `${dir} ${JSON.stringify(props)} [logo, menu] start`,
+      )
+})
+
+test('a desktop dropdown that is the last item of its row opens on the screen', async () => {
+  for (const dir of ['ltr', 'rtl'] as const)
+    for (const justify of ['start', 'between', 'end'] as const)
+      inView(
+        await dropdownAt(menu => [word('logo', 'Logo'), menu], {
+          width: 1280,
+          dir,
+          justify,
+          props: { as: 'dropdown' },
+        }),
+        1280,
+        `${dir} ${justify} [logo, menu]`,
+      )
+})
+
+test('a dropdown that opens upward stays on the screen, just above its summary', async () => {
+  for (const width of [390, 1280])
+    for (const dir of ['ltr', 'rtl'] as const) {
+      const m = await dropdownAt(menu => [word('logo', 'Logo'), menu], {
+        width,
+        dir,
+        justify: 'between',
+        props: { as: 'dropdown', drop: 'up' },
+      })
+      inView(m, width, `${width} ${dir} up`)
+      assert.ok(
+        m.q[3] <= m.s[2] && m.s[2] - m.q[3] < 20,
+        `${width} ${dir}: panel ${m.q.map(Math.round)} above summary ${m.s.map(Math.round)}`,
+      )
+    }
 })

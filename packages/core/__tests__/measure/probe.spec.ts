@@ -77,6 +77,7 @@ function page(
   perLine = 100,
   scrollY = 0,
   spaceWidth = 0,
+  markWidth = 10,
 ) {
   const root = new El('html', {}, rect(0, 0, 1000, 5000))
   build(root)
@@ -98,6 +99,8 @@ function page(
           const s = node!.nodeValue
           if (s[i] === ' ' && (!spaceWidth || (i + 1) % perLine === 0))
             return [{ width: 0, top: 0, height: 20 }]
+          if (/\p{M}/u.test(s[i]))
+            return [{ width: markWidth, top: 0, height: 20, left: 0, right: 0 }]
           const owner = all.find(e => e.childNodes.includes(node))!
           return [
             {
@@ -229,6 +232,24 @@ test('direct text "Bikes fixed while you" over "wait" gives lines 2, longest 21,
     size: 16,
     weight: 400,
   })
+})
+
+test('a mark counts with its letter whether or not the font gives it a box', () => {
+  const at = (markWidth: number) => {
+    const { doc, win } = page(
+      root => {
+        new El('h1', { 'data-id': 'h' }, rect(0, 0, 300, 40), root, 'بَرّ و بَ')
+      },
+      100,
+      0,
+      10,
+      markWidth,
+    )
+    return measureNodes(doc, win, 1000).nodes[0].text?.last
+  }
+  // ب fatha ر shadda, a space, و, a space, ب fatha: 9 code points
+  assert.equal(at(10), 9)
+  assert.equal(at(0), 9)
 })
 
 test('merged rows keep the first row last', () => {

@@ -1,5 +1,6 @@
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { readFileSync } from 'node:fs'
 import type { FetchHosts } from '../src/folder/fetch.ts'
 
 export type How =
@@ -11,12 +12,18 @@ const KIND = {
   monoonly: 'MONOSPACE',
   lato: 'SANS_SERIF',
   lora: 'SERIF',
+  amiri: 'SERIF',
 } as const
 /** Static families with the weights they have: Google answers 400 to a request that names one they lack. */
 const HAS: Record<string, number[]> = {
   Lato: [100, 300, 400, 700, 900],
   Lora: [400, 500, 600, 700],
 }
+
+const AMIRI = readFileSync(
+  new URL('./fixtures/amiri-css2.css', import.meta.url),
+  'utf8',
+)
 
 const G = (body: string) =>
   `<g fill="none" stroke="currentColor" stroke-width="2">${body}</g>`
@@ -204,6 +211,12 @@ export async function startFake() {
           return void res.writeHead(400).end('no italic')
         for (const [, w] of pairs)
           css += `/* latin */\n@font-face {\n  font-family: 'Mono Only';\n  font-style: normal;\n  font-weight: ${w};\n  src: url(${files}/s/monoonly/w${w}.woff2) format('woff2');\n}\n`
+      } else if (name === 'Amiri') {
+        // a recorded css2 reply (arabic, latin-ext and latin blocks, 400 and 700), its files moved to this server
+        css = AMIRI.split(/(?=\/\* [a-z-]+ \*\/)/)
+          .filter(b => pairs.some(([, w]) => b.includes(`font-weight: ${w};`)))
+          .join('')
+          .replaceAll('https://fonts.gstatic.com', files)
       } else if (HAS[name]) {
         if (pairs.some(([i, w]) => i || !HAS[name]!.includes(w)))
           return void res.writeHead(400).end('no such weight')
@@ -221,12 +234,14 @@ export async function startFake() {
       )
     }
     if (url.pathname.startsWith('/iconify/')) return iconify(url, res)
-    if (/^\/gh\/ofl\/(robotoslab|lato|lora)\/OFL\.txt$/.test(url.pathname))
+    if (
+      /^\/gh\/ofl\/(robotoslab|lato|lora|amiri)\/OFL\.txt$/.test(url.pathname)
+    )
       return send('text/plain', 'SIL OPEN FONT LICENSE Version 1.1 (fake)\n')
     if (url.pathname === '/gh/apache/monoonly/LICENSE.txt')
       return send('text/plain', 'Apache License 2.0 (fake)\n')
     const meta =
-      /^\/gh\/(?:ofl|apache)\/(robotoslab|monoonly|lato|lora)\/METADATA\.pb$/.exec(
+      /^\/gh\/(?:ofl|apache)\/(robotoslab|monoonly|lato|lora|amiri)\/METADATA\.pb$/.exec(
         url.pathname,
       )
     if (meta)

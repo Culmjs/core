@@ -5,6 +5,8 @@ import { walk } from '../document/tree.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import type { Registry } from '../registry/index.ts'
 import { docDesign } from './designDoc.ts'
+import { heldFont, type SiteFonts } from '../style/fonts.ts'
+import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
 import { unrolledTrees } from './unrolled.ts'
 import type {
@@ -101,6 +103,7 @@ type CheckId =
   | 'gradient-text'
   | 'glow'
   | 'emoji-icon'
+  | 'fonts'
 const CLASS: Record<CheckId, 1 | 2 | 3> = {
   invalid: 1,
   'off-screen': 2,
@@ -137,6 +140,7 @@ const CLASS: Record<CheckId, 1 | 2 | 3> = {
   'gradient-text': 2,
   glow: 2,
   'emoji-icon': 2,
+  fonts: 2,
 }
 
 /** The advice that goes with each class 2 finding. */
@@ -174,10 +178,14 @@ export const FIX: Partial<Record<CheckId, string>> = {
     'Set the text in one site colour; for emphasis use weight or size, or a shape behind it.',
   glow: 'Use a shadow with an offset, such as soft, or none.',
   'emoji-icon': 'Use the icon kind or a small shape in its place, or drop it.',
+  fonts:
+    'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs, replacing its files. If a held file already has the script, give its entry in font.json a `range` that holds it instead.',
 }
 
+/** A finding's identity across runs. A `fonts` finding also names its script (`observed`), so one node's two scripts are two findings. */
 export function findingKey(
-  f: Pick<Finding, 'check' | 'page' | 'nodes' | 'width' | 'theme' | 'dir'>,
+  f: Pick<Finding, 'check' | 'page' | 'nodes' | 'width' | 'theme' | 'dir'> &
+    Partial<Pick<Finding, 'observed'>>,
 ): string {
   return [
     f.check,
@@ -186,6 +194,7 @@ export function findingKey(
     f.width,
     f.theme,
     f.dir,
+    ...(f.check === 'fonts' ? [f.observed] : []),
   ].join('|')
 }
 
@@ -222,6 +231,8 @@ type Input = {
   doc: SiteDocument
   registry: Registry
   loaded: { fonts: boolean; assets: boolean }
+  /** the fonts the folder holds, as `readHeld` reads them; without them no held font is known to cover a script */
+  fonts?: SiteFonts
   /** the page's compile problems: each becomes one class 1 finding, check 'invalid' */
   problems?: Problem[]
 }
@@ -280,7 +291,7 @@ export function runChecks(input: Input): Finding[] {
       ...(cause ? { cause } : {}),
       ...(fix ? { fix } : {}),
       message,
-      key: findingKey({ check, page, nodes, ...cell, dir }),
+      key: findingKey({ check, page, nodes, ...cell, dir, observed }),
     })
 
   // Centred on purpose: the block's style places or aligns it in the centre, or its parent centres its children.
@@ -435,6 +446,28 @@ export function runChecks(input: Input): Finding[] {
         'a name for the link',
         `${label(w.id)} has no name for a screen reader, which says only "link" or "button"${w.kind === 'icon' ? ", or the icon's id" : ''}.`,
       )
+  }
+
+  // Text in a script that none of the site's fonts declares a face for (a `range` in font.json; a face with none is read as latin, as the file is not opened): the browser may then use another font. A site with system fonts only has none to miss.
+  const own = doc.fonts.filter(
+    r => r.startsWith('cat:') || heldFont(r, input.fonts)?.font,
+  )
+  if (own.length) {
+    const said = new Map<string, string[]>()
+    for (const n of widgets.values())
+      for (const s of scriptsIn(textOf(n)))
+        said.set(s, [...(said.get(s) ?? []), n.id])
+    for (const [s, ids] of said)
+      if (!refsCover(own, input.fonts, s))
+        push(
+          'fonts',
+          2,
+          docCell,
+          ids,
+          s,
+          `a font that declares a face for ${s}`,
+          `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and no font the site holds declares a face (\`range\` in \`font.json\`) for it, so the browser may use another font.`,
+        )
   }
 
   // The design findings of the document. `chrome-as-inserted` waits until the layouts are read.
@@ -624,6 +657,8 @@ export function runChecks(input: Input): Finding[] {
       }
     }
 
+    // The edge a line of text starts from: the left on a ltr page, the right on a rtl one.
+    const start = (b: Box) => (dir === 'rtl' ? right(b) : b.x)
     // Siblings: overlap, alignment, symmetry and stacked rows.
     for (const [parent, ids] of kids) {
       if (widgets.get(parent)?.kind === 'shape') continue
@@ -681,19 +716,19 @@ export function runChecks(input: Input): Finding[] {
         if (parent !== root.id && lefts.length > 1) {
           const count = new Map<number, number>()
           for (const m of lefts)
-            count.set(px(m.box.x), (count.get(px(m.box.x)) ?? 0) + 1)
+            count.set(px(start(m.box)), (count.get(px(start(m.box))) ?? 0) + 1)
           const edge = [...count].reduce((best, e) =>
             e[1] > best[1] ? e : best,
           )[0]
-          const ref = lefts.find(m => px(m.box.x) === edge)!
-          const off = lefts.filter(m => Math.abs(m.box.x - edge) > T.align)
+          const ref = lefts.find(m => px(start(m.box)) === edge)!
+          const off = lefts.filter(m => Math.abs(start(m.box) - edge) > T.align)
           if (off.length)
             add(
               'alignment',
               [ref.id, ...off.map(m => m.id)],
-              px(Math.max(...off.map(m => Math.abs(m.box.x - edge)))),
-              `left edges within ${T.align} px of the usual edge (${edge} px)`,
-              `In ${label(parent)} ${on}, ${off.map(m => `${label(m.id)} starts at ${px(m.box.x)} px`).join(', ')} while ${label(ref.id)} starts at ${edge} px.`,
+              px(Math.max(...off.map(m => Math.abs(start(m.box) - edge)))),
+              `${dir === 'rtl' ? 'right' : 'left'} edges within ${T.align} px of the usual edge (${edge} px)`,
+              `In ${label(parent)} ${on}, ${off.map(m => `${label(m.id)} starts at ${px(start(m.box))} px`).join(', ')} while ${label(ref.id)} starts at ${edge} px.`,
             )
         }
       } else {
@@ -857,10 +892,18 @@ export function runChecks(input: Input): Finding[] {
         const w = Math.min(own.w, label + own.h)
         own = { ...own, w, x: dir === 'rtl' ? right(own) - w : own.x }
       }
-      return (kids.get(id) ?? []).reduce<Box | null>(
+      const ink = (kids.get(id) ?? []).reduce<Box | null>(
         (u, k) => union(u, textInk(k, marks && !floats)),
         own,
       )
+      // a scrolling block shows only what is inside its box
+      const c = n?.scroll ? n.box : null
+      if (!ink || !c) return ink
+      const x = Math.max(ink.x, c.x)
+      const y = Math.max(ink.y, c.y)
+      const x1 = Math.min(right(ink), right(c))
+      const y1 = Math.min(bottom(ink), bottom(c))
+      return x1 > x && y1 > y ? { x, y, w: x1 - x, h: y1 - y } : null
     }
     const area = (b: Box) => b.w * b.h
 
@@ -1003,7 +1046,6 @@ export function runChecks(input: Input): Finding[] {
 
     // The header and the footer start where the sections' text starts.
     if (L.layout !== 'phone') {
-      const start = (b: Box) => (dir === 'rtl' ? right(b) : b.x)
       const count = new Map<number, number>()
       for (const s of secs) {
         const ink = textInk(s.id)
@@ -1160,7 +1202,11 @@ export function runChecks(input: Input): Finding[] {
     // Headings in reading order on desktop.
     const heads = L.nodes
       .filter(n => n.box && /^h[1-6]$/.test(n.tag))
-      .sort((a, c) => a.box!.y - c.box!.y || a.box!.x - c.box!.x)
+      .sort(
+        (a, c) =>
+          a.box!.y - c.box!.y ||
+          (dir === 'rtl' ? start(c.box!) - start(a.box!) : a.box!.x - c.box!.x),
+      )
     heads.forEach((h, i) => {
       const prev = heads[i - 1]
       if (prev && Number(h.tag[1]) > Number(prev.tag[1]) + 1)

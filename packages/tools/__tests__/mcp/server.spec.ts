@@ -173,6 +173,33 @@ test('describe reports the versions, the revision, the ceilings, READ_CAP, the r
   assert.equal(f.json.folder, true)
 })
 
+test('a class store whose methods read private fields serves describe, read and apply', async () => {
+  class Held implements SiteStore {
+    #inner = memoryStore({ s: siteWith([text('t1', 'x')]) })
+    head(s: string) {
+      return this.#inner.head(s)
+    }
+    get(s: string, n: number) {
+      return this.#inner.get(s, n)
+    }
+    replay(s: string, k: string) {
+      return this.#inner.replay(s, k)
+    }
+    commit(s: string, c: Parameters<SiteStore['commit']>[1]) {
+      return this.#inner.commit(s, c)
+    }
+  }
+  const { call } = await connect(siteWith([]), {}, new Held())
+  const d = await call('describe')
+  assert.equal(d.error, false, JSON.stringify(d.json))
+  const ops = [{ op: 'setText', tree: T, id: 't1', text: 'y' }]
+  const first = await call('apply', { baseRevision: 0, key: 'k', ops })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const again = await call('apply', { baseRevision: 0, key: 'k', ops })
+  assert.deepEqual(again.json, first.json)
+  assert.equal((await call('diff', { from: 0, to: 1 })).error, false)
+})
+
 test('the compact write lists the site op; --full does not', async () => {
   const ops = async (jsonOps: boolean) => {
     const { client } = await connect(base(), { jsonOps })
@@ -1029,7 +1056,7 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   assert.equal(w.json.revision, r + 1)
   const d = (await call('describe')).json
   assert.equal(w.json.revision, d.revision)
-  // the server reads the new ceiling from here, and so does a server opened on the folder afterwards (the compact describe has no ceilings)
+  // the server reads the new ceiling from here, and so does a server opened on the folder afterwards
   assert.equal(options.limits?.css, 24000)
   const reopened = await connectClient(
     createMcpServer(await folderMcpOptions(dir, await openProject(dir))),
@@ -1128,6 +1155,68 @@ test('each limits op is a recorded revision of its own, so an op from an earlier
   assert.deepEqual(parse(readFileSync(join(dir, 'culm.json'), 'utf8')).limits, {
     css: 30000,
   })
+})
+
+test('a second hand save before describe is the one a write is judged against', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const file = join(dir, 'pages/home.json')
+  const save = (from: string, to: string) =>
+    writeFileSync(file, readFileSync(file, 'utf8').replace(from, to))
+  save('Mine', 'By hand')
+  const named = (await call('describe')).json.revision as number
+  save('By hand', 'Saved again')
+  const seen = (await call('describe')).json.revision as number
+  // the second save is named by a new number
+  assert.ok(seen > named)
+  const w = await call('write', {
+    baseRevision: seen,
+    ops: [{ op: 'limits', css: 31000 }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.match(readFileSync(file, 'utf8'), /Saved again/)
+})
+
+test('a read counts for its own session: another session reading the hand save does not stand for it', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = {
+    ...(await folderMcpOptions(dir, await openProject(dir))),
+    jsonOps: true,
+  }
+  const a = await connectClient(createMcpServer(options))
+  const b = await connectClient(createMcpServer(options))
+  const first = await a('write', {
+    baseRevision: (await a('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const file = join(dir, 'pages/home.json')
+  const save = (from: string, to: string) =>
+    writeFileSync(file, readFileSync(file, 'utf8').replace(from, to))
+  save('Mine', 'By hand')
+  const n = (await a('describe')).json.revision as number
+  save('By hand', 'Saved again')
+  const m = (await b('describe')).json.revision as number
+  assert.ok(m > n)
+  const ops = [{ op: 'update', id: 'intro', text: 'After' }]
+  // A read the first save, B the second: A's write is refused, B's lands
+  const lost = await a('write', { baseRevision: n, page: 'home', ops })
+  assert.equal(lost.error, true, JSON.stringify(lost.json))
+  assert.equal(lost.json.problems[0].code, 'REVISION_CONFLICT')
+  const ok = await b('write', { baseRevision: m, page: 'home', ops })
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
 })
 
 test('a hand save the agent never read, made before its limits op, refuses the op and is kept', async () => {

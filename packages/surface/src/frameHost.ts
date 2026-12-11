@@ -66,7 +66,7 @@ addEventListener('message', ({ source, data: m }) => {
 send(
   'ui/initialize',
   {
-    appInfo: { name: 'culm-surface', version: '0.0.1-beta.4' },
+    appInfo: { name: 'culm-surface', version: '0.0.1-beta.5' },
     appCapabilities: {},
     protocolVersion: '2026-01-26',
   },
@@ -76,7 +76,8 @@ send(
     const d = document.documentElement
     ;(ro = new ResizeObserver(() => {
       const width = d.scrollWidth
-      const height = d.scrollHeight
+      // the body's: the root's is at least the frame's own height, so a frame the host sized never shrinks
+      const height = document.body.scrollHeight
       if (width !== lw || height !== lh)
         send(NOTE + 'size-changed', {
           width: (lw = width),

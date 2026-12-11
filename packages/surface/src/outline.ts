@@ -231,6 +231,9 @@ function nodeLine(t: string): NodeLine {
   return out
 }
 
+/** How an op line starts, the test `opLine` makes first: read alone on a line too long to parse. */
+const OP_HEAD = new RegExp(`^[~=*>%!-]${ID}(?: |$)`)
+
 /** An op line, `~ = * > - % !` and an id, as its core op. */
 function opLine(t: string): Rec | undefined {
   const m = new RegExp(`^([~=*>%!-])(${ID})(?: (.*))?$`, 's').exec(t)
@@ -304,6 +307,45 @@ export function openOutline(
 ): SurfaceStream {
   let buffer = ''
   let dropping = false
+  /**
+   * A line past the limit, read a character at a time only until its start says what it is: indented or not, and an op
+   * (`opLine`'s mark, an id, then a space or the end) or not. Chunks that cut it anywhere read the same, and a long start is never
+   * scanned twice.
+   */
+  let over:
+    | {
+        indented: boolean
+        mark: string
+        id: number
+        /** A CR after the id: the line's end if the newline comes next, else no op. */
+        cr: boolean
+        head?: string
+        /** Characters received, which the refusal reports. */
+        length: number
+      }
+    | undefined
+  const feed = (s: string) => {
+    const o = over!
+    o.length += s.length
+    for (let i = 0; o.head === undefined && i < s.length; i++) {
+      const ch = s[i]!
+      if (o.cr) o.head = `${o.mark}$`
+      else if (!o.mark) {
+        if (ch === ' ') o.indented = true
+        else if ('~=*>%!-'.includes(ch)) o.mark = ch
+        else o.head = ch
+      } else if (/[A-Za-z0-9_-]/.test(ch)) o.id++
+      else if (ch === '\r' && o.id) o.cr = true
+      else o.head = o.id && ch === ' ' ? `${o.mark}a ` : `${o.mark}$`
+    }
+  }
+  /** The line as take reads it: its start, kept past the limit, as long as what was received. */
+  const overLine = () => {
+    const o = over!
+    over = undefined
+    const head = o.head ?? (o.mark ? (o.id ? `${o.mark}a` : `${o.mark}$`) : '')
+    return `${o.indented ? ' ' : ''}${head}`.padEnd(o.length, ' ')
+  }
   let line = 0
   // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
   // so a second stream on the same surface never reuses an id
@@ -315,6 +357,8 @@ export function openOutline(
     }
   })
   let group: Group | undefined
+  // set by a refused line: the rest of its section is read and dropped, not applied or refused line by line
+  let skipping = false
   let halted: Problem | undefined
   let closed = false
   let step: StreamStep = { lines: [], patches: [] }
@@ -399,6 +443,12 @@ export function openOutline(
   const decode = (text: string, at: number) => {
     const depth = /^ */.exec(text)![0].length
     const t = text.slice(depth)
+    if (skipping) {
+      // an indented node line belongs to the refused section; anything else ends it
+      if (depth && t[0] !== '{' && t[0] !== '&' && !opLine(t))
+        return void written++
+      skipping = false
+    }
     if (t[0] === '{') {
       flush()
       return void send(text, at)
@@ -469,14 +519,30 @@ export function openOutline(
     if (raw.length <= MAX && !text.trim()) return
     const at = ++line
     if (raw.length > MAX) {
-      flush()
+      // an indented node line of a section already dropped is dropped with it, as decode does with a short one
+      const t = text.replace(/^ +/, '')
+      if (
+        skipping &&
+        t !== text &&
+        t[0] !== '{' &&
+        t[0] !== '&' &&
+        !OP_HEAD.test(t)
+      )
+        return void written++
+      // as for a line the decoder cannot read: below a section's first line it drops the section
+      if (/^ /.test(raw)) group = undefined
+      else flush()
+      skipping = true
       // the core stream refuses it as too long
       return void send(raw, at)
     }
     try {
       decode(text, at)
     } catch (e) {
-      flush()
+      // a section is applied whole or not at all: a bad line below its first drops it. A bad first line has no group yet
+      if (/^ /.test(text)) group = undefined
+      else flush()
+      skipping = true
       if (e instanceof Refusal) refuse(e.problem, at)
       else {
         // a line the decoder cannot read is refused here with the reason, not passed on to be misread as JSON
@@ -506,16 +572,28 @@ export function openOutline(
       step = { lines: [], patches: [] }
       let start = 0
       for (let end; !halted && (end = chunk.indexOf('\n', start)) >= 0;) {
-        const raw = buffer + chunk.slice(start, end)
-        buffer = ''
+        const part = chunk.slice(start, end)
         start = end + 1
         if (dropping) dropping = false
-        else take(raw)
+        else if (over) {
+          feed(part)
+          take(overLine())
+        } else {
+          const raw = buffer + part
+          buffer = ''
+          take(raw)
+        }
       }
-      if (!halted && !dropping) buffer += chunk.slice(start)
-      if (!halted && buffer.length > MAX) {
-        take(buffer)
+      if (halted || dropping) return ended()
+      if (!over) {
+        buffer += chunk.slice(start)
+        if (buffer.length <= MAX) return ended()
+        over = { indented: false, mark: '', id: 0, cr: false, length: 0 }
+        feed(buffer)
         buffer = ''
+      } else feed(chunk.slice(start))
+      if (over.head !== undefined) {
+        take(overLine())
         dropping = true
       }
       return ended()
@@ -523,10 +601,12 @@ export function openOutline(
     close() {
       step = { lines: [], patches: [] }
       if (!halted && !closed) {
-        if (!dropping && buffer) take(buffer)
+        if (over) take(overLine())
+        else if (!dropping && buffer) take(buffer)
         if (!halted) flush()
       }
       buffer = ''
+      over = undefined
       closed = true
       const last = core.close()
       return {

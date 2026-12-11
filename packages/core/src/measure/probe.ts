@@ -99,6 +99,7 @@ export function measureNodes(
       // a word whose letters sit on two lines is broken; the ink's left and right edges catch a word too long for its box (it spills out)
       let broken = false,
         wordTop: number | null = null,
+        inked = false,
         ink0 = Infinity,
         ink1 = -Infinity
       const lines: { top: number; n: number }[] = []
@@ -138,6 +139,7 @@ export function measureNodes(
       for (const t of items) {
         if (!t) {
           wordTop = null
+          inked = false
           continue
         }
         const s = t.nodeValue || ''
@@ -153,8 +155,12 @@ export function measureNodes(
           i += step
           if (!q || q.width < 0.1) {
             if (gap) wordTop = null
+            // a mark that paints no box of its own (some fonts) still belongs to its letter's line
+            if (inked && /\p{M}/u.test(ch)) lines[lines.length - 1].n++
+            else inked = false
             continue // a collapsed space has no box
           }
+          inked = true
           chars++
           ink0 = Math.min(ink0, q.left)
           ink1 = Math.max(ink1, q.right)
@@ -200,11 +206,7 @@ export function measureNodes(
           fixed = true
           break
         }
-        if (
-          a === el ||
-          s.overflowX === 'visible' ||
-          a.classList.contains('s-site')
-        )
+        if (s.overflowX === 'visible' || a.classList.contains('s-site'))
           continue
         const b = a.getBoundingClientRect()
         x0 = Math.max(x0, b.left)

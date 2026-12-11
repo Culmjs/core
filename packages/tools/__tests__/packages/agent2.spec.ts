@@ -51,7 +51,8 @@ test('option values of a package island are plain tokens, so they cannot carry f
     assert.equal(p[0]?.file, 'islands/stock.json', JSON.stringify(value))
     assert.ok(p[0]!.line! >= 1)
     assert.match(p[0]!.message, /option/i)
-    assert.match(p[0]!.message, /unit/)
+    // an empty value is refused by the island's own check, which reports first
+    assert.match(p[0]!.message, value === '' ? /not empty/ : /unit/)
   }
   // a plain token passes, and the label the catalogue shows is the labelled, cut one in full
   const label = `ZQXOPT ${'o'.repeat(80)} ZQXOPTTAIL`

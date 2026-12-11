@@ -67,6 +67,8 @@ export type LoweredPrimitive =
       weight?: number
       font?: FontRef
       fill?: ShapePaint
+      /** An outline in this colour, drawn behind the glyphs so the text reads over a line. */
+      halo?: Color
       opacity?: number
       blur?: number
       transform?: string
@@ -368,10 +370,25 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
   const view: [number, number] = g.view ?? [480, 260]
   const [vw, vh] = view
   const primitives: LoweredPrimitive[] = []
+  const count = Math.max(1, ...g.series.map(s => s.values.length))
+  // a label sits centred on its point, so the last one needs half its width (an estimate) past the plot, while the plot keeps its 20 px floor
+  const lastLabel = g.labels?.slice(0, count).at(-1)
+  const padR =
+    lastLabel && g.chart !== 'bar'
+      ? Math.max(
+          20,
+          Math.min(Math.ceil((lastLabel.length * 11 * 0.6) / 2), vw - 66),
+        )
+      : 20
   const pad =
     g.chart === 'spark'
       ? { l: 8, r: 8, t: 10, b: 10 }
-      : { l: 46, r: 20, t: g.legend ? 34 : 20, b: g.labels?.length ? 36 : 20 }
+      : {
+          l: 46,
+          r: padR,
+          t: g.legend ? 34 : 20,
+          b: g.labels?.length ? 36 : 20,
+        }
 
   if (g.chart === 'donut') {
     const vals = g.series[0]?.values ?? []
@@ -451,7 +468,6 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
     }
   }
 
-  const count = Math.max(1, ...g.series.map(s => s.values.length))
   if (g.chart === 'bar') {
     const slotW = pw / count
     const sCount = Math.max(1, g.series.length)
@@ -647,7 +663,8 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
         anchor: 'middle',
         size: 11,
         font: 'sys:mono',
-        fill: 'muted',
+        fill: 'ink',
+        halo: 'bg',
       })
     }
   }
@@ -839,8 +856,19 @@ function lowerStamp(
   const cx = vw / 2
   const cy = vh / 2
   const rOuter = Math.min(vw, vh) * 0.45
-  const rText = rOuter * 0.74
-  const rInner = rOuter * 0.54
+  const textSize = clamp(Math.round(rOuter * 0.19), 9, 22)
+  // the glyphs stand outward from the path, so path radius plus size stays inside the ring
+  // shortcut: a view under about 68 px cannot hold 9 px glyphs inside the ring; the path then keeps a 1 px floor
+  const rText = Math.max(
+    1,
+    Math.min(rOuter * 0.74, rOuter * 0.9 - 2 - textSize),
+  )
+  const rInner = Math.max(0, Math.min(rOuter * 0.54, rText - 2))
+  // the path is one turn: a text longer than it (0.6 em a character, monospace) is set smaller, never cut, and smaller still stays inside the ring
+  const size = Math.min(
+    textSize,
+    Math.floor((2000 * Math.PI * r2(rText)) / (g.text.length * 0.6)) / 1000,
+  )
   const rot = g.rotate ?? 0
   const primitives: LoweredPrimitive[] = []
   const ring: Color =
@@ -896,7 +924,7 @@ function lowerStamp(
     textPath: trackId,
     startOffset: '50%',
     anchor: 'middle',
-    size: clamp(Math.round(rOuter * 0.19), 9, 22),
+    size,
     weight: 700,
     font: 'sys:mono',
     fill: ring,

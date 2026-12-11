@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3323
+const DESCRIBE_REPLY = 3731
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -308,14 +308,14 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
-      write: { description: 967, schema: 2688 },
+      write: { description: 978, schema: 2688 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6687,
+    codexListing: 6698,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -337,7 +337,7 @@ test('first_write_facts: the write description says what a first write needs, an
   )
   assert.match(
     write,
-    /theme\.value keys: brand, ink, bg, headingFont, bodyFont \("google:Family"; a bare name too on a folder site\), corners \(px number or "square"\), dark\./,
+    /theme\.value keys: brand, ink, bg, headingFont, bodyFont, labelFont \("google:Family"; a bare name too on a folder site\), corners \(px number or "square"\), dark\./,
   )
 })
 
@@ -356,7 +356,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     ',"tool":{"type":"object"}',
     ',"tool":{"anyOf":[{"type":"object"},{"type":"null"}]}',
     // full and sections: a ceiling in the describe reply
-    '"toolScript":3200,',
+    '"toolScript":3456,',
   ],
   motion: [
     // default: the guide in the describe reply
@@ -381,7 +381,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     '{"type":"object","properties":{"op":{"const":"addCustomEffect"},"effect":{"type":"object","properties":{"name":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,31}$"},"settings":{"type":"object","maxProperties":16,"additionalProperties":{"oneOf":[{"type":"object","properties":{"type":{"const":"number"},"min":{"type":"number"},"max":{"type":"number"},"default":{"type":"number"}},"required":["type","min","max","default"],"additionalProperties":false},{"type":"object","properties":{"type":{"const":"color"},"default":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}},"required":["type","default"],"additionalProperties":false}]}},"source":{"type":"string"}},"required":["name","settings","source"],"additionalProperties":false}},"required":["op","effect"],"additionalProperties":false},',
     // full: the catalogue guide's GPU row
     'When GPU support is enabled, addCustomEffect {effect:{name,settings,source}} creates a checked site definition. Attach with setMotion {tree,id,motion:{trigger:"enter-view",gpu:"mist"}} in the same batch on a layout with visible static content. motion:null clears it. A definition changes the customEffects site field; affected pages depend on where it is used.',
-    // full and sections: ceilings in the describe reply
+    // every profile: ceilings in the describe reply
     '"gpuHostScript":9513,"gpuShaderData":16384,',
   ],
 }
@@ -397,7 +397,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [156, 156, 147, 156],
-    'write.description': [967, 961, 870, 967],
+    'write.description': [978, 972, 881, 978],
     'write.schema': [2688, 2610, 2606, 2688],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
@@ -409,7 +409,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3323, 3001, 2719, 3323],
+    'describe reply': [3731, 3391, 3105, 3688],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -461,9 +461,9 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1075, 1069, 978, 967],
+    'write.description': [1086, 1080, 989, 978],
     'write.schema': [3472, 3394, 3390, 2688],
-    'describe reply': [3347, 3025, 2743, 3347],
+    'describe reply': [3755, 3415, 3129, 3712],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
@@ -474,11 +474,11 @@ Object.assign(FEATURE_SIZES, {
 })
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
-  // without GPU, what is left of its cost is the two ceilings of the describe reply
-  default: { tools: 406, motion: 800, gpu: 0 },
+  // without GPU, what is left of its cost is the two ceilings of the describe reply (every profile reports them)
+  default: { tools: 424, motion: 822, gpu: 43 },
   full: { tools: 177, motion: 113, gpu: 43 },
   sections: { tools: 18, motion: 31, gpu: 43 },
-  'default gpu': { tools: 406, motion: 800, gpu: 892 },
+  'default gpu': { tools: 424, motion: 822, gpu: 935 },
   'full gpu': { tools: 177, motion: 113, gpu: 1191 },
   'sections gpu': { tools: 18, motion: 31, gpu: 43 },
 }

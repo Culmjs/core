@@ -13,7 +13,7 @@ import { sha256BytesHex } from './sha256.ts'
 /** The most bytes any island module may declare for itself (`BUDGETS.islandModule` is this). */
 export const ISLAND_MODULE_MAX = 20_000
 /** The most bytes a plug-in's tool script may be (`BUDGETS.toolScript` is this). */
-export const TOOL_SCRIPT_MAX = 3_200
+export const TOOL_SCRIPT_MAX = 3_456
 export const ISLAND_LOADS = ['now', 'idle', 'visible', 'interact'] as const
 export const ISLAND_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
@@ -196,19 +196,34 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
     if ('actions' in x || 'fn' in x)
       bad('An island setting has no actions or function.', at)
     if (
-      x.type === 'select' &&
-      !(
-        Array.isArray(x.options) &&
-        x.options.length &&
-        x.options.every(
+      x.type === 'number' &&
+      typeof x.min === 'number' &&
+      typeof x.max === 'number' &&
+      x.min > x.max
+    )
+      bad('A number setting\'s "min" is above its "max".', `${at}.min`)
+    if (x.type === 'select') {
+      const opts = x.options
+      if (!(
+        Array.isArray(opts) &&
+        opts.length &&
+        opts.every(
           o =>
             isObj(o) &&
             typeof o.value === 'string' &&
             typeof o.label === 'string',
         )
+      ))
+        bad('A select needs "options" as labels and values.', `${at}.options`)
+      else if (
+        opts.some(o => !o.value) ||
+        new Set(opts.map(o => o.value)).size < opts.length
       )
-    )
-      bad('A select needs "options" as labels and values.', `${at}.options`)
+        bad(
+          "A select's option values are not empty and each different.",
+          `${at}.options`,
+        )
+    }
   })
 }
 

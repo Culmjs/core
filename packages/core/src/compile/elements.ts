@@ -139,8 +139,11 @@ function toolAttrs(w: Node): Attrs {
     ? tagWords(p.tag)
     : ''
   // a filter button selects one tag: the address holds one word
-  if (w.on?.some(x => 'filter' in x.do)) tag = tag.split(' ')[0]!
+  const filter = w.on?.some(x => 'filter' in x.do)
+  if (filter) tag = tag.split(' ')[0]!
   return {
+    // as the tools script draws it on a list with no filter chosen: the button with no tag is the pressed one
+    'aria-pressed': filter ? String(!tag) : undefined,
     'data-s-tag': tag || undefined,
     'data-s-chunk':
       w.kind === 'list' && isInt(p.chunk, 1, 50) ? String(p.chunk) : undefined,

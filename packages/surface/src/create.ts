@@ -393,6 +393,7 @@ export function createSurface(
             'RESOURCE_LIMIT_EXCEEDED',
             'revision',
             'The surface is at the highest revision it can have.',
+            { measured: held.revision + 1, limit: Number.MAX_SAFE_INTEGER },
           )
         // parsed from the request, so what is planned and kept shares nothing with the caller
         const planned = plan(
@@ -443,6 +444,8 @@ export function createSurface(
         if (!next.ok) return next
         const patch = patchTo(next)
         Object.assign(held, { rows: read.data, drawn: next, v: patch.v })
+        // the stored result's patch is of the rows before: a replay of it would draw them again
+        latest = undefined
         return { ok: true, revision: held.revision, patch }
       })
     const setLayout: Surface['setLayout'] = layout =>
@@ -459,6 +462,8 @@ export function createSurface(
         const patch = patchTo(drawnNext)
         profile = next
         Object.assign(held, { drawn: drawnNext, v: patch.v })
+        // the stored result's patch is of the layout before
+        latest = undefined
         return { ok: true, revision: held.revision, patch }
       })
     return {

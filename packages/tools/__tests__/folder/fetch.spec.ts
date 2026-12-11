@@ -8,11 +8,12 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { checkSiteFont, createRegistry } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { startFake } from '../fakeSources.ts'
-import { fetchFor, makeGet } from '../../src/folder/fetch.ts'
+import { fetchFor, fontLock, makeGet } from '../../src/folder/fetch.ts'
 import { readHeld } from '../../src/folder/held.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
@@ -84,6 +85,142 @@ test('only the latin block is kept', async () => {
     'LICENSE',
     'font.json',
   ])
+})
+
+/** The site's first page with one more text on it. */
+const saying = (doc: Awaited<ReturnType<typeof site>>['doc'], said: string) => {
+  const d = structuredClone(doc)
+  d.pages[0]!.root.children = [
+    ...(d.pages[0]!.root.children ?? []),
+    {
+      id: 'said',
+      kind: 'text',
+      name: 'said',
+      slot: {},
+      props: { runs: [{ text: said }] },
+    },
+  ]
+  return d
+}
+
+test('arabic text gets its subset: the arabic face carries its unicode-range and the latin one none', async () => {
+  const { dir, doc, o } = await site()
+  const r = await fetchFor(
+    dir,
+    saying(doc, 'مرحبا بالعالم'),
+    set({ google: 'Amiri', weights: [400, 700] }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const j = checkSiteFont(
+    JSON.parse(await readFile(join(dir, 'fonts/amiri/font.json'), 'utf8')),
+  )!
+  assert.deepEqual(
+    j.files.map(f => [f.weight, f.style, f.file, f.range?.slice(0, 11)]),
+    [
+      [400, 'normal', '400-arabic.woff2', 'U+0600-06FF'],
+      [400, 'normal', '400.woff2', undefined],
+      [700, 'normal', '700-arabic.woff2', 'U+0600-06FF'],
+      [700, 'normal', '700.woff2', undefined],
+    ],
+  )
+  assert.deepEqual((await readdir(join(dir, 'fonts/amiri'))).sort(), [
+    '400-arabic.woff2',
+    '400.woff2',
+    '700-arabic.woff2',
+    '700.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+  assert.equal(ofType(fake.hits, /woff2$/).length, 4)
+})
+
+test('text in no other script than latin fetches the latin face alone, and latin-ext only when the text touches it', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)
+  assert.deepEqual((await readdir(join(dir, 'fonts/amiri'))).sort(), [
+    '400.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+  const again = await site()
+  await fetchFor(
+    again.dir,
+    saying(again.doc, 'Łódź'),
+    set({ google: 'Amiri', weights: [400] }),
+    again.o,
+  )
+  assert.deepEqual((await readdir(join(again.dir, 'fonts/amiri'))).sort(), [
+    '400-latin-ext.woff2',
+    '400.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+})
+
+test("the batch's own text counts: setFonts and an addPage with an Arabic title in one batch, on a site with no such text, fetch the arabic subset", async () => {
+  const { dir, doc, o } = await site()
+  const r = await fetchFor(
+    dir,
+    doc,
+    [
+      ...set({ google: 'Amiri', weights: [400] }),
+      { op: 'addPage', title: 'من نحن', slug: 'about' },
+    ],
+    o,
+  )
+  assert.ok(r.ok)
+  assert.deepEqual((await readdir(join(dir, 'fonts/amiri'))).sort(), [
+    '400-arabic.woff2',
+    '400.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+})
+
+test("a page's menu label and title already in the site count, in a batch that only sets the font", async () => {
+  for (const k of ['title', 'navLabel'] as const) {
+    const { dir, doc, o } = await site()
+    const d = structuredClone(doc)
+    d.pages[0]![k] = 'من نحن'
+    const r = await fetchFor(
+      dir,
+      d,
+      set({ google: 'Amiri', weights: [400] }),
+      o,
+    )
+    assert.ok(r.ok, k)
+    assert.ok(
+      (await readdir(join(dir, 'fonts/amiri'))).includes('400-arabic.woff2'),
+      k,
+    )
+  }
+})
+
+test('a held latin-only font is fetched again when the text now needs another script, and left alone when it already has it', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)
+  const said = saying(doc, 'مرحبا')
+  fake.hits.length = 0
+  const r = await fetchFor(
+    dir,
+    said,
+    set({ google: 'Amiri', weights: [400] }),
+    o,
+  )
+  assert.ok(r.ok)
+  assert.ok(
+    (await readdir(join(dir, 'fonts/amiri'))).includes('400-arabic.woff2'),
+  )
+  fake.hits.length = 0
+  const r2 = await fetchFor(
+    dir,
+    said,
+    set({ google: 'Amiri', weights: [400] }),
+    o,
+  )
+  assert.ok(r2.ok)
+  assert.equal(ofType(fake.hits, /^\/css2/).length, 0)
 })
 
 test('a css2 src on another host, a file without wOF2, a 3 MB file and a dropped connection are FETCH_FAILED with op, and fonts/ holds no new folder', async () => {
@@ -196,7 +333,7 @@ test('italic text in a family with no italic face still writes: the italic the c
   }
 })
 
-test('a held family is not fetched again; asking 300 fetches only 300 and swaps the folder whole', async () => {
+test('a held family is not fetched again; asking 300 adds the file that has it beside the held one', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set(slab()), o)
   fake.hits.length = 0
@@ -214,7 +351,10 @@ test('a held family is not fetched again; asking 300 fetches only 300 and swaps 
   )!
   assert.deepEqual(
     f.files.map(x => x.weight),
-    [[300, 700]],
+    [
+      [400, 700],
+      [300, 700],
+    ],
   )
   assert.deepEqual(await fontsDir(dir), ['roboto-slab'])
 })
@@ -681,4 +821,176 @@ test('a family with none of the weights asked is still refused', async () => {
     s.o,
   )
   assert.equal(r.ok, false)
+})
+
+type Deferred = {
+  publish?: () => Promise<unknown[]>
+  settle?: (landed: boolean) => Promise<void>
+}
+
+test('two writes that read the same held family both keep their faces, whichever stores last', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+  const held = (await openProject(dir)).loaded.doc!
+  // both read the held 400 before either stores
+  const a = (await fetchFor(
+    dir,
+    held,
+    set({ google: 'Lato', weights: [700] }),
+    o,
+    true,
+  )) as Deferred
+  const b = (await fetchFor(
+    dir,
+    held,
+    set({ google: 'Lato', weights: [900] }),
+    o,
+    true,
+  )) as Deferred
+  assert.deepEqual(await a.publish!(), [])
+  await a.settle?.(true)
+  assert.deepEqual(await b.publish!(), [])
+  await b.settle?.(true)
+  const f = checkSiteFont(
+    JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+  )!
+  assert.deepEqual(
+    [...new Set(f.files.map(x => x.weight))].sort(),
+    [400, 700, 900],
+  )
+  for (const x of f.files) await readFile(join(dir, 'fonts/lato', x.file)) // every entry has its file
+})
+
+test('a fetch for a held family adds files and entries; a file the family holds keeps its bytes and its entry', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)
+  const at = join(dir, 'fonts/amiri')
+  // a file replaced by hand, with the range its author gave it
+  await writeFile(join(at, '400.woff2'), 'wOF2 by hand')
+  const j = JSON.parse(await readFile(join(at, 'font.json'), 'utf8'))
+  j.files[0].range = 'U+0000-00FF, U+0600-06FF'
+  await writeFile(join(at, 'font.json'), JSON.stringify(j))
+  const r = await fetchFor(
+    dir,
+    saying(doc, 'Ελληνικά'),
+    set({ google: 'Amiri', weights: [400, 700] }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(await readFile(join(at, '400.woff2'), 'utf8'), 'wOF2 by hand')
+  const f = checkSiteFont(
+    JSON.parse(await readFile(join(at, 'font.json'), 'utf8')),
+  )!
+  assert.deepEqual(
+    f.files.find(x => x.file === '400.woff2'),
+    j.files[0],
+  )
+  assert.ok(f.files.some(x => x.weight === 700))
+})
+
+test('a held family is fetched again when an asked weight has the script only in another weight', async () => {
+  const { dir, doc, o } = await site()
+  const said = saying(doc, 'مرحبا')
+  await fetchFor(dir, said, set({ google: 'Amiri', weights: [400] }), o)
+  await fetchFor(dir, doc, set({ google: 'Amiri', weights: [700] }), o)
+  const r = await fetchFor(
+    dir,
+    said,
+    set({ google: 'Amiri', weights: [700] }),
+    o,
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.ok(
+    (await readdir(join(dir, 'fonts/amiri'))).includes('700-arabic.woff2'),
+    `${await readdir(join(dir, 'fonts/amiri'))}`,
+  )
+})
+
+test('writes to one family at the same time keep every entry in font.json', async () => {
+  for (let round = 0; round < 5; round++) {
+    const { dir, doc, o } = await site()
+    await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+    const held = (await openProject(dir)).loaded.doc!
+    const asks = [[100], [300], [700], [900]]
+    const ds = (await Promise.all(
+      asks.map(weights =>
+        fetchFor(dir, held, set({ google: 'Lato', weights }), o, true),
+      ),
+    )) as Deferred[]
+    // every publish reads font.json while the others are writing it
+    await Promise.all(ds.map(d => d.publish!()))
+    const f = checkSiteFont(
+      JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+    )!
+    assert.deepEqual(
+      [...new Set(f.files.map(x => x.weight))].sort((a, b) => +a - +b),
+      [100, 300, 400, 700, 900],
+      `round ${round}`,
+    )
+  }
+})
+
+test("a family's lock is never taken over: the write is refused naming it, and says whether its process still runs", async () => {
+  const tries = fontLock.tries
+  fontLock.tries = 3
+  try {
+    const at = async (pid: string) => {
+      const { dir, doc, o } = await site()
+      await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+      const lock = join(dir, 'fonts/.lock-lato')
+      await writeFile(lock, pid)
+      const r = await fetchFor(
+        dir,
+        doc,
+        set({ google: 'Lato', weights: [700] }),
+        o,
+      )
+      assert.ok(!r.ok, JSON.stringify(r))
+      const f = checkSiteFont(
+        JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+      )!
+      assert.deepEqual(
+        f.files.map(x => x.weight),
+        [400],
+      )
+      assert.equal(await readFile(lock, 'utf8'), pid, 'the lock stays')
+      return JSON.stringify(r.problems)
+    }
+    const live = await at(String(process.pid))
+    assert.match(live, /fonts\/\.lock-lato/)
+    assert.match(live, /still running/)
+    assert.doesNotMatch(live, /delete/)
+    const gone = await at(String(spawnSync(process.execPath, ['-e', '0']).pid))
+    assert.match(gone, /fonts\/\.lock-lato/)
+    assert.match(gone, /not running.*delete the file to go on/)
+    assert.match(await at('?'), /cannot be read.*delete the file to go on/)
+  } finally {
+    fontLock.tries = tries
+  }
+})
+
+test('two writers to one family wait for each other and keep both entries', async () => {
+  const tries = fontLock.tries
+  fontLock.tries = 100
+  try {
+    const { dir, doc, o } = await site()
+    await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+    const held = (await openProject(dir)).loaded.doc!
+    const rs = await Promise.all(
+      [[700], [900]].map(weights =>
+        fetchFor(dir, held, set({ google: 'Lato', weights }), o),
+      ),
+    )
+    for (const r of rs) assert.ok(r.ok, JSON.stringify(r))
+    const f = checkSiteFont(
+      JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+    )!
+    assert.deepEqual(
+      [...new Set(f.files.map(x => x.weight))].sort(),
+      [400, 700, 900],
+    )
+    assert.ok(!(await readdir(join(dir, 'fonts'))).includes('.lock-lato'))
+  } finally {
+    fontLock.tries = tries
+  }
 })

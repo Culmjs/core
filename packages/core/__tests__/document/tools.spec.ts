@@ -20,7 +20,7 @@ test('a field posts under one of four names', () => {
 test('the input table is read top to bottom for a field', () => {
   assert.equal(field('name', 'password'), 'refused')
   assert.equal(field('message', 'password'), 'refused')
-  assert.equal(field('message', 'number'), 'string')
+  assert.equal(field('message', 'number'), 'number')
   assert.equal(field('message'), 'string')
   assert.equal(field('name', 'number'), 'number')
   for (const input of ['text', 'email', 'search', undefined])

@@ -939,7 +939,7 @@ test('open, checked and invalid selectors', () => {
     style: { checked: { padding: 2 }, invalid: { padding: 3 } },
   })
   assert.match(f, /:where\(:checked\)/)
-  assert.match(f, /:where\(:user-invalid\)/)
+  assert.match(f, /:where\(:has\(:user-invalid\)\)/)
 })
 
 test("a menu's current layer lands on its current link", () => {
@@ -949,7 +949,7 @@ test("a menu's current layer lands on its current link", () => {
       props: { which: 'menu' },
       style: { current: { color: 'brand' } },
     }),
-    /\.c\d+ :where\(\[aria-current="page"\]\)\{color:/,
+    /\.c\d+ a\[aria-current="page"\]\{color:/,
   )
 })
 
@@ -1453,6 +1453,7 @@ test('a code text gets its box, and each colour its class with a dark rule for b
     css,
     /font-family:ui-monospace[^}]*overflow-x:auto[^}]*padding:16px[^}]*border-radius:var\(--s-radius\)/,
   )
+  assert.match(css, /margin:0;direction:ltr;unicode-bidi:isolate\}/)
   assert.equal(classOf.get('code:#112233|#aabbcc'), 'k0')
   assert.equal(
     css.split('.k0{color:#112233}').length,
@@ -2630,6 +2631,39 @@ test('the dot mark of a menu hangs 11 px out, in the middle of the gap; rows: li
   assert.ok(css({ rows: 'lines' }).includes('--dot-x:2px'))
 })
 
+test('a dropdown keeps its dot inside the panel, and where the browser can anchor its panel flips to stay in view', () => {
+  const css = (props: Node['props'] & object) =>
+    compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'm',
+            kind: 'menu',
+            name: 'M',
+            slot: {},
+            props: { as: 'dropdown', ...props },
+          },
+        ],
+      },
+      ctx(),
+    ).css
+  assert.match(css({}), /details>div\{[^}]*padding:6px;--dot-x:2px;/)
+  assert.doesNotMatch(css({}), /:last-child/)
+  // without anchor positioning the panel hangs from its start edge, as in beta.4
+  assert.match(css({}), /details>div\{position:absolute;inset-inline-start:0;/)
+  const anchored =
+    /@supports \(position-try-fallbacks:flip-inline\) and \(anchor-scope:--s-dd\)\{(\.\w+) details\{anchor-scope:--s-dd\}\1 summary\{anchor-name:--s-dd\}\1 details>div\{position:fixed;position-anchor:--s-dd;top:calc\(anchor\(bottom\) \+ 6px\);inset-inline:anchor\(start\) auto;position-try-fallbacks:flip-inline\}\1 details\[data-up\]\[open\]>div\{top:auto;bottom:calc\(anchor\(top\) \+ 6px\)\}\}/
+  assert.match(css({}), anchored)
+  // the folded menu's tablet row comes after, so its static panel still wins there
+  const folded = css({ foldOn: 'phone' })
+  assert.ok(
+    folded.search(anchored) < folded.indexOf('details>div{position:static'),
+  )
+  // from the tablet width up the folded panel is the link row again, which hangs its dot out as a menu does
+  assert.match(css({ foldOn: 'phone' }), /padding:0;--dot-x:inherit;/)
+})
+
 test('a flow slot on a form field and on a list row compiles', () => {
   const css = compileStyles(
     {
@@ -2729,8 +2763,127 @@ test("a checkbox or radio field's invalid layer applies while its control is inv
       css({ name: 'name', required: true, ...props }),
       /\.c\d+:where\(:has\(input:user-invalid\)\)\{opacity:0\.5\}/,
     )
+  // a text field's label is never invalid itself: its control inside is
   assert.match(
     css({ name: 'name' }),
-    /\.c\d+:where\(:user-invalid\)\{opacity:0\.5\}/,
+    /\.c\d+:where\(:has\(:user-invalid\)\)\{opacity:0\.5\}/,
   )
+})
+
+test("a checkbox or radio field's paint lands on its row or group, and the tick box keeps only the input style", () => {
+  const options = [{ value: 'a', label: 'A' }]
+  for (const props of [{ input: 'checkbox' }, { input: 'radio', options }]) {
+    const { css, classOf } = compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: { name: 'name', ...props } as never,
+            style: {
+              base: { bg: 'brand', radius: 8, input: { bg: 'bg' } },
+            },
+          },
+        ],
+      },
+      ctx(),
+    )
+    const [k, c] = [classOf.get('f')!, classOf.get('f:control')!]
+    const rule = (cls: string) =>
+      [...css.matchAll(new RegExp(`\\.${cls}\\{([^}]*)\\}`, 'g'))]
+        .map(m => m[1])
+        .join(';')
+    assert.match(rule(k), /background-color:var\(--s-brand\)/)
+    assert.match(rule(k), /border-radius:8px/)
+    assert.doesNotMatch(
+      rule(c),
+      /background-color:var\(--s-brand\)|border-radius/,
+    )
+    assert.match(rule(c), /background-color:var\(--s-bg\)/)
+  }
+})
+
+test("a field's input border survives a centred base bg", () => {
+  const control = (style: object) => {
+    const { css, classOf } = compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: { name: 'name' },
+            style,
+          },
+        ],
+      },
+      { ...ctx(), centre: true },
+    )
+    return [
+      ...css.matchAll(
+        new RegExp(`\\.${classOf.get('f:control')}\\{([^}]*)\\}`, 'g'),
+      ),
+    ]
+      .map(m => m[1])
+      .join(';')
+  }
+  assert.match(control({ base: { bg: 'brand' } }), /(^|;)border:0/)
+  assert.doesNotMatch(
+    control({ base: { bg: 'brand', input: { border: 'ink' } } }),
+    /border:0/,
+  )
+})
+
+/** The selector's weight as [ids, classes, types]: `:where()` weighs nothing; a class, attribute or pseudo-class is a class. */
+const weight = (sel: string): [number, number, number] => {
+  const s = sel.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '')
+  const count = (re: RegExp) => (s.match(re) ?? []).length
+  return [
+    count(/#[\w-]+/g),
+    count(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g),
+    count(/(?:^|[\s>+~])[a-z][\w-]*/g),
+  ]
+}
+const wins = (a: string, b: string) => {
+  const [x, y] = [weight(a), weight(b)]
+  const at = x.findIndex((n, i) => n !== y[i])
+  return at >= 0 && x[at]! > y[at]!
+}
+
+test('a dark page declares color-scheme dark, fixed or auto on a dark system', () => {
+  assert.match(BASE_CSS, /\.s-site\.s-scheme-dark\{[^}]*color-scheme:dark/)
+  assert.match(
+    BASE_CSS,
+    /@media \(prefers-color-scheme: dark\)\{\.s-site\.s-scheme-auto\{color-scheme:dark;/,
+  )
+})
+
+test('the submit button follows the look radius', () => {
+  assert.match(
+    BASE_CSS,
+    /form button\[type=submit\]\)\{[^}]*border-radius:var\(--s-radius,6px\)/,
+  )
+})
+
+test("a menu's current colour beats its link colour, by weight and not by order", () => {
+  const css = compileFor({
+    kind: 'menu',
+    props: { which: 'menu', links: 'inherit', currentMark: 'dot' },
+    style: { current: { color: 'brand' } },
+  })
+  const rule = (re: RegExp) => css.match(re)!
+  const link = rule(/(\.c\d+ a)\{color:inherit\}/)[1]!
+  const current = rule(/(\.c\d+ [^{,]*aria-current[^{,]*)\{color:/)[1]!
+  assert.ok(wins(current, link), `${current} vs ${link}`)
+  // the weighing itself: a tie is not a win
+  assert.ok(!wins('.c a:where([aria-current="page"])', '.c a'))
+  assert.ok(wins('.c a[aria-current="page"]', '.c a'))
+  // the current marks still apply
+  assert.match(css, /a\[aria-current=page\]/)
+  assert.match(css, /--dot-x/)
 })

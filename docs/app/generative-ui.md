@@ -25,7 +25,7 @@ const last = stream.close() // also { applied, refused }
 - A blank or whitespace-only line is skipped. It is not counted and changes nothing.
 - Every other line must be one op written as a JSON object: one of the nine operations in [surfaces.md](surfaces.md#operations). Each line is run through `apply` on its own, as a batch of one op.
 - `tree` may be left out. A line with no `tree` is for the home page (`{ "page": "home" }`), the only page a surface has.
-- A line may be at most 1,000,000 characters long (core's request cap, `MAX_REQUEST_CHARS`, counted as JavaScript string length). A longer line is refused once, the rest of it up to its newline is dropped, and the next line is read as usual.
+- A line may be at most 1,000,000 characters long (core's request cap, `MAX_REQUEST_CHARS`, counted as JavaScript string length). A longer line is refused once, the rest of it up to its newline is dropped, and the next line is read as usual; an indented one under a section already dropped is dropped with the section, with no refusal of its own.
 - A stream counts at most 500 lines. Refused lines count; skipped blank lines do not.
 - `write` with anything but a string (bytes, a list) throws a `TypeError`. Decode bytes first, for example with `TextDecoder`. This is a mistake in the product's code, not model output, so it is not a refusal.
 
@@ -101,7 +101,8 @@ A top-level line and the lines below it are one section, sent as one `add` when 
 
 - `line` is the model's line, counted as for JSON lines: from 1, blank lines not counted.
 - A section is one result, one count and at most one patch, named by its first line, however many `|` styles and `!` actions it holds. A bad style or action refuses the whole section: its problem names the node, for example `INVALID_NODE` with the path `style.base.color`. A problem that names a node on another line of the section ends with `(line N)`.
-- A line the decoder cannot read is refused by the decoder, with the code `INVALID_OPERATION`, path `line` and the message `This is not an outline line: <reason>.`, for example `a line has one text`. Where the usual cause is text written without quotes, the message adds `Text that does not start with A to Z, a digit or $ goes in "quotes".` A line that is JSON (starts with `{`) keeps the core's message. Prose and code fences are refused the same way, except a line that starts with A to Z, a digit or `$`: by the grammar that is a text node, so a capitalised prose line such as `Here is the page:` lands on the page. The outline description tells the model to write no prose and no code fences for this reason. An unreadable line inside a section ends the section there: the part above it is sent as it is, and every later line of the section, below it or beside it, is refused one by one, each counting toward the 500. A refused `UNKNOWN_KIND` ends with the same sentence about quotes.
+- A line the decoder cannot read refuses its whole section when it is below the section's first line: nothing of the section is applied, one refusal names the bad line, and the section's remaining indented lines are dropped without a result. The next top-level, op or block line starts a new section. Unnamed ids still count the dropped nodes.
+- A line the decoder cannot read is refused by the decoder, with the code `INVALID_OPERATION`, path `line` and the message `This is not an outline line: <reason>.`, for example `a line has one text`. Where the usual cause is text written without quotes, the message adds `Text that does not start with A to Z, a digit or $ goes in "quotes".` A line that is JSON (starts with `{`) keeps the core's message. Prose and code fences are refused the same way, except a line that starts with A to Z, a digit or `$`: by the grammar that is a text node, so a capitalised prose line such as `Here is the page:` lands on the page. The outline description tells the model to write no prose and no code fences for this reason. An unreadable line below a section's first line refuses the whole section, as above. A refused `UNKNOWN_KIND` ends with the same sentence about quotes.
 - An id of `n` and digits written by the model: `INVALID_OPERATION`, path `line`.
 - Nothing the model writes makes the stream throw. A non-string `write` throws a `TypeError`, as for JSON lines.
 
@@ -159,7 +160,7 @@ The text is at most 6,000 characters. Past that, `describeSurface` returns `RESO
 
 What the view does:
 
-- It opens with `ui/initialize` (with `appInfo`), then sends `ui/notifications/initialized`, then `ui/notifications/size-changed` whenever its size changes.
+- It opens with `ui/initialize` (with `appInfo`), then sends `ui/notifications/initialized`, then `ui/notifications/size-changed` whenever its size changes. The size is the body's own, which has no margin: a frame the host has made tall still reports a shorter height when the content shrinks.
 - It draws the patch in `structuredContent` of a `ui/notifications/tool-result`, and of the result of its own `tools/call`.
 - Every press, submit and link leaves as `tools/call` of the action tool, `{ event }`. An action name is never a tool name, and a link is never `ui/open-link`. The product's server answers the call, and the patch in its result's `structuredContent` is drawn. The server must check the `event` argument itself, every value in it: a host may not enforce the tool's `inputSchema`, and the view reports what the person did and trusts none of it.
 - It answers `ping`, and `ui/resource-teardown`, which also empties the view. Any other host request gets the error `-32601`.

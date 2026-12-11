@@ -321,6 +321,63 @@ test('a save between the read and the commit of a named hand edit is REVISION_CO
   )
 })
 
+test('a commit that names the files its caller last read is judged by them, not by the files head named first', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  assert.equal((await headOf(store)).revision, r0 + 2)
+  hand(dir, 'Hand', 'Again')
+  // the second save is named by a new number; the first one reads as nothing
+  const read = await headOf(store)
+  assert.equal(read.revision, r0 + 3)
+  const saw = (stamp: string | undefined) =>
+    ({
+      ...store,
+      commit: (s, c) => store.commit(s, { ...c, saw: stamp } as never),
+    }) as SiteStore
+  // what it read is not what is there now
+  assert.equal(
+    codeOf(
+      await apply(
+        saw('stale'),
+        registry,
+        req(read.revision, 'b', [set('a1', 'X', { page: 'about' })]),
+      ),
+    ),
+    'REVISION_CONFLICT',
+  )
+  // a retry with the same stale read, now that the revision is recorded, is still refused
+  assert.equal(
+    codeOf(
+      await apply(
+        saw('stale'),
+        registry,
+        req(read.revision, 'b', [set('a1', 'X', { page: 'about' })]),
+      ),
+    ),
+    'REVISION_CONFLICT',
+  )
+  const ok = await apply(
+    saw(read.readStamp),
+    registry,
+    req(read.revision, 'b', [set('a1', 'X', { page: 'about' })]),
+  )
+  assert.ok(ok.ok && ok.revision === r0 + 4, JSON.stringify(ok))
+  const rec = JSON.parse(
+    readFileSync(join(dir, `.culm/revisions/${r0 + 3}.json`), 'utf8'),
+  )
+  assert.ok(
+    Object.values(rec.files).some(h =>
+      readFileSync(join(dir, '.culm/blobs', h as string), 'utf8').includes(
+        'Again',
+      ),
+    ),
+  )
+})
+
 test('several hand saves between two batches are one outside revision', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision

@@ -602,6 +602,64 @@ test('theme {brand} next to colors {brand} keeps both and says so', async () => 
   assert.equal(d.styles!.colors.find(c => c.id === 'brand')?.value, '#25362a')
 })
 
+test('theme takes a colour with darkValue: written as a site colour with its dark value, and a bad one is refused', async () => {
+  const { write, doc } = await connect()
+  const r = await write([
+    {
+      op: 'theme',
+      value: {
+        colors: {
+          accent: { value: '#112233', darkValue: '#DDEEFF' },
+          sand: { value: '#e9e1d1' },
+          plain: '#445566',
+        },
+      },
+    },
+  ])
+  assert.equal(r.error, false, r.text)
+  const d = await doc()
+  const c = (id: string) => d.styles!.colors.find(x => x.id === id)
+  assert.equal(c('accent')?.value, '#112233')
+  assert.equal(c('accent')?.darkValue, '#ddeeff')
+  assert.equal(c('sand')?.value, '#e9e1d1')
+  assert.equal(c('sand')?.darkValue, undefined)
+  assert.equal(c('plain')?.value, '#445566')
+  for (const bad of [
+    { darkValue: '#ddeeff' },
+    { value: '#112233', darkValue: 5 },
+    { value: '#112233', extra: 1 },
+  ]) {
+    const x = await write([{ op: 'theme', value: { colors: { accent: bad } } }])
+    assert.equal(x.error, true, JSON.stringify(bad))
+    assert.match(messages(x)[0]!, /colors\.accent/)
+  }
+})
+
+test('text presets follow their own font role: a shared font does not tie the body to the heading, and a bodyFont-only theme leaves the headings', async () => {
+  const { write, doc } = await connect()
+  const font = (d: Awaited<ReturnType<typeof doc>>, id: string) =>
+    (d.styles!.text.find(t => t.id === id)!.decl as { font?: string }).font
+  const a = await write([
+    { op: 'theme', value: { headingFont: 'sys:serif', bodyFont: 'sys:serif' } },
+  ])
+  assert.equal(a.error, false, a.text)
+  const before = await doc()
+  const b = await write([{ op: 'theme', value: { headingFont: 'sys:mono' } }])
+  assert.equal(b.error, false, b.text)
+  const d = await doc()
+  assert.equal(d.look.bodyFont, 'sys:serif')
+  for (const id of ['h1', 'h2', 'h3']) assert.equal(font(d, id), 'sys:mono', id)
+  for (const id of ['lead', 'body', 'eyebrow'])
+    assert.equal(font(d, id), font(before, id), id)
+  // a bodyFont-only theme moves the body presets and leaves the headings
+  const c = await write([{ op: 'theme', value: { bodyFont: 'sys:sans' } }])
+  assert.equal(c.error, false, c.text)
+  const e = await doc()
+  for (const id of ['h1', 'h2', 'h3']) assert.equal(font(e, id), 'sys:mono', id)
+  for (const id of ['lead', 'body', 'eyebrow'])
+    assert.equal(font(e, id), 'sys:sans', id)
+})
+
 test('a colour with no name is refused cleanly', async () => {
   const { write } = await connect()
   const r = await write([{ op: 'theme', value: { colors: { '': '#ffffff' } } }])

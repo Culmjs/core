@@ -984,7 +984,11 @@ async function build(
     fonts: (Array.isArray(site.fonts)
       ? site.fonts
       : [
-          ...new Set([look.headingFont, look.bodyFont]),
+          ...new Set([
+            look.headingFont,
+            look.bodyFont,
+            ...(look.labelFont ? [look.labelFont] : []),
+          ]),
         ]) as SiteDocument['fonts'],
     look,
     ...(isObj(site.styles)

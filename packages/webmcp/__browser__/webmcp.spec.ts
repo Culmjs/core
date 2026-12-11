@@ -1,7 +1,9 @@
 // CUJ 1 and 2: the plugin's tools on the sample application, listed and called in Chromium as an agent in the page would.
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import nodeTest, { type TestContext } from 'node:test'
 import { edit } from '../../tools/__tests__/cuj/kit.ts'
 import type { Page } from '../../tools/src/measure/browser.ts'
@@ -524,6 +526,129 @@ test('a tool inside a popover is listed within 500 ms of showPopover() and unlis
   await within(async () => (await listed()) === false, 'listed once closed')
 })
 
+test('a modal dialog hides the tools behind it', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {
+        id: 'sheet',
+        kind: 'column',
+        props: { layer: 'dialog' },
+        children: [
+          {
+            id: 'sheetbtn',
+            kind: 'button',
+            props: { label: 'Inside' },
+            tool: { name: 'insideDialog', description: 'Press inside.' },
+            on: [{ on: 'click', do: { toggle: 'menu' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const dialog = (m: string) =>
+    p.evaluate(`document.querySelector('dialog').${m}()`)
+  const behind = await names(p)
+  assert.ok(behind.length > 1, 'the page has tools')
+  assert.ok(!behind.includes('insideDialog'), 'listed while closed')
+  await dialog('showModal')
+  await within(
+    async () => (await names(p)).join() === 'insideDialog',
+    'the tools behind the modal are still listed',
+  )
+  await dialog('close')
+  await within(
+    async () => (await names(p)).join() === behind.join(),
+    'the tools are not back once it closed',
+  )
+})
+
+/** A dialog `outer` with a tool, and a dialog `inner` inside it with another. */
+const stacked = (dir: string) =>
+  edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {
+    id: 'outer',
+    kind: 'column',
+    props: { layer: 'dialog' },
+    children: [
+      {
+        id: 'outerbtn',
+        kind: 'button',
+        props: { label: 'Outer' },
+        tool: { name: 'inOuter', description: 'Press in the outer dialog.' },
+        on: [{ on: 'click', do: { toggle: 'menu' } }],
+      },
+      {
+        id: 'inner',
+        kind: 'column',
+        props: { layer: 'dialog' },
+        children: [
+          {
+            id: 'innerbtn',
+            kind: 'button',
+            props: { label: 'Inner' },
+            tool: {
+              name: 'inInner',
+              description: 'Press in the inner dialog.',
+            },
+            on: [{ on: 'click', do: { toggle: 'menu' } }],
+          },
+        ],
+      },
+    ],
+  })
+
+test('a modal opened from a modal hides the one behind it', async t => {
+  const site = await serveSite(t, { prepare: stacked })
+  const p = await openPage(t, site.origin + '/items/')
+  const listed = async () => (await names(p)).join()
+  await p.evaluate(
+    `document.querySelector('[data-t=inOuter]').closest('dialog').showModal()`,
+  )
+  await within(async () => (await listed()) === 'inOuter', 'outer modal')
+  await p.evaluate(
+    `document.querySelector('[data-t=inInner]').closest('dialog').showModal()`,
+  )
+  await within(async () => (await listed()) === 'inInner', 'inner modal')
+  await p.evaluate(
+    `document.querySelector('[data-t=inInner]').closest('dialog').close()`,
+  )
+  await within(async () => (await listed()) === 'inOuter', 'inner closed')
+})
+
+test('a dialog opened with show() leaves the page behind it listed', async t => {
+  const site = await serveSite(t, { prepare: stacked })
+  const p = await openPage(t, site.origin + '/items/')
+  const behind = await names(p)
+  await p.evaluate(
+    `document.querySelector('[data-t=inOuter]').closest('dialog').show()`,
+  )
+  await within(
+    async () =>
+      (await names(p)).sort().join() === [...behind, 'inOuter'].sort().join(),
+    'the page behind a non-modal dialog is not listed with its tool',
+  )
+})
+
+test('a tool inside an inert subtree is not listed', async t => {
+  const site = await serveSite(t, {})
+  const p = await openPage(t, site.origin + '/items/')
+  const before = await names(p)
+  const first = before[0]!
+  const inert = (on: boolean) =>
+    p.evaluate(
+      `document.querySelector('[data-t~="${first}"], [data-tf~="${first}"]').parentElement.toggleAttribute('inert', ${on})`,
+    )
+  await inert(true)
+  await within(
+    async () => !(await names(p)).includes(first),
+    'listed while inert',
+  )
+  await inert(false)
+  await within(
+    async () => (await names(p)).includes(first),
+    'not back once not inert',
+  )
+})
+
 test('a read tool with returns: "text" answers the visible text of its list', async t => {
   const site = await serveSite(t, {
     prepare: dir =>
@@ -584,4 +709,126 @@ test('a read tool with returns: "text" answers the visible text of its list', as
   assert.match(first, /^item /)
   assert.ok(result.text.includes(first), result.text)
   assert.deepEqual(await run(p, 'filterItems', { q: 'a' }), { state: 'ready' })
+})
+
+test('a read tool with returns: "text" never ends on half a character', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      edit(dir, 'pages/items.json', ['root', 'children', 99], {
+        id: 'cutwrap',
+        kind: 'column',
+        children: [
+          {
+            id: 'cutlist',
+            kind: 'list',
+            repeat: { source: 'feed' },
+            live: { source: 'items', load: 'trigger', rows: 'rows' },
+            tool: { name: 'readCut', description: 'Read.', returns: 'text' },
+            children: [
+              {
+                id: 'cutrow',
+                kind: 'column',
+                children: [
+                  {
+                    id: 'cuttext',
+                    kind: 'text',
+                    // the 4,000th code unit is the first half of a surrogate pair
+                    props: {
+                      level: 'p',
+                      runs: [{ text: 'a'.repeat(3999) + '🧪' }],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'cutbtn',
+            kind: 'button',
+            props: { label: 'Read' },
+            on: [{ on: 'click', do: { load: 'cutlist' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const { text } = (await call(p, 'readCut')) as { text: string }
+  assert.ok(text.startsWith('a'.repeat(3999)), text.slice(-8))
+  assert.doesNotMatch(text, /[\uD800-\uDBFF]$/)
+})
+
+/** A list of five rows, two at a time, and the `more` button that pages it, a tool. */
+const paged = async (dir: string) => {
+  await writeFile(
+    join(dir, 'data/pg.json'),
+    JSON.stringify({
+      fields: { title: 'text' },
+      rows: ['One', 'Two', 'Three', 'Four', 'Five'].map(title => ({ title })),
+    }),
+  )
+  await edit(dir, 'pages/items.json', ['root', 'children', 99], {
+    id: 'pgwrap',
+    kind: 'column',
+    children: [
+      {
+        id: 'pgrows',
+        kind: 'list',
+        props: { chunk: 2 },
+        repeat: { source: 'pg' },
+        children: [
+          {
+            id: 'pgrow',
+            kind: 'column',
+            children: [
+              {
+                id: 'pgtitle',
+                kind: 'text',
+                props: {
+                  level: 'p',
+                  runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'pgmore',
+        kind: 'button',
+        props: { label: 'More', busy: 'Loading' },
+        tool: { name: 'moreRows', description: 'Show more rows.' },
+        on: [{ on: 'click', do: { more: 'pgrows' } }],
+      },
+    ],
+  })
+}
+const SHOWN = `[...document.getElementById('w-pgrows').children].filter(r => !r.hidden).length`
+
+test('a more tool returns once its rows show', async t => {
+  const site = await serveSite(t, { prepare: paged })
+  const p = await openPage(t, site.origin + '/items/')
+  assert.equal(await p.evaluate<number>(SHOWN), 2)
+  assert.deepEqual(await call(p, 'moreRows'), {})
+  assert.equal(await p.evaluate<number>(SHOWN), 4)
+})
+
+test('an exhausted more tool is unregistered', async t => {
+  const site = await serveSite(t, { prepare: paged })
+  const p = await openPage(t, site.origin + '/items/')
+  await call(p, 'moreRows')
+  assert.ok((await names(p)).includes('moreRows'))
+  await call(p, 'moreRows')
+  assert.equal(await p.evaluate<number>(SHOWN), 5)
+  await within(
+    async () => !(await names(p)).includes('moreRows'),
+    'listed once exhausted',
+  )
+})
+
+test('a call on a busy button says so', async t => {
+  const site = await serveSite(t, { prepare: paged })
+  const p = await openPage(t, site.origin + '/items/')
+  await p.evaluate(`document.querySelector('[data-t=moreRows]').click()`)
+  assert.deepEqual(await call(p, 'moreRows'), failed('busy'))
 })

@@ -11,7 +11,12 @@ import {
   WRITING_RULES,
   describeSurface,
 } from '../src/describe.ts'
+import { OUTLINE_VERSION } from '../src/index.ts'
 import { make, NOTES_PLUGIN, P, registry } from './kit.ts'
+
+test('the package entry exports OUTLINE_VERSION, 2', () => {
+  assert.equal(OUTLINE_VERSION, 2)
+})
 
 const NINE = [
   'add',

@@ -59,7 +59,7 @@ const root = join(
 const payload = JSON.parse(
   compiled.html.match(/id="culm-gpu">([^<]+)<\/script>/)![1],
 )
-assert.equal(payload.definitions[0].source, source)
+assert.equal(payload.definitions[0].source.trimEnd(), source)
 const worker = renderGpuWorker(true)
 const clamp = 'u_O=K==2?'
 assert.equal(worker.split(clamp).length, 2)

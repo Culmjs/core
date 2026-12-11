@@ -1368,6 +1368,7 @@ test('a select, radio, checkbox and date field pass, with options, bounds and an
   })
   ok({ input: 'number', min: -5, max: 5, step: 0.5 })
   ok({ input: 'number', min: 3, max: 3 })
+  ok({ input: 'date', min: '2026-01-01', step: 7 })
   ok(
     { input: 'select', options: two },
     { base: { input: { bg: 'bg', color: 'ink', border: 'brand', radius: 6 } } },
@@ -1425,7 +1426,9 @@ test('options need a select or radio, and each field bound needs the right input
   bad({ input: 'date', min: '2026-99-99' }, 'props.min')
   bad({ input: 'date', max: '2026-13-01' }, 'props.max')
   bad({ input: 'date', min: '2026-1-1' }, 'props.min')
-  bad({ input: 'date', step: 1 }, 'props.step')
+  bad({ input: 'date', step: 0 }, 'props.step')
+  bad({ input: 'date', step: 1.5 }, 'props.step')
+  bad({ input: 'date', step: '7' }, 'props.step')
   bad({ input: 'text', max: 4 }, 'props.max')
   bad({ input: 'select', options: two, min: 1 }, 'props.min')
 })

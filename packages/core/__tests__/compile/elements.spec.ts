@@ -1057,10 +1057,19 @@ test('a live form gives each radio group with no key a name of its own, so two g
   assert.notEqual(names[0], names[2])
 })
 
-test('a field named message is a textarea, as in beta.3, unless it is a date or has a bound', () => {
+test('a field named message is a textarea unless its input is another kind', () => {
   const msg = (p: object) => html(n('f', 'field', { name: 'message', ...p }))
-  for (const p of [{}, { input: 'number' }, { input: 'email' }])
+  for (const p of [{}, { input: 'text' }])
     assert.match(msg(p), /<textarea name="message"/, JSON.stringify(p))
+  for (const input of ['password', 'email', 'search', 'number']) {
+    const out = msg({ input })
+    assert.match(
+      out,
+      new RegExp(`<input name="message"[^>]* type="${input}"`),
+      input,
+    )
+    assert.doesNotMatch(out, /<textarea/, input)
+  }
   assert.match(
     msg({ input: 'date', min: '2026-01-01' }),
     /<input name="message"[^>]* type="date" min="2026-01-01">/,

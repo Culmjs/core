@@ -1,10 +1,18 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'jsonc-parser'
 import { compileSite } from '@culmjs/core'
-import { apply, type Op } from '@culmjs/core/ops'
+import { apply, type Op, type SiteStore } from '@culmjs/core/ops'
 import { copyFixture } from '../fixtures.ts'
 import { fileStore } from '../../src/folder/store.ts'
 import { edit } from '../cuj/kit.ts'
@@ -288,6 +296,79 @@ test('write theme with a bare family name fetches it from Google on a folder sit
   assert.equal(b.error, false, JSON.stringify(b.json))
 })
 
+test('write theme with a bare labelFont fetches it too, and the site fonts name it', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const w = await call('write', {
+    baseRevision: n,
+    theme: { labelFont: 'Lato' },
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.ok(await isDir(join(dir, 'fonts/lato')))
+  const site = parse(await readFile(join(dir, 'site.json'), 'utf8'))
+  assert.equal(site.look.labelFont, 'up:lato')
+  assert.ok(site.fonts.includes('up:lato'), JSON.stringify(site.fonts))
+  const b = await call('build')
+  assert.equal(b.error, false, JSON.stringify(b.json))
+})
+
+test('a replaced up: font leaves the site fonts, and its files stay for a restore; one a node still names stays', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const fontsOf = async () =>
+    parse(await readFile(join(dir, 'site.json'), 'utf8')).fonts as string[]
+  let n = (await call('describe')).json.revision as number
+  const a = await call('write', {
+    baseRevision: n,
+    theme: { headingFont: 'Roboto Slab' },
+  })
+  assert.equal(a.error, false, JSON.stringify(a.json))
+  assert.deepEqual(await fontsOf(), ['up:roboto-slab', 'sys:serif', 'sys:sans'])
+  n = a.json.revision
+  const b = await call('write', {
+    baseRevision: n,
+    theme: { headingFont: 'Lato' },
+  })
+  assert.equal(b.error, false, JSON.stringify(b.json))
+  const now = await fontsOf()
+  assert.ok(now.includes('up:lato'), JSON.stringify(now))
+  assert.ok(!now.includes('up:roboto-slab'), JSON.stringify(now))
+  assert.ok(now.includes('sys:sans'), 'a font still named stays')
+  // the files are the history's: a restore to before needs them
+  assert.ok(await isDir(join(dir, 'fonts/roboto-slab')))
+  const back = await call('restore', {
+    to: n,
+    baseRevision: b.json.revision,
+    key: 'rb',
+  })
+  assert.equal(back.error, false, JSON.stringify(back.json))
+  assert.ok((await fontsOf()).includes('up:roboto-slab'))
+  // a node that still names the old font keeps it listed
+  const put = await call('write', {
+    baseRevision: back.json.revision,
+    page: 'home',
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'text',
+          id: 'slabbed',
+          props: { runs: [{ text: 'Slab' }] },
+          style: { font: 'up:roboto-slab' },
+        },
+      },
+    ],
+  })
+  assert.equal(put.error, false, JSON.stringify(put.json))
+  const c = await call('write', {
+    baseRevision: put.json.revision,
+    theme: { headingFont: 'Lato' },
+  })
+  assert.equal(c.error, false, JSON.stringify(c.json))
+  assert.ok((await fontsOf()).includes('up:roboto-slab'))
+})
+
 test('a failed fetch leaves the revision as it was, and the retry against a healthy fake succeeds', async () => {
   const dir = await copyFixture('site-basic')
   const { call, project } = await serve(dir, undefined, { hosts: fake.hosts })
@@ -343,11 +424,10 @@ test('apply, restore to before, apply 400 and 700: restore keeps the files, buil
     fake.hits.find(h => h.startsWith('/css2'))!,
     /wght@0,400;0,700/,
   )
-  assert.deepEqual((await readdir(join(dir, 'fonts/roboto-slab'))).sort(), [
-    '400-700.woff2',
-    'LICENSE',
-    'font.json',
-  ])
+  // a fetch only adds: the 400 file of the first apply stays beside the wider one
+  assert.ok(
+    (await readdir(join(dir, 'fonts/roboto-slab'))).includes('400-700.woff2'),
+  )
   assert.deepEqual(await readdir(join(dir, 'fonts')), ['roboto-slab'])
   const built = await buildSite(await openProject(dir))
   assert.ok(built.ok, JSON.stringify(built))
@@ -530,6 +610,27 @@ test('a seen key with different ops that name a new font makes no fetch and is r
   assert.deepEqual(fake.hits, [])
   assert.ok(!(await readdir(join(dir, 'fonts'))).includes('mono-only'))
   const retry = await call('apply', { baseRevision: n, key: 'seen', ops: slab })
+  assert.deepEqual(retry.json, first.json)
+  assert.deepEqual(fake.hits, [])
+})
+
+test('a committed font apply still replays after later text needs a script the held font lacks', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const amiri = [
+    { op: 'setFonts', fonts: [{ google: 'Amiri', weights: [400] }] },
+  ]
+  const first = await call('apply', { baseRevision: n, key: 'am', ops: amiri })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const said = await call('apply', {
+    baseRevision: n + 1,
+    key: 'said',
+    ops: [{ op: 'setText', tree: home, id: 'intro', text: 'مرحبا' }],
+  })
+  assert.equal(said.error, false, JSON.stringify(said.json))
+  fake.hits.length = 0
+  const retry = await call('apply', { baseRevision: n, key: 'am', ops: amiri })
   assert.deepEqual(retry.json, first.json)
   assert.deepEqual(fake.hits, [])
 })
@@ -725,4 +826,242 @@ test('folderMcpOptions: the setting is honoured only for a local caller, and the
   assert.equal(local(restoreOn, on, doc), undefined)
   const { folderMcpOptions: exported } = await import('@culmjs/tools')
   assert.equal(exported, folderMcpOptions)
+})
+
+test('a font fetched for a commit that lands stays, even when the store throws after landing it', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  const call = await connectClient(
+    createMcpServer({
+      ...options,
+      store: {
+        ...options.store,
+        commit: async (s, c) => {
+          await options.store.commit(s, c)
+          throw new Error('cleanup failed after the head moved')
+        },
+      },
+    }),
+  )
+  const n = (await call('describe')).json.revision as number
+  await call('apply', {
+    baseRevision: n,
+    key: 'thrown',
+    ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
+  })
+  // the edit is committed and names the font, so its files stay
+  const project = await openProject(dir)
+  assert.ok(project.loaded.doc!.fonts.includes('up:roboto-slab'))
+  assert.ok(
+    (await readdir(join(dir, 'fonts/roboto-slab'))).includes('font.json'),
+  )
+})
+
+test('a font fetched again for a refused commit takes nothing away: every held file keeps its bytes, and font.json every entry', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const amiri = [
+    { op: 'setFonts', fonts: [{ google: 'Amiri', weights: [400] }] },
+  ]
+  assert.equal(
+    (await call('apply', { baseRevision: n, key: 'a', ops: amiri })).error,
+    false,
+  )
+  const said = await call('apply', {
+    baseRevision: n + 1,
+    key: 'said',
+    ops: [{ op: 'setText', tree: home, id: 'intro', text: 'مرحبا' }],
+  })
+  assert.equal(said.error, false, JSON.stringify(said.json))
+  const held = join(dir, 'fonts/amiri')
+  const bytes = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        (await readdir(held)).map(async f => [
+          f,
+          (await readFile(join(held, f))).toString('base64'),
+        ]),
+      ),
+    )
+  const before = await bytes()
+  const listed = await readdir(join(dir, 'fonts'))
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  const refused = connectClient(
+    createMcpServer({
+      ...options,
+      store: {
+        ...options.store,
+        commit: async () => ({ ok: false, code: 'SOURCE_CONFLICT' }) as const,
+      },
+    }),
+  )
+  const r = await (
+    await refused
+  )('apply', {
+    baseRevision: n + 2,
+    key: 'b',
+    ops: amiri,
+  })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.ok(
+    fake.hits.some(h => /arabic|css2/.test(h)),
+    'it fetched',
+  )
+  const after = await bytes()
+  for (const [f, b] of Object.entries(before))
+    if (f !== 'font.json') assert.equal(after[f], b, f)
+  const entries = (t: Record<string, string>) =>
+    (
+      JSON.parse(Buffer.from(t['font.json']!, 'base64').toString()) as {
+        files: unknown[]
+      }
+    ).files
+  for (const e of entries(before))
+    assert.deepEqual(
+      entries(after).filter(x => JSON.stringify(x) === JSON.stringify(e)),
+      [e],
+    )
+  assert.ok(
+    entries(after).length > entries(before).length,
+    'it added the arabic face',
+  )
+  assert.deepEqual(await readdir(join(dir, 'fonts')), listed)
+})
+
+/** An MCP client on `dir` whose store's commit is `commit`, given the real one. */
+const servedWith = async (
+  dir: string,
+  commit: (
+    real: SiteStore['commit'],
+    ...a: Parameters<SiteStore['commit']>
+  ) => ReturnType<SiteStore['commit']>,
+) => {
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  const real = options.store.commit.bind(options.store)
+  return connectClient(
+    createMcpServer({
+      ...options,
+      store: { ...options.store, commit: (s, c) => commit(real, s, c) },
+    }),
+  )
+}
+
+test('a new family is in fonts/ under its own name before the commit lands', async () => {
+  const dir = await copyFixture('site-basic')
+  let during: string[] = []
+  const call = await servedWith(dir, async (real, s, c) => {
+    // what a crash right after the commit would leave
+    const r = await real(s, c)
+    during = await readdir(join(dir, 'fonts/roboto-slab')).catch(() => [])
+    return r
+  })
+  const n = (await call('describe')).json.revision as number
+  const r = await call('apply', {
+    baseRevision: n,
+    key: 'new',
+    ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.ok(during.includes('font.json'), `${during}`)
+})
+
+test('a new family fetched for a refused commit stays in fonts/, named by no document, and nothing else is left', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await servedWith(
+    dir,
+    async () => ({ ok: false, code: 'SOURCE_CONFLICT' }) as const,
+  )
+  const n = (await call('describe')).json.revision as number
+  const r = await call('apply', {
+    baseRevision: n,
+    key: 'refused',
+    ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
+  })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.deepEqual(await readdir(join(dir, 'fonts')), ['roboto-slab'])
+  assert.ok(
+    !(await openProject(dir)).loaded.doc!.fonts.includes('up:roboto-slab'),
+  )
+})
+
+test('a fonts/ that cannot be written refuses the write before its commit', async t => {
+  if (process.getuid?.() === 0) return t.skip('root writes everywhere')
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const fonts = join(dir, 'fonts')
+  await mkdir(fonts, { recursive: true })
+  await chmod(fonts, 0o555)
+  try {
+    const r = await call('apply', {
+      baseRevision: n,
+      key: 'locked',
+      ops: [{ op: 'setFonts', fonts: [{ google: 'Amiri', weights: [400] }] }],
+    })
+    assert.equal(r.error, true, JSON.stringify(r.json))
+    assert.equal((await call('describe')).json.revision, n)
+  } finally {
+    await chmod(fonts, 0o755)
+  }
+})
+
+test('a commit that lands and then throws, with the head unreadable after it, keeps the fonts it fetched', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  let landed = false
+  const call = await connectClient(
+    createMcpServer({
+      ...options,
+      store: {
+        ...options.store,
+        head: s => {
+          if (landed) throw new Error('the head cannot be read')
+          return options.store.head(s)
+        },
+        commit: async (s, c) => {
+          await options.store.commit(s, c)
+          landed = true
+          throw new Error('cleanup failed after the head moved')
+        },
+      },
+    }),
+  )
+  const n = (await call('describe')).json.revision as number
+  await call('apply', {
+    baseRevision: n,
+    key: 'unknown',
+    ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
+  }).catch(() => undefined)
+  assert.ok(landed)
+  assert.ok(
+    (await openProject(dir)).loaded.doc!.fonts.includes('up:roboto-slab'),
+  )
+  assert.ok(
+    (await readdir(join(dir, 'fonts/roboto-slab'))).includes('font.json'),
+  )
 })

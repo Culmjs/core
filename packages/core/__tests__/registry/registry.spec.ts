@@ -202,19 +202,19 @@ const scripted = (code: unknown, more: Partial<Plugin> = {}): Plugin =>
     ...more,
   })
 
-test('tool script: held with its path, integrity and byte count, up to exactly 3,200 bytes', () => {
-  assert.equal(TOOL_SCRIPT_MAX, 3_200)
+test('tool script: held with its path, integrity and byte count, up to exactly 3,456 bytes', () => {
+  assert.equal(TOOL_SCRIPT_MAX, 3_456)
   assert.equal(BUDGETS.toolScript, TOOL_SCRIPT_MAX)
   const r = createRegistry()
   assert.equal(r.toolScript(), undefined)
-  const code = '€'.repeat(1066) + 'ab' // 1,068 characters, 3,200 bytes
+  const code = '€'.repeat(1151) + 'abc' // 1,154 characters, 3,456 bytes
   r.use(scripted(code))
   const held = r.toolScript()!
   assert.deepEqual(held, {
     plugin: 'p',
     path: '_culm/agent.js',
     integrity: integrityOf(new TextEncoder().encode(code)),
-    bytes: 3200,
+    bytes: 3456,
     code,
   })
   assert.ok(Object.isFrozen(held))
@@ -231,8 +231,8 @@ test('tool script: every refusal names the plug-in', () => {
       'toolScript a string',
       plug({ ...scripted('x'), toolScript: 'x' as never }),
     ],
-    ['3,201 bytes', scripted('x'.repeat(3201))],
-    ['3,201 bytes of 3-byte characters', scripted('€'.repeat(1067))],
+    ['3,457 bytes', scripted('x'.repeat(3457))],
+    ['3,459 bytes of 3-byte characters', scripted('€'.repeat(1153))],
     ['runs without browser', scripted('x', { runs: ['build'] })],
     ['runs a string', scripted('x', { runs: 'browser' as never })],
     ['trust declarative', scripted('x', { trust: 'declarative' })],

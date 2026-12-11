@@ -75,6 +75,8 @@ export type JsonSchema = {
       enum?: string[]
       minimum?: number
       maximum?: number
+      format?: 'date'
+      multipleOf?: number
     }
   >
   required?: string[]
@@ -430,6 +432,8 @@ type Param = {
   enum?: string[]
   minimum?: number
   maximum?: number
+  format?: 'date'
+  multipleOf?: number
 }
 
 function schema(params: Param[]): JsonSchema {
@@ -445,6 +449,8 @@ function schema(params: Param[]): JsonSchema {
           ...(p.enum && { enum: p.enum }),
           ...(p.minimum !== undefined && { minimum: p.minimum }),
           ...(p.maximum !== undefined && { maximum: p.maximum }),
+          ...(p.format && { format: p.format }),
+          ...(p.multipleOf !== undefined && { multipleOf: p.multipleOf }),
         },
       ]),
     ),
@@ -494,12 +500,31 @@ function entries(f: Found): ToolEntry[] {
       node: node.id,
       input: schema(
         paramsOf(o).map(({ name, field }) => {
-          const { input, options, min, max } = field.props!
+          const { input, options, min, max, step } = field.props!
+          const num = input === 'number'
+          const date = input === 'date'
+          const stepped = num && typeof step === 'number' ? step : 0
+          // HTML counts steps from `min`; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+          const multiple =
+            stepped &&
+            typeof min !== 'number' &&
+            Number.isInteger(stepped * 1024)
+              ? stepped
+              : 0
+          // JSON Schema has no date bound
+          const note = [
+            date && typeof min === 'string' && `from ${min}`,
+            date && typeof max === 'string' && `to ${max}`,
+            stepped &&
+              !multiple &&
+              `steps of ${stepped}${typeof min === 'number' ? ` from ${min}` : ''}`,
+          ].filter(Boolean)
           return {
             name,
             // a password, checkbox or radio field has already refused the whole declaration
             type: fieldType({ ...field.props }) as Param['type'],
-            description: describe(field)!,
+            description:
+              describe(field)! + (note.length ? ` (${note.join(' ')})` : ''),
             required: !!field.props!.required,
             ...(input === 'select' &&
               Array.isArray(options) && {
@@ -509,10 +534,10 @@ function entries(f: Found): ToolEntry[] {
                   ...(options as { value: string }[]).map(x => x.value),
                 ],
               }),
-            ...(input === 'number' &&
-              typeof min === 'number' && { minimum: min }),
-            ...(input === 'number' &&
-              typeof max === 'number' && { maximum: max }),
+            ...(num && typeof min === 'number' && { minimum: min }),
+            ...(num && typeof max === 'number' && { maximum: max }),
+            ...(date && { format: 'date' as const }),
+            ...(multiple && { multipleOf: multiple }),
           }
         }),
       ),

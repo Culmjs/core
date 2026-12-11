@@ -2,7 +2,7 @@
 /**
  * The tool script. It ships as `(hostAgent)(document, window)`, minified by `npm run gen:scripts`, as `_culm/agent.js`, and reads
  * only the page's `#culm-tools` table and the marked elements. This file holds one function, no import and no object spread.
- * Keep it plain: the shipped text must stay within 3,200 bytes.
+ * Keep it plain: the shipped text must stay within 3,456 bytes.
  */
 export function hostAgent(d: Document, w: Window) {
   const mc = (d as any).modelContext
@@ -17,14 +17,21 @@ export function hostAgent(d: Document, w: Window) {
   let ctl: AbortController | undefined
   let last: string
   const fail = (reason: string) => ({ ok: false, reason: reason })
-  // the element the visitor presses, when it is visible: displayed, and not inside a closed `details`. No options:
-  // an entrance animation starts at `visibility: hidden`
+  // the element the visitor presses, when it is visible: displayed, not inside a closed `details`, not inert, not
+  // `aria-disabled` (a list button with no rows left), and inside every open modal `dialog` (one opened from another leaves only
+  // the top one reachable). No options: an entrance animation starts at `visibility: hidden`
   function shown(e: any) {
     if (!e || typeof e != 'object') return null
     const x = d.querySelector(
       '[data-t' + (e.k == 't' ? 'f' : '') + '~="' + e.n + '"]',
     ) as HTMLElement | null
-    return x && x.checkVisibility() ? x : null
+    return x &&
+      x.checkVisibility() &&
+      !x.closest('[inert]') &&
+      x.getAttribute('aria-disabled') != 'true' &&
+      [...d.querySelectorAll('dialog:modal')].every(m => m.contains(x))
+      ? x
+      : null
   }
   const names = () =>
     list
@@ -95,7 +102,7 @@ export function hostAgent(d: Document, w: Window) {
       const o = new MutationObserver(() => {
         const v = node.getAttribute('data-s-live')
         o.disconnect()
-        // `innerText` skips what is not displayed and never holds a control's value. 4,000 UTF-16 code units
+        // `innerText` skips what is not displayed and never holds a control's value. At most 4,000 UTF-16 code units, and never half a character
         res(
           v == 'loading'
             ? fail('timeout')
@@ -103,7 +110,9 @@ export function hostAgent(d: Document, w: Window) {
               ? {
                   state: v,
                   text: node.checkVisibility()
-                    ? node.innerText.slice(0, 4e3)
+                    ? node.innerText
+                        .slice(0, 4e3)
+                        .replace(/[\uD800-\uDBFF]$/, '')
                     : '',
                 }
               : { state: v },
@@ -128,10 +137,22 @@ export function hostAgent(d: Document, w: Window) {
         : press
     if (!x) return fail('not-ready')
     if (e.k == 'c') {
+      // a list button is busy while its rows are on the way; the call returns once they show
+      const busy = () => press.getAttribute('aria-busy')
+      if (busy()) return fail('busy')
       press.click()
-      if (!e.s) return {}
-      const h = press.closest('[data-s-' + e.s + ']')
-      return { state: h && h.getAttribute('data-s-' + e.s) }
+      return new Promise(res => {
+        const end = () => {
+          if (busy()) return
+          o.disconnect()
+          const h = e.s && press.closest('[data-s-' + e.s + ']')
+          res(e.s ? { state: h && h.getAttribute('data-s-' + e.s) } : {})
+        }
+        const o = new MutationObserver(end)
+        setTimeout(() => (o.disconnect(), res(fail('timeout'))), 2e3)
+        o.observe(press, { attributes: true })
+        end()
+      })
     }
     if (e.k == 'a') {
       let reply: (v: any) => void

@@ -466,6 +466,8 @@ export type SiteFont = {
     weight: number | [number, number]
     style: 'normal' | 'italic'
     file: string
+    /** The face's CSS `unicode-range`; a face with none is the latin one. */
+    range?: string
   }[]
 }
 export type SiteFonts = Record<string, SiteFont>
@@ -478,7 +480,8 @@ export const fontSlug = (family: string): string =>
     .replace(/^-|-$/g, '')
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
-const FILE = /^[0-9]{3}(-[0-9]{3})?(-italic)?\.woff2$/
+const FILE = /^\d{3,4}(-\d{3,4})?(-[a-z]+)*\.woff2$/
+const RANGE = /^(U\+[\dA-F?]{1,6}(-[\dA-F]{1,6})?(, ?(?=U)|$))+$/i
 const isW = (n: unknown): n is number =>
   typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 1000
 
@@ -506,12 +509,13 @@ export function checkSiteFont(v: unknown): SiteFont | undefined {
     !/^https?:\/\/[^\s"'<>()\\{}`]{1,290}$/.test(source)
   )
     return undefined
-  if (!Array.isArray(files) || files.length < 1 || files.length > 18)
+  // 9 weights, upright and italic, in latin and each of the 8 other subsets a fetch can keep
+  if (!Array.isArray(files) || files.length < 1 || files.length > 162)
     return undefined
   const out: SiteFont['files'] = []
   for (const f of files) {
     if (typeof f !== 'object' || f === null) return undefined
-    const { weight, style, file } = f as Record<string, unknown>
+    const { weight, style, file, range } = f as Record<string, unknown>
     const ok =
       isW(weight) ||
       (Array.isArray(weight) &&
@@ -523,7 +527,8 @@ export function checkSiteFont(v: unknown): SiteFont | undefined {
       !ok ||
       (style !== 'normal' && style !== 'italic') ||
       typeof file !== 'string' ||
-      !FILE.test(file)
+      !FILE.test(file) ||
+      (range !== undefined && (typeof range !== 'string' || !RANGE.test(range)))
     )
       return undefined
     out.push({
@@ -532,12 +537,13 @@ export function checkSiteFont(v: unknown): SiteFont | undefined {
         : (weight as number),
       style,
       file,
+      ...(range ? { range } : {}),
     })
   }
   return { family, kind, licence, source, files: out }
 }
 
-const heldFont = (ref: FontRef, fonts?: SiteFonts) => {
+export const heldFont = (ref: FontRef, fonts?: SiteFonts) => {
   const slug = ref.slice(3)
   return ref.startsWith('up:') &&
     fonts &&
@@ -584,8 +590,14 @@ export function fontKind(ref: FontRef, fonts?: SiteFonts): 'serif' | 'sans' {
     : 'sans'
 }
 
-const face = (family: string, url: string, w: string | number, style: string) =>
-  `@font-face{font-family:"${family}";src:url(${url}) format("woff2");font-weight:${w};font-style:${style};font-display:swap}`
+const face = (
+  family: string,
+  url: string,
+  w: string | number,
+  style: string,
+  range?: string,
+) =>
+  `@font-face{font-family:"${family}";src:url(${url}) format("woff2");font-weight:${w};font-style:${style}${range ? `;unicode-range:${range}` : ''};font-display:swap}`
 
 export function fontFaceCss(
   refs: FontRef[],
@@ -606,6 +618,7 @@ export function fontFaceCss(
           url,
           Array.isArray(f.weight) ? f.weight.join(' ') : f.weight,
           f.style,
+          f.range,
         )
       }
       continue

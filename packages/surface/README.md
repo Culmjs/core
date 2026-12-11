@@ -25,12 +25,12 @@ A surface is a one-page Culm document that a product draws in part of its own pa
 
 Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs/core` is a peer dependency of the same version. Node 22.18 or later.
 
-| Entry                      | Where   | What it holds                                                                                                                                                                                                                   |
-| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
-| `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                  |
-| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                       |
-| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)               |
+| Entry                      | Where   | What it holds                                                                                                                                                                                                                                      |
+| -------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `OUTLINE_VERSION`, `ORDER_RULES`, and the types `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
+| `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                                     |
+| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                                          |
+| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)                                  |
 
 ## Server mode
 
@@ -89,7 +89,7 @@ Options of `createSurface`:
 `apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
 
 - `baseRevision` makes the batch fail with `REVISION_CONFLICT` if the surface is at another revision.
-- `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered.
+- `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered, and `setData` and `setLayout` forget it: a retry after either is a new call, so with `baseRevision` it is `REVISION_CONFLICT`. Across `setData` and `setLayout` only `baseRevision` makes a retry safe: without it the retry runs again, and a batch that is not idempotent (an insert) applies twice.
 
 `setData(data)` replaces all the rows. `setData({ rows: {} })` clears them. A call made while a change is being drawn (from code of yours that the drawing calls) is refused.
 

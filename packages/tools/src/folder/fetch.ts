@@ -1,12 +1,24 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import {
   checkSiteFont,
+  coversScript,
   fontSlug,
   ICON_LICENCES,
   ICON_NAME_RE,
+  scriptsIn,
   siteIcon,
+  textOf,
+  walk,
   type Problem,
   type SiteDocument,
   type SiteFont,
@@ -108,18 +120,31 @@ function under(url: string, base: string): boolean {
   }
 }
 
-type Face = { style: 'normal' | 'italic'; lo: number; hi: number; url: string }
+type Face = {
+  style: 'normal' | 'italic'
+  lo: number
+  hi: number
+  url: string
+  subset: string
+  /** The block's `unicode-range`; none on latin. */
+  range?: string
+}
 type Pair = [ital: 0 | 1, weight: number]
 
-/** The latin `@font-face` blocks of a css2 reply. Anything it cannot read as such is a refusal. */
-function latinFaces(css: string, files: string): Face[] {
+/** The `@font-face` blocks of a css2 reply for the subsets in `need`. Anything it cannot read as such is a refusal. */
+export function subsetFaces(
+  css: string,
+  files: string,
+  need: ReadonlySet<string>,
+): Face[] {
   const out: Face[] = []
   let blocks = 0
   for (const m of css.matchAll(
     /\/\*\s*([a-z0-9-]+)\s*\*\/\s*@font-face\s*\{([^}]*)\}/g,
   )) {
     blocks++
-    if (m[1] !== 'latin') continue
+    const subset = m[1]!
+    if (!need.has(subset)) continue
     const body = m[2]!
     const style = /font-style:\s*(normal|italic)\s*;/.exec(body)?.[1]
     const w = /font-weight:\s*(\d{3})(?:\s+(\d{3}))?\s*;/.exec(body)
@@ -131,15 +156,19 @@ function latinFaces(css: string, files: string): Face[] {
       return refuse('its stylesheet has a block Culm cannot read')
     if (!under(url, files))
       return refuse('its stylesheet points at a file on another host')
+    const range = /unicode-range:\s*([^;]+);/.exec(body)?.[1]?.trim()
     out.push({
       style: style as Face['style'],
       lo: +w[1]!,
       hi: +(w[2] ?? w[1]!),
       url,
+      subset,
+      ...(subset !== 'latin' && range ? { range } : {}),
     })
   }
   if (!blocks) return refuse('its stylesheet has no font blocks')
-  if (!out.length) return refuse('it has no latin subset')
+  if (!out.some(f => f.subset === 'latin'))
+    return refuse('it has no latin subset')
   return out
 }
 
@@ -169,10 +198,24 @@ async function fetchFamily(
   family: string,
   asked: Pair[],
   held: SiteFont | undefined,
+  need: ReadonlySet<string>,
   hosts: FetchHosts,
   get: Get,
 ): Promise<Fetched | undefined> {
-  if (held && asked.every(p => covers(held, p))) return undefined
+  // each face asked has every script in a file of its own weight and style
+  const face = (f: SiteFont, p: Pair) => ({
+    ...f,
+    files: f.files.filter(x => covers({ ...f, files: [x] }, p)),
+  })
+  if (
+    held &&
+    asked.every(
+      p =>
+        covers(held, p) &&
+        [...need].every(s => s === 'latin' || coversScript(face(held, p), s)),
+    )
+  )
+    return undefined
   const pairs = new Map<string, Pair>()
   for (const p of [...asked, ...(held ? heldPairs(held) : [])])
     pairs.set(p.join(','), p)
@@ -207,8 +250,11 @@ async function fetchFamily(
     )
   if (!under(css.url, hosts.css))
     refuse('its stylesheet came from another host')
-  // ponytail: latin only; add latin-ext and unicode-range when a site writes in another script
-  const faces = latinFaces(new TextDecoder().decode(css.bytes), hosts.files)
+  const faces = subsetFaces(
+    new TextDecoder().decode(css.bytes),
+    hosts.files,
+    need,
+  )
   // a weight the family lacks is skipped (the browser then uses the nearest face); the family is refused only when none matches
   const has = (p: Pair) =>
     faces.some(
@@ -219,7 +265,7 @@ async function fetchFamily(
     refuse(`it has no latin file for any of the weights asked`)
   const group = new Map<string, Face>()
   for (const f of faces) {
-    const k = `${f.style}|${f.url}`
+    const k = `${f.style}|${f.subset}|${f.url}`
     const g = group.get(k)
     group.set(
       k,
@@ -230,7 +276,7 @@ async function fetchFamily(
   const files: SiteFont['files'] = []
   const bytesOf = new Map<string, Uint8Array>()
   for (const f of group.values()) {
-    const file = `${f.lo}${f.hi === f.lo ? '' : `-${f.hi}`}${f.style === 'italic' ? '-italic' : ''}.woff2`
+    const file = `${f.lo}${f.hi === f.lo ? '' : `-${f.hi}`}${f.style === 'italic' ? '-italic' : ''}${f.subset === 'latin' ? '' : `-${f.subset}`}.woff2`
     if (woff2.has(file)) return refuse('two files would have the same name')
     let bytes = bytesOf.get(f.url)
     if (!bytes) {
@@ -247,6 +293,7 @@ async function fetchFamily(
       weight: f.lo === f.hi ? f.lo : [f.lo, f.hi],
       style: f.style,
       file,
+      ...(f.range ? { range: f.range } : {}),
     })
   }
   // licence and kind sit in the folder of the family in the Google Fonts repository
@@ -312,42 +359,108 @@ const plain = async (p: string) => {
   }
 }
 
-/** Writes the fetched families: each is built whole in a temporary folder, then swapped in by rename. */
+/** How many 20 ms waits before a family's lock is looked at as maybe left behind; a test makes it small. */
+export const fontLock = { tries: 500 }
+
+/**
+ * Runs `fn` holding the lock file `at`, created with its holder's pid in one step. Only its holder deletes it: a write that has
+ * waited `fontLock.tries` times is refused, naming the lock and saying whether its process still runs.
+ */
+async function locked(at: string, fn: () => Promise<void>) {
+  for (let tries = 0; ; tries++)
+    try {
+      await writeFile(at, String(process.pid), { flag: 'wx' })
+      break
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'EEXIST') throw e
+      if (tries >= fontLock.tries) {
+        const name = `fonts/${basename(at)}`
+        const pid = Number(await readFile(at, 'utf8').catch(() => ''))
+        if (!Number.isInteger(pid) || pid <= 0)
+          refuse(
+            `${name} is held, and its process cannot be read: if no write is running, delete the file to go on`,
+          )
+        let running = true
+        try {
+          process.kill(pid, 0)
+        } catch (k) {
+          running = (k as { code?: string }).code !== 'ESRCH'
+        }
+        refuse(
+          running
+            ? `${name} is held by process ${pid}, which is still running`
+            : `${name} is held by process ${pid}, which is not running: delete the file to go on`,
+        )
+      }
+      await new Promise(r => setTimeout(r, 20))
+    }
+  try {
+    await fn()
+  } finally {
+    await rm(at, { force: true })
+  }
+}
+
+/**
+ * Writes the fetched families, adding only: a new family is built whole in a temporary folder and renamed in; a held one gains the
+ * files it lacks, and font.json gains their entries. No file in fonts/ is replaced or removed, so a write refused after this, or
+ * one that read the family before another stored to it, takes nothing away.
+ */
 async function store(dir: string, got: Fetched[]): Promise<void> {
   const root = join(dir, 'fonts')
   if ((await plain(root)) === false) refuse('fonts/ is not a plain folder')
   await mkdir(root, { recursive: true })
   if ((await plain(root)) !== true) refuse('fonts/ is not a plain folder')
-  const made: string[] = []
-  try {
-    const staged = got.map(g => {
-      const tmp = join(root, `.fetch-${randomUUID()}`)
-      made.push(tmp)
-      return { g, tmp }
-    })
-    for (const { g, tmp } of staged) {
-      if ((await plain(join(root, g.slug))) === false)
-        refuse(`fonts/${g.slug} is not a plain folder`)
-      await mkdir(tmp)
-      await writeFile(join(tmp, 'LICENSE'), g.licence)
-      for (const [name, bytes] of g.woff2)
-        await writeFile(join(tmp, name), bytes)
-      await writeFile(
-        join(tmp, 'font.json'),
-        `${JSON.stringify(g.font, null, 2)}\n`,
-      )
-    }
-    for (const { g, tmp } of staged) {
-      const to = join(root, g.slug)
-      if (await plain(to)) {
-        const old = join(root, `.old-${randomUUID()}`)
-        made.push(old)
-        await rename(to, old)
-      }
+  /** Writes `bytes` to `to` by rename, so a reader never sees half a file. */
+  const put = async (to: string, bytes: string | Uint8Array) => {
+    const tmp = join(root, `.fetch-${randomUUID()}`)
+    try {
+      await writeFile(tmp, bytes)
       await rename(tmp, to)
+    } finally {
+      await rm(tmp, { force: true })
     }
-  } finally {
-    for (const m of made) await rm(m, { recursive: true, force: true })
+  }
+  const json = (f: SiteFont) => `${JSON.stringify(f, null, 2)}\n`
+  for (const g of got) {
+    const to = join(root, g.slug)
+    const held = await plain(to)
+    if (held === false) refuse(`fonts/${g.slug} is not a plain folder`)
+    if (!held) {
+      const tmp = join(root, `.fetch-${randomUUID()}`)
+      try {
+        await mkdir(tmp)
+        await writeFile(join(tmp, 'LICENSE'), g.licence)
+        for (const [name, bytes] of g.woff2)
+          await writeFile(join(tmp, name), bytes)
+        await writeFile(join(tmp, 'font.json'), json(g.font))
+        await rename(tmp, to)
+      } finally {
+        await rm(tmp, { recursive: true, force: true })
+      }
+      continue
+    }
+    const has = new Set(await readdir(to))
+    if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
+    for (const [name, bytes] of g.woff2)
+      if (!has.has(name)) await put(join(to, name), bytes)
+    // under the family's lock, so two writes to one family keep each other's entries
+    await locked(join(root, `.lock-${g.slug}`), async () => {
+      const now = checkSiteFont(
+        await readFile(join(to, 'font.json'), 'utf8')
+          .then(t => JSON.parse(t) as unknown)
+          .catch(() => undefined),
+      )
+      const files = now?.files ?? []
+      const named = new Set(files.map(f => f.file))
+      await put(
+        join(to, 'font.json'),
+        json({
+          ...(now ?? g.font),
+          files: [...files, ...g.font.files.filter(f => !named.has(f.file))],
+        }),
+      )
+    })
   }
 }
 
@@ -686,6 +799,23 @@ export async function fetchFor(
         },
       ],
     }
+  // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
+  const said: string[] = []
+  for (const r of [
+    ...doc.pages.map(p => p.root),
+    doc.header,
+    doc.footer,
+    ...(doc.components ?? []).map(c => c.root),
+  ])
+    walk(r, n => said.push(textOf(n)))
+  // a menu draws each page's label, or its title
+  for (const p of doc.pages) said.push(p.title ?? '', p.navLabel ?? '')
+  // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
+  said.push(JSON.stringify(ops))
+  // a replay (offline) asks only what its commit asked: text written since does not make it fetch
+  const need = new Set(
+    o.offline ? ['latin'] : ['latin', ...scriptsIn(said.join(' '))],
+  )
   const wantIcons = [...iconNames(doc, ops)].filter(
     ([n]) => !Object.hasOwn(heldAll.icons, n),
   )
@@ -740,7 +870,7 @@ export async function fetchFor(
           for (const i of w.italic ? [0, 1] : [0])
             asked.set(`${i},${wt}`, [i as 0 | 1, wt])
       const ask = (ps: Pair[]) =>
-        fetchFamily(ws[0]!.family, ps, held[slug], hosts, get)
+        fetchFamily(ws[0]!.family, ps, held[slug], need, hosts, get)
       try {
         let g: Fetched | undefined
         try {

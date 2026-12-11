@@ -33,14 +33,22 @@ const kids = (e: HtmlNode): Child[] =>
 const isEl = (c: unknown): c is HtmlNode =>
   typeof c === 'object' && c !== null && typeof (c as HtmlNode).tag === 'string'
 const hidden = (e: HtmlNode) =>
-  e.raw !== undefined || SKIP.has(e.tag) || attr(e, 'aria-hidden') === 'true'
+  e.raw !== undefined ||
+  SKIP.has(e.tag) ||
+  attr(e, 'aria-hidden') === 'true' ||
+  attr(e, 'hidden') !== undefined
 /** A string child, escaped; a space at either end is kept as one space so words next to inline tags stay apart. */
 const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
 const isA = (c: unknown): boolean => isEl(c) && c.tag === 'a'
-/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together. */
+const isInline = (c: unknown): boolean => isEl(c) && INLINE.has(c.tag)
+/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together. Inside one text the runs (styled spans, links)
+ * may be the pieces of a word, so nothing else is parted there. */
 const gap = (cs: Child[], i: number) =>
   isA(cs[i]) && isA(cs[i - 1]) ? ' ' : ''
+/** One space before an inline element that follows one among the children of a block: they are separate nodes (two `span` texts side by side), not runs of one text. */
+const apart = (cs: Child[], i: number) =>
+  isInline(cs[i]) && isInline(cs[i - 1]) ? ' ' : ''
 const tidy = (s: string) => s.replace(/ {2,}/g, ' ').trim()
 const dest = (href: string) =>
   `<${href.replace(/[<>\s\\|]/g, encodeURIComponent)}>`
@@ -147,7 +155,8 @@ function list(e: HtmlNode, out: string[]) {
   const mark = e.tag === 'ol' ? '1. ' : '- '
   const tpl = kids(e).some(c => isEl(c) && c.tag === 'template' && !hidden(c))
   const items = kids(e).flatMap(c => {
-    if (isEl(c) && c.tag === 'template') return []
+    // a row the page hides (one `more` has not shown yet) is not read
+    if (isEl(c) && (c.tag === 'template' || hidden(c))) return []
     const sub = blocks(isEl(c) && c.tag === 'li' ? kids(c) : [c], undefined)
     if (!sub.length) return []
     const pad = ' '.repeat(mark.length)
@@ -176,7 +185,7 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         out.push(`Live content: ${escapeMarkdown(src)}`)
       }
     } else if (hidden(c)) continue
-    else if (INLINE.has(c.tag)) run += gap(cs, i) + line(c)
+    else if (INLINE.has(c.tag)) run += apart(cs, i) + line(c)
     else {
       flush()
       const sp = special(c)

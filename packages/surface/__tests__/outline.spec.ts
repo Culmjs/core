@@ -297,13 +297,12 @@ test('a line the decoder cannot read is refused by the surface with its own code
     [2, 'INVALID_OPERATION'],
     // read as a button with the settings pay and now: the surface refuses them
     [3, 'INVALID_NODE'],
-    // a capitalised line is a text node, by the grammar
-    [4, true],
+    // a capitalised line is a text node, by the grammar; its section holds line 5, indented under nothing, so it is refused
     [5, 'INVALID_OPERATION'],
     [6, 'INVALID_OPERATION'],
     [7, 'INVALID_OPERATION'],
   ])
-  assert.deepEqual(r.counts, [1, 6])
+  assert.deepEqual(r.counts, [0, 6])
 })
 
 test('a cut last line is read at close', () => {
@@ -460,14 +459,15 @@ test('a chunk that is not text throws a TypeError, and the stream is unchanged',
 
 test('the per-line cap holds for each model line, each emitted line, and a section', () => {
   const big = MAX_REQUEST_CHARS
-  // a model line past the cap, whole or endless, is refused once and the next line applies
+  // a model line past the cap, whole or endless, is refused once and the next line applies; an indented one also
+  // drops the section above it
   for (const c of ['x', ' ']) {
     const s = outline()
     const a = s.write('box.b\n' + c.repeat(big + 1))
     const b = s.write(c.repeat(big) + '\nHello\n')
     const all = [...a.lines, ...b.lines, ...s.close().lines]
     assert.deepEqual(codes({ lines: all }), [
-      [1, true],
+      ...(c === 'x' ? [[1, true]] : []),
       [2, 'RESOURCE_LIMIT_EXCEEDED'],
       [3, true],
     ])
@@ -610,10 +610,15 @@ test('a stream cut anywhere gives the same results as one write', () => {
 })
 
 test('a $__proto__ setting is refused, never taken as the node prototype', () => {
+  // one refusal: the line below belongs to the refused section
   assert.deepEqual(codes(run('box $__proto__={"children":[]}\n Hello\n')), [
     [1, 'INVALID_OPERATION'],
-    [2, 'INVALID_OPERATION'],
   ])
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write('box $__proto__={"children":[]}\n Hello\n')
+  s.close()
+  assert.ok(!JSON.stringify(mine.state().document).includes('Hello'))
 })
 
 test('line and paragraph separators inside text stay text on op lines and headings', () => {
@@ -834,6 +839,67 @@ test('a refused section sends none of its style and action ops', () => {
   assert.ok(!messages(r).some(m => /No node/.test(m)))
 })
 
+test('a bad line refuses its section and the lines below it, once, and the next section is read afresh', () => {
+  const src = [
+    'column.a',
+    ' text Revenue',
+    ' -$184,600',
+    ' text.late Later',
+    '  text.deep Deeper',
+    'column.b',
+    ' text Fine',
+    '',
+  ].join('\n')
+  const r = run(src)
+  // no add for the first section, one refusal naming line 3, nothing for lines 4 and 5, the next section whole
+  assert.deepEqual(codes(r), [
+    [3, 'INVALID_OPERATION'],
+    [6, true],
+  ])
+  assert.deepEqual(r.counts, [1, 1])
+  assert.ok(!messages(r).some(m => /under nothing/.test(m)))
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write(src)
+  s.close()
+  const doc = JSON.stringify(mine.state().document)
+  assert.ok(!doc.includes('Revenue') && !doc.includes('Later'))
+  assert.ok(doc.includes('Fine'))
+  // the dropped section's nodes still count, so an unnamed node after it is n<written + 1>
+  const ids = run('column.a\n text A\n -$1\n text B\ntext.after Z\n')
+  assert.deepEqual(codes(ids), [
+    [3, 'INVALID_OPERATION'],
+    [5, true],
+  ])
+  const unnamed = make({ id: 's' })
+  const u = unnamed.stream({ spelling: 'outline' })
+  u.write('column.a\n text A\n -$1\n text B\nZ\n')
+  u.close()
+  // column.a, text A and the swallowed text B are counted; the bad line is not
+  assert.ok(JSON.stringify(unnamed.state().document).includes('"n4"'))
+})
+
+test('a line over the length limit refuses its section too, and the section below it', () => {
+  const long = ' text.x ' + 'a'.repeat(MAX_REQUEST_CHARS)
+  const src = `column.a\n text Revenue\n${long}\n text Later\ncolumn.b\n text Fine\n`
+  const r = run(src)
+  assert.deepEqual(
+    r.lines.map(x => [x.line, x.ok]),
+    [
+      [3, false],
+      [5, true],
+    ],
+  )
+  assert.ok(!messages(r).some(m => /under nothing/.test(m)))
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write(src)
+  s.close()
+  const doc = JSON.stringify(mine.state().document)
+  assert.ok(!doc.includes('Revenue') && !doc.includes('Later'))
+  assert.ok(doc.includes('Fine'))
+})
+
 test('a line the decoder cannot read is refused with its own reason, not read as JSON', () => {
   const two = run('text.t "a" "b"\n')
   assert.equal(two.lines.length, 1)
@@ -849,10 +915,7 @@ test('a line the decoder cannot read is refused with its own reason, not read as
     ],
   )
   const col = run('column.c\n -12% latency\n')
-  assert.deepEqual(codes(col), [
-    [1, true],
-    [2, 'INVALID_OPERATION'],
-  ])
+  assert.deepEqual(codes(col), [[2, 'INVALID_OPERATION']])
   assert.ok(messages(col)[0]!.endsWith(QUOTES))
   const bare = run('c7g-ingress\n')
   assert.equal(bare.lines.length, 1)
@@ -896,4 +959,95 @@ test('a null after | deletes the style, as a setStyle does', () => {
     const card = surface.state().document.pages[0]!.root.children![0]!
     assert.deepEqual(card.style, style, head)
   }
+})
+
+test('an overlong node line in a section already dropped is dropped too, with no second refusal', () => {
+  const long = ' text.u "' + 'a'.repeat(MAX_REQUEST_CHARS) + '"'
+  const r = run(['column.a', ' text.t "a" "b"', long, 'Hello'].join('\n'))
+  assert.deepEqual(codes(r), [
+    [2, 'INVALID_OPERATION'],
+    [4, true],
+  ])
+  // a first overlong line is still refused once
+  assert.deepEqual(codes(run(['column.a', long, 'Hello'].join('\n'))), [
+    [2, 'RESOURCE_LIMIT_EXCEEDED'],
+    [3, true],
+  ])
+})
+
+/** The results and the document of a source written in the chunks `parts`. */
+const streamed = (parts: string[]) => {
+  const m = make({ id: 's' })
+  const s = m.stream({ spelling: 'outline' })
+  const lines = parts.flatMap(p => s.write(p).lines)
+  lines.push(...s.close().lines)
+  return {
+    codes: codes({ lines }),
+    doc: JSON.stringify(m.state().document),
+  }
+}
+
+test('in a dropped section an over-long line is read as a short one would be: a line that is no op is dropped and counted', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const short = streamed([head + ' -$aaa\nHello\n'])
+  const long = streamed([
+    head + ' -$' + 'a'.repeat(MAX_REQUEST_CHARS) + '\nHello\n',
+  ])
+  assert.deepEqual(long, short)
+})
+
+test('a run of spaces past the limit waits for its first other character, whatever the chunks', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
+  const rest = '{"op":"remove","id":"a"}\nHello\n'
+  const whole = streamed([head + spaces + rest])
+  assert.deepEqual(streamed([head + spaces, rest]), whole)
+  assert.deepEqual(streamed([head, spaces, rest]), whole)
+})
+
+test('an op prefix past the limit is read when its id ends, whatever the chunks', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
+  for (const rest of ['-a\nHello\n', '-$a\nHello\n', '-ab$\nHello\n']) {
+    const whole = streamed([head + spaces + rest])
+    for (let i = 1; i < rest.indexOf('\n'); i++)
+      assert.deepEqual(
+        streamed([head + spaces + rest.slice(0, i), rest.slice(i)]),
+        whole,
+        JSON.stringify([rest, i]),
+      )
+  }
+})
+
+test('spaces past the limit written one at a time are not read again on each write', () => {
+  const s = make({ id: 's' }).stream({ spelling: 'outline' })
+  s.write('column.a\n text.t "a" "b"\n' + ' '.repeat(MAX_REQUEST_CHARS + 1))
+  const t = performance.now()
+  for (let i = 0; i < 3000; i++) s.write(' ')
+  // reading the whole run again on each write took seconds here
+  assert.ok(performance.now() - t < 1000, `${performance.now() - t} ms`)
+  s.close()
+})
+
+test('a CR inside an op prefix past the limit reads the same whatever the chunks; a CR that ends the line is the line end', () => {
+  const head = 'column.a\n text.t "a" "b"\n'
+  const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
+  for (const rest of ['-a\r$\nHello\n', '-a\r\nHello\n']) {
+    const whole = streamed([head + spaces + rest])
+    for (let i = 0; i < rest.indexOf('\n'); i++)
+      assert.deepEqual(
+        streamed([head + spaces + rest.slice(0, i), rest.slice(i)]),
+        whole,
+        JSON.stringify([rest, i]),
+      )
+  }
+})
+
+test('a line past the limit is refused with the length received when it was read', () => {
+  const s = make({ id: 's' }).stream({ spelling: 'outline' })
+  const r = s.write('X'.repeat(MAX_REQUEST_CHARS + 100))
+  s.close()
+  const l = r.lines[0]!
+  assert.ok(!l.ok)
+  assert.equal(l.problems[0]!.measured, MAX_REQUEST_CHARS + 100)
 })

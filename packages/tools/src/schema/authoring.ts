@@ -404,11 +404,22 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
           ? { type: 'object' }
           : f.type === 'track'
             ? { enum: [true, 'page'] }
-            : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
-                  f.type,
-                )
-              ? str
-              : {}
+            : f.type === 'options'
+              ? {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { value: str, label: str },
+                    required: ['value', 'label'],
+                  },
+                }
+              : f.type === 'bound'
+                ? { anyOf: [num, str] }
+                : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
+                      f.type,
+                    )
+                  ? str
+                  : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec): Schema => ({
@@ -503,7 +514,7 @@ const fieldType: Schema = {
 /**
  * One JSON Schema (draft 2020-12) of the folder authoring format: site.json, a page, a piece, a block file and a data file.
  * It is open wherever the loader is open, has no depth or count limit, and holds no reference between nodes.
- * One known place it is stricter than the loader: `site` refuses a file with `root`, `fields`, `looks`, `plugins` or `out`, which the loader
+ * One known place it is stricter than the loader: `site` refuses a file with `root`, `fields`, `looks`, `plugins`, `out`, `budget`, `size` or `load`, which the loader
  * ignores in site.json. Without it a broken page, piece, data or block file would match `site` under the root `anyOf`
  * and no error would show.
  */
@@ -627,6 +638,9 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           'packages',
           'sourceFile',
           'settings',
+          'budget',
+          'size',
+          'load',
         ].map(k => ({
           required: [k],
         })),
@@ -789,6 +803,27 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       },
       required: ['fields'],
     },
+    // islands/<name>.json: what folder/islands.ts reads (the loader judges the rest); it holds no name or module, which are the file's
+    island: {
+      type: 'object',
+      properties: {
+        budget: { type: 'integer', minimum: 1 },
+        size: {
+          type: 'object',
+          properties: { w: num, h: num, maxH: num },
+          required: ['h'],
+        },
+        load: { enum: ['now', 'idle', 'visible', 'interact'] },
+        settings: { type: 'array', items: { type: 'object' } },
+        sources: { type: 'array', items: str },
+        persistent: bool,
+        keep: bool,
+        fetch: str,
+        guide: str,
+        acts: { type: 'array', items: { type: 'object' } },
+      },
+      required: ['budget', 'size', 'load'],
+    },
     fieldType,
     ref: refTo({ enum: ['item', 'site', 'value'] }),
     customEffect: shaderSchema(true),
@@ -869,6 +904,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       'block',
       'data',
       'customEffect',
+      'island',
     ].map(ref),
     $defs: defs,
   }

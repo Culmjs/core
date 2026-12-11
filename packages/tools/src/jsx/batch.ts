@@ -28,7 +28,7 @@ type Input = Parameters<typeof buildWrite>[2] & {
   ops?: unknown
 }
 type Good = Extract<Built, { ok: true }>
-const MAX_OPS = 32
+export const MAX_OPS = 32
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 /** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
 const opsMessage = (live: boolean, gpu: boolean) => {
@@ -254,8 +254,10 @@ export function buildRequest(
     b?.plan.byId.forEach((v, k) => out.plan.byId.set(k, v))
     b?.plan.kinds.forEach((v, k) => out.plan.kinds.set(k, v))
   }
+  // a theme edit keeps a font that a later edit of the batch uses
+  const batch = JSON.stringify(a)
   const add = (input: Parameters<typeof buildWrite>[2], path: string) => {
-    const b = buildWrite(doc, registry, input, opts)
+    const b = buildWrite(doc, registry, input, { ...opts, batch })
     if (!b.ok) {
       out.errors.push(...b.problems.map(p => ({ ...p, path })))
       return
