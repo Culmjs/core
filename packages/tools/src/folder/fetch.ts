@@ -726,6 +726,8 @@ export async function fetchFor(
     ...(doc.components ?? []).map(c => c.root),
   ])
     walk(r, n => said.push(textOf(n)))
+  // a menu draws each page's label, or its title
+  for (const p of doc.pages) said.push(p.title ?? '', p.navLabel ?? '')
   // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
   said.push(JSON.stringify(ops))
   // a replay (offline) asks only what its commit asked: text written since does not make it fetch

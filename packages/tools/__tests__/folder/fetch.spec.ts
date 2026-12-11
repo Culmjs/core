@@ -177,6 +177,25 @@ test("the batch's own text counts: setFonts and an addPage with an Arabic title 
   ])
 })
 
+test("a page's menu label and title already in the site count, in a batch that only sets the font", async () => {
+  for (const k of ['title', 'navLabel'] as const) {
+    const { dir, doc, o } = await site()
+    const d = structuredClone(doc)
+    d.pages[0]![k] = 'من نحن'
+    const r = await fetchFor(
+      dir,
+      d,
+      set({ google: 'Amiri', weights: [400] }),
+      o,
+    )
+    assert.ok(r.ok, k)
+    assert.ok(
+      (await readdir(join(dir, 'fonts/amiri'))).includes('400-arabic.woff2'),
+      k,
+    )
+  }
+})
+
 test('a held latin-only font is fetched again when the text now needs another script, and left alone when it already has it', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)
