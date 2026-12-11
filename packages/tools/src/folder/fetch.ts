@@ -345,17 +345,31 @@ const plain = async (p: string) => {
 
 /** Writes the fetched families: each is built whole in a temporary folder, then swapped in by rename. */
 async function store(dir: string, got: Fetched[]): Promise<void> {
+  const s = await stage(dir, got)
+  try {
+    await s.swap()
+  } finally {
+    await s.drop()
+  }
+}
+
+/** Builds each fetched family whole in a temporary folder under fonts/; `swap` renames them in, `drop` removes what is left. */
+async function stage(dir: string, got: Fetched[]) {
   const root = join(dir, 'fonts')
   if ((await plain(root)) === false) refuse('fonts/ is not a plain folder')
   await mkdir(root, { recursive: true })
   if ((await plain(root)) !== true) refuse('fonts/ is not a plain folder')
   const made: string[] = []
+  const drop = async () => {
+    for (const m of made.splice(0))
+      await rm(m, { recursive: true, force: true })
+  }
+  const staged = got.map(g => {
+    const tmp = join(root, `.fetch-${randomUUID()}`)
+    made.push(tmp)
+    return { g, tmp }
+  })
   try {
-    const staged = got.map(g => {
-      const tmp = join(root, `.fetch-${randomUUID()}`)
-      made.push(tmp)
-      return { g, tmp }
-    })
     for (const { g, tmp } of staged) {
       if ((await plain(join(root, g.slug))) === false)
         refuse(`fonts/${g.slug} is not a plain folder`)
@@ -368,6 +382,11 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
         `${JSON.stringify(g.font, null, 2)}\n`,
       )
     }
+  } catch (e) {
+    await drop()
+    throw e
+  }
+  const swap = async () => {
     for (const { g, tmp } of staged) {
       const to = join(root, g.slug)
       if (await plain(to)) {
@@ -377,9 +396,8 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
       }
       await rename(tmp, to)
     }
-  } finally {
-    for (const m of made) await rm(m, { recursive: true, force: true })
   }
+  return { swap, drop }
 }
 
 // ---- icons ----
@@ -627,6 +645,8 @@ export async function fetchFor(
       ok: true
       ops: unknown[]
       publish?: (planOnly?: boolean) => Promise<Problem[]>
+      /** After `publish()`: the fetched fonts go in once the commit has landed, and are dropped when it did not. */
+      settle?: (landed: boolean) => Promise<void>
     }
   | { ok: false; problems: Problem[] }
 > {
@@ -768,7 +788,20 @@ export async function fetchFor(
   const generate = imgRes.generate
   if (!imgRes.pending && !wantIcons.length && !families.size)
     return { ok: true, ops: imgRes.ops }
-  if (defer) return { ok: true, ops: imgRes.ops, publish }
+  // a write's fonts wait for its commit, so a refused one leaves fonts/ as it was
+  let staged: Awaited<ReturnType<typeof stage>> | undefined
+  const settle = async (landed: boolean) => {
+    const s = staged
+    staged = undefined
+    if (!s) return
+    try {
+      if (landed) await s.swap()
+    } finally {
+      // the commit stands whatever is left here: what could not be removed is only a dot-folder
+      await s.drop().catch(() => {})
+    }
+  }
+  if (defer) return { ok: true, ops: imgRes.ops, publish, settle }
   const failed = await publish()
   return failed.length
     ? { ok: false, problems: failed }
@@ -849,7 +882,8 @@ export async function fetchFor(
       }
     }
     try {
-      if (got.length) await store(dir, got)
+      if (got.length && defer && !planOnly) staged = await stage(dir, got)
+      else if (got.length) await store(dir, got)
       await storeIcons(dir, icons)
     } catch (e) {
       return [

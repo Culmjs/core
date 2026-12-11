@@ -855,3 +855,64 @@ test('a font fetched for a commit that lands stays, even when the store throws a
     (await readdir(join(dir, 'fonts/roboto-slab'))).includes('font.json'),
   )
 })
+
+test('a font fetched again for a refused commit leaves the fonts folder byte for byte as it was', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await serve(dir, undefined, { hosts: fake.hosts })
+  const n = (await call('describe')).json.revision as number
+  const amiri = [
+    { op: 'setFonts', fonts: [{ google: 'Amiri', weights: [400] }] },
+  ]
+  assert.equal(
+    (await call('apply', { baseRevision: n, key: 'a', ops: amiri })).error,
+    false,
+  )
+  const said = await call('apply', {
+    baseRevision: n + 1,
+    key: 'said',
+    ops: [{ op: 'setText', tree: home, id: 'intro', text: 'مرحبا' }],
+  })
+  assert.equal(said.error, false, JSON.stringify(said.json))
+  const held = join(dir, 'fonts/amiri')
+  const bytes = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        (await readdir(held)).map(async f => [
+          f,
+          (await readFile(join(held, f))).toString('base64'),
+        ]),
+      ),
+    )
+  const before = await bytes()
+  const listed = await readdir(join(dir, 'fonts'))
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    { hosts: fake.hosts },
+    { local: true },
+  )
+  const refused = connectClient(
+    createMcpServer({
+      ...options,
+      store: {
+        ...options.store,
+        commit: async () => ({ ok: false, code: 'SOURCE_CONFLICT' }) as const,
+      },
+    }),
+  )
+  const r = await (
+    await refused
+  )('apply', {
+    baseRevision: n + 2,
+    key: 'b',
+    ops: amiri,
+  })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.ok(
+    fake.hits.some(h => /arabic|css2/.test(h)),
+    'it fetched',
+  )
+  assert.deepEqual(await bytes(), before)
+  assert.deepEqual(await readdir(join(dir, 'fonts')), listed)
+})
