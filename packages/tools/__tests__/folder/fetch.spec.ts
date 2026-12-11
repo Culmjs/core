@@ -930,36 +930,66 @@ test('writes to one family at the same time keep every entry in font.json', asyn
   }
 })
 
-test("a family's lock held by a live process is never taken over; one left by a process that is gone is", async () => {
+test("a family's lock is never taken over: the write is refused naming it, and says whether its process still runs", async () => {
   const tries = fontLock.tries
   fontLock.tries = 3
   try {
-    const at = async (pid: number) => {
+    const at = async (pid: string) => {
       const { dir, doc, o } = await site()
       await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
       const lock = join(dir, 'fonts/.lock-lato')
-      await mkdir(lock)
-      await writeFile(join(lock, 'pid'), String(pid))
+      await writeFile(lock, pid)
       const r = await fetchFor(
         dir,
         doc,
         set({ google: 'Lato', weights: [700] }),
         o,
       )
+      assert.ok(!r.ok, JSON.stringify(r))
       const f = checkSiteFont(
         JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
       )!
-      return { r, weights: f.files.map(x => x.weight), lock }
+      assert.deepEqual(
+        f.files.map(x => x.weight),
+        [400],
+      )
+      assert.equal(await readFile(lock, 'utf8'), pid, 'the lock stays')
+      return JSON.stringify(r.problems)
     }
-    const live = await at(process.pid)
-    assert.ok(!live.r.ok, JSON.stringify(live.r))
-    assert.match(JSON.stringify(live.r), /\.lock-lato/)
-    assert.deepEqual(live.weights, [400])
-    assert.ok((await readdir(live.lock)).includes('pid'), 'the lock stays')
-    const gone = spawnSync(process.execPath, ['-e', '0']).pid
-    const dead = await at(gone)
-    assert.ok(dead.r.ok, JSON.stringify(dead.r))
-    assert.deepEqual(dead.weights, [400, 700])
+    const live = await at(String(process.pid))
+    assert.match(live, /fonts\/\.lock-lato/)
+    assert.match(live, /still running/)
+    assert.doesNotMatch(live, /delete/)
+    const gone = await at(String(spawnSync(process.execPath, ['-e', '0']).pid))
+    assert.match(gone, /fonts\/\.lock-lato/)
+    assert.match(gone, /not running.*delete the file to go on/)
+    assert.match(await at('?'), /cannot be read.*delete the file to go on/)
+  } finally {
+    fontLock.tries = tries
+  }
+})
+
+test('two writers to one family wait for each other and keep both entries', async () => {
+  const tries = fontLock.tries
+  fontLock.tries = 100
+  try {
+    const { dir, doc, o } = await site()
+    await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+    const held = (await openProject(dir)).loaded.doc!
+    const rs = await Promise.all(
+      [[700], [900]].map(weights =>
+        fetchFor(dir, held, set({ google: 'Lato', weights }), o),
+      ),
+    )
+    for (const r of rs) assert.ok(r.ok, JSON.stringify(r))
+    const f = checkSiteFont(
+      JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+    )!
+    assert.deepEqual(
+      [...new Set(f.files.map(x => x.weight))].sort(),
+      [400, 700, 900],
+    )
+    assert.ok(!(await readdir(join(dir, 'fonts'))).includes('.lock-lato'))
   } finally {
     fontLock.tries = tries
   }

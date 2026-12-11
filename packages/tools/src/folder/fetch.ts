@@ -363,41 +363,41 @@ const plain = async (p: string) => {
 export const fontLock = { tries: 500 }
 
 /**
- * Runs `fn` holding the lock folder `at`, which names its holder's pid. A lock still held after the waits is taken over only when
- * its holder is gone (or never wrote its pid); a live holder's lock is never removed, and the write is refused naming it.
+ * Runs `fn` holding the lock file `at`, created with its holder's pid in one step. Only its holder deletes it: a write that has
+ * waited `fontLock.tries` times is refused, naming the lock and saying whether its process still runs.
  */
 async function locked(at: string, fn: () => Promise<void>) {
   for (let tries = 0; ; tries++)
     try {
-      await mkdir(at)
-      await writeFile(join(at, 'pid'), String(process.pid))
+      await writeFile(at, String(process.pid), { flag: 'wx' })
       break
     } catch (e) {
       if ((e as { code?: string }).code !== 'EEXIST') throw e
       if (tries >= fontLock.tries) {
-        const pid = Number(
-          await readFile(join(at, 'pid'), 'utf8').catch(() => ''),
-        )
-        let gone = !Number.isInteger(pid) || pid <= 0
-        if (!gone)
-          try {
-            process.kill(pid, 0)
-          } catch (k) {
-            gone = (k as { code?: string }).code === 'ESRCH'
-          }
-        if (!gone)
+        const name = `fonts/${basename(at)}`
+        const pid = Number(await readFile(at, 'utf8').catch(() => ''))
+        if (!Number.isInteger(pid) || pid <= 0)
           refuse(
-            `fonts/${basename(at)} is held by process ${pid}, which is still running`,
+            `${name} is held, and its process cannot be read: if no write is running, delete the file to go on`,
           )
-        await rm(at, { recursive: true, force: true })
-        continue
+        let running = true
+        try {
+          process.kill(pid, 0)
+        } catch (k) {
+          running = (k as { code?: string }).code !== 'ESRCH'
+        }
+        refuse(
+          running
+            ? `${name} is held by process ${pid}, which is still running`
+            : `${name} is held by process ${pid}, which is not running: delete the file to go on`,
+        )
       }
       await new Promise(r => setTimeout(r, 20))
     }
   try {
     await fn()
   } finally {
-    await rm(at, { recursive: true, force: true })
+    await rm(at, { force: true })
   }
 }
 
