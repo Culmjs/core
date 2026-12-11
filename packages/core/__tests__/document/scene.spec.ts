@@ -391,3 +391,23 @@ test("a narrow chart's long last label does not part the grid from the data", ()
   assert.ok(last && last.kind === 'ellipse')
   assert.equal(grid.x2, last.cx)
 })
+
+test('a stamp text that is longer than its path is set smaller, so every character stays on the path', () => {
+  for (const [text, view] of [
+    ['ABCDEFGHIJKLMNOPQRST', [60, 60]],
+    ['x'.repeat(38), [160, 160]],
+    ['x'.repeat(120), [160, 160]],
+    ['SEAL', [160, 160]],
+  ] as [string, [number, number]][]) {
+    const l = lowerSceneGeometry({ type: 'stamp', text, view }, undefined, 's')!
+    const track = l.primitives.find(p => p.kind === 'path' && p.pathId)
+    const t = l.primitives.find(p => p.kind === 'text' && p.textPath)
+    assert.ok(track && track.kind === 'path' && t && t.kind === 'text')
+    const rText = Number(/A([\d.]+),/.exec(track.d)![1])
+    // a 0.6 em monospace advance per character
+    assert.ok(
+      text.length * 0.6 * t.size! <= 2 * Math.PI * rText + 0.01,
+      `${text.length} at ${view}`,
+    )
+  }
+})

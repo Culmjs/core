@@ -864,6 +864,11 @@ function lowerStamp(
     Math.min(rOuter * 0.74, rOuter * 0.9 - 2 - textSize),
   )
   const rInner = Math.max(0, Math.min(rOuter * 0.54, rText - 2))
+  // the path is one turn: a text longer than it (0.6 em a character, monospace) is set smaller, never cut, and smaller still stays inside the ring
+  const size = Math.min(
+    textSize,
+    Math.floor((20 * Math.PI * r2(rText)) / (g.text.length * 0.6)) / 10,
+  )
   const rot = g.rotate ?? 0
   const primitives: LoweredPrimitive[] = []
   const ring: Color =
@@ -919,7 +924,7 @@ function lowerStamp(
     textPath: trackId,
     startOffset: '50%',
     anchor: 'middle',
-    size: textSize,
+    size,
     weight: 700,
     font: 'sys:mono',
     fill: ring,
