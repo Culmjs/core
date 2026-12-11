@@ -92,9 +92,10 @@ test('compact describe lists ceilings: the object the full describe reports, wit
   const c = (await compact('describe')).json
   const f = (await full('describe')).json
   assert.ok(c.ceilings, 'the compact reply names ceilings')
-  assert.deepEqual(c.ceilings, f.ceilings)
+  // the compact profile's write takes at most 32 edits; a full batch, 200 operations
+  assert.deepEqual(c.ceilings, { ...f.ceilings, operations: 32 })
   assert.equal(c.ceilings.page.css, 24000)
-  assert.equal(c.ceilings.operations, 200)
+  assert.equal(f.ceilings.operations, 200)
 })
 
 test('describe_example_unchanged: describe {example} carries no outline', async () => {

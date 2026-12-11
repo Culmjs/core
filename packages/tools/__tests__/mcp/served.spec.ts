@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3732
+const DESCRIBE_REPLY = 3731
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -409,7 +409,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3732, 3392, 3106, 3689],
+    'describe reply': [3731, 3391, 3105, 3688],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -463,7 +463,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1086, 1080, 989, 978],
     'write.schema': [3472, 3394, 3390, 2688],
-    'describe reply': [3756, 3416, 3130, 3713],
+    'describe reply': [3755, 3415, 3129, 3712],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,

@@ -28,7 +28,7 @@ type Input = Parameters<typeof buildWrite>[2] & {
   ops?: unknown
 }
 type Good = Extract<Built, { ok: true }>
-const MAX_OPS = 32
+export const MAX_OPS = 32
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 /** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
 const opsMessage = (live: boolean, gpu: boolean) => {

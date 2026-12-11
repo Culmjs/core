@@ -52,7 +52,7 @@ import { createHash } from 'node:crypto'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
-import { buildRequest } from '../jsx/batch.ts'
+import { MAX_OPS, buildRequest } from '../jsx/batch.ts'
 import { writeDrafts } from './drafts.ts'
 import {
   findNodes,
@@ -895,7 +895,8 @@ export function createMcpServer(o: McpOptions): Server {
               ...(doc.styles?.textRange
                 ? { textRange: doc.styles.textRange }
                 : {}),
-              ceilings: ceilings(),
+              // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
+              ceilings: { ...ceilings(), operations: MAX_OPS },
               plugins,
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
