@@ -116,8 +116,8 @@ export function hostTools(
             l.textContent =
               !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._w
         }
-        // a strip's arrows follow the rows that show
-        if (e._e) e._e()
+        // a strip's arrows follow the rows that show; the end check is this list's only for its own turn entry (the button may page another)
+        if (v == 'turn' && e._e) e._e()
       })
     },
     // a filter starts the list again, and a page `more` still has on its way is dropped

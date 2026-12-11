@@ -675,3 +675,29 @@ test('a turn while more is busy leaves the busy words', async () => {
     },
   )
 })
+
+test("a filter on one list leaves a button's more enabled when its turn on another list fits", async () => {
+  const other: Node = {
+    ...node('others', 'list', [node('othersit', 'column', [])]),
+    repeat: { source: 'items' },
+  }
+  const both = 'click:more:w-rows click:turn:w-others:1'
+  await open(
+    [
+      rows({ chunk: 2 }),
+      other,
+      btn('all', [click({ filter: 'rows' })]),
+      btn('mx', [click({ more: 'rows' }), click({ turn: 'others', by: 1 })]),
+    ],
+    async p => {
+      await wait(50)
+      await press(p, 'click:filter:w-rows')
+      assert.equal(
+        await js<string | null>(p, `${at(both)}.getAttribute('aria-disabled')`),
+        null,
+      )
+      await press(p, both)
+      assert.deepEqual(await shown(p), ['One', 'Two', 'Three', 'Four'])
+    },
+  )
+})
