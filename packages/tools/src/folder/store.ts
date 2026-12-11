@@ -894,12 +894,27 @@ export async function fileStore(
           /** What culm.json holds now: as loaded, or this commit's own edit once it is renamed. */
           let cfg = was.get('culm.json') ?? null
           const done = new Set<string>()
+          /** What `p` reads now: as loaded, or, for a shader link that now ends at a file this commit renamed, that file's new text. */
+          const expected = async (p: string) => {
+            const at =
+              shaderPath(p) && done.size
+                ? await realpath(join(dir, p)).catch(() => undefined)
+                : undefined
+            if (at)
+              for (const d of done)
+                if (
+                  writes[d] !== undefined &&
+                  at === (await realpath(join(dir, d)).catch(() => undefined))
+                )
+                  return writes[d]
+            return was.get(p) ?? null
+          }
           for (const [p, t] of steps) {
             // A save since the load, of this file or of culm.json (which may withdraw a consent the change rests on), refuses the
             // commit: what it renamed already is put back, the save is kept. shortcut: a save between this read and the rename is
             // still lost, since a rename cannot compare and swap; an editor that saves through a lock Culm can take would close it.
             if (
-              (await current(p)) !== (was.get(p) ?? null) ||
+              (await current(p)) !== (await expected(p)) ||
               (await current('culm.json')) !== cfg
             ) {
               await undo(done)

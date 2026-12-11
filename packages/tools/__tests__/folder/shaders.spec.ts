@@ -535,3 +535,44 @@ test('an edit already visible at the apply head is an outside revision, includin
     source,
   )
 })
+
+for (const [target, alias] of [
+  ['cloud', 'mist'],
+  ['mist', 'cloud'],
+])
+  test(`restore rewrites a shader and a link to it that it also rewrites: ${alias}.frag to ${target}.frag`, async () => {
+    const dir = await copyFixture('site-basic')
+    await gpuFolder(dir, true)
+    const { registry } = await openProject(dir)
+    const store = await fileStore(dir, registry)
+    const first = await store.head('s')
+    assert.ok('doc' in first)
+    const cloud = { ...mist, name: 'cloud', source: '// cloud\n' + mist.source }
+    const saved = await apply(store, registry, {
+      site: 's',
+      key: 'both',
+      baseRevision: first.revision,
+      ops: [{ ...define, effect: cloud }, attach],
+    })
+    assert.ok(saved.ok, JSON.stringify(saved))
+    const expected = await store.get('s', saved.revision)
+    const before = await files(dir)
+    // a hand save: the target has other bytes, and the alias is a link to it
+    const effects = join(dir, 'effects')
+    await writeFile(join(effects, `${target}.frag`), '// hand\n' + mist.source)
+    await rm(join(effects, `${alias}.frag`))
+    await symlink(`${target}.frag`, join(effects, `${alias}.frag`))
+    const h = await store.head('s')
+    assert.ok('doc' in h)
+    const r = await restore(store, registry, {
+      site: 's',
+      key: 'restore',
+      to: saved.revision,
+      baseRevision: h.revision,
+    })
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.deepEqual(await store.get('s', r.revision), expected)
+    const after = await files(dir)
+    assert.equal(after['effects/mist.frag'], before['effects/mist.frag'])
+    assert.equal(after['effects/cloud.frag'], before['effects/cloud.frag'])
+  })
