@@ -63,7 +63,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   )
   assert.equal(
     baseCss(all).length,
-    was.length + FORM_LINK.length + 'color-scheme:dark;'.length + 16,
+    was.length + FORM_LINK.length + 2 * 'color-scheme:dark;'.length + 16,
   )
 })
 
@@ -129,9 +129,9 @@ test('a page that draws an island, or carries a host script, keeps every base gr
 test('a page with no group writes the core only', () => {
   const css = styleOf(pageOf(siteWith([])))
   const core = baseCss(new Set())
-  // beta.3's core, and the 18 B of `color-scheme:dark;` the dark scheme rule has since
-  assert.equal(Buffer.byteLength(core), 4505 - 2392 + 18)
-  assert.equal(Buffer.byteLength(core), 2131)
+  // beta.3's core, and the 18 B of `color-scheme:dark;` each dark scheme rule (fixed and auto) has since
+  assert.equal(Buffer.byteLength(core), 4505 - 2392 + 2 * 18)
+  assert.equal(Buffer.byteLength(core), 2149)
   // no font faces on this page: the style starts with the core rules
   assert.ok(css.startsWith(core))
   assert.ok(css.indexOf(CORE_FIRST) === 0)

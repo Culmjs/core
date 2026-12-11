@@ -296,7 +296,7 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   // Preserve the original goldens (pre-motion commit a1ca779). Removing only
   // the two delivery policy artifacts must recover the *entire* previous result.
   // The four digests moved once since, for a reason outside motion: the page and the body gained min-height:100dvh.
-  // They moved again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), again when a page began to write only the base groups its markup uses (beta.4 B2), and again when a box with equal sides took its short form (beta.4 B4).
+  // They moved again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), again when a page began to write only the base groups its markup uses (beta.4 B2), again when a box with equal sides took its short form (beta.4 B4), and again when a dark page, fixed or automatic, began to declare `color-scheme` (beta.5 E2 and M2).
   const meta = /<meta http-equiv="Content-Security-Policy" content="[^"]+">/
   const control = compiled(plain)
   // `policy` is a third delivery artifact: it leaves the digest like the two it repeats; `toolPages` is a report, written nowhere
@@ -305,7 +305,7 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
   const site = { ...compiledSite, policy: undefined, toolPages: undefined }
   assert.equal(
     sha(control.html.replace(meta, '')),
-    '1ddde7da24cb5414d8a3271ad1780583acfa25b337c2fe2c1d0c3bd4a03fec86',
+    '47105eaef42d33db01b8cf43cf9688410223863fab203f3885f55837c281266d',
   )
   assert.equal(
     sha(
@@ -316,15 +316,15 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
           .map(f => ({ ...f, content: f.content.replace(meta, '') })),
       }),
     ),
-    '84a7cff771fe4f9f6e9a99cbeaf58e36795646688d8f17556789f510103f9e95',
+    '5cc371cb1c26d0707cb83688fbdfe289954f0283ad67b6bdb246993a50f904a8',
   )
   assert.equal(
     sha(control.html),
-    'd5bd42032181fd9a357eb3751f6e4922a383fc65a1d14f11c372dfdc43675704',
+    '99972dec24216767b6f8cba21721e3118f6a4eb95e5a1a9c3dc48e4e83458024',
   )
   assert.equal(
     sha(JSON.stringify(site)),
-    '18bc63d2dff663256fb7d25bb1a75b6256fe18f14856ebed66a2c022e9961620',
+    '24f8f1228691d60f947db82c4b5c9b9d601a13d5a893ca950185eb2dbcee820b',
   )
   for (const scene of [
     'box',

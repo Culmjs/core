@@ -22,7 +22,9 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
     '.s-site{--s-brand:var(--s-brand-l);--s-ink:var(--s-ink-l);--s-bg:var(--s-bg-l)}',
   ],
   [`.s-site.s-scheme-dark{color-scheme:dark;${SCHEME_D}}`],
-  [`@media (prefers-color-scheme: dark){.s-site.s-scheme-auto{${SCHEME_D}}}`],
+  [
+    `@media (prefers-color-scheme: dark){.s-site.s-scheme-auto{color-scheme:dark;${SCHEME_D}}}`,
+  ],
   [
     '.s-site{--s-muted:color-mix(in srgb,var(--s-ink) var(--s-muted-ink,66%),var(--s-bg));--s-line:color-mix(in srgb,var(--s-ink) 14%,var(--s-bg));background:var(--s-bg);color:var(--s-ink);font:calc(15px*var(--s-scale,1))/1.6 var(--s-body);min-height:100vh;min-height:100dvh;position:relative;overflow-x:clip;display:flex;flex-direction:column}',
   ],

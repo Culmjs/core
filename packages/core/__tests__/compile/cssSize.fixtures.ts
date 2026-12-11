@@ -43,12 +43,16 @@ export const beta3 = (name: string): string =>
     'utf8',
   )
 
-/** What beta.5 added to beta.3's base rules: the dark scheme declares itself, and the form's button follows the look radius. */
+/** What beta.5 added to beta.3's base rules: the dark scheme declares itself (fixed, and auto on a dark system), and the form's button follows the look radius. */
 export const BETA5 = (css: string) =>
   css
     .replace(
       '.s-site.s-scheme-dark{',
       '.s-site.s-scheme-dark{color-scheme:dark;',
+    )
+    .replace(
+      '.s-site.s-scheme-auto{',
+      '.s-site.s-scheme-auto{color-scheme:dark;',
     )
     .replace(
       'currentColor;border-radius:6px;',

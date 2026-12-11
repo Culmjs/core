@@ -239,7 +239,7 @@ test('with no host option, every fixture page is byte for byte what it was', () 
   }).join('\n')
   assert.equal(
     createHash('sha256').update(all).digest('hex'),
-    '61107e566d29953893c99bc866ee5996a2758dd76092a818fe493a3b1492244b',
+    '3f43890fa0b00d6377b21f273bfd3d2287a643e59331b2825405375ab3ce1335',
   )
 })
 

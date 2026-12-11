@@ -2855,8 +2855,12 @@ const wins = (a: string, b: string) => {
   return at >= 0 && x[at]! > y[at]!
 }
 
-test('a fixed-dark page declares color-scheme dark', () => {
+test('a dark page declares color-scheme dark, fixed or auto on a dark system', () => {
   assert.match(BASE_CSS, /\.s-site\.s-scheme-dark\{[^}]*color-scheme:dark/)
+  assert.match(
+    BASE_CSS,
+    /@media \(prefers-color-scheme: dark\)\{\.s-site\.s-scheme-auto\{color-scheme:dark;/,
+  )
 })
 
 test('the submit button follows the look radius', () => {
