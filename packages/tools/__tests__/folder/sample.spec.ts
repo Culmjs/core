@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -9,6 +9,7 @@ import { buildSite } from '../../src/build/bundle.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { addTarball } from '../../src/packages/add.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
+import { sampleApp } from '../../__browser__/fixtures/sample-app.ts'
 import { edit } from '../cuj/kit.ts'
 import { fixtureFiles, tgz } from '../packages/kit.ts'
 
@@ -113,4 +114,52 @@ test('the sample application loads, validates and builds, and each page lists ex
       ),
     ],
   })
+})
+
+test('the items page with a `more` list button still fits the default appScripts', async t => {
+  // the list script grew past this page's room once (12,069 of 12,000): the default limit is the contract, so it is not raised here
+  const dir = await sampleApp(t, { tools: true })
+  await writeFile(
+    join(dir, 'data/pg.json'),
+    JSON.stringify({
+      fields: { title: 'text' },
+      rows: ['One', 'Two', 'Three'].map(title => ({ title })),
+    }),
+  )
+  await edit(dir, 'pages/items.json', ['root', 'children', 99], {
+    id: 'pgwrap',
+    kind: 'column',
+    children: [
+      {
+        id: 'pgrows',
+        kind: 'list',
+        props: { chunk: 2 },
+        repeat: { source: 'pg' },
+        children: [
+          {
+            id: 'pgrow',
+            kind: 'column',
+            children: [
+              {
+                id: 'pgtitle',
+                kind: 'text',
+                props: {
+                  level: 'p',
+                  runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'pgmore',
+        kind: 'button',
+        props: { label: 'More', busy: 'Loading' },
+        on: [{ on: 'click', do: { more: 'pgrows' } }],
+      },
+    ],
+  })
+  const built = await buildSite(await openProject(dir))
+  assert.ok(built.ok, JSON.stringify(!built.ok && built.problems))
 })

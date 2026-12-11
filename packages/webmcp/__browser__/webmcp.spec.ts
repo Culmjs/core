@@ -760,8 +760,6 @@ test('a read tool with returns: "text" never ends on half a character', async t 
 
 /** A list of five rows, two at a time, and the `more` button that pages it, a tool. */
 const paged = async (dir: string) => {
-  // the page's scripts are past the 12,000 default once a list pages
-  await edit(dir, 'culm.json', ['limits'], { appScripts: 24000 })
   await writeFile(
     join(dir, 'data/pg.json'),
     JSON.stringify({
