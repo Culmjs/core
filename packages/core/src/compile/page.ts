@@ -87,7 +87,7 @@ import {
 } from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
-import { lowerTools, toolMarks } from './tools.ts'
+import { drawsTool, lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
 
 export type CompileOptions = {
@@ -897,7 +897,7 @@ export function build(
     (every ||
       usedIslands(site, p.islands).length > 0 ||
       usedFrames(site, p.islands).length > 0 ||
-      (!!asked && toolPlans(doc, options.registry, page.id).length > 0))
+      (!!asked && drawsTool(site, toolPlans(doc, options.registry, page.id))))
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     base(every) +

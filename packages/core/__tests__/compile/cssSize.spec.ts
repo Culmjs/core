@@ -242,11 +242,25 @@ test('measure mode reports the styleBytes of the build for a page with an island
       }),
       agentRegistry('x()'),
     ],
+    // a tool whose button a showIf leaves out draws no table, so the build keeps only the drawn groups
+    [
+      twoPages(
+        [
+          {
+            ...pressTool('go'),
+            showIf: { from: 'site' as const, field: 'show' },
+          },
+        ],
+        [text('w', 'About')],
+        { agents: { tools: true } },
+      ),
+      agentRegistry('x()'),
+    ],
   ] as const
   for (const [doc, registry] of cases) {
     const bytes = (mode: 'live' | 'measure') => {
       const r = compilePage(doc, 'home', { registry, links, mode })
-      assert.ok(r.ok)
+      assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
       return r.stats.styleBytes
     }
     assert.equal(bytes('measure'), bytes('live'))
