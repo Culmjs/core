@@ -2653,7 +2653,7 @@ test('a dropdown keeps its dot inside the panel, and where the browser can ancho
   // without anchor positioning the panel hangs from its start edge, as in beta.4
   assert.match(css({}), /details>div\{position:absolute;inset-inline-start:0;/)
   const anchored =
-    /@supports \(position-try-fallbacks:flip-inline\)\{(\.\w+) details\{anchor-scope:--s-dd\}\1 summary\{anchor-name:--s-dd\}\1 details>div\{position:fixed;position-anchor:--s-dd;top:calc\(anchor\(bottom\) \+ 6px\);inset-inline:anchor\(start\) auto;position-try-fallbacks:flip-inline\}\1 details\[data-up\]\[open\]>div\{top:auto;bottom:calc\(anchor\(top\) \+ 6px\)\}\}/
+    /@supports \(position-try-fallbacks:flip-inline\) and \(anchor-scope:--s-dd\)\{(\.\w+) details\{anchor-scope:--s-dd\}\1 summary\{anchor-name:--s-dd\}\1 details>div\{position:fixed;position-anchor:--s-dd;top:calc\(anchor\(bottom\) \+ 6px\);inset-inline:anchor\(start\) auto;position-try-fallbacks:flip-inline\}\1 details\[data-up\]\[open\]>div\{top:auto;bottom:calc\(anchor\(top\) \+ 6px\)\}\}/
   assert.match(css({}), anchored)
   // the folded menu's tablet row comes after, so its static panel still wins there
   const folded = css({ foldOn: 'phone' })
