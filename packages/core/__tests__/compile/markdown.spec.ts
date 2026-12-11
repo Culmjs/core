@@ -336,6 +336,20 @@ test('writeMarkdown skips an element with the hidden attribute', () => {
   )
 })
 
+test('writeMarkdown leaves out a hidden list row', () => {
+  assert.equal(
+    write(
+      el(
+        'ul',
+        null,
+        el('li', null, el('p', null, 'One')),
+        el('li', { hidden: '' }, el('p', null, 'Two')),
+      ),
+    ),
+    '# T\n\n- One\n',
+  )
+})
+
 test('writeMarkdown parts separate inline elements in a block, and not the runs of one text', () => {
   const box = (...k: (HtmlNode | string)[]) => write(el('div', null, ...k))
   assert.equal(

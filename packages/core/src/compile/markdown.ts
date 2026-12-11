@@ -155,7 +155,8 @@ function list(e: HtmlNode, out: string[]) {
   const mark = e.tag === 'ol' ? '1. ' : '- '
   const tpl = kids(e).some(c => isEl(c) && c.tag === 'template' && !hidden(c))
   const items = kids(e).flatMap(c => {
-    if (isEl(c) && c.tag === 'template') return []
+    // a row the page hides (one `more` has not shown yet) is not read
+    if (isEl(c) && (c.tag === 'template' || hidden(c))) return []
     const sub = blocks(isEl(c) && c.tag === 'li' ? kids(c) : [c], undefined)
     if (!sub.length) return []
     const pad = ' '.repeat(mark.length)
