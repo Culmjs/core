@@ -398,6 +398,7 @@ test('a stamp text that is longer than its path is set smaller, so every charact
     ['x'.repeat(38), [160, 160]],
     ['x'.repeat(120), [160, 160]],
     ['SEAL', [160, 160]],
+    ['x'.repeat(120), [24, 24]],
   ] as [string, [number, number]][]) {
     const l = lowerSceneGeometry({ type: 'stamp', text, view }, undefined, 's')!
     const track = l.primitives.find(p => p.kind === 'path' && p.pathId)
@@ -409,5 +410,6 @@ test('a stamp text that is longer than its path is set smaller, so every charact
       text.length * 0.6 * t.size! <= 2 * Math.PI * rText + 0.01,
       `${text.length} at ${view}`,
     )
+    assert.ok(t.size! > 0, `${text.length} at ${view}`)
   }
 })

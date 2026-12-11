@@ -867,7 +867,7 @@ function lowerStamp(
   // the path is one turn: a text longer than it (0.6 em a character, monospace) is set smaller, never cut, and smaller still stays inside the ring
   const size = Math.min(
     textSize,
-    Math.floor((20 * Math.PI * r2(rText)) / (g.text.length * 0.6)) / 10,
+    Math.floor((2000 * Math.PI * r2(rText)) / (g.text.length * 0.6)) / 1000,
   )
   const rot = g.rotate ?? 0
   const primitives: LoweredPrimitive[] = []
