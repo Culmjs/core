@@ -413,10 +413,10 @@ function weightsByRole(wants: Want[], doc: SiteDocument) {
   ) => {
     walk(wants, refs)
     for (const t of doc.styles?.text ?? []) {
-      // the same roles a theme font moves the presets by; a preset left on its own font weighs on that font
+      // the same roles a theme font moves the presets by; a preset left on a font this write names weighs on that font
       const own = /^(h[1-6]|title|heading)$/.test(t.id) ? 'heading' : 'body'
-      const role = moved(t) || !t.decl.font ? own : refs[t.decl.font]
-      if (role && ok(t.decl.weight)) found[role].add(t.decl.weight)
+      const role = (!moved(t) && t.decl.font && refs[t.decl.font]) || own
+      if (ok(t.decl.weight)) found[role].add(t.decl.weight)
     }
     const sorted = (x: Set<number>) => [...x].sort((a, b) => a - b)
     return { heading: sorted(found.heading), body: sorted(found.body) }
