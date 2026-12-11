@@ -477,7 +477,10 @@ export function openOutline(
     if (raw.length <= MAX && !text.trim()) return
     const at = ++line
     if (raw.length > MAX) {
-      flush()
+      // as for a line the decoder cannot read: below a section's first line it drops the section
+      if (/^ /.test(raw)) group = undefined
+      else flush()
+      skipping = true
       // the core stream refuses it as too long
       return void send(raw, at)
     }

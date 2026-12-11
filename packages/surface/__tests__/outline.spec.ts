@@ -459,14 +459,15 @@ test('a chunk that is not text throws a TypeError, and the stream is unchanged',
 
 test('the per-line cap holds for each model line, each emitted line, and a section', () => {
   const big = MAX_REQUEST_CHARS
-  // a model line past the cap, whole or endless, is refused once and the next line applies
+  // a model line past the cap, whole or endless, is refused once and the next line applies; an indented one also
+  // drops the section above it
   for (const c of ['x', ' ']) {
     const s = outline()
     const a = s.write('box.b\n' + c.repeat(big + 1))
     const b = s.write(c.repeat(big) + '\nHello\n')
     const all = [...a.lines, ...b.lines, ...s.close().lines]
     assert.deepEqual(codes({ lines: all }), [
-      [1, true],
+      ...(c === 'x' ? [[1, true]] : []),
       [2, 'RESOURCE_LIMIT_EXCEEDED'],
       [3, true],
     ])
@@ -613,6 +614,11 @@ test('a $__proto__ setting is refused, never taken as the node prototype', () =>
   assert.deepEqual(codes(run('box $__proto__={"children":[]}\n Hello\n')), [
     [1, 'INVALID_OPERATION'],
   ])
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write('box $__proto__={"children":[]}\n Hello\n')
+  s.close()
+  assert.ok(!JSON.stringify(mine.state().document).includes('Hello'))
 })
 
 test('line and paragraph separators inside text stay text on op lines and headings', () => {
@@ -865,6 +871,33 @@ test('a bad line refuses its section and the lines below it, once, and the next 
     [3, 'INVALID_OPERATION'],
     [5, true],
   ])
+  const unnamed = make({ id: 's' })
+  const u = unnamed.stream({ spelling: 'outline' })
+  u.write('column.a\n text A\n -$1\n text B\nZ\n')
+  u.close()
+  // column.a, text A and the swallowed text B are counted; the bad line is not
+  assert.ok(JSON.stringify(unnamed.state().document).includes('"n4"'))
+})
+
+test('a line over the length limit refuses its section too, and the section below it', () => {
+  const long = ' text.x ' + 'a'.repeat(MAX_REQUEST_CHARS)
+  const src = `column.a\n text Revenue\n${long}\n text Later\ncolumn.b\n text Fine\n`
+  const r = run(src)
+  assert.deepEqual(
+    r.lines.map(x => [x.line, x.ok]),
+    [
+      [3, false],
+      [5, true],
+    ],
+  )
+  assert.ok(!messages(r).some(m => /under nothing/.test(m)))
+  const mine = make({ id: 's' })
+  const s = mine.stream({ spelling: 'outline' })
+  s.write(src)
+  s.close()
+  const doc = JSON.stringify(mine.state().document)
+  assert.ok(!doc.includes('Revenue') && !doc.includes('Later'))
+  assert.ok(doc.includes('Fine'))
 })
 
 test('a line the decoder cannot read is refused with its own reason, not read as JSON', () => {
