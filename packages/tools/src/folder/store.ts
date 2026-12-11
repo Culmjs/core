@@ -868,7 +868,8 @@ export async function fileStore(
                 ],
           })
         hook(4)
-        const revision = head + 1
+        // above every number this store named too: one it named for a save since undone never comes to mean other files
+        const revision = Math.max(head, last) + 1
         const result: ApplyResult = c.result.ok
           ? {
               ...c.result,
@@ -939,8 +940,6 @@ export async function fileStore(
         await prune(revision)
         await rm(join(culm, 'tmp'), { recursive: true, force: true })
         seen(revision)
-        // this store's own commit: a number it named for a save since undone now holds these files
-        namedFor.set(revision, hashes(next))
         return end({ ok: true as const, revision, result })
       } finally {
         await release()

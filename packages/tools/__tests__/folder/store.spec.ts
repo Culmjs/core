@@ -1354,7 +1354,7 @@ test('a number one store named for a hand save is refused once another store has
   )
 })
 
-test("a hand save that was named and then undone does not rename the store's own next commit", async () => {
+test("a hand save that was named and then undone does not rename the store's own next commit, nor lend it its number", async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision
   assert.ok(
@@ -1362,7 +1362,8 @@ test("a hand save that was named and then undone does not rename the store's own
   )
   const r1 = r0 + 1
   hand(dir, 'Mine', 'Hand')
-  assert.equal((await headOf(store)).revision, r1 + 1)
+  const named = (await headOf(store)).revision
+  assert.equal(named, r1 + 1)
   hand(dir, 'Hand', 'Mine')
   assert.equal((await headOf(store)).revision, r1)
   const ok = await apply(
@@ -1370,14 +1371,22 @@ test("a hand save that was named and then undone does not rename the store's own
     registry,
     req(r1, 'b', [set('a1', 'B', { page: 'about' })]),
   )
-  assert.ok(ok.ok && ok.revision === r1 + 1, JSON.stringify(ok))
-  assert.equal((await headOf(store)).revision, r1 + 1)
+  // the next commit takes a number above the one named for the hand save
+  assert.ok(ok.ok && ok.revision === named + 1, JSON.stringify(ok))
+  assert.equal((await headOf(store)).revision, named + 1)
+  // a request that read the hand save is stale, whatever its key
+  const stale = await apply(
+    store,
+    registry,
+    req(named, 'z', [set('a1', 'Z', { page: 'about' })]),
+  )
+  assert.equal(codeOf(stale), 'REVISION_CONFLICT')
   assert.ok(
     (
       await apply(
         store,
         registry,
-        req(r1 + 1, 'c', [set('a1', 'C', { page: 'about' })]),
+        req(named + 1, 'c', [set('a1', 'C', { page: 'about' })]),
       )
     ).ok,
   )
