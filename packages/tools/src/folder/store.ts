@@ -804,9 +804,13 @@ export async function fileStore(
           )
             return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
         }
+        /** Each shader path that is a link as this check reads it, with its text: the renames below may let only such a link read a renamed file's new text. */
+        const linkAt = new Map<string, string>()
         for (const p of [...Object.keys(writes), ...edits.remove]) {
           let now1
           if (shaderPath(p)) {
+            const l = await readlink(join(dir, p)).catch(() => undefined)
+            if (l !== undefined) linkAt.set(p, l)
             const r = await shaderInput(dir, p)
             if (r && 'why' in r)
               return end<Refusal>({ ok: false, code: 'SOURCE_CONFLICT' })
@@ -899,17 +903,18 @@ export async function fileStore(
           const done = new Set<string>()
           const at = (p: string) =>
             realpath(join(dir, p)).catch(() => undefined)
-          /** Where each shader path ended when this loop began, and which of them were links then: only a link that ended where a
-           * file this commit renamed did, and still ends at it, may read that file's new text; a link made since is a person's save. */
+          /** Where each shader path ended when this loop began, and which of them were the same links when the files were checked: only
+           * such a link that ended where a file this commit renamed did, and still ends at it, may read that file's new text; a link
+           * made or changed since is a person's save. */
           const start = new Map<string, string | undefined>()
           const links = new Set<string>()
           for (const [p] of steps)
             if (shaderPath(p)) {
               start.set(p, await at(p))
+              const l = linkAt.get(p)
               if (
-                (
-                  await lstat(join(dir, p)).catch(() => undefined)
-                )?.isSymbolicLink()
+                l !== undefined &&
+                (await readlink(join(dir, p)).catch(() => undefined)) === l
               )
                 links.add(p)
             }
