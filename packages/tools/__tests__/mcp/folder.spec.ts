@@ -1003,7 +1003,8 @@ test('a new family fetched for a refused commit stays in fonts/, named by no doc
   )
 })
 
-test('a fonts/ that cannot be written refuses the write before its commit', async () => {
+test('a fonts/ that cannot be written refuses the write before its commit', async t => {
+  if (process.getuid?.() === 0) return t.skip('root writes everywhere')
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })
   const n = (await call('describe')).json.revision as number
