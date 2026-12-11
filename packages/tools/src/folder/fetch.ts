@@ -8,7 +8,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
   checkSiteFont,
   coversScript,
@@ -359,15 +359,39 @@ const plain = async (p: string) => {
   }
 }
 
-/** Runs `fn` holding the lock folder `at`; a lock older than 10 s is left by a write that stopped, and is taken over. */
+/** How many 20 ms waits before a family's lock is looked at as maybe left behind; a test makes it small. */
+export const fontLock = { tries: 500 }
+
+/**
+ * Runs `fn` holding the lock folder `at`, which names its holder's pid. A lock still held after the waits is taken over only when
+ * its holder is gone (or never wrote its pid); a live holder's lock is never removed, and the write is refused naming it.
+ */
 async function locked(at: string, fn: () => Promise<void>) {
   for (let tries = 0; ; tries++)
     try {
       await mkdir(at)
+      await writeFile(join(at, 'pid'), String(process.pid))
       break
     } catch (e) {
       if ((e as { code?: string }).code !== 'EEXIST') throw e
-      if (tries === 500) await rm(at, { recursive: true, force: true })
+      if (tries >= fontLock.tries) {
+        const pid = Number(
+          await readFile(join(at, 'pid'), 'utf8').catch(() => ''),
+        )
+        let gone = !Number.isInteger(pid) || pid <= 0
+        if (!gone)
+          try {
+            process.kill(pid, 0)
+          } catch (k) {
+            gone = (k as { code?: string }).code === 'ESRCH'
+          }
+        if (!gone)
+          refuse(
+            `fonts/${basename(at)} is held by process ${pid}, which is still running`,
+          )
+        await rm(at, { recursive: true, force: true })
+        continue
+      }
       await new Promise(r => setTimeout(r, 20))
     }
   try {

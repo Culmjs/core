@@ -8,11 +8,12 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { checkSiteFont, createRegistry } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { startFake } from '../fakeSources.ts'
-import { fetchFor, makeGet } from '../../src/folder/fetch.ts'
+import { fetchFor, fontLock, makeGet } from '../../src/folder/fetch.ts'
 import { readHeld } from '../../src/folder/held.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
@@ -926,5 +927,40 @@ test('writes to one family at the same time keep every entry in font.json', asyn
       [100, 300, 400, 700, 900],
       `round ${round}`,
     )
+  }
+})
+
+test("a family's lock held by a live process is never taken over; one left by a process that is gone is", async () => {
+  const tries = fontLock.tries
+  fontLock.tries = 3
+  try {
+    const at = async (pid: number) => {
+      const { dir, doc, o } = await site()
+      await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+      const lock = join(dir, 'fonts/.lock-lato')
+      await mkdir(lock)
+      await writeFile(join(lock, 'pid'), String(pid))
+      const r = await fetchFor(
+        dir,
+        doc,
+        set({ google: 'Lato', weights: [700] }),
+        o,
+      )
+      const f = checkSiteFont(
+        JSON.parse(await readFile(join(dir, 'fonts/lato/font.json'), 'utf8')),
+      )!
+      return { r, weights: f.files.map(x => x.weight), lock }
+    }
+    const live = await at(process.pid)
+    assert.ok(!live.r.ok, JSON.stringify(live.r))
+    assert.match(JSON.stringify(live.r), /\.lock-lato/)
+    assert.deepEqual(live.weights, [400])
+    assert.ok((await readdir(live.lock)).includes('pid'), 'the lock stays')
+    const gone = spawnSync(process.execPath, ['-e', '0']).pid
+    const dead = await at(gone)
+    assert.ok(dead.r.ok, JSON.stringify(dead.r))
+    assert.deepEqual(dead.weights, [400, 700])
+  } finally {
+    fontLock.tries = tries
   }
 })
