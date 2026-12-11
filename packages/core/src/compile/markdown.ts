@@ -40,10 +40,14 @@ const hidden = (e: HtmlNode) =>
 /** A string child, escaped; a space at either end is kept as one space so words next to inline tags stay apart. */
 const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
+const isA = (c: unknown): boolean => isEl(c) && c.tag === 'a'
 const isInline = (c: unknown): boolean => isEl(c) && INLINE.has(c.tag)
-/** One space before an inline element that follows one, so `[A](x)[B](y)` and `<span>12</span><span>k</span>` are not run together.
- * Text next to an element is never parted: a bold letter inside a word leaves the word whole. */
+/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together. Inside one text the runs (styled spans, links)
+ * may be the pieces of a word, so nothing else is parted there. */
 const gap = (cs: Child[], i: number) =>
+  isA(cs[i]) && isA(cs[i - 1]) ? ' ' : ''
+/** One space before an inline element that follows one among the children of a block: they are separate nodes (two `span` texts side by side), not runs of one text. */
+const apart = (cs: Child[], i: number) =>
   isInline(cs[i]) && isInline(cs[i - 1]) ? ' ' : ''
 const tidy = (s: string) => s.replace(/ {2,}/g, ' ').trim()
 const dest = (href: string) =>
@@ -180,7 +184,7 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         out.push(`Live content: ${escapeMarkdown(src)}`)
       }
     } else if (hidden(c)) continue
-    else if (INLINE.has(c.tag)) run += gap(cs, i) + line(c)
+    else if (INLINE.has(c.tag)) run += apart(cs, i) + line(c)
     else {
       flush()
       const sp = special(c)
