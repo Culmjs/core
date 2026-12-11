@@ -960,3 +960,17 @@ test('a null after | deletes the style, as a setStyle does', () => {
     assert.deepEqual(card.style, style, head)
   }
 })
+
+test('an overlong node line in a section already dropped is dropped too, with no second refusal', () => {
+  const long = ' text.u "' + 'a'.repeat(MAX_REQUEST_CHARS) + '"'
+  const r = run(['column.a', ' text.t "a" "b"', long, 'Hello'].join('\n'))
+  assert.deepEqual(codes(r), [
+    [2, 'INVALID_OPERATION'],
+    [4, true],
+  ])
+  // a first overlong line is still refused once
+  assert.deepEqual(codes(run(['column.a', long, 'Hello'].join('\n'))), [
+    [2, 'RESOURCE_LIMIT_EXCEEDED'],
+    [3, true],
+  ])
+})

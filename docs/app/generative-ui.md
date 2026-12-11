@@ -25,7 +25,7 @@ const last = stream.close() // also { applied, refused }
 - A blank or whitespace-only line is skipped. It is not counted and changes nothing.
 - Every other line must be one op written as a JSON object: one of the nine operations in [surfaces.md](surfaces.md#operations). Each line is run through `apply` on its own, as a batch of one op.
 - `tree` may be left out. A line with no `tree` is for the home page (`{ "page": "home" }`), the only page a surface has.
-- A line may be at most 1,000,000 characters long (core's request cap, `MAX_REQUEST_CHARS`, counted as JavaScript string length). A longer line is refused once, the rest of it up to its newline is dropped, and the next line is read as usual.
+- A line may be at most 1,000,000 characters long (core's request cap, `MAX_REQUEST_CHARS`, counted as JavaScript string length). A longer line is refused once, the rest of it up to its newline is dropped, and the next line is read as usual; an indented one under a section already dropped is dropped with the section, with no refusal of its own.
 - A stream counts at most 500 lines. Refused lines count; skipped blank lines do not.
 - `write` with anything but a string (bytes, a list) throws a `TypeError`. Decode bytes first, for example with `TextDecoder`. This is a mistake in the product's code, not model output, so it is not a refusal.
 

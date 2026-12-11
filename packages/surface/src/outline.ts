@@ -477,6 +477,10 @@ export function openOutline(
     if (raw.length <= MAX && !text.trim()) return
     const at = ++line
     if (raw.length > MAX) {
+      // an indented node line of a section already dropped is dropped with it, as decode does with a short one
+      const t = text.replace(/^ +/, '')
+      if (skipping && t !== text && !/^[{&~=*>%!-]/.test(t))
+        return void written++
       // as for a line the decoder cannot read: below a section's first line it drops the section
       if (/^ /.test(raw)) group = undefined
       else flush()
