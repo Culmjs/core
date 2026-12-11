@@ -144,6 +144,48 @@ test('a fixed-dark site with a scheme toggle is measured light too, and one with
   ])
 })
 
+test('a fixed-dark site measured light presses its Light button, as the tools script would', async () => {
+  const d = clone()
+  d.look.dark = 'dark'
+  const button = (v: string) => ({
+    id: v,
+    name: v,
+    kind: 'button' as const,
+    slot: {},
+    props: { label: v },
+    on: [{ on: 'click' as const, do: { scheme: v } }],
+  })
+  d.pages
+    .find(p => p.id === 'home')!
+    .root.children!.push(button('light'), button('dark'), {
+      ...button('toggle'),
+      id: 'tg',
+      name: 'tg',
+    })
+  const pressed: string[] = []
+  const spy: Browser = {
+    ...browser,
+    newPage: async () => {
+      const page = await browser.newPage()
+      const set = page.setScheme.bind(page)
+      page.setScheme = async v => {
+        await set(v)
+        pressed.push(
+          `${v}:${await page.evaluate<string>(`[...document.querySelectorAll('[data-s-on*=":scheme:"]')].map(e=>e.getAttribute('aria-pressed')).join()`)}`,
+        )
+      }
+      return page
+    },
+  }
+  await runMeasure(
+    input({ doc: d, browser: spy, pages: ['home'], widths: [1280] }),
+  )
+  assert.deepEqual([...new Set(pressed)].sort(), [
+    'dark:false,true,',
+    'light:true,false,',
+  ])
+})
+
 test('two runs of one revision give equal finding keys and equal build identities', async () => {
   const files = await fileHashes(dir)
   const a = await runMeasure(input({ files }))
