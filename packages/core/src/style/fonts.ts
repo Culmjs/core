@@ -509,7 +509,8 @@ export function checkSiteFont(v: unknown): SiteFont | undefined {
     !/^https?:\/\/[^\s"'<>()\\{}`]{1,290}$/.test(source)
   )
     return undefined
-  if (!Array.isArray(files) || files.length < 1 || files.length > 72)
+  // 9 weights, upright and italic, in latin and each of the 8 other subsets a fetch can keep
+  if (!Array.isArray(files) || files.length < 1 || files.length > 162)
     return undefined
   const out: SiteFont['files'] = []
   for (const f of files) {

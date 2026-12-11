@@ -105,13 +105,13 @@ test('checkSiteFont refuses a family with ", ; or }, a file outside the grammar,
   assert.ok(
     checkSiteFont({
       ...slab,
-      files: Array.from({ length: 72 }, (_, i) => f(i)),
+      files: Array.from({ length: 162 }, (_, i) => f(i)),
     }),
   )
   assert.equal(
     checkSiteFont({
       ...slab,
-      files: Array.from({ length: 73 }, (_, i) => f(i)),
+      files: Array.from({ length: 163 }, (_, i) => f(i)),
     }),
     undefined,
   )
