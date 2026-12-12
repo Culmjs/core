@@ -9,6 +9,9 @@ type Item = {
   fg: string
   alpha: number
   bg: string | null
+  /** A halo that is not opaque as drawn: its colour and alpha, laid over each sampled pixel as the glyphs' background. */
+  halo?: string
+  haloA?: number
   size: number
   weight: number
   rect: Rect
@@ -226,19 +229,31 @@ function textItems(): Item[] {
         b + win.scrollY,
       ] as Rect,
     }
-    // A halo (an opaque stroke painted under the fill) is what the glyphs sit on: a line it crosses shows only between them.
-    // Only a halo that is opaque as drawn: an element's or its ancestors' opacity lets what is under it show through, so that text is sampled.
+    // A halo (a stroke painted under the fill) is what the glyphs sit on: a line it crosses shows only between them.
     const halo =
       isSvg &&
       cs.paintOrder.startsWith('stroke') &&
       parseFloat(cs.strokeWidth) > 0
         ? parseColor(cs.stroke)
         : null
-    if (halo && halo[3] * opacity * parseFloat(cs.strokeOpacity) >= 0.999) {
+    const haloA = halo ? halo[3] * opacity * parseFloat(cs.strokeOpacity) : 0
+    if (halo && haloA >= 0.999) {
       items.push({
         ...common,
         fg: toHex(fgc.map((v, k) => v * a + halo[k]! * (1 - a))),
         bg: toHex(halo),
+      })
+      return
+    }
+    // A halo that what is under it shows through (an element's or its ancestors' opacity): the glyphs and the halo are each laid over
+    // the pixels sampled behind them (the sampling hides the halo), at the alpha they are drawn with.
+    if (halo && haloA > 0) {
+      items.push({
+        ...common,
+        fg: toHex(fgc),
+        bg: null,
+        halo: toHex(halo),
+        haloA,
       })
       return
     }
@@ -404,7 +419,12 @@ export async function contrastOf(
   for (const i of items) {
     const px = i.bg === null ? pixels[sampled.indexOf(i)]! : null
     const ratio = px
-      ? Math.min(...px.map(p => ratioOf(mixOver(i.fg, i.alpha, p), p)))
+      ? Math.min(
+          ...px.map(p => {
+            const under = i.halo ? mixOver(i.halo, i.haloA!, p) : p
+            return ratioOf(mixOver(i.fg, i.alpha, p), under)
+          }),
+        )
       : ratioOf(i.fg, i.bg!)
     const large =
       i.size >= THRESHOLDS.largePx ||
