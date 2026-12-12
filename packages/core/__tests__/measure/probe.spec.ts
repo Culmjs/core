@@ -344,11 +344,24 @@ const overflowCases: [string, Record<string, string>, boolean, boolean][] = [
   ['overflowY scroll', { overflowY: 'scroll' }, true, false],
   ['overflowY hidden', { overflowY: 'hidden' }, false, true],
 ]
-const dashCases: [string, string, number, boolean][] = [
+const dashCases: [string, string, number, boolean, number?][] = [
   ['letters after an em dash on the next line', 'building—replacing', 9, false],
   ['an em dash that starts a line', 'building—ring', 8, false],
   ['letters after an en dash on the next line', '3,000–5,500', 6, false],
   ['a word split mid-word', 'buildingreplacing', 8, true],
+  ['a Thai compound wrapped between two letters', 'การตลาด', 3, false],
+  ['a Lao compound wrapped between two letters', 'ຕາຕາຕາ', 3, false],
+  ['a Khmer compound wrapped between two letters', 'កកកក', 2, false],
+  ['a Myanmar compound wrapped between two letters', 'ကကကက', 2, false],
+  ['a Latin word split beside Thai text', 'การbuildingreplacing', 12, true],
+  // a space that keeps a box (after an inline span) and wraps onto the next line
+  [
+    'the space after an inline span wrapped to the next line',
+    'word x next',
+    6,
+    false,
+    10,
+  ],
 ]
 
 for (const shipped of [false, true]) {
@@ -368,11 +381,16 @@ for (const shipped of [false, true]) {
       assert.equal(n.scroll, scroll ? true : undefined)
       assert.equal('scroll' in n, scroll)
     })
-  for (const [name, text, perLine, broken] of dashCases)
+  for (const [name, text, perLine, broken, spaceWidth] of dashCases)
     test(`${who}: ${name} gives broken ${broken}`, () => {
-      const { doc, win } = page(root => {
-        new El('p', { 'data-id': 'p' }, rect(0, 100, 200, 60), root, text)
-      }, perLine)
+      const { doc, win } = page(
+        root => {
+          new El('p', { 'data-id': 'p' }, rect(0, 100, 200, 60), root, text)
+        },
+        perLine,
+        0,
+        spaceWidth,
+      )
       assert.equal(run(doc, win).nodes[0].text?.broken, broken)
     })
 }

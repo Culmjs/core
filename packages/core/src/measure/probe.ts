@@ -100,6 +100,7 @@ export function measureNodes(
       let broken = false,
         wordTop: number | null = null,
         inked = false,
+        dict = false,
         ink0 = Infinity,
         ink1 = -Infinity
       const lines: { top: number; n: number }[] = []
@@ -151,7 +152,12 @@ export function measureNodes(
           const q = range.getClientRects()[0]
           const ch = s.slice(i, i + step)
           const gap = /[\s\-\u2010\u2013\u2014]/.test(ch) // a space, a hyphen or a dash may end a line without splitting a word
-          const dash = /[\u2013\u2014]/.test(ch) // a dash may also start one
+          // Thai, Lao, Khmer and Myanmar break between dictionary words, so two letters of one of them may sit on two lines
+          const d = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u.test(
+            ch,
+          )
+          const join = d && dict
+          dict = d
           i += step
           if (!q || q.width < 0.1) {
             if (gap) wordTop = null
@@ -165,12 +171,13 @@ export function measureNodes(
           ink0 = Math.min(ink0, q.left)
           ink1 = Math.max(ink1, q.right)
           if (
-            !dash &&
+            !gap && // a space (or a dash) may start a line
+            !join &&
             wordTop !== null &&
             Math.abs(q.top - wordTop) > q.height / 2
           )
             broken = true
-          wordTop = gap ? null : (wordTop ?? q.top)
+          wordTop = gap || join ? null : (wordTop ?? q.top)
           const last = lines[lines.length - 1]
           if (last && Math.abs(q.top - last.top) < q.height / 2) last.n++
           else lines.push({ top: q.top, n: 1 })
