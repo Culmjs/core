@@ -476,10 +476,9 @@ function entries(f: Found): ToolEntry[] {
           ...(s.type === 'select' && {
             enum: (s.options ?? []).map(o => o.value),
           }),
-          ...(s.type === 'number' &&
-            Number.isFinite(s.min) && { minimum: s.min }),
-          ...(s.type === 'number' &&
-            Number.isFinite(s.max) && { maximum: s.max }),
+          // `badIsland` has left out every number whose bounds are not finite
+          // `schema` leaves out an absent bound
+          ...(s.type === 'number' && { minimum: s.min, maximum: s.max }),
         })),
       ),
     }))

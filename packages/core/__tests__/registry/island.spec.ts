@@ -19,6 +19,19 @@ test('an island may declare acts, with or without an input', () => {
   assert.deepEqual(check([act(), act({ name: 'total', input: undefined })]), [])
 })
 
+test('an act number setting with a min or max that is not a finite number is refused', () => {
+  const num = (more: object, type = 'number') =>
+    check([act({ input: [{ key: 'k', label: 'K', type, ...more }] })])
+  for (const bound of ['min', 'max'])
+    for (const v of ['not-a-number', '5', NaN, Infinity, -Infinity, null])
+      assert.deepEqual(num({ [bound]: v }), [
+        ['INVALID_NODE', `acts.0.input.0.${bound}`],
+      ])
+  assert.deepEqual(num({ min: -2.5, max: 0 }), [])
+  // only a number setting reads them
+  assert.deepEqual(num({ min: 'a' }, 'text'), [])
+})
+
 test('an act number setting with min above max is refused', () => {
   const num = (more: object) =>
     check([act({ input: [{ key: 'k', label: 'K', type: 'number', ...more }] })])

@@ -195,13 +195,16 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
     seen.add(x.key)
     if ('actions' in x || 'fn' in x)
       bad('An island setting has no actions or function.', at)
-    if (
-      x.type === 'number' &&
-      typeof x.min === 'number' &&
-      typeof x.max === 'number' &&
-      x.min > x.max
-    )
-      bad('A number setting\'s "min" is above its "max".', `${at}.min`)
+    if (x.type === 'number') {
+      for (const k of ['min', 'max'])
+        if (k in x && !Number.isFinite(x[k]))
+          bad(
+            'A number setting\'s "min" and "max" are finite numbers.',
+            `${at}.${k}`,
+          )
+      if (typeof x.min === 'number' && x.min > (x.max as number))
+        bad('A number setting\'s "min" is above its "max".', `${at}.min`)
+    }
     if (x.type === 'select') {
       const opts = x.options
       if (!(
