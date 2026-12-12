@@ -227,13 +227,14 @@ function textItems(): Item[] {
       ] as Rect,
     }
     // A halo (an opaque stroke painted under the fill) is what the glyphs sit on: a line it crosses shows only between them.
+    // Only a halo that is opaque as drawn: an element's or its ancestors' opacity lets what is under it show through, so that text is sampled.
     const halo =
       isSvg &&
       cs.paintOrder.startsWith('stroke') &&
       parseFloat(cs.strokeWidth) > 0
         ? parseColor(cs.stroke)
         : null
-    if (halo && halo[3] >= 0.999) {
+    if (halo && halo[3] * opacity * parseFloat(cs.strokeOpacity) >= 0.999) {
       items.push({
         ...common,
         fg: toHex(fgc.map((v, k) => v * a + halo[k]! * (1 - a))),

@@ -651,3 +651,46 @@ test('a haloed label on a diagonal edge has no contrast finding', async () => {
     [],
   )
 })
+
+test('a haloed label in a half-transparent diagram is measured as drawn, not against its halo', async () => {
+  const d = clone()
+  // dark: a near-black halo and near-white glyphs, at half opacity on a white box, show near-white on grey
+  d.pages
+    .find(p => p.id === 'home')!
+    .root.children!.push({
+      kind: 'column',
+      id: 'fadebox',
+      name: 'fadebox',
+      slot: {},
+      style: { base: { bg: '#ffffff', padding: 24 } },
+      children: [
+        {
+          kind: 'shape',
+          id: 'fade',
+          name: 'fade',
+          slot: {},
+          props: {
+            opacity: 0.5,
+            geometry: {
+              type: 'diagram',
+              nodes: [
+                { id: 'a', label: ' ', col: 0, row: 0 },
+                { id: 'b', label: ' ', col: 1, row: 0 },
+              ],
+              edges: [['a', 'b', 'settles']],
+            },
+          },
+          style: { base: { width: { n: 600, unit: 'px' } } },
+        },
+      ],
+    } as Node)
+  const r = await runMeasure(input({ doc: d, pages: ['home'], widths: [1280] }))
+  assert.equal(r.measured.length, 2, JSON.stringify(r.findings))
+  assert.deepEqual(
+    r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === 'fade')
+      .map(x => x.theme)
+      .sort(),
+    ['dark', 'light'],
+  )
+})
