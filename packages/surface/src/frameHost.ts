@@ -25,6 +25,10 @@ const draw = (r?: Result) =>
   !r?.isError &&
   r?.structuredContent &&
   view.patch(r.structuredContent)
+// the body's margin is a constructable sheet, not a <style> or style=: a host with style-src 'self' blocks both
+const page = new CSSStyleSheet()
+page.replaceSync('body{margin:0}')
+document.adoptedStyleSheets = [page]
 const view = mountSurface(
   document.body.appendChild(document.createElement('div')),
   {

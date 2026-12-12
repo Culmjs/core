@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Fixed
+
+- **The MCP Apps frame draws under a host that allows only its script hash and `style-src 'self'`.** `FRAME_SOURCE` carried `<style>body{margin:0}</style>`, which such a host blocks, so the body kept its 8 px margin. The rule is now a constructable stylesheet adopted by the frame script, so the frame has no inline style and needs only the script's hash. `FRAME_SOURCE` is 11,102 bytes (ceiling 11,200). A browser test serves the view under `script-src 'sha256-…'; style-src 'self'` and asserts a 0 px margin and no policy report.
+
 ### Changed
 
 - **The surface client leaves the site-only checks out (−11,568 B Brotli), and its ceiling is 129,231 bytes, down from 140,770.** `client.js` is 129,191 bytes Brotli (412,269 raw), down from 140,759. A surface plans with its own nine operations only, and the site's own checks of motion programs, tools, posted names, app entries and image origins travel as a table that only the site's entry points pass, so the bundle drops them. A surface refuses what it refused before. A refused motion or tool no longer lists the site checker's follow-on problem after its `surface.*` one. A `values`, `liveSources`, `grants`, `backends` or `origins` that holds anything is refused before the tree is checked, as `surface.value` or `surface.backend`, instead of with the entry's own problem (`values: [null]` gave that too). `compileSurface` leaves them out too. `validateSite` and `plan` with a profile still run the site's checks, so they can list more problems than `createSurface`.
