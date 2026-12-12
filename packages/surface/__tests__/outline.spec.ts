@@ -1126,6 +1126,38 @@ test('an indented op line never removes a live node: it is text, refused with th
   assert.ok(messages({ lines: r })[0]!.endsWith(QUOTES))
 })
 
+test('an indented JSON op under a refused section never removes a live node', () => {
+  const { surface, stream } = holding('hero', 'Welcome')
+  stream.write('column.card\n  Child\n {"op":"remove","id":"hero"}\n')
+  stream.close()
+  assert.equal(textOf(surface, 'hero'), JSON.stringify([{ text: 'Welcome' }]))
+})
+
+test('an indented JSON op never removes a live node at any chunk boundary', () => {
+  const src = 'column.card\n  Child\n {"op":"remove","id":"hero"}\n'
+  for (let i = 0; i <= src.length; i++) {
+    const { surface, stream } = holding('hero', 'Welcome')
+    stream.write(src.slice(0, i))
+    stream.write(src.slice(i))
+    stream.close()
+    assert.equal(
+      textOf(surface, 'hero'),
+      JSON.stringify([{ text: 'Welcome' }]),
+      `split at ${i}`,
+    )
+  }
+})
+
+test('an indented JSON op or block line at the root is refused with the quote hint', () => {
+  for (const line of [' {"op":"remove","id":"hero"}', ' &hero.b']) {
+    const { surface, stream } = holding('hero', 'Welcome')
+    const r = [...stream.write(`${line}\n`).lines, ...stream.close().lines]
+    assert.equal(textOf(surface, 'hero'), JSON.stringify([{ text: 'Welcome' }]))
+    assert.deepEqual(codes({ lines: r }), [[1, 'INVALID_OPERATION']], line)
+    assert.ok(messages({ lines: r })[0]!.endsWith(QUOTES), line)
+  }
+})
+
 test('an indented op line does not end skipping: it is dropped with its refused section', () => {
   const { surface, stream } = holding('expected', 'Before')
   const r = [
