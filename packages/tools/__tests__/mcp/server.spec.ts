@@ -677,6 +677,21 @@ test('measure with since measures the head it read before the held fonts, not on
   assert.equal(r.json.revision, 0)
 })
 
+test('measure hashes the build identity from the held fonts it measured, not a second read', async () => {
+  const snap = { fonts: {}, icons: {}, generated: new Map() }
+  let given: unknown
+  const { call } = await connect(base(), {
+    executable: '/nonexistent/chrome-for-culm',
+    held: async () => snap,
+    files: async (_doc, held) => {
+      given = held
+      return []
+    },
+  })
+  await call('measure', {})
+  assert.equal(given, snap)
+})
+
 test('inputs of the wrong type are INVALID_OPERATION, never ignored', async () => {
   const { call } = await connect(base())
   const cases: [string, Record<string, unknown>][] = [

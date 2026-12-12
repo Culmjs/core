@@ -87,8 +87,11 @@ export type McpOptions = {
   /** The Chrome `measure` opens when no `browser` is given. */
   executable?: string
   out?: string
-  /** Folder sites: the SHA-256 of the files `culm build` ships and hashes, for the document measured, read for each measure (the build identity); absent: none. */
-  files?(doc: SiteDocument): Promise<{ path: string; sha256: string }[]>
+  /** Folder sites: the SHA-256 of the files `culm build` ships and hashes, for the document measured, read for each measure (the build identity), with the held fonts it measured when given; absent: none. */
+  files?(
+    doc: SiteDocument,
+    held?: Awaited<ReturnType<typeof readHeld>>,
+  ): Promise<{ path: string; sha256: string }[]>
   /** Folder sites: the bytes of a project file the measured page asks for (`assets/…`, `fonts/…`), or undefined. */
   assets?(path: string): Promise<Uint8Array | undefined>
   /** Folder sites: adds file and line to a problem. */
@@ -1663,7 +1666,8 @@ export function createMcpServer(o: McpOptions): Server {
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
-          ...(o.files ? { files: await o.files(h.doc) } : {}),
+          // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
+          ...(o.files ? { files: await o.files(h.doc, held) } : {}),
           ...(held ? held : {}),
           ...(o.limits ? { limits: o.limits } : {}),
           ...(o.favicon ? { favicon: o.favicon } : {}),

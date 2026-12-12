@@ -117,9 +117,16 @@ export async function folderMcpOptions(
     cwd,
     images: project.config.images,
     executable,
-    // the files `culm build` hashes, read again for each measure: the build identity of the document measured
-    files: async (doc: SiteDocument) =>
-      buildFiles({ ...project, held: await readHeld(cwd) }, doc, data),
+    // the files `culm build` hashes, read for each measure: the build identity of the document measured, with the held fonts it measured (read afresh when none is given)
+    files: async (
+      doc: SiteDocument,
+      held?: Awaited<ReturnType<typeof readHeld>>,
+    ) =>
+      buildFiles(
+        { ...project, held: held ?? (await readHeld(cwd)) },
+        doc,
+        data,
+      ),
     // a Google family or generated image a batch names is fetched once into fonts/ or assets/gen/ (hosts are a parameter for fake tests)
     fetch: (
       ops: unknown[],
