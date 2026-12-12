@@ -8,7 +8,7 @@ import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { plan } from '@culmjs/core/ops'
-import type { SiteDocument } from '@culmjs/core'
+import type { Node, SiteDocument } from '@culmjs/core'
 import { buildRequest } from '../../src/jsx/batch.ts'
 import { emit } from '../../src/jsx/tree.ts'
 
@@ -834,4 +834,61 @@ test('a JSX rewrite emits setTool for a changed tool only', () => {
     again.ops.map(o => o.op),
     ['setTool'],
   )
+})
+
+test('compact insert and update keep current, invalid, focus, checked, pressed and open', async () => {
+  const { call, store } = await connect([], true)
+  // Each interactive layer on a kind that lists it in `states`.
+  const nodes = [
+    ['go', { kind: 'button', label: 'Go' }, ['pressed', 'focus', 'current']],
+    ['mail', { kind: 'field', name: 'email' }, ['focus', 'checked', 'invalid']],
+    ['more', { kind: 'details', summary: 'More' }, ['open']],
+  ] as const
+  const layerOf = (id: string, doc: Awaited<ReturnType<typeof store.get>>) => {
+    const find = (n: Node): Node | undefined =>
+      n.id === id ? n : n.children?.map(find).find(Boolean)
+    return find(doc!.pages[0]!.root)?.style as
+      Record<string, Record<string, unknown>> | undefined
+  }
+  const inserted = await call('write', {
+    baseRevision: 0,
+    ops: nodes.map(([id, node, layers]) => {
+      const n = {
+        ...node,
+        id,
+        style: {
+          base: { color: '#ff0000' },
+          ...Object.fromEntries(layers.map(l => [l, { color: '#0000ff' }])),
+        },
+      }
+      // A field has to be inside a form.
+      return {
+        op: 'insert',
+        node:
+          id === 'mail' ? { kind: 'form', id: 'contact', children: [n] } : n,
+      }
+    }),
+  })
+  assert.equal(inserted.error, false, JSON.stringify(inserted.json))
+  const doc = (await store.get('s', 1))!
+  for (const [id, , layers] of nodes)
+    for (const l of layers)
+      assert.equal(layerOf(id, doc)?.[l]?.color, '#0000ff', `insert ${id}.${l}`)
+  const updated = await call('write', {
+    baseRevision: 1,
+    ops: nodes.map(([id, , layers]) => ({
+      op: 'update',
+      id,
+      ...Object.fromEntries(layers.map(l => [l, { color: '#008000' }])),
+    })),
+  })
+  assert.equal(updated.error, false, JSON.stringify(updated.json))
+  const after = (await store.get('s', 2))!
+  for (const [id, , layers] of nodes)
+    for (const l of layers)
+      assert.equal(
+        layerOf(id, after)?.[l]?.color,
+        '#008000',
+        `update ${id}.${l}`,
+      )
 })

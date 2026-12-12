@@ -2,6 +2,7 @@
 // for later ids; the caller commits the entire operation list exactly once.
 import {
   find,
+  STATES,
   type Registry,
   type SiteDocument,
   type Problem,
@@ -64,6 +65,8 @@ const ALIASES: Record<string, Record<string, string>> = {
   move: { parentId: 'parent' },
   insert: { parentId: 'parent' },
 }
+/** `style` is the base layer; every other layer of the document keeps its own name. */
+const LAYER_KEYS = ['style', ...STATES.filter(k => k !== 'base')]
 const UPDATE_KEYS = [
   'props',
   'motion',
@@ -76,11 +79,7 @@ const UPDATE_KEYS = [
   'hide',
   'state',
   'on',
-  'style',
-  'phone',
-  'tablet',
-  'dark',
-  'hover',
+  ...LAYER_KEYS,
 ]
 /** A node that arrived as nothing: null, or a list of nulls. */
 const emptyNode = (n: unknown) =>
@@ -416,11 +415,7 @@ export function buildRequest(
         'hide',
         'state',
         'on',
-        'style',
-        'phone',
-        'tablet',
-        'dark',
-        'hover',
+        ...LAYER_KEYS,
       ],
       path,
     )
@@ -450,7 +445,7 @@ export function buildRequest(
       extras: {},
       children: [],
     }
-    for (const k of ['props', 'style', 'phone', 'tablet', 'dark', 'hover'])
+    for (const k of ['props', ...LAYER_KEYS])
       if (p[k] !== undefined) {
         if (!isObj(p[k])) {
           error(`${path}.${k}`, `${k} must be an object.`)

@@ -1,6 +1,7 @@
 // Alternative, data-only front ends. All three produce the same located elements;
 // none inject HTML, run JavaScript, or install components in the generated site.
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
+import { STATES } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import {
   JsxError,
@@ -10,7 +11,7 @@ import {
   type El,
 } from './parse.ts'
 import { htmlElements } from './html.ts'
-import { nameOf } from './tree.ts'
+import { nameOf, STATE_LAYERS } from './tree.ts'
 import type { Warning } from './normalise.ts'
 
 export type Source = {
@@ -127,12 +128,14 @@ export function sourceElements(
       } else if (
         k === 'style' &&
         isObj(val) &&
-        Object.keys(val).some(l =>
-          ['base', 'phone', 'tablet', 'dark', 'hover'].includes(l),
-        )
+        Object.keys(val).some(l => (STATES as readonly string[]).includes(l))
       ) {
+        // The state layers go through `states`: a kind can have a setting of the same name (a details' `open`).
+        const states: Record<string, unknown> = {}
         for (const [layer, d] of Object.entries(val))
-          attr(layer === 'base' ? 'style' : layer, d)
+          if (STATE_LAYERS.includes(layer)) states[layer] = d
+          else attr(layer === 'base' ? 'style' : layer, d)
+        if (Object.keys(states).length) attr('states', states)
       } else attr(k, val)
     }
     return [el]
