@@ -72,22 +72,17 @@ class El {
   nodeType = 1
   /** Only the selectors the probe passes: `[data-id]`, a class and `[aria-hidden="true"]`. */
   closest(sel: string): El | null {
-    for (let e: El | null = this; e; e = e.parentElement) {
-      const at = e
-      if (
-        sel
-          .split(',')
-          .some(s =>
-            s === '[data-id]'
-              ? 'data-id' in at.attrs
-              : s.startsWith('.')
-                ? at.classes.includes(s.slice(1))
-                : at.attrs['aria-hidden'] === 'true',
-          )
-      )
-        return at
-    }
-    return null
+    const hit = (at: El): boolean =>
+      sel
+        .split(',')
+        .some(s =>
+          s === '[data-id]'
+            ? 'data-id' in at.attrs
+            : s.startsWith('.')
+              ? at.classes.includes(s.slice(1))
+              : at.attrs['aria-hidden'] === 'true',
+        )
+    return hit(this) ? this : (this.parentElement?.closest(sel) ?? null)
   }
 }
 
