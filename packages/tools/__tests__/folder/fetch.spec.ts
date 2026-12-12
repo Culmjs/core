@@ -13,7 +13,12 @@ import { join } from 'node:path'
 import { checkSiteFont, createRegistry } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { startFake } from '../fakeSources.ts'
-import { fetchFor, fontLock, makeGet } from '../../src/folder/fetch.ts'
+import {
+  fetchFor,
+  fontLock,
+  makeGet,
+  subsetFaces,
+} from '../../src/folder/fetch.ts'
 import { readHeld } from '../../src/folder/held.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
@@ -1043,4 +1048,15 @@ test('two writers to one family wait for each other and keep both entries', asyn
   } finally {
     fontLock.tries = tries
   }
+})
+
+test('subsetFaces accepts font-weight: 100 1000 and a 50 900 file', () => {
+  const css = `/* latin */\n@font-face {\n  font-family: 'X';\n  font-style: normal;\n  font-weight: 100 1000;\n  src: url(https://fonts.gstatic.com/s/x/v1/a.woff2) format('woff2');\n}\n`
+  const faces = subsetFaces(
+    css,
+    'https://fonts.gstatic.com/s/x/',
+    new Set(['latin']),
+  )
+  assert.ok(Array.isArray(faces))
+  assert.deepEqual([faces[0]!.lo, faces[0]!.hi], [100, 1000])
 })

@@ -290,3 +290,36 @@ test('textOf reads summary, busy, done, shape labels and instance values', () =>
     'Ελλάδα',
   )
 })
+
+test('checkSiteFont accepts 50-900.woff2 and 1-9.woff2', () => {
+  for (const file of ['50-900.woff2', '1-9.woff2'])
+    assert.ok(
+      checkSiteFont({
+        ...slab,
+        files: [{ weight: [50, 900], style: 'normal', file }],
+      }),
+      file,
+    )
+})
+
+test('fontBase "/f/" gives no // in a face url', () => {
+  const css = fontFaceCss(['up:roboto-slab', 'cat:inter'], '/f/', held)
+  assert.doesNotMatch(css, /\/\//)
+  assert.match(css, /url\(\/f\/roboto-slab\/400-700\.woff2\)/)
+})
+
+test('two faces sharing a url but not a range are both emitted; an identical repeat is not', () => {
+  const file = { weight: 400, style: 'normal', file: '400-arabic.woff2' }
+  const font = {
+    ...slab,
+    files: [
+      { ...file, range: 'U+0600-06FF' },
+      { ...file, range: 'U+0750-077F' },
+      { ...file, range: 'U+0750-077F' },
+    ],
+  }
+  const css = fontFaceCss(['up:roboto-slab'], '/_fonts', {
+    'roboto-slab': font,
+  } as unknown as SiteFonts)
+  assert.equal(css.match(/@font-face/g)!.length, 2)
+})

@@ -480,7 +480,7 @@ export const fontSlug = (family: string): string =>
     .replace(/^-|-$/g, '')
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
-const FILE = /^\d{3,4}(-\d{3,4})?(-[a-z]+)*\.woff2$/
+const FILE = /^\d{1,4}(-\d{1,4})?(-[a-z]+)*\.woff2$/
 const RANGE = /^(U\+[\dA-F?]{1,6}(-[\dA-F]{1,6})?(, ?(?=U)|$))+$/i
 const isW = (n: unknown): n is number =>
   typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 1000
@@ -606,20 +606,17 @@ export function fontFaceCss(
 ): string {
   const seen = new Set<string>()
   let css = ''
+  base = base.replace(/\/+$/, '')
   for (const ref of refs) {
     const h = heldFont(ref, fonts)
     if (h?.font) {
       for (const f of h.font.files) {
         const url = `${base}/${h.slug}/${f.file}`
-        if (seen.has(url)) continue
-        seen.add(url)
-        css += face(
-          h.font.family,
-          url,
-          Array.isArray(f.weight) ? f.weight.join(' ') : f.weight,
-          f.style,
-          f.range,
-        )
+        const w = Array.isArray(f.weight) ? f.weight.join(' ') : f.weight
+        const key = `${url}|${f.style}|${w}|${f.range}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        css += face(h.font.family, url, w, f.style, f.range)
       }
       continue
     }

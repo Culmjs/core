@@ -152,7 +152,7 @@ export function subsetFaces(
     if (!need.has(subset)) continue
     const body = m[2]!
     const style = /font-style:\s*(normal|italic)\s*;/.exec(body)?.[1]
-    const w = /font-weight:\s*(\d{3})(?:\s+(\d{3}))?\s*;/.exec(body)
+    const w = /font-weight:\s*(\d{1,4})(?:\s+(\d{1,4}))?\s*;/.exec(body)
     const url =
       /src:[^;]*?url\(\s*([^)\s'"]+)\s*\)\s*format\(\s*['"]woff2['"]\s*\)/.exec(
         body,
