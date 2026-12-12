@@ -14,6 +14,8 @@ type Item = {
   haloA?: number
   /** With a halo: the opacity of the group it is drawn in (the element's and its ancestors'), applied once over the backdrop sampled with that group hidden. */
   group?: number
+  /** With a halo in a group: the `data-culm-fade` tag of that group, hidden alone for its backdrop. */
+  fade?: number
   size: number
   weight: number
   rect: Rect
@@ -133,6 +135,7 @@ function textItems(): Item[] {
   }
 
   const items: Item[] = []
+  const fades = new Map<Element, number>()
   const done = new Set<number>()
   const run = (i: number) => {
     const p = pending[i]!
@@ -254,7 +257,10 @@ function textItems(): Item[] {
       let top: Element | null = null
       for (let e: Element | null = el; e; e = e.parentElement)
         if (parseFloat(win.getComputedStyle(e).opacity) < 1) top = e
-      top?.setAttribute('data-culm-fade', '')
+      if (top && !fades.has(top)) {
+        fades.set(top, fades.size)
+        top.setAttribute('data-culm-fade', String(fades.size - 1))
+      }
       items.push({
         ...common,
         alpha: fgc[3],
@@ -263,6 +269,7 @@ function textItems(): Item[] {
         halo: toHex(halo),
         haloA: halo[3] * parseFloat(cs.strokeOpacity),
         group: opacity,
+        ...(top ? { fade: fades.get(top)! } : {}),
       })
       return
     }
@@ -424,20 +431,24 @@ export async function contrastOf(
     i => i.id,
   )
   const sampled = items.filter(i => i.bg === null)
-  const faded = sampled.filter(i => i.group! < 1)
+  const faded = sampled.filter(i => i.fade !== undefined)
   let pixels: string[][]
-  let behind: string[][]
+  // each group's backdrop is sampled with that group alone hidden, so another group under it stays (one pass a group; most pages have none or one)
+  const behind = new Map<Item, string[]>()
   try {
     pixels = await pixelsUnder(
       page,
       sampled.map(i => i.rect),
     )
-    // shortcut: every tagged group is hidden at once, so one translucent group over another under a label loses the lower one too; sample per group if that matters
-    behind = await pixelsUnder(
-      page,
-      faded.map(i => i.rect),
-      '[data-culm-fade]{opacity:0!important}',
-    )
+    for (const k of new Set(faded.map(i => i.fade))) {
+      const of = faded.filter(i => i.fade === k)
+      const px = await pixelsUnder(
+        page,
+        of.map(i => i.rect),
+        `[data-culm-fade="${k}"]{opacity:0!important}`,
+      )
+      of.forEach((i, n) => behind.set(i, px[n]!))
+    }
   } finally {
     if (faded.length)
       await page
@@ -449,7 +460,7 @@ export async function contrastOf(
   const worst = new Map<string, ContrastRaw & { need: number }>()
   for (const i of items) {
     const px = i.bg === null ? pixels[sampled.indexOf(i)]! : null
-    const out = behind[faded.indexOf(i)]
+    const out = behind.get(i)
     const ratio = px
       ? Math.min(
           ...px.map((p, k) => {

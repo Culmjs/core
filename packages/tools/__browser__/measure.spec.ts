@@ -10,6 +10,7 @@ import { copyFixture } from '../__tests__/fixtures.ts'
 import { buildFiles, buildSite } from '../src/build/bundle.ts'
 import { openProject, type Project } from '../src/folder/project.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
+import { contrastOf } from '../src/measure/contrast.ts'
 import {
   measureSince,
   runMeasure,
@@ -746,4 +747,33 @@ test('a haloed label over a node in the same half-transparent diagram takes the 
       ['light', 3.5],
     ],
   )
+})
+
+/** The contrast of each `data-id` text of a page that is only `body` (on white, 800 px wide), as `contrastOf` reads it in the light scheme. */
+const contrastIn = async (body: string) => {
+  const page = await browser.newPage()
+  try {
+    await page.answer(async () => ({
+      type: 'text/html',
+      body: `<!doctype html><body style="margin:0;background:#fff"><style>text{font:12px sans-serif;fill:#111;stroke:#fff;stroke-width:4px;paint-order:stroke}</style>${body}`,
+    }))
+    await page.setViewport(800, 600)
+    await page.goto('https://site.culm.invalid/', 5000)
+    const raw = await contrastOf(page, 'light', 800)
+    return Object.fromEntries(
+      raw.map(r => [r.id, Math.round(r.ratio * 10) / 10]),
+    )
+  } finally {
+    await page.close()
+  }
+}
+
+test('a haloed label in one translucent group is sampled over another group it sits on, which stays visible', async () => {
+  // the upper label lies over the lower diagram's black node (0.9 over white, #1a1a1a): glyphs 0.5 over it are #161616, the halo #8d8d8d, 5.5:1.
+  // hiding both groups put the label on white instead: 3.5:1, a false finding
+  const r = await contrastIn(
+    '<div style="position:absolute;left:0;top:0;opacity:0.9"><svg width=400 height=200><rect x=200 y=0 width=200 height=200 fill="#000"/><text data-id=low x=20 y=100>lower</text></svg></div>' +
+      '<div style="position:absolute;left:220px;top:0;opacity:0.5"><svg width=200 height=200><text data-id=up x=20 y=100>upper</text></svg></div>',
+  )
+  assert.equal(r.up, 5.5, JSON.stringify(r))
 })
