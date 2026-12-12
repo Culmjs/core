@@ -29,7 +29,7 @@ import {
 } from './facts.ts'
 import { isObj } from '../shared.ts'
 import { readLock, writeLock, type LockEntry } from './lock.ts'
-import { RESERVED_NAMES } from './read.ts'
+import { readPackageFiles, RESERVED_NAMES } from './read.ts'
 import {
   GIT_PATH_REFUSED,
   gitPath,
@@ -45,7 +45,8 @@ export type Added =
       name: string
       facts: Facts
       fingerprint: string
-      status: 'waiting for approval'
+      /** Read from the lock entry after the add: `approved` when the lock's approval names the fingerprint now on disk. */
+      status: 'approved' | 'waiting for approval'
       command: string
       note?: string
     }
@@ -467,6 +468,7 @@ async function place(
     files: fileHashes(files),
     facts,
   }
+  let final: LockEntry = entry
   const res = await withFolderLock(dir, async () => {
     const lock = await readLock(dir)
     const old: LockEntry | undefined = Object.hasOwn(lock.packages, name)
@@ -488,11 +490,23 @@ async function place(
       return refuseAll(
         `${PACKAGES_DIR}/${name} exists and the lock does not list it; move or remove it first.`,
       )
+    const target = join(root, name)
+    // a folder the lock lists is replaced only as it was added: a person's edits in it are not discarded
+    if (old && (await lstat(target).catch(() => undefined))) {
+      const read = await readPackageFiles(dir, name)
+      if (!('files' in read) || fingerprint(read.files) !== old.fingerprint)
+        return refuseAll(
+          `${PACKAGES_DIR}/${name} differs from what was added; move your changes out of it or remove it first.`,
+        )
+      if (print === old.fingerprint && from === old.from) {
+        final = old
+        return undefined
+      }
+    }
     // staging inside the project, so the rename stays on one disk
     const tmp = join(dir, '.culm', 'tmp')
     await mkdir(tmp, { recursive: true })
     const staging = await mkdtemp(join(tmp, 'add-'))
-    const target = join(root, name)
     let madeRoot = false
     let moved = false
     let previous: string | undefined
@@ -515,9 +529,10 @@ async function place(
       moved = true
       // the files first, the lock second: a crash between leaves a fingerprint that does not match, which a build refuses
       // an update keeps what the lock held, and with it any approval, as it was: it names the old fingerprint
+      final = { ...old, ...entry }
       await writeLock(dir, {
         ...lock,
-        packages: { ...lock.packages, [name]: { ...old, ...entry } },
+        packages: { ...lock.packages, [name]: final },
       })
       return undefined
     } catch (e) {
@@ -537,7 +552,10 @@ async function place(
     name,
     facts,
     fingerprint: print,
-    status: 'waiting for approval',
+    status:
+      final.approved?.fingerprint === final.fingerprint
+        ? 'approved'
+        : 'waiting for approval',
     command: `culm approve ${name}`,
     ...(note ? { note: NOTE + short(note, 300 - NOTE.length).trim() } : {}),
   }

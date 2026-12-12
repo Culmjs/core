@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  chmod,
   copyFile,
   mkdir,
   readdir,
@@ -1464,6 +1465,91 @@ test('update_keeps_old_approval_unusable: a new version keeps approved.fingerpri
   assert.deepEqual(await listing(join(dir, 'packages')), ['shop'])
 })
 
+test('readd_keeps_local_edits: adding the same archive over a changed package folder is refused, and the edits and the lock stay', async () => {
+  const dir = await project()
+  const archive = await packFixture()
+  added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const table = join(dir, 'packages/shop/price-table.json')
+  const bytes = await readFile(table)
+  bytes[bytes.length - 1] ^= 1
+  await writeFile(table, bytes)
+  await writeFile(join(dir, 'packages/shop/note.txt'), 'mine')
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const state = (await readPackages(dir)).key
+  const r = refused(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.equal((await readPackages(dir)).key, state)
+  assert.match(r[0]!.message, /packages\/shop/)
+  assert.match(r[0]!.message, /differs from what was added/)
+  assert.deepEqual(await readFile(table), bytes)
+  assert.equal(
+    await readFile(join(dir, 'packages/shop/note.txt'), 'utf8'),
+    'mine',
+  )
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+})
+
+test('readd_identical_is_a_noop: the same archive over a clean approved folder writes nothing and reports approved', async () => {
+  const dir = await project()
+  const archive = await packFixture()
+  added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const r = added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.equal(r.status, 'approved')
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+  assert.equal((await readPackages(dir)).states.get('shop')!.status, 'approved')
+})
+
+test('readd_new_version_replaces: a new version over a clean approved folder replaces it and waits for approval', async () => {
+  const files = await fixtureFiles()
+  const dir = await project()
+  added(await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }))
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const next = new Map(files)
+  next.set('more.txt', 'new file')
+  const r = added(
+    await addTarball(dir, await tgz(next), { from: 'shop@1.0.0' }),
+  )
+  assert.equal(r.status, 'waiting for approval')
+  assert.equal(
+    await readFile(join(dir, 'packages/shop/more.txt'), 'utf8'),
+    'new file',
+  )
+  assert.equal((await readLock(dir)).packages.shop!.fingerprint, r.fingerprint)
+})
+
+test('readd_failed_lock_write_keeps_old_folder: when the lock cannot be written, the old folder and the lock stay as they were', async t => {
+  if (process.getuid?.() === 0) return t.skip('root writes everywhere')
+  const files = await fixtureFiles()
+  const dir = await project()
+  added(await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }))
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const next = new Map(files)
+  next.set('more.txt', 'new file')
+  const archive = await tgz(next)
+  // .culm is made first, as the folder lock would make it, so the lock's rename is the only write the project folder refuses
+  await mkdir(join(dir, '.culm'))
+  await chmod(dir, 0o555)
+  try {
+    const r = refused(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+    assert.match(
+      r[0]!.message,
+      /EACCES: permission denied, rename .*\.culm\/tmp\//,
+    )
+  } finally {
+    await chmod(dir, 0o755)
+  }
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+  assert.equal(await exists(join(dir, 'packages/shop/more.txt')), false)
+  const read = await readPackageFiles(dir, 'shop')
+  assert.ok('files' in read)
+  assert.equal(
+    fingerprint(read.files),
+    (await readLock(dir)).packages.shop!.fingerprint,
+  )
+})
+
 test("a package named as the site's own pieces are (local, local-islands) is refused, and no lock is written", async () => {
   for (const name of ['local', 'local-islands']) {
     const files = await fixtureFiles()
@@ -1493,6 +1579,7 @@ test('a name another source already holds is not taken over, and a lock that doe
   assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
   // the same package, another git commit, is an update
   added(await addTarball(dir, await tgz(files), { from: 'shop@1.0.1' }))
+  assert.equal((await readLock(dir)).packages.shop!.from, 'shop@1.0.1')
 
   const broken = await project()
   await writeFile(join(broken, 'culm.lock.json'), '{ nope')

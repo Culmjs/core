@@ -611,7 +611,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
       if (r.note) out(`${r.note}\n`)
       out(await bindingNote(cwd, r.name, r.facts.sources))
-      out(`It is waiting for approval. A person runs: ${r.command}\n`)
+      out(
+        r.status === 'approved'
+          ? 'It is approved already.\n'
+          : `It is waiting for approval. A person runs: ${r.command}\n`,
+      )
       return 0
     }
 
