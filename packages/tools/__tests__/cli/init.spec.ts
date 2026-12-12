@@ -1,7 +1,14 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareTarballs, init } from '../../src/cli/init.ts'
@@ -251,4 +258,57 @@ test('init writes the package scripts; --from prefers highest semver', async () 
     pkg.dependencies['@culmjs/core'],
     `file:${join(from, 'culmjs-core-0.10.0.tgz')}`,
   )
+})
+
+test('a failed init leaves what another writer put in the folder after the check', async () => {
+  const dir = await tmp()
+  const note = join(dir, 'pages', 'home.json', 'note.txt')
+  const r = await init(dir, {
+    // a directory where init wants a file makes its own write fail
+    afterCheck: async () => {
+      await mkdir(join(dir, 'pages', 'home.json'), { recursive: true })
+      await writeFile(note, 'mine')
+    },
+  })
+  assert.equal(r.ok, false)
+  assert.equal(await readFile(note, 'utf8'), 'mine')
+})
+
+test('a failed init leaves a file it created that someone else then edited, and removes the rest', async () => {
+  const dir = await tmp()
+  await assert.rejects(
+    init(dir, {
+      afterWrite: async file => {
+        if (file !== 'site.json') return
+        await writeFile(join(dir, 'site.json'), 'edited')
+        throw new Error('injected')
+      },
+    }),
+    /injected/,
+  )
+  assert.deepEqual(await list(dir), ['site.json'])
+  assert.equal(await readFile(join(dir, 'site.json'), 'utf8'), 'edited')
+})
+
+test('two inits started together on one empty folder: one writes the site, the other is refused and removes nothing', async () => {
+  const dir = await tmp()
+  const aloneDir = await tmp()
+  assert.ok((await init(aloneDir)).ok)
+  // each waits after its emptiness check until the other has passed its own
+  let release!: () => void
+  const both = new Promise<void>(r => (release = r))
+  let waiting = 0
+  const afterCheck = async () => {
+    if (++waiting === 2) release()
+    await both
+  }
+  const rs = await Promise.all([
+    init(dir, { afterCheck }),
+    init(dir, { afterCheck }),
+  ])
+  assert.equal(waiting, 2)
+  assert.equal(rs.filter(r => r.ok).length, 1, JSON.stringify(rs))
+  const lost = rs.find(r => !r.ok)
+  assert.equal(lost && !lost.ok && lost.problems[0]!.code, 'INVALID_OPERATION')
+  assert.deepEqual(await list(dir), await list(aloneDir))
 })

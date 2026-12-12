@@ -1,10 +1,10 @@
 import {
-  access,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
+  rmdir,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -87,16 +87,21 @@ async function schemaFor() {
 /** Writes a new site into `dir`: the blank site, a package.json, a .gitignore, a .gitattributes and culm.schema.json. Installs nothing. */
 export async function init(
   dir: string,
-  options: { from?: string } = {},
+  options: {
+    from?: string
+    /** @internal A test acts here as another writer, after the emptiness check. */
+    afterCheck?: () => Promise<void>
+    /** @internal A test edits `file` here, or throws to fail the init after it. */
+    afterWrite?: (file: string) => Promise<void>
+  } = {},
 ): Promise<{ ok: true; files: string[] } | { ok: false; problems: Problem[] }> {
   const target = resolve(dir)
   let found: string[] = []
-  let existed = true
   try {
     found = await readdir(target)
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') existed = false
-    else return refuse(`${target} cannot be used as a folder for a new site.`)
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+      return refuse(`${target} cannot be used as a folder for a new site.`)
   }
   if (found.length) {
     const shown = found.sort().slice(0, 5).join(', ')
@@ -104,6 +109,7 @@ export async function init(
       `${target} is not empty (it holds ${shown}${found.length > 5 ? ', ...' : ''}). Run culm init in a new or empty folder.`,
     )
   }
+  await options.afterCheck?.()
 
   const version: string = JSON.parse(
     await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -127,17 +133,36 @@ export async function init(
     }
   }
 
+  // init removes on failure only the files it made (written exclusively, still unchanged) and the folders it made, if empty
+  const created = new Map<string, string>()
+  const madeDirs: string[] = []
+  const mkdirs = async (d: string) => {
+    const first = await mkdir(d, { recursive: true })
+    if (first !== undefined)
+      for (let p = d; ; p = dirname(p)) {
+        madeDirs.push(p)
+        if (p === first) break
+      }
+  }
+  const put = async (file: string, text: string) => {
+    const path = join(target, file)
+    await mkdirs(dirname(path))
+    await writeFile(path, text, { flag: 'wx' })
+    created.set(path, text)
+    await options.afterWrite?.(file)
+  }
   try {
     const schema = await schemaFor()
-    await mkdir(target, { recursive: true })
-    await writeBlank(target)
+    await mkdirs(target)
+    // culm.json goes first: of two inits racing on one folder, only the one that creates it writes anything more
+    for (const [file, text] of Object.entries(BLANK_SITE)) await put(file, text)
     const name =
       basename(target)
         .toLowerCase()
         .replace(/[^a-z0-9._-]+/g, '-')
         .replace(/^[._-]+/, '') || 'my-site'
-    await writeFile(
-      join(target, 'package.json'),
+    await put(
+      'package.json',
       `${JSON.stringify(
         {
           name,
@@ -155,13 +180,10 @@ export async function init(
         2,
       )}\n`,
     )
-    await writeFile(
-      join(target, '.gitignore'),
-      'node_modules\ndist\n.dist-build-*\n.culm/\n',
-    )
+    await put('.gitignore', 'node_modules\ndist\n.dist-build-*\n.culm/\n')
     // an approval is of a package's bytes, so git must not convert its line endings on a checkout (core.autocrlf)
-    await writeFile(join(target, '.gitattributes'), 'packages/** -text\n')
-    await writeFile(join(target, 'culm.schema.json'), schema)
+    await put('.gitattributes', 'packages/** -text\n')
+    await put('culm.schema.json', schema)
     const files = (
       await readdir(target, { recursive: true, withFileTypes: true })
     )
@@ -170,20 +192,16 @@ export async function init(
       .sort()
     return { ok: true, files }
   } catch (e) {
-    const dirStillThere = await access(target).then(
-      () => true,
-      () => false,
-    )
-    if (dirStillThere) {
-      if (!existed)
-        await rm(target, { recursive: true, force: true }).catch(() => {})
-      else {
-        for (const entry of await readdir(target).catch(() => [] as string[]))
-          await rm(join(target, entry), { recursive: true, force: true }).catch(
-            () => {},
-          )
-      }
-    }
+    for (const [path, text] of created)
+      if ((await readFile(path, 'utf8').catch(() => undefined)) === text)
+        await rm(path, { force: true }).catch(() => {})
+    for (const d of madeDirs.sort((a, b) => b.length - a.length))
+      await rmdir(d).catch(() => {})
+    // another writer made a name init wanted: the folder was not empty after all
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST')
+      return refuse(
+        `Something else wrote ${(e as NodeJS.ErrnoException).path} while culm init ran. Run culm init in a new or empty folder.`,
+      )
     throw e
   }
 }
