@@ -172,6 +172,19 @@ test('a repeat bound to data/items.json counts the row text: a Cyrillic title fe
   )
 })
 
+test('a large malformed data file does not stall the fetch and gives no rows', async () => {
+  const { dir, doc, o } = await site()
+  await writeFile(
+    join(dir, 'data/junk.json'),
+    '{"rows":[' + '1 2 '.repeat(100_000),
+  )
+  const t = Date.now()
+  const r = await fetchFor(dir, doc, set(slab()), o)
+  assert.ok(r.ok, JSON.stringify(r))
+  // 200,001 parse errors took about 20 s when each was given a position
+  assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`)
+})
+
 test('text in no other script than latin fetches the latin face alone, and latin-ext only when the text touches it', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)

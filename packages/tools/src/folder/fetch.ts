@@ -707,7 +707,7 @@ async function readRows(dir: string): Promise<Data['rows']> {
     true,
   ).catch(() => ({ files: new Map<string, string>() }))
   for (const [rel, real] of files) {
-    const v = parseFile(await readFile(real, 'utf8').catch(() => '')).value
+    const v = parseFile(await readFile(real, 'utf8').catch(() => ''), 1).value
     if (isObj(v) && Array.isArray(v.rows))
       rows[rel.slice(5, -5)] = v.rows as Data['rows'][string]
   }
