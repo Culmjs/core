@@ -90,7 +90,7 @@ So an in-page island is as safe as the person who wrote it. The files in the pro
 
 A framed island's module runs in `<iframe sandbox="allow-scripts" srcdoc="…">`. The sandbox has no `allow-same-origin`, so the frame has an opaque origin and cannot reach the page, its storage, its cookies or its form fields. The frame document carries its own policy first (`default-src 'none'`, its own script hash, no network), and the page's policy applies to it as well.
 
-What it can do: receive its settings, the three colours of the look, and its size, and ask the page for rows of the sources it is **granted**. What it never gets: a site value, the key, the password, a cookie. A frame does not ask for rows with the key; the page's broker does, and hands over only the rows.
+What it can do: receive its settings, the three colours of the look (the dark ones when the look's `dark` is `"dark"`, otherwise the light ones: with `"auto"` the frame's own page follows the visitor's scheme but `ctx.look` stays light), and its size, and ask the page for rows of the sources it is **granted**. What it never gets: a site value, the key, the password, a cookie. A frame does not ask for rows with the key; the page's broker does, and hands over only the rows.
 
 ### Grants
 

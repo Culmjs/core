@@ -349,3 +349,18 @@ test('withMountAsValue reads parentheses as before inside a template that nests 
       head,
     )
 })
+
+test('withMountAsValue keeps for await (const x of /"/.exec(s) || []) intact, so the output parses', () => {
+  const src =
+    'for await (const x of /"/.exec(s) || []) { y = "export default no" }\nexport default function mount(el){el.textContent="a"}'
+  const out = withMountAsValue(src)
+  assert.equal(
+    out,
+    'for await (const x of /"/.exec(s) || []) { y = "export default no" }\nvar __m = function mount(el){el.textContent="a"}',
+  )
+  // `for await` needs an async context
+  assert.doesNotThrow(
+    () => new Function(`return async()=>{ ${out} }`),
+    'the rewritten module parses',
+  )
+})

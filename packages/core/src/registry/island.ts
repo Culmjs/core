@@ -336,7 +336,7 @@ const DEFAULT_NAMED =
 const DEFAULT_EXPR = /\bexport\s+default\b/
 // A module's comments, strings, templates and regular expression literals (text that only looks like code), masked to the same length.
 // One pass over its tokens: a `/` opens a regular expression where code would read one (after `)` only when the parentheses follow
-// `if`, `while`, `for` or `with`, and after `of` only inside those parentheses). shortcut: no parser, so a template inside `${}` is not nested (inside one, a `)` closes nothing outside it), and a `}` always ends a block; a
+// `if`, `while`, `for` (or `for await`) or `with`, and after `of` only inside those parentheses). shortcut: no parser, so a template inside `${}` is not nested (inside one, a `)` closes nothing outside it), and a `}` always ends a block; a
 // misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
 const TOKEN =
   /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[\w$]+|\+\+|--|\S/g
@@ -381,7 +381,12 @@ function masked(module: string) {
     }
     // a comment is not what the next token follows
     if (/^\/[/*]/.test(t)) continue
-    if (t === '(') parens.push(CONTROL.test(prev) && before !== '.')
+    // `for await (` opens the same parentheses as `for (`
+    if (t === '(')
+      parens.push(
+        (CONTROL.test(prev) || (prev === 'await' && before === 'for')) &&
+          before !== '.',
+      )
     else if (t === ')')
       control = parens.length > (floors.at(-1) ?? 0) && parens.pop()!
     else if (t[0] === '`') {
