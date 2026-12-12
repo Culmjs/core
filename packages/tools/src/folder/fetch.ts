@@ -849,15 +849,18 @@ export async function fetchFor(
     doc.footer,
     ...(doc.components ?? []).map(c => c.root),
   ]) {
-    // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included
-    const { tree } = expand(r, {
-      data,
-      components: doc.components ?? [],
-      fonts: doc.fonts,
-      styles: doc.styles ?? defaultSiteStyles(doc.look),
-      values: doc.values,
-    })
-    walk(tree, n => said.push(textOf(n)))
+    // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included, and, as a published page does, a live list's template
+    for (const lower of [false, true]) {
+      const { tree } = expand(r, {
+        data,
+        components: doc.components ?? [],
+        fonts: doc.fonts,
+        styles: doc.styles ?? defaultSiteStyles(doc.look),
+        values: doc.values,
+        lower,
+      })
+      walk(tree, n => said.push(textOf(n)))
+    }
   }
   // a menu draws each page's label, or its title
   for (const p of doc.pages) said.push(p.title ?? '', p.navLabel ?? '')

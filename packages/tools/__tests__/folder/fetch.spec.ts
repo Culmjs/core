@@ -179,6 +179,38 @@ test('a repeat bound to data/items.json counts the row text: a Cyrillic title fe
   )
 })
 
+test("a live list's template, which a published page keeps when it has no local rows, counts: its Cyrillic words fetch the cyrillic subset", async () => {
+  const { dir, doc, o } = await site()
+  const d = structuredClone(doc)
+  d.pages[0]!.root.children = [
+    ...(d.pages[0]!.root.children ?? []),
+    {
+      id: 'items',
+      kind: 'list',
+      name: 'items',
+      slot: {},
+      repeat: { source: 'news' },
+      live: { source: 'news', load: 'view', rows: 'data' },
+      children: [
+        {
+          id: 'item',
+          kind: 'text',
+          name: 'item',
+          slot: {},
+          props: { runs: [{ text: 'Новости: ' }] },
+        },
+      ],
+    } as never,
+  ]
+  const r = await fetchFor(dir, d, set(slab()), o)
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.ok(
+    (await readdir(join(dir, 'fonts/roboto-slab'))).some(f =>
+      /cyrillic/.test(f),
+    ),
+  )
+})
+
 test('a large malformed data file does not stall the fetch and gives no rows', async () => {
   const { dir, doc, o } = await site()
   await writeFile(
