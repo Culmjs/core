@@ -306,17 +306,12 @@ export function openOutline(
   let buffer = ''
   let dropping = false
   /**
-   * A line past the limit, read a character at a time only until its start says what it is: indented or not, and an op
-   * (`opLine`'s mark, an id, then a space or the end) or not. Chunks that cut it anywhere read the same, and a long start is never
-   * scanned twice.
+   * A line past the limit, read a character at a time only until its first character that is not a space: whether it is
+   * indented and what that character is. take reads no more of it, so chunks that cut it anywhere read the same.
    */
   let over:
     | {
         indented: boolean
-        mark: string
-        id: number
-        /** A CR after the id: the line's end if the newline comes next, else no op. */
-        cr: boolean
         head?: string
         /** Characters received, which the refusal reports. */
         length: number
@@ -326,23 +321,15 @@ export function openOutline(
     const o = over!
     o.length += s.length
     for (let i = 0; o.head === undefined && i < s.length; i++) {
-      const ch = s[i]!
-      if (o.cr) o.head = `${o.mark}$`
-      else if (!o.mark) {
-        if (ch === ' ') o.indented = true
-        else if ('~=*>%!-'.includes(ch)) o.mark = ch
-        else o.head = ch
-      } else if (/[A-Za-z0-9_-]/.test(ch)) o.id++
-      else if (ch === '\r' && o.id) o.cr = true
-      else o.head = o.id && ch === ' ' ? `${o.mark}a ` : `${o.mark}$`
+      if (s[i] === ' ') o.indented = true
+      else o.head = s[i]
     }
   }
   /** The line as take reads it: its start, kept past the limit, as long as what was received. */
   const overLine = () => {
     const o = over!
     over = undefined
-    const head = o.head ?? (o.mark ? (o.id ? `${o.mark}a` : `${o.mark}$`) : '')
-    return `${o.indented ? ' ' : ''}${head}`.padEnd(o.length, ' ')
+    return `${o.indented ? ' ' : ''}${o.head ?? ''}`.padEnd(o.length, ' ')
   }
   let line = 0
   // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
@@ -587,7 +574,7 @@ export function openOutline(
       if (!over) {
         buffer += chunk.slice(start)
         if (buffer.length <= MAX) return ended()
-        over = { indented: false, mark: '', id: 0, cr: false, length: 0 }
+        over = { indented: false, length: 0 }
         feed(buffer)
         buffer = ''
       } else feed(chunk.slice(start))

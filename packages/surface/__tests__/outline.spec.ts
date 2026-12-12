@@ -1010,6 +1010,36 @@ test('in a dropped section an over-long line is read as a short one would be: a 
   assert.deepEqual(long, short)
 })
 
+test('in a dropped section an over-long indented op-like line is dropped and counted, and removes nothing, whatever the chunks', () => {
+  const src =
+    'column.a\n text.t "a" "b"\n  -hero' +
+    ' '.repeat(MAX_REQUEST_CHARS) +
+    '\nHello\n'
+  const read = (cut: number) => {
+    const { surface, stream } = holding('hero', 'Welcome')
+    const r = [
+      ...stream.write(src.slice(0, cut)).lines,
+      ...stream.write(src.slice(cut)).lines,
+      ...stream.close().lines,
+    ]
+    assert.ok(find(surface.state().document.pages[0]!.root, 'hero'))
+    return {
+      codes: codes({ lines: r }),
+      doc: JSON.stringify(surface.state().document),
+    }
+  }
+  const whole = read(src.length)
+  // the section's one refusal, then Hello (line 4) applies; the long line is dropped with its section
+  assert.deepEqual(whole.codes, [
+    [2, 'INVALID_OPERATION'],
+    [4, true],
+  ])
+  // the unnamed Hello is n4: column.a, text.t and the long line are counted before it
+  assert.ok(whole.doc.includes('"n4"'))
+  for (const cut of [10, 40, 60, 100, 5000, src.length - 8])
+    assert.deepEqual(read(cut), whole, String(cut))
+})
+
 test('a run of spaces past the limit waits for its first other character, whatever the chunks', () => {
   const head = 'column.a\n text.t "a" "b"\n'
   const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
