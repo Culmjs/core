@@ -91,27 +91,87 @@ test('a picture whose assetId differs from the file name in letter case is refus
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
-test('what an interrupted build left beside the output is removed by the next build; a kept previous output and other folders are not', async () => {
+test('what an interrupted build left beside the output, marked for it, is removed by the next build; a kept previous output and unmarked folders are not', async () => {
   const dir = await site()
+  const target = join(dir, 'dist')
   const left = join(dir, '.dist-build-Ab12Cd')
   const kept = join(dir, '.dist-build-Zz99Yy')
+  const unmarked = join(dir, '.dist-build-Qq11Ww')
+  const elsewhere = join(dir, '.dist-build-Ee55Ff')
   const other = join(dir, '.dist-build-notes')
   await mkdir(join(left, 'next/assets'), { recursive: true })
   await writeFile(join(left, 'next/assets/half.mp4'), 'half')
+  await writeFile(join(left, '.culm-staging'), target)
   // the folder a failed swap names as the only copy of the earlier output
   await mkdir(join(kept, 'previous'), { recursive: true })
   await writeFile(join(kept, 'previous/index.html'), 'earlier')
+  await writeFile(join(kept, '.culm-staging'), target)
+  await mkdir(join(unmarked, 'next'), { recursive: true })
+  // staging made for another output
+  await mkdir(join(elsewhere, 'next'), { recursive: true })
+  await writeFile(join(elsewhere, '.culm-staging'), join(dir, 'other/dist'))
   await mkdir(other)
   const r = await buildSite(await openProject(dir))
   assert.ok(r.ok)
   assert.deepEqual(
     (await readdir(dir)).filter(n => n.startsWith('.dist-build-')).sort(),
-    ['.dist-build-Zz99Yy', '.dist-build-notes'],
+    [
+      '.dist-build-Ee55Ff',
+      '.dist-build-Qq11Ww',
+      '.dist-build-Zz99Yy',
+      '.dist-build-notes',
+    ],
   )
   assert.equal(
     await readFile(join(kept, 'previous/index.html'), 'utf8'),
     'earlier',
   )
+})
+
+test('a sibling folder that only looks like staging is kept', async () => {
+  const dir = await copyFixture('site-basic')
+  const mine = join(dir, '.dist-build-photos')
+  mkdirSync(mine)
+  writeFileSync(join(mine, 'a.jpg'), 'x')
+  assert.ok((await buildSite(await openProject(dir))).ok)
+  assert.equal(readFileSync(join(mine, 'a.jpg'), 'utf8'), 'x')
+})
+
+test('staging a stopped build left, marked for this output, is removed', async () => {
+  const dir = await copyFixture('site-basic')
+  const old = join(dir, '.dist-build-abc123')
+  mkdirSync(old)
+  writeFileSync(join(old, '.culm-staging'), join(dir, 'dist'))
+  assert.ok((await buildSite(await openProject(dir))).ok)
+  assert.equal(existsSync(old), false)
+})
+
+test('two builds of one project started together both succeed, dist holds one whole build, and nothing outside it is left changed', async () => {
+  const dir = await site()
+  await mkdir(join(dir, '.dist-build-photos'))
+  await writeFile(join(dir, '.dist-build-photos/a.jpg'), 'x')
+  // every file outside dist, with its text
+  const rest = async () => {
+    const out: Record<string, string> = {}
+    for (const n of await all(dir))
+      if (n !== 'dist' && !n.startsWith('dist/'))
+        out[n] = (await stat(join(dir, n))).isFile()
+          ? await readFile(join(dir, n), 'utf8')
+          : '/'
+    return out
+  }
+  const before = await rest()
+  const results = await Promise.all([
+    buildSite(await openProject(dir)),
+    buildSite(await openProject(dir)),
+  ])
+  // the folder lock runs them one after the other, so neither loses its staging to the other
+  for (const r of results) assert.ok(r.ok, JSON.stringify(r))
+  const m = JSON.parse(await readFile(join(dir, 'dist', MANIFEST_FILE), 'utf8'))
+  assert.ok(results.some(r => r.ok && r.manifest.build === m.build))
+  for (const f of (results[1] as { files: string[] }).files)
+    assert.ok(await exists(join(dir, 'dist', f)), f)
+  assert.deepEqual(await rest(), before)
 })
 
 test('the manifest build equals buildIdentity(doc, data, registry, buildFiles), with an unused family and an orphan font file in fonts/', async () => {
@@ -239,6 +299,39 @@ test('a generator refreshing a readable image between hashing and staging keeps 
   assert.ok(!next.ok)
   assert.ok(next.problems.some(p => p.file === 'assets/loaf.svg'))
   assert.deepEqual(await snapshot(), before)
+})
+
+test('a folder that appears at the output during the build, not written by Culm, is left as it is', async () => {
+  const dir = await site(),
+    project = await openProject(dir)
+  const r = await buildSite({
+    ...project,
+    links: {
+      ...project.links,
+      file: id => {
+        // after the first check of the output, before the swap
+        mkdirSync(join(dir, 'dist'), { recursive: true })
+        writeFileSync(join(dir, 'dist/notes.txt'), 'mine')
+        return project.links.file(id)
+      },
+    },
+  })
+  assert.ok(!r.ok)
+  assert.match(r.problems[0]!.message, /was not written by Culm/)
+  assert.deepEqual(await readdir(join(dir, 'dist')), ['notes.txt'])
+  assert.deepEqual(
+    (await readdir(dir)).filter(n => n.startsWith('.dist-build-')),
+    [],
+  )
+})
+
+test('a build that cannot take the folder lock says so and writes nothing', async () => {
+  const dir = await site()
+  await writeFile(join(dir, '.culm'), 'not a folder')
+  const r = await buildSite(await openProject(dir))
+  assert.ok(!r.ok)
+  assert.match(r.problems[0]!.message, /could not write/)
+  assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
 test('any problem writes nothing and comes back with file and line', async () => {

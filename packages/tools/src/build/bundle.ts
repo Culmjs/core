@@ -29,6 +29,7 @@ import type {
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
+import { withFolderLock } from '../folder/store.ts'
 import type { Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
@@ -38,6 +39,8 @@ import { readPackages } from '../packages/read.ts'
 import { packagesOf } from '../packages/view.ts'
 
 export const MANIFEST_FILE = 'culm-manifest.json'
+/** The file in a build's staging folder that names, by absolute path, the output it was made for. */
+const STAGING_FILE = '.culm-staging'
 
 const exists = (p: string) =>
   lstat(p).then(
@@ -392,6 +395,20 @@ function shippedTools(
   }
 }
 
+/** Whether something is at `target` that a build may not replace: a file, or a folder that is neither empty nor a Culm output. */
+async function foreign(target: string): Promise<boolean> {
+  if (!(await exists(target))) return false
+  const st = await lstat(target)
+  return (
+    !st.isDirectory() ||
+    ((await readdir(target)).length > 0 && !(await ownsOutput(target)))
+  )
+}
+const foreignProblem = (target: string) =>
+  bad(
+    `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Choose an empty folder with --out.`,
+  )
+
 /**
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
@@ -432,16 +449,8 @@ export async function buildSite(
         `The output folder "${target}" is, holds or lies inside the project folder or one of its source folders.`,
       ),
     )
-  if (!problems.length && (await exists(target))) {
-    const st = await lstat(target)
-    const names = st.isDirectory() ? await readdir(target) : ['']
-    if (!st.isDirectory() || (names.length && !(await ownsOutput(target))))
-      problems.push(
-        bad(
-          `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Choose an empty folder with --out.`,
-        ),
-      )
-  }
+  if (!problems.length && (await foreign(target)))
+    problems.push(foreignProblem(target))
 
   problems.push(...slugProblems(doc, loaded))
 
@@ -496,79 +505,102 @@ export async function buildSite(
     ]),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]
-  let staging: string | undefined
-  let backup: string | undefined
-  try {
-    await mkdir(dirname(target), { recursive: true })
-    const prefix = `.${basename(target)}-build-`
-    // What a build that was stopped left behind: nothing else removes it. A folder holding `previous` is the only copy of an
-    // earlier output, kept by a failed swap, and stays.
-    // ponytail: two builds of one output at the same moment are not told apart; the later one removes the earlier one's staging and that build fails.
-    for (const e of await readdir(dirname(target), { withFileTypes: true })) {
-      const old = join(dirname(target), e.name)
-      if (
-        e.isDirectory() &&
-        e.name.startsWith(prefix) &&
-        /^[A-Za-z0-9]{6}$/.test(e.name.slice(prefix.length)) &&
-        !(await exists(join(old, 'previous')))
-      )
-        await rm(old, { recursive: true, force: true }).catch(() => {})
-    }
-    staging = await mkdtemp(join(dirname(target), prefix))
-    const next = join(staging, 'next')
-    await mkdir(next)
-    for (const f of written) {
-      await mkdir(dirname(join(next, f.path)), { recursive: true })
-      await writeFile(join(next, f.path), f.content)
-    }
-    // regular files only: a link in the project is copied as the file it names, never written as a link
-    for (const { path: rel, sha256 } of sent) {
-      const to = join(next, rel.startsWith('fonts/') ? `_${rel}` : rel)
-      await mkdir(dirname(to), { recursive: true })
-      await copyFile(media_.get(rel)!, to)
-      if ((await fileDigest(to)) !== sha256)
-        return {
-          ok: false,
-          problems: [
-            bad(
-              `The file "${rel}" changed during the build; the output was left as it is.`,
-              { file: rel },
-            ),
-          ],
-        }
-    }
-    await writeFile(
-      join(next, MANIFEST_FILE),
-      JSON.stringify(manifest, null, 2) + '\n',
-    )
-    if (await exists(target)) {
-      const previous = join(staging, 'previous')
-      await rename(target, previous)
-      backup = previous
-    }
-    await rename(next, target)
-    backup = undefined
-  } catch (e) {
-    if (backup) {
-      try {
-        await rename(backup, target)
-        backup = undefined
-      } catch {
-        /* Preserve the previous bundle at the named backup. */
+  // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was
+  // left by a build that stopped, and two builds of one project replace the output one after the other.
+  // shortcut: the lock is taken as stale after LOCK_STALE_MS (60 s), so a write phase longer than that can still lose its staging
+  // to another build, and two projects building to one output are not serialised; refresh the lock while held if that matters.
+  const failed = await withFolderLock<
+    { ok: false; problems: Located[] } | undefined
+  >(dir, async () => {
+    let staging: string | undefined
+    let backup: string | undefined
+    try {
+      await mkdir(dirname(target), { recursive: true })
+      const prefix = `.${basename(target)}-build-`
+      // What a build that was stopped left behind: nothing else removes it. Only a folder whose STAGING_FILE names this output is
+      // staging; a folder that only has its name is someone's. A folder holding `previous` is the only copy of an earlier output,
+      // kept by a failed swap, and stays.
+      for (const e of await readdir(dirname(target), { withFileTypes: true })) {
+        const old = join(dirname(target), e.name)
+        if (
+          e.isDirectory() &&
+          e.name.startsWith(prefix) &&
+          (await readFile(join(old, STAGING_FILE), 'utf8').catch(() => '')) ===
+            target &&
+          !(await exists(join(old, 'previous')))
+        )
+          await rm(old, { recursive: true, force: true }).catch(() => {})
       }
+      staging = await mkdtemp(join(dirname(target), prefix))
+      await writeFile(join(staging, STAGING_FILE), target)
+      const next = join(staging, 'next')
+      await mkdir(next)
+      for (const f of written) {
+        await mkdir(dirname(join(next, f.path)), { recursive: true })
+        await writeFile(join(next, f.path), f.content)
+      }
+      // regular files only: a link in the project is copied as the file it names, never written as a link
+      for (const { path: rel, sha256 } of sent) {
+        const to = join(next, rel.startsWith('fonts/') ? `_${rel}` : rel)
+        await mkdir(dirname(to), { recursive: true })
+        await copyFile(media_.get(rel)!, to)
+        if ((await fileDigest(to)) !== sha256)
+          return {
+            ok: false,
+            problems: [
+              bad(
+                `The file "${rel}" changed during the build; the output was left as it is.`,
+                { file: rel },
+              ),
+            ],
+          }
+      }
+      await writeFile(
+        join(next, MANIFEST_FILE),
+        JSON.stringify(manifest, null, 2) + '\n',
+      )
+      // checked again here: what is at the output now is what the swap replaces
+      if (await foreign(target))
+        return { ok: false, problems: [foreignProblem(target)] }
+      if (await exists(target)) {
+        const previous = join(staging, 'previous')
+        await rename(target, previous)
+        backup = previous
+      }
+      await rename(next, target)
+      backup = undefined
+    } catch (e) {
+      if (backup) {
+        try {
+          await rename(backup, target)
+          backup = undefined
+        } catch {
+          /* Preserve the previous bundle at the named backup. */
+        }
+      }
+      return {
+        ok: false,
+        problems: [
+          bad(
+            `The build could not write "${target}": ${e instanceof Error ? e.message : String(e)}${backup ? ` The previous output is at "${backup}".` : ''}`,
+          ),
+        ],
+      }
+    } finally {
+      if (staging && !backup)
+        await rm(staging, { recursive: true, force: true }).catch(() => {})
     }
-    return {
-      ok: false,
-      problems: [
-        bad(
-          `The build could not write "${target}": ${e instanceof Error ? e.message : String(e)}${backup ? ` The previous output is at "${backup}".` : ''}`,
-        ),
-      ],
-    }
-  } finally {
-    if (staging && !backup)
-      await rm(staging, { recursive: true, force: true }).catch(() => {})
-  }
+    return undefined
+  }).catch((e: unknown): { ok: false; problems: Located[] } => ({
+    ok: false,
+    problems: [
+      bad(
+        `The build could not write "${target}": ${e instanceof Error ? e.message : String(e)}`,
+      ),
+    ],
+  }))
+  if (failed) return failed
+
   return {
     ok: true,
     out: target,

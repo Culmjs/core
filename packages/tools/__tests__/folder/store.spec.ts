@@ -27,6 +27,8 @@ import {
   fileStore,
   KEPT_REVISIONS,
   LOCK_STALE_MS,
+  withFolderLock,
+  writeAtomic,
 } from '../../src/folder/store.ts'
 
 const made: string[] = []
@@ -1503,4 +1505,19 @@ test('a conflict during the publication puts back only the files the commit rena
   )
   for (const [p, t] of planned)
     assert.equal(readFileSync(join(dir, p), 'utf8'), t, p)
+})
+
+test('two holders of the folder lock in a folder without .culm run one after the other and leave no .culm', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const seen: string[] = []
+  const hold = (n: string) =>
+    withFolderLock(dir, async () => {
+      seen.push(`${n} in`)
+      await writeAtomic(dir, `${n}.txt`, n)
+      seen.push(`${n} out`)
+    })
+  await Promise.all([hold('a'), hold('b')])
+  assert.equal(seen[0]!.split(' ')[0], seen[1]!.split(' ')[0], seen.join())
+  assert.deepEqual(readdirSync(dir).sort(), ['a.txt', 'b.txt'])
 })

@@ -11,6 +11,7 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   stat,
   writeFile,
 } from 'node:fs/promises'
@@ -173,7 +174,18 @@ async function acquireLock(
         if (cur.includes(token)) await rm(lockPath, { force: true })
       }
     } catch (e) {
-      if (code(e) !== 'EEXIST') throw e
+      if (code(e) !== 'EEXIST') {
+        // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS)
+        if (
+          await access(culm).then(
+            () => true,
+            () => false,
+          )
+        )
+          throw e
+        await mkdir(culm, { recursive: true })
+        continue
+      }
     }
     const cur = await readFile(lockPath, 'utf8').catch(() => undefined)
     if (cur === undefined) continue
@@ -204,29 +216,28 @@ async function acquireLock(
   }
 }
 
-/** Runs `fn` while holding `.culm/lock`. Removes `.culm` again if it did not exist beforehand and is empty when done. */
+/** Runs `fn` while holding `.culm/lock`. Removes `.culm` again if it held nothing but a lock beforehand and is empty when done. */
 export async function withFolderLock<T>(
   dir: string,
   fn: () => Promise<T>,
 ): Promise<T> {
   const culm = join(dir, '.culm')
-  const hadCulm = await access(culm).then(
-    () => true,
-    () => false,
+  // a `.culm` holding only another holder's lock and tmp is one that holder made, not the site's
+  const hadCulm = (await readdir(culm).catch(() => [] as string[])).some(
+    n => n !== 'lock' && n !== 'tmp' && !n.startsWith('lock.'),
   )
   const release = await acquireLock(culm, Date.now)
   try {
     return await fn()
   } finally {
-    await release()
-    if (!hadCulm) {
+    // tmp goes while the lock is held: the next holder may write in it
+    if (!hadCulm)
       await rm(join(culm, 'tmp'), { recursive: true, force: true }).catch(
         () => {},
       )
-      const rest = await readdir(culm).catch(() => ['keep'])
-      if (!rest.length)
-        await rm(culm, { recursive: true, force: true }).catch(() => {})
-    }
+    await release()
+    // only if empty: a waiting holder may already have made its lock in it
+    if (!hadCulm) await rmdir(culm).catch(() => {})
   }
 }
 
