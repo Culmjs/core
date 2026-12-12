@@ -967,13 +967,12 @@ test("fonts finding: French text, whose letters Google's latin block holds, give
   assert.deepEqual(at('Łódź'), [[2, 1280, ['a']]])
 })
 
-test('fonts finding: a summary, a busy or done label and a shape label each make the check ask for greek', () => {
+test('fonts finding: a summary and a busy or done label each make the check ask for greek; a shape label, only read aloud, does not', () => {
   const greek = 'Ελλάδα'
   const shown: [string, object][] = [
     ['details', { summary: greek }],
     ['button', { label: 'Go', busy: greek }],
     ['button', { label: 'Go', done: greek }],
-    ['shape', { label: greek }],
   ]
   for (const [kind, props] of shown) {
     const root = page(w(kind as Kind, 'a', [], { props: props as never }))
@@ -987,6 +986,17 @@ test('fonts finding: a summary, a busy or done label and a shape label each make
     assert.deepEqual(hit.nodes, ['a'], JSON.stringify(props))
     assert.match(hit.message, /greek/)
   }
+  const shape = page(w('shape', 'a', [], { props: { label: greek } as never }))
+  assert.deepEqual(
+    only(
+      run([], shape, {
+        doc: docOf(shape, { fonts: ['up:amiri'] }),
+        held: heldFont(undefined),
+      }),
+      'fonts',
+    ),
+    [],
+  )
 })
 
 test('fonts finding: none when a held face covers the script, when the site holds no font of its own, or when the text is Latin', () => {

@@ -52,7 +52,7 @@ const SCRIPTS: Record<
 
 /**
  * Every text a node shows, joined by spaces: a text's runs, a button's label and the words it shows while it works and once done, a field's
- * label, placeholder and choices, a details block's summary, a shape's label, and the strings an instance sets.
+ * label, placeholder and choices, a details block's summary, and the strings an instance sets. An icon's or a shape's label is only read aloud.
  */
 export const textOf = (n: Node): string => {
   const p = n.props ?? {}
@@ -61,7 +61,7 @@ export const textOf = (n: Node): string => {
     : ''
   return [
     runs,
-    n.kind === 'icon' ? '' : p.label, // an icon's label is read aloud, not drawn
+    n.kind === 'icon' || n.kind === 'shape' ? '' : p.label, // an icon's or a shape's label is read aloud (aria-label), not drawn
     p.placeholder,
     p.busy,
     p.done,

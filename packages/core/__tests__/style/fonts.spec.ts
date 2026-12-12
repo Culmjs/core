@@ -278,13 +278,14 @@ test('nfd text finds its scripts', () => {
   assert.ok(scriptsIn('ngôn ngữ'.normalize('NFD')).includes('vietnamese'))
 })
 
-test('textOf reads summary, busy, done, shape labels and instance values', () => {
+test('textOf reads summary, busy, done and instance values, not the label a shape or an icon only says aloud', () => {
   const at = (kind: string, props: object, more: object = {}) =>
     textOf({ id: 'n', kind, name: 'n', slot: {}, props, ...more } as never)
   assert.equal(at('details', { summary: 'Ελλάδα' }), 'Ελλάδα')
   assert.equal(at('button', { label: 'Go', busy: 'Ελλάδα' }), 'Go Ελλάδα')
   assert.equal(at('button', { label: 'Go', done: 'Ελλάδα' }), 'Go Ελλάδα')
-  assert.equal(at('shape', { label: 'Ελλάδα' }), 'Ελλάδα')
+  assert.equal(at('shape', { label: 'Ελλάδα' }), '')
+  assert.equal(at('icon', { label: 'Ελλάδα' }), '')
   assert.equal(
     at('instance', {}, { set: { title: 'Ελλάδα', n: 3, on: true } }),
     'Ελλάδα',
