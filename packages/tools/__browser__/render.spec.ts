@@ -446,6 +446,8 @@ test('a page render reads the held fonts: a held face that covers the text clear
         name: 'Arabic',
         slot: {},
         props: { level: 'p', runs: [{ text: 'مرحبا بالعالم' }] },
+        // set in the held font: the check exempts a system font such as the look's body font
+        style: { base: { font: 'up:amiri' } },
       },
     ],
     { fonts: ['cat:inter', 'up:amiri'] },
