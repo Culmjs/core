@@ -608,7 +608,8 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
   const maxRow = Math.max(0, ...coords.map(c => c.row))
   const boxW = 148
   const boxH = 58
-  const gapX = 56
+  // an edge label sits centred in the gap between columns: the gap fits the longest (11 px mono, 0.6 em a character) with 8 px each side
+  const gapX = Math.max(56, ...g.edges.map(e => (e[2] ?? '').length * 6.6 + 16))
   const gapY = 38
   const pad = 28
   const autoW = pad * 2 + (maxCol + 1) * boxW + maxCol * gapX
@@ -621,6 +622,8 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
     { x: number; y: number; w: number; h: number }
   >()
   const primitives: LoweredPrimitive[] = []
+  // drawn after the nodes, so a box never covers a label
+  const labels: LoweredPrimitive[] = []
 
   // Compute node boxes first so edges route cleanly between borders.
   nodes.forEach((n, i) => {
@@ -655,7 +658,7 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
       markerEnd: true,
     })
     if (lbl) {
-      primitives.push({
+      labels.push({
         kind: 'text',
         text: lbl,
         x: r2(mx),
@@ -713,6 +716,7 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
         fill: subFill,
       })
   }
+  primitives.push(...labels)
   return { view, primitives }
 }
 

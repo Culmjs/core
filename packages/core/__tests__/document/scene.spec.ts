@@ -413,3 +413,50 @@ test('a stamp text that is longer than its path is set smaller, so every charact
     assert.ok(t.size! > 0, `${text.length} at ${view}`)
   }
 })
+
+test('lowerDiagram emits edge labels after node rects', () => {
+  const l = lowerSceneGeometry({
+    type: 'diagram',
+    nodes: [
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+      { id: 'c', label: 'C' },
+    ],
+    edges: [
+      ['a', 'b', 'calls'],
+      ['a', 'c', 'writes'],
+    ],
+  })!
+  const ps = l.primitives
+  const labels = ps.flatMap((p, i) =>
+    p.kind === 'text' && (p.text === 'calls' || p.text === 'writes') ? [i] : [],
+  )
+  const rects = ps.flatMap((p, i) => (p.kind === 'rect' ? [i] : []))
+  assert.equal(labels.length, 2)
+  assert.equal(rects.length, 3)
+  assert.ok(
+    Math.min(...labels) > Math.max(...rects),
+    JSON.stringify({ labels, rects }),
+  )
+})
+
+test('gapX fits the longest edge label', () => {
+  const gap = (lbl: string) => {
+    const l = lowerSceneGeometry({
+      type: 'diagram',
+      nodes: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+      edges: [['a', 'b', lbl]],
+    })!
+    const [a, b] = l.primitives.filter(p => p.kind === 'rect')
+    assert.ok(a?.kind === 'rect' && b?.kind === 'rect')
+    return b.x - (a.x + a.w)
+  }
+  // 11 px mono at the scene's 0.6 em a character
+  const labelWidth = 20 * 11 * 0.6
+  assert.ok(gap('x'.repeat(20)) >= labelWidth + 16, String(gap('x'.repeat(20))))
+  // 6 characters (39.6 px) still fit the 56 px gap; 7 (46.2 px) do not
+  for (const n of [1, 6]) assert.equal(gap('x'.repeat(n)), 56)
+})

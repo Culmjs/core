@@ -226,6 +226,21 @@ function textItems(): Item[] {
         b + win.scrollY,
       ] as Rect,
     }
+    // A halo (an opaque stroke painted under the fill) is what the glyphs sit on: a line it crosses shows only between them.
+    const halo =
+      isSvg &&
+      cs.paintOrder.startsWith('stroke') &&
+      parseFloat(cs.strokeWidth) > 0
+        ? parseColor(cs.stroke)
+        : null
+    if (halo && halo[3] >= 0.999) {
+      items.push({
+        ...common,
+        fg: toHex(fgc.map((v, k) => v * a + halo[k]! * (1 - a))),
+        bg: toHex(halo),
+      })
+      return
+    }
     if (sampled) {
       // A text on a path fills only a band of its box (a ring of words boxes its rings too). Chrome gives each glyph a box: look under the middle of each.
       // shortcut: a stroke that crosses only the head or foot of the glyphs is not seen; take more of each box if something draws one.

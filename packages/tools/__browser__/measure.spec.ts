@@ -612,3 +612,39 @@ test("a stamp's ring text is measured against what is behind its glyphs, not its
     { plain: [], grey: both(4.4), ink: both(1), brand: both(1) },
   )
 })
+
+test('a haloed label on a diagonal edge has no contrast finding', async () => {
+  const d = clone()
+  const diagram = (id: string, row: number, label: string): Node => ({
+    kind: 'shape',
+    id,
+    name: id,
+    slot: {},
+    props: {
+      geometry: {
+        type: 'diagram',
+        nodes: [
+          { id: 'a', label: 'Intake', col: 0, row: 0 },
+          { id: 'b', label: 'Ledger', col: 1, row },
+        ],
+        edges: [['a', 'b', label]],
+      },
+    },
+    style: { base: { width: { n: 1100, unit: 'px' } } },
+  })
+  // a 12-character label once ran under the node boxes; the edge crosses the short one where the check samples
+  d.pages
+    .find(p => p.id === 'home')!
+    .root.children!.push(
+      diagram('flowlong', 2, 'posts ledger'),
+      diagram('flowshort', 1, 'settles'),
+    )
+  const r = await runMeasure(input({ doc: d, pages: ['home'], widths: [1280] }))
+  assert.equal(r.measured.length, 2, JSON.stringify(r.findings))
+  assert.deepEqual(
+    r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0]!.startsWith('flow'))
+      .map(x => [x.nodes[0], x.theme, x.observed]),
+    [],
+  )
+})
