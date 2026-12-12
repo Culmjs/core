@@ -116,7 +116,9 @@ No batch may add, change or remove any node's `required` value, by any operation
 
 A node marked `required: true` may not be in repeated rows or under a show condition, nor carry one (`surface.required`). Removing a marked node, or leaving it with only sample text, is refused with rule `required`, and so is a change that would hide it. The sample-text case comes from the shared plan rule, which has no surface test.
 
-Not covered: moving a marked node into a closed `details`, emptying a marked form, and a block setting that turns a marked form into another kind.
+A marked node inside a `details` that is closed when the page loads (`props.open` not `true` and `foldOn` not `never`) is hidden, so a change that moves it there, adds it there or closes the `details` is refused with rule `required`.
+
+Not covered: emptying a marked form, and a block setting that turns a marked form into another kind.
 
 Surfaces do not run the site rule in [overview.md](../overview.md#required-content-and-text-size). The two refusals above replace it.
 
