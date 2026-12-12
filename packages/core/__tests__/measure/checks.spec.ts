@@ -2758,9 +2758,7 @@ test('fonts finding: adjacent runs in the same font are read together, so a mark
     return only(run([], root, { doc: doc(root), held: thaiHeld() }), 'fonts')
   }
   // a + combining dot below is ạ (vietnamese) once joined
-  assert.deepEqual(got([{ text: 'a' }, { text: '̣' }]), [
-    [2, 1280, ['t']],
-  ])
+  assert.deepEqual(got([{ text: 'a' }, { text: '̣' }]), [[2, 1280, ['t']]])
   assert.deepEqual(got([{ text: 'a' }, { br: true }, { text: '̣' }]), [])
   assert.deepEqual(
     got([{ text: 'a' }, { text: '̣', style: { font: 'up:thai' } }]),
