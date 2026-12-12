@@ -43,7 +43,7 @@ export const beta3 = (name: string): string =>
     'utf8',
   )
 
-/** What beta.5 added to beta.3's base rules: the dark scheme declares itself (fixed, and auto on a dark system), and the form's button follows the look radius. */
+/** What beta.5 and beta.6 added to beta.3's base rules: the dark scheme declares itself (fixed, and auto on a dark system), and the form's button and field control follow the look radius. */
 export const BETA5 = (css: string) =>
   css
     .replace(
@@ -57,6 +57,11 @@ export const BETA5 = (css: string) =>
     .replace(
       'currentColor;border-radius:6px;',
       'currentColor;border-radius:var(--s-radius,6px);',
+    )
+    // beta.6: the field control follows the look radius too
+    .replace(
+      'var(--s-bg));border-radius:6px;',
+      'var(--s-bg));border-radius:var(--s-radius,6px);',
     )
 
 /** The pages of this file with the drawing each is compared in: the mode it compiles in, and the script that brings its run-time markup to the page. */
