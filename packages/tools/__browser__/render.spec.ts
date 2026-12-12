@@ -487,7 +487,10 @@ test('render --id keeps only the findings inside that node, an instance part inc
   })
   const doc = siteWith(
     [
-      card('card', [text('in', 'Low contrast text', faint)]),
+      card('card', [
+        text('in', 'Low contrast text', faint),
+        { ...node('i2', 'instance'), component: 'tile' },
+      ]),
       card('other', [text('out', 'Low contrast elsewhere', faint)]),
       { ...node('i1', 'instance'), component: 'tile' },
     ],
@@ -520,7 +523,8 @@ test('render --id keeps only the findings inside that node, an instance part inc
   assert.equal(await named('card'), 0)
   const all = await ids()
   assert.ok(all.includes('out') && all.includes('in'), all.join())
-  assert.deepEqual(await ids('card'), ['in'])
+  // the instance sits inside card: its part is card's finding
+  assert.deepEqual(await ids('card'), ['i2.part', 'in'])
   assert.deepEqual(await ids('i1'), ['i1.part'])
   assert.deepEqual(await ids('i1.part'), ['i1.part'])
 })

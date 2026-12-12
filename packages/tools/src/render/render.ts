@@ -815,10 +815,10 @@ export async function renderImage(
       'crowded-phone-row',
     ])
     // `--id x` reports x and what is inside it. A block's children are stored as `block.id`, so they are descendants here; an instance's parts
-    // (`x.part`) exist only unrolled, and an id holds no dot of its own, so a dot in a finding's id is scoping.
+    // (`x.part`) exist only unrolled, and an id holds no dot of its own, so a dot in a finding's id is scoping, under x itself or under any instance inside it.
     let within: Set<string> | undefined
     if (input.id) {
-      within = new Set()
+      within = new Set([input.id])
       for (const t of [
         doc.pages.find(p => p.id === pageId)?.root,
         doc.header,
@@ -846,7 +846,7 @@ export async function renderImage(
           (!within ||
             f.nodes.some(
               n =>
-                within.has(n) || n === input.id || n.startsWith(`${input.id}.`),
+                within.has(n) || [...within].some(w => n.startsWith(`${w}.`)),
             ))
         : f.class <= 2,
     )
