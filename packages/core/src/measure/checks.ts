@@ -493,14 +493,14 @@ export function runChecks(input: Input): Finding[] {
       const code = n.kind === 'text' && n.props?.level === 'code'
       const block = set ?? (code ? undefined : role)
       const runs = Array.isArray(n.props?.runs) ? (n.props.runs as Run[]) : []
-      // each run in the font that sets it, the rest of the block's text in the block's; adjacent runs in one font are read as one text, so a mark split from its letter still composes, parted by a font change or a line break
+      // each run in the font that sets it, the rest of the block's text in the block's; adjacent runs in one font are read as one text, so a mark split from its letter still composes, parted by a font change, a line break or a math run (MathML is drawn between them)
       const texts: [string, FontRef | undefined][] = [
         [textOf({ ...n, props: { ...n.props, runs: [] } }), block],
       ]
       let last: [string, FontRef | undefined] | undefined
       for (const r of runs) {
         const f = (!code && r?.style?.font) || block
-        if (r?.br) last = undefined
+        if (r?.br || typeof r?.math === 'string') last = undefined
         else if (last && last[1] === f) last[0] += r?.text ?? ''
         else texts.push((last = [r?.text ?? '', f]))
       }

@@ -2745,7 +2745,7 @@ test('fonts finding: code text with no font of its own is set in the system mono
   )
 })
 
-test('fonts finding: adjacent runs in the same font are read together, so a mark split from its letter still makes it; a font change or a line break parts them', () => {
+test('fonts finding: adjacent runs in the same font are read together, so a mark split from its letter still makes it; a font change, a line break or a math run parts them', () => {
   const doc = (root: Node) =>
     docOf(root, {
       fonts: ['up:amiri', 'up:thai'],
@@ -2760,6 +2760,11 @@ test('fonts finding: adjacent runs in the same font are read together, so a mark
   // a + combining dot below is ạ (vietnamese) once joined
   assert.deepEqual(got([{ text: 'a' }, { text: '̣' }]), [[2, 1280, ['t']]])
   assert.deepEqual(got([{ text: 'a' }, { br: true }, { text: '̣' }]), [])
+  // MathML is drawn between them, so they are not adjacent text
+  assert.deepEqual(
+    got([{ text: 'a' }, { math: '<math><mi>x</mi></math>' }, { text: '̣' }]),
+    [],
+  )
   assert.deepEqual(
     got([{ text: 'a' }, { text: '̣', style: { font: 'up:thai' } }]),
     [],
