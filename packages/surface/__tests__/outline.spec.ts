@@ -1049,7 +1049,7 @@ test('a run of spaces past the limit waits for its first other character, whatev
   assert.deepEqual(streamed([head, spaces, rest]), whole)
 })
 
-test('an op prefix past the limit is read when its id ends, whatever the chunks', () => {
+test('an op-like line indented past the limit is a node line, read the same whatever the chunks', () => {
   const head = 'column.a\n text.t "a" "b"\n'
   const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
   for (const rest of ['-a\nHello\n', '-$a\nHello\n', '-ab$\nHello\n']) {
@@ -1073,7 +1073,7 @@ test('spaces past the limit written one at a time are not read again on each wri
   s.close()
 })
 
-test('a CR inside an op prefix past the limit reads the same whatever the chunks; a CR that ends the line is the line end', () => {
+test('a CR inside an op-like line indented past the limit reads the same whatever the chunks; a CR that ends the line is the line end', () => {
   const head = 'column.a\n text.t "a" "b"\n'
   const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
   for (const rest of ['-a\r$\nHello\n', '-a\r\nHello\n']) {

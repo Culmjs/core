@@ -127,7 +127,7 @@ const hashOnlyPolicy = (html: string) => {
   )
   return viewPolicy({}).replace(
     /script-src [^;]*; style-src [^;]*;/,
-    `script-src 'sha256-${createHash('sha256').update(js).digest('base64')}'; style-src 'self'; report-uri ${SANDBOX}/violation`,
+    `script-src 'sha256-${createHash('sha256').update(js).digest('base64')}'; style-src 'self'; report-uri ${SANDBOX}/violation;`,
   )
 }
 let hashOnly = false
