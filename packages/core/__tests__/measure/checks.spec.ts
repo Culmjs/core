@@ -2765,6 +2765,10 @@ test('fonts finding: adjacent runs in the same font are read together, so a mark
     got([{ text: 'a' }, { math: '<math><mi>x</mi></math>' }, { text: '̣' }]),
     [],
   )
+  // an empty math run renders an empty span: nothing is drawn between them
+  assert.deepEqual(got([{ text: 'a' }, { math: '' }, { text: '̣' }]), [
+    [2, 1280, ['t']],
+  ])
   assert.deepEqual(
     got([{ text: 'a' }, { text: '̣', style: { font: 'up:thai' } }]),
     [],

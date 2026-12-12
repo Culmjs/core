@@ -500,7 +500,8 @@ export function runChecks(input: Input): Finding[] {
       let last: [string, FontRef | undefined] | undefined
       for (const r of runs) {
         const f = (!code && r?.style?.font) || block
-        if (r?.br || typeof r?.math === 'string') last = undefined
+        if (r?.br || r?.math)
+          last = undefined // an empty math run draws nothing between its neighbours
         else if (last && last[1] === f) last[0] += r?.text ?? ''
         else texts.push((last = [r?.text ?? '', f]))
       }
