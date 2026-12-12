@@ -477,13 +477,20 @@ test('donut legend fits its labels', () => {
       t.x + t.text.length * 12 * 0.6 <= 480 + 0.01,
       `${t.text} ends at ${t.x + t.text.length * 12 * 0.6}`,
     )
-  // a short legend keeps the ring where it was
-  const ring = (labels?: string[]) =>
-    lowerSceneGeometry({
-      type: 'chart',
-      chart: 'donut',
-      ...(labels ? { labels } : {}),
-      series: [{ values: [1, 1] }],
-    })!.primitives.find(p => p.kind === 'path')
-  assert.deepEqual(ring(['A', 'B']), ring())
+  // a short legend keeps the ring and the legend where 0.0.1-beta.5 drew them, to the last digit (545 x 240 drifted by 5e-14 when the centre was left + r)
+  const short = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'donut',
+    view: [545, 240],
+    labels: ['A', 'B'],
+    series: [{ values: [1, 1] }],
+  })!.primitives
+  assert.equal(
+    short.find(p => p.kind === 'path')!.d,
+    'M228.9 19.2A100.8 100.8 0 0 1 231.54 220.77L230.38 176.43A56.45 56.45 0 0 0 228.9 63.55Z',
+  )
+  assert.deepEqual(
+    short.filter(p => p.kind === 'rect').map(p => p.x),
+    [355.7, 355.7],
+  )
 })

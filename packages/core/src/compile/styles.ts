@@ -1277,11 +1277,13 @@ export function prepareStyles(
     if (revealed.length)
       css += `@media (min-width:601px) and (min-height:561px){${revealed.map(id => `.s-site:has(.${classOf.get(id)})`).join(',')}{isolation:isolate}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>.s-footer`).join(',')}{position:sticky;bottom:0;z-index:-1;background-color:var(--s-bg)}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>main`).join(',')}{position:relative;background-color:var(--s-bg)}}`
     // side: from 901 px up the header is a sticky left column and the page and footer stack beside it; narrower, the header stays the bar it is.
+    // A column covers nothing above an anchor, so the page's scroll-padding for a header bar is taken back.
     if (sided.length)
       css += `@media (min-width:901px){${sided
         .map(({ id, w }) => {
-          const s = `.s-site:has(.${classOf.get(id)})`
-          return `${s}{display:grid;grid-template-columns:${w}px minmax(0,1fr);grid-template-rows:1fr auto}${s}>.s-header{grid-row:1/3;grid-column:1;position:sticky;top:0;height:100vh;height:100dvh;overflow:auto;align-self:start}${s}>.s-header>*{height:100%}${s}>main{grid-column:2;grid-row:1}${s}>.s-footer{grid-column:2;grid-row:2}`
+          const c = `:has(.${classOf.get(id)})`
+          const s = `.s-site${c}`
+          return `html${c}{scroll-padding-top:0}${s}{display:grid;grid-template-columns:${w}px minmax(0,1fr);grid-template-rows:1fr auto}${s}>.s-header{grid-row:1/3;grid-column:1;position:sticky;top:0;height:100vh;height:100dvh;overflow:auto;align-self:start}${s}>.s-header>*{height:100%}${s}>main{grid-column:2;grid-row:1}${s}>.s-footer{grid-column:2;grid-row:2}`
         })
         .join('')}}`
     // spotlight sits in a ::after under the content, as grain does in a ::before (the glow itself is --s-sp, written by the block's layers)

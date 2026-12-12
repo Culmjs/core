@@ -102,4 +102,18 @@ test('a sticky header sets scroll-padding-top', () => {
   // a focused field or an anchor scrolls into view below the header (6em covers the 57-84 px headers of the examples)
   assert.ok(css(headed).includes('html{scroll-padding-top:6em}'))
   assert.ok(!css(siteWith([text('t', 'x')])).includes('scroll-padding'))
+  // a side header is a column from 901 px up, not a bar over the page, so it takes the allowance back there
+  const sided = css(
+    siteWith([text('t', 'x')], {
+      header: {
+        ...node('hd', 'column', [text('hx', 'Nav')]),
+        style: { base: { side: 240 } },
+      },
+    }),
+  )
+  assert.match(
+    sided,
+    /@media \(min-width:901px\)\{[^@]*html:has\(\.[\w-]+\)\{scroll-padding-top:0\}/,
+  )
+  assert.ok(!css(headed).includes('scroll-padding-top:0'))
 })

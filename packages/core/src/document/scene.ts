@@ -403,7 +403,8 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
     const left = vw * 0.42 - r0
     const labelW = 16 + Math.max(0, ...texts.map(t => t.length)) * 12 * 0.6
     const r = Math.max(20, Math.min(r0, (vw - 26 - labelW - left) / 2))
-    const cx = left + r
+    // the full radius keeps 0.0.1-beta.5's centre to the last digit; left + r drifts in the last bit
+    const cx = r === r0 ? vw * 0.42 : left + r
     const cy = vh * 0.5
     const inner = r * 0.56
     let angle = 0

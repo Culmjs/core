@@ -24,7 +24,7 @@ The document holds the pages and what they share.
 
 A page slug is a site path. It begins with `/`, the home page is exactly `/`, and each segment uses lowercase letters, digits and dashes. `compileSite` reports a problem when no page that is switched on has the slug `/`, and still returns the files, so a preview can show a site that has no home page yet.
 
-On a live page with a header, the header sticks to the top of the window (not in a window under 521 px tall), and the page has `html{scroll-padding-top:6em}`, so an anchor, a focused field or an invalid field the browser scrolls to lands below the header. The header's height is its content's and is not known when the page is built, so 6em is a fixed allowance that covers the headers of the example sites (57 to 84 px); a taller header can still cover the top of what it scrolls to. A page with no header has no such rule.
+On a live page with a header, the header sticks to the top of the window (not in a window under 521 px tall), and the page has `html{scroll-padding-top:6em}`, so an anchor, a focused field or an invalid field the browser scrolls to lands below the header. The header's height is its content's and is not known when the page is built, so 6em is a fixed allowance that covers the headers of the example sites (57 to 84 px); a taller header can still cover the top of what it scrolls to. A side header (`side`) is a column beside the page from 901 px up and covers nothing there, so the page takes the allowance back at those widths (`scroll-padding-top:0`). A page with no header has no such rule.
 
 ### Nodes
 
