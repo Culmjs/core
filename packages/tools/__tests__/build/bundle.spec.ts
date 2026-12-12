@@ -577,6 +577,31 @@ test('dist/_fonts holds only the files of the families the site uses, and their 
   assert.equal(after.manifest.build, before.manifest.build)
 })
 
+test("a used font's font.json is an input of the build, though it is not shipped", async () => {
+  const dir = await withSlab(true)
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok, JSON.stringify(before))
+  // a face's range writes another @font-face rule from the same woff2
+  const p = join(dir, 'fonts/roboto-slab/font.json')
+  const meta = JSON.parse(await readFile(p, 'utf8'))
+  meta.files[0].range = 'U+0000-00FF'
+  await writeFile(p, JSON.stringify(meta))
+  const project = await openProject(dir)
+  const after = await buildSite(project)
+  assert.ok(after.ok, JSON.stringify(after))
+  assert.notEqual(after.manifest.build, before.manifest.build)
+  assert.ok(!after.files.some(n => n.endsWith('font.json')))
+  assert.equal(
+    after.manifest.build,
+    await buildIdentity(
+      project.loaded.doc!,
+      project.loaded.data,
+      project.registry,
+      await buildFiles(project, project.loaded.doc!, project.loaded.data),
+    ),
+  )
+})
+
 test('an up: font with no font.json is refused with the family name', async () => {
   const dir = await copyFixture('site-basic')
   const p = join(dir, 'site.json')

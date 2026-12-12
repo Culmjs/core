@@ -38,7 +38,7 @@ const exists = (p: string) =>
   )
 
 /**
- * What a build hashes of the project's files besides its packages: the files it ships from assets/ and fonts/ (see `shipped`) and every
+ * What a build hashes of the project's files besides its packages: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`) and every
  * islands/*.js, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
  * so it is the one of `culm build`. `doc` is compiled to see which fonts it uses. Links that leave the project are not read.
  */
@@ -51,7 +51,7 @@ export async function buildFiles(
 ) {
   const { hashes } = await media(project.dir)
   const site = compileSite(doc, siteOptions(project, hashes, data))
-  return [...shipped(site.files, hashes), ...(await islandHashes(project.dir))]
+  return [...hashed(site.files, hashes), ...(await islandHashes(project.dir))]
 }
 
 /** The options `compileSite` gets for a folder site: build, the dev server and `buildFiles` compile alike. */
@@ -239,6 +239,23 @@ const shipped = <T extends { path: string }>(
   })
 }
 
+/** What the build identity hashes of assets/ and fonts/: what it ships, and the font.json of each used family, which is not shipped but writes the @font-face rules. */
+const hashed = <T extends { path: string }>(
+  files: { path: string; content: string }[],
+  hashes: T[],
+): T[] => {
+  const dirs = new Set([...wantedFonts(files)].map(f => posix.dirname(f)))
+  return [
+    ...shipped(files, hashes),
+    ...hashes.filter(
+      ({ path }) =>
+        path.startsWith('fonts/') &&
+        posix.basename(path) === 'font.json' &&
+        dirs.has(posix.dirname(path.slice(6))),
+    ),
+  ]
+}
+
 /** The file and line of the first source file whose text holds `needle`. */
 const whereIn = (loaded: Pick<Loaded, 'files'>) => (needle: string) => {
   for (const f of loaded.files) {
@@ -419,14 +436,14 @@ export async function buildSite(
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
   problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   if (problems.length) return { ok: false, problems }
-  // the hashed set is the copied set
+  // the copied set; the hashed set adds each used font's font.json
   const sent = shipped(site.files, hashes)
 
   const manifest: Manifest = {
     ...site.manifest,
     // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
     build: await buildIdentity(doc, loaded.data, registry, [
-      ...sent,
+      ...hashed(site.files, hashes),
       ...(await islandHashes(dir)),
       // every file of a package the site uses is an input too, so another approved version is another build
       ...[...usedPackages(doc, loaded, registry, held)].flatMap(name =>
