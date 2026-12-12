@@ -28,7 +28,9 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_PATH,
 } from '../scripts/index.ts'
-import { checkedSite } from '../validate/validate.ts'
+import { checkedCore } from '../validate/validate.ts'
+import type { SiteChecks } from '../validate/common.ts'
+import { SITE } from '../validate/siteChecks.ts'
 import {
   BUDGETS,
   byteLength,
@@ -172,12 +174,22 @@ export function checkedInput(
   options: CompileOptions,
   surface?: SurfaceProfile,
 ) {
+  return checkedInputWith(doc, options, surface, SITE)
+}
+
+/** `checkedInput` with the site's checks given: `compileSurface` passes none. */
+export function checkedInputWith(
+  doc: SiteDocument,
+  options: CompileOptions,
+  surface: SurfaceProfile | undefined,
+  site: SiteChecks | undefined,
+) {
   const { registry, data } = options
   const bad = [
     ...optionProblems(options),
     ...alternateProblems(options.alternates, doc),
   ]
-  const checked = checkedSite(doc, registry, surface)
+  const checked = checkedCore(doc, registry, surface, site)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
   const rows =

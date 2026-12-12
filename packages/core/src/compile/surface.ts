@@ -13,7 +13,7 @@ import type { HtmlNode } from './html.ts'
 import type { Links } from './links.ts'
 import { countElements } from './live.ts'
 import {
-  checkedInput,
+  checkedInputWith,
   cutProblems,
   failed,
   fontsOf,
@@ -123,7 +123,7 @@ export function compileSurface(
         },
       }),
     }
-    const checked = checkedInput(doc, given, profile)
+    const checked = checkedInputWith(doc, given, profile, undefined)
     if (checked.problems.length) return refused(checked.problems)
     const site = checked.doc
     const page = site.pages[0]!

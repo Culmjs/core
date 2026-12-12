@@ -15,12 +15,19 @@ import { isObj, SLUG_RE } from '../document/rules.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { isFontRef } from '../style/fonts.ts'
-import { diagnosticId, fieldsOf, isStr, oneOf } from './common.ts'
+import {
+  diagnosticId,
+  fieldsOf,
+  isStr,
+  oneOf,
+  type SiteChecks,
+} from './common.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
 import { checkShown } from './required.ts'
 import { checkTrees } from './tree.ts'
 import { siteActionProblems, surfaceProblems } from './surface.ts'
 import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
+import { SITE } from './siteChecks.ts'
 
 export const TOP_KEYS = fieldsOf<SiteDocument>({
   schemaVersion: true,
@@ -131,15 +138,28 @@ export function validateSite(
   return checkedSite(doc, registry, surface).problems
 }
 
-/** Build consumes this private projection instead of running a checked factory again after expansion. */
+/** Build consumes this private projection instead of running a checked factory again after expansion. Runs the site's own checks too. */
 export function checkedSite(
   doc: unknown,
   registry: Registry,
   surface?: SurfaceProfile,
 ) {
+  return checkedCore(doc, registry, surface, SITE)
+}
+
+/** `checkedSite` with the site's checks given: a surface's path passes none. */
+export function checkedCore(
+  doc: unknown,
+  registry: Registry,
+  surface: SurfaceProfile | undefined,
+  site: SiteChecks | undefined,
+) {
   const out: Problem[] = []
   try {
-    return { ...checkDocument(doc, registry, out, surface), problems: out }
+    return {
+      ...checkDocument(doc, registry, out, surface, site),
+      problems: out,
+    }
   } catch {
     out.push({
       code: 'INVALID_DOCUMENT',
@@ -153,7 +173,8 @@ export function checkDocument(
   doc: unknown,
   registry: Registry,
   out: Problem[],
-  surface?: SurfaceProfile,
+  surface: SurfaceProfile | undefined,
+  site: SiteChecks | undefined,
 ) {
   const effects = checkedRegistrations(registry, out)
   const beforeDocument = out.length
@@ -370,6 +391,7 @@ export function checkDocument(
     registry,
     out,
     new Map([...effects].map(([name, d]) => [name, d.settings])),
+    site,
   )
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return

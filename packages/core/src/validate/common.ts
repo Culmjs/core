@@ -15,6 +15,9 @@ import {
 import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
+import type { checkApp, imageOriginProblems } from './app.ts'
+import type { checkComposedMotions, checkMotion } from './motion.ts'
+import type { postNameProblems, toolProblems } from './tools.ts'
 
 export type Obj = Record<string, unknown>
 export const isStr = (v: unknown, max = 200): v is string =>
@@ -54,8 +57,18 @@ export type Tree = {
   entries: Entry[]
   comp?: Component
 }
+/** The checks only a site runs. Its entry points pass `SITE` (`siteChecks.ts`); a surface passes none, so the client bundle leaves them out. */
+export type SiteChecks = {
+  checkMotion?: typeof checkMotion
+  checkComposedMotions?: typeof checkComposedMotions
+  toolProblems?: typeof toolProblems
+  postNameProblems?: typeof postNameProblems
+  checkApp?: typeof checkApp
+  imageOriginProblems?: typeof imageOriginProblems
+}
 export type Ctx = {
   reg: Registry
+  site?: SiteChecks
   effects: Map<Node, Motion>
   gpuSettings: ReadonlyMap<string, ShaderSettings>
   kinds: ReadonlyMap<string, KindSpec>

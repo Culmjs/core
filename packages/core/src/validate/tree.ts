@@ -271,6 +271,7 @@ export function checkTrees(
   reg: Registry,
   out: Problem[],
   gpuSettings: Ctx['gpuSettings'],
+  site: Ctx['site'],
 ) {
   const look = doc.look
   let styles: SiteStyles
@@ -286,6 +287,7 @@ export function checkTrees(
   }
   const c: Ctx = {
     reg,
+    site,
     effects: new Map(),
     gpuSettings,
     kinds: reg.kinds(),
