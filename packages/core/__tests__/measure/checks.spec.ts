@@ -2744,3 +2744,26 @@ test('fonts finding: code text with no font of its own is set in the system mono
     [[2, 1280, ['c']]],
   )
 })
+
+test('fonts finding: adjacent runs in the same font are read together, so a mark split from its letter still makes it; a font change or a line break parts them', () => {
+  const doc = (root: Node) =>
+    docOf(root, {
+      fonts: ['up:amiri', 'up:thai'],
+      look: { ...LOOK, bodyFont: 'up:amiri' },
+    })
+  const runs = (r: object[]) =>
+    page(text('t', '', { props: { level: 'p', runs: r } as never }))
+  const got = (r: object[]) => {
+    const root = runs(r)
+    return only(run([], root, { doc: doc(root), held: thaiHeld() }), 'fonts')
+  }
+  // a + combining dot below is ạ (vietnamese) once joined
+  assert.deepEqual(got([{ text: 'a' }, { text: '̣' }]), [
+    [2, 1280, ['t']],
+  ])
+  assert.deepEqual(got([{ text: 'a' }, { br: true }, { text: '̣' }]), [])
+  assert.deepEqual(
+    got([{ text: 'a' }, { text: '̣', style: { font: 'up:thai' } }]),
+    [],
+  )
+})
