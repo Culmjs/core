@@ -93,7 +93,7 @@ import {
 } from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
-import { drawsTool, lowerTools, toolMarks } from './tools.ts'
+import { lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
 
 export type CompileOptions = {
@@ -882,13 +882,6 @@ export function build(
   const base = (every: boolean) =>
     baseCss(every ? new Set(BASE_GROUPS) : baseGroups(site))
   const every = !!(hasIslands || hostScripts.length || (tools && agent))
-  // what a build would add to a measured page, which loads no script: the groups its islands and tool table ask for, and the tools css
-  const built =
-    p.ids &&
-    (every ||
-      usedIslands(site, p.islands).length > 0 ||
-      usedFrames(site, p.islands).length > 0 ||
-      (!!asked && drawsTool(site, toolPlans(doc, options.registry, page.id))))
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     base(every) +
@@ -1036,16 +1029,14 @@ export function build(
     }
   }
 
+  // a measured page holds still and loads no script; it reports the css and scripts a build of it ships, which only building it gives exactly
+  const twin = p.ids
+    ? build(doc, page, { ...options, mode: 'live' }, effects)
+    : undefined
+  if (twin && !twin.ok) return twin
   const stats: PageStats = {
     bytes: byteLength(html),
-    // a measured page counts the css a build would add, so its figure is the build's
-    styleBytes:
-      byteLength(css) +
-      (p.ids
-        ? byteLength(base(built)) -
-          byteLength(base(every)) +
-          (hasToolEntry ? byteLength(TOOLS_CSS) : 0)
-        : 0),
+    styleBytes: byteLength(css),
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
@@ -1086,6 +1077,11 @@ export function build(
     depth: p.depth,
     ...(gpu && { gpuData: gpu.stats }),
   }
+  if (twin)
+    Object.assign(stats, {
+      styleBytes: twin.stats.styleBytes,
+      scriptBytes: twin.stats.scriptBytes,
+    })
   return {
     ok: true,
     html,

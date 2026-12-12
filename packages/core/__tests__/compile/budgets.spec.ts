@@ -6,7 +6,10 @@ import {
   checkBudgets,
   type PageStats,
 } from '../../src/compile/budgets.ts'
-import { optionProblems } from '../../src/compile/page.ts'
+import { compilePage, optionProblems } from '../../src/compile/page.ts'
+import type { Node, SiteDocument } from '../../src/index.ts'
+import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { counter, island, packageRegistry } from '../islandKit.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import {
   ISLANDS_SCRIPT,
@@ -227,4 +230,76 @@ test('limits are checked as a compile option', () => {
     'css',
   ])
     assert.deepEqual(refused(bad), ['limits'], JSON.stringify(bad))
+})
+
+test('measure-mode budgets equal live-mode budgets', () => {
+  const pulse = {
+    ...node('p', 'box', []),
+    style: { base: { pulse: { kind: 'ping', ms: 1800 } } },
+  } as Node
+  const drift = {
+    ...node('d', 'box', []),
+    props: {
+      pattern: { tile: 'dots', color: 'brand', strength: 40, drift: 'x' },
+    },
+  } as Node
+  // a pulse on the moving block: the motion css reads which classes pulse
+  const motion = {
+    ...node('hero', 'column', [text('title', 'Reed Ledger')]),
+    style: pulse.style,
+    motion: {
+      trigger: 'enter-view',
+      steps: [
+        {
+          target: 'self',
+          from: { opacity: 0, yPx: 16 },
+          to: { opacity: 1, yPx: 0 },
+          durationMs: 400,
+          ease: 'ease-out',
+        },
+      ],
+    },
+  } as Node
+  const framed = packageRegistry(counter())
+  // one module past what the app scripts leave, on a page that swaps (nav)
+  const big = packageRegistry(
+    counter({
+      module: `export default function mount(el){el.textContent="${'x'.repeat(12_000)}"}`,
+      budget: 20_000,
+    }),
+  )
+  const pages: [string, SiteDocument, ReturnType<typeof sampleRegistry>][] = [
+    ['pulse', siteWith([pulse]), sampleRegistry()],
+    ['drift', siteWith([drift]), sampleRegistry()],
+    ['motion', siteWith([motion]), sampleRegistry()],
+    ['framed island only', siteWith([island('a')]), framed],
+    [
+      'app scripts over budget',
+      siteWith([island('a')], { navigation: 'swap' }),
+      big,
+    ],
+  ]
+  const links = { page: (s: string) => s, file: (id: string) => `/f/${id}` }
+  const APP = ['live', 'nav', 'islands', 'pointer', 'tools', 'frame', 'modules']
+  const differ: string[] = []
+  for (const [name, doc, registry] of pages) {
+    const [live, measured] = (['live', 'measure'] as const).map(mode => {
+      const r = compilePage(doc, 'home', { registry, links, mode })
+      assert.ok(r.ok, `${name} ${mode}: ${JSON.stringify(!r.ok && r.problems)}`)
+      return {
+        styleBytes: r.stats.styleBytes,
+        app: Object.fromEntries(
+          Object.entries(r.stats.scriptBytes).filter(([k]) => APP.includes(k)),
+        ),
+        over: r.problems.some(p => p.path === 'appScripts'),
+      }
+    })
+    if (JSON.stringify(measured) !== JSON.stringify(live))
+      differ.push(
+        `${name}: measured ${JSON.stringify(measured)}, live ${JSON.stringify(live)}`,
+      )
+    if (name === 'app scripts over budget' && !(live.app.nav && live.over))
+      differ.push(`${name}: live is not over, or does not swap`)
+  }
+  assert.deepEqual(differ, [])
 })
