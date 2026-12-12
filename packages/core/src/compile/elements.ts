@@ -21,6 +21,7 @@ import {
 } from '../document/listTools.ts'
 import { isSample } from '../document/samples.ts'
 import { tabInfo } from '../document/tabs.ts'
+import { styleHidden } from '../document/visibility.ts'
 import { shownOn } from '../layout/placement.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
@@ -347,9 +348,11 @@ function draw(
         ? domId(w.id)
         : undefined,
     ...dataAttrs(w, ctx),
-    // the Markdown twin leaves out a node the style hides in every state (not `data-s-`: that prefix is a state's and loads the states script)
+    // the Markdown twin leaves out a node the style hides on every layout, as the page loads (not `data-s-`: that prefix is a state's and loads the states script)
     'data-tw-hidden':
-      mode === 'live' && !ctx.surface && w.style?.base?.hidden === true
+      mode === 'live' &&
+      !ctx.surface &&
+      LAYOUT_WORDS.every(l => styleHidden(w.style, l))
         ? true
         : undefined,
     ...ctx.tabs?.get(w.id),

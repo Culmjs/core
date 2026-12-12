@@ -388,7 +388,7 @@ test('writeMarkdown parts separate inline elements in a block, and not the runs 
   )
 })
 
-/** The twin of the home page of a site holding `children`; `rows` is how many `items` rows the data has. */
+/** The twin of the home page of a site holding `children`; `n` is how many `items` rows the data has. */
 function twinOf(children: Node[], n = 0): string {
   const items = Array.from({ length: n }, (_, i) => ({
     title: `Row ${i + 1}`,
@@ -444,7 +444,31 @@ test('a node hidden by style.base.hidden is not in the twin, a state that would 
     text('t', 'Shown words'),
     gone('a'),
     gone('b', { style: { base: { hidden: true }, dark: { hidden: false } } }),
+    {
+      ...node('h', 'column', [
+        gone('c', {
+          style: {
+            base: { hidden: true },
+            when: [{ state: 'v', is: 'on', decl: { hidden: false } }],
+          },
+        }),
+      ]),
+      state: [{ name: 'v', values: ['on', 'off'], initial: 'off' }],
+    },
   ])
   assert.match(md, /Shown words/)
   assert.doesNotMatch(md, /Gone/)
+})
+
+test('a node hidden in the base and shown on the tablet or the phone is in the twin', () => {
+  const md = twinOf([
+    text('a', 'Tablet words', {
+      style: { base: { hidden: true }, tablet: { hidden: false } },
+    }),
+    text('b', 'Phone words', {
+      style: { base: { hidden: true }, phone: { hidden: false } },
+    }),
+  ])
+  assert.match(md, /Tablet words/)
+  assert.match(md, /Phone words/)
 })
