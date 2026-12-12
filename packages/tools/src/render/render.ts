@@ -832,10 +832,10 @@ export async function renderImage(
           ],
         }
       clip = box
-      // a repeated row: the measurements name its nodes by their template's id, so the other copies of the row's nodes are left out of them
+      // a repeated row: the measurements name its nodes by their template's id, so the other copies of the row's nodes, and of its parents, are left out of them
       if (input.id.includes('~'))
         await page.evaluate(
-          `(() => { const n = e => e.getAttribute('data-id').replace(/~[^.~]+/g, ''); const all = Array.from(document.querySelectorAll('[data-id]')); const row = all.find(e => e.getAttribute('data-id') === ${JSON.stringify(input.id)}); const mine = new Set([row, ...row.querySelectorAll('[data-id]')].map(n)); for (const e of all) if (!row.contains(e) && mine.has(n(e))) e.setAttribute('data-culm-skip', '') })()`,
+          `(() => { const n = e => e.getAttribute('data-id').replace(/~[^.~]+/g, ''); const all = Array.from(document.querySelectorAll('[data-id]')); const row = all.find(e => e.getAttribute('data-id') === ${JSON.stringify(input.id)}); const keep = new Set([row, ...row.querySelectorAll('[data-id]')]); for (let a = row.parentElement?.closest('[data-id]'); a; a = a.parentElement?.closest('[data-id]')) keep.add(a); const mine = new Set([...keep].map(n)); for (const e of all) if (!keep.has(e) && mine.has(n(e))) for (const x of [e, ...e.querySelectorAll('[data-id]')]) x.setAttribute('data-culm-skip', '') })()`,
         )
     }
 

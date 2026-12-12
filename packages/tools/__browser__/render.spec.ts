@@ -591,3 +591,32 @@ test('render --id <template>~N keeps only the findings measured on row N', async
   // the list holds both rows, so it keeps row 1's findings, as a page render does
   assert.deepEqual(await run('plist'), all)
 })
+
+test('render --id <child>~N measures the parents in its own row alone, so a merged copy of them hides no overflow', async () => {
+  // a row of 80px items, each holding a 120px title: every title overflows its own item
+  const list = projectsList()
+  list.style = { base: { direction: 'row' } }
+  const item = list.children![0]!
+  item.style = { base: { width: { n: 80, unit: 'px' } } }
+  item.children![0]!.style = { base: { width: { n: 120, unit: 'px' } } }
+  const doc = siteWith([list])
+  const data = {
+    rows: {
+      projects: [
+        { title: 'One', kind: 'a' },
+        { title: 'Two', kind: 'b' },
+      ],
+    },
+  }
+  const checks = async (id: string) => {
+    const r = await renderImage(
+      { page: 'home', id, size: '800x600' },
+      { doc, data, registry: sampleRegistry(), browser, lenient: true },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.findings.map(f => f.check)
+  }
+  assert.ok((await checks('plistitem~0')).includes('overflow'))
+  // with both item copies kept, the merged 160px parent held the 120px title
+  assert.ok((await checks('plisttitle~0')).includes('overflow'))
+})
