@@ -64,7 +64,6 @@ import {
 import { checkIsland, islandBad } from './islands.ts'
 import { postNameProblems, toolProblems } from './tools.ts'
 import { checkStates, checkTabs, stateIn } from './states.ts'
-import { checkComposedMotions, checkMotion } from './motion.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
   appScope,
@@ -379,7 +378,7 @@ export function checkTrees(
     return hit
   }
   checkComposedTrees(c, trees, composed)
-  checkComposedMotions(c, trees, doc.fonts, doc.look.dark, composed)
+  c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
   // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
   const authored = new Map(
@@ -1744,7 +1743,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   checkStates(c, t, e, say)
   checkLive(c, t, e, say)
   checkIsland(c, t, e, say, (f, v, k) => propBad(c, f, v, k, refs))
-  checkMotion(c, t, e)
+  c.site?.checkMotion?.(c, e)
+  unitHoverSplit(c, e)
 
   checkData(c, e, spec, refs, say)
 
@@ -1962,4 +1962,25 @@ export function checkPlacement(
     )
       say('Wrap text needs media inside a content group.', 'placement')
   }
+}
+
+/** The units a per-unit hover styles exist only once a motion splits the text. A surface runs this too: it has no rule of its own for `unitHover`. */
+function unitHoverSplit(c: Ctx, e: Entry): void {
+  const st: unknown = e.w.style
+  if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
+  const m: unknown = e.w.motion
+  const steps: unknown =
+    isObj(m) && Object.hasOwn(m, 'steps')
+      ? m.steps
+      : (c.effects.get(e.w) as { steps?: unknown } | undefined)?.steps
+  if (
+    !Array.isArray(steps) ||
+    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
+  )
+    add(
+      c,
+      e.w,
+      'A per-unit hover needs a motion that splits this text into letters or words.',
+      'style.base.unitHover',
+    )
 }

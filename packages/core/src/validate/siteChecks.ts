@@ -1,4 +1,5 @@
 import type { SiteChecks } from './common.ts'
+import { checkComposedMotions, checkMotion } from './motion.ts'
 
 /** The site's own checks. Imported by the site's entry points only (`checkedSite`, `plan`, `checkedInput`), never on a surface's path. */
-export const SITE: SiteChecks = {}
+export const SITE: SiteChecks = { checkMotion, checkComposedMotions }

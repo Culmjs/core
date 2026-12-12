@@ -15,8 +15,13 @@ const BASELINE = JSON.parse(
   ),
 ) as { from: string; probes: Record<string, Result> }
 
-/** The probes whose answer may differ from the baseline, and what it is now. Each is refused before and after. */
-const CHANGED: Record<string, Result> = {}
+/** The site checker's own problems that no longer follow a surface's refusal, by probe. The surface's problems stay. */
+const DROPPED: Record<string, string[]> = {
+  'motion not an object': ['Motion must be an object.'],
+  'motion with a bad trigger': ['This motion trigger is not valid.'],
+}
+/** Probes refused in other words now, and their whole answer. */
+const REWORDED: Record<string, Result> = {}
 
 test('client.js refuses what it refused at d2ebe8d3, with the same problems', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-parity-'))
@@ -26,9 +31,24 @@ test('client.js refuses what it refused at d2ebe8d3, with the same problems', as
     const got = runProbes((await import(pathToFileURL(file).href)) as Client)
     assert.deepEqual(Object.keys(BASELINE.probes), Object.keys(PROBES))
     for (const [name, was] of Object.entries(BASELINE.probes)) {
-      const now = CHANGED[name]
-      if (now) assert.equal(was.ok || now.ok, false, `${name} stays refused`)
-      assert.deepEqual(got[name], now ?? was, name)
+      const gone = DROPPED[name] ?? []
+      const want = REWORDED[name] ?? {
+        ok: was.ok,
+        problems: was.problems.filter(
+          p => !gone.includes((p as { message: string }).message),
+        ),
+      }
+      // each entry above names a refused probe and a problem it held
+      if (gone.length || REWORDED[name])
+        assert.ok(!was.ok && !want.ok && want.problems.length, name)
+      assert.equal(
+        want.problems.length,
+        REWORDED[name]
+          ? want.problems.length
+          : was.problems.length - gone.length,
+        name,
+      )
+      assert.deepEqual(got[name], want, name)
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
