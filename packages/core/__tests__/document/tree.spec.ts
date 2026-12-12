@@ -82,6 +82,11 @@ test('a #top link keeps meaning the page top; #other follows its node; a trigger
   assert.equal((back.props!.link as { url: string }).url, '#top')
   assert.equal((back.props!.viewAll as { url: string }).url, '#footer.faq')
   assert.equal((back.on![0].do as { scrollTo: string }).scrollTo, 'footer.top')
+  // a trigger's goTo is a link too: #top stays the page top
+  const go = t('sec', 'column', [t('top', 'text'), t('up', 'button')])
+  go.children![1].on = [{ on: 'click', do: { goTo: { url: '#top' } } }] as never
+  const moved = blockIds('footer', go).children![1]
+  assert.deepEqual((moved.on![0].do as { goTo: unknown }).goTo, { url: '#top' })
 })
 
 test('a copied block never shares a style object between nodes', () => {
