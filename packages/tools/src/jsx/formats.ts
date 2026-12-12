@@ -130,6 +130,15 @@ export function sourceElements(
     }
     const attr = (k: string, val: unknown) =>
       el.attrs.set(k, { at: start, value: val })
+    // a layered style's state layers and an explicit `states` are one attribute: they merge, and a layer in both is refused
+    const addStates = (s: Record<string, unknown>) => {
+      const was = el.attrs.get('states')?.value
+      if (!isObj(was)) return attr('states', s)
+      for (const l of Object.keys(s))
+        if (Object.hasOwn(was, l))
+          bad(`The state layer "${l}" is given twice, in style and in states.`)
+      attr('states', { ...was, ...s })
+    }
     for (const [k, val] of Object.entries(v)) {
       if (k === 'kind' || k === 'type') continue
       if (k === 'text' || (k === 'children' && typeof val === 'string')) {
@@ -149,8 +158,9 @@ export function sourceElements(
           if (layer === 'when' || STATE_LAYERS.includes(layer))
             states[layer] = d
           else attr(layer === 'base' ? 'style' : layer, d)
-        if (Object.keys(states).length) attr('states', states)
-      } else attr(k, val)
+        if (Object.keys(states).length) addStates(states)
+      } else if (k === 'states' && isObj(val)) addStates(val)
+      else attr(k, val)
     }
     return [el]
   }

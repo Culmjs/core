@@ -994,3 +994,43 @@ test('a compact style with only a focal point, or only layers, or only when, is 
   })
   assert.deepEqual(style('wh'), { when })
 })
+
+test('a compact layered style and explicit states merge, in either order; one layer in both is refused', async () => {
+  const { call, store } = await connect([], true)
+  const find = (n: Node, id: string): Node | undefined =>
+    n.id === id ? n : n.children?.map(c => find(c, id)).find(Boolean)
+  const button = (id: string, first: 'style' | 'states', states: object) => {
+    const style = { base: { color: '#ff0000' }, focus: { color: '#0000ff' } }
+    return {
+      op: 'insert',
+      node: {
+        kind: 'button',
+        id,
+        label: 'Go',
+        ...(first === 'style' ? { style, states } : { states, style }),
+      },
+    }
+  }
+  const pressed = { pressed: { opacity: 0.5 } }
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [button('a', 'style', pressed), button('b', 'states', pressed)],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  const root = (await store.get('s', 1))!.pages[0]!.root
+  for (const id of ['a', 'b']) {
+    const style = find(root, id)!.style as Record<
+      string,
+      Record<string, unknown>
+    >
+    assert.equal(style.base?.color, '#ff0000', id)
+    assert.equal(style.focus?.color, '#0000ff', id)
+    assert.equal(style.pressed?.opacity, 0.5, id)
+  }
+  const twice = await call('write', {
+    baseRevision: 1,
+    ops: [button('c', 'style', { focus: { color: '#00ff00' } })],
+  })
+  assert.equal(twice.error, true)
+  assert.match(JSON.stringify(twice.json), /focus/)
+})
