@@ -104,7 +104,7 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 | navigation         | 2,381 |   2,500 |
 | islands (+broker)  | 2,761 |   3,500 |
 | pointer (`track`)  | 1,036 |   1,500 |
-| tools (list tools) | 3,703 |   4,500 |
+| tools (list tools) | 3,717 |   4,500 |
 | a frame's runtime  |   714 |       - |
 
 The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,955 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,539 by the build's own page figures (5,099 + 2,381 + 2,761 + 584 for the two modules, counted after they are minified, + 714), 461 under the ceiling; the items and account pages are 10,650.
