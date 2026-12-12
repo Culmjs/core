@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { find } from '@culmjs/core'
 import type { Problem } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
@@ -875,8 +876,8 @@ test('a bad line refuses its section and the lines below it, once, and the next 
   const u = unnamed.stream({ spelling: 'outline' })
   u.write('column.a\n text A\n -$1\n text B\nZ\n')
   u.close()
-  // column.a, text A and the swallowed text B are counted; the bad line is not
-  assert.ok(JSON.stringify(unnamed.state().document).includes('"n4"'))
+  // column.a, text A, the bad line and the swallowed text B are counted
+  assert.ok(JSON.stringify(unnamed.state().document).includes('"n5"'))
 })
 
 test('a line over the length limit refuses its section too, and the section below it', () => {
@@ -898,6 +899,19 @@ test('a line over the length limit refuses its section too, and the section belo
   const doc = JSON.stringify(mine.state().document)
   assert.ok(!doc.includes('Revenue') && !doc.includes('Later'))
   assert.ok(doc.includes('Fine'))
+})
+
+test('non-ascii text after a kind says to quote', () => {
+  for (const src of [
+    'h2 Φιλοσοφία\n',
+    'text École\n',
+    'text Литература\n',
+    'text नमस्ते\n',
+  ]) {
+    const m = messages(run(src))
+    assert.equal(m.length, 1, src)
+    assert.ok(m[0]!.endsWith(QUOTES), `${src} ${m[0]}`)
+  }
 })
 
 test('a line the decoder cannot read is refused with its own reason, not read as JSON', () => {
@@ -996,6 +1010,36 @@ test('in a dropped section an over-long line is read as a short one would be: a 
   assert.deepEqual(long, short)
 })
 
+test('in a dropped section an over-long indented op-like line is dropped and counted, and removes nothing, whatever the chunks', () => {
+  const src =
+    'column.a\n text.t "a" "b"\n  -hero' +
+    ' '.repeat(MAX_REQUEST_CHARS) +
+    '\nHello\n'
+  const read = (cut: number) => {
+    const { surface, stream } = holding('hero', 'Welcome')
+    const r = [
+      ...stream.write(src.slice(0, cut)).lines,
+      ...stream.write(src.slice(cut)).lines,
+      ...stream.close().lines,
+    ]
+    assert.ok(find(surface.state().document.pages[0]!.root, 'hero'))
+    return {
+      codes: codes({ lines: r }),
+      doc: JSON.stringify(surface.state().document),
+    }
+  }
+  const whole = read(src.length)
+  // the section's one refusal, then Hello (line 4) applies; the long line is dropped with its section
+  assert.deepEqual(whole.codes, [
+    [2, 'INVALID_OPERATION'],
+    [4, true],
+  ])
+  // the unnamed Hello is n4: column.a, text.t and the long line are counted before it
+  assert.ok(whole.doc.includes('"n4"'))
+  for (const cut of [10, 40, 60, 100, 5000, src.length - 8])
+    assert.deepEqual(read(cut), whole, String(cut))
+})
+
 test('a run of spaces past the limit waits for its first other character, whatever the chunks', () => {
   const head = 'column.a\n text.t "a" "b"\n'
   const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
@@ -1005,7 +1049,7 @@ test('a run of spaces past the limit waits for its first other character, whatev
   assert.deepEqual(streamed([head, spaces, rest]), whole)
 })
 
-test('an op prefix past the limit is read when its id ends, whatever the chunks', () => {
+test('an op-like line indented past the limit is a node line, read the same whatever the chunks', () => {
   const head = 'column.a\n text.t "a" "b"\n'
   const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
   for (const rest of ['-a\nHello\n', '-$a\nHello\n', '-ab$\nHello\n']) {
@@ -1029,7 +1073,7 @@ test('spaces past the limit written one at a time are not read again on each wri
   s.close()
 })
 
-test('a CR inside an op prefix past the limit reads the same whatever the chunks; a CR that ends the line is the line end', () => {
+test('a CR inside an op-like line indented past the limit reads the same whatever the chunks; a CR that ends the line is the line end', () => {
   const head = 'column.a\n text.t "a" "b"\n'
   const spaces = ' '.repeat(MAX_REQUEST_CHARS + 1)
   for (const rest of ['-a\r$\nHello\n', '-a\r\nHello\n']) {
@@ -1050,4 +1094,49 @@ test('a line past the limit is refused with the length received when it was read
   const l = r.lines[0]!
   assert.ok(!l.ok)
   assert.equal(l.problems[0]!.measured, MAX_REQUEST_CHARS + 100)
+})
+
+/** A surface that already holds a text node `id`, and an outline stream over it. */
+const holding = (id: string, value: string) => {
+  const surface = make({ id: 's' })
+  assert.ok(surface.apply([text(id, value)]).ok)
+  return { surface, stream: surface.stream({ spelling: 'outline' }) }
+}
+const textOf = (surface: ReturnType<typeof make>, id: string) =>
+  JSON.stringify(find(surface.state().document.pages[0]!.root, id)?.props?.runs)
+
+test('an indented op line never removes a live node: it is text, refused with the quote hint', () => {
+  const { surface, stream } = holding('hero', 'Welcome')
+  const r = [
+    ...stream.write('column\n  -hero\n').lines,
+    ...stream.close().lines,
+  ]
+  assert.ok(find(surface.state().document.pages[0]!.root, 'hero'))
+  assert.deepEqual(codes({ lines: r }), [[2, 'INVALID_OPERATION']])
+  assert.ok(messages({ lines: r })[0]!.endsWith(QUOTES))
+})
+
+test('an indented op line does not end skipping: it is dropped with its refused section', () => {
+  const { surface, stream } = holding('expected', 'Before')
+  const r = [
+    ...stream.write('column.a\n text.t "a" "b"\n  =expected After\nHello\n')
+      .lines,
+    ...stream.close().lines,
+  ]
+  assert.equal(textOf(surface, 'expected'), '[{"text":"Before"}]')
+  // the one refusal is the section's, and Hello applies
+  assert.deepEqual(codes({ lines: r }), [
+    [2, 'INVALID_OPERATION'],
+    [4, true],
+  ])
+  assert.ok(!messages({ lines: r }).some(m => /under nothing/.test(m)))
+})
+
+test('a throwing node line still takes an auto id', () => {
+  const ids = (src: string) =>
+    run(src).lines.flatMap(x =>
+      x.ok && x.op.op === 'add' ? [x.op.node.id] : [],
+    )
+  assert.deepEqual(ids('column\n text "a"\ntext "d"\n'), ['n1', 'n3'])
+  assert.deepEqual(ids('column\n text "a" "b"\ntext "d"\n'), ['n3'])
 })

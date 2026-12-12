@@ -1,9 +1,9 @@
 import type { Code } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import {
-  isPlainText,
   isToolName,
   settingType,
+  textBad,
   TOOL_NAME_RULE,
 } from '../document/tools.ts'
 import type { Setting } from './block.ts'
@@ -195,13 +195,21 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
     seen.add(x.key)
     if ('actions' in x || 'fn' in x)
       bad('An island setting has no actions or function.', at)
-    if (
-      x.type === 'number' &&
-      typeof x.min === 'number' &&
-      typeof x.max === 'number' &&
-      x.min > x.max
-    )
-      bad('A number setting\'s "min" is above its "max".', `${at}.min`)
+    if (x.type === 'number') {
+      for (const k of ['min', 'max'])
+        if (k in x && !Number.isFinite(x[k]))
+          bad(
+            'A number setting\'s "min" and "max" are finite numbers.',
+            `${at}.${k}`,
+          )
+      // only two finite bounds are compared: a bad one is refused above, not read as 0 or coerced
+      if (
+        Number.isFinite(x.min) &&
+        Number.isFinite(x.max) &&
+        (x.min as number) > (x.max as number)
+      )
+        bad('A number setting\'s "min" is above its "max".', `${at}.min`)
+    }
     if (x.type === 'select') {
       const opts = x.options
       if (!(
@@ -228,9 +236,6 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
 }
 
 const ACT_KEYS = ['name', 'description', 'class', 'input']
-// the rule of `textBad` in validate/tools.ts, which this layer cannot import
-const blank = (v: unknown) =>
-  typeof v !== 'string' || !v.trim() || !isPlainText(v)
 
 function actProblems(acts: unknown, bad: Bad) {
   if (!Array.isArray(acts)) return bad('Its acts are a list.', 'acts')
@@ -245,7 +250,7 @@ function actProblems(acts: unknown, bad: Bad) {
         at,
       )
     if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
-    if (blank(x.description))
+    if (textBad(x.description))
       bad(
         'An act "description" is text with no "<" or ">", and not empty.',
         `${at}.description`,
@@ -258,7 +263,7 @@ function actProblems(acts: unknown, bad: Bad) {
     settingProblems(x.input, `${at}.input`, 'An act input is', bad)
     if (Array.isArray(x.input))
       x.input.forEach((s: unknown, j) => {
-        if (isObj(s) && typeof s.label === 'string' && blank(s.label))
+        if (isObj(s) && typeof s.label === 'string' && textBad(s.label))
           bad(
             'An act input "label" is text with no "<" or ">", and not empty.',
             `${at}.input.${j}.label`,
@@ -336,7 +341,7 @@ const DEFAULT_NAMED =
 const DEFAULT_EXPR = /\bexport\s+default\b/
 // A module's comments, strings, templates and regular expression literals (text that only looks like code), masked to the same length.
 // One pass over its tokens: a `/` opens a regular expression where code would read one (after `)` only when the parentheses follow
-// `if`, `while`, `for` or `with`, and after `of` only inside those parentheses). shortcut: no parser, so a template inside `${}` is not nested (inside one, a `)` closes nothing outside it), and a `}` always ends a block; a
+// `if`, `while`, `for` (or `for await`) or `with`, and after `of` only inside those parentheses). shortcut: no parser, so a template inside `${}` is not nested (inside one, a `)` closes nothing outside it), and a `}` always ends a block; a
 // misreading that hides every export falls back to the match on the whole text, and one that bares a string's can still pick it.
 const TOKEN =
   /\/\/.*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[\w$]+|\+\+|--|\S/g
@@ -381,7 +386,12 @@ function masked(module: string) {
     }
     // a comment is not what the next token follows
     if (/^\/[/*]/.test(t)) continue
-    if (t === '(') parens.push(CONTROL.test(prev) && before !== '.')
+    // `for await (` opens the same parentheses as `for (`
+    if (t === '(')
+      parens.push(
+        (CONTROL.test(prev) || (prev === 'await' && before === 'for')) &&
+          before !== '.',
+      )
     else if (t === ')')
       control = parens.length > (floors.at(-1) ?? 0) && parens.pop()!
     else if (t[0] === '`') {

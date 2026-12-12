@@ -413,3 +413,95 @@ test('a stamp text that is longer than its path is set smaller, so every charact
     assert.ok(t.size! > 0, `${text.length} at ${view}`)
   }
 })
+
+test('lowerDiagram emits edge labels after node rects', () => {
+  const l = lowerSceneGeometry({
+    type: 'diagram',
+    nodes: [
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+      { id: 'c', label: 'C' },
+    ],
+    edges: [
+      ['a', 'b', 'calls'],
+      ['a', 'c', 'writes'],
+    ],
+  })!
+  const ps = l.primitives
+  const labels = ps.flatMap((p, i) =>
+    p.kind === 'text' && (p.text === 'calls' || p.text === 'writes') ? [i] : [],
+  )
+  const rects = ps.flatMap((p, i) => (p.kind === 'rect' ? [i] : []))
+  assert.equal(labels.length, 2)
+  assert.equal(rects.length, 3)
+  assert.ok(
+    Math.min(...labels) > Math.max(...rects),
+    JSON.stringify({ labels, rects }),
+  )
+})
+
+test('gapX fits the longest edge label', () => {
+  const gap = (lbl: string) => {
+    const l = lowerSceneGeometry({
+      type: 'diagram',
+      nodes: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+      edges: [['a', 'b', lbl]],
+    })!
+    const [a, b] = l.primitives.filter(p => p.kind === 'rect')
+    assert.ok(a?.kind === 'rect' && b?.kind === 'rect')
+    return b.x - (a.x + a.w)
+  }
+  // 11 px mono at the scene's 0.6 em a character
+  const labelWidth = 20 * 11 * 0.6
+  assert.ok(gap('x'.repeat(20)) >= labelWidth + 16, String(gap('x'.repeat(20))))
+  // 6 characters (39.6 px) still fit the 56 px gap; 7 (46.2 px) do not
+  for (const n of [1, 6]) assert.equal(gap('x'.repeat(n)), 56)
+})
+
+test('donut legend fits its labels', () => {
+  const labels = ['Scope 3 purchased goods and services', 'Scope 1', 'Scope 2']
+  const d = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'donut',
+    labels,
+    series: [{ values: [60, 25, 15] }],
+  })!
+  const texts = d.primitives.filter(p => p.kind === 'text')
+  assert.equal(texts.length, 3)
+  // the estimate the chart labels use: 0.6 em a character
+  for (const t of texts)
+    assert.ok(
+      t.x + t.text.length * 12 * 0.6 <= 480 + 0.01,
+      `${t.text} ends at ${t.x + t.text.length * 12 * 0.6}`,
+    )
+  // a short legend keeps the ring and the legend where 0.0.1-beta.5 drew them, to the last digit (545 x 240 drifted by 5e-14 when the centre was left + r)
+  const short = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'donut',
+    view: [545, 240],
+    labels: ['A', 'B'],
+    series: [{ values: [1, 1] }],
+  })!.primitives
+  assert.equal(
+    short.find(p => p.kind === 'path')!.d,
+    'M228.9 19.2A100.8 100.8 0 0 1 231.54 220.77L230.38 176.43A56.45 56.45 0 0 0 228.9 63.55Z',
+  )
+  assert.deepEqual(
+    short.filter(p => p.kind === 'rect').map(p => p.x),
+    [355.7, 355.7],
+  )
+})
+
+test('a donut in a view too small for the 20 px floor keeps its full radius inside the view', () => {
+  const d = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'donut',
+    view: [40, 40],
+    series: [{ values: [1, 1] }],
+  })!
+  // r0 = min(40 * 0.34, 40 * 0.42) = 13.6 at the beta.5 centre 16.8, so the ring ends at 30.4
+  assert.match(d.primitives.find(p => p.kind === 'path')!.d, /A13\.6 13\.6 /)
+})

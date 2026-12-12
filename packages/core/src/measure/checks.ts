@@ -1,11 +1,23 @@
-import type { Layout, Node, Run, SiteDocument } from '../document/index.ts'
+import type {
+  FontRef,
+  Layout,
+  Node,
+  Run,
+  SiteDocument,
+} from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
 import { isRequired } from '../document/required.ts'
 import { walk } from '../document/tree.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import type { Registry } from '../registry/index.ts'
 import { docDesign } from './designDoc.ts'
+import { SAFE_ID, domId } from '../compile/elementsBase.ts'
+import { triggerTargets } from '../compile/elements.ts'
+import { rendersButton } from '../compile/elementsText.ts'
+import { tabInfo } from '../document/tabs.ts'
 import { heldFont, type SiteFonts } from '../style/fonts.ts'
+import { withTextStyle } from '../compile/stylesRules.ts'
+import { stylesOf } from '../style/siteStyles.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
 import { unrolledTrees } from './unrolled.ts'
@@ -448,26 +460,72 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
-  // Text in a script that none of the site's fonts declares a face for (a `range` in font.json; a face with none is read as latin, as the file is not opened): the browser may then use another font. A site with system fonts only has none to miss.
-  const own = doc.fonts.filter(
-    r => r.startsWith('cat:') || heldFont(r, input.fonts)?.font,
-  )
-  if (own.length) {
+  // Text in a script that the font it is set in declares no face for (a `range` in font.json; a face with none is read as latin, as the file is not opened): the browser may then use another font. A node is set in the font it names, else its role's (a heading's, a button's with a label font), else its parent's; a site with system fonts only has none to miss.
+  const own = (r: FontRef) =>
+    r.startsWith('cat:') || !!heldFont(r, input.fonts)?.font
+  if (doc.fonts.some(own)) {
+    const { headingFont, bodyFont, labelFont } = doc.look
     const said = new Map<string, string[]>()
-    for (const n of widgets.values())
-      for (const s of scriptsIn(textOf(n)))
-        said.set(s, [...(said.get(s) ?? []), n.id])
+    // the styles the stylesheet is written from: a site with none has the defaults, whose title and heading set the heading font
+    const styled = { styles: stylesOf(doc) }
+    const targets = triggerTargets(...trees)
+    const read = (
+      n: Node,
+      inherited: FontRef,
+      parent: Node | null,
+      ctx: { tabs: ReturnType<typeof tabInfo>; inForm: boolean },
+    ) => {
+      // the font the block is set in: its base layer over its text style, as the compiler merges them, else its label font; a state's font (hover, focus, when) is not
+      const base = n.style?.base
+      const eff = withTextStyle(
+        { ...n, style: base && { base } },
+        styled.styles.text,
+      ).base
+      const set = eff?.font ?? (eff?.label && labelFont ? labelFont : undefined)
+      const role = /^h[1-6]$/.test(String(n.props?.level))
+        ? headingFont
+        : n.kind === 'button' &&
+            labelFont &&
+            rendersButton(n, { ...ctx, targets }, parent?.kind ?? null)
+          ? labelFont
+          : inherited
+      // code text with no font of its own is set in the system monospace, which is not the site's to cover; its runs' styles are not drawn
+      const code = n.kind === 'text' && n.props?.level === 'code'
+      const block = set ?? (code ? undefined : role)
+      const runs = Array.isArray(n.props?.runs) ? (n.props.runs as Run[]) : []
+      // each run in the font that sets it, the rest of the block's text in the block's
+      const texts: [string, FontRef | undefined][] = [
+        [textOf({ ...n, props: { ...n.props, runs: [] } }), block],
+        ...runs.map((r): [string, FontRef | undefined] => [
+          r?.text ?? '',
+          (!code && r?.style?.font) || block,
+        ]),
+      ]
+      for (const [t, f] of texts)
+        if (f && own(f))
+          for (const s of scriptsIn(t))
+            if (!refsCover([f], input.fonts, s) && !said.get(s)?.includes(n.id))
+              said.set(s, [...(said.get(s) ?? []), n.id])
+      const inner = { ...ctx, inForm: ctx.inForm || n.kind === 'form' }
+      // children inherit the block's own font, not its runs' or marks'
+      const down = base?.font ?? (base?.label && labelFont ? labelFont : role)
+      for (const c of n.children ?? []) read(c, down, n, inner)
+    }
+    for (const t of trees)
+      read(t, bodyFont, null, {
+        tabs: tabInfo(t, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
+        inForm: false,
+      })
     for (const [s, ids] of said)
-      if (!refsCover(own, input.fonts, s))
-        push(
-          'fonts',
-          2,
-          docCell,
-          ids,
-          s,
-          `a font that declares a face for ${s}`,
-          `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and no font the site holds declares a face (\`range\` in \`font.json\`) for it, so the browser may use another font.`,
-        )
+      push(
+        'fonts',
+        2,
+        docCell,
+        ids,
+        s,
+        `a font that declares a face for ${s}`,
+        `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and the font it is set in declares no face (\`range\` in \`font.json\`) for it, so the browser may use another font.`,
+      )
   }
 
   // The design findings of the document. `chrome-as-inserted` waits until the layouts are read.

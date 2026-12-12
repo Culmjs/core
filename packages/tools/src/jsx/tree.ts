@@ -3,6 +3,7 @@
 import {
   KINDS,
   kindSpec,
+  LAYER_NAMES,
   type KindSpec,
   type Node,
   type Registry,
@@ -23,14 +24,10 @@ const LAYERS: Record<string, string> = {
   hover: 'hover',
   dark: 'dark',
 }
-const STATE_LAYERS = [
-  'pressed',
-  'focus',
-  'current',
-  'open',
-  'checked',
-  'invalid',
-]
+/** The layers that need `states={{...}}`: every one the document has that has no attribute of its own. */
+export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
+  k => !Object.values(LAYERS).includes(k),
+)
 const EXTRAS = [
   'slot',
   'placement',
@@ -536,14 +533,7 @@ function update(tree: unknown, o: Node, w: Want, out: Entry[]) {
   if (some(props) || rename)
     push({ op: 'setProps', props, ...(rename ? { name: w.name } : {}) })
   const s = (o.style ?? {}) as Obj
-  for (const L of [
-    'base',
-    'tablet',
-    'phone',
-    'hover',
-    ...STATE_LAYERS,
-    'dark',
-  ]) {
+  for (const L of LAYER_NAMES) {
     const decl = delta((s[L] as Obj) ?? {}, (w.layers[L] as Obj) ?? {})
     if (some(decl)) push({ op: 'setStyle', layer: L, decl })
   }

@@ -393,9 +393,19 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
   if (g.chart === 'donut') {
     const vals = g.series[0]?.values ?? []
     const total = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1
-    const cx = vw * 0.42
+    const texts = vals.map((v, i) =>
+      g.labels?.[i]
+        ? `${g.labels[i]} (${r2((Math.max(0, v) / total) * 100)}%)`
+        : '',
+    )
+    // the ring keeps its left edge and shrinks until the longest legend line (an estimate, 0.6 em a character) ends inside the view, down to a 20 px radius but never past r0, which already fits a small view
+    const r0 = Math.min(vw * 0.34, vh * 0.42)
+    const left = vw * 0.42 - r0
+    const labelW = 16 + Math.max(0, ...texts.map(t => t.length)) * 12 * 0.6
+    const r = Math.min(Math.max(20, (vw - 26 - labelW - left) / 2), r0)
+    // the full radius keeps 0.0.1-beta.5's centre to the last digit; left + r drifts in the last bit
+    const cx = r === r0 ? vw * 0.42 : left + r
     const cy = vh * 0.5
-    const r = Math.min(vw * 0.34, vh * 0.42)
     const inner = r * 0.56
     let angle = 0
     vals.forEach((v, i) => {
@@ -415,14 +425,14 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
           ),
           fill: color,
         })
-      if (g.labels?.[i]) {
+      if (texts[i]) {
         const ly = cy - ((vals.length - 1) * 20) / 2 + i * 22
         const lx = cx + r + 26
         primitives.push(
           { kind: 'rect', x: lx, y: ly - 9, w: 10, h: 10, r: 3, fill: color },
           {
             kind: 'text',
-            text: `${g.labels[i]} (${r2((clamped / total) * 100)}%)`,
+            text: texts[i],
             x: lx + 16,
             y: ly,
             size: 12,
@@ -608,7 +618,8 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
   const maxRow = Math.max(0, ...coords.map(c => c.row))
   const boxW = 148
   const boxH = 58
-  const gapX = 56
+  // an edge label sits centred in the gap between columns: the gap fits the longest (11 px mono, 0.6 em a character) with 8 px each side
+  const gapX = Math.max(56, ...g.edges.map(e => (e[2] ?? '').length * 6.6 + 16))
   const gapY = 38
   const pad = 28
   const autoW = pad * 2 + (maxCol + 1) * boxW + maxCol * gapX
@@ -621,6 +632,8 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
     { x: number; y: number; w: number; h: number }
   >()
   const primitives: LoweredPrimitive[] = []
+  // drawn after the nodes, so a box never covers a label
+  const labels: LoweredPrimitive[] = []
 
   // Compute node boxes first so edges route cleanly between borders.
   nodes.forEach((n, i) => {
@@ -655,7 +668,7 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
       markerEnd: true,
     })
     if (lbl) {
-      primitives.push({
+      labels.push({
         kind: 'text',
         text: lbl,
         x: r2(mx),
@@ -713,6 +726,7 @@ function lowerDiagram(g: Extract<ShapeGeometry, { type: 'diagram' }>): {
         fill: subFill,
       })
   }
+  primitives.push(...labels)
   return { view, primitives }
 }
 

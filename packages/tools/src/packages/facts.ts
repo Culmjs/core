@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { LAYER_NAMES } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import { parseFile } from '../folder/jsonc.ts'
 
@@ -86,7 +87,7 @@ function objects(v: unknown, out: Record<string, unknown>[] = []) {
   return out
 }
 
-const LAYERS = ['style', 'base', 'tablet', 'phone', 'hover', 'dark']
+const LAYERS = ['style', ...LAYER_NAMES]
 /** `position: fixed` in a style, or in any of its layers (a layer may hold layers). */
 const pinned = (v: unknown, depth = 0): boolean =>
   isObj(v) &&

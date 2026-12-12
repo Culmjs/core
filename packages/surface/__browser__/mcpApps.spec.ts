@@ -12,6 +12,7 @@
 // The proxy loads the HTML the host sent from its own origin, under a policy built from the resource's `_meta.ui.csp` (l.478-483).
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { buildSync } from 'esbuild'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/ext-apps/app-bridge'
@@ -118,6 +119,20 @@ const viewPolicy = (csp: { resourceDomains?: string[] }) => {
   return `default-src 'none'; script-src 'self' 'unsafe-inline' ${r}; style-src 'self' 'unsafe-inline' ${r}; img-src 'self' data: ${r}; font-src 'self' ${r}; media-src 'self' data: ${r}; connect-src 'none'; frame-src 'none'; base-uri 'self'; object-src 'none'`
 }
 
+/** A host that allows only the frame's own module script, by hash, and no inline style: the frame's text, read at run time. */
+const hashOnlyPolicy = (html: string) => {
+  const js = html.slice(
+    html.indexOf('>', html.indexOf('<script')) + 1,
+    -'</script>'.length,
+  )
+  return viewPolicy({}).replace(
+    /script-src [^;]*; style-src [^;]*;/,
+    `script-src 'sha256-${createHash('sha256').update(js).digest('base64')}'; style-src 'self'; report-uri ${SANDBOX}/violation;`,
+  )
+}
+let hashOnly = false
+const violations: string[] = [] // the view's policy reports each blocked inline style here
+
 let browser: Browser
 let page: Page
 before(async () => {
@@ -139,12 +154,18 @@ before(async () => {
       return { type: 'text/javascript', body: bridgeJs }
     if (at === HOST + '/res.json')
       return { type: 'application/json', body: JSON.stringify(resource) }
+    if (at === SANDBOX + '/violation') {
+      violations.push(url)
+      return { status: 204, type: 'text/plain', body: '' }
+    }
     if (at === SANDBOX + '/proxy') return { type: 'text/html', body: PROXY }
     if (at === SANDBOX + '/view')
       return {
         type: 'text/html',
         body: u.searchParams.get('html')!,
-        policy: viewPolicy(JSON.parse(u.searchParams.get('csp')!)),
+        policy: hashOnly
+          ? hashOnlyPolicy(u.searchParams.get('html')!)
+          : viewPolicy(JSON.parse(u.searchParams.get('csp')!)),
       }
     return undefined
   })
@@ -294,6 +315,25 @@ test('a frame whose content shrinks from 600 to 200 px reports a height of at mo
   await ask({ test: 'layout', frame: tall.height })
   const short = await size(200)
   assert.ok(short.height >= 200 && short.height <= 216, `${short.height}`)
+})
+
+test("the frame keeps margin 0 under a script-hash, style-src 'self' host", async () => {
+  hashOnly = true
+  try {
+    await open()
+    await page.evaluate(
+      `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(snapshot())} })`,
+    )
+    await drawn('lk')
+    await ask({ test: 'frames' }) // a report is sent after the violation
+    assert.deepEqual(violations, [])
+    assert.equal(
+      (await ask<{ margin: string }>({ test: 'layout' })).margin,
+      '0px',
+    )
+  } finally {
+    hashOnly = false
+  }
 })
 
 test('a press and a link leave as the one action tool, never as their own name or ui/open-link; the tool result draws', async () => {

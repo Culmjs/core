@@ -12,6 +12,8 @@ import { basename, join } from 'node:path'
 import {
   checkSiteFont,
   coversScript,
+  defaultSiteStyles,
+  expand,
   fontSlug,
   ICON_LICENCES,
   ICON_NAME_RE,
@@ -19,6 +21,7 @@ import {
   siteIcon,
   textOf,
   walk,
+  type Data,
   type Problem,
   type SiteDocument,
   type SiteFont,
@@ -26,7 +29,9 @@ import {
 import { isObj } from '../shared.ts'
 import { resolveImagesFor } from '../image/generate.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
+import { walkFiles } from './files.ts'
 import { readHeld } from './held.ts'
+import { parseFile } from './jsonc.ts'
 import { APACHE_2_TEXT, ISC_TEXT, MIT_TEXT } from './licenceTexts.ts'
 
 export type FetchHosts = {
@@ -147,7 +152,7 @@ export function subsetFaces(
     if (!need.has(subset)) continue
     const body = m[2]!
     const style = /font-style:\s*(normal|italic)\s*;/.exec(body)?.[1]
-    const w = /font-weight:\s*(\d{3})(?:\s+(\d{3}))?\s*;/.exec(body)
+    const w = /font-weight:\s*(\d{1,4})(?:\s+(\d{1,4}))?\s*;/.exec(body)
     const url =
       /src:[^;]*?url\(\s*([^)\s'"]+)\s*\)\s*format\(\s*['"]woff2['"]\s*\)/.exec(
         body,
@@ -402,9 +407,10 @@ async function locked(at: string, fn: () => Promise<void>) {
 }
 
 /**
- * Writes the fetched families, adding only: a new family is built whole in a temporary folder and renamed in; a held one gains the
- * files it lacks, and font.json gains their entries. No file in fonts/ is replaced or removed, so a write refused after this, or
- * one that read the family before another stored to it, takes nothing away.
+ * Writes the fetched families: a new family is built whole in a temporary folder and renamed in; a held one gains the files it
+ * lacks, and font.json gains their entries. No file in fonts/ is replaced or removed; font.json loses only the entries of static
+ * faces a new variable face covers, so a write refused after this, or one that read the family before another stored to it,
+ * takes no file away.
  */
 async function store(dir: string, got: Fetched[]): Promise<void> {
   const root = join(dir, 'fonts')
@@ -435,10 +441,14 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
           await writeFile(join(tmp, name), bytes)
         await writeFile(join(tmp, 'font.json'), json(g.font))
         await rename(tmp, to)
+        continue
+      } catch (e) {
+        // another write stored this family first: merge into its folder under the lock, below
+        const code = (e as { code?: string }).code
+        if (code !== 'ENOTEMPTY' && code !== 'EEXIST') throw e
       } finally {
         await rm(tmp, { recursive: true, force: true })
       }
-      continue
     }
     const has = new Set(await readdir(to))
     if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
@@ -451,15 +461,29 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
           .then(t => JSON.parse(t) as unknown)
           .catch(() => undefined),
       )
-      const files = now?.files ?? []
-      const named = new Set(files.map(f => f.file))
-      await put(
-        join(to, 'font.json'),
-        json({
-          ...(now ?? g.font),
-          files: [...files, ...g.font.files.filter(f => !named.has(f.file))],
-        }),
+      const held = now?.files ?? []
+      // one spelling of "no range" for both comparisons below
+      const range = (f: SiteFont['files'][number]) => f.range || ''
+      const key = (f: SiteFont['files'][number]) =>
+        `${f.style}|${[f.weight].flat().join('-')}|${range(f)}`
+      const seen = new Set([...held.map(f => f.file), ...held.map(key)])
+      // a variable face covers the static faces of its style and range inside its weights
+      const covers = (v: SiteFont['files'][number], f: typeof v) =>
+        Array.isArray(v.weight) &&
+        !Array.isArray(f.weight) &&
+        v.style === f.style &&
+        range(v) === range(f) &&
+        v.weight[0] <= f.weight &&
+        f.weight <= v.weight[1]
+      const adds = g.font.files.filter(
+        f => !seen.has(f.file) && !seen.has(key(f)),
       )
+      // a covered static face leaves font.json; its file stays
+      const files = [
+        ...held.filter(h => !adds.some(a => covers(a, h))),
+        ...adds.filter(a => !held.some(h => covers(h, a))),
+      ]
+      await put(join(to, 'font.json'), json({ ...(now ?? g.font), files }))
     })
   }
 }
@@ -692,6 +716,23 @@ type Want = {
   auto: boolean
 }
 
+/** The rows of `data/*.json`, by source name; a file that is not JSON or holds no rows is left out (the loader reports it). */
+async function readRows(dir: string): Promise<Data['rows']> {
+  const rows: Data['rows'] = {}
+  const { files } = await walkFiles(
+    dir,
+    ['data'],
+    rel => /^data\/[^/]+\.json$/.test(rel),
+    true,
+  ).catch(() => ({ files: new Map<string, string>() }))
+  for (const [rel, real] of files) {
+    const v = parseFile(await readFile(real, 'utf8').catch(() => ''), 1).value
+    if (isObj(v) && Array.isArray(v.rows))
+      rows[rel.slice(5, -5)] = v.rows as Data['rows'][string]
+  }
+  return rows
+}
+
 /**
  * Before core sees a batch of operations on a folder site: fetches what it names (a Google family in `setFonts`), stores it in the
  * folder, and returns the operations with each such entry written as `up:<name>`.
@@ -801,13 +842,26 @@ export async function fetchFor(
     }
   // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
   const said: string[] = []
+  const data = { rows: await readRows(dir) }
   for (const r of [
     ...doc.pages.map(p => p.root),
     doc.header,
     doc.footer,
     ...(doc.components ?? []).map(c => c.root),
-  ])
-    walk(r, n => said.push(textOf(n)))
+  ]) {
+    // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included, and, as a published page does, a live list's template
+    for (const lower of [false, true]) {
+      const { tree } = expand(r, {
+        data,
+        components: doc.components ?? [],
+        fonts: doc.fonts,
+        styles: doc.styles ?? defaultSiteStyles(doc.look),
+        values: doc.values,
+        lower,
+      })
+      walk(tree, n => said.push(textOf(n)))
+    }
+  }
   // a menu draws each page's label, or its title
   for (const p of doc.pages) said.push(p.title ?? '', p.navLabel ?? '')
   // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts

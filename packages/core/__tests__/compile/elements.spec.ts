@@ -8,7 +8,13 @@ import {
   stateAttrs,
   triggerTargets,
 } from '../../src/compile/elements.ts'
-import { type ElementCtx } from '../../src/compile/elementsBase.ts'
+import {
+  SAFE_ID,
+  domId,
+  type ElementCtx,
+} from '../../src/compile/elementsBase.ts'
+import { rendersButton } from '../../src/compile/elementsText.ts'
+import { tabInfo } from '../../src/document/tabs.ts'
 
 const links = {
   page: (s: string) => s,
@@ -216,6 +222,26 @@ test('states and triggers write data-s attributes on live pages only; a tree tha
   assert.match(live, /<div id="w-tgt"><\/div>/)
   assert.ok(!html(root, 'edit').includes('data-s-on'))
   assert.deepEqual([...triggerTargets(root).keys()], ['tgt'])
+})
+
+test('a #top link and goTo keep the page top when a node is named top; scrollTo: "top" still finds the node', () => {
+  const back = n(
+    'b',
+    'button',
+    { label: 'Up', link: { url: '#top' } } as never,
+    {
+      on: [
+        { on: 'hover', do: { goTo: { url: '#top' } } },
+        { on: 'click', do: { scrollTo: 'top' } },
+      ],
+    },
+  )
+  const live = html(
+    n('r', 'column', undefined, { children: [n('top', 'box'), back] }),
+  )
+  assert.match(live, /<div id="w-top"><\/div>/)
+  assert.match(live, /href="#top"/)
+  assert.match(live, /data-s-on="[^"]*goTo:%23top[^"]*click:scrollTo:w-top"/)
 })
 
 test('tabs: a list, its tabs and panels get role and aria attributes that pair up', () => {
@@ -867,6 +893,29 @@ test('a menu with foldOn phone renders details.s-dd with the menu glyph and "Men
   )
 })
 
+test('dropdown with toggle outline and no foldOn shows a label or a menu glyph', () => {
+  for (const toggle of ['outline', 'box', 'icon']) {
+    const out = menu({ which: 'menu', as: 'dropdown', toggle })
+    const summary = out.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1] ?? ''
+    // text outside .s-vh, or a drawn glyph
+    const visible = summary
+      .replace(/<span class="s-vh">.*?<\/span>/g, '')
+      .replace(/<[^>]*>/g, '')
+    assert.ok(visible.includes('Menu') || summary.includes('<svg'), toggle)
+  }
+})
+
+test('a folded menu keeps its glyph, and the label stays for screen readers only when a toggle is set', () => {
+  assert.equal(
+    menu({ which: 'menu', foldOn: 'phone' }).includes('</svg>Menu</summary>'),
+    true,
+  )
+  assert.match(
+    menu({ which: 'menu', foldOn: 'phone', toggle: 'box' }),
+    /<summary><svg[^>]*>.*<\/svg><span class="s-vh">Menu<\/span><\/summary>/,
+  )
+})
+
 // ---- form, field, details ----
 
 test('a form posts to the site, with a hidden form name and a trap field', () => {
@@ -1232,4 +1281,77 @@ test('the ids flag (measure mode) writes data-id on a live element and changes n
     ' data-id="a"',
   ])
   assert.equal(ids.replace(/ data-id="[^"]*"/g, ''), live)
+})
+
+test('rendersButton says what the compiler writes: a <button> or an <a>, link or not, in a form or not, with a command or a state change', () => {
+  const set: Node['on'] = [{ on: 'click', do: { set: 's', to: 'b' } }]
+  const state: Node['state'] = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
+  const dlg = n('dlg', 'box', { layer: 'dialog' })
+  const link = { url: '/a' }
+  const cases: [string, Node, Node?][] = [
+    ['plain', btn({ label: 'x' })],
+    ['link', btn({ label: 'x', link })],
+    ['state', btn({ label: 'x' }, { on: set, state })],
+    ['state and link', btn({ label: 'x', link }, { on: set, state })],
+    [
+      'go to',
+      btn(
+        { label: 'x' },
+        { on: [{ on: 'click', do: { goTo: { page: 'p' } } }] },
+      ),
+    ],
+    ['command', btn({ label: 'x', command: 'show-modal', opens: 'dlg' })],
+    [
+      'command and link',
+      btn({ label: 'x', link, command: 'close', opens: 'dlg' }),
+    ],
+    [
+      'native open',
+      btn({ label: 'x' }, { on: [{ on: 'click', do: { open: 'dlg' } }] }),
+      dlg,
+    ],
+    [
+      'in a form',
+      n('fm', 'form', undefined, { children: [btn({ label: 'x' })] }),
+    ],
+    [
+      'in a form, link',
+      n('fm', 'form', undefined, { children: [btn({ label: 'x', link })] }),
+    ],
+    [
+      'deep in a form',
+      n('fm', 'form', undefined, {
+        children: [
+          n('c', 'column', undefined, { children: [btn({ label: 'x' })] }),
+        ],
+      }),
+    ],
+    [
+      'tab',
+      n(
+        'l',
+        'row',
+        { tabs: 'list' },
+        { state, children: [btn({ label: 'x', tabs: 'tab' }, { on: set })] },
+      ),
+    ],
+  ]
+  for (const [name, root, extra] of cases) {
+    const top = n('r', 'column', undefined, {
+      children: [root, ...(extra ? [extra] : [])],
+    })
+    const written = html(top).includes('<button')
+    const ctx = {
+      tabs: tabInfo(top, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
+      targets: triggerTargets(top),
+    }
+    let said = false
+    const go = (w: Node, parent: Node | null, inForm: boolean) => {
+      if (w.kind === 'button')
+        said = rendersButton(w, { ...ctx, inForm }, parent?.kind ?? null)
+      for (const c of w.children ?? []) go(c, w, inForm || w.kind === 'form')
+    }
+    go(top, null, false)
+    assert.equal(said, written, name)
+  }
 })

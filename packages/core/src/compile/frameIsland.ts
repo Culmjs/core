@@ -45,13 +45,14 @@ export const frameCap = (def: Pick<IslandDef, 'size'>): number =>
 const hex = (v: unknown, or: string) =>
   typeof v === 'string' && HEX.test(v) ? v : or
 
-/** The colours of the site a frame is told in `init`, and draws its own page with. */
+/** The colours of the site a frame is told in `init`, and draws its own page with: the dark ones when the site is always dark (`auto` and `light` get the light ones). */
 export function frameLook(look: Look) {
-  const { light } = siteColors(look)
+  const { light, dark } = siteColors(look)
+  const c = look.dark === 'dark' ? dark : light
   return {
-    brand: hex(light.brand, '#000000'),
-    ink: hex(light.ink, '#000000'),
-    bg: hex(light.bg, '#ffffff'),
+    brand: hex(c.brand, '#000000'),
+    ink: hex(c.ink, '#000000'),
+    bg: hex(c.bg, '#ffffff'),
   }
 }
 

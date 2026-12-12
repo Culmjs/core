@@ -21,6 +21,7 @@ import {
 } from '../document/listTools.ts'
 import { isSample } from '../document/samples.ts'
 import { tabInfo } from '../document/tabs.ts'
+import { styleHidden } from '../document/visibility.ts'
 import { shownOn } from '../layout/placement.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
@@ -347,6 +348,13 @@ function draw(
         ? domId(w.id)
         : undefined,
     ...dataAttrs(w, ctx),
+    // the Markdown twin leaves out a node the style hides on every layout, as the page loads (not `data-s-`: that prefix is a state's and loads the states script)
+    'data-tw-hidden':
+      mode === 'live' &&
+      !ctx.surface &&
+      LAYOUT_WORDS.every(l => styleHidden(w.style, l))
+        ? true
+        : undefined,
     ...ctx.tabs?.get(w.id),
     // a surface host reads which action was pressed here; only validated surfaces have one
     'data-a': ctx.surface ? w.action?.name : undefined,
@@ -500,6 +508,8 @@ function draw(
           .forEach(r => {
             const a = (r.attrs ??= {})
             a.hidden = true
+            // the twin keeps the row: `more` shows it
+            a['data-tw-more'] = true
             a.style = `${a.style ? a.style + ';' : ''}display:none`
           })
       return el(
@@ -610,7 +620,9 @@ export function toElements(
     targets,
     links: {
       ...ctx.links,
-      fragment: id => (targets.has(id) && SAFE_ID.test(id) ? domId(id) : id),
+      // `#top` is HTML's top of the document even when a node is named `top` (its `scrollTo` still finds it)
+      fragment: id =>
+        targets.has(id) && id !== 'top' && SAFE_ID.test(id) ? domId(id) : id,
     },
     tabs: tabInfo(node, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
   }

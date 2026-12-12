@@ -14,15 +14,16 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { buildIdentity } from '@culmjs/core'
 import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
 import { attachedGpuFolder, invalid, mist } from '../fixtures/shader.ts'
 import { CLIENT_MARKER } from '../../src/dev/client.ts'
 import { startFake } from '../fakeSources.ts'
 import { fetchFor } from '../../src/folder/fetch.ts'
+import { media } from '../../src/folder/files.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { buildSite, fileHashes, MANIFEST_FILE } from '../../src/build/bundle.ts'
+import { buildFiles, buildSite, MANIFEST_FILE } from '../../src/build/bundle.ts'
 import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
@@ -47,10 +48,8 @@ const exists = (p: string) =>
 const all = async (dir: string): Promise<string[]> =>
   (await readdir(dir, { recursive: true })).sort()
 
-test('build writes index.html, menu/index.html, about/index.html, assets/, _fonts/ and culm-manifest.json with a 64-character `build`', async () => {
+test('build writes index.html, menu/index.html, about/index.html, assets/ and culm-manifest.json with a 64-character `build`', async () => {
   const dir = await site()
-  await mkdir(join(dir, 'fonts'))
-  await writeFile(join(dir, 'fonts/x.woff2'), 'font')
   const r = await buildSite(await openProject(dir))
   assert.ok(r.ok)
   assert.equal(r.out, join(dir, 'dist'))
@@ -60,7 +59,6 @@ test('build writes index.html, menu/index.html, about/index.html, assets/, _font
     'menu/index.html',
     'about/index.html',
     'assets/loaf.svg',
-    '_fonts/x.woff2',
     MANIFEST_FILE,
   ])
     assert.ok(names.includes(n), n)
@@ -110,20 +108,43 @@ test('what an interrupted build left beside the output is removed by the next bu
   )
 })
 
-test('the manifest build equals buildIdentity(doc, data, registry, fileHashes)', async () => {
+test('the manifest build equals buildIdentity(doc, data, registry, buildFiles), with an unused family and an orphan font file in fonts/', async () => {
   const dir = await site()
   const p = await openProject(dir)
   const r = await buildSite(p, join(dir, 'elsewhere'))
   assert.ok(r.ok)
-  const hashes = await fileHashes(dir)
+  const identity = async (project: typeof p) =>
+    buildIdentity(
+      project.loaded.doc!,
+      project.loaded.data,
+      project.registry,
+      await buildFiles(project, project.loaded.doc!, project.loaded.data),
+    )
+  assert.equal(r.manifest.build, await identity(p))
   assert.deepEqual(
-    hashes.map(h => h.path),
+    (await buildFiles(p, p.loaded.doc!, p.loaded.data)).map(h => h.path),
     ['assets/loaf.svg'],
   )
-  assert.equal(
-    r.manifest.build,
-    await buildIdentity(p.loaded.doc!, p.loaded.data, p.registry, hashes),
-  )
+  // the same, for a site that uses a held family: an orphan beside its files and a family nobody uses change nothing
+  const slab = await withSlab(true)
+  const q = await openProject(slab)
+  const built = await buildSite(q, join(slab, 'elsewhere'))
+  assert.ok(built.ok, JSON.stringify(built))
+  const was = await identity(q)
+  assert.equal(built.manifest.build, was)
+  for (const f of [
+    'fonts/inter/400.woff2',
+    'fonts/roboto-slab/400.woff2',
+    'fonts/.lock-roboto-slab',
+  ]) {
+    await mkdir(dirname(join(slab, f)), { recursive: true })
+    await writeFile(join(slab, f), 'x')
+  }
+  const q2 = await openProject(slab)
+  assert.equal(await identity(q2), was)
+  const again = await buildSite(q2, join(slab, 'elsewhere'))
+  assert.ok(again.ok)
+  assert.equal(again.manifest.build, was)
 })
 
 test('a non-empty out folder with no manifest is refused and left untouched', async () => {
@@ -453,7 +474,7 @@ test('a font or asset linked outside, inside assets/ or fonts/, is refused; a li
     await rm(join(dir, 'fonts/out.woff2'))
     await symlink(join(dir, 'assets/loaf.svg'), join(dir, 'assets/same.svg'))
     assert.deepEqual(
-      (await fileHashes(dir)).map(h => h.path),
+      (await media(dir)).hashes.map(h => h.path),
       ['assets/loaf.svg', 'assets/same.svg'],
     )
     r = await buildSite(await openProject(dir))
@@ -522,6 +543,80 @@ test('build writes _fonts/roboto-slab/ with its woff2 and LICENSE, and the page 
     /@font-face\{font-family:"Roboto Slab";src:url\(\/_fonts\/roboto-slab\/400-700\.woff2\)/,
   )
   assert.match(html, /--s-head:"Roboto Slab", Georgia/)
+})
+
+test('dist/_fonts holds only the files of the families the site uses, and their licences', async () => {
+  const dir = await withSlab(true)
+  const put = async (rel: string, text = 'x') => {
+    await mkdir(dirname(join(dir, rel)), { recursive: true })
+    await writeFile(join(dir, rel), text)
+  }
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok, JSON.stringify(before))
+  // a family nobody uses, an orphan file inside a used family (font.json does not list it), a lock and a leftover fetch folder
+  await put('fonts/inter/400.woff2')
+  await put('fonts/inter/LICENSE')
+  await put('fonts/roboto-slab/400.woff2')
+  await put('fonts/.lock-roboto-slab', '1')
+  await put('fonts/.fetch-abc/400.woff2')
+  const after = await buildSite(await openProject(dir))
+  assert.ok(after.ok, JSON.stringify(after))
+  assert.deepEqual(
+    (await all(after.out)).filter(n => n.startsWith('_fonts/')),
+    [
+      '_fonts/roboto-slab',
+      '_fonts/roboto-slab/400-700.woff2',
+      '_fonts/roboto-slab/LICENSE',
+    ],
+  )
+  assert.deepEqual(
+    after.files.filter(n => n.startsWith('_fonts/')),
+    ['_fonts/roboto-slab/400-700.woff2', '_fonts/roboto-slab/LICENSE'],
+  )
+  // what is not shipped is not an input of the build
+  assert.equal(after.manifest.build, before.manifest.build)
+})
+
+test("a used font's font.json is an input of the build, though it is not shipped", async () => {
+  const dir = await withSlab(true)
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok, JSON.stringify(before))
+  // a face's range writes another @font-face rule from the same woff2
+  const p = join(dir, 'fonts/roboto-slab/font.json')
+  const meta = JSON.parse(await readFile(p, 'utf8'))
+  meta.files[0].range = 'U+0000-00FF'
+  await writeFile(p, JSON.stringify(meta))
+  const project = await openProject(dir)
+  const after = await buildSite(project)
+  assert.ok(after.ok, JSON.stringify(after))
+  assert.notEqual(after.manifest.build, before.manifest.build)
+  assert.ok(!after.files.some(n => n.endsWith('font.json')))
+  assert.equal(
+    after.manifest.build,
+    await buildIdentity(
+      project.loaded.doc!,
+      project.loaded.data,
+      project.registry,
+      await buildFiles(project, project.loaded.doc!, project.loaded.data),
+    ),
+  )
+})
+
+test('an up: font with no font.json is refused with the family name', async () => {
+  const dir = await copyFixture('site-basic')
+  const p = join(dir, 'site.json')
+  const t = await readFile(p, 'utf8')
+  const next = t
+    .replace(/"headingFont": "[^"]*"/, '"headingFont": "up:lato"')
+    .replace(/"fonts": \[/, '"fonts": ["up:lato", ')
+  assert.notEqual(next, t)
+  await writeFile(p, next)
+  const r = await buildSite(await openProject(dir))
+  assert.ok(!r.ok)
+  const hit = r.problems.find(x => x.message.includes('up:lato'))
+  assert.ok(hit, JSON.stringify(r.problems))
+  assert.equal(hit.file, 'site.json')
+  assert.equal(await exists(join(dir, 'dist')), false)
 })
 
 test('a site that names no fetched font builds byte for byte as before the folder held one', async () => {

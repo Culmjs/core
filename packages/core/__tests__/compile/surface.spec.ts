@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkedInput, prepare, siteElement } from '../../src/compile/page.ts'
+import {
+  checkedInput,
+  checkedInputWith,
+  prepare,
+  siteElement,
+} from '../../src/compile/page.ts'
 import { writeHtml } from '../../src/compile/html.ts'
 import { ICONS } from '../../src/compile/icons.ts'
 import {
@@ -32,7 +37,7 @@ const prepared = (doc: SiteDocument, data?: Data, form?: () => string) => {
       ? { links: { page: (s: string) => s, file: () => '', form } }
       : {}),
   }
-  const checked = checkedInput(doc, options, PROFILE)
+  const checked = checkedInputWith(doc, options, PROFILE, undefined)
   assert.deepEqual(checked.problems, [])
   const page = checked.doc.pages[0]
   const p = prepare(
@@ -207,10 +212,9 @@ test('rows without their own key stop a surface and not a site', () => {
   const data = { rows: { tasks: [{ id: 'a' }, { id: 'a' }, {}] } }
   const doc = surfaceDoc()
   assert.deepEqual(
-    checkedInput(doc, { registry, data }, PROFILE).problems.map(p => [
-      p.rule,
-      p.path,
-    ]),
+    checkedInputWith(doc, { registry, data }, PROFILE, undefined).problems.map(
+      p => [p.rule, p.path],
+    ),
     [
       ['surface.rowKey', 'tasks.1.id'],
       ['surface.rowKey', 'tasks.2.id'],

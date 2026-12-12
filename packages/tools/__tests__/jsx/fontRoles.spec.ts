@@ -115,3 +115,65 @@ test("a preset that keeps its own font has its weight asked of that font's famil
   ) as { weights: number[] }
   assert.ok(lato.weights.includes(900), `${lato.weights}`)
 })
+
+test('eyebrow and meta presets take labelFont', () => {
+  const doc = {
+    ...emptySite('Ada', LOOK),
+    styles: {
+      ...STYLES,
+      text: [
+        ...STYLES.text,
+        { id: 'meta', name: 'Meta', decl: { size: 12 as const } },
+      ],
+    },
+  }
+  const r = buildWrite(
+    doc,
+    createRegistry(),
+    {
+      page: 'home',
+      jsx: '<Text>Hi</Text>',
+      theme: { labelFont: 'google:Lato' },
+    },
+    { convert: true, fetchFonts: true },
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const text = (
+    r.ops.find(o => o.op === 'setSiteStyles') as {
+      styles: { text: { id: string; decl: { font?: string } }[] }
+    }
+  ).styles.text
+  const font = (id: string) => text.find(t => t.id === id)?.decl.font
+  assert.equal(font('eyebrow'), 'up:lato')
+  assert.equal(font('meta'), 'up:lato')
+  assert.notEqual(font('body'), 'up:lato')
+})
+
+test('eyebrow and meta follow bodyFont when the theme has no labelFont', () => {
+  const doc = {
+    ...emptySite('Ada', LOOK),
+    styles: {
+      ...STYLES,
+      text: STYLES.text.map(t => ({
+        ...t,
+        decl: { ...t.decl, font: 'sys:serif' as const },
+      })),
+    },
+  }
+  const r = buildWrite(
+    doc,
+    createRegistry(),
+    { page: 'home', jsx: '<Text>Hi</Text>', theme: { bodyFont: 'sys:sans' } },
+    { convert: true },
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const text = (
+    r.ops.find(o => o.op === 'setSiteStyles') as {
+      styles: { text: { id: string; decl: { font?: string } }[] }
+    }
+  ).styles.text
+  const font = (id: string) => text.find(t => t.id === id)?.decl.font
+  assert.equal(font('eyebrow'), 'sys:sans')
+  assert.equal(font('body'), 'sys:sans')
+  assert.equal(font('h1'), 'sys:serif')
+})

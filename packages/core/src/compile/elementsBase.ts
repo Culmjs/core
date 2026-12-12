@@ -193,7 +193,10 @@ export const invoker = (commandfor: string, command: string): Attrs => ({
 })
 
 /** The native command a click on this button gives: the target must be a popover or dialog of this page. */
-export function nativeCommand(w: Node, ctx: Inner): Attrs | undefined {
+export function nativeCommand(
+  w: Node,
+  ctx: Pick<Inner, 'targets'>,
+): Attrs | undefined {
   if (w.kind !== 'button') return undefined
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d =

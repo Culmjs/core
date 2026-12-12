@@ -1,13 +1,13 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import type { Data, Node, SiteDocument } from '@culmjs/core'
 import { apply, memoryStore } from '@culmjs/core/ops'
 import { walk } from '@culmjs/core/document'
 import { copyFixture } from '../__tests__/fixtures.ts'
-import { buildSite, fileHashes } from '../src/build/bundle.ts'
+import { buildFiles, buildSite } from '../src/build/bundle.ts'
 import { openProject, type Project } from '../src/folder/project.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 import {
@@ -187,7 +187,7 @@ test('a fixed-dark site measured light presses its Light button, as the tools sc
 })
 
 test('two runs of one revision give equal finding keys and equal build identities', async () => {
-  const files = await fileHashes(dir)
+  const files = await buildFiles(project, doc, data())
   const a = await runMeasure(input({ files }))
   const b = await runMeasure(input({ files }))
   assert.ok(a.findings.length > 0)
@@ -474,7 +474,10 @@ test('an overflow in the header is found, with the header node id', async () => 
   assert.equal(f.width, 390)
 })
 
-test('the build identity of a run is the one of culm build for the same project', async () => {
+test('the build identity of a run is the one of culm build for the same project, with an unused family and an orphan font file in fonts/', async () => {
+  await mkdir(join(dir, 'fonts/unused'), { recursive: true })
+  await writeFile(join(dir, 'fonts/unused/400.woff2'), 'x')
+  await writeFile(join(dir, 'fonts/.lock-unused'), '1')
   const built = await buildSite(await openProject(dir), join(dir, 'dist-id'))
   assert.ok(built.ok, JSON.stringify(built))
   const r = await runMeasure(
@@ -482,7 +485,7 @@ test('the build identity of a run is the one of culm build for the same project'
       pages: ['about'],
       widths: [390],
       themes: ['light'],
-      files: await fileHashes(dir),
+      files: await buildFiles(project, doc, data()),
     }),
   )
   assert.equal(r.build, built.manifest.build)
@@ -611,4 +614,87 @@ test("a stamp's ring text is measured against what is behind its glyphs, not its
     // 777777 on ffffff is 4.48:1 (WCAG), cut to one decimal
     { plain: [], grey: both(4.4), ink: both(1), brand: both(1) },
   )
+})
+
+test('a haloed label on a diagonal edge has no contrast finding', async () => {
+  const d = clone()
+  const diagram = (id: string, row: number, label: string): Node => ({
+    kind: 'shape',
+    id,
+    name: id,
+    slot: {},
+    props: {
+      geometry: {
+        type: 'diagram',
+        nodes: [
+          { id: 'a', label: 'Intake', col: 0, row: 0 },
+          { id: 'b', label: 'Ledger', col: 1, row },
+        ],
+        edges: [['a', 'b', label]],
+      },
+    },
+    style: { base: { width: { n: 1100, unit: 'px' } } },
+  })
+  // a 12-character label once ran under the node boxes; the edge crosses the short one where the check samples
+  d.pages
+    .find(p => p.id === 'home')!
+    .root.children!.push(
+      diagram('flowlong', 2, 'posts ledger'),
+      diagram('flowshort', 1, 'settles'),
+    )
+  const r = await runMeasure(input({ doc: d, pages: ['home'], widths: [1280] }))
+  assert.equal(r.measured.length, 2, JSON.stringify(r.findings))
+  assert.deepEqual(
+    r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0]!.startsWith('flow'))
+      .map(x => [x.nodes[0], x.theme, x.observed]),
+    [],
+  )
+})
+
+test('a haloed label in a half-transparent diagram is measured as drawn, not against its halo', async () => {
+  const at = async (opacity: number) => {
+    const d = clone()
+    // dark: a near-black halo and near-white glyphs, at half opacity on a white box, show near-white on grey
+    d.pages
+      .find(p => p.id === 'home')!
+      .root.children!.push({
+        kind: 'column',
+        id: 'fadebox',
+        name: 'fadebox',
+        slot: {},
+        style: { base: { bg: '#ffffff', padding: 24 } },
+        children: [
+          {
+            kind: 'shape',
+            id: 'fade',
+            name: 'fade',
+            slot: {},
+            props: {
+              opacity,
+              geometry: {
+                type: 'diagram',
+                nodes: [
+                  { id: 'a', label: ' ', col: 0, row: 0 },
+                  { id: 'b', label: ' ', col: 1, row: 0 },
+                ],
+                edges: [['a', 'b', 'settles']],
+              },
+            },
+            style: { base: { width: { n: 600, unit: 'px' } } },
+          },
+        ],
+      } as Node)
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280] }),
+    )
+    assert.equal(r.measured.length, 2, JSON.stringify(r.findings))
+    return r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === 'fade')
+      .map(x => x.theme)
+      .sort()
+  }
+  assert.deepEqual(await at(0.5), ['dark', 'light'])
+  // at 0.9 the halo still shows dark under light glyphs: the check composites it over the box, and finds nothing
+  assert.deepEqual(await at(0.9), [])
 })

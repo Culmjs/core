@@ -89,8 +89,8 @@ function menu(b: Build): HtmlNode | null {
             [
               el('summary', { lang }, [
                 fold && glyph('menu'),
-                // a button that shows the glyph alone keeps the word for screen readers
-                TOGGLES.includes(p.toggle as string)
+                // a button that shows the glyph alone keeps the word for screen readers; a dropdown that draws no glyph keeps the word visible
+                fold && TOGGLES.includes(p.toggle as string)
                   ? el('span', { class: 's-vh' }, [label])
                   : label,
               ]),

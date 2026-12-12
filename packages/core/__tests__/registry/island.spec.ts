@@ -19,6 +19,30 @@ test('an island may declare acts, with or without an input', () => {
   assert.deepEqual(check([act(), act({ name: 'total', input: undefined })]), [])
 })
 
+test('an act number setting with a min or max that is not a finite number is refused', () => {
+  const num = (more: object, type = 'number') =>
+    check([act({ input: [{ key: 'k', label: 'K', type, ...more }] })])
+  for (const bound of ['min', 'max'])
+    for (const v of ['not-a-number', '5', NaN, Infinity, -Infinity, null])
+      assert.deepEqual(num({ [bound]: v }), [
+        ['INVALID_NODE', `acts.0.input.0.${bound}`],
+      ])
+  assert.deepEqual(num({ min: -2.5, max: 0 }), [])
+  // a null max is refused once, as a null min is, not read as 0 and below the min as well
+  assert.deepEqual(num({ min: 5, max: null }), [
+    ['INVALID_NODE', 'acts.0.input.0.max'],
+  ])
+  assert.deepEqual(num({ min: null, max: -5 }), [
+    ['INVALID_NODE', 'acts.0.input.0.min'],
+  ])
+  // only a number setting reads them
+  assert.deepEqual(num({ min: 'a' }, 'text'), [])
+  // a bound that cannot become a number is refused, not compared (the comparison threw)
+  assert.deepEqual(num(JSON.parse('{"min": 1, "max": {"toString": null}}')), [
+    ['INVALID_NODE', 'acts.0.input.0.max'],
+  ])
+})
+
 test('an act number setting with min above max is refused', () => {
   const num = (more: object) =>
     check([act({ input: [{ key: 'k', label: 'K', type: 'number', ...more }] })])
@@ -335,4 +359,19 @@ test('withMountAsValue reads parentheses as before inside a template that nests 
       `${head}var __m = function m(){return 'MOUNT'}${tail}`,
       head,
     )
+})
+
+test('withMountAsValue keeps for await (const x of /"/.exec(s) || []) intact, so the output parses', () => {
+  const src =
+    'for await (const x of /"/.exec(s) || []) { y = "export default no" }\nexport default function mount(el){el.textContent="a"}'
+  const out = withMountAsValue(src)
+  assert.equal(
+    out,
+    'for await (const x of /"/.exec(s) || []) { y = "export default no" }\nvar __m = function mount(el){el.textContent="a"}',
+  )
+  // `for await` needs an async context
+  assert.doesNotThrow(
+    () => new Function(`return async()=>{ ${out} }`),
+    'the rewritten module parses',
+  )
 })

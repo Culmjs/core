@@ -74,6 +74,16 @@ test('islands/counter.js beside islands/counter.json load and register as a loca
   assert.ok(!plain.registry.plugins().some(x => x.name === 'local-islands'))
 })
 
+test('an island file with "$schema" loads', async () => {
+  const p = await openProject(
+    await withIsland(JS, { $schema: '../culm.schema.json', ...DESCRIPTOR }),
+  )
+  assert.deepEqual(p.loaded.problems, [])
+  const isl = p.registry.island('counter')
+  assert.ok(isl)
+  assert.ok(!('$schema' in isl))
+})
+
 test('keep and fetch in the descriptor reach the registered island, and a wrong value is a located problem', async () => {
   const p = await openProject(
     await withIsland(JS, { ...DESCRIPTOR, keep: true, fetch: 'self' }),

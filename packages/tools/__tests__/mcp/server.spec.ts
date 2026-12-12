@@ -1384,3 +1384,20 @@ test('a server with no setLimits answers UNSUPPORTED_CAPABILITY to the limits op
   const w = (await client.listTools()).tools.find(t => t.name === 'write')!
   assert.doesNotMatch(JSON.stringify(w.inputSchema), /"limits"/)
 })
+
+test('measure hashes the build files of the document the session holds, not one read again', async () => {
+  const seen: SiteDocument[] = []
+  const { call } = await connect(base(), {
+    executable: '/nonexistent/chrome-for-culm',
+    files: async doc => (seen.push(doc), []),
+  })
+  const w = await call('apply', {
+    baseRevision: 0,
+    key: 'k',
+    ops: [{ op: 'setText', tree: T, id: 't1', text: 'Measured' }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  await call('measure', {})
+  assert.equal(seen.length, 1)
+  assert.match(JSON.stringify(seen[0]), /"Measured"/)
+})

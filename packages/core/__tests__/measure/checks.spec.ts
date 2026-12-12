@@ -19,7 +19,7 @@ import type {
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
 import { checkSiteFont, type SiteFonts } from '../../src/style/fonts.ts'
-import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 type Box = MeasuredBox
 const b = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h })
@@ -75,7 +75,12 @@ type Extra = {
   dir?: 'ltr' | 'rtl'
 }
 const docOf = (root: Node, more: Partial<SiteDocument> = {}): SiteDocument => {
-  const d = siteWith([], more)
+  // a site that holds fonts sets its text in the first, as a built site's look does
+  const f = more.fonts?.[0]
+  const d = siteWith([], {
+    ...(f ? { look: { ...LOOK, headingFont: f, bodyFont: f } } : {}),
+    ...more,
+  })
   d.pages[0]!.root = root
   return d
 }
@@ -927,7 +932,7 @@ test('check names text no held face covers: Latin-only fonts and Arabic text is 
   // the check reads font.json, not the file: it says what the site declares
   assert.match(
     hit.message,
-    /no font the site holds declares a face \(`range` in `font\.json`\) for it/,
+    /the font it is set in declares no face \(`range` in `font\.json`\) for it/,
   )
   assert.equal(hit.expected, 'a font that declares a face for arabic')
   assert.match(hit.fix ?? '', /setFonts/)
@@ -960,6 +965,38 @@ test("fonts finding: French text, whose letters Google's latin block holds, give
   }
   assert.deepEqual(at('cœur, œuvre et l\u2019été'), [])
   assert.deepEqual(at('Łódź'), [[2, 1280, ['a']]])
+})
+
+test('fonts finding: a summary and a busy or done label each make the check ask for greek; a shape label, only read aloud, does not', () => {
+  const greek = 'Ελλάδα'
+  const shown: [string, object][] = [
+    ['details', { summary: greek }],
+    ['button', { label: 'Go', busy: greek }],
+    ['button', { label: 'Go', done: greek }],
+  ]
+  for (const [kind, props] of shown) {
+    const root = page(w(kind as Kind, 'a', [], { props: props as never }))
+    const hit = one(
+      run([], root, {
+        doc: docOf(root, { fonts: ['up:amiri'] }),
+        held: heldFont(undefined),
+      }),
+      'fonts',
+    )
+    assert.deepEqual(hit.nodes, ['a'], JSON.stringify(props))
+    assert.match(hit.message, /greek/)
+  }
+  const shape = page(w('shape', 'a', [], { props: { label: greek } as never }))
+  assert.deepEqual(
+    only(
+      run([], shape, {
+        doc: docOf(shape, { fonts: ['up:amiri'] }),
+        held: heldFont(undefined),
+      }),
+      'fonts',
+    ),
+    [],
+  )
 })
 
 test('fonts finding: none when a held face covers the script, when the site holds no font of its own, or when the text is Latin', () => {
@@ -2512,4 +2549,198 @@ test('fonts findings for two scripts in one node have two keys', () => {
   )
   assert.equal(f.length, 2)
   assert.equal(new Set(f.map(x => x.key)).size, 2)
+})
+
+test('thai body text in a display font without thai is a finding even when labelFont has thai', () => {
+  const thai = heldFont(undefined)
+  thai.amiri!.files[0]!.range = 'U+0E01-0E5B'
+  const held: SiteFonts = {
+    ...heldFont(undefined),
+    thai: { ...thai.amiri!, family: 'Noto Thai' },
+  }
+  const root = page(
+    text('body', 'สวัสดีชาวโลก'),
+    w('button', 'btn', [], {
+      props: { label: 'สวัสดี' },
+      on: [{ on: 'click', do: { set: 's', to: 'b' } }],
+      state: [{ name: 's', values: ['a', 'b'], initial: 'a' }],
+    }),
+    text('own', 'สวัสดีชาวโลก', { style: { base: { font: 'up:thai' } } }),
+    heading('head', 'สวัสดีชาวโลก'),
+  )
+  const doc = docOf(root, {
+    fonts: ['up:amiri', 'up:thai'],
+    look: {
+      ...LOOK,
+      headingFont: 'up:amiri',
+      bodyFont: 'up:amiri',
+      labelFont: 'up:thai',
+    },
+  })
+  const hit = one(run([], root, { doc, held }), 'fonts')
+  // the button (label font) and the node that names thai itself are fine; the body text and the heading are not
+  assert.deepEqual([...hit.nodes].sort(), ['body', 'head'])
+})
+
+// a held body font with no thai, and a held label font with thai
+const thaiLabelDoc = (root: Node, more: Partial<SiteDocument> = {}) =>
+  docOf(root, {
+    fonts: ['up:amiri', 'up:thai'],
+    look: {
+      ...LOOK,
+      headingFont: 'up:amiri',
+      bodyFont: 'up:amiri',
+      labelFont: 'up:thai',
+    },
+    ...more,
+  })
+const thaiHeld = (): SiteFonts => {
+  const thai = heldFont(undefined)
+  thai.amiri!.files[0]!.range = 'U+0E01-0E5B'
+  return {
+    ...heldFont(undefined),
+    thai: { ...thai.amiri!, family: 'Noto Thai' },
+  }
+}
+
+test('fonts finding: labelFont goes to a button drawn as a <button> (a state change, a form submit), not to a link-button, which inherits', () => {
+  const words = 'สวัสดี'
+  const set = [{ on: 'click', do: { set: 's', to: 'b' } }]
+  const state = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
+  const link = { props: { label: words, link: { url: '/a' } } }
+  const root = page(
+    w('button', 'linked', [], link),
+    w('button', 'plain', [], { props: { label: words } }),
+    w('button', 'sets', [], {
+      props: { label: words },
+      on: set as never,
+      state: state as never,
+    }),
+    w('form', 'fm', [w('button', 'submit', [], { props: { label: words } })]),
+    w('form', 'fm2', [w('button', 'sub-link', [], link)]),
+  )
+  const hit = one(
+    run([], root, { doc: thaiLabelDoc(root), held: thaiHeld() }),
+    'fonts',
+  )
+  // a link is an <a>, and a button with nothing to do is one too: both read the body font
+  assert.deepEqual([...hit.nodes].sort(), ['linked', 'plain', 'sub-link'])
+})
+
+test('fonts finding: a site with no styles has the default title and heading text styles, which set the heading font', () => {
+  const held = thaiHeld()
+  const ids = (look: Partial<SiteDocument['look']>) => {
+    const root = page(
+      text('t', 'สวัสดี', {
+        props: { runs: [{ text: 'สวัสดี' }], textStyle: 'title' },
+      }),
+    )
+    const doc = docOf(root, {
+      fonts: ['up:amiri', 'up:thai'],
+      look: { ...LOOK, bodyFont: 'up:amiri', ...look },
+    })
+    assert.equal(doc.styles, undefined)
+    return only(run([], root, { doc, held }), 'fonts')
+  }
+  // the heading font has thai: no finding, though the body font has none
+  assert.deepEqual(ids({ headingFont: 'up:thai' }), [])
+  // and the other way round it is one
+  assert.deepEqual(ids({ headingFont: 'up:amiri' }), [[2, 1280, ['t']]])
+})
+
+test('fonts finding: a hover or when font does not set the block, and is not passed to its children', () => {
+  const words = 'สวัสดีชาวโลก'
+  const state = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
+  const root = page(
+    text('hover', words, { style: { hover: { font: 'up:thai' } } }),
+    text('when', words, {
+      state: state as never,
+      style: { when: [{ state: 's', is: 'b', decl: { font: 'up:thai' } }] },
+    }),
+    w('box', 'box', [text('kid', words)], {
+      style: { focus: { font: 'up:thai' } },
+    }),
+    text('base', words, { style: { base: { font: 'up:thai' } } }),
+  )
+  const hit = one(
+    run([], root, { doc: thaiLabelDoc(root), held: thaiHeld() }),
+    'fonts',
+  )
+  // only the base font sets the block: the hover, when and focus fonts cover nothing
+  assert.deepEqual([...hit.nodes].sort(), ['hover', 'kid', 'when'])
+})
+
+test("fonts finding: a block's own font overrides its text style's, which then covers nothing", () => {
+  const words = 'สวัสดี'
+  const root = page(
+    text('over', words, {
+      props: { runs: [{ text: words }], textStyle: 'title' },
+      style: { base: { font: 'up:amiri' } },
+    }),
+    text('kept', words, {
+      props: { runs: [{ text: words }], textStyle: 'title' },
+    }),
+  )
+  const doc = docOf(root, {
+    fonts: ['up:amiri', 'up:thai'],
+    look: { ...LOOK, headingFont: 'up:thai', bodyFont: 'up:amiri' },
+  })
+  assert.deepEqual(only(run([], root, { doc, held: thaiHeld() }), 'fonts'), [
+    [2, 1280, ['over']],
+  ])
+})
+
+test('fonts finding: each run is read in the font that sets it, a run with none in the block font', () => {
+  const doc = (root: Node) =>
+    docOf(root, {
+      fonts: ['up:amiri', 'up:thai'],
+      look: { ...LOOK, headingFont: 'up:thai', bodyFont: 'up:thai' },
+    })
+  const runs = (r: object[]) =>
+    page(text('t', '', { props: { level: 'p', runs: r } as never }))
+  // a thai run in the thai body font, a latin run in amiri: nothing to say
+  const fine = runs([
+    { text: 'สวัสดี' },
+    { text: ' Hello', style: { font: 'up:amiri' } },
+  ])
+  assert.deepEqual(
+    only(run([], fine, { doc: doc(fine), held: thaiHeld() }), 'fonts'),
+    [],
+  )
+  // the thai run set in amiri is
+  const bad = runs([
+    { text: 'Hello ' },
+    { text: 'สวัสดี', style: { font: 'up:amiri' } },
+  ])
+  assert.deepEqual(
+    only(run([], bad, { doc: doc(bad), held: thaiHeld() }), 'fonts'),
+    [[2, 1280, ['t']]],
+  )
+})
+
+test('fonts finding: code text with no font of its own is set in the system monospace, which the check leaves alone', () => {
+  const greek = 'Ελλάδα'
+  const code = (more: Partial<Node> = {}) =>
+    text('c', greek, {
+      props: { level: 'code', runs: [{ text: greek }] },
+      ...more,
+    })
+  const doc = (root: Node) =>
+    docOf(root, {
+      fonts: ['up:amiri'],
+      look: { ...LOOK, bodyFont: 'up:amiri' },
+    })
+  const plain = page(code())
+  assert.deepEqual(
+    only(
+      run([], plain, { doc: doc(plain), held: heldFont(undefined) }),
+      'fonts',
+    ),
+    [],
+  )
+  const own = page(code({ style: { base: { font: 'up:amiri' } } }))
+  assert.deepEqual(
+    only(run([], own, { doc: doc(own), held: heldFont(undefined) }), 'fonts'),
+    [[2, 1280, ['c']]],
+  )
 })

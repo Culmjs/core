@@ -26,6 +26,7 @@ type Read = (file: string) => {
 }
 
 const KEYS = [
+  '$schema',
   'budget',
   'size',
   'load',
@@ -113,8 +114,10 @@ export function loadIslands(
           [k],
         )
     if (problems.length > before) continue
+    const own = { ...value }
+    delete own.$schema // the editor's pointer to culm.schema.json, as in a page or data file
     const def = {
-      ...value,
+      ...own,
       name,
       module: minifyModule(files.get(js)!),
     } as IslandDef

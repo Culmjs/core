@@ -8,7 +8,7 @@ import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { plan } from '@culmjs/core/ops'
-import type { SiteDocument } from '@culmjs/core'
+import type { Node, SiteDocument } from '@culmjs/core'
 import { buildRequest } from '../../src/jsx/batch.ts'
 import { emit } from '../../src/jsx/tree.ts'
 
@@ -834,4 +834,203 @@ test('a JSX rewrite emits setTool for a changed tool only', () => {
     again.ops.map(o => o.op),
     ['setTool'],
   )
+})
+
+test('compact insert and update keep current, invalid, focus, checked, pressed and open', async () => {
+  const { call, store } = await connect([], true)
+  // Each interactive layer on a kind that lists it in `states`.
+  const nodes = [
+    ['go', { kind: 'button', label: 'Go' }, ['pressed', 'focus', 'current']],
+    ['mail', { kind: 'field', name: 'email' }, ['focus', 'checked', 'invalid']],
+    ['more', { kind: 'details', summary: 'More' }, ['open']],
+  ] as const
+  const layerOf = (id: string, doc: Awaited<ReturnType<typeof store.get>>) => {
+    const find = (n: Node): Node | undefined =>
+      n.id === id ? n : n.children?.map(find).find(Boolean)
+    return find(doc!.pages[0]!.root)?.style as
+      Record<string, Record<string, unknown>> | undefined
+  }
+  const inserted = await call('write', {
+    baseRevision: 0,
+    ops: nodes.map(([id, node, layers]) => {
+      const n = {
+        ...node,
+        id,
+        style: {
+          base: { color: '#ff0000' },
+          ...Object.fromEntries(layers.map(l => [l, { color: '#0000ff' }])),
+        },
+      }
+      // A field has to be inside a form.
+      return {
+        op: 'insert',
+        node:
+          id === 'mail' ? { kind: 'form', id: 'contact', children: [n] } : n,
+      }
+    }),
+  })
+  assert.equal(inserted.error, false, JSON.stringify(inserted.json))
+  const doc = (await store.get('s', 1))!
+  for (const [id, , layers] of nodes)
+    for (const l of layers)
+      assert.equal(layerOf(id, doc)?.[l]?.color, '#0000ff', `insert ${id}.${l}`)
+  const updated = await call('write', {
+    baseRevision: 1,
+    ops: nodes.map(([id, , layers]) => ({
+      op: 'update',
+      id,
+      ...Object.fromEntries(layers.map(l => [l, { color: '#008000' }])),
+    })),
+  })
+  assert.equal(updated.error, false, JSON.stringify(updated.json))
+  const after = (await store.get('s', 2))!
+  for (const [id, , layers] of nodes)
+    for (const l of layers)
+      assert.equal(
+        layerOf(id, after)?.[l]?.color,
+        '#008000',
+        `update ${id}.${l}`,
+      )
+})
+
+test('a compact style is layered only when every key is a layer name', async () => {
+  const { call, store } = await connect([], true)
+  const find = (n: Node, id: string): Node | undefined =>
+    n.id === id ? n : n.children?.map(c => find(c, id)).find(Boolean)
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [
+      // `focus` is a declaration (the focal point) in a flat style ...
+      {
+        op: 'insert',
+        node: {
+          kind: 'image',
+          id: 'pic',
+          alt: 'A',
+          style: { fit: 'cover', focus: { x: 50, y: 20 } },
+        },
+      },
+      // ... and a layer when every key is one.
+      {
+        op: 'insert',
+        node: {
+          kind: 'button',
+          id: 'go',
+          label: 'Go',
+          style: { base: { color: '#ff0000' }, focus: { color: '#0000ff' } },
+        },
+      },
+      {
+        op: 'insert',
+        node: {
+          kind: 'details',
+          id: 'more',
+          summary: 'More',
+          style: { base: { color: '#ff0000' }, open: { color: '#0000ff' } },
+        },
+      },
+    ],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  const root = (await store.get('s', 1))!.pages[0]!.root
+  const style = (id: string) =>
+    find(root, id)!.style as Record<string, Record<string, unknown>>
+  assert.deepEqual(style('pic').base, { fit: 'cover', focus: { x: 50, y: 20 } })
+  assert.equal(style('pic').focus, undefined)
+  assert.equal(style('go').base?.color, '#ff0000')
+  assert.equal(style('go').focus?.color, '#0000ff')
+  assert.equal(style('more').base?.color, '#ff0000')
+  assert.equal(style('more').open?.color, '#0000ff')
+})
+
+test('a compact style with only a focal point, or only layers, or only when, is stored where it belongs', async () => {
+  const { call, store } = await connect([], true)
+  const find = (n: Node, id: string): Node | undefined =>
+    n.id === id ? n : n.children?.map(c => find(c, id)).find(Boolean)
+  const insert = (node: Record<string, unknown>) => ({ op: 'insert', node })
+  const when = [{ state: 'tab', is: 'b', decl: { color: '#0000ff' } }]
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [
+      // `focus: {x, y}` alone is the focal point, not the focus layer.
+      insert({
+        kind: 'image',
+        id: 'pic',
+        alt: 'A',
+        style: { focus: { x: 0.2, y: 0.8 } },
+      }),
+      insert({
+        kind: 'text',
+        id: 'ph',
+        text: 'A',
+        style: { base: { color: '#ff0000' }, phone: { color: '#00ff00' } },
+      }),
+      insert({
+        kind: 'text',
+        id: 'dk',
+        text: 'A',
+        style: { base: { color: '#ff0000' }, dark: { color: '#00ff00' } },
+      }),
+      insert({
+        kind: 'text',
+        id: 'wh',
+        text: 'A',
+        state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+        style: { when },
+      }),
+    ],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  const root = (await store.get('s', 1))!.pages[0]!.root
+  const style = (id: string) => find(root, id)!.style as Record<string, unknown>
+  assert.deepEqual(style('pic'), { base: { focus: { x: 0.2, y: 0.8 } } })
+  assert.deepEqual(style('ph'), {
+    base: { color: '#ff0000' },
+    phone: { color: '#00ff00' },
+  })
+  assert.deepEqual(style('dk'), {
+    base: { color: '#ff0000' },
+    dark: { color: '#00ff00' },
+  })
+  assert.deepEqual(style('wh'), { when })
+})
+
+test('a compact layered style and explicit states merge, in either order; one layer in both is refused', async () => {
+  const { call, store } = await connect([], true)
+  const find = (n: Node, id: string): Node | undefined =>
+    n.id === id ? n : n.children?.map(c => find(c, id)).find(Boolean)
+  const button = (id: string, first: 'style' | 'states', states: object) => {
+    const style = { base: { color: '#ff0000' }, focus: { color: '#0000ff' } }
+    return {
+      op: 'insert',
+      node: {
+        kind: 'button',
+        id,
+        label: 'Go',
+        ...(first === 'style' ? { style, states } : { states, style }),
+      },
+    }
+  }
+  const pressed = { pressed: { opacity: 0.5 } }
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [button('a', 'style', pressed), button('b', 'states', pressed)],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  const root = (await store.get('s', 1))!.pages[0]!.root
+  for (const id of ['a', 'b']) {
+    const style = find(root, id)!.style as Record<
+      string,
+      Record<string, unknown>
+    >
+    assert.equal(style.base?.color, '#ff0000', id)
+    assert.equal(style.focus?.color, '#0000ff', id)
+    assert.equal(style.pressed?.opacity, 0.5, id)
+  }
+  const twice = await call('write', {
+    baseRevision: 1,
+    ops: [button('c', 'style', { focus: { color: '#00ff00' } })],
+  })
+  assert.equal(twice.error, true)
+  assert.match(JSON.stringify(twice.json), /focus/)
 })

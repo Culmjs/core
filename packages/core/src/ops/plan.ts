@@ -7,7 +7,9 @@ import type {
 import { isObj } from '../document/rules.ts'
 import { find, walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
-import { validateSite } from '../validate/index.ts'
+import type { SiteChecks } from '../validate/common.ts'
+import { SITE } from '../validate/siteChecks.ts'
+import { checkedCore } from '../validate/validate.ts'
 import {
   conditionedRequired,
   droppedRequired,
@@ -211,6 +213,7 @@ function requiredValues(doc: SiteDocument) {
 /** Project edits for id allocation and subsequent lookups. Intermediate references
  * may still be unresolved. Only plan/apply check a publishable batch boundary. */
 function runOps(
+  ops: Partial<typeof TABLE>,
   doc: SiteDocument,
   registry: Registry,
   request: ChangeRequest | SurfaceRequest,
@@ -218,10 +221,7 @@ function runOps(
   surface?: SurfaceProfile,
 ) {
   const ctx = surface ? { surface: true } : undefined
-  const table = (surface ? SURFACE_TABLE : TABLE) as unknown as Record<
-    string,
-    OpFn<Op['op']>
-  >
+  const table = ops as unknown as Record<string, OpFn<Op['op']>>
   let i: number | undefined
   try {
     if (!isObj(request) || !Array.isArray(request.ops))
@@ -381,11 +381,11 @@ export function projectOps(
   registry: Registry,
   request: ChangeRequest,
 ): { ok: true; doc: SiteDocument } | Extract<PlanResult, { ok: false }> {
-  const r = runOps(doc, registry, request)
+  const r = runOps(TABLE, doc, registry, request)
   return r.ok ? { ok: true, doc: r.doc } : r
 }
 
-/** Validate the actual final projection, then diff it. Touches no store. With `surface`, the batch is for a runtime surface. */
+/** Validate the actual final projection, then diff it. Touches no store. With `surface`, the batch is for a runtime surface; the site's own checks still run. */
 export function plan(
   doc: SiteDocument,
   registry: Registry,
@@ -393,8 +393,50 @@ export function plan(
   allow?: Allow,
   surface?: SurfaceProfile,
 ): PlanResult {
+  return planWith(
+    surface ? SURFACE_TABLE : TABLE,
+    SITE,
+    site.droppedValue,
+    doc,
+    registry,
+    request,
+    allow,
+    surface,
+  )
+}
+
+/** `plan` for a runtime surface, without the site's operations and checks, so the surface client leaves them out. */
+export function planSurface(
+  doc: SiteDocument,
+  registry: Registry,
+  request: SurfaceRequest,
+  allow: Allow | undefined,
+  profile: SurfaceProfile,
+): PlanResult {
+  return planWith(
+    SURFACE_TABLE,
+    undefined,
+    undefined,
+    doc,
+    registry,
+    request,
+    allow,
+    profile,
+  )
+}
+
+function planWith(
+  table: Partial<typeof TABLE>,
+  checks: SiteChecks | undefined,
+  droppedValue: typeof site.droppedValue | undefined,
+  doc: SiteDocument,
+  registry: Registry,
+  request: ChangeRequest | SurfaceRequest,
+  allow?: Allow,
+  surface?: SurfaceProfile,
+): PlanResult {
   try {
-    const r = runOps(doc, registry, request, allow, surface)
+    const r = runOps(table, doc, registry, request, allow, surface)
     if (!r.ok) return r
     const { last, lastById, motion, motionById, notes, steps } = r
     const work = aliasStyles(r.doc)
@@ -425,9 +467,10 @@ export function plan(
       }
       return opIdx >= 0 ? opIdx : baseOp
     }
-    const dropped0 = site.droppedValue(doc, work)
+    // a surface cannot hold values, so no value can drop
+    const dropped0 = droppedValue?.(doc, work)
     if (dropped0) return { ok: false, problems: [dropped0] }
-    const problems = validateSite(work, registry, surface)
+    const problems = checkedCore(work, registry, surface, checks).problems
     if (problems.length)
       return {
         ok: false,

@@ -1,5 +1,6 @@
 // Small, optional examples, returned only when requested. No registered blocks:
 // each result is an ordinary editable JSON subtree for the checked writer.
+import { LAYER_NAMES } from '@culmjs/core'
 import { shaderSchema } from '../schema/authoring.ts'
 export const examples = {
   display: {
@@ -272,10 +273,9 @@ export const editSchema = (
           ...(live ? { live: { anyOf: [obj, { type: 'null' }] } } : {}),
           tool: { anyOf: [obj, { type: 'null' }] },
           style: obj,
-          phone: obj,
-          tablet: obj,
-          hover: obj,
-          dark: obj,
+          ...Object.fromEntries(
+            LAYER_NAMES.filter(k => k !== 'base').map(k => [k, obj]),
+          ),
         },
         ['id'],
       ),

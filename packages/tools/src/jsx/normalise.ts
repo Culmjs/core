@@ -5,6 +5,7 @@ import {
   FONTS,
   fontSlug,
   KINDS,
+  LAYER_NAMES,
   kindSpec,
   textRangeFor,
   type KindSpec,
@@ -1032,20 +1033,6 @@ export function linkValue(v: unknown) {
   return v
 }
 
-const BASE_KEYS = [
-  'base',
-  'tablet',
-  'phone',
-  'hover',
-  'dark',
-  'pressed',
-  'focus',
-  'current',
-  'open',
-  'checked',
-  'invalid',
-]
-
 const SHAPE_SHORT_TYPES = [
   'scene',
   'curve',
@@ -1119,7 +1106,7 @@ export function normalise(wants: Want[], c: Cx): void {
         )
       }
     }
-    for (const L of BASE_KEYS) {
+    for (const L of LAYER_NAMES) {
       const d = w.layers[L]
       if (isObj(d)) w.layers[L] = layer(w, c, L, d, say)
     }

@@ -272,3 +272,55 @@ test("textOf reads a field's label, placeholder and option labels", () => {
   }
   assert.deepEqual(scriptsIn(textOf(field)), ['cyrillic', 'arabic', 'hebrew'])
 })
+
+test('nfd text finds its scripts', () => {
+  assert.ok(scriptsIn('język'.normalize('NFD')).includes('latin-ext'))
+  assert.ok(scriptsIn('ngôn ngữ'.normalize('NFD')).includes('vietnamese'))
+})
+
+test('textOf reads summary, busy, done and instance values, not the label a shape or an icon only says aloud', () => {
+  const at = (kind: string, props: object, more: object = {}) =>
+    textOf({ id: 'n', kind, name: 'n', slot: {}, props, ...more } as never)
+  assert.equal(at('details', { summary: 'Ελλάδα' }), 'Ελλάδα')
+  assert.equal(at('button', { label: 'Go', busy: 'Ελλάδα' }), 'Go Ελλάδα')
+  assert.equal(at('button', { label: 'Go', done: 'Ελλάδα' }), 'Go Ελλάδα')
+  assert.equal(at('shape', { label: 'Ελλάδα' }), '')
+  assert.equal(at('icon', { label: 'Ελλάδα' }), '')
+  assert.equal(
+    at('instance', {}, { set: { title: 'Ελλάδα', n: 3, on: true } }),
+    'Ελλάδα',
+  )
+})
+
+test('checkSiteFont accepts 50-900.woff2 and 1-9.woff2', () => {
+  for (const file of ['50-900.woff2', '1-9.woff2'])
+    assert.ok(
+      checkSiteFont({
+        ...slab,
+        files: [{ weight: [50, 900], style: 'normal', file }],
+      }),
+      file,
+    )
+})
+
+test('fontBase "/f/" gives no // in a face url', () => {
+  const css = fontFaceCss(['up:roboto-slab', 'cat:inter'], '/f/', held)
+  assert.doesNotMatch(css, /\/\//)
+  assert.match(css, /url\(\/f\/roboto-slab\/400-700\.woff2\)/)
+})
+
+test('two faces sharing a url but not a range are both emitted; an identical repeat is not', () => {
+  const file = { weight: 400, style: 'normal', file: '400-arabic.woff2' }
+  const font = {
+    ...slab,
+    files: [
+      { ...file, range: 'U+0600-06FF' },
+      { ...file, range: 'U+0750-077F' },
+      { ...file, range: 'U+0750-077F' },
+    ],
+  }
+  const css = fontFaceCss(['up:roboto-slab'], '/_fonts', {
+    'roboto-slab': font,
+  } as unknown as SiteFonts)
+  assert.equal(css.match(/@font-face/g)!.length, 2)
+})

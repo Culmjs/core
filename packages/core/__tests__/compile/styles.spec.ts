@@ -508,7 +508,7 @@ test('field paint targets the control while layout and type stay on the label in
       assert.ok(css.includes(`:where(.s-site--phone) .${c}{border-radius:4px}`))
     assert.match(
       css,
-      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:6px;background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit;font-size:max\(16px,1em\)/,
+      /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:var\(--s-radius,6px\);background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit;font-size:max\(16px,1em\)/,
     )
     assert.ok(
       !css.includes('outline:none') && !css.includes('outline:0'),
@@ -2886,4 +2886,130 @@ test("a menu's current colour beats its link colour, by weight and not by order"
   // the current marks still apply
   assert.match(css, /a\[aria-current=page\]/)
   assert.match(css, /--dot-x/)
+})
+
+test('pre in a centred grid fits 390px', () => {
+  // a code box with a width but not `fit` is contained, or its longest line is the grid track's min-content (lev-cinematheque, forum-summit)
+  const rule = (width: unknown) => {
+    const code: Node = {
+      id: 'c',
+      kind: 'text',
+      name: 'C',
+      slot: {},
+      props: { level: 'code', runs: [{ text: 'x'.repeat(90) }] },
+      style: { base: { width } } as Node['style'],
+    }
+    const tree: Node = {
+      ...page,
+      children: [
+        {
+          id: 'g',
+          kind: 'grid',
+          name: 'G',
+          slot: {},
+          props: { cols: 2, phoneCols: 1 },
+          children: [
+            {
+              id: 'col',
+              kind: 'column',
+              name: 'Col',
+              slot: {},
+              children: [code],
+            },
+          ],
+        },
+      ],
+    }
+    const { css, classOf } = compileStyles(tree, { ...ctx(), centre: true })
+    return [
+      ...css.matchAll(new RegExp(`\\.${classOf.get('c')}\\{([^}]*)\\}`, 'g')),
+    ]
+      .map(m => m[1])
+      .join(';')
+  }
+  // a fill width is its own cap: the rule is containment, then the node's width
+  assert.match(rule('fill'), /isolate;contain:inline-size;width:100%$/)
+  // a fixed width is capped at the column
+  assert.match(
+    rule({ n: 300, unit: 'px' }),
+    /max-width:100%;contain:inline-size;/,
+  )
+  // `fit` sizes the box from its content, which containment would zero
+  assert.doesNotMatch(rule('fit'), /contain/)
+})
+
+test('bordered radio fieldset legend has inline padding', () => {
+  const css = (style?: object) => {
+    const r = compileStyles(
+      {
+        ...page,
+        children: [
+          {
+            id: 'f',
+            kind: 'field',
+            name: 'F',
+            slot: {},
+            props: {
+              name: 'size',
+              input: 'radio',
+              label: 'Size',
+              options: [{ value: 's', label: 'S' }],
+            } as Node['props'],
+            ...(style ? { style } : {}),
+          },
+        ],
+      },
+      ctx(),
+    )
+    return { css: r.css, cls: r.classOf.get('f') }
+  }
+  const bordered = css({ base: { border: { width: 1, color: 'line' } } })
+  assert.ok(
+    bordered.css.includes(`.${bordered.cls}>legend{padding-inline:.25em}`),
+  )
+  const card = css({ base: { surface: 'card' } })
+  assert.ok(card.css.includes(`.${card.cls}>legend{padding-inline:.25em}`))
+  // without a frame the legend lines up with its options
+  assert.ok(!css().css.includes('legend'))
+})
+
+test('field-control radius follows --s-radius', () => {
+  const { css } = compileStyles(
+    {
+      ...page,
+      children: [
+        {
+          id: 'f',
+          kind: 'field',
+          name: 'F',
+          slot: {},
+          props: { name: 'name' },
+        },
+      ],
+    },
+    ctx(),
+  )
+  assert.match(css, /min-height:44px;[^}]*border-radius:var\(--s-radius,6px\)/)
+})
+
+test('details marker chevron and plus render', () => {
+  for (const [marker, drawn] of [
+    ['chevron', 'border-width:0 2px 2px 0'],
+    ['plus', 'content:"+"'],
+  ] as const) {
+    const { css, classOf } = compileStyles(
+      {
+        ...page,
+        children: [
+          { id: 'd', kind: 'details', name: 'D', slot: {}, props: { marker } },
+        ],
+      },
+      ctx(),
+    )
+    assert.ok(
+      css.includes(`.${classOf.get('d')}>summary::after{`) &&
+        css.includes(drawn),
+      marker,
+    )
+  }
 })

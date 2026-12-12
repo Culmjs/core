@@ -11,9 +11,9 @@ import { buildSite, slugProblems } from '../../src/build/bundle.ts'
 import { main } from '../../src/cli/main.ts'
 
 const META = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
-/** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; measured again when the base CSS gained its dynamic-height lines, again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), and again when a page began to write only the base groups its markup uses (beta.4 B2), and again when an equal-sided box began to be written in its short form (beta.4 B4), and again when the dark scheme began to declare `color-scheme` (beta.5 E2), and again when the automatic scheme on a dark system did too (beta.5 M2). */
+/** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; measured again when the base CSS gained its dynamic-height lines, again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), and again when a page began to write only the base groups its markup uses (beta.4 B2), and again when an equal-sided box began to be written in its short form (beta.4 B4), and again when the dark scheme began to declare `color-scheme` (beta.5 E2), and again when the automatic scheme on a dark system did too (beta.5 M2), and again when a page with a header began to write `scroll-padding-top` (beta.6 E4). */
 const HOME_DIGEST =
-  'ce457fd26096f9166df1746385aee2b57796b95e7659c427c42b3318407ddc8e'
+  '27a64e62090b86703d569839587eb14045d710abac8c7f36d0cdf8a83a199dd8'
 
 test('the fixture site with chrome blocks has the same HTML as at f9090f2 except the policy <meta>, and carries no stage 5 key', async () => {
   const p = await openProject(await chromeFolder())
