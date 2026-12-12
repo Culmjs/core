@@ -440,10 +440,14 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
           await writeFile(join(tmp, name), bytes)
         await writeFile(join(tmp, 'font.json'), json(g.font))
         await rename(tmp, to)
+        continue
+      } catch (e) {
+        // another write stored this family first: merge into its folder under the lock, below
+        const code = (e as { code?: string }).code
+        if (code !== 'ENOTEMPTY' && code !== 'EEXIST') throw e
       } finally {
         await rm(tmp, { recursive: true, force: true })
       }
-      continue
     }
     const has = new Set(await readdir(to))
     if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
@@ -456,15 +460,27 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
           .then(t => JSON.parse(t) as unknown)
           .catch(() => undefined),
       )
-      const files = now?.files ?? []
-      const named = new Set(files.map(f => f.file))
-      await put(
-        join(to, 'font.json'),
-        json({
-          ...(now ?? g.font),
-          files: [...files, ...g.font.files.filter(f => !named.has(f.file))],
-        }),
+      const held = now?.files ?? []
+      const key = (f: SiteFont['files'][number]) =>
+        `${f.style}|${[f.weight].flat().join('-')}|${f.range ?? ''}`
+      const seen = new Set([...held.map(f => f.file), ...held.map(key)])
+      // a variable face covers the static faces of its style and range inside its weights
+      const covers = (v: SiteFont['files'][number], f: typeof v) =>
+        Array.isArray(v.weight) &&
+        !Array.isArray(f.weight) &&
+        v.style === f.style &&
+        v.range === f.range &&
+        v.weight[0] <= f.weight &&
+        f.weight <= v.weight[1]
+      const adds = g.font.files.filter(
+        f => !seen.has(f.file) && !seen.has(key(f)),
       )
+      // a covered static face leaves font.json; its file stays
+      const files = [
+        ...held.filter(h => !adds.some(a => covers(a, h))),
+        ...adds.filter(a => !held.some(h => covers(h, a))),
+      ]
+      await put(join(to, 'font.json'), json({ ...(now ?? g.font), files }))
     })
   }
 }

@@ -1,4 +1,4 @@
-import test, { after } from 'node:test'
+import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   mkdir,
@@ -8,6 +8,8 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
+import fsp from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { checkSiteFont, createRegistry } from '@culmjs/core'
@@ -1059,4 +1061,72 @@ test('subsetFaces accepts font-weight: 100 1000 and a 50 900 file', () => {
   )
   assert.ok(Array.isArray(faces))
   assert.deepEqual([faces[0]!.lo, faces[0]!.hi], [100, 1000])
+})
+
+test('two concurrent fetches of a new family both succeed and keep the union of the faces in one font.json', async () => {
+  const { dir, doc, o } = await site()
+  const slug = join(dir, 'fonts/roboto-slab')
+  // hold both writers at the rename of the family's folder, each having seen no family: one wins, the other must merge
+  let arrived = 0
+  let release!: () => void
+  const both = new Promise<void>(r => (release = r))
+  const real = fsp.rename
+  const gate = mock.method(fsp, 'rename', async (from: string, to: string) => {
+    if (to === slug) {
+      if (++arrived === 2) release()
+      await both
+    }
+    return real(from, to)
+  })
+  syncBuiltinESMExports()
+  try {
+    const rs = await Promise.all([
+      fetchFor(dir, doc, set(slab()), o),
+      fetchFor(dir, doc, set(slab({ italic: true })), o),
+    ])
+    for (const r of rs) assert.ok(r.ok, JSON.stringify(r))
+    assert.equal(arrived, 2, 'both reached the rename')
+  } finally {
+    gate.mock.restore()
+    syncBuiltinESMExports()
+  }
+  const f = checkSiteFont(
+    JSON.parse(await readFile(join(slug, 'font.json'), 'utf8')),
+  )!
+  assert.deepEqual(f.files.map(x => x.file).sort(), [
+    '400-700-italic.woff2',
+    '400-700.woff2',
+  ])
+  assert.deepEqual((await readdir(slug)).sort(), [
+    '400-700-italic.woff2',
+    '400-700.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+  assert.deepEqual(await fontsDir(dir), ['roboto-slab'])
+})
+
+test('re-fetching a held static family as variable adds no overlapping faces', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set(slab()), o)
+  const at = join(dir, 'fonts/roboto-slab')
+  // a family held as two static files, as a hand-made folder or an older fetch left it
+  const j = JSON.parse(await readFile(join(at, 'font.json'), 'utf8'))
+  j.files = [400, 700].map(w => ({
+    weight: w,
+    style: 'normal',
+    file: `${w}.woff2`,
+  }))
+  for (const w of [400, 700]) await writeFile(join(at, `${w}.woff2`), 'wOF2')
+  await rm(join(at, '400-700.woff2'))
+  await writeFile(join(at, 'font.json'), JSON.stringify(j))
+  const r = await fetchFor(dir, doc, set(slab({ weights: [300] })), o)
+  assert.ok(r.ok, JSON.stringify(r))
+  const f = checkSiteFont(
+    JSON.parse(await readFile(join(at, 'font.json'), 'utf8')),
+  )!
+  assert.deepEqual(
+    f.files.map(x => x.weight),
+    [[300, 700]],
+  )
 })
