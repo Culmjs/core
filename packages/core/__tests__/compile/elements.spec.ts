@@ -873,6 +873,29 @@ test('a menu with foldOn phone renders details.s-dd with the menu glyph and "Men
   )
 })
 
+test('dropdown with toggle outline and no foldOn shows a label or a menu glyph', () => {
+  for (const toggle of ['outline', 'box', 'icon']) {
+    const out = menu({ which: 'menu', as: 'dropdown', toggle })
+    const summary = out.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1] ?? ''
+    // text outside .s-vh, or a drawn glyph
+    const visible = summary
+      .replace(/<span class="s-vh">.*?<\/span>/g, '')
+      .replace(/<[^>]*>/g, '')
+    assert.ok(visible.includes('Menu') || summary.includes('<svg'), toggle)
+  }
+})
+
+test('a folded menu keeps its glyph, and the label stays for screen readers only when a toggle is set', () => {
+  assert.equal(
+    menu({ which: 'menu', foldOn: 'phone' }).includes('</svg>Menu</summary>'),
+    true,
+  )
+  assert.match(
+    menu({ which: 'menu', foldOn: 'phone', toggle: 'box' }),
+    /<summary><svg[^>]*>.*<\/svg><span class="s-vh">Menu<\/span><\/summary>/,
+  )
+})
+
 // ---- form, field, details ----
 
 test('a form posts to the site, with a hidden form name and a trap field', () => {
