@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -29,6 +30,7 @@ import { startFake } from '../fakeSources.ts'
 import { fetchFor } from '../../src/folder/fetch.ts'
 import { media } from '../../src/folder/files.ts'
 import { openProject } from '../../src/folder/project.ts'
+import { withFolderLock } from '../../src/folder/store.ts'
 import { buildFiles, buildSite, MANIFEST_FILE } from '../../src/build/bundle.ts'
 import { edit } from '../cuj/kit.ts'
 
@@ -172,6 +174,49 @@ test('two builds of one project started together both succeed, dist holds one wh
   for (const f of (results[1] as { files: string[] }).files)
     assert.ok(await exists(join(dir, 'dist', f)), f)
   assert.deepEqual(await rest(), before)
+})
+
+test('a build waits for the folder lock before it stages or writes', async () => {
+  const dir = await site()
+  const project = await openProject(dir)
+  // `config.host` is first read just before the build takes the lock
+  let reached!: () => void
+  const nearLock = new Promise<void>(r => (reached = r))
+  const config = Object.defineProperty({ ...project.config }, 'host', {
+    get: () => (reached(), project.config.host),
+    enumerable: true,
+  })
+  let release!: () => void
+  const held = new Promise<void>(r => (release = r))
+  let entered!: () => void
+  const inLock = new Promise<void>(r => (entered = r))
+  const holder = withFolderLock(dir, async () => {
+    entered()
+    await held
+  })
+  await inLock
+  let settled = false
+  const build = buildSite({ ...project, config }).finally(() => {
+    settled = true
+  })
+  try {
+    await nearLock
+    // a build that did not wait would stage within a few turns; one that waits never does, however many it is given
+    const staged = () =>
+      readdirSync(dir).some(n => n.startsWith('.dist-build-'))
+    for (let i = 0; i < 2_000 && !settled && !staged(); i++)
+      await new Promise(setImmediate)
+    assert.equal(staged(), false)
+    assert.equal(settled, false)
+    assert.equal(existsSync(join(dir, 'dist')), false)
+  } finally {
+    release()
+    await holder
+    await build.catch(() => {})
+  }
+  const r = await build
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.ok(existsSync(join(dir, 'dist', MANIFEST_FILE)))
 })
 
 test('the manifest build equals buildIdentity(doc, data, registry, buildFiles), with an unused family and an orphan font file in fonts/', async () => {
