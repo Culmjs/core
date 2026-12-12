@@ -503,14 +503,21 @@ test('render --id keeps only the findings inside that node, an instance part inc
       ],
     },
   )
-  const ids = async (id?: string) => {
+  const run = async (id?: string) => {
     const r = await renderImage(
       { page: 'home', ...(id ? { id } : {}), size: '800x600' },
-      { doc, browser, lenient: true },
+      { doc, browser, lenient: true, limits: { css: 1 } },
     )
     assert.ok(r.ok, JSON.stringify(r))
-    return r.findings.flatMap(f => f.nodes).sort()
+    return r.findings
   }
+  const ids = async (id?: string) =>
+    (await run(id)).flatMap(f => f.nodes).sort()
+  // a finding that names no node (the page's css ceiling, here 1 byte) is nobody's
+  const named = async (id?: string) =>
+    (await run(id)).filter(f => f.check === 'invalid' && !f.nodes.length).length
+  assert.equal(await named(), 1)
+  assert.equal(await named('card'), 0)
   const all = await ids()
   assert.ok(all.includes('out') && all.includes('in'), all.join())
   assert.deepEqual(await ids('card'), ['in'])

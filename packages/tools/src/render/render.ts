@@ -34,7 +34,6 @@ import {
 import {
   PROBE_SCRIPT,
   runChecks,
-  unrolledTrees,
   type Finding,
   type LayoutRaw,
 } from '@culmjs/core/measure'
@@ -815,12 +814,17 @@ export async function renderImage(
       'shape-complex',
       'crowded-phone-row',
     ])
-    // `--id x` reports x and what is inside it: the unrolled tree names an instance's parts as `x.part`, as a finding does.
+    // `--id x` reports x and what is inside it. A block's children are stored as `block.id`, so they are descendants here; an instance's parts
+    // (`x.part`) exist only unrolled, and an id holds no dot of its own, so a dot in a finding's id is scoping.
     let within: Set<string> | undefined
     if (input.id) {
       within = new Set()
-      for (const t of unrolledTrees(doc, pageId)) {
-        const hit = find(t, input.id)
+      for (const t of [
+        doc.pages.find(p => p.id === pageId)?.root,
+        doc.header,
+        doc.footer,
+      ]) {
+        const hit = t && find(t, input.id)
         if (hit) walk(hit, w => void within!.add(w.id))
       }
     }
@@ -839,7 +843,11 @@ export async function renderImage(
       input.node !== undefined || input.id !== undefined
         ? FRAME_CHECKS.has(f.check) &&
           // a finding naming no node (a page budget) is not any node's
-          (!within || f.nodes.some(n => within.has(n)))
+          (!within ||
+            f.nodes.some(
+              n =>
+                within.has(n) || n === input.id || n.startsWith(`${input.id}.`),
+            ))
         : f.class <= 2,
     )
 
