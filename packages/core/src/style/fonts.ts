@@ -1,4 +1,5 @@
-import type { FontRef } from '../document/index.ts'
+import type { FontRef, Node, SiteDocument } from '../document/index.ts'
+import { STATES } from '../document/layers.ts'
 
 export const SYSTEM_STACKS: Record<'sans' | 'serif' | 'mono', string> = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -541,6 +542,41 @@ export function checkSiteFont(v: unknown): SiteFont | undefined {
     })
   }
   return { family, kind, licence, source, files: out }
+}
+
+/** The fonts a block names itself: in its style's states and `when` rules, its text style, its runs and its marks. */
+export function nodeFonts(
+  doc: Pick<SiteDocument, 'styles'>,
+  w: Node,
+): FontRef[] {
+  const fonts: FontRef[] = []
+  const s = w.style
+  for (const k of STATES) {
+    const f = s?.[k]?.font
+    if (f) fonts.push(f)
+  }
+  for (const x of s?.when ?? []) if (x.decl.font) fonts.push(x.decl.font)
+  const ts =
+    w.kind === 'text'
+      ? doc.styles?.text.find(x => x.id === w.props?.textStyle)?.decl.font
+      : undefined
+  if (ts) fonts.push(ts)
+  const runs = w.props?.runs
+  if (Array.isArray(runs))
+    for (const r of runs)
+      if (r && typeof r === 'object' && 'text' in r && r.style?.font)
+        fonts.push(r.style.font)
+  const marks = w.props?.marks
+  if (Array.isArray(marks))
+    for (const m of marks)
+      if (
+        m &&
+        typeof m === 'object' &&
+        'font' in m &&
+        typeof m.font === 'string'
+      )
+        fonts.push(m.font as FontRef)
+  return fonts
 }
 
 export const heldFont = (ref: FontRef, fonts?: SiteFonts) => {

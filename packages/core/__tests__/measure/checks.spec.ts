@@ -19,7 +19,7 @@ import type {
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
 import { checkSiteFont, type SiteFonts } from '../../src/style/fonts.ts'
-import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 type Box = MeasuredBox
 const b = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h })
@@ -75,7 +75,12 @@ type Extra = {
   dir?: 'ltr' | 'rtl'
 }
 const docOf = (root: Node, more: Partial<SiteDocument> = {}): SiteDocument => {
-  const d = siteWith([], more)
+  // a site that holds fonts sets its text in the first, as a built site's look does
+  const f = more.fonts?.[0]
+  const d = siteWith([], {
+    ...(f ? { look: { ...LOOK, headingFont: f, bodyFont: f } } : {}),
+    ...more,
+  })
   d.pages[0]!.root = root
   return d
 }
@@ -927,7 +932,7 @@ test('check names text no held face covers: Latin-only fonts and Arabic text is 
   // the check reads font.json, not the file: it says what the site declares
   assert.match(
     hit.message,
-    /no font the site holds declares a face \(`range` in `font\.json`\) for it/,
+    /the font it is set in declares no face \(`range` in `font\.json`\) for it/,
   )
   assert.equal(hit.expected, 'a font that declares a face for arabic')
   assert.match(hit.fix ?? '', /setFonts/)
@@ -2534,4 +2539,31 @@ test('fonts findings for two scripts in one node have two keys', () => {
   )
   assert.equal(f.length, 2)
   assert.equal(new Set(f.map(x => x.key)).size, 2)
+})
+
+test('thai body text in a display font without thai is a finding even when labelFont has thai', () => {
+  const thai = heldFont(undefined)
+  thai.amiri!.files[0]!.range = 'U+0E01-0E5B'
+  const held: SiteFonts = {
+    ...heldFont(undefined),
+    thai: { ...thai.amiri!, family: 'Noto Thai' },
+  }
+  const root = page(
+    text('body', 'สวัสดีชาวโลก'),
+    w('button', 'btn', [], { props: { label: 'สวัสดี' } }),
+    text('own', 'สวัสดีชาวโลก', { style: { base: { font: 'up:thai' } } }),
+    heading('head', 'สวัสดีชาวโลก'),
+  )
+  const doc = docOf(root, {
+    fonts: ['up:amiri', 'up:thai'],
+    look: {
+      ...LOOK,
+      headingFont: 'up:amiri',
+      bodyFont: 'up:amiri',
+      labelFont: 'up:thai',
+    },
+  })
+  const hit = one(run([], root, { doc, held }), 'fonts')
+  // the button (label font) and the node that names thai itself are fine; the body text and the heading are not
+  assert.deepEqual([...hit.nodes].sort(), ['body', 'head'])
 })

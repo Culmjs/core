@@ -13,10 +13,14 @@ import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
 import { BASE_GROUPS, baseCss } from '../style/baseCss.ts'
-import { STATES } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
-import { fontFaceCss, fontFamily, type SiteFonts } from '../style/fonts.ts'
+import {
+  fontFaceCss,
+  fontFamily,
+  nodeFonts,
+  type SiteFonts,
+} from '../style/fonts.ts'
 import type { FontRef } from '../document/index.ts'
 import {
   BASE_SCRIPT,
@@ -520,32 +524,7 @@ export function fontsOf(doc: SiteDocument, shell: Node): FontRef[] {
   const fonts = new Set<FontRef>([doc.look.headingFont, doc.look.bodyFont])
   if (doc.look.labelFont) fonts.add(doc.look.labelFont)
   walk(shell, w => {
-    const s = w.style
-    for (const k of STATES) {
-      const f = s?.[k]?.font
-      if (f) fonts.add(f)
-    }
-    for (const x of s?.when ?? []) if (x.decl.font) fonts.add(x.decl.font)
-    const ts =
-      w.kind === 'text'
-        ? doc.styles?.text.find(x => x.id === w.props?.textStyle)?.decl.font
-        : undefined
-    if (ts) fonts.add(ts)
-    const runs = w.props?.runs
-    if (Array.isArray(runs))
-      for (const r of runs)
-        if (r && typeof r === 'object' && 'text' in r && r.style?.font)
-          fonts.add(r.style.font)
-    const marks = w.props?.marks
-    if (Array.isArray(marks))
-      for (const m of marks)
-        if (
-          m &&
-          typeof m === 'object' &&
-          'font' in m &&
-          typeof m.font === 'string'
-        )
-          fonts.add(m.font as FontRef)
+    for (const f of nodeFonts(doc, w)) fonts.add(f)
   })
   return [...fonts]
 }

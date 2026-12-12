@@ -1,11 +1,17 @@
-import type { Layout, Node, Run, SiteDocument } from '../document/index.ts'
+import type {
+  FontRef,
+  Layout,
+  Node,
+  Run,
+  SiteDocument,
+} from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
 import { isRequired } from '../document/required.ts'
 import { walk } from '../document/tree.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import type { Registry } from '../registry/index.ts'
 import { docDesign } from './designDoc.ts'
-import { heldFont, type SiteFonts } from '../style/fonts.ts'
+import { heldFont, nodeFonts, type SiteFonts } from '../style/fonts.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
 import { unrolledTrees } from './unrolled.ts'
@@ -448,26 +454,42 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
-  // Text in a script that none of the site's fonts declares a face for (a `range` in font.json; a face with none is read as latin, as the file is not opened): the browser may then use another font. A site with system fonts only has none to miss.
-  const own = doc.fonts.filter(
-    r => r.startsWith('cat:') || heldFont(r, input.fonts)?.font,
-  )
-  if (own.length) {
+  // Text in a script that the font it is set in declares no face for (a `range` in font.json; a face with none is read as latin, as the file is not opened): the browser may then use another font. A node is set in the font it names, else its role's (a heading's, a button's with a label font), else its parent's; a site with system fonts only has none to miss.
+  const own = (r: FontRef) =>
+    r.startsWith('cat:') || !!heldFont(r, input.fonts)?.font
+  if (doc.fonts.some(own)) {
+    const { headingFont, bodyFont, labelFont } = doc.look
     const said = new Map<string, string[]>()
-    for (const n of widgets.values())
-      for (const s of scriptsIn(textOf(n)))
-        said.set(s, [...(said.get(s) ?? []), n.id])
+    const read = (n: Node, inherited: FontRef[]) => {
+      const named = nodeFonts(doc, n)
+      const role = /^h[1-6]$/.test(String(n.props?.level))
+        ? [headingFont]
+        : n.kind === 'button' && labelFont
+          ? [labelFont]
+          : inherited
+      const set =
+        named.length === 0 && n.style?.base?.label && labelFont
+          ? [labelFont]
+          : named
+      const refs = set.length ? set : role
+      const mine = refs.filter(own)
+      if (mine.length)
+        for (const s of scriptsIn(textOf(n)))
+          if (!refsCover(mine, input.fonts, s))
+            said.set(s, [...(said.get(s) ?? []), n.id])
+      for (const c of n.children ?? []) read(c, refs)
+    }
+    for (const t of trees) read(t, [bodyFont])
     for (const [s, ids] of said)
-      if (!refsCover(own, input.fonts, s))
-        push(
-          'fonts',
-          2,
-          docCell,
-          ids,
-          s,
-          `a font that declares a face for ${s}`,
-          `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and no font the site holds declares a face (\`range\` in \`font.json\`) for it, so the browser may use another font.`,
-        )
+      push(
+        'fonts',
+        2,
+        docCell,
+        ids,
+        s,
+        `a font that declares a face for ${s}`,
+        `${ids.length === 1 ? label(ids[0]!) : `${ids.length} blocks`} hold${ids.length === 1 ? 's' : ''} ${s} text, and the font it is set in declares no face (\`range\` in \`font.json\`) for it, so the browser may use another font.`,
+      )
   }
 
   // The design findings of the document. `chrome-as-inserted` waits until the layouts are read.
