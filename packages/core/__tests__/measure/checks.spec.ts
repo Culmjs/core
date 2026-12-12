@@ -2550,7 +2550,11 @@ test('thai body text in a display font without thai is a finding even when label
   }
   const root = page(
     text('body', 'สวัสดีชาวโลก'),
-    w('button', 'btn', [], { props: { label: 'สวัสดี' } }),
+    w('button', 'btn', [], {
+      props: { label: 'สวัสดี' },
+      on: [{ on: 'click', do: { set: 's', to: 'b' } }],
+      state: [{ name: 's', values: ['a', 'b'], initial: 'a' }],
+    }),
     text('own', 'สวัสดีชาวโลก', { style: { base: { font: 'up:thai' } } }),
     heading('head', 'สวัสดีชาวโลก'),
   )
@@ -2566,4 +2570,70 @@ test('thai body text in a display font without thai is a finding even when label
   const hit = one(run([], root, { doc, held }), 'fonts')
   // the button (label font) and the node that names thai itself are fine; the body text and the heading are not
   assert.deepEqual([...hit.nodes].sort(), ['body', 'head'])
+})
+
+// a held body font with no thai, and a held label font with thai
+const thaiLabelDoc = (root: Node, more: Partial<SiteDocument> = {}) =>
+  docOf(root, {
+    fonts: ['up:amiri', 'up:thai'],
+    look: {
+      ...LOOK,
+      headingFont: 'up:amiri',
+      bodyFont: 'up:amiri',
+      labelFont: 'up:thai',
+    },
+    ...more,
+  })
+const thaiHeld = (): SiteFonts => {
+  const thai = heldFont(undefined)
+  thai.amiri!.files[0]!.range = 'U+0E01-0E5B'
+  return {
+    ...heldFont(undefined),
+    thai: { ...thai.amiri!, family: 'Noto Thai' },
+  }
+}
+
+test('fonts finding: labelFont goes to a button drawn as a <button> (a state change, a form submit), not to a link-button, which inherits', () => {
+  const words = 'สวัสดี'
+  const set = [{ on: 'click', do: { set: 's', to: 'b' } }]
+  const state = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
+  const link = { props: { label: words, link: { url: '/a' } } }
+  const root = page(
+    w('button', 'linked', [], link),
+    w('button', 'plain', [], { props: { label: words } }),
+    w('button', 'sets', [], {
+      props: { label: words },
+      on: set as never,
+      state: state as never,
+    }),
+    w('form', 'fm', [w('button', 'submit', [], { props: { label: words } })]),
+    w('form', 'fm2', [w('button', 'sub-link', [], link)]),
+  )
+  const hit = one(
+    run([], root, { doc: thaiLabelDoc(root), held: thaiHeld() }),
+    'fonts',
+  )
+  // a link is an <a>, and a button with nothing to do is one too: both read the body font
+  assert.deepEqual([...hit.nodes].sort(), ['linked', 'plain', 'sub-link'])
+})
+
+test('fonts finding: a site with no styles has the default title and heading text styles, which set the heading font', () => {
+  const held = thaiHeld()
+  const ids = (look: Partial<SiteDocument['look']>) => {
+    const root = page(
+      text('t', 'สวัสดี', {
+        props: { runs: [{ text: 'สวัสดี' }], textStyle: 'title' },
+      }),
+    )
+    const doc = docOf(root, {
+      fonts: ['up:amiri', 'up:thai'],
+      look: { ...LOOK, bodyFont: 'up:amiri', ...look },
+    })
+    assert.equal(doc.styles, undefined)
+    return only(run([], root, { doc, held }), 'fonts')
+  }
+  // the heading font has thai: no finding, though the body font has none
+  assert.deepEqual(ids({ headingFont: 'up:thai' }), [])
+  // and the other way round it is one
+  assert.deepEqual(ids({ headingFont: 'up:amiri' }), [[2, 1280, ['t']]])
 })

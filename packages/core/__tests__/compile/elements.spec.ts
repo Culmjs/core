@@ -8,7 +8,13 @@ import {
   stateAttrs,
   triggerTargets,
 } from '../../src/compile/elements.ts'
-import { type ElementCtx } from '../../src/compile/elementsBase.ts'
+import {
+  SAFE_ID,
+  domId,
+  type ElementCtx,
+} from '../../src/compile/elementsBase.ts'
+import { rendersButton } from '../../src/compile/elementsText.ts'
+import { tabInfo } from '../../src/document/tabs.ts'
 
 const links = {
   page: (s: string) => s,
@@ -1232,4 +1238,77 @@ test('the ids flag (measure mode) writes data-id on a live element and changes n
     ' data-id="a"',
   ])
   assert.equal(ids.replace(/ data-id="[^"]*"/g, ''), live)
+})
+
+test('rendersButton says what the compiler writes: a <button> or an <a>, link or not, in a form or not, with a command or a state change', () => {
+  const set: Node['on'] = [{ on: 'click', do: { set: 's', to: 'b' } }]
+  const state: Node['state'] = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
+  const dlg = n('dlg', 'box', { layer: 'dialog' })
+  const link = { url: '/a' }
+  const cases: [string, Node, Node?][] = [
+    ['plain', btn({ label: 'x' })],
+    ['link', btn({ label: 'x', link })],
+    ['state', btn({ label: 'x' }, { on: set, state })],
+    ['state and link', btn({ label: 'x', link }, { on: set, state })],
+    [
+      'go to',
+      btn(
+        { label: 'x' },
+        { on: [{ on: 'click', do: { goTo: { page: 'p' } } }] },
+      ),
+    ],
+    ['command', btn({ label: 'x', command: 'show-modal', opens: 'dlg' })],
+    [
+      'command and link',
+      btn({ label: 'x', link, command: 'close', opens: 'dlg' }),
+    ],
+    [
+      'native open',
+      btn({ label: 'x' }, { on: [{ on: 'click', do: { open: 'dlg' } }] }),
+      dlg,
+    ],
+    [
+      'in a form',
+      n('fm', 'form', undefined, { children: [btn({ label: 'x' })] }),
+    ],
+    [
+      'in a form, link',
+      n('fm', 'form', undefined, { children: [btn({ label: 'x', link })] }),
+    ],
+    [
+      'deep in a form',
+      n('fm', 'form', undefined, {
+        children: [
+          n('c', 'column', undefined, { children: [btn({ label: 'x' })] }),
+        ],
+      }),
+    ],
+    [
+      'tab',
+      n(
+        'l',
+        'row',
+        { tabs: 'list' },
+        { state, children: [btn({ label: 'x', tabs: 'tab' }, { on: set })] },
+      ),
+    ],
+  ]
+  for (const [name, root, extra] of cases) {
+    const top = n('r', 'column', undefined, {
+      children: [root, ...(extra ? [extra] : [])],
+    })
+    const written = html(top).includes('<button')
+    const ctx = {
+      tabs: tabInfo(top, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
+      targets: triggerTargets(top),
+    }
+    let said = false
+    const go = (w: Node, parent: Node | null, inForm: boolean) => {
+      if (w.kind === 'button')
+        said = rendersButton(w, { ...ctx, inForm }, parent?.kind ?? null)
+      for (const c of w.children ?? []) go(c, w, inForm || w.kind === 'form')
+    }
+    go(top, null, false)
+    assert.equal(said, written, name)
+  }
 })

@@ -11,7 +11,12 @@ import { walk } from '../document/tree.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import type { Registry } from '../registry/index.ts'
 import { docDesign } from './designDoc.ts'
+import { SAFE_ID, domId } from '../compile/elementsBase.ts'
+import { triggerTargets } from '../compile/elements.ts'
+import { rendersButton } from '../compile/elementsText.ts'
+import { tabInfo } from '../document/tabs.ts'
 import { heldFont, nodeFonts, type SiteFonts } from '../style/fonts.ts'
+import { stylesOf } from '../style/siteStyles.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
 import { unrolledTrees } from './unrolled.ts'
@@ -460,11 +465,21 @@ export function runChecks(input: Input): Finding[] {
   if (doc.fonts.some(own)) {
     const { headingFont, bodyFont, labelFont } = doc.look
     const said = new Map<string, string[]>()
-    const read = (n: Node, inherited: FontRef[]) => {
-      const named = nodeFonts(doc, n)
+    // the styles the stylesheet is written from: a site with none has the defaults, whose title and heading set the heading font
+    const styled = { styles: stylesOf(doc) }
+    const targets = triggerTargets(...trees)
+    const read = (
+      n: Node,
+      inherited: FontRef[],
+      parent: Node | null,
+      ctx: { tabs: ReturnType<typeof tabInfo>; inForm: boolean },
+    ) => {
+      const named = nodeFonts(styled, n)
       const role = /^h[1-6]$/.test(String(n.props?.level))
         ? [headingFont]
-        : n.kind === 'button' && labelFont
+        : n.kind === 'button' &&
+            labelFont &&
+            rendersButton(n, { ...ctx, targets }, parent?.kind ?? null)
           ? [labelFont]
           : inherited
       const set =
@@ -477,9 +492,14 @@ export function runChecks(input: Input): Finding[] {
         for (const s of scriptsIn(textOf(n)))
           if (!refsCover(mine, input.fonts, s))
             said.set(s, [...(said.get(s) ?? []), n.id])
-      for (const c of n.children ?? []) read(c, refs)
+      const inner = { ...ctx, inForm: ctx.inForm || n.kind === 'form' }
+      for (const c of n.children ?? []) read(c, refs, n, inner)
     }
-    for (const t of trees) read(t, [bodyFont])
+    for (const t of trees)
+      read(t, [bodyFont], null, {
+        tabs: tabInfo(t, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
+        inForm: false,
+      })
     for (const [s, ids] of said)
       push(
         'fonts',
