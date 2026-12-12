@@ -10,12 +10,11 @@ import type {
 import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
-import { isToolName } from '../document/tools.ts'
+import { isToolName, textBad } from '../document/tools.ts'
 import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
-import { textBad } from './tools.ts'
 import { unrollEnv, unrollInstances } from './unroll.ts'
 
 /** What is around a node. */

@@ -1,13 +1,17 @@
 /** The refusals of a declared `tool`, and of what tools and acts share: one name to a page. `acts` has its own in `islands.ts`. */
 import {
-  isPlainText,
   walk,
   type Code,
   type Node,
   type SiteDocument,
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
-import { isToolName, postedName, TOOL_NAME_RULE } from '../document/tools.ts'
+import {
+  isToolName,
+  postedName,
+  textBad,
+  TOOL_NAME_RULE,
+} from '../document/tools.ts'
 import type { Registry } from '../registry/index.ts'
 import {
   originsOf,
@@ -42,9 +46,6 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'A tool cannot be on, inside or run through a form that holds a password',
   choice: 'A tool cannot fill a checkbox or radio field; a visitor fills it',
 }
-
-export const textBad = (v: unknown) =>
-  typeof v !== 'string' || !v.trim() || !isPlainText(v)
 
 /** The one thing wrong with a declaration that has an origin, or sits where it cannot be offered. */
 function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {

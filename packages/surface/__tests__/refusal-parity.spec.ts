@@ -15,10 +15,15 @@ const BASELINE = JSON.parse(
   ),
 ) as { from: string; probes: Record<string, Result> }
 
+const NO_RUN =
+  'It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).'
 /** The site checker's own problems that no longer follow a surface's refusal, by probe. The surface's problems stay. */
 const DROPPED: Record<string, string[]> = {
   'motion not an object': ['Motion must be an object.'],
   'motion with a bad trigger': ['This motion trigger is not valid.'],
+  'tool on a button': [NO_RUN],
+  'bad tool on a button': [NO_RUN],
+  'apply: add a button with a tool': [NO_RUN],
 }
 /** Probes refused in other words now, and their whole answer. */
 const REWORDED: Record<string, Result> = {}

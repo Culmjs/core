@@ -1,9 +1,9 @@
 import type { Code } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import {
-  isPlainText,
   isToolName,
   settingType,
+  textBad,
   TOOL_NAME_RULE,
 } from '../document/tools.ts'
 import type { Setting } from './block.ts'
@@ -228,9 +228,6 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
 }
 
 const ACT_KEYS = ['name', 'description', 'class', 'input']
-// the rule of `textBad` in validate/tools.ts, which this layer cannot import
-const blank = (v: unknown) =>
-  typeof v !== 'string' || !v.trim() || !isPlainText(v)
 
 function actProblems(acts: unknown, bad: Bad) {
   if (!Array.isArray(acts)) return bad('Its acts are a list.', 'acts')
@@ -245,7 +242,7 @@ function actProblems(acts: unknown, bad: Bad) {
         at,
       )
     if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
-    if (blank(x.description))
+    if (textBad(x.description))
       bad(
         'An act "description" is text with no "<" or ">", and not empty.',
         `${at}.description`,
@@ -258,7 +255,7 @@ function actProblems(acts: unknown, bad: Bad) {
     settingProblems(x.input, `${at}.input`, 'An act input is', bad)
     if (Array.isArray(x.input))
       x.input.forEach((s: unknown, j) => {
-        if (isObj(s) && typeof s.label === 'string' && blank(s.label))
+        if (isObj(s) && typeof s.label === 'string' && textBad(s.label))
           bad(
             'An act input "label" is text with no "<" or ">", and not empty.',
             `${at}.input.${j}.label`,

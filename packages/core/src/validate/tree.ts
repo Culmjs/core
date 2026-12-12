@@ -62,7 +62,6 @@ import {
   type Which,
 } from './common.ts'
 import { checkIsland, islandBad } from './islands.ts'
-import { postNameProblems, toolProblems } from './tools.ts'
 import { checkStates, checkTabs, stateIn } from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
@@ -386,10 +385,10 @@ export function checkTrees(
       t.comp ? [] : t.entries.map(e => [e.w.id, e.w] as const),
     ),
   )
-  toolProblems(doc, reg, (w, message, path, code) =>
+  c.site?.toolProblems?.(doc, reg, (w, message, path, code) =>
     addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
   )
-  postNameProblems(doc, reg, (w, message, path, code) =>
+  c.site?.postNameProblems?.(doc, reg, (w, message, path, code) =>
     addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
   )
   return doc
