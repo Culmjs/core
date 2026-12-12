@@ -69,6 +69,40 @@ class El {
   get classList() {
     return { contains: (c: string) => this.classes.includes(c) }
   }
+  nodeType = 1
+  /** Only the selectors the probe passes: `[data-id]`, a class and `[aria-hidden="true"]`. */
+  closest(sel: string): El | null {
+    for (let e: El | null = this; e; e = e.parentElement) {
+      const at = e
+      if (
+        sel
+          .split(',')
+          .some(s =>
+            s === '[data-id]'
+              ? 'data-id' in at.attrs
+              : s.startsWith('.')
+                ? at.classes.includes(s.slice(1))
+                : at.attrs['aria-hidden'] === 'true',
+          )
+      )
+        return at
+    }
+    return null
+  }
+}
+
+/** A tree walker over elements and text in document order, for a test whose element lists its inline children in `childNodes`. */
+const walker = (root: El) => {
+  const order: unknown[] = []
+  const visit = (n: El) => {
+    for (const c of n.childNodes) {
+      order.push(c)
+      if (c instanceof El) visit(c)
+    }
+  }
+  visit(root)
+  let i = 0
+  return { nextNode: () => order[i++] ?? null }
 }
 
 /** A document of `[data-id]` elements; every character of a text is 10 wide, 20 tall, and wraps after `perLine` characters. */
@@ -393,6 +427,29 @@ for (const shipped of [false, true]) {
       )
       assert.equal(run(doc, win).nodes[0].text?.broken, broken)
     })
+
+  test(`${who}: a wrap at the white space between two inline spans is a gap, not a broken word`, () => {
+    const { doc, win } = page(root => {
+      const p = new El('p', { 'data-id': 'p' }, rect(0, 100, 200, 40), root)
+      const a = new El('span', {}, rect(0, 100, 30, 20), p, 'foo')
+      const b = new El('span', {}, rect(0, 120, 30, 20), p, 'bar')
+      const text = (n: El) => {
+        const t = n.childNodes[0] as { parentElement?: El }
+        t.parentElement = n
+        return t
+      }
+      text(a)
+      text(b)
+      // the space between the spans is a text node of the paragraph that the browser collapses at the wrap
+      p.childNodes = [
+        a,
+        { nodeType: TEXT, nodeValue: ' ', parentElement: p },
+        b,
+      ]
+    })
+    Object.assign(doc, { createTreeWalker: walker })
+    assert.equal(run(doc, win).nodes[0].text?.broken, false)
+  })
 }
 
 test('PROBE_SCRIPT is measureNodes shipped as a function of (document, window, width)', () => {

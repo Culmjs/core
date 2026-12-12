@@ -127,10 +127,10 @@ export function measureNodes(
             (tp === el ||
               /^(SPAN|A|CODE|EM|STRONG|I|B|U|S|MARK|SMALL|SUB|SUP)$/.test(
                 tp.tagName,
-              )) &&
-            (t.nodeValue || '').trim()
+              ))
           )
-            items.push(t)
+            // white space alone (between two inline spans) is not read, but a line may wrap there
+            items.push((t.nodeValue || '').trim() ? t : null)
         }
       } else {
         for (const t of Array.from(el.childNodes))
