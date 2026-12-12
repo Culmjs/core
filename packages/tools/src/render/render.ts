@@ -18,6 +18,7 @@ import {
   emptySite,
   find,
   fontSlug,
+  walk,
   type Data,
   type FontRef,
   type Limits,
@@ -33,6 +34,7 @@ import {
 import {
   PROBE_SCRIPT,
   runChecks,
+  unrolledTrees,
   type Finding,
   type LayoutRaw,
 } from '@culmjs/core/measure'
@@ -813,6 +815,15 @@ export async function renderImage(
       'shape-complex',
       'crowded-phone-row',
     ])
+    // `--id x` reports x and what is inside it: the unrolled tree names an instance's parts as `x.part`, as a finding does.
+    let within: Set<string> | undefined
+    if (input.id) {
+      within = new Set()
+      for (const t of unrolledTrees(doc, pageId)) {
+        const hit = find(t, input.id)
+        if (hit) walk(hit, w => void within!.add(w.id))
+      }
+    }
     const findings = runChecks({
       revision: 0,
       page: pageId,
@@ -826,7 +837,9 @@ export async function renderImage(
       ...(fonts ? { fonts } : {}),
     }).filter(f =>
       input.node !== undefined || input.id !== undefined
-        ? FRAME_CHECKS.has(f.check)
+        ? FRAME_CHECKS.has(f.check) &&
+          // a finding naming no node (a page budget) is not any node's
+          (!within || f.nodes.some(n => within.has(n)))
         : f.class <= 2,
     )
 
