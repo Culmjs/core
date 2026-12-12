@@ -141,6 +141,8 @@ function textItems(): Item[] {
     let el = p.el
     while (win.getComputedStyle(el).display === 'contents' && el.parentElement)
       el = el.parentElement
+    // another row of the one `render --id` names
+    if (el.closest('[data-id]')?.hasAttribute('data-culm-skip')) return
     // The boxes are read again: they were measured at another scroll position.
     const rects = rectsOf(p.t, el)
     if (!rects.length) return

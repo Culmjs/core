@@ -4,7 +4,8 @@ export type Rect = [number, number, number, number]
 
 /**
  * Runs inside the page: the box and paint facts of every `[data-id]` block (the measure build writes them) at the window's width, in page
- * coordinates. A repeated row (`list~2`) rolls up to its list's id (`list`), merging boxes into their union. `wide` holds the elements that
+ * coordinates. A repeated row (`list~2`) rolls up to its list's id (`list`), merging boxes into their union; a block marked `data-culm-skip`
+ * (another row of the one `render --id` names) is left out. `wide` holds the elements that
  * reach past either edge of the window once every clip but .s-site's own is applied. The runner adds `layout`.
  * With `within`, it measures the `[data-id]` blocks under `root` (a surface's shadow root) against the box from `left` to `left + width`,
  * and `docWidth` is the `scrollWidth` of the root's `.s-site`.
@@ -51,7 +52,9 @@ export function measureNodes(
   const byId = new Map<string, NodeRaw>()
   const wideBy = new Map<string, number>()
   for (const el of Array.from(
-    (within ? within.root : doc).querySelectorAll('[data-id]'),
+    (within ? within.root : doc).querySelectorAll(
+      '[data-id]:not([data-culm-skip])',
+    ),
   )) {
     const id = (el.getAttribute('data-id') || '').replace(/~[^.~]+/g, '')
     const cs = win.getComputedStyle(el)

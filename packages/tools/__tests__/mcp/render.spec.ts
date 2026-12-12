@@ -380,7 +380,7 @@ test("render --id: an instance part holds the parts inside it, as the page draws
   ])
 })
 
-test('render --id: a repeated row is held as its template, since the measurements name a row by its template id', () => {
+test('render --id: a repeated row is held as its template too, since the measurements name a row by its template id (render leaves the other rows out of them)', () => {
   const doc = siteWith([
     {
       ...node('plist', 'list', [node('plisttitle', 'text')]),

@@ -787,3 +787,14 @@ test('a haloed label in a translucent group inside another keeps the outer group
   )
   assert.ok(Math.abs(Math.round(r.nest * 10) - 57) <= 2, JSON.stringify(r)) // the bug read 4.4
 })
+
+test('contrast leaves out the text of a block marked data-culm-skip (another row of the one render --id names), and keeps a row by its template id', async () => {
+  const rows = (skip: string) =>
+    contrastIn(
+      `<p data-id="t~0" style="color:#111">good</p><p data-id="t~1"${skip} style="color:#eee">faint</p>`,
+    )
+  // a report reads every row, by the template's id, and keeps the worst
+  assert.deepEqual(Object.keys(await rows('')), ['t'])
+  assert.ok((await rows('')).t! < 2)
+  assert.ok((await rows(' data-culm-skip')).t! > 15)
+})

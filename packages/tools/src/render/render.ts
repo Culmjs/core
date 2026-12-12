@@ -385,7 +385,7 @@ function pickNode(
  * descendants here; an instance's parts (`x.part`) and a repeat's rows (`x~n`) exist only unrolled, so such an id is held when the node it is
  * unrolled from is, and what is inside it is read from the trees as the page draws them. A dot in a finding's id is scoping, under x itself
  * or under any instance inside it. The measurements name a repeated row's nodes by their template's id, so a row is held as its template
- * too, and keeps the findings of every row of it.
+ * too; `renderImage` leaves the template's other rows out of the measurements, so those findings are the row's own.
  */
 export function nodesWithin(
   doc: SiteDocument,
@@ -832,6 +832,11 @@ export async function renderImage(
           ],
         }
       clip = box
+      // a repeated row: the measurements name its nodes by their template's id, so the other copies of the row's nodes are left out of them
+      if (input.id.includes('~'))
+        await page.evaluate(
+          `(() => { const n = e => e.getAttribute('data-id').replace(/~[^.~]+/g, ''); const all = Array.from(document.querySelectorAll('[data-id]')); const row = all.find(e => e.getAttribute('data-id') === ${JSON.stringify(input.id)}); const mine = new Set([row, ...row.querySelectorAll('[data-id]')].map(n)); for (const e of all) if (!row.contains(e) && mine.has(n(e))) e.setAttribute('data-culm-skip', '') })()`,
+        )
     }
 
     const scheme = input.dark ? 'dark' : 'light'

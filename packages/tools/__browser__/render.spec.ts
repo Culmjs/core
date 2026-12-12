@@ -12,7 +12,14 @@ import { createMcpServer } from '../src/mcp/server.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 import { decodePng } from '../src/measure/png.ts'
 import { renderImage } from '../src/render/render.ts'
-import { LOOK, node, siteWith, text } from '../../core/__tests__/kit.ts'
+import {
+  LOOK,
+  node,
+  projectsList,
+  sampleRegistry,
+  siteWith,
+  text,
+} from '../../core/__tests__/kit.ts'
 
 let browser: Browser
 const dirs: string[] = []
@@ -529,4 +536,58 @@ test('render --id keeps only the findings inside that node, an instance part inc
   assert.deepEqual(await ids('card'), ['i2.part', 'in'])
   assert.deepEqual(await ids('i1'), ['i1.part'])
   assert.deepEqual(await ids('i1.part'), ['i1.part'])
+})
+
+test('render --id <template>~N keeps only the findings measured on row N', async () => {
+  // a narrow row: row 1's one long word spills out of it, row 0's short one does not
+  const list = projectsList()
+  list.children![0]!.style = { base: { width: { n: 80, unit: 'px' } } }
+  const doc = siteWith([list])
+  const data = {
+    rows: {
+      projects: [
+        { title: 'Ok', kind: 'a' },
+        { title: 'Pneumonoultramicroscopic', kind: 'b' },
+      ],
+    },
+  }
+  let full: unknown
+  const run = async (id?: string) => {
+    const r = await renderImage(
+      { page: 'home', ...(id ? { id } : {}), size: '800x600' },
+      { doc, data, registry: sampleRegistry(), browser, lenient: true },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    if (!id) full = r.findings
+    return r.findings
+      .filter(f => f.nodes.includes('plisttitle'))
+      .map(f => f.check)
+      .sort()
+  }
+  const all = await run()
+  // a render without id is as it was: one finding, named by the template's id
+  assert.deepEqual(full, [
+    {
+      page: 'home',
+      width: 834,
+      theme: 'light',
+      dir: 'ltr',
+      check: 'broken-word',
+      class: 2,
+      revision: 0,
+      nodes: ['plisttitle'],
+      state: 'default',
+      fonts: true,
+      assets: true,
+      observed: 'split',
+      expected: 'every word on one line',
+      fix: 'Give the column more room, or use a smaller size on phone.',
+      message: 'Text "plisttitle" has a word split across two lines on tablet.',
+      key: 'broken-word|home|plisttitle|834|light|ltr',
+    },
+  ])
+  assert.deepEqual(await run('plistitem~0'), [])
+  assert.deepEqual(await run('plistitem~1'), all)
+  // the list holds both rows, so it keeps row 1's findings, as a page render does
+  assert.deepEqual(await run('plist'), all)
 })
