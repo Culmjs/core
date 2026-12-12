@@ -12,10 +12,8 @@ type Item = {
   /** A halo that is not opaque as drawn: its colour and its own alpha (as `alpha` is then the glyphs' own), laid over each sampled pixel as the glyphs' background. */
   halo?: string
   haloA?: number
-  /** With a halo: the opacity of the group it is drawn in (the element's and its ancestors'), applied once over the backdrop sampled with that group hidden. */
-  group?: number
-  /** With a halo in a group: the `data-culm-fade` tag of that group, hidden alone for its backdrop. */
-  fade?: number
+  /** With a halo: each translucent ancestor (the element too) as its `data-culm-fade` tag and opacity, innermost first; each group's opacity is applied once, over the backdrop sampled with that group alone hidden. */
+  groups?: [number, number][]
   size: number
   weight: number
   rect: Rect
@@ -252,14 +250,18 @@ function textItems(): Item[] {
     }
     // A halo that what is under it shows through (an element's or its ancestors' opacity): the glyphs and the halo are each laid over
     // the pixels sampled behind them (the sampling hides the halo). An opacity group is composited as a whole, so the group is tagged
-    // and its opacity applied once over the backdrop sampled with it hidden, not again over pixels that already hold it.
+    // and its opacity applied once over the backdrop sampled with it hidden, not again over pixels that already hold it; a group inside
+    // another the same way, so what the outer group draws between them stays.
     if (halo && haloA > 0) {
-      let top: Element | null = null
-      for (let e: Element | null = el; e; e = e.parentElement)
-        if (parseFloat(win.getComputedStyle(e).opacity) < 1) top = e
-      if (top && !fades.has(top)) {
-        fades.set(top, fades.size)
-        top.setAttribute('data-culm-fade', String(fades.size - 1))
+      const groups: [number, number][] = []
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        const o = parseFloat(win.getComputedStyle(e).opacity)
+        if (o >= 1) continue
+        if (!fades.has(e)) {
+          fades.set(e, fades.size)
+          e.setAttribute('data-culm-fade', String(fades.size - 1))
+        }
+        groups.push([fades.get(e)!, o])
       }
       items.push({
         ...common,
@@ -268,8 +270,7 @@ function textItems(): Item[] {
         bg: null,
         halo: toHex(halo),
         haloA: halo[3] * parseFloat(cs.strokeOpacity),
-        group: opacity,
-        ...(top ? { fade: fades.get(top)! } : {}),
+        groups,
       })
       return
     }
@@ -431,23 +432,23 @@ export async function contrastOf(
     i => i.id,
   )
   const sampled = items.filter(i => i.bg === null)
-  const faded = sampled.filter(i => i.fade !== undefined)
+  const faded = sampled.filter(i => i.groups?.length)
   let pixels: string[][]
-  // each group's backdrop is sampled with that group alone hidden, so another group under it stays (one pass a group; most pages have none or one)
-  const behind = new Map<Item, string[]>()
+  // each group's backdrop is sampled with that group alone hidden, so another group under or around it stays (one pass a group; most pages have none or one)
+  const behind = new Map<number, Map<Item, string[]>>()
   try {
     pixels = await pixelsUnder(
       page,
       sampled.map(i => i.rect),
     )
-    for (const k of new Set(faded.map(i => i.fade))) {
-      const of = faded.filter(i => i.fade === k)
+    for (const k of new Set(faded.flatMap(i => i.groups!.map(g => g[0])))) {
+      const of = faded.filter(i => i.groups!.some(g => g[0] === k))
       const px = await pixelsUnder(
         page,
         of.map(i => i.rect),
         `[data-culm-fade="${k}"]{opacity:0!important}`,
       )
-      of.forEach((i, n) => behind.set(i, px[n]!))
+      behind.set(k, new Map(of.map((i, n) => [i, px[n]!])))
     }
   } finally {
     if (faded.length)
@@ -460,14 +461,16 @@ export async function contrastOf(
   const worst = new Map<string, ContrastRaw & { need: number }>()
   for (const i of items) {
     const px = i.bg === null ? pixels[sampled.indexOf(i)]! : null
-    const out = behind.get(i)
     const ratio = px
       ? Math.min(
           ...px.map((p, k) => {
             if (!i.halo) return ratioOf(mixOver(i.fg, i.alpha, p), p)
-            // drawn in the group, then the group over what is behind it: the halo over the backdrop, the glyphs over the halo
-            const o = out?.[k] ?? p
-            const inGroup = (c: string) => mixOver(c, i.group!, o)
+            // drawn in the groups, each over what is behind it with it hidden, outermost first: the halo over the backdrop, the glyphs over the halo
+            const inGroup = (c: string) =>
+              i.groups!.reduceRight(
+                (x, [g, a]) => mixOver(x, a, behind.get(g)!.get(i)![k]!),
+                c,
+              )
             const under = mixOver(inGroup(i.halo), i.haloA!, p)
             return ratioOf(mixOver(inGroup(i.fg), i.alpha, under), under)
           }),

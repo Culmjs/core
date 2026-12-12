@@ -777,3 +777,12 @@ test('a haloed label in one translucent group is sampled over another group it s
   )
   assert.equal(r.up, 5.5, JSON.stringify(r))
 })
+
+test('a haloed label in a translucent group inside another keeps the outer group background between them', async () => {
+  // a diagram at 0.75 in a black box at 0.75, on white: glyphs #111111 show #4a4a4a, the white halo #cfcfcf, 5.7:1.
+  // with only the outer box hidden and both opacities multiplied, the box's black was lost: 4.4:1, a false finding
+  const r = await contrastIn(
+    '<div style="background:#000;opacity:0.75;padding:20px"><svg width=200 height=100 style="opacity:0.75;display:block"><text data-id=nest x=20 y=50>nested</text></svg></div>',
+  )
+  assert.equal(r.nest, 5.7, JSON.stringify(r))
+})
