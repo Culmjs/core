@@ -861,6 +861,8 @@ export async function fetchFor(
       })
       walk(tree, n => said.push(textOf(n)))
     }
+    // and the tree as stored: expansion drops a block behind an empty `showIf`, which this batch may clear
+    walk(r, n => said.push(textOf(n)))
   }
   // a menu draws each page's label, or its title
   for (const p of doc.pages) said.push(p.title ?? '', p.navLabel ?? '')
