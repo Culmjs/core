@@ -92,3 +92,14 @@ test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
   assert.ok(hashes(s).has(`'${SCHEME_INTEGRITY}'`))
   assert.equal(hashes(swapping).size, hashes(s).size)
 })
+
+test('a sticky header sets scroll-padding-top', () => {
+  const css = (doc: SiteDocument) =>
+    page(doc).html.match(/<style[^>]*>([\s\S]*?)<\/style>/)![1]!
+  const headed = siteWith([text('t', 'x')], {
+    header: node('hd', 'row', [text('hx', 'Nav')]),
+  })
+  // a focused field or an anchor scrolls into view below the header (6em covers the 57-84 px headers of the examples)
+  assert.ok(css(headed).includes('html{scroll-padding-top:6em}'))
+  assert.ok(!css(siteWith([text('t', 'x')])).includes('scroll-padding'))
+})

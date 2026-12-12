@@ -460,3 +460,30 @@ test('gapX fits the longest edge label', () => {
   // 6 characters (39.6 px) still fit the 56 px gap; 7 (46.2 px) do not
   for (const n of [1, 6]) assert.equal(gap('x'.repeat(n)), 56)
 })
+
+test('donut legend fits its labels', () => {
+  const labels = ['Scope 3 purchased goods and services', 'Scope 1', 'Scope 2']
+  const d = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'donut',
+    labels,
+    series: [{ values: [60, 25, 15] }],
+  })!
+  const texts = d.primitives.filter(p => p.kind === 'text')
+  assert.equal(texts.length, 3)
+  // the estimate the chart labels use: 0.6 em a character
+  for (const t of texts)
+    assert.ok(
+      t.x + t.text.length * 12 * 0.6 <= 480 + 0.01,
+      `${t.text} ends at ${t.x + t.text.length * 12 * 0.6}`,
+    )
+  // a short legend keeps the ring where it was
+  const ring = (labels?: string[]) =>
+    lowerSceneGeometry({
+      type: 'chart',
+      chart: 'donut',
+      ...(labels ? { labels } : {}),
+      series: [{ values: [1, 1] }],
+    })!.primitives.find(p => p.kind === 'path')
+  assert.deepEqual(ring(['A', 'B']), ring())
+})

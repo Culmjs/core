@@ -393,9 +393,18 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
   if (g.chart === 'donut') {
     const vals = g.series[0]?.values ?? []
     const total = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1
-    const cx = vw * 0.42
+    const texts = vals.map((v, i) =>
+      g.labels?.[i]
+        ? `${g.labels[i]} (${r2((Math.max(0, v) / total) * 100)}%)`
+        : '',
+    )
+    // the ring keeps its left edge and shrinks until the longest legend line (an estimate, 0.6 em a character) ends inside the view, down to a 20 px radius
+    const r0 = Math.min(vw * 0.34, vh * 0.42)
+    const left = vw * 0.42 - r0
+    const labelW = 16 + Math.max(0, ...texts.map(t => t.length)) * 12 * 0.6
+    const r = Math.max(20, Math.min(r0, (vw - 26 - labelW - left) / 2))
+    const cx = left + r
     const cy = vh * 0.5
-    const r = Math.min(vw * 0.34, vh * 0.42)
     const inner = r * 0.56
     let angle = 0
     vals.forEach((v, i) => {
@@ -415,14 +424,14 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
           ),
           fill: color,
         })
-      if (g.labels?.[i]) {
+      if (texts[i]) {
         const ly = cy - ((vals.length - 1) * 20) / 2 + i * 22
         const lx = cx + r + 26
         primitives.push(
           { kind: 'rect', x: lx, y: ly - 9, w: 10, h: 10, r: 3, fill: color },
           {
             kind: 'text',
-            text: `${g.labels[i]} (${r2((clamped / total) * 100)}%)`,
+            text: texts[i],
             x: lx + 16,
             y: ly,
             size: 12,

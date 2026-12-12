@@ -359,12 +359,17 @@ export function prepareStyles(
     }
     const isCode = w.kind === 'text' && props.level === 'code'
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
+    const widths = [st.base, st.tablet, st.phone]
+      .map(x => x?.width)
+      .filter(v => v !== undefined)
     if (ctx.centre && isCode)
       r.base.push(
-        // a width of any layer sizes the box itself: containment would zero the size `fit` works from
-        [st.base, st.tablet, st.phone].some(x => x?.width !== undefined)
+        // containment keeps the longest line out of a grid track's min-content and the box's own min width (so no `min-width:0`), but would zero the size `fit` works from; the node's width rules come after this one and win, and with no base width it fills
+        widths.includes('fit')
           ? 'min-width:0;max-width:100%'
-          : 'min-width:0;contain:inline-size;width:100%',
+          : !widths.length
+            ? 'min-width:0;contain:inline-size;width:100%'
+            : `${st.base?.width ? '' : 'width:100%;'}${widths.every(v => v === 'fill') ? '' : 'max-width:100%;'}contain:inline-size`,
       )
     const pattern = props.pattern as Pattern | undefined
     if (pattern && w.kind !== 'free')
@@ -386,7 +391,7 @@ export function prepareStyles(
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
       // under `centreMaxWidth` a text item never shrinks below its longest word
-      // (a code text under `centreMaxWidth` has its `min-width:0` from the rule above)
+      // (a code text under `centreMaxWidth` has its min width from the rule above)
       if (!(ctx.centre && isCode))
         r.base.push(
           ctx.centre && w.kind === 'text'
@@ -799,6 +804,24 @@ export function prepareStyles(
     const own = own4
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
+    // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words
+    if (
+      w.kind === 'field' &&
+      props.input === 'radio' &&
+      declsOf(st).some(
+        d =>
+          d.surface ||
+          d.border ||
+          d.borderTop ||
+          d.borderRight ||
+          d.borderBottom ||
+          d.borderLeft,
+      )
+    )
+      more.push({
+        key: 'legend',
+        rules: cls => `.${cls}>legend{padding-inline:.25em}`,
+      })
     if (w.kind === 'details') {
       const mk =
         props.marker === 'plus' || props.marker === 'chevron'
