@@ -620,7 +620,9 @@ export function toElements(
     targets,
     links: {
       ...ctx.links,
-      fragment: id => (targets.has(id) && SAFE_ID.test(id) ? domId(id) : id),
+      // `#top` is HTML's top of the document even when a node is named `top` (its `scrollTo` still finds it)
+      fragment: id =>
+        targets.has(id) && id !== 'top' && SAFE_ID.test(id) ? domId(id) : id,
     },
     tabs: tabInfo(node, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
   }

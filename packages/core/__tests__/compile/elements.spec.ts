@@ -224,6 +224,26 @@ test('states and triggers write data-s attributes on live pages only; a tree tha
   assert.deepEqual([...triggerTargets(root).keys()], ['tgt'])
 })
 
+test('a #top link and goTo keep the page top when a node is named top; scrollTo: "top" still finds the node', () => {
+  const back = n(
+    'b',
+    'button',
+    { label: 'Up', link: { url: '#top' } } as never,
+    {
+      on: [
+        { on: 'hover', do: { goTo: { url: '#top' } } },
+        { on: 'click', do: { scrollTo: 'top' } },
+      ],
+    },
+  )
+  const live = html(
+    n('r', 'column', undefined, { children: [n('top', 'box'), back] }),
+  )
+  assert.match(live, /<div id="w-top"><\/div>/)
+  assert.match(live, /href="#top"/)
+  assert.match(live, /data-s-on="[^"]*goTo:%23top[^"]*click:scrollTo:w-top"/)
+})
+
 test('tabs: a list, its tabs and panels get role and aria attributes that pair up', () => {
   const tab = (id: string, to: string) =>
     n(
