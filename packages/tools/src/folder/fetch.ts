@@ -407,9 +407,10 @@ async function locked(at: string, fn: () => Promise<void>) {
 }
 
 /**
- * Writes the fetched families, adding only: a new family is built whole in a temporary folder and renamed in; a held one gains the
- * files it lacks, and font.json gains their entries. No file in fonts/ is replaced or removed, so a write refused after this, or
- * one that read the family before another stored to it, takes nothing away.
+ * Writes the fetched families: a new family is built whole in a temporary folder and renamed in; a held one gains the files it
+ * lacks, and font.json gains their entries. No file in fonts/ is replaced or removed; font.json loses only the entries of static
+ * faces a new variable face covers, so a write refused after this, or one that read the family before another stored to it,
+ * takes no file away.
  */
 async function store(dir: string, got: Fetched[]): Promise<void> {
   const root = join(dir, 'fonts')
@@ -461,15 +462,17 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
           .catch(() => undefined),
       )
       const held = now?.files ?? []
+      // one spelling of "no range" for both comparisons below
+      const range = (f: SiteFont['files'][number]) => f.range || ''
       const key = (f: SiteFont['files'][number]) =>
-        `${f.style}|${[f.weight].flat().join('-')}|${f.range ?? ''}`
+        `${f.style}|${[f.weight].flat().join('-')}|${range(f)}`
       const seen = new Set([...held.map(f => f.file), ...held.map(key)])
       // a variable face covers the static faces of its style and range inside its weights
       const covers = (v: SiteFont['files'][number], f: typeof v) =>
         Array.isArray(v.weight) &&
         !Array.isArray(f.weight) &&
         v.style === f.style &&
-        v.range === f.range &&
+        range(v) === range(f) &&
         v.weight[0] <= f.weight &&
         f.weight <= v.weight[1]
       const adds = g.font.files.filter(
