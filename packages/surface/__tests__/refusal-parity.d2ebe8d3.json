@@ -1,0 +1,654 @@
+{
+  "from": "client.js built at d2ebe8d3, sha256 bc27916371541338750a61b2ecefd0251c05d73fb466046e1d7d9ab9f16d9deb",
+  "probes": {
+    "empty": {
+      "ok": true,
+      "problems": []
+    },
+    "plain text": {
+      "ok": true,
+      "problems": []
+    },
+    "empty lists and records": {
+      "ok": true,
+      "problems": []
+    },
+    "remote image": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have an image or file address.",
+          "rule": "surface.src",
+          "nodeId": "i"
+        }
+      ]
+    },
+    "text form": {
+      "ok": true,
+      "problems": []
+    },
+    "unitHover, no motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_NODE",
+          "message": "A per-unit hover needs a motion that splits this text into letters or words.",
+          "nodeId": "t",
+          "path": "style.base.unitHover"
+        }
+      ]
+    },
+    "unitHover with a splitting motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        }
+      ]
+    },
+    "unitHover with a motion that does not split": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "A per-unit hover needs a motion that splits this text into letters or words.",
+          "nodeId": "t",
+          "path": "style.base.unitHover"
+        }
+      ]
+    },
+    "well-formed motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        }
+      ]
+    },
+    "motion not an object": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Motion must be an object.",
+          "nodeId": "t",
+          "path": "motion"
+        }
+      ]
+    },
+    "motion with a bad trigger": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "This motion trigger is not valid.",
+          "nodeId": "t",
+          "path": "motion.trigger"
+        }
+      ]
+    },
+    "customEffects {}": {
+      "ok": false,
+      "problems": [
+        {
+          "path": "customEffects",
+          "message": "Custom effects must be a list of at most 32 definitions.",
+          "code": "INVALID_DOCUMENT"
+        }
+      ]
+    },
+    "customEffects []": {
+      "ok": true,
+      "problems": []
+    },
+    "tool on a button": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "b"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).",
+          "nodeId": "b",
+          "path": "tool"
+        }
+      ]
+    },
+    "bad tool on a button": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "b"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).",
+          "nodeId": "b",
+          "path": "tool"
+        }
+      ]
+    },
+    "acts": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "b"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Only an in-page island can offer acts.",
+          "nodeId": "b",
+          "path": "acts"
+        }
+      ]
+    },
+    "agents tools": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have agents.",
+          "rule": "surface.tool"
+        }
+      ]
+    },
+    "checkbox field": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have a select, checkbox or radio field, or a field with a bound.",
+          "rule": "surface.control",
+          "nodeId": "c"
+        }
+      ]
+    },
+    "radio field": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have a select, checkbox or radio field, or a field with a bound.",
+          "rule": "surface.control",
+          "nodeId": "c"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Only a select or radio field has options, and it needs them.",
+          "nodeId": "c",
+          "path": "props.options"
+        }
+      ]
+    },
+    "backends {}": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The backends must be a list.",
+          "path": "backends"
+        }
+      ]
+    },
+    "values {}": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The values must be a list.",
+          "path": "values"
+        }
+      ]
+    },
+    "liveSources {}": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The liveSources must be a list.",
+          "path": "liveSources"
+        }
+      ]
+    },
+    "grants {}": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The grants must be a list.",
+          "path": "grants"
+        }
+      ]
+    },
+    "origins []": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The origins must be an object.",
+          "path": "origins"
+        }
+      ]
+    },
+    "navigation x": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "navigation must be \"swap\".",
+          "path": "navigation"
+        }
+      ]
+    },
+    "navigation swap": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot set navigation.",
+          "rule": "surface.document"
+        }
+      ]
+    },
+    "backends": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have backends.",
+          "rule": "surface.backend"
+        }
+      ]
+    },
+    "values": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have values.",
+          "rule": "surface.value"
+        }
+      ]
+    },
+    "liveSources": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have backends.",
+          "rule": "surface.backend"
+        }
+      ]
+    },
+    "origins img": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have origins.",
+          "rule": "surface.backend"
+        }
+      ]
+    },
+    "origins img []": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have origins.",
+          "rule": "surface.backend"
+        }
+      ]
+    },
+    "values [null]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A value must be an object.",
+          "path": "values.0"
+        }
+      ]
+    },
+    "liveSources [null]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A live source must be an object.",
+          "path": "liveSources.0"
+        }
+      ]
+    },
+    "grants [null]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A grant is { island, source }, both names, and nothing else.",
+          "path": "grants.0"
+        }
+      ]
+    },
+    "backends [null]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A backend must be an object.",
+          "path": "backends.0"
+        }
+      ]
+    },
+    "values [{}]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A value name is a lower-case letter and then up to 31 letters or digits.",
+          "path": "values.0.name"
+        },
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A value is text, a number or a boolean.",
+          "path": "values.0.type"
+        },
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A value is kept for the view, the tab or across visits.",
+          "path": "values.0.keep"
+        }
+      ]
+    },
+    "liveSources [{}]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A live source name is a lower-case letter and then up to 31 letters or digits.",
+          "path": "liveSources.0.name"
+        },
+        {
+          "code": "UNKNOWN_SOURCE",
+          "message": "A live source names a backend the site has not declared.",
+          "path": "liveSources.0.backend"
+        },
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A live source path begins with one slash and holds plain segments: no query, fragment, \"//\", \".\" or \"..\".",
+          "path": "liveSources.0.path"
+        }
+      ]
+    },
+    "grants [{}]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A grant is { island, source }, both names, and nothing else.",
+          "path": "grants.0"
+        }
+      ]
+    },
+    "backends [{}]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A backend name is a lower-case letter and then up to 31 letters or digits.",
+          "path": "backends.0.name"
+        },
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A backend address is https://host[:port][/base], or http://localhost[:port], with no user name, query, fragment or wildcard.",
+          "path": "backends.0.url"
+        }
+      ]
+    },
+    "values [\"x\"]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A value must be an object.",
+          "path": "values.0"
+        }
+      ]
+    },
+    "liveSources [\"x\"]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A live source must be an object.",
+          "path": "liveSources.0"
+        }
+      ]
+    },
+    "grants [\"x\"]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A grant is { island, source }, both names, and nothing else.",
+          "path": "grants.0"
+        }
+      ]
+    },
+    "backends [\"x\"]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "A backend must be an object.",
+          "path": "backends.0"
+        }
+      ]
+    },
+    "embed": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have an embed.",
+          "rule": "surface.embed",
+          "nodeId": "e"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Its provider is missing.",
+          "nodeId": "e",
+          "path": "props.provider"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Its id is missing.",
+          "nodeId": "e",
+          "path": "props.id"
+        }
+      ]
+    },
+    "island": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have an island.",
+          "rule": "surface.island",
+          "nodeId": "i"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Its island is missing.",
+          "nodeId": "i",
+          "path": "props.island"
+        }
+      ]
+    },
+    "live": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have live data.",
+          "rule": "surface.backend",
+          "nodeId": "l"
+        },
+        {
+          "code": "UNKNOWN_SOURCE",
+          "message": "Its live setting names a live source the site has not declared.",
+          "nodeId": "l",
+          "path": "live.source"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "It loads on view, enter-view, trigger, submit or every n seconds.",
+          "nodeId": "l",
+          "path": "live.load"
+        }
+      ]
+    },
+    "apply: setStyle unitHover": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_NODE",
+          "message": "A per-unit hover needs a motion that splits this text into letters or words.",
+          "nodeId": "t",
+          "path": "style.base.unitHover",
+          "op": 1
+        }
+      ]
+    },
+    "apply: add a text with motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t",
+          "op": 0
+        }
+      ]
+    },
+    "apply: add a button with a tool": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "b",
+          "op": 0
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).",
+          "nodeId": "b",
+          "path": "tool",
+          "op": 0
+        }
+      ]
+    },
+    "apply: add a checkbox form": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have a select, checkbox or radio field, or a field with a bound.",
+          "rule": "surface.control",
+          "nodeId": "c",
+          "op": 0
+        }
+      ]
+    },
+    "apply: setMotion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_OPERATION",
+          "message": "Unknown operation \"setMotion\".",
+          "path": "op",
+          "allowed": [
+            "add",
+            "setProps",
+            "setText",
+            "setStyle",
+            "move",
+            "remove",
+            "setAction",
+            "insertBlock",
+            "setBlockSetting"
+          ],
+          "op": 1
+        }
+      ]
+    },
+    "apply: setValues": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_OPERATION",
+          "message": "Unknown operation \"setValues\".",
+          "path": "op",
+          "allowed": [
+            "add",
+            "setProps",
+            "setText",
+            "setStyle",
+            "move",
+            "remove",
+            "setAction",
+            "insertBlock",
+            "setBlockSetting"
+          ],
+          "op": 0
+        }
+      ]
+    },
+    "apply: add a text": {
+      "ok": true,
+      "problems": []
+    },
+    "GPU registry": {
+      "ok": true,
+      "problems": []
+    }
+  }
+}
