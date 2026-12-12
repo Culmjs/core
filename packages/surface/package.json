@@ -1,6 +1,6 @@
 {
   "name": "@culmjs/surface",
-  "version": "0.0.1-beta.5",
+  "version": "0.0.1-beta.6",
   "description": "Culm surfaces: render a Culm document inside a host app or an MCP Apps view.",
   "keywords": [
     "culm",
@@ -56,7 +56,7 @@
     "prepack": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"const f=require('node:fs');f.copyFileSync('src/mount.js','dist/mount.js');f.copyFileSync('src/mount.d.ts','dist/mount.d.ts')\" && node --import tsx ../../scripts/build-client.ts dist/client.js"
   },
   "peerDependencies": {
-    "@culmjs/core": "0.0.1-beta.5"
+    "@culmjs/core": "0.0.1-beta.6"
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4"

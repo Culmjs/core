@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [0.0.1-beta.6] - 2026-12-12
+
 ### Fixed
 
 - **A required form or field cannot be moved, added or left inside a closed `<details>`.** `move`, `add` and `setProps` accepted a required node under a `details` whose `open` is not `true` (and whose `foldOn` is not `never`), though the page loads it hidden. It is now the same `required` refusal as any hidden ancestor. A document that already holds a form in a closed details is now invalid until the form is opted out (`setRequired false`) or the details is opened; no migration changes it.
@@ -299,7 +301,8 @@ Nothing to change: every new option is optional. A site compiled without the new
 
 The first beta published to npm by the release workflow.
 
-[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.5...HEAD
+[Unreleased]: https://github.com/Culmjs/core/compare/v0.0.1-beta.6...HEAD
+[0.0.1-beta.6]: https://github.com/Culmjs/core/compare/v0.0.1-beta.5...v0.0.1-beta.6
 [0.0.1-beta.5]: https://github.com/Culmjs/core/compare/v0.0.1-beta.4...v0.0.1-beta.5
 [0.0.1-beta.4]: https://github.com/Culmjs/core/compare/v0.0.1-beta.3...v0.0.1-beta.4
 [0.0.1-beta.3]: https://github.com/Culmjs/core/compare/v0.0.1-beta.2...v0.0.1-beta.3
