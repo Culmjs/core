@@ -33,6 +33,15 @@ export function safeData(value: unknown, path: string, depth = 0) {
     }
 }
 
+/** A style holds layers only when every key is a layer's name; one declaration key (`focus: {x, y}` is a focal point as well as a layer) leaves it the base layer. */
+const isLayered = (style: Record<string, unknown>) => {
+  const keys = Object.keys(style)
+  return (
+    keys.length > 0 &&
+    keys.every(k => k === 'when' || (STATES as readonly string[]).includes(k))
+  )
+}
+
 export function sourceElements(
   a: Source,
   errs: JsxError[],
@@ -125,15 +134,12 @@ export function sourceElements(
           el.children = val.flatMap((c, i) =>
             node(c, `${path}.children[${i}]`, depth + 1),
           )
-      } else if (
-        k === 'style' &&
-        isObj(val) &&
-        Object.keys(val).some(l => (STATES as readonly string[]).includes(l))
-      ) {
+      } else if (k === 'style' && isObj(val) && isLayered(val)) {
         // The state layers go through `states`: a kind can have a setting of the same name (a details' `open`).
         const states: Record<string, unknown> = {}
         for (const [layer, d] of Object.entries(val))
-          if (STATE_LAYERS.includes(layer)) states[layer] = d
+          if (layer === 'when' || STATE_LAYERS.includes(layer))
+            states[layer] = d
           else attr(layer === 'base' ? 'style' : layer, d)
         if (Object.keys(states).length) attr('states', states)
       } else attr(k, val)

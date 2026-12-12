@@ -892,3 +892,53 @@ test('compact insert and update keep current, invalid, focus, checked, pressed a
         `update ${id}.${l}`,
       )
 })
+
+test('a compact style is layered only when every key is a layer name', async () => {
+  const { call, store } = await connect([], true)
+  const find = (n: Node, id: string): Node | undefined =>
+    n.id === id ? n : n.children?.map(c => find(c, id)).find(Boolean)
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [
+      // `focus` is a declaration (the focal point) in a flat style ...
+      {
+        op: 'insert',
+        node: {
+          kind: 'image',
+          id: 'pic',
+          alt: 'A',
+          style: { fit: 'cover', focus: { x: 50, y: 20 } },
+        },
+      },
+      // ... and a layer when every key is one.
+      {
+        op: 'insert',
+        node: {
+          kind: 'button',
+          id: 'go',
+          label: 'Go',
+          style: { base: { color: '#ff0000' }, focus: { color: '#0000ff' } },
+        },
+      },
+      {
+        op: 'insert',
+        node: {
+          kind: 'details',
+          id: 'more',
+          summary: 'More',
+          style: { base: { color: '#ff0000' }, open: { color: '#0000ff' } },
+        },
+      },
+    ],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  const root = (await store.get('s', 1))!.pages[0]!.root
+  const style = (id: string) =>
+    find(root, id)!.style as Record<string, Record<string, unknown>>
+  assert.deepEqual(style('pic').base, { fit: 'cover', focus: { x: 50, y: 20 } })
+  assert.equal(style('pic').focus, undefined)
+  assert.equal(style('go').base?.color, '#ff0000')
+  assert.equal(style('go').focus?.color, '#0000ff')
+  assert.equal(style('more').base?.color, '#ff0000')
+  assert.equal(style('more').open?.color, '#0000ff')
+})
