@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Changed
+
+- **The surface client leaves the site-only checks out (−11,568 B Brotli), and its ceiling is 129,231 bytes, down from 140,770.** `client.js` is 129,191 bytes Brotli (412,269 raw), down from 140,759. A surface plans with its own nine operations only, and the site's own checks of motion programs, tools, posted names, app entries and image origins travel as a table that only the site's entry points pass, so the bundle drops them. A surface refuses what it refused before. A refused motion or tool no longer lists the site checker's follow-on problem after its `surface.*` one. A `values`, `liveSources`, `grants`, `backends` or `origins` that holds anything is refused before the tree is checked, as `surface.value` or `surface.backend`, instead of with the entry's own problem (`values: [null]` gave that too). `compileSurface` leaves them out too. `validateSite` and `plan` with a profile still run the site's checks, so they can list more problems than `createSurface`.
+
 ## [0.0.1-beta.5] - 2026-12-10
 
 This release fixes what an audit of 0.0.1-beta.4 found: fonts for the scripts a site writes in, list and tool behaviour, dark pages, `culm check`, MCP authoring, surfaces and shapes. It raises three ceilings: the tool script, the MCP Apps frame and the surface client bundle. Some documents that beta.4 accepted are now refused, and every page's base CSS changes; both are listed under **Compatibility**.
