@@ -21,8 +21,9 @@ import { attachedGpuFolder, invalid, mist } from '../fixtures/shader.ts'
 import { CLIENT_MARKER } from '../../src/dev/client.ts'
 import { startFake } from '../fakeSources.ts'
 import { fetchFor } from '../../src/folder/fetch.ts'
+import { media } from '../../src/folder/files.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { buildSite, fileHashes, MANIFEST_FILE } from '../../src/build/bundle.ts'
+import { buildFiles, buildSite, MANIFEST_FILE } from '../../src/build/bundle.ts'
 import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
@@ -107,20 +108,43 @@ test('what an interrupted build left beside the output is removed by the next bu
   )
 })
 
-test('the manifest build equals buildIdentity(doc, data, registry, fileHashes)', async () => {
+test('the manifest build equals buildIdentity(doc, data, registry, buildFiles), with an unused family and an orphan font file in fonts/', async () => {
   const dir = await site()
   const p = await openProject(dir)
   const r = await buildSite(p, join(dir, 'elsewhere'))
   assert.ok(r.ok)
-  const hashes = await fileHashes(dir)
+  const identity = async (project: typeof p) =>
+    buildIdentity(
+      project.loaded.doc!,
+      project.loaded.data,
+      project.registry,
+      await buildFiles(project, project.loaded.doc!, project.loaded.data),
+    )
+  assert.equal(r.manifest.build, await identity(p))
   assert.deepEqual(
-    hashes.map(h => h.path),
+    (await buildFiles(p, p.loaded.doc!, p.loaded.data)).map(h => h.path),
     ['assets/loaf.svg'],
   )
-  assert.equal(
-    r.manifest.build,
-    await buildIdentity(p.loaded.doc!, p.loaded.data, p.registry, hashes),
-  )
+  // the same, for a site that uses a held family: an orphan beside its files and a family nobody uses change nothing
+  const slab = await withSlab(true)
+  const q = await openProject(slab)
+  const built = await buildSite(q, join(slab, 'elsewhere'))
+  assert.ok(built.ok, JSON.stringify(built))
+  const was = await identity(q)
+  assert.equal(built.manifest.build, was)
+  for (const f of [
+    'fonts/inter/400.woff2',
+    'fonts/roboto-slab/400.woff2',
+    'fonts/.lock-roboto-slab',
+  ]) {
+    await mkdir(dirname(join(slab, f)), { recursive: true })
+    await writeFile(join(slab, f), 'x')
+  }
+  const q2 = await openProject(slab)
+  assert.equal(await identity(q2), was)
+  const again = await buildSite(q2, join(slab, 'elsewhere'))
+  assert.ok(again.ok)
+  assert.equal(again.manifest.build, was)
 })
 
 test('a non-empty out folder with no manifest is refused and left untouched', async () => {
@@ -450,7 +474,7 @@ test('a font or asset linked outside, inside assets/ or fonts/, is refused; a li
     await rm(join(dir, 'fonts/out.woff2'))
     await symlink(join(dir, 'assets/loaf.svg'), join(dir, 'assets/same.svg'))
     assert.deepEqual(
-      (await fileHashes(dir)).map(h => h.path),
+      (await media(dir)).hashes.map(h => h.path),
       ['assets/loaf.svg', 'assets/same.svg'],
     )
     r = await buildSite(await openProject(dir))

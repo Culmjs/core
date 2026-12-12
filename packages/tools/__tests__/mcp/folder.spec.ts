@@ -560,6 +560,24 @@ test('the tools marked read-only leave the folder as it was, .culm/ included', a
   assert.deepEqual(await tree(), before)
 })
 
+test('measure refuses an up: font that the folder does not hold, as build does', async () => {
+  const dir = await copyFixture('site-basic')
+  const p = join(dir, 'site.json')
+  const t = await readFile(p, 'utf8')
+  const next = t
+    .replace(/"headingFont": "[^"]*"/, '"headingFont": "up:lato"')
+    .replace(/"fonts": \[/, '"fonts": ["up:lato", ')
+  assert.notEqual(next, t)
+  await writeFile(p, next)
+  const { call } = await serve(dir)
+  const r = await call('measure', { pages: ['home'] })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.match(
+    JSON.stringify(r.json.problems),
+    /The font \\"up:lato\\" is not held/,
+  )
+})
+
 test('apply with a stale base revision is REVISION_CONFLICT and fetches nothing', async () => {
   const dir = await copyFixture('site-basic')
   const { call } = await serve(dir, undefined, { hosts: fake.hosts })

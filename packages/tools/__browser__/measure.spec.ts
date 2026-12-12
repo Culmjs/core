@@ -1,13 +1,13 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import type { Data, Node, SiteDocument } from '@culmjs/core'
 import { apply, memoryStore } from '@culmjs/core/ops'
 import { walk } from '@culmjs/core/document'
 import { copyFixture } from '../__tests__/fixtures.ts'
-import { buildSite, fileHashes } from '../src/build/bundle.ts'
+import { buildFiles, buildSite } from '../src/build/bundle.ts'
 import { openProject, type Project } from '../src/folder/project.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 import {
@@ -187,7 +187,7 @@ test('a fixed-dark site measured light presses its Light button, as the tools sc
 })
 
 test('two runs of one revision give equal finding keys and equal build identities', async () => {
-  const files = await fileHashes(dir)
+  const files = await buildFiles(project, doc, data())
   const a = await runMeasure(input({ files }))
   const b = await runMeasure(input({ files }))
   assert.ok(a.findings.length > 0)
@@ -474,7 +474,10 @@ test('an overflow in the header is found, with the header node id', async () => 
   assert.equal(f.width, 390)
 })
 
-test('the build identity of a run is the one of culm build for the same project', async () => {
+test('the build identity of a run is the one of culm build for the same project, with an unused family and an orphan font file in fonts/', async () => {
+  await mkdir(join(dir, 'fonts/unused'), { recursive: true })
+  await writeFile(join(dir, 'fonts/unused/400.woff2'), 'x')
+  await writeFile(join(dir, 'fonts/.lock-unused'), '1')
   const built = await buildSite(await openProject(dir), join(dir, 'dist-id'))
   assert.ok(built.ok, JSON.stringify(built))
   const r = await runMeasure(
@@ -482,7 +485,7 @@ test('the build identity of a run is the one of culm build for the same project'
       pages: ['about'],
       widths: [390],
       themes: ['light'],
-      files: await fileHashes(dir),
+      files: await buildFiles(project, doc, data()),
     }),
   )
   assert.equal(r.build, built.manifest.build)

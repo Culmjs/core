@@ -37,11 +37,40 @@ const exists = (p: string) =>
     () => false,
   )
 
-/** The SHA-256 of every file under fonts/ and assets/ and every islands/*.js (project-relative, `/` separators), in path order within each. Links that leave the project are not read. */
-export const fileHashes = async (dir: string) => [
-  ...(await media(dir)).hashes,
-  ...(await islandHashes(dir)),
-]
+/**
+ * What a build hashes of the project's files besides its packages: the files it ships from assets/ and fonts/ (see `shipped`) and every
+ * islands/*.js, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
+ * so it is the one of `culm build`. `doc` is compiled to see which fonts it uses. Links that leave the project are not read.
+ */
+export async function buildFiles(
+  project: Pick<Project, 'dir' | 'registry' | 'config' | 'links'> & {
+    held: Pick<Project['held'], 'fonts' | 'icons'>
+  },
+  doc: SiteDocument,
+  data: Loaded['data'],
+) {
+  const { hashes } = await media(project.dir)
+  const site = compileSite(doc, siteOptions(project, hashes, data))
+  return [...shipped(site.files, hashes), ...(await islandHashes(project.dir))]
+}
+
+/** The options `compileSite` gets for a folder site: build, the dev server and `buildFiles` compile alike. */
+const siteOptions = (
+  project: Pick<Project, 'registry' | 'config' | 'links'> & {
+    held: Pick<Project['held'], 'fonts' | 'icons'>
+  },
+  hashes: { path: string }[],
+  data: Loaded['data'],
+) => ({
+  registry: project.registry,
+  data,
+  links: project.links,
+  availableMedia: mediaAddresses(hashes),
+  fonts: project.held.fonts,
+  icons: project.held.icons,
+  ...(project.config.limits ? { limits: project.config.limits } : {}),
+  ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
+})
 
 // Reserve the same source directory names on all platforms, including when
 // the output does not exist yet or the project moves between file systems.
@@ -210,6 +239,36 @@ const shipped = <T extends { path: string }>(
   })
 }
 
+/** The file and line of the first source file whose text holds `needle`. */
+const whereIn = (loaded: Pick<Loaded, 'files'>) => (needle: string) => {
+  for (const f of loaded.files) {
+    const i = f.text.split('\n').findIndex(l => l.includes(needle))
+    if (i >= 0) return { file: f.path, line: i + 1 }
+  }
+  return {}
+}
+
+/** An `up:` font the site lists that the folder does not hold (no font.json that reads, or a file it lists is missing): it would draw the fallback font without a word. `culm build`, `culm dev`, `culm check` and MCP `measure` all refuse it. */
+export const unheldFonts = (
+  loaded: { doc?: { fonts?: unknown } | undefined; files: Loaded['files'] },
+  held: object,
+): Located[] =>
+  (Array.isArray(loaded.doc?.fonts)
+    ? (loaded.doc.fonts as unknown[])
+    : []
+  ).flatMap((f, i) =>
+    typeof f === 'string' &&
+    f.startsWith('up:') &&
+    !Object.hasOwn(held, f.slice(3))
+      ? [
+          bad(
+            `The font "${f}" is not held: fonts/${f.slice(3)}/font.json is missing or invalid, or it lists a file that is not in that folder. Name the family in setFonts as { google: "<Family>" } to fetch it, or choose another font.`,
+            { path: `fonts.${i}`, ...whereIn(loaded)(`"${f}"`) },
+          ),
+        ]
+      : [],
+  )
+
 /** The font files the compiled pages ask for (the @font-face rules of the fonts actually used) must be in fonts/. Shared with the dev server. */
 export function fontProblems(
   files: { path: string; content: string }[],
@@ -218,26 +277,8 @@ export function fontProblems(
   held: object = {},
 ): Located[] {
   const problems: Located[] = []
-  const where = (needle: string) => {
-    for (const f of loaded.files) {
-      const i = f.text.split('\n').findIndex(l => l.includes(needle))
-      if (i >= 0) return { file: f.path, line: i + 1 }
-    }
-    return {}
-  }
-  // an `up:` font the site lists with no font.json that reads: it would draw the fallback font without a word
-  for (const f of loaded.doc?.fonts ?? [])
-    if (
-      typeof f === 'string' &&
-      f.startsWith('up:') &&
-      !Object.hasOwn(held, f.slice(3))
-    )
-      problems.push(
-        bad(
-          `The font "${f}" is not held: fonts/${f.slice(3)}/font.json is missing or invalid, or it lists a file that is not in that folder. Name the family in setFonts as { google: "<Family>" } to fetch it, or choose another font.`,
-          where(`"${f}"`),
-        ),
-      )
+  const where = whereIn(loaded)
+  problems.push(...unheldFonts(loaded, held))
   const have = new Set(hashes.map(h => h.path))
   const wanted = wantedFonts(files)
   for (const file of [...wanted].sort())
@@ -312,7 +353,7 @@ export async function buildSite(
     }
   | { ok: false; problems: Located[] }
 > {
-  const { dir, loaded, registry, links } = project
+  const { dir, loaded, registry } = project
   const target = resolve(dir, out ?? project.config.out)
   const doc = loaded.doc
   if (!doc || loaded.problems.length)
@@ -372,16 +413,7 @@ export async function buildSite(
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
   const site = compileSite(
     doc,
-    {
-      registry,
-      data: loaded.data,
-      links,
-      availableMedia: mediaAddresses(hashes),
-      fonts: project.held.fonts,
-      icons: project.held.icons,
-      ...(project.config.limits ? { limits: project.config.limits } : {}),
-      ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
-    },
+    siteOptions(project, hashes, loaded.data),
     project.config.features?.llms === true ? { llms: true } : undefined,
   )
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))

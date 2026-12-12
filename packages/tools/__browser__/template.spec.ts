@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { SiteDocument } from '@culmjs/core'
 import { edit } from '../__tests__/cuj/kit.ts'
 import { init } from '../src/cli/init.ts'
-import { fileHashes } from '../src/build/bundle.ts'
+import { buildFiles } from '../src/build/bundle.ts'
 import { readAsset } from '../src/folder/files.ts'
 import { openProject } from '../src/folder/project.ts'
 import { runMeasure } from '../src/measure/run.ts'
@@ -41,7 +41,7 @@ async function measure(
     registry: project.registry,
     data: project.loaded.data,
     revision: 0,
-    files: await fileHashes(dir),
+    files: await buildFiles(project, doc, project.loaded.data),
     assets: p => readAsset(dir, p),
     executable: process.env.CULM_CHROME,
     ...options,
