@@ -9,9 +9,11 @@ type Item = {
   fg: string
   alpha: number
   bg: string | null
-  /** A halo that is not opaque as drawn: its colour and alpha, laid over each sampled pixel as the glyphs' background. */
+  /** A halo that is not opaque as drawn: its colour and its own alpha (as `alpha` is then the glyphs' own), laid over each sampled pixel as the glyphs' background. */
   halo?: string
   haloA?: number
+  /** With a halo: the opacity of the group it is drawn in (the element's and its ancestors'), applied once over the backdrop sampled with that group hidden. */
+  group?: number
   size: number
   weight: number
   rect: Rect
@@ -246,14 +248,21 @@ function textItems(): Item[] {
       return
     }
     // A halo that what is under it shows through (an element's or its ancestors' opacity): the glyphs and the halo are each laid over
-    // the pixels sampled behind them (the sampling hides the halo), at the alpha they are drawn with.
+    // the pixels sampled behind them (the sampling hides the halo). An opacity group is composited as a whole, so the group is tagged
+    // and its opacity applied once over the backdrop sampled with it hidden, not again over pixels that already hold it.
     if (halo && haloA > 0) {
+      let top: Element | null = null
+      for (let e: Element | null = el; e; e = e.parentElement)
+        if (parseFloat(win.getComputedStyle(e).opacity) < 1) top = e
+      top?.setAttribute('data-culm-fade', '')
       items.push({
         ...common,
+        alpha: fgc[3],
         fg: toHex(fgc),
         bg: null,
         halo: toHex(halo),
-        haloA,
+        haloA: halo[3] * parseFloat(cs.strokeOpacity),
+        group: opacity,
       })
       return
     }
@@ -346,11 +355,15 @@ const mixOver = (fg: string, a: number, px: string) => {
   return hex(f.map((v, i) => Math.round(v * a + p[i]! * (1 - a))))
 }
 
-/** The distinct colours of a 9 x 3 grid of pixels under each rect, from a screenshot with all text hidden. */
-async function pixelsUnder(page: Page, rects: Rect[]): Promise<string[][]> {
+/** The colours of a 9 x 3 grid of pixels under each rect, in grid order, from a screenshot with all text hidden (and whatever `css` hides). */
+async function pixelsUnder(
+  page: Page,
+  rects: Rect[],
+  css = '',
+): Promise<string[][]> {
   if (!rects.length) return []
   await page.evaluate(
-    `(()=>{const s=document.createElement('style');s.id='culm-hide-text';s.textContent=${JSON.stringify(HIDE_TEXT)};document.head.appendChild(s)})()`,
+    `(()=>{const s=document.createElement('style');s.id='culm-hide-text';s.textContent=${JSON.stringify(HIDE_TEXT + css)};document.head.appendChild(s)})()`,
   )
   try {
     const [w, h] = await page.evaluate<[number, number]>(
@@ -369,7 +382,7 @@ async function pixelsUnder(page: Page, rects: Rect[]): Promise<string[][]> {
     }
     const results: string[][] = []
     for (const [l, t, r, b] of rects) {
-      const out = new Set<string>()
+      const out: string[] = []
       for (let i = 0; i <= 8; i++)
         for (let j = 0; j <= 2; j++) {
           const cy = Math.min(
@@ -387,9 +400,9 @@ async function pixelsUnder(page: Page, rects: Rect[]): Promise<string[][]> {
             Math.max(0, cy - tileIdx * MAX_HEIGHT),
           )
           const o = (y * img.width + x) * 4
-          out.add(hex([img.rgba[o]!, img.rgba[o + 1]!, img.rgba[o + 2]!]))
+          out.push(hex([img.rgba[o]!, img.rgba[o + 1]!, img.rgba[o + 2]!]))
         }
-      results.push([...out])
+      results.push(out)
     }
     return results
   } finally {
@@ -411,18 +424,41 @@ export async function contrastOf(
     i => i.id,
   )
   const sampled = items.filter(i => i.bg === null)
-  const pixels = await pixelsUnder(
-    page,
-    sampled.map(i => i.rect),
-  )
+  const faded = sampled.filter(i => i.group! < 1)
+  let pixels: string[][]
+  let behind: string[][]
+  try {
+    pixels = await pixelsUnder(
+      page,
+      sampled.map(i => i.rect),
+    )
+    // shortcut: every tagged group is hidden at once, so one translucent group over another under a label loses the lower one too; sample per group if that matters
+    behind = await pixelsUnder(
+      page,
+      faded.map(i => i.rect),
+      '[data-culm-fade]{opacity:0!important}',
+    )
+  } finally {
+    if (faded.length)
+      await page
+        .evaluate(
+          "document.querySelectorAll('[data-culm-fade]').forEach(e=>e.removeAttribute('data-culm-fade'))",
+        )
+        .catch(() => {})
+  }
   const worst = new Map<string, ContrastRaw & { need: number }>()
   for (const i of items) {
     const px = i.bg === null ? pixels[sampled.indexOf(i)]! : null
+    const out = behind[faded.indexOf(i)]
     const ratio = px
       ? Math.min(
-          ...px.map(p => {
-            const under = i.halo ? mixOver(i.halo, i.haloA!, p) : p
-            return ratioOf(mixOver(i.fg, i.alpha, p), under)
+          ...px.map((p, k) => {
+            if (!i.halo) return ratioOf(mixOver(i.fg, i.alpha, p), p)
+            // drawn in the group, then the group over what is behind it: the halo over the backdrop, the glyphs over the halo
+            const o = out?.[k] ?? p
+            const inGroup = (c: string) => mixOver(c, i.group!, o)
+            const under = mixOver(inGroup(i.halo), i.haloA!, p)
+            return ratioOf(mixOver(inGroup(i.fg), i.alpha, under), under)
           }),
         )
       : ratioOf(i.fg, i.bg!)

@@ -698,3 +698,52 @@ test('a haloed label in a half-transparent diagram is measured as drawn, not aga
   // at 0.9 the halo still shows dark under light glyphs: the check composites it over the box, and finds nothing
   assert.deepEqual(await at(0.9), [])
 })
+
+test('a haloed label over a node in the same half-transparent diagram takes the opacity once', async () => {
+  const d = clone()
+  // the edge a→c crosses the middle node, black (ink) in the light theme; the label's sampled backdrop is that node, already at the diagram's opacity
+  d.pages
+    .find(p => p.id === 'home')!
+    .root.children!.push({
+      kind: 'column',
+      id: 'overbox',
+      name: 'overbox',
+      slot: {},
+      style: { base: { bg: '#ffffff', padding: 24 } },
+      children: [
+        {
+          kind: 'shape',
+          id: 'over',
+          name: 'over',
+          slot: {},
+          props: {
+            opacity: 0.5,
+            geometry: {
+              type: 'diagram',
+              nodes: [
+                { id: 'a', label: ' ', col: 0, row: 0 },
+                { id: 'b', label: ' ', col: 1, row: 0, fill: 'ink' },
+                { id: 'c', label: ' ', col: 2, row: 0 },
+              ],
+              edges: [['a', 'c', 'settles']],
+            },
+          },
+          style: { base: { width: { n: 600, unit: 'px' } } },
+        },
+      ],
+    } as Node)
+  const r = await runMeasure(input({ doc: d, pages: ['home'], widths: [1280] }))
+  assert.equal(r.measured.length, 2, JSON.stringify(r.findings))
+  // light: #111111 glyphs at half over the white box show #888888 on the white halo, 3.54:1; laying the opacity again over the node (already #888888) read 4.9:1 and passed.
+  // dark: #ecebf0 glyphs and the #16151b halo at half over the white box, 3.16:1
+  assert.deepEqual(
+    r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === 'over')
+      .map(x => [x.theme, x.observed])
+      .sort(),
+    [
+      ['dark', 3.1],
+      ['light', 3.5],
+    ],
+  )
+})
