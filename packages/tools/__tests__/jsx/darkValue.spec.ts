@@ -91,6 +91,7 @@ test('darkBg, darkInk and darkBrand are normalised like bg', () => {
 test('theme colors darkValue: null clears the dark value', () => {
   const r = themed({ colors: { paper: { value: '#eee8da', darkValue: null } } })
   assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(r.errors, [])
   const op = r.ops.find(o => o.op === 'setSiteStyles') as {
     styles: { colors: { id: string; value: string; darkValue?: string }[] }
   }

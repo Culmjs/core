@@ -172,12 +172,12 @@ function siteOps(
   /** The font role a theme change moves a text preset to, by the preset's id: the heading levels, title and heading follow the heading font, every other preset the body font. */
   const presetRole = (t: { id: string }) => {
     if (!isObj(theme)) return undefined
-    const own = /^(h[1-6]|title|heading)$/.test(t.id)
-      ? 'headingFont'
-      : /^(eyebrow|meta)$/.test(t.id)
-        ? 'labelFont'
-        : 'bodyFont'
-    return theme[own] !== undefined ? own : undefined
+    if (/^(h[1-6]|title|heading)$/.test(t.id))
+      return theme.headingFont !== undefined ? 'headingFont' : undefined
+    // eyebrow and meta follow the label font, else the body font
+    if (/^(eyebrow|meta)$/.test(t.id) && theme.labelFont !== undefined)
+      return 'labelFont'
+    return theme.bodyFont !== undefined ? 'bodyFont' : undefined
   }
   for (const [role, field] of FONT_ROLES) {
     if (look[field] !== undefined) {
