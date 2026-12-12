@@ -347,6 +347,11 @@ function draw(
         ? domId(w.id)
         : undefined,
     ...dataAttrs(w, ctx),
+    // the Markdown twin leaves out a node the style hides in every state (not `data-s-`: that prefix is a state's and loads the states script)
+    'data-tw-hidden':
+      mode === 'live' && !ctx.surface && w.style?.base?.hidden === true
+        ? true
+        : undefined,
     ...ctx.tabs?.get(w.id),
     // a surface host reads which action was pressed here; only validated surfaces have one
     'data-a': ctx.surface ? w.action?.name : undefined,
@@ -500,6 +505,8 @@ function draw(
           .forEach(r => {
             const a = (r.attrs ??= {})
             a.hidden = true
+            // the twin keeps the row: `more` shows it
+            a['data-tw-more'] = true
             a.style = `${a.style ? a.style + ';' : ''}display:none`
           })
       return el(

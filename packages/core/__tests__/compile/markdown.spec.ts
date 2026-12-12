@@ -6,7 +6,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HtmlNode } from '../../src/compile/html.ts'
+import { compileSite } from '../../src/compile/index.ts'
 import { escapeMarkdown, writeMarkdown } from '../../src/compile/markdown.ts'
+import type { Node } from '../../src/document/types.ts'
+import { itemsRegistry, node, siteWith, text } from '../kit.ts'
 
 const INPUTS = [
   'a\n# b',
@@ -383,4 +386,65 @@ test('writeMarkdown parts separate inline elements in a block, and not the runs 
     box(el('span', null, el('b', null, 'Fast'), el('i', null, '.'))),
     '# T\n\nFast\\.\n',
   )
+})
+
+/** The twin of the home page of a site holding `children`; `rows` is how many `items` rows the data has. */
+function twinOf(children: Node[], n = 0): string {
+  const items = Array.from({ length: n }, (_, i) => ({
+    title: `Row ${i + 1}`,
+    themes: [],
+  }))
+  const r = compileSite(
+    siteWith(children),
+    {
+      registry: itemsRegistry(),
+      mode: 'live',
+      data: { rows: { items } as never },
+    },
+    { llms: true },
+  )
+  assert.deepEqual(r.problems, [])
+  return r.files.find(f => f.path === 'index.html.md')!.content
+}
+
+test('showFirst rows beyond the first chunk are in the twin', () => {
+  const list: Node = {
+    ...node('rows', 'list', [
+      node('it', 'column', [
+        {
+          ...text('tt', ''),
+          props: {
+            level: 'p',
+            runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+          },
+        },
+      ]),
+    ]),
+    repeat: { source: 'items' },
+    props: { chunk: 6, showFirst: true },
+  }
+  const md = twinOf([list], 18)
+  for (let i = 1; i <= 18; i++) assert.match(md, new RegExp(`Row ${i}\\b`))
+})
+
+test('a closed dialog is not in the twin', () => {
+  const dlg = {
+    ...node('d', 'box', [text('dt', 'Secret dialog words')]),
+    props: { layer: 'dialog' },
+  }
+  const md = twinOf([text('t', 'Shown words'), dlg])
+  assert.match(md, /Shown words/)
+  assert.doesNotMatch(md, /Secret/)
+})
+
+test('a node hidden by style.base.hidden is not in the twin, a state that would show it or not', () => {
+  const gone = (id: string, more: Partial<Node> = {}): Node =>
+    text(id, `Gone ${id}`, { style: { base: { hidden: true } }, ...more })
+  const md = twinOf([
+    text('t', 'Shown words'),
+    gone('a'),
+    gone('b', { style: { base: { hidden: true }, dark: { hidden: false } } }),
+  ])
+  assert.match(md, /Shown words/)
+  assert.doesNotMatch(md, /Gone/)
 })

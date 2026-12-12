@@ -35,8 +35,11 @@ const isEl = (c: unknown): c is HtmlNode =>
 const hidden = (e: HtmlNode) =>
   e.raw !== undefined ||
   SKIP.has(e.tag) ||
+  (e.tag === 'dialog' && attr(e, 'open') === undefined) ||
+  attr(e, 'data-tw-hidden') !== undefined ||
   attr(e, 'aria-hidden') === 'true' ||
-  attr(e, 'hidden') !== undefined
+  // a row `more` shows later is read: the chunk hides it from the page, not from the text
+  (attr(e, 'hidden') !== undefined && attr(e, 'data-tw-more') === undefined)
 /** A string child, escaped; a space at either end is kept as one space so words next to inline tags stay apart. */
 const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
@@ -155,7 +158,7 @@ function list(e: HtmlNode, out: string[]) {
   const mark = e.tag === 'ol' ? '1. ' : '- '
   const tpl = kids(e).some(c => isEl(c) && c.tag === 'template' && !hidden(c))
   const items = kids(e).flatMap(c => {
-    // a row the page hides (one `more` has not shown yet) is not read
+    // a row the page hides is not read, unless `more` shows it later (`hidden` lets it through)
     if (isEl(c) && (c.tag === 'template' || hidden(c))) return []
     const sub = blocks(isEl(c) && c.tag === 'li' ? kids(c) : [c], undefined)
     if (!sub.length) return []
