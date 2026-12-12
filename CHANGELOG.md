@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **An indented op line in an outline is text, never an op.** `column` with `  -hero` below it read the second line as a removal and deleted a live `hero`. An op line (`~ = * > - % !` and an id) is read only at the start of a line; indented, it is a node line, refused as bad text with the quote hint (`-hero` is not a kind). It no longer ends a refused section either, so a refused section's indented `  =id text` is dropped with it, not applied. A node line the decoder cannot read now takes its auto id like any other, so `text d` after `column` and a bad `text "a" "b"` is `n3`, as when the middle line parses.
 - **The MCP Apps frame draws under a host that allows only its script hash and `style-src 'self'`.** `FRAME_SOURCE` carried `<style>body{margin:0}</style>`, which such a host blocks, so the body kept its 8 px margin. The rule is now a constructable stylesheet adopted by the frame script, so the frame has no inline style and needs only the script's hash. `FRAME_SOURCE` is 11,102 bytes (ceiling 11,200). A browser test serves the view under `script-src 'sha256-…'; style-src 'self'` and asserts a 0 px margin and no policy report.
 
 ### Changed

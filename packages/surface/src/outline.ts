@@ -231,9 +231,6 @@ function nodeLine(t: string): NodeLine {
   return out
 }
 
-/** How an op line starts, the test `opLine` makes first: read alone on a line too long to parse. */
-const OP_HEAD = new RegExp(`^[~=*>%!-]${ID}(?: |$)`)
-
 /** An op line, `~ = * > - % !` and an id, as its core op. */
 function opLine(t: string): Rec | undefined {
   const m = new RegExp(`^([~=*>%!-])(${ID})(?: (.*))?$`, 's').exec(t)
@@ -445,15 +442,15 @@ export function openOutline(
     const t = text.slice(depth)
     if (skipping) {
       // an indented node line belongs to the refused section; anything else ends it
-      if (depth && t[0] !== '{' && t[0] !== '&' && !opLine(t))
-        return void written++
+      if (depth && t[0] !== '{' && t[0] !== '&') return void written++
       skipping = false
     }
     if (t[0] === '{') {
       flush()
       return void send(text, at)
     }
-    const op = opLine(t)
+    // an indented line is text, never an op: a removal must not be reachable from inside a section
+    const op = depth ? undefined : opLine(t)
     if (op) {
       flush()
       return void sendOp(op, at)
@@ -485,7 +482,14 @@ export function openOutline(
         at,
       )
     }
-    const n = nodeLine(t)
+    let n: NodeLine
+    try {
+      n = nodeLine(t)
+    } catch (e) {
+      // a node line read is counted, refused or not, so later unnamed ids stay as the model counts them
+      written++
+      throw e
+    }
     if (depth === 0) {
       flush()
       n.node.id = named(n.node.id)
@@ -521,13 +525,7 @@ export function openOutline(
     if (raw.length > MAX) {
       // an indented node line of a section already dropped is dropped with it, as decode does with a short one
       const t = text.replace(/^ +/, '')
-      if (
-        skipping &&
-        t !== text &&
-        t[0] !== '{' &&
-        t[0] !== '&' &&
-        !OP_HEAD.test(t)
-      )
+      if (skipping && t !== text && t[0] !== '{' && t[0] !== '&')
         return void written++
       // as for a line the decoder cannot read: below a section's first line it drops the section
       if (/^ /.test(raw)) group = undefined

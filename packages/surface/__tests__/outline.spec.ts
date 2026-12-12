@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { find } from '@culmjs/core'
 import type { Problem } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
@@ -875,8 +876,8 @@ test('a bad line refuses its section and the lines below it, once, and the next 
   const u = unnamed.stream({ spelling: 'outline' })
   u.write('column.a\n text A\n -$1\n text B\nZ\n')
   u.close()
-  // column.a, text A and the swallowed text B are counted; the bad line is not
-  assert.ok(JSON.stringify(unnamed.state().document).includes('"n4"'))
+  // column.a, text A, the bad line and the swallowed text B are counted
+  assert.ok(JSON.stringify(unnamed.state().document).includes('"n5"'))
 })
 
 test('a line over the length limit refuses its section too, and the section below it', () => {
@@ -1050,4 +1051,49 @@ test('a line past the limit is refused with the length received when it was read
   const l = r.lines[0]!
   assert.ok(!l.ok)
   assert.equal(l.problems[0]!.measured, MAX_REQUEST_CHARS + 100)
+})
+
+/** A surface that already holds a text node `id`, and an outline stream over it. */
+const holding = (id: string, value: string) => {
+  const surface = make({ id: 's' })
+  assert.ok(surface.apply([text(id, value)]).ok)
+  return { surface, stream: surface.stream({ spelling: 'outline' }) }
+}
+const textOf = (surface: ReturnType<typeof make>, id: string) =>
+  JSON.stringify(find(surface.state().document.pages[0]!.root, id)?.props?.runs)
+
+test('an indented op line never removes a live node: it is text, refused with the quote hint', () => {
+  const { surface, stream } = holding('hero', 'Welcome')
+  const r = [
+    ...stream.write('column\n  -hero\n').lines,
+    ...stream.close().lines,
+  ]
+  assert.ok(find(surface.state().document.pages[0]!.root, 'hero'))
+  assert.deepEqual(codes({ lines: r }), [[2, 'INVALID_OPERATION']])
+  assert.ok(messages({ lines: r })[0]!.endsWith(QUOTES))
+})
+
+test('an indented op line does not end skipping: it is dropped with its refused section', () => {
+  const { surface, stream } = holding('expected', 'Before')
+  const r = [
+    ...stream.write('column.a\n text.t "a" "b"\n  =expected After\nHello\n')
+      .lines,
+    ...stream.close().lines,
+  ]
+  assert.equal(textOf(surface, 'expected'), '[{"text":"Before"}]')
+  // the one refusal is the section's, and Hello applies
+  assert.deepEqual(codes({ lines: r }), [
+    [2, 'INVALID_OPERATION'],
+    [4, true],
+  ])
+  assert.ok(!messages({ lines: r }).some(m => /under nothing/.test(m)))
+})
+
+test('a throwing node line still takes an auto id', () => {
+  const ids = (src: string) =>
+    run(src).lines.flatMap(x =>
+      x.ok && x.op.op === 'add' ? [x.op.node.id] : [],
+    )
+  assert.deepEqual(ids('column\n text "a"\ntext "d"\n'), ['n1', 'n3'])
+  assert.deepEqual(ids('column\n text "a" "b"\ntext "d"\n'), ['n3'])
 })
