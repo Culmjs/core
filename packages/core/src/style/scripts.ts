@@ -50,27 +50,36 @@ const SCRIPTS: Record<
   thai: [within(/[\u0E00-\u0E7F]/), 0xe01],
 }
 
-/** What a text, button or field node says (a field: its label, placeholder and choices). */
-export const textOf = (n: Node): string =>
-  n.kind === 'button'
-    ? String(n.props?.label ?? '')
-    : n.kind === 'field'
-      ? [
-          n.props?.label,
-          n.props?.placeholder,
-          ...(Array.isArray(n.props?.options)
-            ? (n.props.options as { label?: unknown }[]).map(o => o?.label)
-            : []),
-        ]
-          .filter(s => typeof s === 'string')
-          .join(' ')
-      : Array.isArray(n.props?.runs)
-        ? (n.props.runs as { text?: string }[]).map(r => r.text ?? '').join('')
-        : ''
+/**
+ * Every text a node shows, joined by spaces: a text's runs, a button's label and the words it shows while it works and once done, a field's
+ * label, placeholder and choices, a details block's summary, and the strings an instance sets. An icon's or a shape's label is only read aloud.
+ */
+export const textOf = (n: Node): string => {
+  const p = n.props ?? {}
+  const runs = Array.isArray(p.runs)
+    ? (p.runs as { text?: string }[]).map(r => r.text ?? '').join('')
+    : ''
+  return [
+    runs,
+    n.kind === 'icon' || n.kind === 'shape' ? '' : p.label, // an icon's or a shape's label is read aloud (aria-label), not drawn
+    p.placeholder,
+    p.busy,
+    p.done,
+    p.summary,
+    ...(Array.isArray(p.options)
+      ? (p.options as { label?: unknown }[]).map(o => o?.label)
+      : []),
+    ...(n.kind === 'instance' ? Object.values(n.set ?? {}) : []),
+  ]
+    .filter(s => typeof s === 'string' && s)
+    .join(' ')
+}
 
-/** The scripts other than latin that a text touches. */
-export const scriptsIn = (text: string): string[] =>
-  Object.keys(SCRIPTS).filter(s => SCRIPTS[s]![0](text))
+/** The scripts other than latin that a text touches. Decomposed letters (NFD) are read as the letters they make. */
+export const scriptsIn = (text: string): string[] => {
+  const t = text.normalize('NFC')
+  return Object.keys(SCRIPTS).filter(s => SCRIPTS[s]![0](t))
+}
 
 /** True when a face of the font has a `unicode-range` that holds the script. A face with none is latin. */
 export const coversScript = (font: SiteFont, script: string): boolean => {

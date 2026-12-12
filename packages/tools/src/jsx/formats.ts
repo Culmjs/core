@@ -1,6 +1,7 @@
 // Alternative, data-only front ends. All three produce the same located elements;
 // none inject HTML, run JavaScript, or install components in the generated site.
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
+import { LAYER_NAMES } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import {
   JsxError,
@@ -10,7 +11,7 @@ import {
   type El,
 } from './parse.ts'
 import { htmlElements } from './html.ts'
-import { nameOf } from './tree.ts'
+import { nameOf, STATE_LAYERS } from './tree.ts'
 import type { Warning } from './normalise.ts'
 
 export type Source = {
@@ -30,6 +31,23 @@ export function safeData(value: unknown, path: string, depth = 0) {
         throw new JsxError(`"${k}" is not an allowed field.`, start, path)
       safeData(v, `${path}.${k}`, depth + 1)
     }
+}
+
+/** A style holds layers only when every key is a layer's name; `focus: {x, y}` is the focal point, a declaration, so it leaves the style the base layer. */
+const isLayered = (style: Record<string, unknown>) => {
+  const keys = Object.keys(style)
+  const focal = (v: unknown) =>
+    isObj(v) && typeof v.x === 'number' && typeof v.y === 'number'
+  return (
+    keys.length > 0 &&
+    keys.every(
+      k =>
+        k === 'when' ||
+        (k === 'focus'
+          ? !focal(style.focus)
+          : (LAYER_NAMES as readonly string[]).includes(k)),
+    )
+  )
 }
 
 export function sourceElements(
@@ -112,6 +130,15 @@ export function sourceElements(
     }
     const attr = (k: string, val: unknown) =>
       el.attrs.set(k, { at: start, value: val })
+    // a layered style's state layers and an explicit `states` are one attribute: they merge, and a layer in both is refused
+    const addStates = (s: Record<string, unknown>) => {
+      const was = el.attrs.get('states')?.value
+      if (!isObj(was)) return attr('states', s)
+      for (const l of Object.keys(s))
+        if (Object.hasOwn(was, l))
+          bad(`The state layer "${l}" is given twice, in style and in states.`)
+      attr('states', { ...was, ...s })
+    }
     for (const [k, val] of Object.entries(v)) {
       if (k === 'kind' || k === 'type') continue
       if (k === 'text' || (k === 'children' && typeof val === 'string')) {
@@ -124,16 +151,16 @@ export function sourceElements(
           el.children = val.flatMap((c, i) =>
             node(c, `${path}.children[${i}]`, depth + 1),
           )
-      } else if (
-        k === 'style' &&
-        isObj(val) &&
-        Object.keys(val).some(l =>
-          ['base', 'phone', 'tablet', 'dark', 'hover'].includes(l),
-        )
-      ) {
+      } else if (k === 'style' && isObj(val) && isLayered(val)) {
+        // The state layers go through `states`: a kind can have a setting of the same name (a details' `open`).
+        const states: Record<string, unknown> = {}
         for (const [layer, d] of Object.entries(val))
-          attr(layer === 'base' ? 'style' : layer, d)
-      } else attr(k, val)
+          if (layer === 'when' || STATE_LAYERS.includes(layer))
+            states[layer] = d
+          else attr(layer === 'base' ? 'style' : layer, d)
+        if (Object.keys(states).length) addStates(states)
+      } else if (k === 'states' && isObj(val)) addStates(val)
+      else attr(k, val)
     }
     return [el]
   }

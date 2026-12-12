@@ -202,6 +202,8 @@ A client-mode `state()` comes from the browser, so the person can change it. If 
 
 Files load only from what `links.file` returns, and fonts only from `fontBase`, so the policy must allow those addresses.
 
+The MCP Apps frame (`FRAME_SOURCE`) needs one thing of its host: `script-src` must allow its one inline module script, by `'sha256-…'` hash or with `'unsafe-inline'`. It has no `<style>` and writes no `style` attribute: its `body{margin:0}` is a constructable stylesheet, so `style-src 'self'` alone is enough, with no style hash. Hash the text between `<script type=module>` and `</script>` of the `FRAME_SOURCE` you serve.
+
 ## Limits
 
 - A plug-in kind whose `tag()` returns a tag outside the mount's lists makes `view.patch` throw on a patch `createSurface` accepted. Register only plug-in kinds whose tags and attributes are on those lists: `TAGS`, `ATTRS` and `data-s-*` in `packages/surface/src/mountHost.ts`.

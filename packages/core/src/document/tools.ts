@@ -53,3 +53,7 @@ export const isToolName = (v: unknown): boolean =>
   typeof v === 'string' && TOOL_NAME.test(v)
 
 export const isPlainText = (s: string): boolean => !/[<>]/.test(s)
+
+/** Not a description a tool or act may have: empty, blank or markup. */
+export const textBad = (v: unknown) =>
+  typeof v !== 'string' || !v.trim() || !isPlainText(v)

@@ -6,10 +6,14 @@ import {
   compilePage,
   compileSite,
 } from '../../src/compile/index.ts'
-import { frameDoc, frameScript } from '../../src/compile/frameIsland.ts'
+import {
+  frameDoc,
+  frameLook,
+  frameScript,
+} from '../../src/compile/frameIsland.ts'
 import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
 import { FRAME_SCRIPT, ISLANDS_PATH } from '../../src/scripts/scriptsMin.ts'
-import type { IslandDef, SiteDocument } from '../../src/index.ts'
+import type { IslandDef, Look, SiteDocument } from '../../src/index.ts'
 import { LOOK, siteWith, text } from '../kit.ts'
 import { counter, island, packageRegistry, registryWith } from '../islandKit.ts'
 
@@ -317,4 +321,39 @@ test('every frame instance on a page counts: two frames of one island cost twice
   const many = Array.from({ length: 8 }, (_, i) => island(`f${i}`))
   const r = compile(withApp(many), reg(counter({ module: mid, budget: 4000 })))
   assert.ok(r.problems.some(p => p.path === 'appScripts'))
+})
+
+test('frameLook sends dark tokens when look.dark is "dark", and the light ones for "light" and "auto"', () => {
+  const look: Look = {
+    ...LOOK,
+    darkBrand: '#99bbff',
+    darkInk: '#eeeeee',
+    darkBg: '#101014',
+  }
+  assert.deepEqual(frameLook({ ...look, dark: 'dark' }), {
+    brand: '#99bbff',
+    ink: '#eeeeee',
+    bg: '#101014',
+  })
+  for (const dark of ['light', 'auto'] as const)
+    assert.deepEqual(frameLook({ ...look, dark }), {
+      brand: LOOK.brand,
+      ink: LOOK.ink,
+      bg: LOOK.bg,
+    })
+})
+
+test('frameLook of a look whose own colours are dark, with no dark tokens, sends those colours', () => {
+  const look: Look = {
+    ...LOOK,
+    brand: '#ffcc00',
+    ink: '#f0f0f0',
+    bg: '#111111',
+    dark: 'dark',
+  }
+  assert.deepEqual(frameLook(look), {
+    brand: '#ffcc00',
+    ink: '#f0f0f0',
+    bg: '#111111',
+  })
 })

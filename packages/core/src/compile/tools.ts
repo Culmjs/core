@@ -34,14 +34,6 @@ function written(
   return into
 }
 
-/** Whether a measured tree (one with `data-id`) draws a plan's node and its firing node, as `lowerTools` needs to list it. */
-export const drawsTool = (root: HtmlNode, plans: ToolPlan[]) => {
-  const ids = written(root, 'data-id')
-  return plans.some(
-    p => ids.has(p.node) && (p.fire === undefined || ids.has(p.fire)),
-  )
-}
-
 /** Keeps in each mark only the names in `listed`; a mark left empty is removed. */
 function prune(e: HtmlNode | string, listed: Set<string>) {
   if (typeof e === 'string') return

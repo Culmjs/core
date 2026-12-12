@@ -12,7 +12,14 @@ import { createMcpServer } from '../src/mcp/server.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 import { decodePng } from '../src/measure/png.ts'
 import { renderImage } from '../src/render/render.ts'
-import { LOOK, siteWith } from '../../core/__tests__/kit.ts'
+import {
+  LOOK,
+  node,
+  projectsList,
+  sampleRegistry,
+  siteWith,
+  text,
+} from '../../core/__tests__/kit.ts'
 
 let browser: Browser
 const dirs: string[] = []
@@ -446,6 +453,8 @@ test('a page render reads the held fonts: a held face that covers the text clear
         name: 'Arabic',
         slot: {},
         props: { level: 'p', runs: [{ text: 'مرحبا بالعالم' }] },
+        // set in the held font: the check exempts a system font such as the look's body font
+        style: { base: { font: 'up:amiri' } },
       },
     ],
     { fonts: ['cat:inter', 'up:amiri'] },
@@ -477,4 +486,137 @@ test('a page render reads the held fonts: a held face that covers the text clear
   assert.deepEqual(await fontsOf(amiri('U+0600-06FF, U+0750-077F')), [])
   // the control: a latin-only held face leaves the arabic text uncovered
   assert.equal((await fontsOf(amiri())).length, 1)
+})
+
+test('render --id keeps only the findings inside that node, an instance part included', async () => {
+  const faint = { style: { base: { color: '#f4f4f4' as const, size: 16 } } }
+  const card = (id: string, kids: ReturnType<typeof text>[]) => ({
+    ...node(id, 'box', kids),
+    style: { base: { bg: '#ffffff' as const } },
+  })
+  const doc = siteWith(
+    [
+      card('card', [
+        text('in', 'Low contrast text', faint),
+        { ...node('i2', 'instance'), component: 'tile' },
+      ]),
+      card('other', [text('out', 'Low contrast elsewhere', faint)]),
+      { ...node('i1', 'instance'), component: 'tile' },
+    ],
+    {
+      components: [
+        {
+          id: 'tile',
+          name: 'Tile',
+          root: card('root', [text('part', 'Low contrast part', faint)]),
+          props: [],
+          variants: [],
+        },
+      ],
+    },
+  )
+  const run = async (id?: string) => {
+    const r = await renderImage(
+      { page: 'home', ...(id ? { id } : {}), size: '800x600' },
+      { doc, browser, lenient: true, limits: { css: 1 } },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.findings
+  }
+  const ids = async (id?: string) =>
+    (await run(id)).flatMap(f => f.nodes).sort()
+  // a finding that names no node (the page's css ceiling, here 1 byte) is nobody's
+  const named = async (id?: string) =>
+    (await run(id)).filter(f => f.check === 'invalid' && !f.nodes.length).length
+  assert.equal(await named(), 1)
+  assert.equal(await named('card'), 0)
+  const all = await ids()
+  assert.ok(all.includes('out') && all.includes('in'), all.join())
+  // the instance sits inside card: its part is card's finding
+  assert.deepEqual(await ids('card'), ['i2.part', 'in'])
+  assert.deepEqual(await ids('i1'), ['i1.part'])
+  assert.deepEqual(await ids('i1.part'), ['i1.part'])
+})
+
+test('render --id <template>~N keeps only the findings measured on row N', async () => {
+  // a narrow row: row 1's one long word spills out of it, row 0's short one does not
+  const list = projectsList()
+  list.children![0]!.style = { base: { width: { n: 80, unit: 'px' } } }
+  const doc = siteWith([list])
+  const data = {
+    rows: {
+      projects: [
+        { title: 'Ok', kind: 'a' },
+        { title: 'Pneumonoultramicroscopic', kind: 'b' },
+      ],
+    },
+  }
+  let full: unknown
+  const run = async (id?: string) => {
+    const r = await renderImage(
+      { page: 'home', ...(id ? { id } : {}), size: '800x600' },
+      { doc, data, registry: sampleRegistry(), browser, lenient: true },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    if (!id) full = r.findings
+    return r.findings
+      .filter(f => f.nodes.includes('plisttitle'))
+      .map(f => f.check)
+      .sort()
+  }
+  const all = await run()
+  // a render without id is as it was: one finding, named by the template's id
+  assert.deepEqual(full, [
+    {
+      page: 'home',
+      width: 834,
+      theme: 'light',
+      dir: 'ltr',
+      check: 'broken-word',
+      class: 2,
+      revision: 0,
+      nodes: ['plisttitle'],
+      state: 'default',
+      fonts: true,
+      assets: true,
+      observed: 'split',
+      expected: 'every word on one line',
+      fix: 'Give the column more room, or use a smaller size on phone.',
+      message: 'Text "plisttitle" has a word split across two lines on tablet.',
+      key: 'broken-word|home|plisttitle|834|light|ltr',
+    },
+  ])
+  assert.deepEqual(await run('plistitem~0'), [])
+  assert.deepEqual(await run('plistitem~1'), all)
+  // the list holds both rows, so it keeps row 1's findings, as a page render does
+  assert.deepEqual(await run('plist'), all)
+})
+
+test('render --id <child>~N measures the parents in its own row alone, so a merged copy of them hides no overflow', async () => {
+  // a row of 80px items, each holding a 120px title: every title overflows its own item
+  const list = projectsList()
+  list.style = { base: { direction: 'row' } }
+  const item = list.children![0]!
+  item.style = { base: { width: { n: 80, unit: 'px' } } }
+  item.children![0]!.style = { base: { width: { n: 120, unit: 'px' } } }
+  const doc = siteWith([list])
+  const data = {
+    rows: {
+      projects: [
+        { title: 'One', kind: 'a' },
+        { title: 'Two', kind: 'b' },
+      ],
+    },
+  }
+  const checks = async (id: string) => {
+    const r = await renderImage(
+      { page: 'home', id, size: '800x600' },
+      { doc, data, registry: sampleRegistry(), browser, lenient: true },
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.findings.map(f => f.check)
+  }
+  assert.ok((await checks('plistitem~0')).includes('overflow'))
+  // with both item copies kept, the merged 160px parent held the 120px title
+  assert.ok((await checks('plisttitle~0')).includes('overflow'))
 })

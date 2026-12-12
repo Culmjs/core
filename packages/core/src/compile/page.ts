@@ -13,10 +13,14 @@ import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
 import { BASE_GROUPS, baseCss } from '../style/baseCss.ts'
-import { STATES } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
-import { fontFaceCss, fontFamily, type SiteFonts } from '../style/fonts.ts'
+import {
+  fontFaceCss,
+  fontFamily,
+  nodeFonts,
+  type SiteFonts,
+} from '../style/fonts.ts'
 import type { FontRef } from '../document/index.ts'
 import {
   BASE_SCRIPT,
@@ -28,7 +32,9 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_PATH,
 } from '../scripts/index.ts'
-import { checkedSite } from '../validate/validate.ts'
+import { checkedCore } from '../validate/validate.ts'
+import type { SiteChecks } from '../validate/common.ts'
+import { SITE } from '../validate/siteChecks.ts'
 import {
   BUDGETS,
   byteLength,
@@ -87,7 +93,7 @@ import {
 } from './islands.ts'
 import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
-import { drawsTool, lowerTools, toolMarks } from './tools.ts'
+import { lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
 
 export type CompileOptions = {
@@ -172,12 +178,22 @@ export function checkedInput(
   options: CompileOptions,
   surface?: SurfaceProfile,
 ) {
+  return checkedInputWith(doc, options, surface, SITE)
+}
+
+/** `checkedInput` with the site's checks given: `compileSurface` passes none. */
+export function checkedInputWith(
+  doc: SiteDocument,
+  options: CompileOptions,
+  surface: SurfaceProfile | undefined,
+  site: SiteChecks | undefined,
+) {
   const { registry, data } = options
   const bad = [
     ...optionProblems(options),
     ...alternateProblems(options.alternates, doc),
   ]
-  const checked = checkedSite(doc, registry, surface)
+  const checked = checkedCore(doc, registry, surface, site)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
   const rows =
@@ -508,32 +524,7 @@ export function fontsOf(doc: SiteDocument, shell: Node): FontRef[] {
   const fonts = new Set<FontRef>([doc.look.headingFont, doc.look.bodyFont])
   if (doc.look.labelFont) fonts.add(doc.look.labelFont)
   walk(shell, w => {
-    const s = w.style
-    for (const k of STATES) {
-      const f = s?.[k]?.font
-      if (f) fonts.add(f)
-    }
-    for (const x of s?.when ?? []) if (x.decl.font) fonts.add(x.decl.font)
-    const ts =
-      w.kind === 'text'
-        ? doc.styles?.text.find(x => x.id === w.props?.textStyle)?.decl.font
-        : undefined
-    if (ts) fonts.add(ts)
-    const runs = w.props?.runs
-    if (Array.isArray(runs))
-      for (const r of runs)
-        if (r && typeof r === 'object' && 'text' in r && r.style?.font)
-          fonts.add(r.style.font)
-    const marks = w.props?.marks
-    if (Array.isArray(marks))
-      for (const m of marks)
-        if (
-          m &&
-          typeof m === 'object' &&
-          'font' in m &&
-          typeof m.font === 'string'
-        )
-          fonts.add(m.font as FontRef)
+    for (const f of nodeFonts(doc, w)) fonts.add(f)
   })
   return [...fonts]
 }
@@ -891,16 +882,13 @@ export function build(
   const base = (every: boolean) =>
     baseCss(every ? new Set(BASE_GROUPS) : baseGroups(site))
   const every = !!(hasIslands || hostScripts.length || (tools && agent))
-  // what a build would add to a measured page, which loads no script: the groups its islands and tool table ask for, and the tools css
-  const built =
-    p.ids &&
-    (every ||
-      usedIslands(site, p.islands).length > 0 ||
-      usedFrames(site, p.islands).length > 0 ||
-      (!!asked && drawsTool(site, toolPlans(doc, options.registry, page.id))))
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     base(every) +
+    // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
+    (p.mode === 'live' && shows(p.trees[1], p.mode)
+      ? 'html{scroll-padding-top:6em}'
+      : '') +
     p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
     (listTools ? TOOLS_CSS : '') +
     (motion?.css ?? '') +
@@ -1045,16 +1033,15 @@ export function build(
     }
   }
 
+  // a measured page holds still and loads no script; it reports the css and scripts a build of it ships, which only building it gives exactly
+  const twin = p.ids
+    ? build(doc, page, { ...options, mode: 'live' }, effects)
+    : undefined
+  // the live build failed where the measured one did not: its problems (the live page's) are what culm build would refuse
+  if (twin && !twin.ok) return twin
   const stats: PageStats = {
     bytes: byteLength(html),
-    // a measured page counts the css a build would add, so its figure is the build's
-    styleBytes:
-      byteLength(css) +
-      (p.ids
-        ? byteLength(base(built)) -
-          byteLength(base(every)) +
-          (hasToolEntry ? byteLength(TOOLS_CSS) : 0)
-        : 0),
+    styleBytes: byteLength(css),
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
@@ -1095,6 +1082,12 @@ export function build(
     depth: p.depth,
     ...(gpu && { gpuData: gpu.stats }),
   }
+  if (twin)
+    Object.assign(stats, {
+      styleBytes: twin.stats.styleBytes,
+      scriptBytes: twin.stats.scriptBytes,
+      elements: twin.stats.elements,
+    })
   return {
     ok: true,
     html,

@@ -120,9 +120,10 @@ export function hostTools(
         if (v == 'turn' && e._e) e._e()
       })
     },
-    // a filter starts the list again, and a page `more` still has on its way is dropped
+    // a filter starts the list again (a strip at its start edge, 0 right to left too), and a page `more` still has on its way is dropped
     pick = (t: E, g: string) => {
       t._q = g
+      t.scrollLeft = 0
       t._k = 1
       t._f = 0
       t._b!.forEach(b => {

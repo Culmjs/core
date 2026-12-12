@@ -68,6 +68,27 @@ test('a copied block gets <root>.<local> ids and resolves targets', () => {
   )
 })
 
+test('a #top link keeps meaning the page top; #other follows its node; a trigger target named top is still retargeted', () => {
+  const look = t('sec', 'column', [
+    t('top', 'text'),
+    t('faq', 'text'),
+    t('back', 'button'),
+  ])
+  look.children![2].props = { link: { url: '#top' }, viewAll: { url: '#faq' } }
+  look.children![2].on = [{ on: 'click', do: { scrollTo: 'top' } }] as never
+  const copy = blockIds('footer', look)
+  assert.equal(copy.children![0].id, 'footer.top')
+  const back = copy.children![2]
+  assert.equal((back.props!.link as { url: string }).url, '#top')
+  assert.equal((back.props!.viewAll as { url: string }).url, '#footer.faq')
+  assert.equal((back.on![0].do as { scrollTo: string }).scrollTo, 'footer.top')
+  // a trigger's goTo is a link too: #top stays the page top
+  const go = t('sec', 'column', [t('top', 'text'), t('up', 'button')])
+  go.children![1].on = [{ on: 'click', do: { goTo: { url: '#top' } } }] as never
+  const moved = blockIds('footer', go).children![1]
+  assert.deepEqual((moved.on![0].do as { goTo: unknown }).goTo, { url: '#top' })
+})
+
 test('a copied block never shares a style object between nodes', () => {
   const shared = { base: { color: 'muted' as const } }
   const look = t('sec', 'column', [t('one', 'text'), t('two', 'text')])

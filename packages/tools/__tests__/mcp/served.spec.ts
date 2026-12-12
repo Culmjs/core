@@ -268,9 +268,9 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '11af196f94e6421654cfe99ee109b847cb74e0f5bdaee8570bc4d518c8e189bd',
+  full: '30ee79938839433d5bb12cd15699698e48568bba07e2b09012110312378c7544',
   sections: '42d522ef10f959f5057993d068af94be35884a6d19c7dcce1c61ccf281d480ea',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
@@ -308,14 +308,14 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 156 },
-      write: { description: 978, schema: 2688 },
+      write: { description: 978, schema: 2851 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6698,
+    codexListing: 6861,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -398,7 +398,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [156, 156, 147, 156],
     'write.description': [978, 972, 881, 978],
-    'write.schema': [2688, 2610, 2606, 2688],
+    'write.schema': [2851, 2773, 2769, 2851],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
@@ -418,7 +418,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
-    'write.schema': [3336, 3258, 3254, 3336],
+    'write.schema': [3499, 3421, 3417, 3499],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
     'catalogue.description': [242, 242, 242, 242],
@@ -462,12 +462,12 @@ Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
     'write.description': [1086, 1080, 989, 978],
-    'write.schema': [3472, 3394, 3390, 2688],
+    'write.schema': [3635, 3557, 3553, 2851],
     'describe reply': [3755, 3415, 3129, 3712],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
-    'write.schema': [4120, 4042, 4038, 3336],
+    'write.schema': [4283, 4205, 4201, 3499],
     'guide reply': [4920, 4920, 4920, 4556],
   },
   'sections gpu': FEATURE_SIZES.sections,

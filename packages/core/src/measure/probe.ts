@@ -4,7 +4,8 @@ export type Rect = [number, number, number, number]
 
 /**
  * Runs inside the page: the box and paint facts of every `[data-id]` block (the measure build writes them) at the window's width, in page
- * coordinates. A repeated row (`list~2`) rolls up to its list's id (`list`), merging boxes into their union. `wide` holds the elements that
+ * coordinates. A repeated row (`list~2`) rolls up to its list's id (`list`), merging boxes into their union; a block marked `data-culm-skip`
+ * (another row of the one `render --id` names) is left out. `wide` holds the elements that
  * reach past either edge of the window once every clip but .s-site's own is applied. The runner adds `layout`.
  * With `within`, it measures the `[data-id]` blocks under `root` (a surface's shadow root) against the box from `left` to `left + width`,
  * and `docWidth` is the `scrollWidth` of the root's `.s-site`.
@@ -51,7 +52,9 @@ export function measureNodes(
   const byId = new Map<string, NodeRaw>()
   const wideBy = new Map<string, number>()
   for (const el of Array.from(
-    (within ? within.root : doc).querySelectorAll('[data-id]'),
+    (within ? within.root : doc).querySelectorAll(
+      '[data-id]:not([data-culm-skip])',
+    ),
   )) {
     const id = (el.getAttribute('data-id') || '').replace(/~[^.~]+/g, '')
     const cs = win.getComputedStyle(el)
@@ -100,6 +103,7 @@ export function measureNodes(
       let broken = false,
         wordTop: number | null = null,
         inked = false,
+        dict = false,
         ink0 = Infinity,
         ink1 = -Infinity
       const lines: { top: number; n: number }[] = []
@@ -126,10 +130,10 @@ export function measureNodes(
             (tp === el ||
               /^(SPAN|A|CODE|EM|STRONG|I|B|U|S|MARK|SMALL|SUB|SUP)$/.test(
                 tp.tagName,
-              )) &&
-            (t.nodeValue || '').trim()
+              ))
           )
-            items.push(t)
+            // white space alone (between two inline spans) is not read, but a line may wrap there
+            items.push((t.nodeValue || '').trim() ? t : null)
         }
       } else {
         for (const t of Array.from(el.childNodes))
@@ -151,7 +155,12 @@ export function measureNodes(
           const q = range.getClientRects()[0]
           const ch = s.slice(i, i + step)
           const gap = /[\s\-\u2010\u2013\u2014]/.test(ch) // a space, a hyphen or a dash may end a line without splitting a word
-          const dash = /[\u2013\u2014]/.test(ch) // a dash may also start one
+          // Thai, Lao, Khmer and Myanmar break between dictionary words, so two letters of one of them may sit on two lines
+          const d = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u.test(
+            ch,
+          )
+          const join = d && dict
+          dict = d
           i += step
           if (!q || q.width < 0.1) {
             if (gap) wordTop = null
@@ -165,12 +174,13 @@ export function measureNodes(
           ink0 = Math.min(ink0, q.left)
           ink1 = Math.max(ink1, q.right)
           if (
-            !dash &&
+            !gap && // a space (or a dash) may start a line
+            !join &&
             wordTop !== null &&
             Math.abs(q.top - wordTop) > q.height / 2
           )
             broken = true
-          wordTop = gap ? null : (wordTop ?? q.top)
+          wordTop = gap || join ? null : (wordTop ?? q.top)
           const last = lines[lines.length - 1]
           if (last && Math.abs(q.top - last.top) < q.height / 2) last.n++
           else lines.push({ top: q.top, n: 1 })

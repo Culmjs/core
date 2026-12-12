@@ -652,6 +652,46 @@ test('measure with no browser available returns MEASUREMENT_INCOMPLETE as a resu
   assert.equal(bad.error, true)
 })
 
+test('measure with since measures the head it read before the held fonts, not one a write committed after', async () => {
+  const store = memoryStore({ s: base() })
+  const { call } = await connect(
+    base(),
+    {
+      executable: '/nonexistent/chrome-for-culm',
+      // a write (with its font fetch) lands while the held fonts are read: they are the fonts before it
+      held: async () => {
+        await store.commit('s', {
+          expected: 0,
+          key: 'w',
+          request: '{}',
+          doc: base(),
+          result: {} as never,
+        })
+        return { fonts: {}, icons: {}, generated: new Map() }
+      },
+    },
+    store,
+  )
+  const r = await call('measure', { since: 0 })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.equal(r.json.revision, 0)
+})
+
+test('measure hashes the build identity from the held fonts it measured, not a second read', async () => {
+  const snap = { fonts: {}, icons: {}, generated: new Map() }
+  let given: unknown
+  const { call } = await connect(base(), {
+    executable: '/nonexistent/chrome-for-culm',
+    held: async () => snap,
+    files: async (_doc, held) => {
+      given = held
+      return []
+    },
+  })
+  await call('measure', {})
+  assert.equal(given, snap)
+})
+
 test('inputs of the wrong type are INVALID_OPERATION, never ignored', async () => {
   const { call } = await connect(base())
   const cases: [string, Record<string, unknown>][] = [
@@ -1383,4 +1423,21 @@ test('a server with no setLimits answers UNSUPPORTED_CAPABILITY to the limits op
   const { client } = await connect(base(), { jsonOps: true })
   const w = (await client.listTools()).tools.find(t => t.name === 'write')!
   assert.doesNotMatch(JSON.stringify(w.inputSchema), /"limits"/)
+})
+
+test('measure hashes the build files of the document the session holds, not one read again', async () => {
+  const seen: SiteDocument[] = []
+  const { call } = await connect(base(), {
+    executable: '/nonexistent/chrome-for-culm',
+    files: async doc => (seen.push(doc), []),
+  })
+  const w = await call('apply', {
+    baseRevision: 0,
+    key: 'k',
+    ops: [{ op: 'setText', tree: T, id: 't1', text: 'Measured' }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  await call('measure', {})
+  assert.equal(seen.length, 1)
+  assert.match(JSON.stringify(seen[0]), /"Measured"/)
 })

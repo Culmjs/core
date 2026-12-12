@@ -1,4 +1,4 @@
-import { kindSpec, type Link, type Run } from '../document/index.ts'
+import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
 import { COMMANDS } from '../document/kinds.ts'
 import { isObj, urlOk } from '../document/rules.ts'
 import { submits } from '../validate/surface.ts'
@@ -14,6 +14,7 @@ import {
   nativeCommand,
   type Attrs,
   type Build,
+  type Inner,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { href, knownMedia, linkProps } from './links.ts'
@@ -268,6 +269,39 @@ export function textElement(b: Build): HtmlNode | null {
   }
 }
 
+const commandOf = (w: Node, ctx: Pick<Inner, 'targets'>) => {
+  const p = w.props ?? {}
+  return typeof p.command === 'string' &&
+    COMMANDS.includes(p.command) &&
+    typeof p.opens === 'string' &&
+    SAFE_ID.test(p.opens)
+    ? invoker(domId(p.opens), p.command)
+    : nativeCommand(w, ctx)
+}
+
+const changesState = (w: Node) =>
+  (Array.isArray(w.on) ? w.on : []).some(
+    t => isObj(t) && t.on === 'click' && isObj(t.do) && !('goTo' in t.do),
+  )
+
+/**
+ * Whether a button kind draws as a `<button>` (the look's label font applies) and not as a link `<a>`: the same order of tests as `button` below.
+ * `parent` is the kind of the node's parent; `ctx` holds what the walk carries (tab attributes, trigger targets, a surface, being inside a form).
+ */
+export function rendersButton(
+  w: Node,
+  ctx: Pick<Inner, 'tabs' | 'targets' | 'surface' | 'inForm'>,
+  parent: string | null,
+): boolean {
+  const link = !!w.props?.link
+  return (
+    ctx.tabs?.get(w.id)?.role === 'tab' ||
+    !!commandOf(w, ctx) ||
+    (!link &&
+      (!!ctx.surface || changesState(w) || parent === 'form' || !!ctx.inForm))
+  )
+}
+
 function button(b: Build): HtmlNode {
   const { w, p, ctx, attrs, parent } = b
   const { mode } = ctx
@@ -306,13 +340,7 @@ function button(b: Build): HtmlNode {
     el('button', { ...attrs, ...more, type: 'button', disabled }, label)
   if (ctx.tabs?.get(w.id)?.role === 'tab') return real()
   // A command button needs a target in the same document: the browser does the rest.
-  const cmd =
-    typeof p.command === 'string' &&
-    COMMANDS.includes(p.command) &&
-    typeof p.opens === 'string' &&
-    SAFE_ID.test(p.opens)
-      ? invoker(domId(p.opens), p.command)
-      : nativeCommand(w, ctx)
+  const cmd = commandOf(w, ctx)
   if (cmd) return real(cmd)
   // On a surface only the button validation counts as a submit presses its form; every other one with no link does nothing by itself.
   if (ctx.surface && !p.link)
@@ -326,13 +354,7 @@ function button(b: Build): HtmlNode {
       label,
     )
   // A button that changes a state or scrolls is a real button, so the keyboard reaches it and a screen reader announces it.
-  if (
-    !p.link &&
-    (Array.isArray(w.on) ? w.on : []).some(
-      t => isObj(t) && t.on === 'click' && isObj(t.do) && !('goTo' in t.do),
-    )
-  )
-    return real()
+  if (!p.link && changesState(w)) return real()
   // A form's ordinary button submits it, which an `a` can't (including inside row/column/grid/box nested under a form).
   if ((parent === 'form' || b.ctx.inForm) && !p.link)
     return el('button', { ...attrs, type: 'submit', disabled }, label)

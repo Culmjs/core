@@ -7,7 +7,7 @@ import { plan } from '@culmjs/core/ops'
 import { GUIDE } from '../../core/src/ops/guide.ts'
 import { RECIPES } from '../../core/src/ops/recipes.ts'
 import { chromeFolder, finish } from '../__tests__/cuj/kit.ts'
-import { fileHashes } from '../src/build/bundle.ts'
+import { buildFiles } from '../src/build/bundle.ts'
 import { readAsset } from '../src/folder/files.ts'
 import { copyFixture } from '../__tests__/fixtures.ts'
 import { openProject, type Project } from '../src/folder/project.ts'
@@ -129,7 +129,7 @@ async function onFixture(
       registry: tp.registry,
       data: tp.loaded.data,
       revision: 0,
-      files: await fileHashes(tdir),
+      files: await buildFiles(tp, doc, tp.loaded.data),
       assets: p => readAsset(tdir, p),
       executable: process.env.CULM_CHROME,
     })

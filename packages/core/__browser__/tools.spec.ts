@@ -587,6 +587,28 @@ test('turn on a strip scrolls by the first visible row and its gap', async () =>
   )
 })
 
+test('a filter starts the strip again at its start edge, left to right and right to left', async () => {
+  // two rows stay, so the strip still scrolls (110 px) and only the reset can bring it back to 0
+  await open(
+    [rows(), btn('fai', [click({ filter: 'rows' })], { tag: 'ai' })],
+    async p => {
+      await strip(p)
+      for (const [dir, x] of [
+        ['ltr', 100],
+        ['rtl', -100],
+      ] as const) {
+        await js(
+          p,
+          `${ULS}.style.direction = '${dir}'; ${ULS}.scrollLeft = ${x}`,
+        )
+        assert.equal(await js<number>(p, `${ULS}.scrollLeft`), x, dir)
+        await press(p, FI)
+        assert.equal(await js<number>(p, `${ULS}.scrollLeft`), 0, dir)
+      }
+    },
+  )
+})
+
 test('turn buttons are dimmed again after a filter makes the strip fit', async () => {
   await open(
     [

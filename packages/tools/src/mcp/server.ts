@@ -53,6 +53,7 @@ import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest } from '../jsx/batch.ts'
+import { unheldFonts } from '../build/bundle.ts'
 import { writeDrafts } from './drafts.ts'
 import {
   findNodes,
@@ -86,8 +87,11 @@ export type McpOptions = {
   /** The Chrome `measure` opens when no `browser` is given. */
   executable?: string
   out?: string
-  /** Folder sites: the SHA-256 of every asset and font file, read for each measure (the build identity); absent: none. */
-  files?(): Promise<{ path: string; sha256: string }[]>
+  /** Folder sites: the SHA-256 of the files `culm build` ships and hashes, for the document measured, read for each measure (the build identity), with the held fonts it measured when given; absent: none. */
+  files?(
+    doc: SiteDocument,
+    held?: Awaited<ReturnType<typeof readHeld>>,
+  ): Promise<{ path: string; sha256: string }[]>
   /** Folder sites: the bytes of a project file the measured page asks for (`assets/…`, `fonts/…`), or undefined. */
   assets?(path: string): Promise<Uint8Array | undefined>
   /** Folder sites: adds file and line to a problem. */
@@ -1649,6 +1653,11 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
       if (a.cursor === undefined) {
+        const held = o.held ? await o.held() : undefined
+        // as `culm build` refuses it: the findings would not say the font cannot load
+        const unheld =
+          held && unheldFonts({ doc: h.doc, files: [] }, held.fonts)
+        if (unheld?.length) return fail(unheld)
         const input = {
           registry,
           data: o.data,
@@ -1657,8 +1666,9 @@ export function createMcpServer(o: McpOptions): Server {
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
-          ...(o.files ? { files: await o.files() } : {}),
-          ...(o.held ? await o.held() : {}),
+          // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
+          ...(o.files ? { files: await o.files(h.doc, held) } : {}),
+          ...(held ? held : {}),
           ...(o.limits ? { limits: o.limits } : {}),
           ...(o.favicon ? { favicon: o.favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
@@ -1679,6 +1689,8 @@ export function createMcpServer(o: McpOptions): Server {
                 store,
                 site,
                 since: a.since as number,
+                // the head read above, before the held fonts: a write committed since adds fonts this one does not name
+                head: h,
               })
         if (!m.ok) return fail(m.problems)
         // folder sites: each finding names its file and line

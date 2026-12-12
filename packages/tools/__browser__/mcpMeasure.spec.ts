@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { copyFixture } from '../__tests__/fixtures.ts'
 import { serve } from '../__tests__/mcp/serve.ts'
-import { fileHashes } from '../src/build/bundle.ts'
+import { buildFiles } from '../src/build/bundle.ts'
 import { readAsset } from '../src/folder/files.ts'
 import { openProject } from '../src/folder/project.ts'
 import { runMeasure } from '../src/measure/run.ts'
@@ -41,7 +41,7 @@ test('MCP measure on a folder with an image and a catalogue font equals culm che
     registry: project.registry,
     data: project.loaded.data,
     revision: 0,
-    files: await fileHashes(dir),
+    files: await buildFiles(project, project.loaded.doc!, project.loaded.data),
     assets: p => readAsset(dir, p),
   })
   assert.deepEqual(checked.blocked, [])

@@ -46,10 +46,14 @@ A twin is the page's text and structure: headings, paragraphs, lists, tables, co
 
 - **Live content.** A node that reads a live source (a list or a table; a live form is written the same way in the code, but no test covers it) is written as a line `Live content: <source>`, naming the source and not showing any row. A published live page holds no rows anyway; they come from the backend when the page runs.
 - **Nodes hidden on every layout.** The page does not draw them, so the twin does not hold them. A node hidden on the phone only is still in the twin.
+- **Nodes the style hides on every layout in the default state.** A node whose `style.hidden` hides it on desktop, tablet and phone (`base.hidden`, with no `tablet` or `phone` `hidden: false`) is left out even when a `when` state would show it: the twin is the page as it loads. A node hidden in the base and shown on the tablet or the phone is still in the twin. The page marks a left-out node `data-tw-hidden` (live pages only) so the twin can tell it from content.
+- **Closed dialogs.** A `dialog` without `open` is not read, with everything in it.
 - **Styling.** No colour, size, spacing or layout.
 - **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
 - **Images, as their alt text.** An image is written as `Image: <alt>`, and nothing if it has no alt text.
 - Inputs, selects, text areas, scripts, styles, SVG and anything marked `aria-hidden` or `hidden`.
+
+**Rows a list shows later are kept.** A list with `showFirst` and a `chunk` draws only its first rows and hides the rest until `more` or `turn` shows them (`hidden`, plus `data-tw-more` on each, 13 bytes of HTML a row). The twin holds every row, the hidden ones included.
 
 A value from the site's own data (`data-v-text`) is written as `Site value: <text>`.
 

@@ -4,13 +4,12 @@ import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { buildSite } from '../build/bundle.ts'
+import { buildFiles, buildSite, unheldFonts } from '../build/bundle.ts'
 import { media, readAsset, refusal } from '../folder/files.ts'
 import { parseFile } from '../folder/jsonc.ts'
 import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
-import { islandHashes } from '../folder/islands.ts'
 import { loadFolder } from '../folder/load.ts'
 import { sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
@@ -731,9 +730,15 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
 
     if (command === 'check') {
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
-      const { refused, hashes } = await media(cwd)
+      const { refused } = await media(cwd)
       if (refused.size) {
         show([...refused].map(([rel, why]) => refusal(rel, why)))
+        return 1
+      }
+      // the problem `culm build` gives: the page would draw the fallback font, and the findings would not say so
+      const unheld = unheldFonts(loaded, project.held.fonts)
+      if (unheld.length) {
+        show(unheld)
         return 1
       }
       printTools(loaded.doc!, project.registry, out)
@@ -743,7 +748,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         project.plugins,
       ))
         out(`${n}\n`)
-      const files = [...hashes, ...(await islandHashes(cwd))]
+      const files = await buildFiles(project, loaded.doc!, loaded.data)
       const report = await interruptible(() =>
         (io.measure ?? runMeasure)({
           doc: loaded.doc!,

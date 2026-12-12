@@ -603,3 +603,63 @@ test('a restore cannot put a required field back under a condition', async () =>
   )
   assert.equal(r.problems[0].message, FIELD_MESSAGE)
 })
+
+const dtl = (id: string, children: Node[] = [], props: object = {}): Node => ({
+  ...node(id, 'details', children),
+  props: { summary: 'More', ...props },
+})
+/** The problems of a batch, each as `[rule, nodeId]`: the batch is refused at the form and its field. */
+const stays = (d: SiteDocument, ops: unknown[]) => {
+  const out = run(d, ops)
+  assert.ok(!out.ok, 'expected a refusal')
+  assert.ok(
+    out.problems.every(
+      p => p.code === 'POLICY_VIOLATION' && p.rule === 'required',
+    ),
+    JSON.stringify(out.problems),
+  )
+  assert.deepEqual(
+    out.problems.map(p => p.nodeId),
+    ['fm', 'fmf'],
+  )
+  assert.match(out.problems[0].message, /closed details "d"/)
+}
+
+test('move of a required field into a closed details is refused, and the site is unchanged', async () => {
+  const d = doc(form(), dtl('d'))
+  stays(d, [move('fm', 'd')])
+  // an open details, or one that never folds, is fine; so is an opted-out form
+  allowed(doc(form(), dtl('d', [], { open: true })), [move('fm', 'd')])
+  allowed(doc(form(), dtl('d', [], { foldOn: 'never' })), [move('fm', 'd')])
+  allowed(doc(form('fm', { required: false }), dtl('d')), [move('fm', 'd')])
+  // nothing is written
+  const store = memoryStore({ s: d })
+  const r = await apply(store, reg, {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [move('fm', 'd')],
+  } as never)
+  assert.ok(!r.ok)
+  const h = await store.head('s')
+  assert.ok('revision' in h && h.revision === 0, 'nothing committed')
+})
+
+test('a required field is also refused when added into a closed details, or when its details is closed', () => {
+  stays(doc(dtl('d')), [
+    {
+      op: 'add',
+      tree: T,
+      parent: 'd',
+      index: 0,
+      node: form(),
+    },
+  ])
+  stays(doc(dtl('d', [form()], { open: true })), [
+    { op: 'setProps', tree: T, id: 'd', props: { open: false } },
+  ])
+  // opted out, the same moves are allowed
+  allowed(doc(dtl('d', [form('fm', { required: false })], { open: true })), [
+    { op: 'setProps', tree: T, id: 'd', props: { open: false } },
+  ])
+})

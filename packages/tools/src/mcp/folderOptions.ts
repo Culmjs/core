@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import type { Allow } from '@culmjs/core/ops'
-import { buildSite, fileHashes } from '../build/bundle.ts'
+import { buildFiles, buildSite } from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
@@ -117,8 +117,16 @@ export async function folderMcpOptions(
     cwd,
     images: project.config.images,
     executable,
-    // the hashes of assets/ and fonts/, read again for each measure
-    files: () => fileHashes(cwd),
+    // the files `culm build` hashes, read for each measure: the build identity of the document measured, with the held fonts it measured (read afresh when none is given)
+    files: async (
+      doc: SiteDocument,
+      held?: Awaited<ReturnType<typeof readHeld>>,
+    ) =>
+      buildFiles(
+        { ...project, held: held ?? (await readHeld(cwd)) },
+        doc,
+        data,
+      ),
     // a Google family or generated image a batch names is fetched once into fonts/ or assets/gen/ (hosts are a parameter for fake tests)
     fetch: (
       ops: unknown[],

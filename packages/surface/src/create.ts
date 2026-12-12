@@ -1,4 +1,4 @@
-import { compileSurface, emptySite, plan, walk } from '@culmjs/core'
+import { compileSurface, emptySite, walk } from '@culmjs/core'
 import type {
   Component,
   Data,
@@ -12,7 +12,11 @@ import type {
   SurfaceOp,
   SurfaceProfile,
 } from '@culmjs/core'
-import { canonicalJson, MAX_OPS } from '@culmjs/core/internal/projection'
+import {
+  canonicalJson,
+  MAX_OPS,
+  planSurface,
+} from '@culmjs/core/internal/projection'
 import { changed, entries } from './patch.ts'
 import { openStream } from './stream.ts'
 import type { Patch, StreamOptions, SurfaceStream } from './types.ts'
@@ -396,7 +400,7 @@ export function createSurface(
             { measured: held.revision + 1, limit: Number.MAX_SAFE_INTEGER },
           )
         // parsed from the request, so what is planned and kept shares nothing with the caller
-        const planned = plan(
+        const planned = planSurface(
           withPieces(held.document),
           registry,
           {

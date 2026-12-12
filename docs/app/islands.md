@@ -16,6 +16,7 @@ An island is two files in the project's `islands/` folder, `islands/<name>.js` a
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).
+- `$schema`: optional, as in every other file of the folder (`"../culm.schema.json"`). It is for the editor; the loader reads nothing from it.
 - `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`: optional. `sources` are the live sources of the site its module may load. `keep: true` mounts the module over its fallback, and `fetch: "self"` lets it read files of its own site: see [Keeping the fallback](#keeping-the-fallback) and [Reading the site](#reading-the-site).
 
 A page draws one with a node `{ "kind": "island", "props": { "island": "<name>", "settings": { … } } }`. Its children are the fallback, shown with scripts off, until the module mounts, and in place of the module if it throws. The page empties the element before `mount`, so the module draws into an empty element, unless the island has `keep`. See `islands/chart.js` in the sample application for the shortest working one.
@@ -90,7 +91,7 @@ So an in-page island is as safe as the person who wrote it. The files in the pro
 
 A framed island's module runs in `<iframe sandbox="allow-scripts" srcdoc="…">`. The sandbox has no `allow-same-origin`, so the frame has an opaque origin and cannot reach the page, its storage, its cookies or its form fields. The frame document carries its own policy first (`default-src 'none'`, its own script hash, no network), and the page's policy applies to it as well.
 
-What it can do: receive its settings, the three colours of the look, and its size, and ask the page for rows of the sources it is **granted**. What it never gets: a site value, the key, the password, a cookie. A frame does not ask for rows with the key; the page's broker does, and hands over only the rows.
+What it can do: receive its settings, the three colours of the look (the dark ones when the look's `dark` is `"dark"`, otherwise the light ones: with `"auto"` the frame's own page follows the visitor's scheme but `ctx.look` stays light), and its size, and ask the page for rows of the sources it is **granted**. What it never gets: a site value, the key, the password, a cookie. A frame does not ask for rows with the key; the page's broker does, and hands over only the rows.
 
 ### Grants
 

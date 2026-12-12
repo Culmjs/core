@@ -60,6 +60,10 @@ function hiddenPath(n: Node): string | undefined {
   return `style.when.${r.i}.decl.${r.field}`
 }
 
+/** A `details` that stays closed when the page loads: `open` is a plain switch (no state, `when` or property writes it), and `foldOn: never` keeps it open. */
+const closed = (n: Node) =>
+  n.kind === 'details' && n.props?.open !== true && n.props?.foldOn !== 'never'
+
 /** Where an unrolled node sits: `top`, a node of the source tree (the node itself, or the outermost instance it is a part of), and `rest`, the part's id inside it. */
 type Loc = { top: string; rest: string }
 
@@ -228,19 +232,24 @@ export function checkShown(
             ),
           )
       if (!isReq(n, up)) return
-      const by = [n, ...[...up].reverse()].find(a => hiddenPath(a))
+      // a closed `details` hides what it holds, never itself
+      const by = [n, ...[...up].reverse()].find(
+        a => hiddenPath(a) || (a !== n && closed(a)),
+      )
       if (by) {
-        const rel = hiddenPath(by)!
-        const m = writtenIn(by, rel)
+        const rel = hiddenPath(by)
+        const m = rel && writtenIn(by, rel)
         add(
           required,
           policy(
             'required',
-            `${what(n)} must stay on the page, but it is hidden${by === n ? '' : ` by "${by.id}"`}${n.kind === 'menu' ? '; a menu can fold on phone with foldOn "phone"' : ''}.${
-              m
-                ? ` The hiding is written in the component itself (components.${m.c.id}, the part "${m.x.id}", ${rel}), so changing it there fixes every use.`
-                : ''
-            }`,
+            rel
+              ? `${what(n)} must stay on the page, but it is hidden${by === n ? '' : ` by "${by.id}"`}${n.kind === 'menu' ? '; a menu can fold on phone with foldOn "phone"' : ''}.${
+                  m
+                    ? ` The hiding is written in the component itself (components.${m.c.id}, the part "${m.x.id}", ${rel}), so changing it there fixes every use.`
+                    : ''
+                }`
+              : `${what(n)} must stay on the page, but it is inside the closed details "${by.id}". Open it on load with props.open, or foldOn "never", or keep it outside the details.`,
             place(locate(n.id), by === n ? rel : undefined),
           ),
         )

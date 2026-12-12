@@ -359,12 +359,17 @@ export function prepareStyles(
     }
     const isCode = w.kind === 'text' && props.level === 'code'
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
+    const widths = [st.base, st.tablet, st.phone]
+      .map(x => x?.width)
+      .filter(v => v !== undefined)
     if (ctx.centre && isCode)
       r.base.push(
-        // a width of any layer sizes the box itself: containment would zero the size `fit` works from
-        [st.base, st.tablet, st.phone].some(x => x?.width !== undefined)
+        // containment keeps the longest line out of a grid track's min-content and the box's own min width (so no `min-width:0`), but would zero the size `fit` works from; the node's width rules come after this one and win, and with no base width it fills
+        widths.includes('fit')
           ? 'min-width:0;max-width:100%'
-          : 'min-width:0;contain:inline-size;width:100%',
+          : !widths.length
+            ? 'min-width:0;contain:inline-size;width:100%'
+            : `${st.base?.width ? '' : 'width:100%;'}${widths.every(v => v === 'fill') ? '' : 'max-width:100%;'}contain:inline-size`,
       )
     const pattern = props.pattern as Pattern | undefined
     if (pattern && w.kind !== 'free')
@@ -386,7 +391,7 @@ export function prepareStyles(
     } else if (p && FLEX.has(p.kind)) {
       const f = w.slot as FlowSlot
       // under `centreMaxWidth` a text item never shrinks below its longest word
-      // (a code text under `centreMaxWidth` has its `min-width:0` from the rule above)
+      // (a code text under `centreMaxWidth` has its min width from the rule above)
       if (!(ctx.centre && isCode))
         r.base.push(
           ctx.centre && w.kind === 'text'
@@ -799,6 +804,24 @@ export function prepareStyles(
     const own = own4
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
+    // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words
+    if (
+      w.kind === 'field' &&
+      props.input === 'radio' &&
+      declsOf(st).some(
+        d =>
+          d.surface ||
+          d.border ||
+          d.borderTop ||
+          d.borderRight ||
+          d.borderBottom ||
+          d.borderLeft,
+      )
+    )
+      more.push({
+        key: 'legend',
+        rules: cls => `.${cls}>legend{padding-inline:.25em}`,
+      })
     if (w.kind === 'details') {
       const mk =
         props.marker === 'plus' || props.marker === 'chevron'
@@ -1254,11 +1277,13 @@ export function prepareStyles(
     if (revealed.length)
       css += `@media (min-width:601px) and (min-height:561px){${revealed.map(id => `.s-site:has(.${classOf.get(id)})`).join(',')}{isolation:isolate}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>.s-footer`).join(',')}{position:sticky;bottom:0;z-index:-1;background-color:var(--s-bg)}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>main`).join(',')}{position:relative;background-color:var(--s-bg)}}`
     // side: from 901 px up the header is a sticky left column and the page and footer stack beside it; narrower, the header stays the bar it is.
+    // A column covers nothing above an anchor, so the page's scroll-padding for a header bar is taken back.
     if (sided.length)
       css += `@media (min-width:901px){${sided
         .map(({ id, w }) => {
-          const s = `.s-site:has(.${classOf.get(id)})`
-          return `${s}{display:grid;grid-template-columns:${w}px minmax(0,1fr);grid-template-rows:1fr auto}${s}>.s-header{grid-row:1/3;grid-column:1;position:sticky;top:0;height:100vh;height:100dvh;overflow:auto;align-self:start}${s}>.s-header>*{height:100%}${s}>main{grid-column:2;grid-row:1}${s}>.s-footer{grid-column:2;grid-row:2}`
+          const c = `:has(.${classOf.get(id)})`
+          const s = `.s-site${c}`
+          return `html${c}{scroll-padding-top:0}${s}{display:grid;grid-template-columns:${w}px minmax(0,1fr);grid-template-rows:1fr auto}${s}>.s-header{grid-row:1/3;grid-column:1;position:sticky;top:0;height:100vh;height:100dvh;overflow:auto;align-self:start}${s}>.s-header>*{height:100%}${s}>main{grid-column:2;grid-row:1}${s}>.s-footer{grid-column:2;grid-row:2}`
         })
         .join('')}}`
     // spotlight sits in a ::after under the content, as grain does in a ::before (the glow itself is --s-sp, written by the block's layers)

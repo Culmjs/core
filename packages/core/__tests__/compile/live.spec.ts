@@ -388,7 +388,8 @@ test('measure_mode_runs_nothing', () => {
   assert.ok(!m.html.includes('live.js'))
   assert.equal(m.assets, undefined)
   assert.deepEqual(attr(m.html, 'data-s-live'), ['loading'])
-  assert.equal(m.stats.scriptBytes.live, undefined)
+  // it runs nothing, and reports the live script a build of it ships
+  assert.equal(m.stats.scriptBytes.live, live.stats.scriptBytes.live)
 })
 
 test('over_ceiling', () => {

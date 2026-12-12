@@ -209,7 +209,8 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
   const swapHash = (v: unknown) => {
     if (isObj(v) && typeof v.url === 'string' && v.url.startsWith('#')) {
       const target = v.url.slice(1)
-      if (ids.has(target)) v.url = `#${ids.get(target)!}`
+      // `#top` is HTML's reserved "top of the document", whatever the block names its nodes
+      if (target !== 'top' && ids.has(target)) v.url = `#${ids.get(target)!}`
     }
   }
   if (w.props) {

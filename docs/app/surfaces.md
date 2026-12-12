@@ -76,6 +76,8 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 
 Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at fault. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn. With a profile, the `surface.*` problems come first, in the order found.
 
+`createSurface`, `apply` and `compileSurface` leave out the site's own checks of what a surface refuses anyway: motion programs, tools and posted names, app entries and image origins. So a refused motion or tool lists its `surface.*` problem without the follow-on problem a site would also get. A `values`, `liveSources`, `grants`, `backends` or `origins` that holds anything is refused before the tree is checked, as `surface.value` or `surface.backend`, whatever its entries hold. One of the wrong type, even empty (`backends: {}`, `origins: []`), and a `navigation` other than `"swap"`, are `INVALID_DOCUMENT` with the site's message. `validateSite(doc, registry, profile)` and `plan(…, profile)` still run the site's checks, so they can list more problems than `createSurface` for the same document.
+
 | Rule                   | What is refused                                                                                                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `surface.action`       | An action that is not a name and a plain-text description and nothing else (`INVALID_DOCUMENT`), or an action on a kind other than a form or a button. A site document with an action is refused under this rule too           |
@@ -114,7 +116,9 @@ No batch may add, change or remove any node's `required` value, by any operation
 
 A node marked `required: true` may not be in repeated rows or under a show condition, nor carry one (`surface.required`). Removing a marked node, or leaving it with only sample text, is refused with rule `required`, and so is a change that would hide it. The sample-text case comes from the shared plan rule, which has no surface test.
 
-Not covered: moving a marked node into a closed `details`, emptying a marked form, and a block setting that turns a marked form into another kind.
+A marked node inside a `details` that is closed when the page loads (`props.open` not `true` and `foldOn` not `never`) is hidden, so a change that moves it there, adds it there or closes the `details` is refused with rule `required`.
+
+Not covered: emptying a marked form, and a block setting that turns a marked form into another kind.
 
 Surfaces do not run the site rule in [overview.md](../overview.md#required-content-and-text-size). The two refusals above replace it.
 

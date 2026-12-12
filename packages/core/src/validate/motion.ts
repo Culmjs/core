@@ -24,7 +24,6 @@ import {
   specOf,
   type Ctx,
   type Entry,
-  type TCtx,
   type Tree,
 } from './common.ts'
 import { stateIn, type StateScope } from './states.ts'
@@ -84,30 +83,8 @@ function canPin(
   return found
 }
 
-/** Check the stored program and its authored IDs, then the style that needs its split. State scope and visual children require the composed tree. */
-export function checkMotion(c: Ctx, _t: TCtx, e: Entry): void {
-  checkProgram(c, e)
-  // The units a per-unit hover styles exist only once a motion splits the text.
-  const st: unknown = e.w.style
-  if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
-  const m: unknown = e.w.motion
-  const steps: unknown =
-    isObj(m) && Object.hasOwn(m, 'steps')
-      ? m.steps
-      : (c.effects.get(e.w) as { steps?: Step[] } | undefined)?.steps
-  if (
-    !Array.isArray(steps) ||
-    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
-  )
-    add(
-      c,
-      e.w,
-      'A per-unit hover needs a motion that splits this text into letters or words.',
-      'style.base.unitHover',
-    )
-}
-
-function checkProgram(c: Ctx, e: Entry): void {
+/** Check the stored program and its authored IDs. State scope and visual children require the composed tree. The style that needs its split is `tree.ts`'s, which a surface runs too. */
+export function checkMotion(c: Ctx, e: Entry): void {
   const m: unknown = e.w.motion
   if (m === undefined) return
   const say: Say = (message, path) => add(c, e.w, message, path)

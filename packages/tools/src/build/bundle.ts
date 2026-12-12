@@ -9,7 +9,8 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { basename, dirname, join, posix, resolve } from 'node:path'
 import {
   FONTS,
   buildIdentity,
@@ -17,7 +18,13 @@ import {
   policyHeader,
   walk,
 } from '@culmjs/core'
-import type { CompiledSite, Manifest, Node, SiteDocument } from '@culmjs/core'
+import type {
+  CompiledSite,
+  Manifest,
+  Node,
+  SiteDocument,
+  SiteFonts,
+} from '@culmjs/core'
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
@@ -37,11 +44,43 @@ const exists = (p: string) =>
     () => false,
   )
 
-/** The SHA-256 of every file under fonts/ and assets/ and every islands/*.js (project-relative, `/` separators), in path order within each. Links that leave the project are not read. */
-export const fileHashes = async (dir: string) => [
-  ...(await media(dir)).hashes,
-  ...(await islandHashes(dir)),
-]
+/**
+ * What a build hashes of the project's files besides its packages: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`) and every
+ * islands/*.js, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
+ * so it is the one of `culm build`. `doc` is compiled to see which fonts it uses. Links that leave the project are not read.
+ */
+export async function buildFiles(
+  project: Pick<Project, 'dir' | 'registry' | 'config' | 'links'> & {
+    held: Pick<Project['held'], 'fonts' | 'icons'>
+  },
+  doc: SiteDocument,
+  data: Loaded['data'],
+) {
+  const { hashes } = await media(project.dir)
+  const site = compileSite(doc, siteOptions(project, hashes, data))
+  return [
+    ...hashed(site.files, hashes, project.held.fonts),
+    ...(await islandHashes(project.dir)),
+  ]
+}
+
+/** The options `compileSite` gets for a folder site: build, the dev server and `buildFiles` compile alike. */
+const siteOptions = (
+  project: Pick<Project, 'registry' | 'config' | 'links'> & {
+    held: Pick<Project['held'], 'fonts' | 'icons'>
+  },
+  hashes: { path: string }[],
+  data: Loaded['data'],
+) => ({
+  registry: project.registry,
+  data,
+  links: project.links,
+  availableMedia: mediaAddresses(hashes),
+  fonts: project.held.fonts,
+  icons: project.held.icons,
+  ...(project.config.limits ? { limits: project.config.limits } : {}),
+  ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
+})
 
 // Reserve the same source directory names on all platforms, including when
 // the output does not exist yet or the project moves between file systems.
@@ -178,22 +217,9 @@ export function hostFiles(
   return []
 }
 
-/** The font files the compiled pages ask for (the @font-face rules of the fonts actually used) must be in fonts/. Shared with the dev server. */
-export function fontProblems(
-  files: { path: string; content: string }[],
-  hashes: { path: string }[],
-  loaded: Loaded,
-): Located[] {
-  const problems: Located[] = []
-  const where = (needle: string) => {
-    for (const f of loaded.files) {
-      const i = f.text.split('\n').findIndex(l => l.includes(needle))
-      if (i >= 0) return { file: f.path, line: i + 1 }
-    }
-    return {}
-  }
-  const have = new Set(hashes.map(h => h.path))
-  const wanted = new Set(
+/** The font files the compiled pages ask for, relative to fonts/ (the @font-face rules of the fonts actually used). */
+const wantedFonts = (files: { path: string; content: string }[]) =>
+  new Set(
     files
       .filter(f => f.path.endsWith('index.html'))
       .flatMap(f =>
@@ -204,6 +230,98 @@ export function fontProblems(
         ].map(m => m[1]!),
       ),
   )
+
+/** What the build hashes and copies: every file under assets/, and of fonts/ the files the pages ask for plus the licence beside them. Orphan files, locks and fetch folders stay out. */
+const shipped = <T extends { path: string }>(
+  files: { path: string; content: string }[],
+  hashes: T[],
+): T[] => {
+  const wanted = wantedFonts(files)
+  const dirs = new Set([...wanted].map(f => posix.dirname(f)))
+  return hashes.filter(({ path }) => {
+    if (!path.startsWith('fonts/')) return true
+    const rel = path.slice(6)
+    return (
+      wanted.has(rel) ||
+      (dirs.has(posix.dirname(rel)) &&
+        /^(licen[cs]e|ofl|copying)(\.\w+)?$/i.test(posix.basename(rel)))
+    )
+  })
+}
+
+/**
+ * What the build identity hashes of assets/ and fonts/: what it ships, and the font.json of each used family, which is not shipped but writes the @font-face rules.
+ * A held font.json is hashed as the project read it, the value the rules were written from, not as the file reads now.
+ */
+const hashed = (
+  files: { path: string; content: string }[],
+  hashes: { path: string; sha256: string }[],
+  fonts: SiteFonts,
+) => {
+  const dirs = new Set([...wantedFonts(files)].map(f => posix.dirname(f)))
+  return [
+    ...shipped(files, hashes),
+    ...hashes
+      .filter(
+        ({ path }) =>
+          path.startsWith('fonts/') &&
+          posix.basename(path) === 'font.json' &&
+          dirs.has(posix.dirname(path.slice(6))),
+      )
+      .map(({ path, sha256 }) => {
+        const f = fonts[posix.dirname(path.slice(6))]
+        return {
+          path,
+          sha256: f
+            ? createHash('sha256').update(JSON.stringify(f)).digest('hex')
+            : sha256,
+        }
+      }),
+  ]
+}
+
+/** The file and line of the first source file whose text holds `needle`. */
+const whereIn = (loaded: Pick<Loaded, 'files'>) => (needle: string) => {
+  for (const f of loaded.files) {
+    const i = f.text.split('\n').findIndex(l => l.includes(needle))
+    if (i >= 0) return { file: f.path, line: i + 1 }
+  }
+  return {}
+}
+
+/** An `up:` font the site lists that the folder does not hold (no font.json that reads, or a file it lists is missing): it would draw the fallback font without a word. `culm build`, `culm dev`, `culm check` and MCP `measure` all refuse it. */
+export const unheldFonts = (
+  loaded: { doc?: { fonts?: unknown } | undefined; files: Loaded['files'] },
+  held: object,
+): Located[] =>
+  (Array.isArray(loaded.doc?.fonts)
+    ? (loaded.doc.fonts as unknown[])
+    : []
+  ).flatMap((f, i) =>
+    typeof f === 'string' &&
+    f.startsWith('up:') &&
+    !Object.hasOwn(held, f.slice(3))
+      ? [
+          bad(
+            `The font "${f}" is not held: fonts/${f.slice(3)}/font.json is missing or invalid, or it lists a file that is not in that folder. Name the family in setFonts as { google: "<Family>" } to fetch it, or choose another font.`,
+            { path: `fonts.${i}`, ...whereIn(loaded)(`"${f}"`) },
+          ),
+        ]
+      : [],
+  )
+
+/** The font files the compiled pages ask for (the @font-face rules of the fonts actually used) must be in fonts/. Shared with the dev server. */
+export function fontProblems(
+  files: { path: string; content: string }[],
+  hashes: { path: string }[],
+  loaded: Loaded,
+  held: object = {},
+): Located[] {
+  const problems: Located[] = []
+  const where = whereIn(loaded)
+  problems.push(...unheldFonts(loaded, held))
+  const have = new Set(hashes.map(h => h.path))
+  const wanted = wantedFonts(files)
   for (const file of [...wanted].sort())
     if (!have.has(`fonts/${file}`)) {
       const id = Object.keys(FONTS).find(k =>
@@ -276,7 +394,7 @@ export async function buildSite(
     }
   | { ok: false; problems: Located[] }
 > {
-  const { dir, loaded, registry, links } = project
+  const { dir, loaded, registry } = project
   const target = resolve(dir, out ?? project.config.out)
   const doc = loaded.doc
   if (!doc || loaded.problems.length)
@@ -336,27 +454,20 @@ export async function buildSite(
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
   const site = compileSite(
     doc,
-    {
-      registry,
-      data: loaded.data,
-      links,
-      availableMedia: mediaAddresses(hashes),
-      fonts: project.held.fonts,
-      icons: project.held.icons,
-      ...(project.config.limits ? { limits: project.config.limits } : {}),
-      ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
-    },
+    siteOptions(project, hashes, loaded.data),
     project.config.features?.llms === true ? { llms: true } : undefined,
   )
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
-  problems.push(...fontProblems(site.files, hashes, loaded))
+  problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   if (problems.length) return { ok: false, problems }
+  // the copied set; the hashed set adds each used font's font.json
+  const sent = shipped(site.files, hashes)
 
   const manifest: Manifest = {
     ...site.manifest,
     // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
     build: await buildIdentity(doc, loaded.data, registry, [
-      ...hashes,
+      ...hashed(site.files, hashes, project.held.fonts),
       ...(await islandHashes(dir)),
       // every file of a package the site uses is an input too, so another approved version is another build
       ...[...usedPackages(doc, loaded, registry, held)].flatMap(name =>
@@ -393,7 +504,7 @@ export async function buildSite(
       await writeFile(join(next, f.path), f.content)
     }
     // regular files only: a link in the project is copied as the file it names, never written as a link
-    for (const { path: rel, sha256 } of hashes) {
+    for (const { path: rel, sha256 } of sent) {
       const to = join(next, rel.startsWith('fonts/') ? `_${rel}` : rel)
       await mkdir(dirname(to), { recursive: true })
       await copyFile(media_.get(rel)!, to)
@@ -449,7 +560,7 @@ export async function buildSite(
     tools: shippedTools(doc, project, site),
     files: [
       ...written.map(f => f.path),
-      ...hashes.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),
+      ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),
       MANIFEST_FILE,
     ],
   }

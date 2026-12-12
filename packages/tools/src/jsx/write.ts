@@ -172,10 +172,12 @@ function siteOps(
   /** The font role a theme change moves a text preset to, by the preset's id: the heading levels, title and heading follow the heading font, every other preset the body font. */
   const presetRole = (t: { id: string }) => {
     if (!isObj(theme)) return undefined
-    const own = /^(h[1-6]|title|heading)$/.test(t.id)
-      ? 'headingFont'
-      : 'bodyFont'
-    return theme[own] !== undefined ? own : undefined
+    if (/^(h[1-6]|title|heading)$/.test(t.id))
+      return theme.headingFont !== undefined ? 'headingFont' : undefined
+    // eyebrow and meta follow the label font, else the body font
+    if (/^(eyebrow|meta)$/.test(t.id) && theme.labelFont !== undefined)
+      return 'labelFont'
+    return theme.bodyFont !== undefined ? 'bodyFont' : undefined
   }
   for (const [role, field] of FONT_ROLES) {
     if (look[field] !== undefined) {
@@ -220,7 +222,15 @@ function siteOps(
       )
     look.corners = n
   }
-  for (const k of ['brand', 'ink', 'bg', 'accent'])
+  for (const k of [
+    'brand',
+    'ink',
+    'bg',
+    'accent',
+    'darkBg',
+    'darkInk',
+    'darkBrand',
+  ])
     if (look[k] !== undefined) look[k] = colour(look[k]) ?? look[k]
   if (typeof look.dark === 'boolean') look.dark = look.dark ? 'dark' : 'light'
   if (Object.keys(fonts).length) {
@@ -308,20 +318,29 @@ function siteOps(
             a('colors')!.at,
           )
       for (const k of ['value', 'darkValue'])
-        if (spec[k] !== undefined ? typeof spec[k] !== 'string' : k === 'value')
+        if (
+          spec[k] !== undefined
+            ? typeof spec[k] !== 'string' &&
+              !(k === 'darkValue' && spec[k] === null)
+            : k === 'value'
+        )
           throw new JsxError(
-            `colors.${id}${isObj(value) ? `.${k}` : ''} must be a #rrggbb text${isObj(value) ? '' : ', or { value, darkValue }'}.`,
+            `colors.${id}${isObj(value) ? `.${k}` : ''} must be a #rrggbb text${isObj(value) ? (k === 'darkValue' ? ', or null' : '') : ', or { value, darkValue }'}.`,
             a('colors')!.at,
           )
       const made = {
         value: (colour(spec.value) ?? spec.value) as never,
-        ...(spec.darkValue === undefined
+        ...(spec.darkValue === undefined || spec.darkValue === null
           ? {}
           : { darkValue: (colour(spec.darkValue) ?? spec.darkValue) as never }),
       }
       const c = next.find(x => x.id === id)
-      if (c) Object.assign(c, made)
-      else next.push({ id, name: id[0]!.toUpperCase() + id.slice(1), ...made })
+      if (c) {
+        Object.assign(c, made)
+        // darkValue: null clears the dark value
+        if (spec.darkValue === null) delete c.darkValue
+      } else
+        next.push({ id, name: id[0]!.toUpperCase() + id.slice(1), ...made })
     }
     ops.push({ op: 'setSiteStyles', styles: { colors: next } })
   }
@@ -329,7 +348,7 @@ function siteOps(
     // Registered blocks may refer to named colours and text presets instead of
     // look tokens. Keep only the explicitly changed roles in sync.
     const preset: Obj = {}
-    if (theme.headingFont !== undefined || theme.bodyFont !== undefined) {
+    if (FONT_ROLES.some(([, field]) => theme[field] !== undefined)) {
       preset.text = doc.styles.text.map(t => {
         const role = presetRole(t)
         return role ? { ...t, decl: { ...t.decl, font: look[role] } } : t
@@ -518,19 +537,22 @@ export function buildWrite(
         if (isObj(colors) && !site.has('colors')) {
           const rest: Obj = {}
           const kept: string[] = []
+          let tokens = false
           for (const [k, v] of Object.entries(colors)) {
             // a colour with a dark value is a site colour, never the look's token
             if (!['brand', 'ink', 'bg', 'accent'].includes(k) || isObj(v))
               rest[k] = v
-            else if (!(k in look)) look[k] = v
-            else {
+            else if (!(k in look)) {
+              look[k] = v
+              tokens = true
+            } else {
               rest[k] = v
               kept.push(k)
             }
           }
           if (Object.keys(rest).length)
             site.set('colors', { at: start, value: rest })
-          if (Object.keys(colors).length)
+          if (tokens || kept.length)
             say(
               'theme.colors was applied (brand, ink, bg, accent to the look; other keys as site colours); next time use theme {brand, ink, bg}.' +
                 (kept.length

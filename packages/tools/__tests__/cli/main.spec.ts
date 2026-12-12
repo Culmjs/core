@@ -464,6 +464,60 @@ test('check: an asset linked outside the project is refused, exit 1 before any b
   }
 })
 
+/** site-basic whose site.json lists `up:lato`, with no fonts/lato/. */
+async function unheldLato() {
+  const dir = await copyFixture('site-basic')
+  const p = join(dir, 'site.json')
+  const t = await readFile(p, 'utf8')
+  const next = t
+    .replace(/"headingFont": "[^"]*"/, '"headingFont": "up:lato"')
+    .replace(/"fonts": \[/, '"fonts": ["up:lato", ')
+  assert.notEqual(next, t)
+  await writeFile(p, next)
+  return dir
+}
+
+test('check refuses an up: font that the folder does not hold, as build does, and measures nothing', async () => {
+  const dir = await unheldLato()
+  let measured = false
+  let err = ''
+  const code = await main(['check'], {
+    cwd: dir,
+    out: () => {},
+    err: s => void (err += s),
+    measure: (async () => {
+      measured = true
+      return { findings: [], measured: [], incomplete: [] }
+    }) as never,
+  })
+  assert.equal(code, 1)
+  assert.match(err, /^site\.json:\d+ .*The font "up:lato" is not held/m)
+  assert.equal(measured, false)
+  assert.equal((await run(['build'], dir)).code, 1)
+})
+
+test('check hashes the files build ships: an unused family and an orphan font file are not in its identity', async () => {
+  const dir = await copyFixture('site-basic')
+  await mkdir(join(dir, 'fonts/unused'), { recursive: true })
+  await writeFile(join(dir, 'fonts/unused/400.woff2'), 'x')
+  await writeFile(join(dir, 'fonts/.lock-unused'), '1')
+  let files: { path: string }[] = []
+  const code = await main(['check'], {
+    cwd: dir,
+    out: () => {},
+    err: () => {},
+    measure: (async (i: { files: { path: string }[] }) => {
+      files = i.files
+      return { findings: [], measured: [], incomplete: [] }
+    }) as never,
+  })
+  assert.equal(code, 0)
+  assert.deepEqual(
+    files.filter(f => f.path.startsWith('fonts/')),
+    [],
+  )
+})
+
 test('check exits 0 when the only findings are class 3, 1 for class 2, 2 for an incomplete cell', async () => {
   const dir = await copyFixture('site-basic')
   const exit = async (findings: number[], incomplete: unknown[] = []) =>

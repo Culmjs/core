@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { Node, SiteDocument } from '@culmjs/core'
 import { compilePage } from '@culmjs/core/compile'
 import { chromeFolder, finish } from '../__tests__/cuj/kit.ts'
-import { fileHashes } from '../src/build/bundle.ts'
+import { buildFiles } from '../src/build/bundle.ts'
 import { readAsset } from '../src/folder/files.ts'
 import { openProject, type Project } from '../src/folder/project.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
@@ -142,7 +142,7 @@ test('the folded fixture site, finished, gives no class 1 or 2 finding at 1280, 
     registry: project.registry,
     data: project.loaded.data,
     revision: 0,
-    files: await fileHashes(dir),
+    files: await buildFiles(project, doc, project.loaded.data),
     assets: p => readAsset(dir, p),
     executable: process.env.CULM_CHROME,
   })
