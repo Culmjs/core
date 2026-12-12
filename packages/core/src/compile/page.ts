@@ -1037,6 +1037,7 @@ export function build(
   const twin = p.ids
     ? build(doc, page, { ...options, mode: 'live' }, effects)
     : undefined
+  // the live build failed where the measured one did not: its problems (the live page's) are what culm build would refuse
   if (twin && !twin.ok) return twin
   const stats: PageStats = {
     bytes: byteLength(html),
