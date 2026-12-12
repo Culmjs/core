@@ -1,6 +1,12 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
   lstat,
@@ -920,4 +926,26 @@ test('buildSite refuses out escaping the project through a symlinked parent or o
   } finally {
     await rm(outside, { recursive: true, force: true })
   }
+})
+
+test('an output folder whose culm-manifest.json is not a Culm manifest is left as it is', async () => {
+  const dir = await copyFixture('site-basic')
+  const out = join(dir, 'dist')
+  mkdirSync(out)
+  writeFileSync(join(out, MANIFEST_FILE), 'my notes')
+  writeFileSync(join(out, 'keep.txt'), 'mine')
+  const r = await buildSite(await openProject(dir))
+  assert.equal(r.ok, false)
+  if (!r.ok) assert.match(r.problems[0]!.message, /was not written by Culm/)
+  assert.equal(readFileSync(join(out, 'keep.txt'), 'utf8'), 'mine')
+  assert.equal(readFileSync(join(out, MANIFEST_FILE), 'utf8'), 'my notes')
+})
+
+test('an output folder holding the manifest of a real build is replaced by the next build', async () => {
+  const dir = await copyFixture('site-basic')
+  assert.equal((await buildSite(await openProject(dir))).ok, true)
+  const out = join(dir, 'dist')
+  writeFileSync(join(out, 'stale.txt'), 'old')
+  assert.equal((await buildSite(await openProject(dir))).ok, true)
+  assert.equal(existsSync(join(out, 'stale.txt')), false)
 })

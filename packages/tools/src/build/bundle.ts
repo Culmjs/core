@@ -3,6 +3,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readFile,
   readdir,
   realpath,
   rename,
@@ -43,6 +44,23 @@ const exists = (p: string) =>
     () => true,
     () => false,
   )
+
+/** True when `<target>/culm-manifest.json` is a JSON object whose `build` is a 64-character lower-case hex string: only then is the folder one Culm wrote and may clear. */
+export async function ownsOutput(target: string): Promise<boolean> {
+  try {
+    const m: { build?: unknown } | null = JSON.parse(
+      await readFile(join(target, MANIFEST_FILE), 'utf8'),
+    )
+    return (
+      typeof m === 'object' &&
+      m !== null &&
+      typeof m.build === 'string' &&
+      /^[0-9a-f]{64}$/.test(m.build)
+    )
+  } catch {
+    return false
+  }
+}
 
 /**
  * What a build hashes of the project's files besides its packages: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`) and every
@@ -417,10 +435,10 @@ export async function buildSite(
   if (!problems.length && (await exists(target))) {
     const st = await lstat(target)
     const names = st.isDirectory() ? await readdir(target) : ['']
-    if (!st.isDirectory() || (names.length && !names.includes(MANIFEST_FILE)))
+    if (!st.isDirectory() || (names.length && !(await ownsOutput(target))))
       problems.push(
         bad(
-          `The output folder "${target}" is not empty and has no ${MANIFEST_FILE}; it was left as it is.`,
+          `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Choose an empty folder with --out.`,
         ),
       )
   }
