@@ -135,6 +135,43 @@ test('arabic text gets its subset: the arabic face carries its unicode-range and
   assert.equal(ofType(fake.hits, /woff2$/).length, 4)
 })
 
+test('a repeat bound to data/items.json counts the row text: a Cyrillic title fetches the cyrillic subset', async () => {
+  const { dir, doc, o } = await site()
+  await writeFile(
+    join(dir, 'data/items.json'),
+    JSON.stringify({ fields: { title: 'text' }, rows: [{ title: 'Привет' }] }),
+  )
+  const d = structuredClone(doc)
+  d.pages[0]!.root.children = [
+    ...(d.pages[0]!.root.children ?? []),
+    {
+      id: 'items',
+      kind: 'list',
+      name: 'items',
+      slot: {},
+      repeat: { source: 'items' },
+      children: [
+        {
+          id: 'item',
+          kind: 'text',
+          name: 'item',
+          slot: {},
+          props: {
+            runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+          },
+        },
+      ],
+    },
+  ]
+  const r = await fetchFor(dir, d, set(slab()), o)
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.ok(
+    (await readdir(join(dir, 'fonts/roboto-slab'))).some(f =>
+      /cyrillic/.test(f),
+    ),
+  )
+})
+
 test('text in no other script than latin fetches the latin face alone, and latin-ext only when the text touches it', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set({ google: 'Amiri', weights: [400] }), o)

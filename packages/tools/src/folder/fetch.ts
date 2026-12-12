@@ -12,6 +12,8 @@ import { basename, join } from 'node:path'
 import {
   checkSiteFont,
   coversScript,
+  defaultSiteStyles,
+  expand,
   fontSlug,
   ICON_LICENCES,
   ICON_NAME_RE,
@@ -19,6 +21,7 @@ import {
   siteIcon,
   textOf,
   walk,
+  type Data,
   type Problem,
   type SiteDocument,
   type SiteFont,
@@ -26,7 +29,9 @@ import {
 import { isObj } from '../shared.ts'
 import { resolveImagesFor } from '../image/generate.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
+import { walkFiles } from './files.ts'
 import { readHeld } from './held.ts'
+import { parseFile } from './jsonc.ts'
 import { APACHE_2_TEXT, ISC_TEXT, MIT_TEXT } from './licenceTexts.ts'
 
 export type FetchHosts = {
@@ -692,6 +697,23 @@ type Want = {
   auto: boolean
 }
 
+/** The rows of `data/*.json`, by source name; a file that is not JSON or holds no rows is left out (the loader reports it). */
+async function readRows(dir: string): Promise<Data['rows']> {
+  const rows: Data['rows'] = {}
+  const { files } = await walkFiles(
+    dir,
+    ['data'],
+    rel => /^data\/[^/]+\.json$/.test(rel),
+    true,
+  ).catch(() => ({ files: new Map<string, string>() }))
+  for (const [rel, real] of files) {
+    const v = parseFile(await readFile(real, 'utf8').catch(() => '')).value
+    if (isObj(v) && Array.isArray(v.rows))
+      rows[rel.slice(5, -5)] = v.rows as Data['rows'][string]
+  }
+  return rows
+}
+
 /**
  * Before core sees a batch of operations on a folder site: fetches what it names (a Google family in `setFonts`), stores it in the
  * folder, and returns the operations with each such entry written as `up:<name>`.
@@ -801,13 +823,23 @@ export async function fetchFor(
     }
   // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
   const said: string[] = []
+  const data = { rows: await readRows(dir) }
   for (const r of [
     ...doc.pages.map(p => p.root),
     doc.header,
     doc.footer,
     ...(doc.components ?? []).map(c => c.root),
-  ])
-    walk(r, n => said.push(textOf(n)))
+  ]) {
+    // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included
+    const { tree } = expand(r, {
+      data,
+      components: doc.components ?? [],
+      fonts: doc.fonts,
+      styles: doc.styles ?? defaultSiteStyles(doc.look),
+      values: doc.values,
+    })
+    walk(tree, n => said.push(textOf(n)))
+  }
   // a menu draws each page's label, or its title
   for (const p of doc.pages) said.push(p.title ?? '', p.navLabel ?? '')
   // the batch's own words too (a first batch sets the fonts and adds the pages together); any string in it, so a recipe's copy counts
