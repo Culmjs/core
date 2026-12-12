@@ -14,7 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { buildIdentity } from '@culmjs/core'
 import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
 import { attachedGpuFolder, invalid, mist } from '../fixtures/shader.ts'
@@ -47,10 +47,8 @@ const exists = (p: string) =>
 const all = async (dir: string): Promise<string[]> =>
   (await readdir(dir, { recursive: true })).sort()
 
-test('build writes index.html, menu/index.html, about/index.html, assets/, _fonts/ and culm-manifest.json with a 64-character `build`', async () => {
+test('build writes index.html, menu/index.html, about/index.html, assets/ and culm-manifest.json with a 64-character `build`', async () => {
   const dir = await site()
-  await mkdir(join(dir, 'fonts'))
-  await writeFile(join(dir, 'fonts/x.woff2'), 'font')
   const r = await buildSite(await openProject(dir))
   assert.ok(r.ok)
   assert.equal(r.out, join(dir, 'dist'))
@@ -60,7 +58,6 @@ test('build writes index.html, menu/index.html, about/index.html, assets/, _font
     'menu/index.html',
     'about/index.html',
     'assets/loaf.svg',
-    '_fonts/x.woff2',
     MANIFEST_FILE,
   ])
     assert.ok(names.includes(n), n)
@@ -522,6 +519,55 @@ test('build writes _fonts/roboto-slab/ with its woff2 and LICENSE, and the page 
     /@font-face\{font-family:"Roboto Slab";src:url\(\/_fonts\/roboto-slab\/400-700\.woff2\)/,
   )
   assert.match(html, /--s-head:"Roboto Slab", Georgia/)
+})
+
+test('dist/_fonts holds only the files of the families the site uses, and their licences', async () => {
+  const dir = await withSlab(true)
+  const put = async (rel: string, text = 'x') => {
+    await mkdir(dirname(join(dir, rel)), { recursive: true })
+    await writeFile(join(dir, rel), text)
+  }
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok, JSON.stringify(before))
+  // a family nobody uses, an orphan file inside a used family (font.json does not list it), a lock and a leftover fetch folder
+  await put('fonts/inter/400.woff2')
+  await put('fonts/inter/LICENSE')
+  await put('fonts/roboto-slab/400.woff2')
+  await put('fonts/.lock-roboto-slab', '1')
+  await put('fonts/.fetch-abc/400.woff2')
+  const after = await buildSite(await openProject(dir))
+  assert.ok(after.ok, JSON.stringify(after))
+  assert.deepEqual(
+    (await all(after.out)).filter(n => n.startsWith('_fonts/')),
+    [
+      '_fonts/roboto-slab',
+      '_fonts/roboto-slab/400-700.woff2',
+      '_fonts/roboto-slab/LICENSE',
+    ],
+  )
+  assert.deepEqual(
+    after.files.filter(n => n.startsWith('_fonts/')),
+    ['_fonts/roboto-slab/400-700.woff2', '_fonts/roboto-slab/LICENSE'],
+  )
+  // what is not shipped is not an input of the build
+  assert.equal(after.manifest.build, before.manifest.build)
+})
+
+test('an up: font with no font.json is refused with the family name', async () => {
+  const dir = await copyFixture('site-basic')
+  const p = join(dir, 'site.json')
+  const t = await readFile(p, 'utf8')
+  const next = t
+    .replace(/"headingFont": "[^"]*"/, '"headingFont": "up:lato"')
+    .replace(/"fonts": \[/, '"fonts": ["up:lato", ')
+  assert.notEqual(next, t)
+  await writeFile(p, next)
+  const r = await buildSite(await openProject(dir))
+  assert.ok(!r.ok)
+  const hit = r.problems.find(x => x.message.includes('up:lato'))
+  assert.ok(hit, JSON.stringify(r.problems))
+  assert.equal(hit.file, 'site.json')
+  assert.equal(await exists(join(dir, 'dist')), false)
 })
 
 test('a site that names no fetched font builds byte for byte as before the folder held one', async () => {

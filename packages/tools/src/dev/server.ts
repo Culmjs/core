@@ -143,7 +143,7 @@ export async function startDev(
           ...slugProblems(loaded.doc, loaded),
           ...site.problems.map(p => loaded.map.locateProblem(p)),
           ...[...files.refused].map(([rel, why]) => refusal(rel, why)),
-          ...fontProblems(site.files, files.hashes, loaded),
+          ...fontProblems(site.files, files.hashes, loaded, project.held.fonts),
         ]
         if (!found.length) {
           const content = new Map(site.files.map(f => [f.path, f.content]))

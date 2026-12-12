@@ -9,7 +9,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, posix, resolve } from 'node:path'
 import {
   FONTS,
   buildIdentity,
@@ -178,22 +178,9 @@ export function hostFiles(
   return []
 }
 
-/** The font files the compiled pages ask for (the @font-face rules of the fonts actually used) must be in fonts/. Shared with the dev server. */
-export function fontProblems(
-  files: { path: string; content: string }[],
-  hashes: { path: string }[],
-  loaded: Loaded,
-): Located[] {
-  const problems: Located[] = []
-  const where = (needle: string) => {
-    for (const f of loaded.files) {
-      const i = f.text.split('\n').findIndex(l => l.includes(needle))
-      if (i >= 0) return { file: f.path, line: i + 1 }
-    }
-    return {}
-  }
-  const have = new Set(hashes.map(h => h.path))
-  const wanted = new Set(
+/** The font files the compiled pages ask for, relative to fonts/ (the @font-face rules of the fonts actually used). */
+const wantedFonts = (files: { path: string; content: string }[]) =>
+  new Set(
     files
       .filter(f => f.path.endsWith('index.html'))
       .flatMap(f =>
@@ -204,6 +191,55 @@ export function fontProblems(
         ].map(m => m[1]!),
       ),
   )
+
+/** What the build hashes and copies: every file under assets/, and of fonts/ the files the pages ask for plus the licence beside them. Orphan files, locks and fetch folders stay out. */
+const shipped = <T extends { path: string }>(
+  files: { path: string; content: string }[],
+  hashes: T[],
+): T[] => {
+  const wanted = wantedFonts(files)
+  const dirs = new Set([...wanted].map(f => posix.dirname(f)))
+  return hashes.filter(({ path }) => {
+    if (!path.startsWith('fonts/')) return true
+    const rel = path.slice(6)
+    return (
+      wanted.has(rel) ||
+      (dirs.has(posix.dirname(rel)) &&
+        /^(licen[cs]e|ofl|copying)(\.\w+)?$/i.test(posix.basename(rel)))
+    )
+  })
+}
+
+/** The font files the compiled pages ask for (the @font-face rules of the fonts actually used) must be in fonts/. Shared with the dev server. */
+export function fontProblems(
+  files: { path: string; content: string }[],
+  hashes: { path: string }[],
+  loaded: Loaded,
+  held: object = {},
+): Located[] {
+  const problems: Located[] = []
+  const where = (needle: string) => {
+    for (const f of loaded.files) {
+      const i = f.text.split('\n').findIndex(l => l.includes(needle))
+      if (i >= 0) return { file: f.path, line: i + 1 }
+    }
+    return {}
+  }
+  // an `up:` font the site lists with no font.json that reads: it would draw the fallback font without a word
+  for (const f of loaded.doc?.fonts ?? [])
+    if (
+      typeof f === 'string' &&
+      f.startsWith('up:') &&
+      !Object.hasOwn(held, f.slice(3))
+    )
+      problems.push(
+        bad(
+          `The font "${f}" is not held: fonts/${f.slice(3)}/font.json is missing or invalid, or it lists a file that is not in that folder. Name the family in setFonts as { google: "<Family>" } to fetch it, or choose another font.`,
+          where(`"${f}"`),
+        ),
+      )
+  const have = new Set(hashes.map(h => h.path))
+  const wanted = wantedFonts(files)
   for (const file of [...wanted].sort())
     if (!have.has(`fonts/${file}`)) {
       const id = Object.keys(FONTS).find(k =>
@@ -349,14 +385,16 @@ export async function buildSite(
     project.config.features?.llms === true ? { llms: true } : undefined,
   )
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
-  problems.push(...fontProblems(site.files, hashes, loaded))
+  problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   if (problems.length) return { ok: false, problems }
+  // the hashed set is the copied set
+  const sent = shipped(site.files, hashes)
 
   const manifest: Manifest = {
     ...site.manifest,
     // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
     build: await buildIdentity(doc, loaded.data, registry, [
-      ...hashes,
+      ...sent,
       ...(await islandHashes(dir)),
       // every file of a package the site uses is an input too, so another approved version is another build
       ...[...usedPackages(doc, loaded, registry, held)].flatMap(name =>
@@ -393,7 +431,7 @@ export async function buildSite(
       await writeFile(join(next, f.path), f.content)
     }
     // regular files only: a link in the project is copied as the file it names, never written as a link
-    for (const { path: rel, sha256 } of hashes) {
+    for (const { path: rel, sha256 } of sent) {
       const to = join(next, rel.startsWith('fonts/') ? `_${rel}` : rel)
       await mkdir(dirname(to), { recursive: true })
       await copyFile(media_.get(rel)!, to)
@@ -449,7 +487,7 @@ export async function buildSite(
     tools: shippedTools(doc, project, site),
     files: [
       ...written.map(f => f.path),
-      ...hashes.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),
+      ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),
       MANIFEST_FILE,
     ],
   }
