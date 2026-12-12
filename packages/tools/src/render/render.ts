@@ -15,7 +15,9 @@ import {
   compileFrame,
   compilePage,
   createRegistry,
+  defaultSiteStyles,
   emptySite,
+  expand,
   find,
   fontSlug,
   walk,
@@ -381,12 +383,15 @@ function pickNode(
 /**
  * `--id x`: x and what is inside it, or undefined when no tree of the page holds x. A block's children are stored as `block.id`, so they are
  * descendants here; an instance's parts (`x.part`) and a repeat's rows (`x~n`) exist only unrolled, so such an id is held when the node it is
- * unrolled from is, and a dot in a finding's id is scoping, under x itself or under any instance inside it.
+ * unrolled from is, and what is inside it is read from the trees as the page draws them. A dot in a finding's id is scoping, under x itself
+ * or under any instance inside it. The measurements name a repeated row's nodes by their template's id, so a row is held as its template
+ * too, and keeps the findings of every row of it.
  */
 export function nodesWithin(
   doc: SiteDocument,
   pageId: string,
   id: string,
+  data: Data = { rows: {} },
 ): Set<string> | undefined {
   const within = new Set([id])
   let held = false
@@ -395,10 +400,21 @@ export function nodesWithin(
     doc.header,
     doc.footer,
   ]) {
-    if (t && find(t, id.split(/[.~]/)[0]!)) held = true
-    const hit = t && find(t, id)
-    if (hit) walk(hit, w => void within.add(w.id))
+    if (!t) continue
+    if (find(t, id.split(/[.~]/)[0]!)) held = true
+    const { tree } = expand(t, {
+      data,
+      components: doc.components ?? [],
+      fonts: doc.fonts,
+      styles: doc.styles ?? defaultSiteStyles(doc.look),
+      values: doc.values,
+    })
+    for (const x of [t, tree]) {
+      const hit = find(x, id)
+      if (hit) walk(hit, w => void within.add(w.id))
+    }
   }
+  for (const w of [...within]) within.add(w.replace(/~[^.~]+/g, ''))
   return held ? within : undefined
 }
 
@@ -840,7 +856,7 @@ export async function renderImage(
     ])
     let within: Set<string> | undefined
     if (input.id) {
-      within = nodesWithin(doc, pageId, input.id)
+      within = nodesWithin(doc, pageId, input.id, env.data)
       // in the page but in none of its trees: no finding could be kept, so say so rather than report none
       if (!within)
         return {

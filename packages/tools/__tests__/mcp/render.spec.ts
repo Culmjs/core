@@ -10,7 +10,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
-import { createRegistry, emptySite } from '@culmjs/core'
+import { createRegistry, emptySite, type SiteDocument } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -342,8 +342,54 @@ test('render --id: the nodes inside the id, or none when no tree of the page hol
   ])
   // an instance part or a repeated row is unrolled from a node the tree holds
   assert.deepEqual([...nodesWithin(doc, 'home', 'card.title')!], ['card.title'])
-  assert.deepEqual([...nodesWithin(doc, 'home', 'card~2')!], ['card~2'])
+  // a row is held as its template: the measurements name its nodes so
+  assert.deepEqual([...nodesWithin(doc, 'home', 'card~2')!], ['card~2', 'card'])
   // an id no tree holds would keep no finding: it is refused instead
   assert.equal(nodesWithin(doc, 'home', 'ghost'), undefined)
   assert.equal(nodesWithin(doc, 'home', 'ghost.part'), undefined)
+})
+
+test("render --id: an instance part holds the parts inside it, as the page draws them, and not the instance's other parts", () => {
+  const doc: SiteDocument = {
+    ...siteWith([
+      {
+        id: 'i1',
+        kind: 'instance',
+        name: 'i1',
+        slot: {},
+        component: 'tile',
+        props: {},
+      } as never,
+    ]),
+    components: [
+      {
+        id: 'tile',
+        name: 'Tile',
+        props: [],
+        variants: [],
+        root: node('root', 'box', [
+          node('panel', 'box', [node('copy', 'text')]),
+          node('aside', 'text'),
+        ]),
+      } as never,
+    ],
+  }
+  assert.deepEqual([...nodesWithin(doc, 'home', 'i1.panel')!].sort(), [
+    'i1.copy',
+    'i1.panel',
+  ])
+})
+
+test('render --id: a repeated row is held as its template, since the measurements name a row by its template id', () => {
+  const doc = siteWith([
+    {
+      ...node('plist', 'list', [node('plisttitle', 'text')]),
+      repeat: { source: 'items' },
+    } as never,
+  ])
+  const data = { rows: { items: [{ t: 'a' }, { t: 'b' }] } }
+  assert.deepEqual(
+    [...nodesWithin(doc, 'home', 'plisttitle~0', data)!].sort(),
+    ['plisttitle', 'plisttitle~0'],
+  )
 })
