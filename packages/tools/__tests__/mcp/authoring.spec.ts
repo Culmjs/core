@@ -942,3 +942,55 @@ test('a compact style is layered only when every key is a layer name', async () 
   assert.equal(style('more').base?.color, '#ff0000')
   assert.equal(style('more').open?.color, '#0000ff')
 })
+
+test('a compact style with only a focal point, or only layers, or only when, is stored where it belongs', async () => {
+  const { call, store } = await connect([], true)
+  const find = (n: Node, id: string): Node | undefined =>
+    n.id === id ? n : n.children?.map(c => find(c, id)).find(Boolean)
+  const insert = (node: Record<string, unknown>) => ({ op: 'insert', node })
+  const when = [{ state: 'tab', is: 'b', decl: { color: '#0000ff' } }]
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [
+      // `focus: {x, y}` alone is the focal point, not the focus layer.
+      insert({
+        kind: 'image',
+        id: 'pic',
+        alt: 'A',
+        style: { focus: { x: 0.2, y: 0.8 } },
+      }),
+      insert({
+        kind: 'text',
+        id: 'ph',
+        text: 'A',
+        style: { base: { color: '#ff0000' }, phone: { color: '#00ff00' } },
+      }),
+      insert({
+        kind: 'text',
+        id: 'dk',
+        text: 'A',
+        style: { base: { color: '#ff0000' }, dark: { color: '#00ff00' } },
+      }),
+      insert({
+        kind: 'text',
+        id: 'wh',
+        text: 'A',
+        state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+        style: { when },
+      }),
+    ],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  const root = (await store.get('s', 1))!.pages[0]!.root
+  const style = (id: string) => find(root, id)!.style as Record<string, unknown>
+  assert.deepEqual(style('pic'), { base: { focus: { x: 0.2, y: 0.8 } } })
+  assert.deepEqual(style('ph'), {
+    base: { color: '#ff0000' },
+    phone: { color: '#00ff00' },
+  })
+  assert.deepEqual(style('dk'), {
+    base: { color: '#ff0000' },
+    dark: { color: '#00ff00' },
+  })
+  assert.deepEqual(style('wh'), { when })
+})
