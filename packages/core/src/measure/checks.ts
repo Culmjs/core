@@ -15,7 +15,8 @@ import { SAFE_ID, domId } from '../compile/elementsBase.ts'
 import { triggerTargets } from '../compile/elements.ts'
 import { rendersButton } from '../compile/elementsText.ts'
 import { tabInfo } from '../document/tabs.ts'
-import { heldFont, nodeFonts, type SiteFonts } from '../style/fonts.ts'
+import { heldFont, type SiteFonts } from '../style/fonts.ts'
+import { withTextStyle } from '../compile/stylesRules.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
@@ -470,41 +471,48 @@ export function runChecks(input: Input): Finding[] {
     const targets = triggerTargets(...trees)
     const read = (
       n: Node,
-      inherited: FontRef[],
+      inherited: FontRef,
       parent: Node | null,
       ctx: { tabs: ReturnType<typeof tabInfo>; inForm: boolean },
     ) => {
-      // the font the block is set in: its base layer, text style, runs and marks; a state's font (hover, focus, when) is not
+      // the font the block is set in: its base layer over its text style, as the compiler merges them, else its label font; a state's font (hover, focus, when) is not
       const base = n.style?.base
-      const named = nodeFonts(styled, { ...n, style: base && { base } })
+      const eff = withTextStyle(
+        { ...n, style: base && { base } },
+        styled.styles.text,
+      ).base
+      const set = eff?.font ?? (eff?.label && labelFont ? labelFont : undefined)
       const role = /^h[1-6]$/.test(String(n.props?.level))
-        ? [headingFont]
+        ? headingFont
         : n.kind === 'button' &&
             labelFont &&
             rendersButton(n, { ...ctx, targets }, parent?.kind ?? null)
-          ? [labelFont]
+          ? labelFont
           : inherited
-      const set =
-        named.length === 0 && n.style?.base?.label && labelFont
-          ? [labelFont]
-          : named
-      const refs = set.length ? set : role
-      const mine = refs.filter(own)
-      if (mine.length)
-        for (const s of scriptsIn(textOf(n)))
-          if (!refsCover(mine, input.fonts, s))
-            said.set(s, [...(said.get(s) ?? []), n.id])
+      // code text with no font of its own is set in the system monospace, which is not the site's to cover; its runs' styles are not drawn
+      const code = n.kind === 'text' && n.props?.level === 'code'
+      const block = set ?? (code ? undefined : role)
+      const runs = Array.isArray(n.props?.runs) ? (n.props.runs as Run[]) : []
+      // each run in the font that sets it, the rest of the block's text in the block's
+      const texts: [string, FontRef | undefined][] = [
+        [textOf({ ...n, props: { ...n.props, runs: [] } }), block],
+        ...runs.map((r): [string, FontRef | undefined] => [
+          r?.text ?? '',
+          (!code && r?.style?.font) || block,
+        ]),
+      ]
+      for (const [t, f] of texts)
+        if (f && own(f))
+          for (const s of scriptsIn(t))
+            if (!refsCover([f], input.fonts, s) && !said.get(s)?.includes(n.id))
+              said.set(s, [...(said.get(s) ?? []), n.id])
       const inner = { ...ctx, inForm: ctx.inForm || n.kind === 'form' }
       // children inherit the block's own font, not its runs' or marks'
-      const down = base?.font
-        ? [base.font]
-        : base?.label && labelFont
-          ? [labelFont]
-          : role
+      const down = base?.font ?? (base?.label && labelFont ? labelFont : role)
       for (const c of n.children ?? []) read(c, down, n, inner)
     }
     for (const t of trees)
-      read(t, [bodyFont], null, {
+      read(t, bodyFont, null, {
         tabs: tabInfo(t, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
         inForm: false,
       })

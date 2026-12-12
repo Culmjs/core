@@ -2659,3 +2659,78 @@ test('fonts finding: a hover or when font does not set the block, and is not pas
   // only the base font sets the block: the hover, when and focus fonts cover nothing
   assert.deepEqual([...hit.nodes].sort(), ['hover', 'kid', 'when'])
 })
+
+test("fonts finding: a block's own font overrides its text style's, which then covers nothing", () => {
+  const words = 'สวัสดี'
+  const root = page(
+    text('over', words, {
+      props: { runs: [{ text: words }], textStyle: 'title' },
+      style: { base: { font: 'up:amiri' } },
+    }),
+    text('kept', words, {
+      props: { runs: [{ text: words }], textStyle: 'title' },
+    }),
+  )
+  const doc = docOf(root, {
+    fonts: ['up:amiri', 'up:thai'],
+    look: { ...LOOK, headingFont: 'up:thai', bodyFont: 'up:amiri' },
+  })
+  assert.deepEqual(only(run([], root, { doc, held: thaiHeld() }), 'fonts'), [
+    [2, 1280, ['over']],
+  ])
+})
+
+test('fonts finding: each run is read in the font that sets it, a run with none in the block font', () => {
+  const doc = (root: Node) =>
+    docOf(root, {
+      fonts: ['up:amiri', 'up:thai'],
+      look: { ...LOOK, headingFont: 'up:thai', bodyFont: 'up:thai' },
+    })
+  const runs = (r: object[]) =>
+    page(text('t', '', { props: { level: 'p', runs: r } as never }))
+  // a thai run in the thai body font, a latin run in amiri: nothing to say
+  const fine = runs([
+    { text: 'สวัสดี' },
+    { text: ' Hello', style: { font: 'up:amiri' } },
+  ])
+  assert.deepEqual(
+    only(run([], fine, { doc: doc(fine), held: thaiHeld() }), 'fonts'),
+    [],
+  )
+  // the thai run set in amiri is
+  const bad = runs([
+    { text: 'Hello ' },
+    { text: 'สวัสดี', style: { font: 'up:amiri' } },
+  ])
+  assert.deepEqual(
+    only(run([], bad, { doc: doc(bad), held: thaiHeld() }), 'fonts'),
+    [[2, 1280, ['t']]],
+  )
+})
+
+test('fonts finding: code text with no font of its own is set in the system monospace, which the check leaves alone', () => {
+  const greek = 'Ελλάδα'
+  const code = (more: Partial<Node> = {}) =>
+    text('c', greek, {
+      props: { level: 'code', runs: [{ text: greek }] },
+      ...more,
+    })
+  const doc = (root: Node) =>
+    docOf(root, {
+      fonts: ['up:amiri'],
+      look: { ...LOOK, bodyFont: 'up:amiri' },
+    })
+  const plain = page(code())
+  assert.deepEqual(
+    only(
+      run([], plain, { doc: doc(plain), held: heldFont(undefined) }),
+      'fonts',
+    ),
+    [],
+  )
+  const own = page(code({ style: { base: { font: 'up:amiri' } } }))
+  assert.deepEqual(
+    only(run([], own, { doc: doc(own), held: heldFont(undefined) }), 'fonts'),
+    [[2, 1280, ['c']]],
+  )
+})
