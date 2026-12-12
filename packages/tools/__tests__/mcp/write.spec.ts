@@ -446,7 +446,7 @@ test('a header written as a left sidebar, with its menu moved into a new layout,
   assert.deepEqual(compiled.problems, [])
   assert.match(
     compiled.files.map(f => f.content).join('\n'),
-    /min-width:901px\)\{[^}]*grid-template-columns:280px minmax\(0,1fr\)/,
+    /min-width:901px\)\{html:has\(\.[\w-]+\)\{scroll-padding-top:0\}[^}]*grid-template-columns:280px minmax\(0,1fr\)/,
   )
   // side belongs on the header's top blocks only
   const bad = await call('write', {
