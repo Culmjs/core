@@ -202,7 +202,8 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
             'A number setting\'s "min" and "max" are finite numbers.',
             `${at}.${k}`,
           )
-      if (typeof x.min === 'number' && x.min > (x.max as number))
+      // a null max is refused above, not read as 0
+      if (typeof x.min === 'number' && x.min > ((x.max ?? x.min) as number))
         bad('A number setting\'s "min" is above its "max".', `${at}.min`)
     }
     if (x.type === 'select') {

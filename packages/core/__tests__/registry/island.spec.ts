@@ -28,6 +28,13 @@ test('an act number setting with a min or max that is not a finite number is ref
         ['INVALID_NODE', `acts.0.input.0.${bound}`],
       ])
   assert.deepEqual(num({ min: -2.5, max: 0 }), [])
+  // a null max is refused once, as a null min is, not read as 0 and below the min as well
+  assert.deepEqual(num({ min: 5, max: null }), [
+    ['INVALID_NODE', 'acts.0.input.0.max'],
+  ])
+  assert.deepEqual(num({ min: null, max: -5 }), [
+    ['INVALID_NODE', 'acts.0.input.0.min'],
+  ])
   // only a number setting reads them
   assert.deepEqual(num({ min: 'a' }, 'text'), [])
 })
