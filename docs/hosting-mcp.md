@@ -73,4 +73,5 @@ A person's change is made by the product's own interface calling core directly, 
 
 - Identity, accounts, and audit of who called.
 - A transport: the product brings its own, and its own sign-in.
-- A remote caller can still reach `add_package` (it copies a package in but cannot approve it), network `fetch` of fonts, icons and images, `build`, `measure` and `render`. Whether remote mode should turn these off is open ([stage-10b-exit.md](stage-10b-exit.md)).
+- `add_package` for a remote caller. It is local only: without `{ local: true }` the tool is not offered, and a call is refused with rule `package`. A person adds a package with `culm add`.
+- A remote caller can still reach network `fetch` of fonts, icons and images, `build`, `measure` and `render`. Remote font, icon and image fetch is still open; it will be decided in Phase 2. Whether the rest should be off in remote mode is open ([stage-10b-exit.md](stage-10b-exit.md)).

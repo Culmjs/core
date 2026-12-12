@@ -1766,7 +1766,18 @@ test('mcp_add_waits: the result is waiting for approval with the facts, the comm
 
 test('no tool of any profile approves or trusts: tools/list holds no name with approve or trust, and add_package is offered where there is a folder', async () => {
   const dir = await copyFixture('site-basic')
-  const base = await folderMcpOptions(dir, await openProject(dir))
+  // `culm mcp` is the local caller; a remote one is not offered the tool and a call to it is refused
+  const base = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    undefined,
+    { local: true },
+  )
+  const remote = await folderMcpOptions(dir, await openProject(dir))
+  assert.ok(
+    !(await toolNames({ ...remote, jsonOps: false })).includes('add_package'),
+  )
   const full = await toolNames({ ...base, jsonOps: false })
   const compact = await toolNames({ ...base, jsonOps: true })
   const sections = await toolNames({ ...base, jsonOps: true, sections: true })

@@ -1792,8 +1792,10 @@ export function createMcpServer(o: McpOptions): Server {
       if (!o.addPackage)
         return fail([
           {
-            code: 'UNSUPPORTED_CAPABILITY',
-            message: 'This server has no project folder to add a package to.',
+            code: 'POLICY_VIOLATION',
+            rule: 'package',
+            message:
+              "Adding a package is a person's change: this server does not fetch one. A person runs `culm add`.",
           },
         ])
       if (typeof a.spec !== 'string')

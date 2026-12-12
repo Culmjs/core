@@ -219,7 +219,13 @@ export async function folderMcpOptions(
     pageFile: (id: string) => map.pageFile(id),
     // the folder may have changed since the server started
     build: async () => buildSite(await openProject(cwd)),
-    // copies the package and returns its facts; nothing the agent can reach approves it
-    addPackage: (spec: string) => addPackage(cwd, spec, { fromAgent: true }),
+    // copies the package and returns its facts; nothing the agent can reach approves it. Fetching runs with the host's network and npm
+    // credentials, so only a local caller gets it; for a remote one the tool is not offered
+    ...(where.local
+      ? {
+          addPackage: (spec: string) =>
+            addPackage(cwd, spec, { fromAgent: true }),
+        }
+      : {}),
   }
 }
