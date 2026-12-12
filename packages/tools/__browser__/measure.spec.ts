@@ -775,8 +775,8 @@ test('a haloed label in one translucent group is sampled over another group it s
     '<div style="position:absolute;left:0;top:0;opacity:0.9"><svg width=400 height=200><rect x=200 y=0 width=200 height=200 fill="#000"/><text data-id=low x=20 y=100>lower</text></svg></div>' +
       '<div style="position:absolute;left:220px;top:0;opacity:0.5"><svg width=200 height=200><text data-id=up x=20 y=100>upper</text></svg></div>',
   )
-  // ±0.2: Chrome builds round antialiased pixels differently (5.4 on CI, 5.5 locally); the bug read 3.5
-  assert.ok(Math.abs(r.up - 5.5) <= 0.2, JSON.stringify(r))
+  // ±0.2, in whole tenths so the edges pass: Chrome builds round antialiased pixels differently (5.4 on CI, 5.5 locally); the bug read 3.5
+  assert.ok(Math.abs(Math.round(r.up * 10) - 55) <= 2, JSON.stringify(r))
 })
 
 test('a haloed label in a translucent group inside another keeps the outer group background between them', async () => {
@@ -785,5 +785,5 @@ test('a haloed label in a translucent group inside another keeps the outer group
   const r = await contrastIn(
     '<div style="background:#000;opacity:0.75;padding:20px"><svg width=200 height=100 style="opacity:0.75;display:block"><text data-id=nest x=20 y=50>nested</text></svg></div>',
   )
-  assert.ok(Math.abs(r.nest - 5.7) <= 0.2, JSON.stringify(r)) // the bug read 4.4
+  assert.ok(Math.abs(Math.round(r.nest * 10) - 57) <= 2, JSON.stringify(r)) // the bug read 4.4
 })
