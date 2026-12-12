@@ -342,3 +342,18 @@ test('frameLook sends dark tokens when look.dark is "dark", and the light ones f
       bg: LOOK.bg,
     })
 })
+
+test('frameLook of a look whose own colours are dark, with no dark tokens, sends those colours', () => {
+  const look: Look = {
+    ...LOOK,
+    brand: '#ffcc00',
+    ink: '#f0f0f0',
+    bg: '#111111',
+    dark: 'dark',
+  }
+  assert.deepEqual(frameLook(look), {
+    brand: '#ffcc00',
+    ink: '#f0f0f0',
+    bg: '#111111',
+  })
+})

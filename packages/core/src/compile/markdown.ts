@@ -158,7 +158,7 @@ function list(e: HtmlNode, out: string[]) {
   const mark = e.tag === 'ol' ? '1. ' : '- '
   const tpl = kids(e).some(c => isEl(c) && c.tag === 'template' && !hidden(c))
   const items = kids(e).flatMap(c => {
-    // a row the page hides is not read, unless `more` shows it later (`hidden()` lets it through)
+    // a row the page hides is not read; a row `more` shows later (`data-tw-more`) is not "hidden" here, so it is
     if (isEl(c) && (c.tag === 'template' || hidden(c))) return []
     const sub = blocks(isEl(c) && c.tag === 'li' ? kids(c) : [c], undefined)
     if (!sub.length) return []
