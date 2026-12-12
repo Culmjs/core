@@ -57,6 +57,8 @@ test('the shipped script runs: it registers the tools of a page', () => {
     { addEventListener: () => {} },
   )
   assert.deepEqual(names, ['a'])
-  assert.deepEqual(watched, [['root', { attributes: true, subtree: true }]])
+  assert.deepEqual(watched, [
+    ['root', { attributes: true, childList: true, subtree: true }],
+  ])
   delete g.MutationObserver
 })

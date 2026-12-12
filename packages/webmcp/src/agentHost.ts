@@ -138,7 +138,7 @@ export function hostAgent(d: Document, w: Window) {
     if (!x) return fail('not-ready')
     if (e.k == 'c') {
       // a list button is busy while its rows are on the way; the call returns once they show
-      const busy = () => press.getAttribute('aria-busy')
+      const busy = () => press.getAttribute('aria-busy') == 'true'
       if (busy()) return fail('busy')
       press.click()
       return new Promise(res => {
@@ -237,6 +237,7 @@ export function hostAgent(d: Document, w: Window) {
   d.addEventListener('toggle', again, true)
   new MutationObserver(again).observe(d.documentElement, {
     attributes: true,
+    childList: true,
     subtree: true,
   })
 }

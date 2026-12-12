@@ -987,6 +987,13 @@ test('a click tool that goes busy answers once the button rests', async () => {
   assert.equal(b.watches.length, 0)
 })
 
+test('aria-busy="false" is not busy: the press is offered and runs', async () => {
+  const b = h('button', { 'data-t': 'more', 'aria-busy': 'false' })
+  const page = boot([entry('more', 'c')], [b])
+  assert.deepEqual(await page.call('more'), {})
+  assert.deepEqual(b.log, ['click button'])
+})
+
 test('a click tool still busy after 2 seconds is a timeout, and its observer leaves', async () => {
   const { b, page } = paged()
   const pending = page.call('more')

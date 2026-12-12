@@ -562,6 +562,38 @@ test('a modal dialog hides the tools behind it', async t => {
   )
 })
 
+test('removing an open modal dialog restores the page tools', async t => {
+  const site = await serveSite(t, {
+    prepare: dir =>
+      edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {
+        id: 'sheet',
+        kind: 'column',
+        props: { layer: 'dialog' },
+        children: [
+          {
+            id: 'sheetbtn',
+            kind: 'button',
+            props: { label: 'Inside' },
+            tool: { name: 'insideDialog', description: 'Press inside.' },
+            on: [{ on: 'click', do: { toggle: 'menu' } }],
+          },
+        ],
+      }),
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const behind = await names(p)
+  await p.evaluate(`document.querySelector('dialog').showModal()`)
+  await within(
+    async () => (await names(p)).join() === 'insideDialog',
+    'the tools behind the modal are still listed',
+  )
+  await p.evaluate(`document.querySelector('dialog').remove()`)
+  await within(
+    async () => (await names(p)).join() === behind.join(),
+    'the tools are not back once the modal was removed',
+  )
+})
+
 /** A dialog `outer` with a tool, and a dialog `inner` inside it with another. */
 const stacked = (dir: string) =>
   edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {

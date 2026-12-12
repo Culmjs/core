@@ -444,6 +444,8 @@ Beta.5, the tool script changed: a click tool on a list button returns when the 
 
 Beta.5, the tool script changed: a `returns: "text"` read ends on a whole character (a high surrogate left at the 4,000-unit cut is dropped), and the script was shortened to pay for it. `byteLength(AGENT_SOURCE)` is 3,429 B (ceiling 3,456), measured 2026-12-10.
 
+Beta.6, the tool script changed: `aria-busy="false"` is not busy (only `"true"` is), and the script also watches the tree's children, so removing an open modal `dialog` frees the tools behind it. `byteLength(AGENT_SOURCE)` is 3,450 B (ceiling 3,456).
+
 ## `@culmjs/surface`
 
 Measured 2026-12-02 at `b5e3b73`, on a shared, loaded machine (not confirmed to be the reference machine): the one-minute load average was 7.5 to 10.0 during the time runs. Browser **HeadlessChrome/156.0.8078.4** (the one `openBrowser()` picks with no executable), Node 26.13.1. Commands: `wc -c packages/surface/src/mount.js`; `node --conditions=@culmjs/source --import tsx --test scripts/__tests__/build-client.spec.ts`; `CULM_REFERENCE=1 node --conditions=@culmjs/source --import tsx --test packages/surface/__browser__/time.spec.ts`, run alone.
