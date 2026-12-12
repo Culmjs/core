@@ -9,7 +9,7 @@ import {
 import { compilePage, optionProblems } from '../../src/compile/page.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
-import { counter, island, packageRegistry } from '../islandKit.ts'
+import { counter, island, packageRegistry, registryWith } from '../islandKit.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import {
   ISLANDS_SCRIPT,
@@ -261,6 +261,7 @@ test('measure-mode budgets equal live-mode budgets', () => {
     },
   } as Node
   const framed = packageRegistry(counter())
+  const inPage = registryWith(counter())
   // one module past what the app scripts leave, on a page that swaps (nav)
   const big = packageRegistry(
     counter({
@@ -273,6 +274,16 @@ test('measure-mode budgets equal live-mode budgets', () => {
     ['drift', siteWith([drift]), sampleRegistry()],
     ['motion', siteWith([motion]), sampleRegistry()],
     ['framed island only', siteWith([island('a')]), framed],
+    [
+      'in-page islands on a swap site',
+      siteWith([island('a'), island('b'), island('c')], { navigation: 'swap' }),
+      inPage,
+    ],
+    [
+      'framed islands',
+      siteWith([island('a'), island('b'), island('c')]),
+      framed,
+    ],
     [
       'app scripts over budget',
       siteWith([island('a')], { navigation: 'swap' }),
@@ -288,6 +299,7 @@ test('measure-mode budgets equal live-mode budgets', () => {
       assert.ok(r.ok, `${name} ${mode}: ${JSON.stringify(!r.ok && r.problems)}`)
       return {
         styleBytes: r.stats.styleBytes,
+        elements: r.stats.elements,
         app: Object.fromEntries(
           Object.entries(r.stats.scriptBytes).filter(([k]) => APP.includes(k)),
         ),

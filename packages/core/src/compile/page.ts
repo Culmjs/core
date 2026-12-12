@@ -1081,6 +1081,7 @@ export function build(
     Object.assign(stats, {
       styleBytes: twin.stats.styleBytes,
       scriptBytes: twin.stats.scriptBytes,
+      elements: twin.stats.elements,
     })
   return {
     ok: true,
