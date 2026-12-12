@@ -378,6 +378,30 @@ function pickNode(
   return tree ? find(tree, nodeId) : undefined
 }
 
+/**
+ * `--id x`: x and what is inside it, or undefined when no tree of the page holds x. A block's children are stored as `block.id`, so they are
+ * descendants here; an instance's parts (`x.part`) and a repeat's rows (`x~n`) exist only unrolled, so such an id is held when the node it is
+ * unrolled from is, and a dot in a finding's id is scoping, under x itself or under any instance inside it.
+ */
+export function nodesWithin(
+  doc: SiteDocument,
+  pageId: string,
+  id: string,
+): Set<string> | undefined {
+  const within = new Set([id])
+  let held = false
+  for (const t of [
+    doc.pages.find(p => p.id === pageId)?.root,
+    doc.header,
+    doc.footer,
+  ]) {
+    if (t && find(t, id.split(/[.~]/)[0]!)) held = true
+    const hit = t && find(t, id)
+    if (hit) walk(hit, w => void within.add(w.id))
+  }
+  return held ? within : undefined
+}
+
 export async function renderImage(
   input: RenderInput,
   env: RenderEnv = {},
@@ -814,19 +838,21 @@ export async function renderImage(
       'shape-complex',
       'crowded-phone-row',
     ])
-    // `--id x` reports x and what is inside it. A block's children are stored as `block.id`, so they are descendants here; an instance's parts
-    // (`x.part`) exist only unrolled, and an id holds no dot of its own, so a dot in a finding's id is scoping, under x itself or under any instance inside it.
     let within: Set<string> | undefined
     if (input.id) {
-      within = new Set([input.id])
-      for (const t of [
-        doc.pages.find(p => p.id === pageId)?.root,
-        doc.header,
-        doc.footer,
-      ]) {
-        const hit = t && find(t, input.id)
-        if (hit) walk(hit, w => void within!.add(w.id))
-      }
+      within = nodesWithin(doc, pageId, input.id)
+      // in the page but in none of its trees: no finding could be kept, so say so rather than report none
+      if (!within)
+        return {
+          ok: false,
+          problems: [
+            bad(
+              'INVALID_OPERATION',
+              `No node "${input.id}" on "${pageId}".`,
+              'id',
+            ),
+          ],
+        }
     }
     const findings = runChecks({
       revision: 0,

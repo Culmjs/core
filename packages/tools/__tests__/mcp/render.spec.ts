@@ -15,9 +15,9 @@ import { memoryStore } from '@culmjs/core/ops'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { main } from '../../src/cli/main.ts'
-import { renderImage } from '../../src/render/render.ts'
+import { nodesWithin, renderImage } from '../../src/render/render.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
-import { LOOK } from '../../../core/__tests__/kit.ts'
+import { LOOK, node, siteWith } from '../../../core/__tests__/kit.ts'
 
 const dirs: string[] = []
 after(async () => {
@@ -329,4 +329,21 @@ test('render of a shape by id lifts it out of a grid', async () => {
     { doc, registry: createRegistry() },
   )
   assert.equal(r.ok, true, JSON.stringify(!r.ok && r.problems))
+})
+
+test('render --id: the nodes inside the id, or none when no tree of the page holds it', () => {
+  const doc = siteWith([
+    node('card', 'box', [node('in', 'text')]),
+    node('out', 'text'),
+  ])
+  assert.deepEqual([...nodesWithin(doc, 'home', 'card')!].sort(), [
+    'card',
+    'in',
+  ])
+  // an instance part or a repeated row is unrolled from a node the tree holds
+  assert.deepEqual([...nodesWithin(doc, 'home', 'card.title')!], ['card.title'])
+  assert.deepEqual([...nodesWithin(doc, 'home', 'card~2')!], ['card~2'])
+  // an id no tree holds would keep no finding: it is refused instead
+  assert.equal(nodesWithin(doc, 'home', 'ghost'), undefined)
+  assert.equal(nodesWithin(doc, 'home', 'ghost.part'), undefined)
 })
