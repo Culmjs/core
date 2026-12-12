@@ -652,6 +652,31 @@ test('measure with no browser available returns MEASUREMENT_INCOMPLETE as a resu
   assert.equal(bad.error, true)
 })
 
+test('measure with since measures the head it read before the held fonts, not one a write committed after', async () => {
+  const store = memoryStore({ s: base() })
+  const { call } = await connect(
+    base(),
+    {
+      executable: '/nonexistent/chrome-for-culm',
+      // a write (with its font fetch) lands while the held fonts are read: they are the fonts before it
+      held: async () => {
+        await store.commit('s', {
+          expected: 0,
+          key: 'w',
+          request: '{}',
+          doc: base(),
+          result: {} as never,
+        })
+        return { fonts: {}, icons: {}, generated: new Map() }
+      },
+    },
+    store,
+  )
+  const r = await call('measure', { since: 0 })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.equal(r.json.revision, 0)
+})
+
 test('inputs of the wrong type are INVALID_OPERATION, never ignored', async () => {
   const { call } = await connect(base())
   const cases: [string, Record<string, unknown>][] = [

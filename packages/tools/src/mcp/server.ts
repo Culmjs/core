@@ -1685,6 +1685,8 @@ export function createMcpServer(o: McpOptions): Server {
                 store,
                 site,
                 since: a.since as number,
+                // the head read above, before the held fonts: a write committed since adds fonts this one does not name
+                head: h,
               })
         if (!m.ok) return fail(m.problems)
         // folder sites: each finding names its file and line

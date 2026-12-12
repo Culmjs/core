@@ -453,13 +453,15 @@ export async function measureSince(
     store: SiteStore
     site: string
     since: number
+    /** The head already read, so the held fonts read after it hold its fonts; read from the store when absent. */
+    head?: { doc: SiteDocument; revision: number }
   },
 ): Promise<
   | { ok: true; report: Report; comparison: ReturnType<typeof compareReports> }
   | { ok: false; problems: Problem[] }
 > {
-  const { store, site, since, ...rest } = input
-  const head = await store.head(site)
+  const { store, site, since, head: read, ...rest } = input
+  const head = read ?? (await store.head(site))
   if ('problems' in head) return { ok: false, problems: head.problems }
   const before =
     Number.isInteger(since) && since >= 0 && since <= head.revision
