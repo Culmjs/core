@@ -9,6 +9,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { basename, dirname, join, posix, resolve } from 'node:path'
 import {
   FONTS,
@@ -17,7 +18,13 @@ import {
   policyHeader,
   walk,
 } from '@culmjs/core'
-import type { CompiledSite, Manifest, Node, SiteDocument } from '@culmjs/core'
+import type {
+  CompiledSite,
+  Manifest,
+  Node,
+  SiteDocument,
+  SiteFonts,
+} from '@culmjs/core'
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
@@ -51,7 +58,10 @@ export async function buildFiles(
 ) {
   const { hashes } = await media(project.dir)
   const site = compileSite(doc, siteOptions(project, hashes, data))
-  return [...hashed(site.files, hashes), ...(await islandHashes(project.dir))]
+  return [
+    ...hashed(site.files, hashes, project.held.fonts),
+    ...(await islandHashes(project.dir)),
+  ]
 }
 
 /** The options `compileSite` gets for a folder site: build, the dev server and `buildFiles` compile alike. */
@@ -239,20 +249,34 @@ const shipped = <T extends { path: string }>(
   })
 }
 
-/** What the build identity hashes of assets/ and fonts/: what it ships, and the font.json of each used family, which is not shipped but writes the @font-face rules. */
-const hashed = <T extends { path: string }>(
+/**
+ * What the build identity hashes of assets/ and fonts/: what it ships, and the font.json of each used family, which is not shipped but writes the @font-face rules.
+ * A held font.json is hashed as the project read it, the value the rules were written from, not as the file reads now.
+ */
+const hashed = (
   files: { path: string; content: string }[],
-  hashes: T[],
-): T[] => {
+  hashes: { path: string; sha256: string }[],
+  fonts: SiteFonts,
+) => {
   const dirs = new Set([...wantedFonts(files)].map(f => posix.dirname(f)))
   return [
     ...shipped(files, hashes),
-    ...hashes.filter(
-      ({ path }) =>
-        path.startsWith('fonts/') &&
-        posix.basename(path) === 'font.json' &&
-        dirs.has(posix.dirname(path.slice(6))),
-    ),
+    ...hashes
+      .filter(
+        ({ path }) =>
+          path.startsWith('fonts/') &&
+          posix.basename(path) === 'font.json' &&
+          dirs.has(posix.dirname(path.slice(6))),
+      )
+      .map(({ path, sha256 }) => {
+        const f = fonts[posix.dirname(path.slice(6))]
+        return {
+          path,
+          sha256: f
+            ? createHash('sha256').update(JSON.stringify(f)).digest('hex')
+            : sha256,
+        }
+      }),
   ]
 }
 
@@ -443,7 +467,7 @@ export async function buildSite(
     ...site.manifest,
     // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
     build: await buildIdentity(doc, loaded.data, registry, [
-      ...hashed(site.files, hashes),
+      ...hashed(site.files, hashes, project.held.fonts),
       ...(await islandHashes(dir)),
       // every file of a package the site uses is an input too, so another approved version is another build
       ...[...usedPackages(doc, loaded, registry, held)].flatMap(name =>

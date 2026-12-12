@@ -602,6 +602,21 @@ test("a used font's font.json is an input of the build, though it is not shipped
   )
 })
 
+test('the build identity hashes the font.json the CSS was written from, not a copy read later', async () => {
+  const dir = await withSlab(true)
+  const before = await buildSite(await openProject(dir))
+  assert.ok(before.ok, JSON.stringify(before))
+  // font.json changes after the project read it: the build writes the CSS of the font it read, under that font's identity
+  const project = await openProject(dir)
+  const p = join(dir, 'fonts/roboto-slab/font.json')
+  const meta = JSON.parse(await readFile(p, 'utf8'))
+  meta.files[0].range = 'U+0000-00FF'
+  await writeFile(p, JSON.stringify(meta))
+  const after = await buildSite(project)
+  assert.ok(after.ok, JSON.stringify(after))
+  assert.equal(after.manifest.build, before.manifest.build)
+})
+
 test('an up: font with no font.json is refused with the family name', async () => {
   const dir = await copyFixture('site-basic')
   const p = join(dir, 'site.json')
