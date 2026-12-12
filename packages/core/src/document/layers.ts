@@ -2,7 +2,7 @@ import { isObj } from './rules.ts'
 import type { Decl, Style } from './types.ts'
 
 /** Every style layer. Some apply to every kind; the rest need the kind to list them in `states`. */
-export const STATES: readonly Exclude<keyof Style, 'when'>[] = [
+export const STATES: readonly Exclude<keyof Style, 'when'>[] = Object.freeze([
   'base',
   'tablet',
   'phone',
@@ -14,7 +14,7 @@ export const STATES: readonly Exclude<keyof Style, 'when'>[] = [
   'checked',
   'invalid',
   'dark',
-]
+] as const)
 
 /** Every declaration a style holds: its layers, then the layers that react to a state. */
 export const declsOf = (s: Style | undefined): Decl[] =>

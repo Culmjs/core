@@ -28,7 +28,7 @@ export type {
   SiteValue,
 } from './app.ts'
 export { KINDS, MAX_DEPTH, MAX_NODES, kindSpec } from './kinds.ts'
-export { STATES } from './layers.ts'
+export { STATES as LAYER_NAMES } from './layers.ts'
 export type { KindSpec, PropField } from './kinds.ts'
 export {
   MigrationError,

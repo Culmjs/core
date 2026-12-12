@@ -3,7 +3,7 @@
 import {
   KINDS,
   kindSpec,
-  STATES,
+  LAYER_NAMES,
   type KindSpec,
   type Node,
   type Registry,
@@ -25,7 +25,7 @@ const LAYERS: Record<string, string> = {
   dark: 'dark',
 }
 /** The layers that need `states={{...}}`: every one the document has that has no attribute of its own. */
-export const STATE_LAYERS: string[] = STATES.filter(
+export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
   k => !Object.values(LAYERS).includes(k),
 )
 const EXTRAS = [
@@ -533,7 +533,7 @@ function update(tree: unknown, o: Node, w: Want, out: Entry[]) {
   if (some(props) || rename)
     push({ op: 'setProps', props, ...(rename ? { name: w.name } : {}) })
   const s = (o.style ?? {}) as Obj
-  for (const L of STATES) {
+  for (const L of LAYER_NAMES) {
     const decl = delta((s[L] as Obj) ?? {}, (w.layers[L] as Obj) ?? {})
     if (some(decl)) push({ op: 'setStyle', layer: L, decl })
   }

@@ -26,6 +26,7 @@ const PUBLIC_NAMES = [
   'INPUT_TABLE',
   'ISLAND_NAME',
   'KINDS',
+  'LAYER_NAMES',
   'LOOK_FAMILIES',
   'MAX_DEPTH',
   'MAX_NODES',
@@ -36,7 +37,6 @@ const PUBLIC_NAMES = [
   'READ_CAP',
   'SCHEMA_VERSION',
   'SHADER_LIMITS',
-  'STATES',
   'STATES_SCRIPT',
   'TARGET_KEYS',
   'THRESHOLDS',
@@ -205,4 +205,9 @@ test('the stage 1 names remove, move, insert and insertBlock are still the stage
   assert.deepEqual(ids(removed), ['b'])
   for (const t of [moved, inserted, removed]) assert.equal('ok' in t, false)
   assert.deepEqual(ids(root), ['a', 'b'])
+})
+
+test('LAYER_NAMES is frozen, so a caller cannot change the layers core reads', () => {
+  assert.ok(Object.isFrozen(core.LAYER_NAMES))
+  assert.equal(core.LAYER_NAMES[0], 'base')
 })

@@ -5,7 +5,7 @@ import {
   FONTS,
   fontSlug,
   KINDS,
-  STATES,
+  LAYER_NAMES,
   kindSpec,
   textRangeFor,
   type KindSpec,
@@ -1106,7 +1106,7 @@ export function normalise(wants: Want[], c: Cx): void {
         )
       }
     }
-    for (const L of STATES) {
+    for (const L of LAYER_NAMES) {
       const d = w.layers[L]
       if (isObj(d)) w.layers[L] = layer(w, c, L, d, say)
     }

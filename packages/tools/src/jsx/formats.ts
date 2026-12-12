@@ -1,7 +1,7 @@
 // Alternative, data-only front ends. All three produce the same located elements;
 // none inject HTML, run JavaScript, or install components in the generated site.
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
-import { STATES } from '@culmjs/core'
+import { LAYER_NAMES } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import {
   JsxError,
@@ -38,7 +38,9 @@ const isLayered = (style: Record<string, unknown>) => {
   const keys = Object.keys(style)
   return (
     keys.length > 0 &&
-    keys.every(k => k === 'when' || (STATES as readonly string[]).includes(k))
+    keys.every(
+      k => k === 'when' || (LAYER_NAMES as readonly string[]).includes(k),
+    )
   )
 }
 

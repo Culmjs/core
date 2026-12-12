@@ -2,7 +2,7 @@
 // for later ids; the caller commits the entire operation list exactly once.
 import {
   find,
-  STATES,
+  LAYER_NAMES,
   type Registry,
   type SiteDocument,
   type Problem,
@@ -66,7 +66,7 @@ const ALIASES: Record<string, Record<string, string>> = {
   insert: { parentId: 'parent' },
 }
 /** `style` is the base layer; every other layer of the document keeps its own name. */
-const LAYER_KEYS = ['style', ...STATES.filter(k => k !== 'base')]
+const LAYER_KEYS = ['style', ...LAYER_NAMES.filter(k => k !== 'base')]
 const UPDATE_KEYS = [
   'props',
   'motion',
