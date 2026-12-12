@@ -2637,3 +2637,25 @@ test('fonts finding: a site with no styles has the default title and heading tex
   // and the other way round it is one
   assert.deepEqual(ids({ headingFont: 'up:amiri' }), [[2, 1280, ['t']]])
 })
+
+test('fonts finding: a hover or when font does not set the block, and is not passed to its children', () => {
+  const words = 'สวัสดีชาวโลก'
+  const state = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
+  const root = page(
+    text('hover', words, { style: { hover: { font: 'up:thai' } } }),
+    text('when', words, {
+      state: state as never,
+      style: { when: [{ state: 's', is: 'b', decl: { font: 'up:thai' } }] },
+    }),
+    w('box', 'box', [text('kid', words)], {
+      style: { focus: { font: 'up:thai' } },
+    }),
+    text('base', words, { style: { base: { font: 'up:thai' } } }),
+  )
+  const hit = one(
+    run([], root, { doc: thaiLabelDoc(root), held: thaiHeld() }),
+    'fonts',
+  )
+  // only the base font sets the block: the hover, when and focus fonts cover nothing
+  assert.deepEqual([...hit.nodes].sort(), ['hover', 'kid', 'when'])
+})

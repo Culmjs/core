@@ -474,7 +474,9 @@ export function runChecks(input: Input): Finding[] {
       parent: Node | null,
       ctx: { tabs: ReturnType<typeof tabInfo>; inForm: boolean },
     ) => {
-      const named = nodeFonts(styled, n)
+      // the font the block is set in: its base layer, text style, runs and marks; a state's font (hover, focus, when) is not
+      const base = n.style?.base
+      const named = nodeFonts(styled, { ...n, style: base && { base } })
       const role = /^h[1-6]$/.test(String(n.props?.level))
         ? [headingFont]
         : n.kind === 'button' &&
@@ -493,7 +495,13 @@ export function runChecks(input: Input): Finding[] {
           if (!refsCover(mine, input.fonts, s))
             said.set(s, [...(said.get(s) ?? []), n.id])
       const inner = { ...ctx, inForm: ctx.inForm || n.kind === 'form' }
-      for (const c of n.children ?? []) read(c, refs, n, inner)
+      // children inherit the block's own font, not its runs' or marks'
+      const down = base?.font
+        ? [base.font]
+        : base?.label && labelFont
+          ? [labelFont]
+          : role
+      for (const c of n.children ?? []) read(c, down, n, inner)
     }
     for (const t of trees)
       read(t, [bodyFont], null, {
