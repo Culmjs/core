@@ -9,7 +9,7 @@ import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
 import { renderClient } from '../build-client.ts'
 
-test('client.js is self-contained, deterministic and at most 129,726 bytes Brotli', t => {
+test('client.js is self-contained, deterministic and at most 129,767 bytes Brotli', t => {
   const text = renderClient()
   assert.equal(text, renderClient())
   const brotli = brotliCompressSync(text).length
@@ -17,8 +17,8 @@ test('client.js is self-contained, deterministic and at most 129,726 bytes Brotl
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
   assert.ok(
-    brotli <= 129_726,
-    `${brotli} B Brotli is over 129,726 B (ruling 11, raised twenty-three times, last on 2026-12-12 for a required node in a closed details, measure 129,686 + 40; before that for the CSS paper cuts: code containment, framed legend, donut legend fit; lowered after the site-check split on 2026-12-12): shrink core or ask the owner`,
+    brotli <= 129_767,
+    `${brotli} B Brotli is over 129,767 B (ruling 11, raised twenty-four times, last on 2026-12-12 for the CodeRabbit round-1 fixes: a small donut keeps its full radius, measure 129,727 + 40; before that for a required node in a closed details, measure 129,686 + 40; before that for the CSS paper cuts: code containment, framed legend, donut legend fit; lowered after the site-check split on 2026-12-12): shrink core or ask the owner`,
   )
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)

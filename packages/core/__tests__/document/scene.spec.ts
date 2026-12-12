@@ -494,3 +494,14 @@ test('donut legend fits its labels', () => {
     [355.7, 355.7],
   )
 })
+
+test('a donut in a view too small for the 20 px floor keeps its full radius inside the view', () => {
+  const d = lowerSceneGeometry({
+    type: 'chart',
+    chart: 'donut',
+    view: [40, 40],
+    series: [{ values: [1, 1] }],
+  })!
+  // r0 = min(40 * 0.34, 40 * 0.42) = 13.6 at the beta.5 centre 16.8, so the ring ends at 30.4
+  assert.match(d.primitives.find(p => p.kind === 'path')!.d, /A13\.6 13\.6 /)
+})

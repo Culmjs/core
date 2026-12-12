@@ -398,11 +398,11 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
         ? `${g.labels[i]} (${r2((Math.max(0, v) / total) * 100)}%)`
         : '',
     )
-    // the ring keeps its left edge and shrinks until the longest legend line (an estimate, 0.6 em a character) ends inside the view, down to a 20 px radius
+    // the ring keeps its left edge and shrinks until the longest legend line (an estimate, 0.6 em a character) ends inside the view, down to a 20 px radius but never past r0, which already fits a small view
     const r0 = Math.min(vw * 0.34, vh * 0.42)
     const left = vw * 0.42 - r0
     const labelW = 16 + Math.max(0, ...texts.map(t => t.length)) * 12 * 0.6
-    const r = Math.max(20, Math.min(r0, (vw - 26 - labelW - left) / 2))
+    const r = Math.min(Math.max(20, (vw - 26 - labelW - left) / 2), r0)
     // the full radius keeps 0.0.1-beta.5's centre to the last digit; left + r drifts in the last bit
     const cx = r === r0 ? vw * 0.42 : left + r
     const cy = vh * 0.5
