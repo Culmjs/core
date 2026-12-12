@@ -37,6 +37,10 @@ test('an act number setting with a min or max that is not a finite number is ref
   ])
   // only a number setting reads them
   assert.deepEqual(num({ min: 'a' }, 'text'), [])
+  // a bound that cannot become a number is refused, not compared (the comparison threw)
+  assert.deepEqual(num(JSON.parse('{"min": 1, "max": {"toString": null}}')), [
+    ['INVALID_NODE', 'acts.0.input.0.max'],
+  ])
 })
 
 test('an act number setting with min above max is refused', () => {
