@@ -649,6 +649,315 @@
     "GPU registry": {
       "ok": true,
       "problems": []
+    },
+    "header itself: malformed motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "header"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Motion must be an object.",
+          "nodeId": "header",
+          "path": "motion"
+        }
+      ]
+    },
+    "header itself: motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "header"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Only text can be split into lines, words or letters.",
+          "nodeId": "header",
+          "path": "motion.steps.0.target"
+        }
+      ]
+    },
+    "header itself: tool": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "header"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).",
+          "nodeId": "header",
+          "path": "tool"
+        }
+      ]
+    },
+    "footer itself: malformed motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "footer"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Motion must be an object.",
+          "nodeId": "footer",
+          "path": "motion"
+        }
+      ]
+    },
+    "footer itself: motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "footer"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Only text can be split into lines, words or letters.",
+          "nodeId": "footer",
+          "path": "motion.steps.0.target"
+        }
+      ]
+    },
+    "footer itself: tool": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "footer"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).",
+          "nodeId": "footer",
+          "path": "tool"
+        }
+      ]
+    },
+    "homeroot itself: malformed motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "homeroot"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Motion must be an object.",
+          "nodeId": "homeroot",
+          "path": "motion"
+        }
+      ]
+    },
+    "homeroot itself: motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "homeroot"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Only text can be split into lines, words or letters.",
+          "nodeId": "homeroot",
+          "path": "motion.steps.0.target"
+        }
+      ]
+    },
+    "homeroot itself: tool": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "homeroot"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).",
+          "nodeId": "homeroot",
+          "path": "tool"
+        }
+      ]
+    },
+    "piece, not placed: malformed motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Motion must be an object.",
+          "nodeId": "t",
+          "path": "motion"
+        }
+      ]
+    },
+    "piece, placed: malformed motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        },
+        {
+          "code": "INVALID_NODE",
+          "message": "Motion must be an object.",
+          "nodeId": "t",
+          "path": "motion"
+        }
+      ]
+    },
+    "piece, not placed: motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        }
+      ]
+    },
+    "piece, placed: motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        }
+      ]
+    },
+    "piece, not placed: tool": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "t"
+        }
+      ]
+    },
+    "piece, placed: tool": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have tools.",
+          "rule": "surface.tool",
+          "nodeId": "t"
+        }
+      ]
+    },
+    "piece, not placed: checkbox form": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have a select, checkbox or radio field, or a field with a bound.",
+          "rule": "surface.control",
+          "nodeId": "c"
+        }
+      ]
+    },
+    "piece, placed: checkbox form": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have a select, checkbox or radio field, or a field with a bound.",
+          "rule": "surface.control",
+          "nodeId": "c"
+        }
+      ]
+    },
+    "values {a: 1}": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The values must be a list.",
+          "path": "values"
+        }
+      ]
+    },
+    "backends \"x\"": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The backends must be a list.",
+          "path": "backends"
+        }
+      ]
+    },
+    "origins [1]": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "The origins must be an object.",
+          "path": "origins"
+        }
+      ]
+    },
+    "origins img \"x\"": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "INVALID_DOCUMENT",
+          "message": "origins.img must be a list.",
+          "path": "origins.img"
+        }
+      ]
+    },
+    "values and a motion": {
+      "ok": false,
+      "problems": [
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have values.",
+          "rule": "surface.value"
+        },
+        {
+          "code": "POLICY_VIOLATION",
+          "message": "A surface cannot have motion.",
+          "rule": "surface.motion",
+          "nodeId": "t"
+        }
+      ]
     }
   }
 }

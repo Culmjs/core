@@ -17,16 +17,50 @@ const BASELINE = JSON.parse(
 
 const NO_RUN =
   'It has a tool but nothing a tool can run (a component use cannot carry one; put it on a part).'
-/** The site checker's own problems that no longer follow a surface's refusal, by probe. The surface's problems stay. */
+const SPLIT = 'Only text can be split into lines, words or letters.'
+/** The site checker's own problems that no longer follow a surface's refusal, by probe. The `surface.*` problem stays. */
 const DROPPED: Record<string, string[]> = {
   'motion not an object': ['Motion must be an object.'],
   'motion with a bad trigger': ['This motion trigger is not valid.'],
   'tool on a button': [NO_RUN],
   'bad tool on a button': [NO_RUN],
   'apply: add a button with a tool': [NO_RUN],
+  ...Object.fromEntries(
+    ['header', 'footer', 'homeroot'].flatMap(at => [
+      [`${at} itself: malformed motion`, ['Motion must be an object.']],
+      [`${at} itself: motion`, [SPLIT]],
+      [`${at} itself: tool`, [NO_RUN]],
+    ]),
+  ),
+  'piece, not placed: malformed motion': ['Motion must be an object.'],
+  'piece, placed: malformed motion': ['Motion must be an object.'],
+  // a filled app key is refused before the tree is checked, so the tree's own surface refusals are not listed beside it
+  'values and a motion': ['A surface cannot have motion.'],
 }
-/** Probes refused in other words now, and their whole answer. */
-const REWORDED: Record<string, Result> = {}
+/** Probes refused in other words now, and their whole answer: a malformed app entry is refused as any entry is, before a tree check reads it. */
+const REWORDED: Record<string, Result> = Object.fromEntries(
+  [
+    ['values', 'value'],
+    ['liveSources', 'backend'],
+    ['grants', 'backend'],
+    ['backends', 'backend'],
+    ['origins', 'backend', ['img "x"']],
+  ].flatMap(([key, rule, entries = ['[null]', '[{}]', '["x"]']]) =>
+    (entries as string[]).map(entry => [
+      `${key} ${entry}`,
+      {
+        ok: false,
+        problems: [
+          {
+            code: 'POLICY_VIOLATION',
+            message: `A surface cannot have ${key}.`,
+            rule: `surface.${rule}`,
+          },
+        ],
+      },
+    ]),
+  ),
+)
 
 test('client.js refuses what it refused at d2ebe8d3, with the same problems', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-parity-'))

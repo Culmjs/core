@@ -1,3 +1,4 @@
+import { checkApp, imageOriginProblems } from './app.ts'
 import type { SiteChecks } from './common.ts'
 import { checkComposedMotions, checkMotion } from './motion.ts'
 import { postNameProblems, toolProblems } from './tools.ts'
@@ -8,4 +9,6 @@ export const SITE: SiteChecks = {
   checkComposedMotions,
   toolProblems,
   postNameProblems,
+  checkApp,
+  imageOriginProblems,
 }

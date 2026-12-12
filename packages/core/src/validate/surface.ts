@@ -150,15 +150,34 @@ const templateOf = (w: Obj) =>
     ? w.children[templateIndex(w as unknown as Node)]
     : undefined
 
-const TOP_RULES: [keyof SiteDocument, string][] = [
-  ['agents', 'tool'],
+const APP_RULES: [keyof SiteDocument, string][] = [
   ['backends', 'backend'],
   ['origins', 'backend'],
   ['liveSources', 'backend'],
   ['grants', 'backend'],
   ['values', 'value'],
+]
+const TOP_RULES: [keyof SiteDocument, string][] = [
+  ['agents', 'tool'],
+  ...APP_RULES,
   ['customEffects', 'motion'],
 ]
+
+/** The app keys a document fills, refused as `surfaceProblems` refuses them: one problem to a rule. */
+export function appKeyProblems(doc: Obj): Problem[] {
+  const rules = new Set<string>()
+  const out: Problem[] = []
+  for (const [key, rule] of APP_RULES)
+    if (present(doc[key]) && !rules.has(rule)) {
+      rules.add(rule)
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: `A surface cannot have ${key}.`,
+        rule: `surface.${rule}`,
+      })
+    }
+  return out
+}
 
 /** A length written in `vh`, at any depth: every authored size is an object with a `unit`, and no field takes CSS as text. */
 const usesVh = (v: unknown, depth = 0): boolean =>

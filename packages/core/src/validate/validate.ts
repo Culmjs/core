@@ -22,10 +22,13 @@ import {
   oneOf,
   type SiteChecks,
 } from './common.ts'
-import { checkApp, imageOriginProblems } from './app.ts'
 import { checkShown } from './required.ts'
 import { checkTrees } from './tree.ts'
-import { siteActionProblems, surfaceProblems } from './surface.ts'
+import {
+  appKeyProblems,
+  siteActionProblems,
+  surfaceProblems,
+} from './surface.ts'
 import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
 import { SITE } from './siteChecks.ts'
 
@@ -359,7 +362,8 @@ export function checkDocument(
     )
   )
     bad('agents must be { "tools": true }, or left out.', 'agents')
-  checkApp(doc, out, registry)
+  if (site?.checkApp) site.checkApp(doc, out, registry)
+  else appShape(doc, out)
   if (doc.languages !== undefined) {
     if (!Array.isArray(doc.languages) || doc.languages.length > 50)
       bad('The languages must be a list of at most 50.', 'languages')
@@ -406,7 +410,9 @@ export function checkDocument(
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))
-    out.push(...imageOriginProblems(doc as unknown as SiteDocument))
+    out.push(
+      ...(site?.imageOriginProblems?.(doc as unknown as SiteDocument) ?? []),
+    )
   }
   runRules(doc as unknown as SiteDocument, registry, out)
   if (projected)
@@ -417,6 +423,24 @@ export function checkDocument(
           : projected,
       effects,
     }
+}
+
+/** What a surface keeps of `checkApp`: its refusals of a wrong shape, in its words and order. Else any entry at all is refused as `surfaceProblems` refuses it, so no tree check reads an entry nothing checked. */
+function appShape(doc: Record<string, unknown>, out: Problem[]) {
+  const before = out.length
+  const wrong = (message: string, path: string) =>
+    void out.push({ code: 'INVALID_DOCUMENT', message, path })
+  for (const k of ['values', 'liveSources', 'grants'])
+    if (doc[k] !== undefined && !Array.isArray(doc[k]))
+      wrong(`The ${k} must be a list.`, k)
+  if (doc.navigation !== undefined && doc.navigation !== 'swap')
+    wrong('navigation must be "swap".', 'navigation')
+  if (doc.backends !== undefined && !Array.isArray(doc.backends))
+    wrong('The backends must be a list.', 'backends')
+  if (doc.origins !== undefined && !isObj(doc.origins))
+    wrong('The origins must be an object.', 'origins')
+  if (out.length > before) return
+  out.push(...appKeyProblems(doc))
 }
 
 /** A rule's problem, copied field by field: a rule is outside code, so only the known fields, short and of the right type, reach the result. */

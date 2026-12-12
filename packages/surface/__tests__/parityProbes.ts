@@ -14,8 +14,13 @@ export type Client = {
 export type Outcome = { ok: boolean; problems?: unknown[] }
 export type Result = { ok: boolean; problems: unknown[] }
 
-type Probe =
-  { doc: (d: SiteDocument) => void } | { ops: unknown[] } | { registry: object }
+type Probe = {
+  doc?: (d: SiteDocument) => void
+  ops?: unknown[]
+  registry?: object
+  /** The root of a piece `card`, supplied and named by the profile. */
+  piece?: Node
+}
 
 const text = (more: object = {}): Node =>
   n('t', 'text', { props: { runs: [{ text: 'Reed' }] }, ...more })
@@ -39,6 +44,12 @@ const motion = {
   ],
 }
 const tool = { name: 'go', description: 'Go.' }
+/** Site-only features to put where the surface's node walk may not look. */
+const ODD: Record<string, object> = {
+  'malformed motion': { motion: 'x' },
+  motion: { motion },
+  tool: { tool },
+}
 const backend = { name: 'api', url: 'https://api.example.org' }
 const source = { name: 'feed', backend: 'api', path: '/feed' }
 const value = { name: 'a', type: 'text', initial: '', keep: 'view' }
@@ -175,6 +186,53 @@ export const PROBES: Record<string, Probe> = {
   'apply: add a text': { ops: [add(text())] },
   // the registry
   'GPU registry': { registry: { gpu: { enabled: true } } },
+  // the nodes the surface's own walk may not visit: header, footer, homeroot, and a piece's tree
+  ...Object.fromEntries(
+    (['header', 'footer', 'homeroot'] as const).flatMap(at =>
+      Object.entries(ODD).map(([what, more]) => [
+        `${at} itself: ${what}`,
+        {
+          doc: (d: SiteDocument) =>
+            void Object.assign(
+              at === 'homeroot' ? d.pages[0]!.root : d[at],
+              more,
+            ),
+        },
+      ]),
+    ),
+  ),
+  ...Object.fromEntries(
+    Object.entries({ ...ODD, 'checkbox form': {} }).flatMap(([what, more]) => {
+      const root =
+        what === 'checkbox form'
+          ? n('root', 'column', { children: [form('checkbox')] })
+          : n('root', 'column', { children: [text(more)] })
+      return [
+        [`piece, not placed: ${what}`, { piece: root }],
+        [
+          `piece, placed: ${what}`,
+          {
+            piece: root,
+            ops: [
+              add({ id: 'c1', kind: 'instance', component: 'card' } as Node),
+            ],
+          },
+        ],
+      ]
+    }),
+  ),
+  // wrong-type app keys that hold something
+  'values {a: 1}': { doc: top('values', { a: 1 }) },
+  'backends "x"': { doc: top('backends', 'x') },
+  'origins [1]': { doc: top('origins', [1]) },
+  'origins img "x"': { doc: top('origins', { img: 'x' }) },
+  // an app key beside another surface refusal
+  'values and a motion': {
+    doc: d => {
+      top('values', [value])(d)
+      page(text({ motion }))(d)
+    },
+  },
 }
 
 const profile: SurfaceProfile = PROFILE
@@ -185,14 +243,29 @@ export function runProbes(m: Client): Record<string, Result> {
   for (const [name, p] of Object.entries(PROBES)) {
     let r: Outcome
     try {
-      const registry = m.createRegistry(
-        'registry' in p ? p.registry : undefined,
-      )
+      const registry = m.createRegistry(p.registry)
       registry.use(SURFACE_PLUGIN)
       const document = m.emptySite('surface', structuredClone(LOOK))
-      if ('doc' in p) p.doc(document)
-      const made = m.createSurface({ document, registry, profile })
-      r = 'ops' in p && 'surface' in made ? made.surface.apply(p.ops) : made
+      p.doc?.(document)
+      const made = m.createSurface({
+        document,
+        registry,
+        ...(p.piece
+          ? {
+              profile: { ...profile, pieces: ['card'] },
+              pieces: [
+                {
+                  id: 'card',
+                  name: 'Card',
+                  root: p.piece,
+                  props: [],
+                  variants: [],
+                },
+              ],
+            }
+          : { profile }),
+      })
+      r = p.ops && 'surface' in made ? made.surface.apply(p.ops) : made
     } catch (e) {
       r = { ok: false, problems: [`threw: ${(e as Error).message}`] }
     }
