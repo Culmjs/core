@@ -42,6 +42,8 @@ export type Reason =
   | 'fireHidden'
   /** Two fields of a static form post under one name; `field` is the second. */
   | 'sharedName'
+  /** Two parameters fill one field (the tool table gives them one key); `field` is the second's. */
+  | 'sharedControl'
   /** `field` has no description, label or placeholder. */
   | 'undescribed'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
@@ -370,9 +372,12 @@ function originOf(
     }
 
   const names = new Set<string>()
-  for (const { name, field } of paramsOf(origin)) {
+  const keys = new Set<string>()
+  for (const { name, field, key } of paramsOf(origin)) {
     if (names.has(name)) return { reason: 'sharedName', field }
+    if (keys.has(key)) return { reason: 'sharedControl', field }
     names.add(name)
+    keys.add(key)
     if (!describe(field)) return { reason: 'undescribed', field }
   }
   return { origin }
@@ -401,21 +406,21 @@ function offered(d: unknown, node: Node, spots: Spot[]): boolean {
   return typeof layer === 'string' && LAYERS.includes(layer)
 }
 
-/** A form tool's parameters: the name each is called by, and its field. */
-function paramsOf(o: Origin): { name: string; field: Node }[] {
+/** A form tool's parameters: the name each is called by, its field, and the key the tool table finds that field by. */
+function paramsOf(o: Origin): { name: string; field: Node; key: string }[] {
   if (o.kind === 'clickTrigger' || o.kind === 'islandActs') return []
   if (o.kind === 'staticForm')
-    return o.fields.map(field => ({
-      name: postedName({ ...field.props }),
-      field,
-    }))
+    return o.fields.map(field => {
+      const name = postedName({ ...field.props })
+      return { name, field, key: name }
+    })
   const { live } = o.kind === 'triggerLoaded' ? o.node : o.form
   return Object.entries(live?.send ?? {}).flatMap(([name, v]) => {
     const field =
       isObj(v) && 'field' in v
         ? o.fields.find(f => f.props!.key === v.field)
         : undefined
-    return field ? [{ name, field }] : []
+    return field ? [{ name, field, key: field.props!.key as string }] : []
   })
 }
 
@@ -576,11 +581,11 @@ function plans(f: Found): ToolPlan[] {
   if (!('origin' in f)) return []
   const { origin: o } = f
   const live = o.kind === 'liveForm' || o.kind === 'triggerLoaded'
-  const params: ToolPlan['params'] = paramsOf(o).map(({ name, field }) =>
-    live
-      ? { name, by: 'key', value: field.props!.key as string }
-      : { name, by: 'name', value: name },
-  )
+  const params: ToolPlan['params'] = paramsOf(o).map(({ name, key }) => ({
+    name,
+    by: live ? 'key' : 'name',
+    value: key,
+  }))
   const state = o.kind === 'clickTrigger' ? stateOf(o.node) : undefined
   return entries(f).map(entry => ({
     ...entry,
