@@ -44,6 +44,7 @@ const QUOTE_REASONS = new Set([
   'after | every word is key=value',
   'this kind takes no text',
   'a removal is -id alone',
+  'a setting name is not a letter followed by letters, digits, _ or -',
 ])
 const QUOTE_HINT =
   ' Text that does not start with A to Z, a digit or $ goes in "quotes".'

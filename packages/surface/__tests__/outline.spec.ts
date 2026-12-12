@@ -901,6 +901,19 @@ test('a line over the length limit refuses its section too, and the section belo
   assert.ok(doc.includes('Fine'))
 })
 
+test('non-ascii text after a kind says to quote', () => {
+  for (const src of [
+    'h2 Φιλοσοφία\n',
+    'text École\n',
+    'text Литература\n',
+    'text नमस्ते\n',
+  ]) {
+    const m = messages(run(src))
+    assert.equal(m.length, 1, src)
+    assert.ok(m[0]!.endsWith(QUOTES), `${src} ${m[0]}`)
+  }
+})
+
 test('a line the decoder cannot read is refused with its own reason, not read as JSON', () => {
   const two = run('text.t "a" "b"\n')
   assert.equal(two.lines.length, 1)
