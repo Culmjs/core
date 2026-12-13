@@ -856,8 +856,7 @@ export function createMcpServer(o: McpOptions): Server {
       return fail([
         {
           code: 'KEY_CONFLICT',
-          message:
-            'This key was used for other content; send the change with a new key.',
+          message: 'This key was used for other content; use another key.',
           path: 'key',
         },
       ])
@@ -1131,8 +1130,7 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([
           {
             code: 'KEY_CONFLICT',
-            message:
-              'This key was used for other content; send the change with a new key.',
+            message: 'This key was used for other content; use another key.',
             path: 'key',
           },
         ])

@@ -39,7 +39,7 @@ async function begin(
       ? seen.result
       : refuse(
           'KEY_CONFLICT',
-          'This key was used for other content; send the change with a new key.',
+          'This key was used for other content; use another key.',
           {
             path: 'key',
           },
@@ -101,7 +101,7 @@ async function finish(
   if (c.code === 'KEY_CONFLICT')
     return refuse(
       'KEY_CONFLICT',
-      'This key was used for other content; send the change with a new key.',
+      'This key was used for other content; use another key.',
       {
         path: 'key',
       },
