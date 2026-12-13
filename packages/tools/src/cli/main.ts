@@ -17,6 +17,7 @@ import { apply } from '@culmjs/core/ops'
 import { openProject, type Project } from '../folder/project.ts'
 import { agentsMayTurnToolsOn, type Located } from '../folder/plugins.ts'
 import { runMeasure } from '../measure/run.ts'
+import type { Browser } from '../measure/browser.ts'
 import { folderMcpOptions } from '../mcp/folderOptions.ts'
 import { createMcpServer } from '../mcp/server.ts'
 import { listenLocal } from '../mcp/http.ts'
@@ -51,6 +52,8 @@ export interface Io {
   err?: (text: string) => void
   /** Replaces the measuring run (tests). */
   measure?: typeof runMeasure
+  /** Replaces Chrome for `culm render` (tests). */
+  browser?: Browser
   /** The streams `culm approve` asks a person through; default: this process's standard input and output. A pipe is no terminal. */
   terminal?: {
     input: Readable & { isTTY?: boolean }
@@ -547,6 +550,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
             : {}),
           assets: p => readAsset(cwd, p),
           executable: values.chrome,
+          ...(io.browser ? { browser: io.browser } : {}),
           images: project?.config.images,
         }),
       )
@@ -557,10 +561,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           : 1
       }
       for (const f of res.findings) err(`${formatLocated(f)}\n`)
+      const allowed = res.findings.filter(f => f.allowedBy).length
       out(
-        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings)\n`,
+        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''})\n`,
       )
-      return res.findings.length ? 1 : 0
+      // a finding a plug-in allows is printed and does not fail, as in `culm check`
+      return res.findings.some(f => !f.allowedBy) ? 1 : 0
     } catch (e) {
       err(`${e instanceof Error ? e.message : String(e)}\n`)
       return 1

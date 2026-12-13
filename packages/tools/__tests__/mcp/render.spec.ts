@@ -10,7 +10,14 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
-import { createRegistry, emptySite, type SiteDocument } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  emptySite,
+  insertBlock,
+  type Plugin,
+  type SiteDocument,
+} from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -18,6 +25,7 @@ import { main } from '../../src/cli/main.ts'
 import { nodesWithin, renderImage } from '../../src/render/render.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { LOOK, node, siteWith } from '../../../core/__tests__/kit.ts'
+import { siteWithPlugins } from '../fixtures.ts'
 
 const dirs: string[] = []
 after(async () => {
@@ -392,4 +400,179 @@ test('render --id: a repeated row is held as its template too, since the measure
     [...nodesWithin(doc, 'home', 'plisttitle~0', data)!].sort(),
     ['plisttitle', 'plisttitle~0'],
   )
+})
+
+// A fake Chrome whose probe finds one 36 x 36 button, `b1`, at any width.
+function fakeBrowser() {
+  const page = {
+    close: async () => {},
+    blocked: [] as string[],
+    errors: [] as string[],
+    setViewport: async () => {},
+    setScheme: async () => {},
+    setReducedMotion: async () => {},
+    setTouch: async () => {},
+    pointer: async () => {},
+    tab: async () => {},
+    setScripts: async () => {},
+    unblock: async () => {},
+    answer: async () => {},
+    goto: async () => ({ ok: true }),
+    capture: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    evaluate: async (expr: string) => {
+      const m = /\)\(document, window, (\d+)\)$/.exec(expr)
+      if (m)
+        return {
+          width: +m[1]!,
+          docWidth: +m[1]!,
+          wide: [],
+          nodes: [
+            {
+              id: 'b1',
+              tag: 'a',
+              box: { x: 0, y: 0, w: 36, h: 36 },
+              visible: true,
+              bg: null,
+              clip: false,
+              fixedOrSticky: false,
+              tap: { w: 36, h: 36 },
+            },
+          ],
+        }
+      return expr.includes('fonts.ready') ? true : []
+    },
+  }
+  return {
+    version: 'Fake/1',
+    newPage: async () => page,
+    close: async () => {},
+  }
+}
+const kitPlugin = (allow: Plugin['allow']): Plugin => ({
+  name: 'kit',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  allow,
+  blocks: [
+    {
+      id: 'kit.btn',
+      version: 1,
+      name: 'Btn',
+      category: 'utility',
+      looks: [
+        {
+          id: 'default',
+          name: 'Default',
+          tree: {
+            ...node('btn', 'button'),
+            props: { label: 'Go' },
+          },
+        },
+      ],
+      settings: [],
+    },
+  ],
+})
+const kitSite = (allow: Plugin['allow']) => {
+  const registry = createRegistry()
+  registry.use(kitPlugin(allow))
+  const doc = emptySite('R', LOOK)
+  const b = insertBlock(registry, 'kit.btn', 'default', 'b1')
+  assert.ok(b.ok)
+  doc.pages[0]!.root.children = [b.root]
+  return { registry, doc }
+}
+
+test('MCP render marks a finding a plug-in allows and counts it apart; with no exception the reply has neither', async () => {
+  const dir = await makeDir()
+  const cases: [Plugin['allow'], boolean][] = [
+    [[{ rule: 'tap-target' }], true],
+    [undefined, false],
+  ]
+  for (const [allow, marked] of cases) {
+    const { registry, doc } = kitSite(allow)
+    const server = createMcpServer({
+      store: memoryStore({ s: doc }),
+      registry,
+      site: 's',
+      data: { rows: {} },
+      cwd: dir,
+      jsonOps: true,
+      browser: fakeBrowser() as never,
+    })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '0' })
+    await Promise.all([server.connect(b), client.connect(a)])
+    try {
+      const res = await client.callTool({
+        name: 'render',
+        arguments: { page: 'home', size: '390x600' },
+      })
+      const json = JSON.parse((res.content as { text: string }[])[0]!.text)
+      assert.equal(res.isError, undefined, JSON.stringify(json))
+      const tap = json.findings.filter(
+        (f: { check: string }) => f.check === 'tap-target',
+      )
+      assert.equal(tap.length, 1, JSON.stringify(json.findings))
+      assert.equal('allowedBy' in tap[0], marked)
+      if (marked) {
+        assert.equal(tap[0].allowedBy, 'kit')
+        assert.equal(json.allowed, 1)
+      } else assert.equal('allowed' in json, false)
+    } finally {
+      await client.close()
+    }
+  }
+})
+
+test('CLI render prints an allowed finding and exits 0 when it is the only one; any other finding exits 1', async () => {
+  for (const [allow, code] of [
+    [[{ rule: 'tap-target' }], 0],
+    [undefined, 1],
+  ] as const) {
+    const dir = await siteWithPlugins({
+      kit: `export default ${JSON.stringify(kitPlugin(allow as never))}`,
+    })
+    // the fixture's header is a block still as inserted, which is a finding of its own
+    const site = join(dir, 'site.json')
+    await writeFile(
+      site,
+      (await readFile(site, 'utf8')).replace(
+        '"header": { "block": "top" },',
+        '',
+      ),
+    )
+    await writeFile(
+      join(dir, 'pages/home.json'),
+      JSON.stringify({
+        id: 'home',
+        title: 'Home',
+        slug: '/',
+        on: true,
+        root: {
+          id: 'homeroot',
+          kind: 'column',
+          name: 'Page',
+          children: [{ block: 'kit.btn', id: 'b1' }],
+        },
+      }),
+    )
+    let out = ''
+    let err = ''
+    const got = await main(
+      ['render', 'home', '--out', 'shots/h.png', '--size', '390x600'],
+      {
+        cwd: dir,
+        out: s => void (out += s),
+        err: s => void (err += s),
+        browser: fakeBrowser() as never,
+      },
+    )
+    assert.equal(got, code, err)
+    assert.match(err, /tap-target/)
+    assert.equal(/\(allowed by kit\)/.test(err), code === 0)
+    assert.equal(/\(1 allowed\)/.test(out), code === 0, out)
+  }
 })

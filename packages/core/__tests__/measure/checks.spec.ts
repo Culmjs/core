@@ -2930,7 +2930,8 @@ const pluginsWith = (allow: PluginAllow[]): Registry => {
 const inserted = (r: Registry, block: string, id: string): Node => {
   const x = insertBlock(r, block, 'default', id)
   assert.ok(x.ok)
-  return x.root
+  // placing a block in a column gives its root the column's slot, as `insert` and the folder loader do
+  return { ...x.root, slot: { grow: 0, align: 'stretch' } }
 }
 const tap36 = (id: string) =>
   nr(id, b(0, 0, 36, 36), { tag: 'a', tap: { w: 36, h: 36 } })

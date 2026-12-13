@@ -17,6 +17,7 @@ import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { pluginLines } from '../../src/cli/print.ts'
 import { API_VERSION } from '@culmjs/core'
+import { LOOK } from '../../src/cli/blank.ts'
 
 const fixtureEsm = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -1027,6 +1028,72 @@ test('favicon is a file under assets/ ending in .ico, .svg or .png; anything els
       assert.match(r.problems[0]!.message, /^"favicon" must be/, text)
       assert.equal(r.problems[0]!.file, 'culm.json', text)
       assert.equal(r.config.favicon, undefined, text)
+    }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test("a code plug-in's allow, styles and looks reach the registry through the loader", async () => {
+  const kitLook = {
+    ...LOOK,
+    id: 'kit-slate',
+    name: 'Slate',
+    styles: {
+      colors: [{ id: 'kit-border', value: '#e4e4e7', darkValue: '#27272a' }],
+    },
+  }
+  const plugin = {
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [{ ...block, id: 'kit.note' }],
+    styles: {
+      namespace: 'kit',
+      colors: [
+        {
+          id: 'kit-border',
+          name: 'Border',
+          value: '#e5e5e5',
+          darkValue: '#262626',
+        },
+      ],
+    },
+    looks: [kitLook],
+    allow: [{ rule: 'tap-target' }, { rule: 'overflow', block: 'kit.note' }],
+  }
+  const dir = project({ kit: `export default ${JSON.stringify(plugin)}` })
+  try {
+    const r = await loadPlugins(
+      dir,
+      files({ 'culm.json': '{ "plugins": ["kit"] }' }),
+    )
+    assert.deepEqual(r.problems, [])
+    assert.deepEqual(
+      r.registry.styles().colors.map(c => c.id),
+      ['kit-border'],
+    )
+    assert.deepEqual(
+      r.registry.looks().map(l => l.id),
+      ['kit-slate'],
+    )
+    assert.equal(r.registry.pluginOf('kit.note'), 'kit')
+    assert.deepEqual(r.registry.allowed('kit.note'), plugin.allow)
+    // a refused allow refuses the plug-in whole, with the registry's words
+    const bad = project({
+      kit: `export default ${JSON.stringify({ ...plugin, allow: [{ rule: 'invalid' }] })}`,
+    })
+    try {
+      const b = await loadPlugins(
+        bad,
+        files({ 'culm.json': '{ "plugins": ["kit"] }' }),
+      )
+      assert.match(b.problems[0]!.message, /class 1 rule/)
+      assert.deepEqual(b.registry.plugins(), [{ name: 'local', version: 1 }])
+    } finally {
+      rmSync(bad, { recursive: true })
     }
   } finally {
     rmSync(dir, { recursive: true })

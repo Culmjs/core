@@ -1934,8 +1934,13 @@ export function createMcpServer(o: McpOptions): Server {
                 nodes: g.nodes,
                 message: g.message,
                 ...(g.fix ? { fix: g.fix } : {}),
+                ...(g.allowedBy ? { allowedBy: g.allowedBy } : {}),
               }
             }),
+            // counted apart, and only when a plug-in allows some, as `measure` does
+            ...(res.findings.some(f => f.allowedBy)
+              ? { allowed: res.findings.filter(f => f.allowedBy).length }
+              : {}),
           },
           ['findings'],
         ),

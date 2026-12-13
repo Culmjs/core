@@ -235,6 +235,17 @@ test('a setting function gets a copy, so it cannot change the input', () => {
   assert.equal(root.name, 'Demo')
 })
 
+test("isAsInserted ignores the root's slot, which placing the block in a parent sets", () => {
+  for (const slot of [
+    { grow: 0, align: 'stretch' },
+    { cols: 1, rows: 1 },
+    { x: 0, y: 0, w: 6, h: 4, z: 0 },
+  ]) {
+    const placed: Node = { ...inserted(), slot: slot as never }
+    assert.equal(isAsInserted(reg, placed), true)
+  }
+})
+
 test('isAsInserted is true for an inserted block, also after setBlockSetting-style changes of its settings; false after a style change, and when origin.version is not the block version', () => {
   const root = inserted()
   assert.equal(isAsInserted(reg, root), true)

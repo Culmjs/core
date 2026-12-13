@@ -255,6 +255,8 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
   if (!fresh.ok) return false
   const a: Node = JSON.parse(JSON.stringify(root))
   const b: Node = JSON.parse(JSON.stringify(fresh.root))
+  // Where the block sits is not how it looks: placing it in a column, row, grid or free area gives its root that parent's slot.
+  b.slot = a.slot
   for (const s of block.settings)
     for (const act of s.actions ?? []) {
       const targets =
