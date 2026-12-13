@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Node, SiteDocument } from '../../src/document/index.ts'
+import { defaultSiteStyles } from '../../src/style/index.ts'
 import { READ_CAP, paged } from '../../src/ops/cap.ts'
+import { compilePage } from '../../src/compile/index.ts'
 import { diffAll, diffSites, type SiteDiff } from '../../src/ops/diff.ts'
+import { counter, island, packageRegistry } from '../islandKit.ts'
 import { bigPage, node, siteWith, text, twoPages } from '../kit.ts'
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x))
@@ -426,7 +429,7 @@ test('a diff that is only site-level is one reply with no trees', () => {
     ok: true,
     trees: [],
     site: ['name'],
-    pages: [],
+    pages: ['home', 'about'],
     cut: false,
   })
 })
@@ -580,12 +583,81 @@ test('100,000 siblings, reversed, diff in time that rules out a quadratic compar
   assert.ok(ms < 2000, `${ms} ms`)
 })
 
-test('a changed agents key is a site change and affects no page', () => {
+test('a changed agents key is a site change and affects every page', () => {
   const a = twoPages([], [])
   const b = clone(a)
   b.agents = { tools: true }
   const d = ok(diffSites(a, b))
-  assert.deepEqual([d.site, d.pages, d.trees], [['agents'], [], []])
+  assert.deepEqual(
+    [d.site, d.pages, d.trees],
+    [['agents'], ['home', 'about'], []],
+  )
+})
+
+test('a renamed site and a site that turns tools on list every page', () => {
+  const a = twoPages([], [])
+  const b = clone(a)
+  b.name = 'Other'
+  assert.deepEqual(ok(diffSites(a, b)).pages, ['home', 'about'])
+  const c = clone(a)
+  c.agents = { tools: true }
+  assert.deepEqual(ok(diffSites(a, c)).pages, ['home', 'about'])
+})
+
+test('every global setting that changes a compiled page lists that page', () => {
+  const registry = packageRegistry(counter())
+  const links = {
+    page: (slug: string) => slug,
+    file: (id: string) => `/f/${id}`,
+    form: () => '/_forms',
+  }
+  const a = twoPages([text('h', 'Home'), island('i')], [text('a', 'About')], {
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+    liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+    values: [{ name: 'theme', type: 'text', initial: 'light', keep: 'tab' }],
+  })
+  const html = (d: SiteDocument, id: string) => {
+    const r = compilePage(d, id, {
+      registry,
+      links,
+      mode: 'live',
+      data: { rows: {} },
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return JSON.stringify([r.html, r.scripts.map(s => s.name)])
+  }
+  const mutators: Record<string, (d: SiteDocument) => void> = {
+    name: d => void (d.name = 'Other'),
+    agents: d => void (d.agents = { tools: true }),
+    look: d => void (d.look = { ...d.look, brand: '#2266bb' }),
+    styles: d => {
+      const st = defaultSiteStyles(d.look)
+      d.styles = {
+        ...st,
+        colors: [{ id: 'c', name: 'C', value: '#112233' }, ...st.colors],
+      }
+    },
+    fonts: d => void (d.fonts = [...d.fonts, d.fonts[0]!]),
+    languages: d => void (d.languages = [{ code: 'en' }, { code: 'ja' }]),
+    centreMaxWidth: d => void (d.centreMaxWidth = true),
+    origins: d => void (d.origins = { img: ['https://img.example.com'] }),
+    backends: d =>
+      void (d.backends = [{ name: 'api', url: 'https://other.example.com' }]),
+    values: d => void (d.values![0]!.initial = 'dark'),
+    liveSources: d => void (d.liveSources![0]!.path = '/things'),
+    grants: d => void (d.grants = [{ island: 'counter', source: 'items' }]),
+    navigation: d => void (d.navigation = 'swap'),
+  }
+  for (const [key, mutate] of Object.entries(mutators)) {
+    const b = clone(a)
+    mutate(b)
+    const listed = ok(diffSites(a, b)).pages
+    const changed = ['home', 'about'].filter(id => html(a, id) !== html(b, id))
+    assert.ok(
+      changed.every(id => listed.includes(id)),
+      `${key}: changed ${changed}, listed ${listed}`,
+    )
+  }
 })
 
 test('a changed navLabel lists every live page, since their menus show it', () => {

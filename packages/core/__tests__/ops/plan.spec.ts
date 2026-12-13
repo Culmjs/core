@@ -1137,6 +1137,11 @@ const SURFACE_OPS = [
   'setBlockSetting',
 ]
 
+test('a renamed site lists every page in the receipt', () => {
+  const r = ok(run([{ op: 'setSite', name: 'X' }]))
+  assert.deepEqual(r.pages, ['home', 'about'])
+})
+
 test('with a profile only the surface operations exist', () => {
   const doc = surfaceDoc(surfaceNode('fm', 'form', { required: true }))
   for (const ops of [

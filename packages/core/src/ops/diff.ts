@@ -381,6 +381,7 @@ export function diffAll(
     touches(tb.get('header')) ||
     touches(tb.get('footer'))
   const everyPage =
+    ['name', 'agents'].some(k => !same(da[k], db[k])) ||
     !same(da.look, db.look) ||
     !same(da.styles, db.styles) ||
     !same(da.fonts, db.fonts) ||
