@@ -43,7 +43,7 @@ export function textOf(n: Node): string {
   return ''
 }
 
-/** Walks the children of each root; `up` is the chain of ancestors, each with its place among its siblings. */
+/** Walks each root and its descendants; `up` is the chain of ancestors from the root down (a root has none). */
 function walk(
   doc: SiteDocument,
   only: string | undefined,
@@ -63,7 +63,7 @@ function walk(
     }
     f(root, [], `${label(root.kind)}[root]`, tree)
     ;(root.children ?? []).forEach((c, i) =>
-      go(c, [], `${label(c.kind)}[${i}]`),
+      go(c, [root], `${label(c.kind)}[${i}]`),
     )
   }
 }
@@ -173,8 +173,12 @@ export type Query = {
   offset?: number
 }
 
-const clip = (s: string, n: number) =>
-  s.length > n ? `${s.slice(0, n - 1)}…` : s
+/** At most `n` units, ending in `…`; never between the halves of a surrogate pair. */
+const clip = (s: string, n: number) => {
+  if (s.length <= n) return s
+  const end = /[\uD800-\uDBFF]/.test(s[n - 2]!) ? n - 2 : n - 1
+  return `${s.slice(0, end)}…`
+}
 
 /** `doc` is the document as the agent reads it (package components opaque): the entry is derived from it and nothing else. */
 export function findNodes(
@@ -227,7 +231,7 @@ export function findNodes(
       kind: label(n.kind),
       ...(t ? { text: clip(t, 80) } : {}),
       children: (n.children ?? []).length,
-      jsx: clip(jsx, q.full ? 3000 : 400),
+      jsx, // whole: the reply cap decides, and a hit too large for it is returned without jsx
       ...(tool ? { tool } : {}),
     })
   })

@@ -232,7 +232,12 @@ test('find: text, kind, id, a selector, a tree; the reply has the revision and w
   assert.deepEqual(await ids({ kind: 'Button' }), ['cta'])
   assert.deepEqual(await ids({ id: 'hero' }), ['hero'])
   assert.deepEqual(await ids({ selector: 'Row > Text[level=1]' }), ['title'])
-  assert.deepEqual(await ids({ selector: 'Column Text' }), ['title', 'note'])
+  // the header root is a Column: a descendant selector now starts at the tree root
+  assert.deepEqual(await ids({ selector: 'Column Text' }), [
+    'brand',
+    'title',
+    'note',
+  ])
   assert.deepEqual(await ids({ selector: 'Column > Text' }), ['note'])
   assert.deepEqual(await ids({ selector: 'Button[text*=Order]' }), ['cta'])
   assert.deepEqual(await ids({ selector: '#cols > *' }), ['title', 'cta'])

@@ -284,6 +284,94 @@ test('find_large_section: a match too large to show whole comes back without its
   assert.equal(inside.json.matches[0].id, 'p0s0')
 })
 
+test('find_large_section_root: a root too large to show whole says to list its children, and "#<root> > *" does', async () => {
+  const call = await connect(bigSite(1, 400))
+  const r = await call('find', { id: 'page0root', full: true })
+  assert.equal(r.error, false, r.text)
+  assert.deepEqual(
+    [r.json.total, r.json.cut, r.json.matches[0].cut, r.json.matches[0].id],
+    [1, true, true, 'page0root'],
+  )
+  assert.ok(r.json.hint.includes('#<id> > *'), r.json.hint)
+  const inside = await call('find', { selector: '#page0root > *', limit: 50 })
+  assert.equal(inside.json.total, 400)
+  assert.equal(inside.json.matches[0].id, 'p0s0')
+})
+
+/** A site whose first page holds one Text node per entry of `texts`, ids `t0`, `t1`, ... */
+function textSite(texts: string[]) {
+  const site = bigSite(1, 0)
+  const page = site.pages[0]!
+  page.root = {
+    ...page.root,
+    children: texts.map((t, i) => ({
+      id: `t${i}`,
+      kind: 'text',
+      name: 'Text',
+      slot: {},
+      props: { level: 'p', runs: [{ text: t }] },
+    })),
+  } as typeof page.root
+  return site
+}
+
+test('find: a code-level text over the reply cap comes back cut: true with no jsx', async () => {
+  const call = await connect(textSite(['y'.repeat(20000)]), {
+    jsonOps: false,
+  })
+  const r = await call('find', { id: 't0' })
+  assert.equal(r.error, false, r.text)
+  assert.equal(r.json.cut, true)
+  assert.equal(r.json.matches.length, 1)
+  assert.deepEqual(
+    [r.json.matches[0].id, r.json.matches[0].cut, 'jsx' in r.json.matches[0]],
+    ['t0', true, false],
+  )
+})
+
+test('find: twenty 1,000-character hits fit by count and say cut: true with the next offset', async () => {
+  const call = await connect(
+    textSite(Array.from({ length: 20 }, () => 'z'.repeat(1000))),
+    { jsonOps: false },
+  )
+  const r = await call('find', { kind: 'Text' })
+  assert.equal(r.error, false, r.text)
+  const n = r.json.matches.length
+  assert.ok(n > 0 && n < 20, `${n}`)
+  assert.equal(r.json.cut, true)
+  assert.ok(r.json.hint.includes(`offset: ${n}.`), r.json.hint)
+  for (const m of r.json.matches)
+    assert.ok(m.jsx.includes('z'.repeat(1000)) && m.jsx.endsWith('</Text>'))
+  const next = await call('find', { kind: 'Text', offset: n })
+  assert.equal(next.json.matches[0].id, `t${n}`)
+})
+
+test('find: a surrogate pair at every cut point never produces a lone surrogate in the reply', async () => {
+  const lone =
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  // the first emoji starts at a different offset in each text, so the 79-unit text clip lands inside a pair for half of them
+  const texts = Array.from(
+    { length: 20 },
+    (_, i) => 'a'.repeat(70 + i) + '😀'.repeat(300),
+  )
+  for (const jsonOps of [true, false]) {
+    const call = await connect(textSite(texts), { jsonOps })
+    for (const q of [{ kind: 'Text' }, { kind: 'Text', full: true }]) {
+      for (let offset = 0; offset < 20;) {
+        const r = await call('find', { ...q, offset })
+        // the wire form escapes a lone surrogate, so the decoded strings are what is scanned
+        const bad: string[] = []
+        JSON.stringify(r.json, (_k, v) => {
+          if (typeof v === 'string' && lone.test(v)) bad.push(v.slice(0, 20))
+          return v
+        })
+        assert.deepEqual(bad, [], `${jsonOps} ${JSON.stringify(q)} ${offset}`)
+        offset += Math.max(r.json.matches.length, 1)
+      }
+    }
+  }
+})
+
 test('describe_pages_every_profile: the profiles whose instructions send an agent to describe for the pages get them there', async () => {
   for (const more of [{ jsonOps: false }, { sections: true }, {}]) {
     const call = await connect(bigSite(3, 1), more)

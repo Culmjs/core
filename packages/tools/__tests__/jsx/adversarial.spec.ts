@@ -176,6 +176,55 @@ test('find: prototype attribute selectors never match and quoted attribute value
   assert.equal(typeof parseSelector('Text[text="mismatched\']'), 'string')
 })
 
+const textNode = (id: string, text: string): Node =>
+  ({
+    id,
+    kind: 'text',
+    name: 'Text',
+    slot: {},
+    props: { level: 'p', runs: [{ text }] },
+  }) as Node
+
+test('find: a child and a descendant selector start at the tree root, in a page, the header and the footer', () => {
+  const d = doc()
+  d.pages[0]!.root.children = [textNode('pt', 'page')]
+  d.header.children = [textNode('ht', 'head')]
+  d.footer.children = [textNode('ft', 'foot')]
+  for (const [root, id] of [
+    [d.pages[0]!.root, 'pt'],
+    [d.header, 'ht'],
+    [d.footer, 'ft'],
+  ] as const) {
+    for (const sel of [
+      `#${root.id} > *`,
+      `#${root.id} *`,
+      `#${root.id} Text`,
+    ]) {
+      const r = findNodes(d, reg(), { selector: sel })
+      assert.ok('hits' in r, sel)
+      assert.deepEqual(
+        r.hits.map(h => h.id),
+        [id],
+        sel,
+      )
+    }
+  }
+})
+
+test('find: the jsx of a hit is whole or absent, never cut, at 3,001 and 5,000 characters', () => {
+  for (const n of [3001, 5000]) {
+    const d = doc()
+    d.pages[0]!.root.children = [textNode('long', 'x'.repeat(n))]
+    for (const full of [false, true]) {
+      const r = findNodes(d, reg(), { id: 'long', full })
+      assert.ok('hits' in r)
+      const { jsx } = r.hits[0]!
+      assert.ok(jsx.endsWith('</Text>'), `${n} ${full}: ${jsx.slice(-20)}`)
+      assert.ok(jsx.includes('x'.repeat(n)) && !jsx.includes('…'))
+    }
+  }
+})
+
 test('tree: emit forwards registry to child plugin kinds, blocks prototype lookups, and preserves link round-trip', () => {
   const r = reg()
   r.use(customKindPlugin)
