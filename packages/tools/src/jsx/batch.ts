@@ -110,12 +110,13 @@ export function buildRequest(
     fetchFonts?: boolean
   } = {},
 ): Built {
-  // the document before this write: a block node it introduces is not in it
+  // the document before this write: a block node it introduces, or brings back under a reused id, is not in it as that block
   const base = doc
-  const inBase = (id: string) =>
-    [base.header, base.footer, ...base.pages.map(p => p.root)].some(
-      r => r !== undefined && find(r, id) !== undefined,
-    )
+  const inBase = (n: Node) =>
+    [base.header, base.footer, ...base.pages.map(p => p.root)].some(r => {
+      const was = r === undefined ? undefined : find(r, n.id)
+      return was !== undefined && was.origin?.block === n.origin?.block
+    })
   const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined
@@ -513,7 +514,7 @@ export function buildRequest(
       } else if (n.origin?.block) {
         const owner = registry.block(n.origin.block)
         // the compact write runs no plug-in code: a coded block node this write brought in (a look or a setting copied it) cannot be set here
-        if (opts.convert === true && owner && !dataOnly(owner) && !inBase(n.id))
+        if (opts.convert === true && owner && !dataOnly(owner) && !inBase(n))
           return void error(
             `${path}.set`,
             `${n.id} is a "${owner.id}" block, which runs plug-in code, and this write introduced it; the compact write runs no plug-in code. Set it in a later write, or use culm mcp --full.`,
