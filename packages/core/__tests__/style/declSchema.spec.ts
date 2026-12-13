@@ -40,6 +40,21 @@ test('each listed option of a one-of decl passes, and another word fails', () =>
   }
 })
 
+test('the shadow schema and check agree on a list of 1 to 4 layers', () => {
+  const l = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+  for (const [v, ok] of [
+    [[l], true],
+    [[l, { style: 'xs' }, l, l], true],
+    [[], false],
+    [Array(5).fill(l), false],
+    [[l, 'soft'], false],
+    [[{ ...l, extra: 1 }], false],
+  ] as const) {
+    assert.equal(accepts('shadow', v), ok, JSON.stringify(v))
+    assert.equal(PROPS.shadow.check(v) !== undefined, ok, JSON.stringify(v))
+  }
+})
+
 /** `v` once for each number in it, that number moved a hair up. */
 const nudged = (v: unknown): unknown[] =>
   typeof v === 'number'

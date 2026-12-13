@@ -1574,6 +1574,24 @@ test('glow fires on look.shadow glow (nodes []) and on a zero-offset blurred bra
   )
 })
 
+test('glow reads every layer of a shadow list, and of the site shadow a layer names', () => {
+  const warm = { x: 0, y: 1, blur: 3, spread: 0, color: '#00000033' }
+  const glow = { x: 0, y: 0, blur: 24, spread: 0, color: 'brand' }
+  const sh = (s: unknown, more: Partial<SiteDocument> = {}) =>
+    only(designOf(card({ shadow: s }), more), 'glow').map(x => x[2])
+  assert.deepEqual(sh([warm, glow]), [['card']], 'second layer is found')
+  assert.deepEqual(sh([warm, { ...glow, y: 4 }]), [])
+  const styles = {
+    ...docOf(plain()).styles,
+    colors: [],
+    text: [],
+    space: { xs: 4, s: 8, m: 12, l: 20, xl: 32, '2xl': 48 },
+    shadows: [{ id: 'ring', name: 'Ring', value: [warm, glow] }],
+  } as unknown as SiteDocument['styles']
+  assert.deepEqual(sh({ style: 'ring' }, { styles }), [['card']])
+  assert.deepEqual(sh([{ style: 'ring' }], { styles }), [['card']])
+})
+
 test('emoji-icon fires on a text whose words are only emoji and on each text of a page with 3 emoji; two emoji in a sentence do not', () => {
   const t = (id: string, words: string) => text(id, words)
   const on = (...ts: Node[]) =>

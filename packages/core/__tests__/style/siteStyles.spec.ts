@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Look } from '../../src/document/index.ts'
+import { checkSiteStyles, defaultSiteStyles } from '../../src/style/index.ts'
+import { lookCss } from '../../src/style/look.ts'
+
+const look: Look = {
+  id: 'look',
+  name: 'Look',
+  family: 'Minimal',
+  brand: '#2244aa',
+  ink: '#111111',
+  bg: '#ffffff',
+  headingFont: 'sys:serif',
+  bodyFont: 'sys:sans',
+  corners: 6,
+  dark: 'auto',
+}
+const l1 = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+const l2 = { x: 0, y: 1, blur: 2, spread: -1, color: '#0000001a' }
+const withShadow = (value: unknown) => ({
+  ...defaultSiteStyles(look),
+  shadows: [{ id: 'sm', name: 'Sm', value }],
+})
+
+test('a site shadow may be a list of layers, and its variable holds them all', () => {
+  const r = checkSiteStyles(withShadow([l1, l2]))
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.styles?.shadows[0]?.value, [l1, l2])
+  assert.match(
+    lookCss(look, r.styles, '.x{box-shadow:var(--s-sh-sm)}'),
+    /--s-sh-sm:0px 1px 3px 0px #0000001a,0px 1px 2px -1px #0000001a[;}]/,
+  )
+})
+
+test('a site shadow list is 1 to 4 layers of written-out layers only', () => {
+  for (const v of [
+    [],
+    Array(5).fill(l1),
+    [l1, { style: 'soft' }],
+    [l1, 'soft'],
+    [l1, { ...l2, color: { style: 'gone' } }],
+    { style: 'soft' },
+  ])
+    assert.equal(
+      checkSiteStyles(withShadow(v)).problems.length,
+      1,
+      JSON.stringify(v),
+    )
+  assert.deepEqual(checkSiteStyles(withShadow(Array(4).fill(l1))).problems, [])
+})
+
+test('a site shadow layer may use a site colour the site has', () => {
+  const s = {
+    ...withShadow([{ ...l1, color: { style: 'ring' } }, l2]),
+    colors: [{ id: 'ring', name: 'Ring', value: '#a1a1a1' }],
+  }
+  assert.deepEqual(checkSiteStyles(s).problems, [])
+})

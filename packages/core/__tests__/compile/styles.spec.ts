@@ -2186,6 +2186,18 @@ test('rtl: borderLeft is written as border-right, and borderWidth [1,2,3,4] as 1
   assert.match(css, /border-width:1px 4px 3px 2px/)
 })
 
+test('rtl: every layer of a shadow list is mirrored, a named site shadow is left alone', () => {
+  const l = { x: 2, y: 1, blur: 3, spread: 0, color: '#0000001a' as const }
+  const css = borderCss(
+    { base: { shadow: [l, { style: 'soft' }, { ...l, x: -4, spread: 1 }] } },
+    'rtl',
+  )
+  assert.match(
+    css,
+    /box-shadow:-2px 1px 3px 0px #0000001a,var\(--s-sh-soft\),4px 1px 3px 1px #0000001a/,
+  )
+})
+
 test('a dark borderColor goes in the dark rule only; a phone borderBottom in the phone rule only', () => {
   const css = borderCss({
     dark: { borderColor: '#445566' },

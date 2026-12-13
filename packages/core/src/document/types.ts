@@ -110,6 +110,20 @@ export type SideBorder = {
   style?: 'solid' | 'dashed' | 'dotted' | 'double'
 }
 export type Box4 = number | [number, number, number, number]
+/** One box-shadow layer, written out. */
+export type ShadowLayerValue = {
+  x: number
+  y: number
+  blur: number
+  spread: number
+  color: Color
+}
+/** A layer of a shadow list: written out, or naming a site shadow. A list holds 1 to 4. */
+export type ShadowLayer = ShadowLayerValue | { style: string }
+/** What a site shadow holds: a named shadow, one layer, or a list of 1 to 4 layers (none naming a site shadow). */
+export type SiteShadowValue =
+  'soft' | 'strong' | ShadowLayerValue | ShadowLayerValue[]
+
 export type Color =
   | `#${string}`
   | 'brand'
@@ -164,7 +178,7 @@ export type SiteStyles = {
   shadows: {
     id: string
     name: string
-    value: Exclude<Decl['shadow'], { style: string } | undefined>
+    value: SiteShadowValue
   }[]
   /** Site styles › Motion: absent is Smooth; "off" leaves the default motion out. A block's own motion stays either way. */
   motion?: 'off'
@@ -240,10 +254,7 @@ export type Decl = Partial<{
   borderColor: Color
   radius: Box4 | { n: Box4; unit: '%' }
   shadow:
-    | 'soft'
-    | 'strong'
-    | { x: number; y: number; blur: number; spread: number; color: Color }
-    | { style: string }
+    'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
   // `shape` absent: linear. A radial gradient ignores `angle` and sits at `at` (absent: centre). A stop's `alpha` (0 to 1, absent: 1) fades its colour to transparent, so a token colour can melt away.
   gradient: {
     angle: number

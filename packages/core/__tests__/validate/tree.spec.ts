@@ -963,6 +963,43 @@ test('rich text: maths, dark colours, code runs, tiles, a body from an item, ima
     assert.deepEqual(hook(base), ['INVALID_NODE'], JSON.stringify(base))
 })
 
+test('a shape refuses a site shadow of more than one layer', () => {
+  const layer = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+  const withShadow = (value: unknown) => ({
+    ...put({
+      id: 's',
+      kind: 'shape',
+      name: 'S',
+      slot: fs(),
+      props: { geometry: { type: 'ellipse' }, shadow: 'sm' },
+    }),
+    styles: {
+      ...own(),
+      shadows: [{ id: 'sm', name: 'Sm', value }],
+    } as SiteStyles,
+  })
+  assert.deepEqual(messages(withShadow([layer, { ...layer, blur: 2 }])), [
+    'Its shadow has 2 layers; a shape takes a one-layer shadow.',
+  ])
+  assert.deepEqual(messages(withShadow([layer])), [])
+  assert.deepEqual(messages(withShadow(layer)), [])
+  // a box takes the same list
+  const box = tx('a', { style: { base: { shadow: { style: 'sm' } } } })
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(box),
+        styles: {
+          ...own(),
+          shadows: [{ id: 'sm', name: 'Sm', value: [layer, layer] }],
+        },
+      },
+      reg,
+    ),
+    [],
+  )
+})
+
 test('a missing colour, shadow or text style is refused; a present one passes', () => {
   const save = (kid: object, styles?: SiteStyles) =>
     validateSite({ ...put(kid), ...(styles ? { styles } : {}) }, reg)

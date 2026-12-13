@@ -1,5 +1,10 @@
 import { hint, PROPS, SPACE_STEPS, STYLE_ID_RE } from './decl.ts'
-import { type Decl, type Look, type SiteStyles } from '../document/index.ts'
+import {
+  type Decl,
+  type Look,
+  type SiteShadowValue,
+  type SiteStyles,
+} from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 
 /** The paragraph text styles the Studio offered before site styles; Lead, Body, Eyebrow and Muted keep these values. */
@@ -191,21 +196,21 @@ export function checkSiteStyles(v: unknown): {
   const have = new Set(colors.map(c => c.id))
   const shadows = list('shadows').flatMap(s => {
     const ok = PROPS.shadow.check(s.value)
-    if (ok !== undefined && !(isObj(ok) && 'style' in ok)) {
-      // A site shadow may use a site colour, never another shadow.
-      const bad =
-        isObj(ok) &&
-        isObj(ok.color) &&
-        !have.has((ok.color as { style: string }).style)
-      if (!bad)
-        return [
-          {
-            id: s.id,
-            name: s.name,
-            value: ok as SiteStyles['shadows'][number]['value'],
-          },
-        ]
-    }
+    // A site shadow may use a site colour, never another shadow (a list holds none either).
+    const layers = (Array.isArray(ok) ? ok : [ok]) as unknown[]
+    if (
+      ok !== undefined &&
+      layers.every(
+        l =>
+          !(isObj(l) && 'style' in l) &&
+          !(
+            isObj(l) &&
+            isObj(l.color) &&
+            !have.has((l.color as { style: string }).style)
+          ),
+      )
+    )
+      return [{ id: s.id, name: s.name, value: ok as SiteShadowValue }]
     problems.push(`styles.shadows "${s.id}" has a value that is not allowed`)
     return []
   })

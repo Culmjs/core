@@ -192,6 +192,39 @@ test('per-side borders, more line styles, custom shadows, % radius', () => {
   assert.equal(good('box', { radius: 4 }), 'border-radius:4px')
 })
 
+test('a shadow list writes each layer in order, comma separated', () => {
+  const l = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+  assert.equal(
+    good('box', { shadow: [l, { ...l, blur: 2, spread: -1 }] }),
+    'box-shadow:0px 1px 3px 0px #0000001a,0px 1px 2px -1px #0000001a',
+  )
+  assert.equal(
+    good('box', { shadow: [l] }),
+    'box-shadow:0px 1px 3px 0px #0000001a',
+  )
+})
+
+test('a shadow list may name a site shadow as one layer', () => {
+  assert.equal(
+    good('box', {
+      shadow: [
+        { style: 'xs' },
+        { x: 0, y: 0, blur: 0, spread: 3, color: '#a1a1a180' },
+      ],
+    }),
+    'box-shadow:var(--s-sh-xs),0px 0px 0px 3px #a1a1a180',
+  )
+})
+
+test('an empty or five-layer shadow list is refused with the forms text', () => {
+  const layer = { x: 0, y: 0, blur: 0, spread: 0, color: '#000000' }
+  for (const v of [[], Array(5).fill(layer), [layer, 'soft'], [[layer]]]) {
+    const p = checkStyle('box', { base: { shadow: v } }).problems.join()
+    assert.match(p, /a list of 1 to 4 layers/, JSON.stringify(v))
+  }
+  assert.equal(bad('box', { shadow: [{ style: 'a', extra: 1 }] }), 1)
+})
+
 test('border, shadow and radius refuse bad values', () => {
   const b = { width: 2, style: 'solid', color: 'line' }
   for (const d of [
@@ -775,6 +808,14 @@ test('site style references: safe ids only, steps are a closed set, missing ones
   assert.match(
     checkStyle('box', { base: { shadow: { style: 'a' } } }, have).problems[0],
     /shadow style "a"/,
+  )
+  assert.match(
+    checkStyle(
+      'box',
+      { base: { shadow: [{ style: 'a' }, { style: 'b' }] } },
+      have,
+    ).problems.join(),
+    /shadow style "a".*shadow style "b"/,
   )
 })
 

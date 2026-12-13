@@ -104,6 +104,7 @@ const shadowParts = {
   spread: num(-100, 100),
   color,
 }
+const shadowLayer = any(obj({ style: matches(STYLE_ID_RE) }), obj(shadowParts))
 const textFillParts = {
   from: color,
   to: color,
@@ -167,8 +168,8 @@ export const DECL_SCHEMAS = {
   blur: num(0, 40),
   shadow: any(
     oneOf(Object.keys(SHADOWS)),
-    obj({ style: matches(STYLE_ID_RE) }),
-    obj(shadowParts),
+    shadowLayer,
+    list(shadowLayer, 1, 4),
   ),
   // A whole number or a step is only bounded here (also weight, order, z, textStroke.width and the like): `check` takes a
   // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.

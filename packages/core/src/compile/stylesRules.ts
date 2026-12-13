@@ -387,8 +387,10 @@ export function mirror<D extends Decl | undefined>(d: D): D {
   if (o.gradient)
     o.gradient = { ...o.gradient, angle: (360 - o.gradient.angle) % 360 }
   // A site shadow ({ style }) is one shared value, so it is left as it is.
-  if (typeof o.shadow === 'object' && 'x' in o.shadow)
-    o.shadow = { ...o.shadow, x: neg(o.shadow.x) }
+  const flip = <T extends object>(l: T): T =>
+    'x' in l ? { ...l, x: neg(l.x as number) } : l
+  if (Array.isArray(o.shadow)) o.shadow = o.shadow.map(flip)
+  else if (typeof o.shadow === 'object') o.shadow = flip(o.shadow)
   if (o.textShadow) o.textShadow = { ...o.textShadow, x: neg(o.textShadow.x) }
   if (o.gradient?.at)
     o.gradient = {

@@ -236,11 +236,20 @@ function tells(
   const out: DocHit[] = []
   const T = THRESHOLDS
   const rootIds = new Set(roots.map(r => r.id))
-  const shadowOf = (s: unknown) =>
-    s && typeof s === 'object' && 'style' in s
-      ? doc.styles?.shadows.find(x => x.id === (s as { style: string }).style)
-          ?.value
-      : s
+  // Every written-out layer of a shadow: a list's layers, and the site shadow a layer names (one level, so a bad document cannot loop).
+  const shadowLayers = (s: unknown, site = true): unknown[] =>
+    Array.isArray(s)
+      ? s.flatMap(x => shadowLayers(x, site))
+      : s && typeof s === 'object' && 'style' in s
+        ? site
+          ? shadowLayers(
+              doc.styles?.shadows.find(
+                x => x.id === (s as { style: string }).style,
+              )?.value,
+              false,
+            )
+          : []
+        : [s]
   const seen = new Set<string>()
   const hit = (h: DocHit) => {
     const k = `${h.check}|${h.nodes.join()}`
@@ -290,7 +299,7 @@ function tells(
             })
         }
         // glow
-        for (const s of [shadowOf(d.shadow), d.textShadow] as (
+        for (const s of [...shadowLayers(d.shadow), d.textShadow] as (
           | { x: number; y: number; blur: number; color?: Color }
           | string
           | undefined

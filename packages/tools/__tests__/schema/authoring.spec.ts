@@ -540,6 +540,11 @@ test('every action, repeat setting and look word that core holds passes', () => 
   } as never)
   passes({ name: 'S', styles: { text, shadows, space, colors, motion: 'off' } })
   passes({ name: 'S', styles: { textRange: { min: 11, max: 96 } } })
+  const layer = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+  passes({
+    name: 'S',
+    styles: { shadows: [{ id: 'sm', name: 'Sm', value: [layer, layer] }] },
+  })
 })
 
 test('the authoring schema types options and bound fields, and has an islands/*.json definition', () => {

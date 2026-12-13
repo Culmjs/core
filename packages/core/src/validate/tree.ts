@@ -394,6 +394,19 @@ export function checkTrees(
   return doc
 }
 
+/** A shape's shadow names a site shadow; it feeds `drop-shadow()`, which takes one layer. */
+function shapeShadowProblem(
+  c: Ctx,
+  pr: Record<string, unknown>,
+): string | undefined {
+  if (typeof pr.shadow !== 'string') return undefined
+  const sh = c.styles.shadows.find(x => x.id === pr.shadow)
+  if (!sh) return 'Its shadow is not one this site has.'
+  return Array.isArray(sh.value) && sh.value.length > 1
+    ? `Its shadow has ${sh.value.length} layers; a shape takes a one-layer shadow.`
+    : undefined
+}
+
 function checkComposedTrees(
   c: Ctx,
   trees: Tree[],
@@ -475,12 +488,10 @@ function checkComposedTrees(
             )
             break
           }
-      if (
-        w.kind === 'shape' &&
-        typeof pr.shadow === 'string' &&
-        !c.styles.shadows.some(x => x.id === pr.shadow)
-      )
-        say('Its shadow is not one this site has.', 'props.shadow')
+      if (w.kind === 'shape') {
+        const m = shapeShadowProblem(c, pr)
+        if (m) say(m, 'props.shadow')
+      }
       if (
         w.kind === 'text' &&
         pr.textStyle !== undefined &&
@@ -1674,12 +1685,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     for (const [k, f] of Object.entries(spec.props))
       if (f.required && pr[k] === undefined)
         say(`Its ${k} is missing.`, `props.${k}`)
-    if (
-      w.kind === 'shape' &&
-      typeof pr.shadow === 'string' &&
-      !c.styles.shadows.some(x => x.id === pr.shadow)
-    )
-      say('Its shadow is not one this site has.', 'props.shadow')
+    if (w.kind === 'shape') {
+      const m = shapeShadowProblem(c, pr)
+      if (m) say(m, 'props.shadow')
+    }
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
