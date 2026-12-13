@@ -1525,3 +1525,48 @@ test('a reader that closes the pipe early ends the command quietly, with no stac
     assert.equal(code, stream === 'stdout' ? 0 : 2, stream)
   }
 })
+
+/** `check` over a stub measure that returns these findings: the exit code, standard error and standard output. */
+async function checkWith(cwd: string, findings: object[]) {
+  let err = ''
+  let out = ''
+  const code = await main(['check'], {
+    cwd,
+    out: s => void (out += s),
+    err: s => void (err += s),
+    measure: (async () => ({
+      findings,
+      measured: [{}, {}],
+      incomplete: [],
+    })) as never,
+  })
+  return { code, err, out }
+}
+const found = (more: object = {}) => ({
+  page: 'home',
+  check: 'tap-target',
+  class: 2,
+  nodes: ['b1'],
+  message: 'Button is 36 x 36.',
+  ...more,
+})
+
+test('check: allowed findings are printed with the plug-in and do not fail the command; any other finding does', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const only = await checkWith(dir, [found({ allowedBy: 'k' })])
+  assert.equal(only.code, 0, only.err)
+  assert.match(only.err, /tap-target Button is 36 x 36\. \(allowed by k\)$/m)
+  assert.match(only.out, /1 findings \(1 allowed\)/)
+  const mixed = await checkWith(dir, [
+    found({ allowedBy: 'k' }),
+    found({ check: 'overflow', nodes: ['b2'] }),
+  ])
+  assert.equal(mixed.code, 1)
+  assert.match(mixed.out, /2 findings \(1 allowed\)/)
+  assert.doesNotMatch(mixed.err, /overflow.*allowed by/)
+  // without an exception the line and the summary are as before
+  const none = await checkWith(dir, [found()])
+  assert.equal(none.code, 1)
+  assert.doesNotMatch(none.err + none.out, /allowed/)
+  assert.match(none.out, /1 findings, 0 not measured/)
+})

@@ -494,3 +494,84 @@ test('a look outside the plug-in namespace, a bad look, a repeated id or looks w
   refused([null], /look must be an object/)
   refused([slate()], /looks need styles with a namespace/, null)
 })
+
+const allowing = (allow: unknown, blocks = ['kit.btn', 'kit.card']) =>
+  plug({ name: 'k', blocks: blocks.map(blk), allow: allow as never })
+
+test('a plug-in may allow named rules on its own blocks; the registry says which plug-in owns a block and what it allows', () => {
+  const r = createRegistry()
+  r.use(
+    allowing([
+      { rule: 'tap-target' },
+      { rule: 'contrast', block: 'kit.card', part: 'desc' },
+      { rule: 'overflow', block: 'kit.btn' },
+    ]),
+  )
+  r.use(plug({ name: 'j', blocks: [blk('jet.btn')] }))
+  assert.equal(r.pluginOf('kit.btn'), 'k')
+  assert.equal(r.pluginOf('jet.btn'), 'j')
+  assert.equal(r.pluginOf('nope'), undefined)
+  assert.deepEqual(r.allowed('kit.btn'), [
+    { rule: 'tap-target' },
+    { rule: 'overflow', block: 'kit.btn' },
+  ])
+  assert.deepEqual(r.allowed('kit.card'), [
+    { rule: 'tap-target' },
+    { rule: 'contrast', block: 'kit.card', part: 'desc' },
+  ])
+  assert.deepEqual(r.allowed('jet.btn'), [])
+  r.allowed('kit.btn').pop()
+  assert.equal(r.allowed('kit.btn').length, 2)
+})
+
+test('a class-1 rule cannot be allowed', () => {
+  const r = createRegistry()
+  assert.throws(
+    () => r.use(allowing([{ rule: 'invalid' }])),
+    /Plug-in "k": allow "invalid" is a class 1 rule, which cannot be allowed\./,
+  )
+  assert.deepEqual(r.plugins(), [])
+  assert.equal(r.pluginOf('kit.btn'), undefined)
+  assert.deepEqual(r.blocks(), [])
+})
+
+test('an unknown rule, a block the plug-in does not have, a contrast allow without block and part, or a malformed entry is refused and nothing registers', () => {
+  const refused = (allow: unknown, re: RegExp) => {
+    const r = createRegistry()
+    assert.throws(() => r.use(allowing(allow)), re)
+    assert.deepEqual(r.plugins(), [])
+    assert.deepEqual(r.blocks(), [])
+    assert.deepEqual(r.allowed('kit.btn'), [])
+  }
+  refused(
+    [{ rule: 'nope' }],
+    /Plug-in "k": allow names the unknown rule "nope"\./,
+  )
+  refused(
+    [{ rule: 'tap-target', block: 'other.btn' }],
+    /Plug-in "k": allow names the block "other.btn", which it does not declare\./,
+  )
+  refused(
+    [{ rule: 'contrast' }],
+    /Plug-in "k": allow "contrast" must name a block and a part\./,
+  )
+  refused(
+    [{ rule: 'contrast', block: 'kit.card' }],
+    /allow "contrast" must name a block and a part/,
+  )
+  refused(
+    [{ rule: 'contrast', part: 'desc' }],
+    /allow "contrast" must name a block and a part/,
+  )
+  refused(
+    [{ rule: 'tap-target', part: 'x' }],
+    /allow "tap-target" names a part, which needs a block/,
+  )
+  refused('tap-target', /Plug-in "k": its allow must be a list\./)
+  refused([null], /Plug-in "k": an allow entry must be an object\./)
+  refused(
+    [{ rule: 'tap-target', why: 'x' }],
+    /an allow entry may hold only rule, block and part/,
+  )
+  refused([{ rule: 'tap-target', block: 3 }], /block and part must be text/)
+})

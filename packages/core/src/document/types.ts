@@ -1,3 +1,4 @@
+import type { CheckId } from './checkIds.ts'
 import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
@@ -204,6 +205,11 @@ export type PluginStyles = {
   colors?: SiteStyles['colors']
   shadows?: SiteStyles['shadows']
 }
+/**
+ * A check rule a plug-in's own blocks may break. `block` names one block of the plug-in (absent: every block of it); `part` names one node
+ * below the block's root, the id after `<root id>.` (absent: every node of the block). `contrast` names both.
+ */
+export type PluginAllow = { rule: CheckId; block?: string; part?: string }
 /** a FileRef id */
 export type AssetId = string
 export type FontRef =

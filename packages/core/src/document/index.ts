@@ -1,4 +1,5 @@
 export { emptySite } from './empty.ts'
+export type { CheckId } from './checkIds.ts'
 export {
   EMBEDS,
   EMBED_ORIGINS,
@@ -114,6 +115,7 @@ export type {
   ShadowLayer,
   ShadowLayerValue,
   SiteDocument,
+  PluginAllow,
   PluginStyles,
   SiteShadowValue,
   SiteStyles,

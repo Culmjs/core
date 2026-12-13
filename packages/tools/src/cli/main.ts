@@ -783,12 +783,13 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         )
       for (const i of report.incomplete)
         err(`${i.page}: ${formatLocated(i.problem)}\n`)
+      const allowed = report.findings.filter(f => f.allowedBy).length
       out(
-        `Measured ${report.measured.length} cells: ${report.findings.length} findings, ${report.incomplete.length} not measured.\n`,
+        `Measured ${report.measured.length} cells: ${report.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''}, ${report.incomplete.length} not measured.\n`,
       )
       return report.incomplete.length
         ? 2
-        : report.findings.some(f => f.class < 3)
+        : report.findings.some(f => f.class < 3 && !f.allowedBy)
           ? 1
           : 0
     }

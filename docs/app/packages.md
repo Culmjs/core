@@ -28,7 +28,7 @@ A package declares no backends, origins or live sources: it names the sources it
 
 **A data package is not a code plug-in.** A data package, the subject of this page, is added by `culm add`, approved by a person and read as files. A code plug-in is a package named in `culm.json`'s `plugins` and installed with npm: Culm imports it and runs it with your rights, with no approval step. A code plug-in whose real package root or entry file is inside the project and outside `<project>/node_modules` is refused ([folder-sites.md](../folder-sites.md#what-this-does-not-protect)).
 
-A code plug-in may also declare `styles`, namespaced colours and shadows a page uses like its own, and `looks`, themes that set them (picked with `setLook`); a data package declares none (see [overview.md](../overview.md#plug-ins)).
+A code plug-in may also declare `styles`, namespaced colours and shadows a page uses like its own, and `looks`, themes that set them (picked with `setLook`), and `allow`, check rules (never class 1) its own blocks may break while still as inserted, such as `tap-target` for a kit's exact-size buttons: `culm check` still reports each such finding, marked `(allowed by <plug-in>)`, and does not fail on it; a data package declares none (see [overview.md](../overview.md#plug-ins)).
 
 The plug-in API version is 2. A code plug-in (a package named in `culm.json`'s `plugins`) whose `api` list does not hold 2 is refused at load, and the problem (`INVALID_DOCUMENT`) names it. A data package declares no `api`: Culm makes that declaration itself.
 

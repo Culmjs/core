@@ -14,6 +14,8 @@ export type CompactFinding = {
   at: string[]
   message: string
   fix?: string
+  /** the plug-in whose exception covers it: reported, and not a failure */
+  allowedBy?: string
   file?: string
   line?: number
   new?: true
@@ -49,6 +51,7 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
       at: [at],
       message: f.message,
       ...(f.fix !== undefined ? { fix: f.fix } : {}),
+      ...(f.allowedBy !== undefined ? { allowedBy: f.allowedBy } : {}),
       ...(f.file !== undefined ? { file: f.file } : {}),
       ...(f.line !== undefined ? { line: f.line } : {}),
     }
@@ -73,22 +76,28 @@ export function measureReply(
     blocked: [...new Set(r.blocked.map(b => `${ASKED}${short(b, 100)}`))],
     skipped: r.skipped,
   }
-  if (!comparison) return { ...base, findings: compactFindings(r.findings) }
+  const all = (findings: CompactFinding[], more: object = {}) => {
+    // rows an exception covers are reported and not failures: counted apart, and only when there are some
+    const allowed = findings.filter(f => f.allowedBy).length
+    return { ...base, findings, ...(allowed ? { allowed } : {}), ...more }
+  }
+  if (!comparison) return all(compactFindings(r.findings))
   const fresh = new Set(comparison.added.map(f => f.key))
-  return {
-    ...base,
-    findings: [
+  return all(
+    [
       ...compactFindings(r.findings.filter(f => !fresh.has(f.key))),
       ...compactFindings(comparison.added).map(f => ({
         ...f,
         new: true as const,
       })),
     ],
-    fixed: compactFindings(
-      comparison.was.filter(w => w.status === 'fixed').map(w => w.finding),
-    ),
-    unchecked: comparison.was.filter(
-      w => w.status === 'unchecked' || w.status === 'unobservable',
-    ).length,
-  }
+    {
+      fixed: compactFindings(
+        comparison.was.filter(w => w.status === 'fixed').map(w => w.finding),
+      ),
+      unchecked: comparison.was.filter(
+        w => w.status === 'unchecked' || w.status === 'unobservable',
+      ).length,
+    },
+  )
 }

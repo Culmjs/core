@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Layout, Node, SiteDocument } from '../../src/document/index.ts'
 import type { Problem } from '../../src/document/problems.ts'
+import { CLASS_1_CHECKS } from '../../src/document/checkIds.ts'
 import {
+  CLASS,
   FIX,
   findingKey,
   runChecks,
@@ -18,8 +20,13 @@ import type {
   NodeRaw,
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
-import { API_VERSION } from '../../src/registry/index.ts'
-import type { Registry } from '../../src/registry/index.ts'
+import {
+  API_VERSION,
+  createRegistry,
+  insertBlock,
+} from '../../src/registry/index.ts'
+import type { PluginAllow } from '../../src/document/index.ts'
+import type { BlockDef, Registry } from '../../src/registry/index.ts'
 import { checkSiteFont, type SiteFonts } from '../../src/style/fonts.ts'
 import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
 
@@ -2867,5 +2874,194 @@ test('fonts finding: adjacent runs in the same font are read together, so a mark
   assert.deepEqual(
     got([{ text: 'a' }, { text: '̣', style: { font: 'up:thai' } }]),
     [],
+  )
+})
+
+// Plug-in check exceptions: plug-in `k` has a 36 px button block and a card block; plug-in `j` has a button block too.
+const kitBtn: BlockDef = {
+  id: 'kit.btn',
+  version: 1,
+  name: 'Btn',
+  category: 'utility',
+  looks: [
+    {
+      id: 'default',
+      name: 'Default',
+      tree: w('button', 'btn', [], { props: { label: 'Go' } }),
+    },
+  ],
+  settings: [
+    {
+      key: 'label',
+      label: 'Label',
+      type: 'text',
+      actions: [{ do: 'set', path: '$root.props.label' }],
+    },
+  ],
+}
+const kitCard: BlockDef = {
+  ...kitBtn,
+  id: 'kit.card',
+  looks: [
+    {
+      id: 'default',
+      name: 'Default',
+      tree: w('column', 'card', [
+        text('title', 'Title'),
+        text('desc', 'Muted words'),
+      ]),
+    },
+  ],
+  settings: [],
+}
+const jetBtn: BlockDef = { ...kitBtn, id: 'jet.btn' }
+const pluginsWith = (allow: PluginAllow[]): Registry => {
+  const r = createRegistry()
+  const base = {
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build' as const],
+    trust: 'declarative' as const,
+  }
+  r.use({ name: 'k', ...base, blocks: [kitBtn, kitCard], allow })
+  r.use({ name: 'j', ...base, blocks: [jetBtn] })
+  return r
+}
+const inserted = (r: Registry, block: string, id: string): Node => {
+  const x = insertBlock(r, block, 'default', id)
+  assert.ok(x.ok)
+  return x.root
+}
+const tap36 = (id: string) =>
+  nr(id, b(0, 0, 36, 36), { tag: 'a', tap: { w: 36, h: 36 } })
+const phone = (id: string) => layout('phone', 390, [tap36(id)])
+const runWith = (
+  r: Registry,
+  root: Node,
+  layouts: LayoutRaw[],
+  x: Extra = {},
+) => run(layouts, root, { ...x, registry: r, doc: docOf(root) })
+
+test('a tap-target finding on an as-inserted block of a plug-in that allows it is marked allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const root = page(inserted(r, 'kit.btn', 'b1'))
+  const f = runWith(r, root, [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, 'k')
+  // class and key are those of the same finding without the exception, so baselines still match
+  const plain = runWith(pluginsWith([]), root, [phone('b1')])
+  assert.equal(one(plain, 'tap-target').allowedBy, undefined)
+  assert.equal(one(f, 'tap-target').key, one(plain, 'tap-target').key)
+  assert.equal(one(f, 'tap-target').class, 2)
+  // only the named rule: another finding on the same node stays a finding
+  const wide = runWith(r, root, [
+    layout(
+      'phone',
+      390,
+      [nr('b1', b(380, 0, 100, 36))],
+      [{ id: 'b1', by: 90 }],
+    ),
+  ])
+  assert.equal(one(wide, 'off-screen').allowedBy, undefined)
+})
+
+test('a site that uses no plug-in exception marks nothing', () => {
+  const root = page(w('button', 'l1'))
+  const f = run([phone('l1')], root)
+  assert.ok(f.every(x => !('allowedBy' in x)))
+})
+
+test('after a style edit the same finding is not allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const block = inserted(r, 'kit.btn', 'b1')
+  block.style = { base: { gap: 3 } }
+  const f = runWith(r, page(block), [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, undefined)
+})
+
+test('a node added to the block ends the exception', () => {
+  const r = pluginsWith([{ rule: 'contrast', block: 'kit.card', part: 'desc' }])
+  const block = inserted(r, 'kit.card', 'c1')
+  block.children!.push(text('extra', 'More'))
+  const f = runWith(r, page(block), [], {
+    contrast: [contrastRaw('c1.desc')],
+  })
+  assert.equal(one(f, 'contrast').allowedBy, undefined)
+})
+
+test('a text edit keeps the exception', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const block = inserted(r, 'kit.btn', 'b1')
+  block.props!.label = 'Changed'
+  const f = runWith(r, page(block), [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, 'k')
+})
+
+const contrastRaw = (id: string): ContrastRaw => ({
+  id,
+  scheme: 'light',
+  width: 390,
+  ratio: 4.3,
+  large: false,
+  sampled: false,
+})
+
+test('part limits the exception to one node of the block; block limits it to one block', () => {
+  const r = pluginsWith([{ rule: 'contrast', block: 'kit.card', part: 'desc' }])
+  const root = page(inserted(r, 'kit.card', 'c1'))
+  const f = runWith(r, root, [], {
+    contrast: [contrastRaw('c1.desc'), contrastRaw('c1.title')],
+  })
+  const by = Object.fromEntries(
+    f.filter(x => x.check === 'contrast').map(x => [x.nodes[0], x.allowedBy]),
+  )
+  assert.deepEqual(by, { 'c1.desc': 'k', 'c1.title': undefined })
+  // the block root itself is not the part
+  const rootHit = runWith(r, root, [], { contrast: [contrastRaw('c1')] })
+  assert.equal(one(rootHit, 'contrast').allowedBy, undefined)
+  // a block entry names one block: kit.btn is not covered by an entry for kit.card
+  const other = runWith(
+    pluginsWith([{ rule: 'tap-target', block: 'kit.card' }]),
+    page(inserted(pluginsWith([]), 'kit.btn', 'b1')),
+    [phone('b1')],
+  )
+  assert.equal(one(other, 'tap-target').allowedBy, undefined)
+})
+
+test("another plug-in's blocks and plain nodes are not covered", () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const root = page(inserted(r, 'jet.btn', 'b1'), w('button', 'b2'))
+  const f = runWith(r, root, [layout('phone', 390, [tap36('b1'), tap36('b2')])])
+  assert.deepEqual(
+    f.filter(x => x.check === 'tap-target').map(x => [x.nodes[0], x.allowedBy]),
+    [
+      ['b1', undefined],
+      ['b2', undefined],
+    ],
+  )
+})
+
+test('a block whose version is not the registered one is not as inserted, so nothing is allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const block = inserted(r, 'kit.btn', 'b1')
+  block.origin!.version = 0
+  const f = runWith(r, page(block), [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, undefined)
+})
+
+test('class 1 findings are never marked allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const f = runWith(r, page(inserted(r, 'kit.btn', 'b1')), [], {
+    problems: [{ code: 'INVALID_OPERATION', message: 'bad', nodeId: 'b1' }],
+  })
+  assert.ok(f.some(x => x.class === 1))
+  assert.ok(f.every(x => x.class !== 1 || x.allowedBy === undefined))
+})
+
+test('every class 1 rule the registry refuses to allow is class 1 here, and no other', () => {
+  assert.deepEqual(
+    Object.entries(CLASS)
+      .filter(([, c]) => c === 1)
+      .map(([id]) => id),
+    [...CLASS_1_CHECKS],
   )
 })

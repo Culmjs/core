@@ -1433,7 +1433,8 @@ export function createMcpServer(o: McpOptions): Server {
           classes: [1, 2],
         })
         const m = JSON.parse(mr.content[0]!.text) as Obj
-        const findings = (m.findings ?? []) as Obj[]
+        // a finding a plug-in allows is not an issue to repair: the receipt counts it apart
+        const findings = ((m.findings ?? []) as Obj[]).filter(f => !f.allowedBy)
         const issues: Obj[] = []
         for (const f of findings) {
           if (issues.some(i => i.check === f.check)) continue
@@ -1454,6 +1455,7 @@ export function createMcpServer(o: McpOptions): Server {
             : {}),
           roots: sum.roots ?? [],
           issues,
+          ...(m.allowed ? { allowed: m.allowed } : {}),
           ...(findings.length > issues.length || m.cut
             ? { moreIssues: true }
             : {}),
@@ -1511,6 +1513,7 @@ export function createMcpServer(o: McpOptions): Server {
               )
               return jsx.length ? { ...f, jsx } : f
             }),
+            ...(m.allowed ? { allowed: m.allowed } : {}),
             incomplete: m.incomplete,
             blocked: m.blocked,
             ...(m.cursor ? { cursor: m.cursor } : {}),
@@ -1748,6 +1751,7 @@ export function createMcpServer(o: McpOptions): Server {
         }
         const x = measureReply(r, c) as Obj & {
           findings: Obj[]
+          allowed?: number
           fixed?: Obj[]
           incomplete: Obj[]
           blocked: unknown[]
@@ -1759,6 +1763,7 @@ export function createMcpServer(o: McpOptions): Server {
             measured: x.measured,
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
+            ...(x.allowed ? { allowed: x.allowed } : {}),
           },
           rows: [
             ...x.findings.map(finding => ({ finding })),

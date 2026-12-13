@@ -161,3 +161,27 @@ test('distinct messages at one cell stay paired with their matching messages acr
     ],
   )
 })
+
+test('a finding an exception allows keeps allowedBy, and the reply counts the allowed rows apart; with none, nothing is added', () => {
+  const allowed = finding(390, 'light', {
+    check: 'tap-target',
+    nodes: ['b1'],
+    allowedBy: 'k',
+  })
+  const other = finding(390, 'light', { check: 'overflow', nodes: ['b2'] })
+  const r = measureReply(report([allowed, other])) as {
+    findings: { check: string; allowedBy?: string }[]
+    allowed?: number
+  }
+  assert.deepEqual(
+    r.findings.map(f => [f.check, f.allowedBy]),
+    [
+      ['tap-target', 'k'],
+      ['overflow', undefined],
+    ],
+  )
+  assert.equal(r.allowed, 1)
+  const plain = measureReply(report([other]))
+  assert.equal('allowed' in plain, false)
+  assert.equal('allowedBy' in (plain.findings as object[])[0]!, false)
+})

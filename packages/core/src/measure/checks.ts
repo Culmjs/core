@@ -1,4 +1,5 @@
 import type {
+  CheckId,
   FontRef,
   Layout,
   Node,
@@ -9,6 +10,7 @@ import type { Problem } from '../document/problems.ts'
 import { isRequired } from '../document/required.ts'
 import { walk } from '../document/tree.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
+import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
 import { docDesign } from './designDoc.ts'
 import { SAFE_ID, domId } from '../compile/elementsBase.ts'
@@ -79,44 +81,7 @@ export const WIDTH_OF: Record<Layout, number> = {
   phone: 390,
 }
 
-type CheckId =
-  | 'invalid'
-  | 'off-screen'
-  | 'overflow'
-  | 'broken-word'
-  | 'h-scroll'
-  | 'overlap'
-  | 'contrast'
-  | 'tap-target'
-  | 'column'
-  | 'alignment'
-  | 'symmetry'
-  | 'rhythm'
-  | 'empty-band'
-  | 'line-length'
-  | 'heading-order'
-  | 'duplicate-heading'
-  | 'stacked-row'
-  | 'phone-order'
-  | 'shape-covers'
-  | 'shape-complex'
-  | 'raw-colour'
-  | 'unnamed-link'
-  | 'stretched-button'
-  | 'crowded-phone-row'
-  | 'header-edge'
-  | 'hero-bare'
-  | 'orphan-heading'
-  | 'bleed-gutter'
-  | 'all-stacked'
-  | 'no-accent'
-  | 'chrome-as-inserted'
-  | 'side-stripe'
-  | 'gradient-text'
-  | 'glow'
-  | 'emoji-icon'
-  | 'fonts'
-const CLASS: Record<CheckId, 1 | 2 | 3> = {
+export const CLASS: Record<CheckId, 1 | 2 | 3> = {
   invalid: 1,
   'off-screen': 2,
   overflow: 2,
@@ -1337,5 +1302,38 @@ export function runChecks(input: Input): Finding[] {
       !out.some(f => f.check === 'header-edge' && f.nodes[0] === h.nodes[0])
     )
       pushDoc(h)
+  allowByPlugin(out, trees, input.registry)
   return out
+}
+
+/**
+ * Marks the findings a plug-in allows: the first node of the finding lies in a block of that plug-in (below the nearest node with an
+ * origin), its `rule` and `part` match an entry of `registry.allowed`, and the block's root is still as inserted. Class 1 never.
+ */
+function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
+  const rootOf = new Map<string, Node>()
+  const mark = (n: Node, r?: Node) => {
+    const root = n.origin ? n : r
+    if (root) rootOf.set(n.id, root)
+    for (const c of n.children ?? []) mark(c, root)
+  }
+  for (const t of trees) mark(t)
+  const asIs = new Map<Node, boolean>()
+  for (const f of out) {
+    const id = f.nodes[0]
+    const root = id === undefined ? undefined : rootOf.get(id)
+    const block = root?.origin?.block
+    const by = block && registry.pluginOf(block)
+    if (!root || !by || f.class === 1) continue
+    const hit = registry
+      .allowed(block)
+      .some(
+        a =>
+          a.rule === f.check &&
+          (a.part === undefined || id === `${root.id}.${a.part}`),
+      )
+    if (!hit) continue
+    if (!asIs.has(root)) asIs.set(root, isAsInserted(registry, root))
+    if (asIs.get(root)) f.allowedBy = by
+  }
 }

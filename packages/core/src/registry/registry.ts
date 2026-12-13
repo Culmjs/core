@@ -1,7 +1,9 @@
+import { CHECK_IDS, CLASS_1_CHECKS } from '../document/checkIds.ts'
 import { KINDS } from '../document/index.ts'
 import type {
   KindSpec,
   Look,
+  PluginAllow,
   PluginStyles,
   SiteStyles,
 } from '../document/index.ts'
@@ -35,6 +37,11 @@ export type Plugin = Declaration & {
   styles?: PluginStyles
   /** Looks (themes) that set this plug-in's colours and shadows. Each id starts with the namespace and a hyphen, so a plug-in that ships looks declares `styles.namespace`. A site picks one with `setLook`. */
   looks?: Look[]
+  /**
+   * Check rules this plug-in's own blocks may break while still as inserted, for example `{rule:'tap-target'}` for 36 px buttons. `culm check`
+   * still reports such a finding, marked as allowed by the plug-in, and does not fail on it. Never a class 1 rule; `contrast` names a block and a part.
+   */
+  allow?: PluginAllow[]
   /**
    * Experimental. Finished script text that runs in every visitor's browser on pages with tools. Only a plug-in that runs in the
    * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
@@ -81,6 +88,10 @@ export type Registry = {
   styles(): Pick<SiteStyles, 'colors' | 'shadows'>
   /** The looks every registered plug-in ships, in registration order. */
   looks(): Look[]
+  /** The name of the plug-in that registered a block. */
+  pluginOf(blockId: string): string | undefined
+  /** The exceptions that cover a block: its plug-in's entries for every block of it and for this one. */
+  allowed(blockId: string): PluginAllow[]
   /** Each registered plug-in's name and version, in name order. */
   plugins(): { name: string; version: number }[]
 }
@@ -126,6 +137,8 @@ export function createRegistry({
   const styleColors: SiteStyles['colors'] = []
   const styleShadows: SiteStyles['shadows'] = []
   const looks = new Map<string, Look>()
+  const owners = new Map<string, string>()
+  const allows = new Map<string, PluginAllow[]>()
 
   // Collects a plug-in's entries, refusing a name taken in `into`, in the core kinds, or earlier in the same plug-in.
   function stage<T>(
@@ -271,6 +284,48 @@ export function createRegistry({
     return add
   }
 
+  // A plug-in's check exceptions: known rules that are not class 1, on blocks the plug-in declares.
+  function stageAllow(p: Plugin, plugin: string): PluginAllow[] {
+    const field: unknown = p.allow
+    if (field === undefined) return []
+    const refuse = (why: string): never => {
+      throw new Error(`Plug-in "${plugin}": ${why}`)
+    }
+    if (!Array.isArray(field)) return refuse('its allow must be a list.')
+    const declared = new Set((p.blocks ?? []).map(x => x.id))
+    return field.map(x => {
+      if (!isObj(x)) return refuse('an allow entry must be an object.')
+      if (Object.keys(x).some(k => !['rule', 'block', 'part'].includes(k)))
+        return refuse('an allow entry may hold only rule, block and part.')
+      const { rule, block, part } = x
+      if (
+        typeof rule !== 'string' ||
+        (block !== undefined && typeof block !== 'string') ||
+        (part !== undefined && typeof part !== 'string')
+      )
+        return refuse("an allow entry's rule, block and part must be text.")
+      if (!(CHECK_IDS as readonly string[]).includes(rule))
+        return refuse(`allow names the unknown rule "${rule}".`)
+      if ((CLASS_1_CHECKS as readonly string[]).includes(rule))
+        return refuse(
+          `allow "${rule}" is a class 1 rule, which cannot be allowed.`,
+        )
+      if (block !== undefined && !declared.has(block))
+        return refuse(
+          `allow names the block "${block}", which it does not declare.`,
+        )
+      if (rule === 'contrast' && (block === undefined || part === undefined))
+        return refuse('allow "contrast" must name a block and a part.')
+      if (part !== undefined && block === undefined)
+        return refuse(`allow "${rule}" names a part, which needs a block.`)
+      return {
+        rule: rule as PluginAllow['rule'],
+        ...(block !== undefined && { block }),
+        ...(part !== undefined && { part }),
+      }
+    })
+  }
+
   return {
     get gpu() {
       return authority?.capability
@@ -365,7 +420,10 @@ export function createRegistry({
       const script = stageToolScript(p, d)
       const look = stageStyles(p, name)
       const shipped = stageLooks(p, name, look?.namespace)
+      const allow = stageAllow(p, name)
       plugins.set(name, version)
+      allows.set(name, allow)
+      for (const id of b.keys()) owners.set(id, name)
       if (look) {
         namespaces.set(look.namespace, name)
         styleColors.push(...look.styles.colors)
@@ -399,6 +457,13 @@ export function createRegistry({
     toolScript: () => toolScript,
     styles: () => ({ colors: [...styleColors], shadows: [...styleShadows] }),
     looks: () => structuredClone([...looks.values()]),
+    pluginOf: id => owners.get(id),
+    allowed: id =>
+      structuredClone(
+        (allows.get(owners.get(id) ?? '') ?? []).filter(
+          a => a.block === undefined || a.block === id,
+        ),
+      ),
     plugins: () =>
       [...plugins]
         .map(([name, version]) => ({ name, version }))
