@@ -412,6 +412,27 @@ test('a describe whose head is refused as stale leaves the marker of a read that
   assert.equal(w.error, false, JSON.stringify(w.json))
 })
 
+test('a describe whose reply cannot be built is not a read of the edit it named', async () => {
+  const { options, insert, hand, n } = await withHistory()
+  await hand()
+  // the compact profile redacts the document it shows: one that throws leaves an error and no read
+  const call = await connectClient(
+    createMcpServer({
+      ...options,
+      jsonOps: true,
+      redact: () => {
+        throw new Error('redaction failed')
+      },
+    }),
+  )
+  // the same folder, as another session's: its first describe names the edit and fails
+  const failed = await call('describe')
+  assert.equal(failed.error, true, JSON.stringify(failed.json))
+  const w = await call('write', { baseRevision: n + 1, ...insert('two') })
+  assert.equal(w.error, true, JSON.stringify(w.json))
+  assert.match(w.json.problems[0].message, OUTSIDE)
+})
+
 test('of two describes under way together, the newer head is the marker whichever finishes first', async () => {
   const { options, call, insert, hand, n } = await withHistory()
   const gate = () => {
@@ -444,6 +465,59 @@ test('of two describes under way together, the newer head is the marker whicheve
   assert.equal((await second).json.revision, n + 2)
   const w = await call('write', { baseRevision: n + 2, ...insert('two') })
   assert.equal(w.error, false, JSON.stringify(w.json))
+})
+
+test('a commit that finishes during the final scan is a stale error, with and without a history, and a folder nobody commits to is not', async () => {
+  const history = await withHistory()
+  // the folder has a history: a commit records its head and removes its journal while the last scan runs, and no file it read has changed
+  const head = join(history.dir, '.culm/head')
+  const was = await readFile(head, 'utf8')
+  // an unchanged folder is no conflict
+  assert.equal((await history.call('describe')).error, false)
+  assert.equal(
+    (await history.call('measure', { pages: ['menu'] })).error,
+    false,
+  )
+  for (const tool of ['describe', 'measure', 'build'] as const) {
+    history.pause.media = () => writeFile(head, `${Number(was) + 1}\n`)
+    const r = await history.call(
+      tool,
+      tool === 'measure' ? { pages: ['menu'] } : {},
+    )
+    await writeFile(head, was)
+    assert.equal(r.error, true, `${tool}: ${JSON.stringify(r.json)}`)
+    assert.equal(r.json.problems[0].message, SENTENCE)
+  }
+  // no history: the first commit creates the head while the last scan runs
+  const bare = await open(true)
+  const created = join(bare.dir, '.culm/head')
+  bare.pause.media = async () => {
+    await mkdir(join(bare.dir, '.culm'), { recursive: true })
+    await writeFile(created, '1\n')
+  }
+  const r = await bare.call('describe')
+  await rm(join(bare.dir, '.culm'), { recursive: true, force: true })
+  assert.equal(r.error, true, JSON.stringify(r.json))
+  assert.equal(r.json.problems[0].message, SENTENCE)
+  assert.equal((await bare.call('describe')).error, false)
+})
+
+test('a real commit by another server during the reads is a stale error, and the next run reads the folder after it', async () => {
+  const a = await open(true)
+  const b = await open(true, a.dir)
+  const rev = (await b.call('describe')).json.revision as number
+  a.pause.media = async () => {
+    const w = await b.call('write', {
+      baseRevision: rev,
+      page: 'home',
+      ops: [{ op: 'insert', node: { kind: 'text', id: 'late', text: 'late' } }],
+    })
+    assert.equal(w.error, false, JSON.stringify(w.json))
+  }
+  const stale = await a.call('measure', { pages: ['menu'] })
+  assert.equal(stale.error, true, JSON.stringify(stale.json))
+  assert.equal(stale.json.problems[0].message, SENTENCE)
+  assert.equal((await a.call('measure', { pages: ['menu'] })).error, false)
 })
 
 test('the limits op moves the ceiling that measure, describe and build read', async () => {
