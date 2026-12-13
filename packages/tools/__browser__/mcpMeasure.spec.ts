@@ -50,7 +50,8 @@ test('MCP measure on a folder with an image and a catalogue font equals culm che
   const r = await call('measure')
   assert.equal(r.error, false, JSON.stringify(r.json))
   assert.deepEqual(r.json.blocked, [])
-  assert.equal('build' in r.json, false)
+  // the reply names the build it measured: the one `culm check` measured
+  assert.equal(r.json.build, checked.build)
   assert.equal(r.json.measured, checked.measured.length)
   assert.ok(r.json.findings.length <= checked.findings.length)
   assert.equal(

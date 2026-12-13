@@ -1100,7 +1100,7 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   const d = (await call('describe')).json
   assert.equal(w.json.revision, d.revision)
   // the server reads the new ceiling from here, and so does a server opened on the folder afterwards
-  assert.equal(options.limits?.css, 24000)
+  assert.equal(d.ceilings.page.css, 24000)
   const reopened = await connectClient(
     createMcpServer(await folderMcpOptions(dir, await openProject(dir))),
   )

@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import type { Allow } from '@culmjs/core/ops'
-import { buildFiles, buildSite } from '../build/bundle.ts'
-import { readAsset } from '../folder/files.ts'
+import { buildSite, staleRead } from '../build/bundle.ts'
+import { media, readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
 import { editFile, parseFile } from '../folder/jsonc.ts'
 import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
+import type { Loaded } from '../folder/load.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import { fileStore } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
@@ -19,6 +20,7 @@ import {
 } from '../packages/agent.ts'
 import { isObj } from '../shared.ts'
 import { lockPackages, protect, toolsOnGuard } from './protect.ts'
+import type { FolderSnapshot } from './snapshot.ts'
 
 /**
  * The options `culm mcp` serves a folder with. The map and the data are read again whenever the store reads the folder, so a later
@@ -71,10 +73,13 @@ export async function folderMcpOptions(
     return packageLock(op, doc, head)
   }
   let data = loaded.data
+  /** What the store read for each head it handed out, so a request that holds a head's document gets the files that document was read from. */
+  const reads = new WeakMap<SiteDocument, Loaded>()
   const store = await fileStore(cwd, project.registry, {
     onHead(now) {
       map = now.map
       data = now.data
+      if (now.doc) reads.set(now.doc, now)
       if (now.doc) authored = packageNames(now.doc, now.map)
       // Installed plugins and their registry are fixed for this MCP session.
       // A later opt-out must not leave that registry's GPU grant usable.
@@ -117,16 +122,40 @@ export async function folderMcpOptions(
     cwd,
     images: project.config.images,
     executable,
-    // the files `culm build` hashes, read for each measure: the build identity of the document measured, with the held fonts it measured (read afresh when none is given)
-    files: async (
-      doc: SiteDocument,
-      held?: Awaited<ReturnType<typeof readHeld>>,
-    ) =>
-      buildFiles(
-        { ...project, held: held ?? (await readHeld(cwd)) },
-        doc,
-        data,
-      ),
+    // one read of the folder for a head: what a measure, a render, a describe and a build work from, so they cannot see two states of it
+    async snapshot(h: {
+      revision: number
+      doc: SiteDocument
+    }): Promise<FolderSnapshot | { problems: Problem[] }> {
+      const read = reads.get(h.doc)
+      // the ceilings that revision was judged with, read before the files: a culm.json changed since is a stale read below
+      const limits = await store.limitsAt?.('site', h.revision)
+      const now = await openProject(cwd)
+      const { hashes } = await media(cwd)
+      // the files this head was read from, and the files as they are now, must be the same set; a head of a store the caller swapped in
+      // was not read by this one, so it has no read to compare and the project as just read stands for it
+      if (
+        read &&
+        (read.files.length !== now.loaded.files.length ||
+          read.files.some(
+            (f, i) =>
+              f.path !== now.loaded.files[i]!.path ||
+              f.sha256 !== now.loaded.files[i]!.sha256,
+          ))
+      )
+        return { problems: [staleRead] }
+      const css = limits ?? now.config.limits
+      return {
+        revision: h.revision,
+        doc: h.doc,
+        data: (read ?? now.loaded).data,
+        ...(css ? { limits: css } : {}),
+        ...(now.config.favicon ? { favicon: now.config.favicon } : {}),
+        held: now.held,
+        hashes,
+        project: now,
+      }
+    },
     // a Google family or generated image a batch names is fetched once into fonts/ or assets/gen/ (hosts are a parameter for fake tests)
     fetch: (
       ops: unknown[],
@@ -212,15 +241,16 @@ export async function folderMcpOptions(
             ]),
       }
     },
-    ...(project.config.limits ? { limits: project.config.limits } : {}),
-    ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
     assets: (p: string) => readAsset(cwd, p),
     // a problem the store already located stays as it is
     locate: <P extends Problem>(p: P): P =>
       (p as { file?: string }).file ? p : (map.locateProblem(p) as P),
     pageFile: (id: string) => map.pageFile(id),
-    // the folder may have changed since the server started
-    build: async () => buildSite(await openProject(cwd)),
+    // a request's snapshot is what is built; with none, the folder as it is now
+    build: async (s?: FolderSnapshot) =>
+      s
+        ? buildSite(s.project, undefined, { hashes: s.hashes })
+        : buildSite(await openProject(cwd)),
     // copies the package and returns its facts; nothing the agent can reach approves it. Fetching runs with the host's network and npm
     // credentials, so only a local caller gets it; for a remote one the tool is not offered
     ...(where.local

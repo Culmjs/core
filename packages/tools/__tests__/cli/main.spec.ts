@@ -374,6 +374,96 @@ test('mcp --full passes protect: setRequired null through the tool is refused', 
   }
 })
 
+/** `culm mcp` as its own process, with no Chrome: a measure is incomplete, and still names the build it was of. */
+async function mcpOver(dir: string, ...args: string[]) {
+  const client = new Client({ name: 't', version: '0' })
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: childArgs('mcp', '--chrome', '/nonexistent/chrome', ...args),
+      cwd: dir,
+      stderr: 'ignore',
+    }),
+  )
+  const call = async (name: string, a: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: a })
+    const text = (r.content as { text: string }[])[0]!.text
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { error: r.isError === true, json: JSON.parse(text) as any }
+  }
+  return { call, close: () => client.close() }
+}
+type McpCall = Awaited<ReturnType<typeof mcpOver>>['call']
+
+/** What a measure and a build of the folder say they are of; they must say the same. */
+async function sameBuild(call: McpCall) {
+  const m = await call('measure', { pages: ['menu'] })
+  assert.equal(m.error, false, JSON.stringify(m.json))
+  const b = await call('build')
+  assert.equal(b.error, false, JSON.stringify(b.json))
+  assert.match(m.json.build, /^[0-9a-f]{64}$/)
+  assert.equal(m.json.build, b.json.build)
+  return b.json.build as string
+}
+const editIn = async (dir: string, file: string, from: string, to: string) =>
+  writeFile(
+    join(dir, file),
+    (await readFile(join(dir, file), 'utf8')).replace(from, to),
+  )
+
+for (const args of [[], ['--full']]) {
+  test(`mcp${args.length ? ' --full' : ''}: measure identity equals build identity after a row, a limit and an asset change`, async () => {
+    const dir = await copyFixture('site-basic')
+    const { call, close } = await mcpOver(dir, ...args)
+    try {
+      const first = await sameBuild(call)
+      await editIn(dir, 'data/menu.json', 'Sourdough', 'Rye')
+      const row = await sameBuild(call)
+      assert.notEqual(row, first)
+      // the ceiling is not part of the identity: it is what describe says, and what the build is judged by
+      await writeFile(
+        join(dir, 'culm.json'),
+        JSON.stringify({ plugins: [], out: 'dist', limits: { css: 30000 } }),
+      )
+      assert.equal((await call('describe')).json.ceilings.page.css, 30000)
+      assert.equal(await sameBuild(call), row)
+      await mkdir(join(dir, 'assets'), { recursive: true })
+      await writeFile(
+        join(dir, 'assets/loaf.svg'),
+        '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      )
+      const asset = await sameBuild(call)
+      assert.notEqual(asset, row)
+    } finally {
+      await close()
+    }
+  })
+}
+
+test('mcp: two servers on one folder name the build the folder has now', async () => {
+  const dir = await copyFixture('site-basic')
+  const a = await mcpOver(dir)
+  const b = await mcpOver(dir, '--full')
+  try {
+    const first = await sameBuild(a.call)
+    assert.equal(await sameBuild(b.call), first)
+    await editIn(dir, 'data/menu.json', 'Sourdough', 'Rye')
+    await writeFile(
+      join(dir, 'culm.json'),
+      JSON.stringify({ plugins: [], out: 'dist', limits: { css: 30000 } }),
+    )
+    // each reads what the other cannot have told it
+    const now = await sameBuild(b.call)
+    assert.notEqual(now, first)
+    assert.equal(await sameBuild(a.call), now)
+    assert.equal((await a.call('describe')).json.ceilings.page.css, 30000)
+    assert.equal((await b.call('describe')).json.ceilings.page.css, 30000)
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
 test('an unknown command and a missing argument: exit 2 and the usage text', async () => {
   const dir = await copyFixture('site-basic')
   for (const args of [

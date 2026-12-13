@@ -1,0 +1,264 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createMcpServer } from '../../src/mcp/server.ts'
+import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
+import { openProject } from '../../src/folder/project.ts'
+import { copyFixture } from '../fixtures.ts'
+import { connectClient } from './serve.ts'
+
+/** A browser that finds nothing wrong with a page and keeps the HTML each page was served, by path. */
+const capturing = () => {
+  const html: Record<string, string> = {}
+  let serve: ((url: string) => Promise<unknown>) | undefined
+  const page = {
+    close: async () => {},
+    blocked: [] as string[],
+    errors: [] as string[],
+    setViewport: async () => {},
+    setScheme: async () => {},
+    setReducedMotion: async () => {},
+    setTouch: async () => {},
+    pointer: async () => {},
+    tab: async () => {},
+    setScripts: async () => {},
+    unblock: async () => {},
+    answer: async (f: typeof serve) => {
+      serve = f
+    },
+    goto: async (url: string) => {
+      const a = (await serve?.(url)) as { body?: string } | undefined
+      if (typeof a?.body === 'string') html[new URL(url).pathname] = a.body
+      return { ok: true }
+    },
+    screenshot: async () => new Uint8Array(),
+    capture: async () => new Uint8Array([1, 2, 3]),
+    evaluate: async (expr: string) => {
+      const m = /\)\(document, window, (\d+)\)$/.exec(expr)
+      if (m) return { width: +m[1]!, docWidth: +m[1]!, nodes: [], wide: [] }
+      return expr.includes('fonts.ready') ? true : []
+    },
+  }
+  return {
+    html,
+    browser: {
+      version: 'Fake/1',
+      newPage: async () => page,
+      close: async () => {},
+    } as never,
+  }
+}
+
+/** A server over the folder the way `culm mcp` serves it (`--full` when `jsonOps` is false), and what its browser was served. */
+async function open(jsonOps: boolean, dir?: string) {
+  dir ??= await copyFixture('site-basic')
+  const { html, browser } = capturing()
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    { jsonOps, browser },
+  )
+  const call = await connectClient(createMcpServer(options))
+  return { dir, options, call, html }
+}
+type Call = Awaited<ReturnType<typeof open>>['call']
+
+const edit = async (dir: string, file: string, from: string, to: string) => {
+  const text = await readFile(join(dir, file), 'utf8')
+  assert.ok(text.includes(from), `${file} holds ${from}`)
+  await writeFile(join(dir, file), text.replace(from, to))
+}
+const setCss = (dir: string, css: number) =>
+  writeFile(
+    join(dir, 'culm.json'),
+    JSON.stringify({ plugins: [], out: 'dist', limits: { css } }),
+  )
+const built = (dir: string, page: string) =>
+  readFile(join(dir, 'dist', page, 'index.html'), 'utf8')
+/** The measured page carries `data-id` on each node so a finding can name it; the built page does not. Nothing else differs. */
+const plain = (h: string | undefined) =>
+  (h ?? '').replace(/ data-id="[^"]*"/g, '')
+const SENTENCE = 'The folder changed while it was read; run it again.'
+
+// site-basic's home page is 2,945 B of CSS: 2944 puts it, and only it, over
+const LOW = 2944
+
+for (const jsonOps of [true, false]) {
+  const profile = jsonOps ? 'culm mcp' : 'culm mcp --full'
+
+  test(`measure, render and build use one snapshot after a row change (${profile})`, async () => {
+    const { dir, call, html } = await open(jsonOps)
+    await edit(dir, 'data/menu.json', 'Sourdough', 'NewRow1')
+    const m = await call('measure', { pages: ['menu'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+    assert.ok(html['/menu']!.includes('NewRow1'))
+    const b = await call('build')
+    assert.equal(b.error, false, JSON.stringify(b.json))
+    assert.equal(plain(html['/menu']), await built(dir, 'menu'))
+    assert.equal(m.json.build, b.json.build)
+    // the next row change is the next measure, and the render serves it too
+    await edit(dir, 'data/menu.json', 'NewRow1', 'NewRow2')
+    delete html['/menu']
+    const r = await call('render', { page: 'menu', out: 'shots/menu.png' })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+    assert.ok(
+      Object.values(html).some(h => h.includes('NewRow2')),
+      'the render served the row as it is now',
+    )
+    await call('measure', { pages: ['menu'] })
+    const b2 = await call('build')
+    assert.equal(plain(html['/menu']), await built(dir, 'menu'))
+    assert.ok(html['/menu']!.includes('NewRow2'))
+    assert.notEqual(b2.json.build, b.json.build)
+  })
+
+  test(`measure, render and build use one snapshot after a limit change by hand (${profile})`, async () => {
+    const { dir, call } = await open(jsonOps)
+    const before = (await call('describe')).json.ceilings.page.css
+    assert.notEqual(before, LOW)
+    await setCss(dir, LOW)
+    assert.equal((await call('describe')).json.ceilings.page.css, LOW)
+    const m = await call('measure', { pages: ['home'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+    const over = m.json.findings.filter((f: { message: string }) =>
+      /CSS/i.test(f.message),
+    )
+    assert.equal(over.length, 1, JSON.stringify(m.json))
+    const b = await call('build')
+    assert.equal(b.error, true, JSON.stringify(b.json))
+    assert.ok(
+      b.json.problems.some(
+        (p: { message: string }) => p.message === over[0].message,
+      ),
+      `${JSON.stringify(b.json.problems)} vs ${over[0].message}`,
+    )
+    // raised again, the finding and the refusal both go
+    await setCss(dir, 30000)
+    assert.equal((await call('describe')).json.ceilings.page.css, 30000)
+    const again = await call('measure', { pages: ['home'] })
+    assert.equal(
+      again.json.findings.filter((f: { message: string }) =>
+        /CSS/i.test(f.message),
+      ).length,
+      0,
+    )
+    assert.equal((await call('build')).error, false)
+  })
+
+  test(`measure, render and build use one snapshot after an asset is added (${profile})`, async () => {
+    const { dir, call } = await open(jsonOps)
+    const one = await call('measure', { pages: ['menu'] })
+    const b1 = await call('build')
+    assert.equal(one.json.build, b1.json.build)
+    await mkdir(join(dir, 'assets'))
+    await writeFile(
+      join(dir, 'assets/loaf.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    )
+    const two = await call('measure', { pages: ['menu'] })
+    const b2 = await call('build')
+    assert.equal(b2.error, false, JSON.stringify(b2.json))
+    assert.notEqual(two.json.build, one.json.build)
+    assert.equal(two.json.build, b2.json.build)
+  })
+
+  test(`two clients on one folder see each other's limit and row change (${profile})`, async () => {
+    const a = await open(jsonOps)
+    const b = await open(jsonOps, a.dir)
+    await setCss(a.dir, LOW)
+    assert.equal((await b.call('describe')).json.ceilings.page.css, LOW)
+    await edit(a.dir, 'data/menu.json', 'Sourdough', 'NewRow1')
+    const m = await b.call('measure', { pages: ['menu'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+    assert.ok(b.html['/menu']!.includes('NewRow1'))
+    await setCss(a.dir, 30000)
+    const built = await a.call('build')
+    assert.equal(built.error, false, JSON.stringify(built.json))
+    assert.equal(
+      (await b.call('measure', { pages: ['menu'] })).json.build,
+      built.json.build,
+    )
+  })
+
+  test(`a change during the read is a stale error, not mixed content (${profile})`, async () => {
+    const { dir, options, call, html } = await open(jsonOps)
+    const head = options.store.head.bind(options.store)
+    let arm: (() => Promise<void>) | undefined
+    options.store.head = async s => {
+      const h = await head(s)
+      const go = arm
+      arm = undefined
+      await go?.()
+      return h
+    }
+    let row = 'Sourdough'
+    const change = () => {
+      const was = row
+      row = `${row}x`
+      return edit(dir, 'data/menu.json', was, row)
+    }
+    const stale = (r: Awaited<ReturnType<Call>>) => {
+      assert.equal(r.error, true, JSON.stringify(r.json))
+      assert.equal(r.json.problems[0].code, 'REVISION_CONFLICT')
+      assert.equal(r.json.problems[0].message, SENTENCE)
+    }
+    for (const [name, args] of [
+      ['measure', { pages: ['menu'] }],
+      ['render', { page: 'menu', out: 'shots/menu.png' }],
+      ['describe', {}],
+      ['build', {}],
+    ] as const) {
+      arm = change
+      for (const k of Object.keys(html)) delete html[k]
+      stale(await call(name, args))
+      assert.deepEqual(html, {}, `${name} served nothing`)
+    }
+    // run again, it reads the folder as it is now
+    const m = await call('measure', { pages: ['menu'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+  })
+
+  test(`a spread options object still measures the live row (${profile})`, async () => {
+    const dir = await copyFixture('site-basic')
+    const options = await folderMcpOptions(dir, await openProject(dir))
+    const { html, browser } = capturing()
+    const call = await connectClient(
+      createMcpServer({ ...options, jsonOps, browser }),
+    )
+    await edit(dir, 'data/menu.json', 'Sourdough', 'NewRow1')
+    const m = await call('measure', { pages: ['menu'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+    assert.ok(html['/menu']!.includes('NewRow1'))
+  })
+}
+
+test('the limits op moves the ceiling that measure, describe and build read', async () => {
+  const { dir, call, html } = await open(true)
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const w = await call('write', {
+    baseRevision: first.json.revision,
+    ops: [{ op: 'limits', css: LOW }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.equal((await call('describe')).json.ceilings.page.css, LOW)
+  const m = await call('measure', { pages: ['home'] })
+  assert.equal(
+    m.json.findings.filter((f: { message: string }) => /CSS/i.test(f.message))
+      .length,
+    1,
+    JSON.stringify(m.json),
+  )
+  assert.equal((await call('build')).error, true)
+  assert.ok(html['/']!.length > 0)
+  assert.equal(
+    await readFile(join(dir, 'culm.json'), 'utf8').then(t =>
+      t.includes(String(LOW)),
+    ),
+    true,
+  )
+})

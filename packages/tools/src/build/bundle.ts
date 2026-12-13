@@ -76,8 +76,10 @@ export async function buildFiles(
   },
   doc: SiteDocument,
   data: Loaded['data'],
+  // the media of the snapshot a request works from; read now when none is given
+  given?: { path: string; sha256: string }[],
 ) {
-  const { hashes } = await media(project.dir)
+  const hashes = given ?? (await media(project.dir)).hashes
   const site = compileSite(doc, siteOptions(project, hashes, data))
   return [
     ...hashed(site.files, hashes, project.held.fonts),
@@ -131,6 +133,18 @@ async function outRefused(dir: string, target: string): Promise<boolean> {
   }
   return false
 }
+
+/** A folder that changed while a request read it: nothing was used, and the request is to be made again. */
+export const staleRead: Located = {
+  code: 'REVISION_CONFLICT',
+  message: 'The folder changed while it was read; run it again.',
+}
+const sameMedia = (
+  a: { path: string; sha256: string }[],
+  b: { path: string; sha256: string }[],
+) =>
+  a.length === b.length &&
+  a.every((h, i) => h.path === b[i]!.path && h.sha256 === b[i]!.sha256)
 
 const bad = (message: string, extra: Partial<Located> = {}): Located => ({
   code: 'INVALID_DOCUMENT',
@@ -489,6 +503,8 @@ export async function buildPreflight(
 export async function buildSite(
   project: Project,
   out?: string,
+  // the media the caller's snapshot hashed: a build that finds others refuses, as nothing it was asked to build is on disk any more
+  opts?: { hashes?: { path: string; sha256: string }[] },
 ): Promise<
   | {
       ok: true
@@ -520,6 +536,8 @@ export async function buildSite(
     media: media_,
   } = await buildPreflight(project, { out: target })
   const held = packagesOf(registry)
+  if (opts?.hashes && !sameMedia(hashes, opts.hashes))
+    return { ok: false, problems: [staleRead] }
   if (problems.length) return { ok: false, problems }
   // the copied set; the hashed set adds each used font's font.json
   const sent = shipped(site.files, hashes)

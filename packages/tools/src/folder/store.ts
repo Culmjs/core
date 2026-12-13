@@ -285,7 +285,7 @@ export async function writeAtomic(
  * `commit` refuses with SOURCE_CONFLICT (and the problems) when `fileEdits` cannot make an edit, and with REVISION_CONFLICT (and
  * the problems) when the folder does not load or `.culm/` is damaged. A restore of a revision the store holds writes that revision's
  * files back as they were; any other change is planned by `fileEdits`.
- * ponytail: a reader does not take the lock, so it can see a folder halfway through a commit; take it for reads if that matters.
+ * A reader does not take the lock, so `head` can see a folder halfway through a commit. A measure, render, describe or build does not rely on it: `folderMcpOptions` hands each a snapshot, which reads the folder again and refuses (`REVISION_CONFLICT`) when its files are not the head's.
  */
 /** A commit that also writes one file of the server's own, edited from its text under the lock (`undefined`: the text cannot take the edit, and nothing is written). */
 type OwnCommit = Parameters<SiteStore['commit']>[1] & {

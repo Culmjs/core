@@ -53,7 +53,8 @@ import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
-import { unheldFonts } from '../build/bundle.ts'
+import { buildFiles, unheldFonts } from '../build/bundle.ts'
+import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
 import {
   findNodes,
@@ -108,7 +109,12 @@ export type McpOptions = {
   ): ReturnType<typeof fetchFor>
   /** Folder sites: what the folder holds (fonts), read again for each measure. */
   held?(): ReturnType<typeof readHeld>
-  /** Folder sites: the ceilings culm.json moves. */
+  /** Folder sites: one read of the folder for a head (its rows, ceilings, favicon, held fonts and file hashes), or `{problems}` when the folder changed while it was read. Measure, render, describe and build work from it. Absent: they read the options below. */
+  snapshot?(h: {
+    revision: number
+    doc: SiteDocument
+  }): Promise<FolderSnapshot | { problems: Problem[] }>
+  /** The ceilings culm.json moves, for a host with no `snapshot`. */
   limits?: Limits
   /** Folder sites: writes `limits.css` into culm.json (comments kept) and answers ok. Absent: the `limits` op is refused with UNSUPPORTED_CAPABILITY. */
   setLimits?(
@@ -127,8 +133,10 @@ export type McpOptions = {
   >
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
-  /** Absent: `build` returns UNSUPPORTED_CAPABILITY. */
-  build?(): Promise<
+  /** Absent: `build` returns UNSUPPORTED_CAPABILITY. Given the request's snapshot, it builds that. */
+  build?(
+    s?: FolderSnapshot,
+  ): Promise<
     { ok: true; manifest: Manifest } | { ok: false; problems: Problem[] }
   >
   folder?: boolean
@@ -782,6 +790,15 @@ export function createMcpServer(o: McpOptions): Server {
   /** The limits a revision was judged with, when the store keeps them per revision; else the ones this server was given. */
   const limitsOf = async (revision: number) =>
     (await store.limitsAt?.(site, revision)) ?? o.limits
+  /** The one read of the folder a request works from: a refusal, the snapshot, or nothing for a host without a folder (its options are read as they are). */
+  const snapshotOf = async (h: {
+    revision: number
+    doc: SiteDocument
+  }): Promise<FolderSnapshot | Result | undefined> => {
+    if (!o.snapshot) return undefined
+    const s = await o.snapshot({ revision: h.revision, doc: h.doc })
+    return 'problems' in s ? fail(s.problems) : s
+  }
   const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
     if (reading)
@@ -890,6 +907,10 @@ export function createMcpServer(o: McpOptions): Server {
         name,
         npmVersion,
       }))
+      // the raw head, never the redacted one: the snapshot is of the document that was read
+      const snap = await snapshotOf(h)
+      if (snap && 'content' in snap) return snap
+      const css = (snap ? snap.limits : o.limits)?.css
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
         page: {
@@ -897,7 +918,7 @@ export function createMcpServer(o: McpOptions): Server {
           depth: registry.limits.depth,
           appScripts: registry.limits.appScripts,
           // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
-          ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
+          ...(css === undefined ? {} : { css }),
         },
         nodes: MAX_NODES,
         treeDepth: registry.limits.depth,
@@ -1685,25 +1706,32 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
       if (a.cursor === undefined) {
-        const held = o.held ? await o.held() : undefined
+        const s = await snapshotOf(h)
+        if (s && 'content' in s) return s
+        const held = s ? s.held : o.held ? await o.held() : undefined
         // as `culm build` refuses it: the findings would not say the font cannot load
         const unheld =
           held && unheldFonts({ doc: h.doc, files: [] }, held.fonts)
         if (unheld?.length) return fail(unheld)
-        const limits = await limitsOf(h.revision)
+        const limits = s ? s.limits : await limitsOf(h.revision)
+        const favicon = s ? s.favicon : o.favicon
         const input = {
           registry,
-          data: o.data,
+          data: s ? s.data : o.data,
           ...(a.pages ? { pages: a.pages as string[] } : {}),
           ...(a.widths ? { widths: a.widths as number[] } : {}),
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
-          ...(o.files ? { files: await o.files(h.doc, held) } : {}),
+          ...(s
+            ? { files: await buildFiles(s.project, s.doc, s.data, s.hashes) }
+            : o.files
+              ? { files: await o.files(h.doc, held) }
+              : {}),
           ...(held ? held : {}),
           ...(limits ? { limits } : {}),
-          ...(o.favicon ? { favicon: o.favicon } : {}),
+          ...(favicon ? { favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
         }
         const m =
@@ -1753,6 +1781,8 @@ export function createMcpServer(o: McpOptions): Server {
           key,
           meta: {
             revision: x.revision,
+            // the build this measure was of: what `build` names when it builds the same folder
+            ...(r.build ? { build: r.build } : {}),
             measured: x.measured,
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
@@ -1789,7 +1819,11 @@ export function createMcpServer(o: McpOptions): Server {
               'This site has no output folder, so it cannot be built here.',
           },
         ])
-      const r = await o.build()
+      // a folder whose head cannot be read is built as before: the build says why
+      const h = await store.head(site)
+      const s = 'doc' in h ? await snapshotOf(h) : undefined
+      if (s && 'content' in s) return s
+      const r = await o.build(s)
       if (!r.ok) return fail(r.problems)
       const { pages, scripts, styles, build } = r.manifest
       return reply(
@@ -1868,8 +1902,15 @@ export function createMcpServer(o: McpOptions): Server {
           : await store.head(site).catch(() => undefined)
       if (h && 'content' in h) return h
       const doc = h && 'doc' in h ? h.doc : undefined
-      const held = o.held ? await o.held() : undefined
-      const limits = h && 'doc' in h ? await limitsOf(h.revision) : o.limits
+      const s = h && 'doc' in h ? await snapshotOf(h) : undefined
+      if (s && 'content' in s) return s
+      const held = s ? s.held : o.held ? await o.held() : undefined
+      const limits = s
+        ? s.limits
+        : h && 'doc' in h
+          ? await limitsOf(h.revision)
+          : o.limits
+      const favicon = s ? s.favicon : o.favicon
       const res = await renderImage(
         {
           ...(a.out !== undefined ? { out: a.out as string } : {}),
@@ -1896,10 +1937,10 @@ export function createMcpServer(o: McpOptions): Server {
           lenient: compact,
           doc,
           registry,
-          data: o.data,
+          data: s ? s.data : o.data,
           ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
           ...(limits ? { limits } : {}),
-          ...(o.favicon ? { favicon: o.favicon } : {}),
+          ...(favicon ? { favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
@@ -2225,8 +2266,7 @@ export function createMcpServer(o: McpOptions): Server {
       blindAt(h.revision) ? true : undefined,
     )
     if (!done.ok) return fail(done.problems)
-    // describe, measure and build read the ceiling from here
-    o.limits = { ...o.limits, css }
+    // culm.json holds the ceiling now: the next snapshot reads it from there
     return reply({ revision: done.revision, limits: { css } })
   }
 
