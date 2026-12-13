@@ -10,6 +10,7 @@ import {
 } from '@culmjs/core'
 import { projectOps } from '@culmjs/core/internal/projection'
 import { isObj } from '../shared.ts'
+import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, type FontNeed } from './normalise.ts'
@@ -30,6 +31,9 @@ type Input = Parameters<typeof buildWrite>[2] & {
 }
 type Good = Extract<Built, { ok: true }>
 export const MAX_OPS = 32
+/** A block written as data: no `onInsert` and no setting `fn`, so inserting it runs no plug-in code. The compact write reaches only these. */
+export const dataOnly = (b: BlockDef) =>
+  !b.onInsert && !b.settings.some(x => x.fn !== undefined)
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 /** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
 const opsMessage = (live: boolean, gpu: boolean) => {
@@ -757,6 +761,13 @@ export function buildRequest(
             return void error(
               path,
               'Insert takes {node} for a custom section or {use,look?,id?,set?} for a registered block, not both.',
+            )
+          const coded = typeof edit.use === 'string' && registry.block(edit.use)
+          // plug-in code would run while the write is projected, before the host's allow check: only --full reaches it
+          if (coded && !dataOnly(coded))
+            return void error(
+              `${path}.use`,
+              `Block "${edit.use}" runs plug-in code (onInsert or a setting fn); the compact write inserts only blocks written as data. Use culm mcp --full for it.`,
             )
           const rest = { ...edit }
           delete rest.op

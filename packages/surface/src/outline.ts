@@ -461,6 +461,19 @@ export function openOutline(
             ? ([`&${word}`, listed, rest || undefined] as const)
             : null
       if (!m) throw new Error('a block line is &block.id look ^place')
+      // a bare listed name another listed block could read as its own id: refuse, never pick one silently
+      const other =
+        word === listed
+          ? blocks.find(
+              b =>
+                word.startsWith(`${b}.`) &&
+                new RegExp(`^${ID}$`).test(word.slice(b.length + 1)),
+            )
+          : undefined
+      if (other !== undefined)
+        throw new Error(
+          `&${word} is block ${word}, or block ${other} with id ${word.slice(other.length + 1)}: give the id (&${word}.<id>), or spell the line as core JSON.`,
+        )
       let look: string | undefined
       let place: Place | undefined
       for (const tok of tokens(t.slice(m[0].length))) {

@@ -10,9 +10,13 @@ import { editSchema } from '../../src/mcp/json-authoring.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { DEMO, DEMO_PLUGIN, demoTree } from '../../../core/__tests__/kit.ts'
 
-// the shared demo block with a second look
-const BLOCK: BlockDef = {
+// the shared demo block, written as data (no setting fn), with a second look
+const DATA: BlockDef = {
   ...DEMO,
+  settings: DEMO.settings.filter(x => x.fn === undefined),
+}
+const BLOCK: BlockDef = {
+  ...DATA,
   looks: [...DEMO.looks, { id: 'wide', name: 'Wide', tree: demoTree() }],
 }
 
@@ -193,7 +197,7 @@ test('describe lists each block with its looks and setting keys', async () => {
   assert.equal(d.error, false, d.text)
   assert.deepEqual(d.json.blocks, [
     'Blocks (insert {use}):',
-    'demo: looks default, wide; set heading, limit, hidenote, upper',
+    'demo: looks default, wide; set heading, limit, hidenote',
   ])
   assert.ok(d.text.includes('Blocks (insert {use}):'))
 })
@@ -210,7 +214,7 @@ test('describe with no blocks is the same reply, with no blocks section', async 
 
 test('describe with many blocks stays within the read cap, cutting the list last', async () => {
   const many = Array.from({ length: 3000 }, (_, i) => ({
-    ...DEMO,
+    ...DATA,
     id: `block${i}`,
   }))
   const { call } = await connect(true, many)
@@ -219,4 +223,50 @@ test('describe with many blocks stays within the read cap, cutting the list last
   assert.ok(d.text.length <= READ_CAP, `${d.text.length}`)
   assert.equal(d.json.cut, true)
   assert.equal(d.json.blocks[0], 'Blocks (insert {use}):')
+})
+
+// a block whose onInsert is plug-in code: the compact write never runs it
+let codeCalls = 0
+const CODE: BlockDef = {
+  ...DEMO,
+  id: 'coded',
+  onInsert: () => {
+    codeCalls++
+    return demoTree()
+  },
+}
+
+test('compact insert: a block that runs plug-in code is refused before it runs, and describe does not list it', async () => {
+  const { call } = await connect(true, [CODE])
+  codeCalls = 0
+  const w = await call('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'coded', id: 'c1' }],
+  })
+  assert.equal(w.error, true, w.text)
+  assert.equal(w.json.problems[0].path, 'ops[0].use')
+  assert.match(w.json.problems[0].message, /plug-in code.*--full/)
+  assert.equal(codeCalls, 0)
+  const d = await call('describe', {})
+  assert.ok(!JSON.stringify(d.json.blocks).includes('coded'), d.text)
+})
+
+test('a registry whose only blocks run plug-in code lists no use form', async () => {
+  const registry = createRegistry()
+  registry.use({ ...DEMO_PLUGIN, blocks: [CODE] })
+  const server = createMcpServer({
+    store: memoryStore({ s: { ...emptySite('Ada', LOOK), styles: STYLES } }),
+    registry,
+    site: 's',
+    data: { rows: {} },
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  const { tools } = await client.listTools()
+  const write = tools.find(t => t.name === 'write')!
+  assert.ok(!JSON.stringify(write.inputSchema).includes('"use"'))
+  assert.ok(!write.description!.includes('registered block'))
 })

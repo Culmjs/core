@@ -1239,6 +1239,18 @@ test('a place may follow a dotted block with no look', () => {
   )
 })
 
+test('a & line two listed blocks could both read is refused, naming both readings', () => {
+  const [r] = sent(dotted('ui', 'ui.card'), '&ui.card default\n')
+  assert.match(
+    String(r),
+    /&ui\.card is block ui\.card, or block ui with id card/,
+  )
+  // the id makes it one reading
+  assert.deepEqual(sent(dotted('ui', 'ui.card'), '&ui.card.c1 default\n'), [
+    ['ui.card', 'c1', 'default'],
+  ])
+})
+
 test('a listed name that is only a string prefix is not the block', () => {
   const bad = sent(dotted('card'), '&9x default\n')
   assert.deepEqual(sent(dotted('ui.c'), '&ui.card.c1 default\n'), bad)

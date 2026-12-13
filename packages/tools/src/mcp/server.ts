@@ -52,7 +52,7 @@ import { createHash } from 'node:crypto'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
-import { MAX_OPS, buildRequest } from '../jsx/batch.ts'
+import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { unheldFonts } from '../build/bundle.ts'
 import { writeDrafts } from './drafts.ts'
 import {
@@ -678,7 +678,7 @@ export function createMcpServer(o: McpOptions): Server {
       : undefined
   const compact = o.jsonOps && !o.sections
   const gpu = registry.gpu?.enabled === true
-  const blocks = registry.blocks().length > 0
+  const blocks = registry.blocks().some(dataOnly)
   /** Whether the site the server started with declares backends, values or live sources: only then are the live operations listed and accepted. Read once. */
   let started: Promise<boolean> | undefined
   const hasLive = (h: { doc: SiteDocument } | { problems: Problem[] }) =>
@@ -913,6 +913,7 @@ export function createMcpServer(o: McpOptions): Server {
                       'Blocks (insert {use}):',
                       ...registry
                         .blocks()
+                        .filter(dataOnly)
                         .map(
                           b =>
                             `${b.id}: looks ${b.looks.map(l => l.id).join(', ')}${b.settings?.length ? `; set ${b.settings.map(x => x.key).join(', ')}` : ''}`,
