@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createRegistry, emptySite, find } from '@culmjs/core'
 import type { BlockDef } from '@culmjs/core'
-import { memoryStore } from '@culmjs/core/ops'
+import { READ_CAP, memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { editSchema } from '../../src/mcp/json-authoring.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
@@ -21,12 +21,12 @@ after(async () => {
   for (const c of closers) await c()
 })
 
-async function connect(withBlocks = true) {
+async function connect(withBlocks = true, extra: BlockDef[] = []) {
   const store = memoryStore({
     s: { ...emptySite('Ada', LOOK), styles: STYLES },
   })
   const registry = createRegistry()
-  if (withBlocks) registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK] })
+  if (withBlocks) registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK, ...extra] })
   const server = createMcpServer({
     store,
     registry,
@@ -164,4 +164,38 @@ test('a registry with no blocks lists no use form and no block clause', async ()
   const w = (await withBlocks.listTools()).tools.find(t => t.name === 'write')!
   assert.ok(JSON.stringify(w.inputSchema).includes('"use"'))
   assert.ok(w.description!.includes('registered block'))
+})
+
+test('describe lists each block with its looks and setting keys', async () => {
+  const { call } = await connect()
+  const d = await call('describe')
+  assert.equal(d.error, false, d.text)
+  assert.deepEqual(d.json.blocks, [
+    'Blocks (insert {use}):',
+    'demo: looks default, wide; set heading, limit, hidenote, upper',
+  ])
+  assert.ok(d.text.includes('Blocks (insert {use}):'))
+})
+
+test('describe with no blocks is the same reply, with no blocks section', async () => {
+  const none = await (await connect(false)).call('describe')
+  const some = await (await connect()).call('describe')
+  assert.ok(!('blocks' in none.json))
+  assert.ok(!none.text.includes('Blocks (insert'))
+  // the block list is the only difference between the two replies
+  delete some.json.blocks
+  assert.equal(JSON.stringify(some.json), none.text)
+})
+
+test('describe with many blocks stays within the read cap, cutting the list last', async () => {
+  const many = Array.from({ length: 3000 }, (_, i) => ({
+    ...DEMO,
+    id: `block${i}`,
+  }))
+  const { call } = await connect(true, many)
+  const d = await call('describe')
+  assert.equal(d.error, false, d.text)
+  assert.ok(d.text.length <= READ_CAP, `${d.text.length}`)
+  assert.equal(d.json.cut, true)
+  assert.equal(d.json.blocks[0], 'Blocks (insert {use}):')
 })

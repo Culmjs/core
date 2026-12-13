@@ -906,8 +906,22 @@ export function createMcpServer(o: McpOptions): Server {
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
               guide: JSON_GUIDE,
+              ...(blocks
+                ? {
+                    // no guides here: they can run to 500 characters each
+                    blocks: [
+                      'Blocks (insert {use}):',
+                      ...registry
+                        .blocks()
+                        .map(
+                          b =>
+                            `${b.id}: looks ${b.looks.map(l => l.id).join(', ')}${b.settings?.length ? `; set ${b.settings.map(x => x.key).join(', ')}` : ''}`,
+                        ),
+                    ],
+                  }
+                : {}),
             },
-            ['outline', 'pages'],
+            ['outline', 'pages', 'blocks'],
             true,
           ),
         )
