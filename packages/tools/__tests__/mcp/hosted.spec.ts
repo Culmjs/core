@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -21,7 +22,7 @@ after(async () => {
   for (const c of closers) await c()
 })
 
-/** The product: its sign-in is a fixed bearer; each request gets its own server and stateless transport. */
+/** The product: its sign-in is a fixed bearer; each agent session gets its own server and transport, reused for that session's requests. */
 async function product(dir: string, more: object = {}) {
   const options = Object.assign(
     await folderMcpOptions(dir, await openProject(dir)),
@@ -30,17 +31,28 @@ async function product(dir: string, more: object = {}) {
       ...more,
     },
   )
+  const sessions = new Map<string, StreamableHTTPServerTransport>()
   const http: Server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${TOKEN}`) {
       res.writeHead(401).end('Sign in')
       return
     }
+    const sid = req.headers['mcp-session-id']
+    if (typeof sid === 'string') {
+      const known = sessions.get(sid)
+      if (!known) return void res.writeHead(404).end('Unknown session')
+      return await known.handleRequest(req, res)
+    }
     const server = createMcpServer(options)
     const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
+      sessionIdGenerator: randomUUID,
       enableJsonResponse: true,
+      onsessioninitialized: id => void sessions.set(id, transport),
     })
-    res.on('close', () => void transport.close().then(() => server.close()))
+    transport.onclose = () => {
+      if (transport.sessionId) sessions.delete(transport.sessionId)
+      void server.close()
+    }
     await server.connect(transport)
     await transport.handleRequest(req, res)
   })
@@ -55,20 +67,23 @@ async function product(dir: string, more: object = {}) {
   const url = new URL(
     `http://127.0.0.1:${(http.address() as AddressInfo).port}/`,
   )
-  const client = new Client({ name: 'remote', version: '0' })
-  await client.connect(
-    new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
-    }),
-  )
-  closers.push(() => client.close())
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const r = await client.callTool({ name, arguments: args })
-    const text = (r.content as { text: string }[])[0]!.text
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return { error: r.isError === true, text, json: JSON.parse(text) as any }
+  /** One agent session: its own client, so its own server. */
+  const session = async () => {
+    const client = new Client({ name: 'remote', version: '0' })
+    await client.connect(
+      new StreamableHTTPClientTransport(url, {
+        requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+      }),
+    )
+    closers.push(() => client.close())
+    return async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args })
+      const text = (r.content as { text: string }[])[0]!.text
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { error: r.isError === true, text, json: JSON.parse(text) as any }
+    }
   }
-  return { call, url }
+  return { call: await session(), url, session }
 }
 
 const rev = async (call: Awaited<ReturnType<typeof product>>['call']) =>
@@ -376,4 +391,32 @@ test('the hosting recipe keeps data live: a row changed after the server starts 
   const r = await call('measure', { pages: ['menu'] })
   assert.equal(r.error, false, r.text)
   assert.ok(html.includes('NewRow1'), 'the menu served the row as it is now')
+})
+
+// A write over an outside edit needs the read in the same session, so the recipe keeps one server per agent session.
+test('a hosted session that read a hand edit writes over it and the hand text stays; one that never read is refused', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call, session } = await product(dir)
+  const setText = (text: string) => [
+    { op: 'setText', tree: { page: 'home' }, id: 'intro', text },
+  ]
+  const write = async (c: typeof call, baseRevision: number, key: string) =>
+    c('apply', { baseRevision, key, ops: setText(key) })
+  const first = await write(call, (await call('describe')).json.revision, 'One')
+  assert.equal(first.error, false, first.text)
+  const file = join(dir, 'pages/about.json')
+  await writeFile(
+    file,
+    (await readFile(file, 'utf8')).replace('About us', 'Hand edit'),
+  )
+  const head = (await call('describe')).json.revision as number
+  // a second session that has read nothing: its write at the head is blind
+  const blind = await write(await session(), head, 'Blind')
+  assert.equal(blind.error, true, blind.text)
+  assert.match(blind.text, /REVISION_CONFLICT/)
+  assert.match(await readFile(file, 'utf8'), /Hand edit/)
+  // the session that read the head writes over the hand edit
+  const ok = await write(call, head, 'Two')
+  assert.equal(ok.error, false, ok.text)
+  assert.match(await readFile(file, 'utf8'), /Hand edit/)
 })

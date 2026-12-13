@@ -8,6 +8,7 @@ Culm's MCP server is supported over a product's own transport and sign-in, by th
 
 ```ts
 // `dir` is the site folder, `port` the product's own port, and `signedIn` the product's own check.
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { createMcpServer, folderMcpOptions, openProject } from '@culmjs/tools'
@@ -19,14 +20,27 @@ const options = Object.assign(
   },
 )
 
+// one server and transport for each agent session, kept for that session's requests
+const sessions = new Map<string, StreamableHTTPServerTransport>()
+
 createServer(async (req, res) => {
   if (!signedIn(req)) return void res.writeHead(401).end('Sign in') // the product's own check
+  const sid = req.headers['mcp-session-id']
+  if (typeof sid === 'string') {
+    const known = sessions.get(sid)
+    if (!known) return void res.writeHead(404).end('Unknown session')
+    return await known.handleRequest(req, res)
+  }
   const server = createMcpServer(options)
   const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
+    sessionIdGenerator: randomUUID,
     enableJsonResponse: true,
+    onsessioninitialized: id => void sessions.set(id, transport),
   })
-  res.on('close', () => void transport.close().then(() => server.close()))
+  transport.onclose = () => {
+    if (transport.sessionId) sessions.delete(transport.sessionId)
+    void server.close()
+  }
   await server.connect(transport)
   await transport.handleRequest(req, res)
 }).listen(port)
@@ -34,7 +48,9 @@ createServer(async (req, res) => {
 
 The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, never spread it: a spread copies the data once and a row changed after the server starts is never seen.
 
-The sign-in comes first: a request that is not signed in never reaches a server, and nothing is applied (the test checks a 401 and an unchanged revision). The sample builds a server for each request; the options are built once.
+The sign-in comes first: a request that is not signed in never reaches a server, and nothing is applied (the test checks a 401 and an unchanged revision). The options are built once; the sample builds one server for each agent session and reuses it for that session's requests, the way `listenLocal` does.
+
+**Keep one server for each agent session, not one for each request.** A server remembers what its session has read of the folder. A write over an outside edit (a hand edit of the folder) is accepted only from a session that read that edit, so a server built for each request has read nothing when the write arrives, and every write is refused once the folder has been edited by hand. A session that never read the head is refused the same way, which is the protection. Sessions expire with the product's own policy; `listenLocal` also drops idle ones.
 
 ### What the flag means
 
