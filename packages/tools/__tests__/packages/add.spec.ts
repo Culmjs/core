@@ -1501,6 +1501,16 @@ test('readd_identical_is_a_noop: the same archive over a clean approved folder w
   assert.equal((await readPackages(dir)).states.get('shop')!.status, 'approved')
 })
 
+test('readd_unreadable_folder_says_why: a package folder add cannot read is refused with the reason, not as an edit', async () => {
+  const dir = await project()
+  const archive = await packFixture()
+  added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  await symlink('/etc/passwd', join(dir, 'packages/shop/link.json'))
+  const r = refused(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.match(r[0]!.message, /packages\/shop\/link\.json is a link/)
+  assert.doesNotMatch(r[0]!.message, /differs from what was added/)
+})
+
 test('readd_new_version_replaces: a new version over a clean approved folder replaces it and waits for approval', async () => {
   const files = await fixtureFiles()
   const dir = await project()
@@ -1675,6 +1685,21 @@ test('culm add: a spec that is not an exact pin exits 1 with INVALID_OPERATION, 
   assert.equal((await cli(bare, 'add', repo.spec)).code, 1)
 })
 
+test('culm add: an identical add of an approved package says it changed nothing and is approved, with no command to run', async () => {
+  const dir = await copyFixture('site-basic')
+  const repo = await bareRepo(await fixtureFiles())
+  assert.equal((await cli(dir, 'add', repo.spec)).code, 0)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const r = await cli(dir, 'add', repo.spec)
+  assert.equal(r.code, 0, r.err)
+  assert.doesNotMatch(r.out, /Added shop/)
+  assert.match(r.out, /nothing changed/)
+  assert.match(r.out, /It is approved already\./)
+  assert.doesNotMatch(r.out, /culm approve/)
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+})
+
 const strings = (v: unknown, out: string[] = []): string[] => {
   if (typeof v === 'string') out.push(v)
   else if (Array.isArray(v)) for (const x of v) strings(x, out)
@@ -1710,6 +1735,17 @@ async function agentServer(dir: string, tarball: string) {
   )
   return { call, calls: s.calls }
 }
+
+test('mcp_add_approved: an identical add of an approved package replies approved, with no command', async () => {
+  const dir = await project()
+  const { call } = await agentServer(dir, await packFixture())
+  assert.equal((await call('add_package', { spec: 'shop@1.0.0' })).error, false)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const r = await call('add_package', { spec: 'shop@1.0.0' })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.equal(r.json.status, 'approved')
+  assert.ok(!('command' in r.json), JSON.stringify(r.json))
+})
 
 test('mcp_add_waits: the result is waiting for approval with the facts, the command and a short labelled note; nothing is approved', async () => {
   const dir = await copyFixture('site-basic')

@@ -48,6 +48,8 @@ export type Added =
       /** Read from the lock entry after the add: `approved` when the lock's approval names the fingerprint now on disk. */
       status: 'approved' | 'waiting for approval'
       command: string
+      /** An add of the same bytes from the same source: the folder and the lock were left as they were. */
+      unchanged?: true
       note?: string
     }
   | { ok: false; problems: Located[] }
@@ -469,6 +471,7 @@ async function place(
     facts,
   }
   let final: LockEntry = entry
+  let unchanged = false
   const res = await withFolderLock(dir, async () => {
     const lock = await readLock(dir)
     const old: LockEntry | undefined = Object.hasOwn(lock.packages, name)
@@ -494,12 +497,17 @@ async function place(
     // a folder the lock lists is replaced only as it was added: a person's edits in it are not discarded
     if (old && (await lstat(target).catch(() => undefined))) {
       const read = await readPackageFiles(dir, name)
-      if (!('files' in read) || fingerprint(read.files) !== old.fingerprint)
+      if (!('files' in read))
+        return refuseAll(
+          `${PACKAGES_DIR}/${name} cannot be read: ${read.why}; remove it first.`,
+        )
+      if (fingerprint(read.files) !== old.fingerprint)
         return refuseAll(
           `${PACKAGES_DIR}/${name} differs from what was added; move your changes out of it or remove it first.`,
         )
       if (print === old.fingerprint && from === old.from) {
         final = old
+        unchanged = true
         return undefined
       }
     }
@@ -557,6 +565,7 @@ async function place(
         ? 'approved'
         : 'waiting for approval',
     command: `culm approve ${name}`,
+    ...(unchanged ? { unchanged: true as const } : {}),
     ...(note ? { note: NOTE + short(note, 300 - NOTE.length).trim() } : {}),
   }
 }
