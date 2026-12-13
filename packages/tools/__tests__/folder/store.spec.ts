@@ -1533,3 +1533,31 @@ test("a holder that made .culm leaves another holder's staging in .culm/tmp when
   })
   assert.equal(readFileSync(join(staging, 'block.json'), 'utf8'), '{}')
 })
+
+test('a live holder keeps its lock fresh, so one that holds it past LOCK_STALE_MS is never taken over as stale', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
+  let release!: () => void
+  const held = new Promise<void>(r => (release = r))
+  let entered!: () => void
+  const inLock = new Promise<void>(r => (entered = r))
+  const holder = withFolderLock(dir, async () => {
+    entered()
+    await held
+  })
+  await inLock
+  const lockPath = join(dir, '.culm', 'lock')
+  for (let i = 0; i < 9; i++) {
+    t.mock.timers.tick(LOCK_STALE_MS / 3)
+    // let the refresh write land
+    for (let k = 0; k < 20; k++) await new Promise(setImmediate)
+  }
+  const { time } = JSON.parse(readFileSync(lockPath, 'utf8'))
+  assert.ok(
+    Date.now() - time < LOCK_STALE_MS,
+    `lock is ${Date.now() - time} ms old`,
+  )
+  release()
+  await holder
+})

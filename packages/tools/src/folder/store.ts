@@ -169,17 +169,30 @@ async function acquireLock(
         JSON.stringify({ pid: process.pid, time: now(), token }),
       )
       await fh.close()
-      // moved aside before it is read, as a takeover does: a lock that a successor made in between is never the one removed
+      // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale
+      let beat = Promise.resolve()
+      const refresh = async () => {
+        const cur = await readFile(lockPath, 'utf8').catch(() => '')
+        if (!cur.includes(token)) return
+        const next = join(culm, `lock.${randomUUID()}`)
+        await writeFile(
+          next,
+          JSON.stringify({ pid: process.pid, time: now(), token }),
+        )
+          .then(() => rename(next, lockPath))
+          .catch(() => rm(next, { force: true }).catch(() => {}))
+      }
+      const fresh = setInterval(
+        () => void (beat = beat.then(refresh)),
+        LOCK_STALE_MS / 3,
+      )
+      fresh.unref()
       return async () => {
-        const gone = join(culm, `lock.${randomUUID()}`)
-        try {
-          await rename(lockPath, gone)
-        } catch {
-          return
-        }
-        if (!(await readFile(gone, 'utf8').catch(() => '')).includes(token))
-          await link(gone, lockPath).catch(() => undefined)
-        await rm(gone, { force: true })
+        clearInterval(fresh)
+        // a refresh under way would write the lock back after it is removed
+        await beat
+        const cur = await readFile(lockPath, 'utf8').catch(() => '')
+        if (cur.includes(token)) await rm(lockPath, { force: true })
       }
     } catch (e) {
       if (code(e) !== 'EEXIST') {

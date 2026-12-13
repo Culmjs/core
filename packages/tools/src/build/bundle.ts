@@ -512,8 +512,8 @@ export async function buildSite(
   const written = [...site.files, ...hostFiles(project.config.host, site)]
   // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was
   // left by a build that stopped, and two builds of one project replace the output one after the other.
-  // shortcut: the lock is taken as stale after LOCK_STALE_MS (60 s), so a write phase longer than that can still lose its staging
-  // to another build, and two projects building to one output are not serialised; refresh the lock while held if that matters.
+  // shortcut: a holder keeps its lock fresh while it lives, so only one that died or hung past LOCK_STALE_MS (60 s) loses it; two
+  // projects building to one output are not serialised.
   // the body catches its own errors, so one that reaches the outer catch came from taking the lock, or from releasing it once held
   let locked = false
   const failed = await withFolderLock<
