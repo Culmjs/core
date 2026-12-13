@@ -168,6 +168,19 @@ function siteOps(
     return x ? (x.value as Obj) : undefined
   }
   const look: Obj = { ...objOf('look') }
+  // a whole look (every required field, as a plug-in's look is) replaces the site's: merging would leave the old look's accent, texture and styles behind
+  const whole = [
+    'id',
+    'name',
+    'family',
+    'brand',
+    'ink',
+    'bg',
+    'headingFont',
+    'bodyFont',
+    'corners',
+    'dark',
+  ].every(k => look[k] !== undefined)
   const fonts: Obj = { ...objOf('fonts') }
   /** The font role a theme change moves a text preset to, by the preset's id: the heading levels, title and heading follow the heading font, every other preset the body font. */
   const presetRole = (t: { id: string }) => {
@@ -298,7 +311,7 @@ function siteOps(
     Object.assign(look, refs)
   }
   if (Object.keys(look).length)
-    ops.push({ op: 'setLook', look: { ...doc.look, ...look } })
+    ops.push({ op: 'setLook', look: whole ? look : { ...doc.look, ...look } })
   const colors = objOf('colors')
   if (colors) {
     const have = (doc.styles ?? defaultSiteStyles(doc.look)).colors

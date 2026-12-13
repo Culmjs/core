@@ -274,5 +274,43 @@ test('a look shadow naming a colour that is not there is refused', () => {
     .map(p => p.message)
     .join('\n')
   assert.doesNotMatch(msgs, /no plug-in of this site declares/)
-  assert.match(msgs, /colour "nope" the site does not have/)
+  assert.match(msgs, /colour style "nope" the site does not have/)
+})
+
+test('a look shadow naming a plug-in colour is accepted and reaches the page; a malformed site colour does not hide the precise problem', () => {
+  const look = {
+    ...SLATE,
+    styles: {
+      shadows: [
+        {
+          id: 'kit-one',
+          value: {
+            x: 0,
+            y: 3,
+            blur: 5,
+            spread: 0,
+            color: { style: 'kit-border' },
+          },
+        },
+      ],
+    },
+  }
+  const doc = siteWith([boxed({ base: { shadow: { style: 'kit-one' } } })], {
+    look: look as never,
+  })
+  assert.deepEqual(validateSite(doc, withKitLooks()), [])
+  assert.match(
+    css(doc, withKitLooks()),
+    /--s-sh-kit-one:0px 3px 5px 0px var\(--s-c-kit-border\)/,
+  )
+  const broken = siteWith([], {
+    look: look as never,
+    styles: { ...defaultSiteStyles(LOOK), colors: [null] } as never,
+  })
+  const msgs = validateSite(broken, withKitLooks()).map(p => p.message)
+  assert.ok(
+    msgs.some(m => /styles\.colors\[0\] needs an id/.test(m)),
+    JSON.stringify(msgs),
+  )
+  assert.ok(!msgs.includes('The document could not be checked.'))
 })

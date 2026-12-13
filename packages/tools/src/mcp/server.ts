@@ -266,7 +266,7 @@ const TOOLS = [
   [
     'describe',
     'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied.',
-    schema({ example: { enum: Object.keys(examples) } }),
+    schema({ example: { enum: Object.keys(examples) }, look: str }),
   ],
   [
     'read',
@@ -337,7 +337,7 @@ const TOOLS = [
   ],
   [
     'catalogue',
-    "What can be built. what: guide | kinds | operations | recipes | blocks | sources | effects; id for one entry (an operation's example, a block's settings and insert, a recipe's batch, or an effect's tier, numeric settings and example); cursor.",
+    "What can be built. what: guide | kinds | operations | recipes | blocks | sources | effects | looks; id for one entry (an operation's example, a block's settings and insert, a recipe's batch, an effect's tier, numeric settings and example, or a plug-in look's whole object); cursor.",
     schema(
       {
         what: {
@@ -349,6 +349,7 @@ const TOOLS = [
             'blocks',
             'sources',
             'effects',
+            'looks',
           ],
         },
         id: str,
@@ -869,12 +870,26 @@ export function createMcpServer(o: McpOptions): Server {
           node: examples[a.example as keyof typeof examples],
         })
       }
+      if (a.look !== undefined) {
+        const l = registry.looks().find(x => x.id === a.look)
+        return l
+          ? reply({ revision: h.revision, look: l })
+          : fail([
+              bad(
+                `Choose ${registry
+                  .looks()
+                  .map(x => x.id)
+                  .join(', ')}.`,
+                'look',
+              ),
+            ])
+      }
       // picked field by field: a path or a refusal reason is never served
       const plugins = (o.plugins ?? []).map(({ name, npmVersion }) => ({
         name,
         npmVersion,
       }))
-      // a plug-in's looks: setLook with the whole object picks one
+      // a plug-in's looks, named here; `look` gives one whole, to pass as `setLook` (--full) or as the compact `theme`
       const looks = registry.looks().map(({ id, name }) => ({ id, name }))
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
@@ -905,7 +920,13 @@ export function createMcpServer(o: McpOptions): Server {
               // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
               ceilings: { ...ceilings(), operations: MAX_OPS },
               plugins,
-              ...(looks.length ? { looks } : {}),
+              ...(looks.length
+                ? {
+                    looks,
+                    lookHint:
+                      'describe {look: id} returns the whole look; pass it as the value of a theme op.',
+                  }
+                : {}),
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
               guide: JSON_GUIDE,

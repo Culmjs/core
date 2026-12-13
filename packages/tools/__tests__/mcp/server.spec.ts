@@ -245,6 +245,66 @@ test('describe also lists plug-in looks by id and name, in both profiles; with n
   }
 })
 
+test('on the default compact profile an agent lists a plug-in look, reads it, and switches looks end to end with theme', async () => {
+  const kit = (id: string, name: string, more: object, v: string) => ({
+    ...LOOK,
+    id,
+    name,
+    ...more,
+    styles: {
+      colors: [{ id: 'kit-border', value: `#${v.repeat(6)}` as `#${string}` }],
+    },
+  })
+  const slate = kit(
+    'kit-slate',
+    'Slate',
+    { accent: '#cc3300', texture: 'dots' },
+    'e',
+  )
+  const rose = kit('kit-rose', 'Rose', { corners: 12 }, 'd')
+  const registry = kitRegistry()
+  registry.use({
+    name: 'themes',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-border', name: 'Border', value: '#aaaaaa' }],
+    },
+    looks: [slate, rose],
+  })
+  const { call, store } = await connect(base(), { registry, jsonOps: true })
+  const d = await call('describe')
+  assert.deepEqual(d.json.looks, [
+    { id: 'kit-slate', name: 'Slate' },
+    { id: 'kit-rose', name: 'Rose' },
+  ])
+  const one = await call('describe', { look: 'kit-slate' })
+  assert.deepEqual(one.json.look, slate)
+  const bad = await call('describe', { look: 'nope' })
+  assert.equal(bad.error, true)
+  assert.match(bad.json.problems[0].message, /Choose kit-slate, kit-rose/)
+  const look = async () => {
+    const h = await store.head('s')
+    if (!('doc' in h)) throw new Error('no site')
+    return h.doc.look
+  }
+  let revision = d.json.revision
+  for (const picked of [slate, rose]) {
+    const got = (await call('describe', { look: picked.id })).json.look
+    const w = await call('write', {
+      baseRevision: revision,
+      ops: [{ op: 'theme', value: got }],
+    })
+    assert.equal(w.error, false, JSON.stringify(w.json))
+    revision = w.json.revision
+    // the whole look: nothing of the one before (accent, texture, its colours) stays
+    assert.deepEqual(await look(), picked)
+  }
+})
+
 test('describe states the registry depth and appScripts ceilings', async () => {
   const at = async (limits?: { depth: number; appScripts: number }) => {
     const { call } = await connect(base(), {
@@ -921,7 +981,7 @@ test('the catalogue description lists guide first', async () => {
   const t = (await client.listTools()).tools.find(x => x.name === 'catalogue')!
   assert.match(
     t.description!,
-    /what: guide \| kinds \| operations \| recipes \| blocks \| sources \| effects/,
+    /what: guide \| kinds \| operations \| recipes \| blocks \| sources \| effects \| looks/,
   )
   const what = (t.inputSchema.properties as { what: { enum: string[] } }).what
   assert.deepEqual(what.enum, [
@@ -932,6 +992,7 @@ test('the catalogue description lists guide first', async () => {
     'blocks',
     'sources',
     'effects',
+    'looks',
   ])
 })
 

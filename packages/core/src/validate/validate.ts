@@ -14,6 +14,7 @@ import { ID_RE } from '../document/kinds.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
+import { missingRefs } from '../style/decl.ts'
 import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'
 import {
@@ -348,13 +349,15 @@ export function checkDocument(
     const set = (look as Look).styles
     if (set && lookStylesOk(set)) {
       const known = registry.styles()
-      const colours = new Set([
-        ...known.colors.map(c => c.id),
+      // the site's own colours are unchecked here (styles are judged below), so only entries with an id count
+      const colors = [
+        ...known.colors,
         ...(isObj(doc.styles) && Array.isArray(doc.styles.colors)
-          ? (doc.styles.colors as { id: string }[])
-          : []
-        ).map(c => c.id),
-      ])
+          ? doc.styles.colors.filter(
+              (c): c is { id: string } => isObj(c) && typeof c.id === 'string',
+            )
+          : []),
+      ] as SiteStyles['colors']
       for (const [list, have] of [
         [set.colors, known.colors],
         [set.shadows, known.shadows],
@@ -366,16 +369,14 @@ export function checkDocument(
               `look.styles.${s.id}`,
             )
       for (const s of set.shadows ?? [])
-        for (const l of [s.value].flat())
-          if (
-            isObj(l) &&
-            isObj(l.color) &&
-            !colours.has(l.color.style as string)
+        for (const m of missingRefs(
+          { shadow: s.value },
+          { colors, shadows: [] },
+        ))
+          bad(
+            `The look shadow "${s.id}" uses a ${m} the site does not have.`,
+            `look.styles.${s.id}`,
           )
-            bad(
-              `The look shadow "${s.id}" uses a colour "${String(l.color.style)}" the site does not have.`,
-              `look.styles.${s.id}`,
-            )
     }
   }
   if (doc.styles !== undefined) {
