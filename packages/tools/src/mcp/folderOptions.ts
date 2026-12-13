@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
@@ -9,9 +9,10 @@ import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
 import { editFile, parseFile } from '../folder/jsonc.ts'
 import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
-import type { Loaded } from '../folder/load.ts'
+import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
+import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
-import { fileStore } from '../folder/store.ts'
+import { fileStore, journalFile } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
   opaquePackages,
@@ -21,6 +22,20 @@ import {
 import { isObj } from '../shared.ts'
 import { lockPackages, protect, toolsOnGuard } from './protect.ts'
 import type { FolderSnapshot } from './snapshot.ts'
+
+/** Whether two reads list the same files, in the same order, with the same bytes. */
+const same = (
+  a: { path: string; sha256: string }[],
+  b: { path: string; sha256: string }[],
+) =>
+  a.length === b.length &&
+  a.every((f, i) => f.path === b[i]!.path && f.sha256 === b[i]!.sha256)
+
+/** The folder's text files and packages as one fingerprint. */
+const textOf = async (cwd: string) => {
+  const { files, refused } = await readFolder(cwd)
+  return `${folderFingerprint(files, refused)}:${(await readPackages(cwd)).key}`
+}
 
 /**
  * The options `culm mcp` serves a folder with. The map and the data are read again whenever the store reads the folder, so a later
@@ -33,6 +48,8 @@ export async function folderMcpOptions(
   fetchOptions?: FetchOptions,
   // remote unless said otherwise: a caller that forgets the flag must not get the person's setting honoured
   where: { local?: true } = {},
+  /** A test's pause between the reads of a snapshot, as the store's `after` is for a commit's steps. */
+  between?: (step: 'project' | 'media') => Promise<void>,
 ) {
   const { loaded } = project
   let map = loaded.map
@@ -130,18 +147,23 @@ export async function folderMcpOptions(
       const read = reads.get(h.doc)
       // the ceilings that revision was judged with, read before the files: a culm.json changed since is a stale read below
       const limits = await store.limitsAt?.('site', h.revision)
+      // The reads take no lock, so a commit that renames files while they run can show the same half-written set to the head read and
+      // to these, and a person can save between them. The folder's text files and its media are read before the project and again after
+      // it: the project is the folder as it was only if the second read finds both as the first did, and no commit's journal is there.
+      const text = await textOf(cwd)
+      const first = (await media(cwd)).hashes
       const now = await openProject(cwd)
+      await between?.('project')
       const { hashes } = await media(cwd)
+      await between?.('media')
       // the files this head was read from, and the files as they are now, must be the same set; a head of a store the caller swapped in
       // was not read by this one, so it has no read to compare and the project as just read stands for it
+      // shortcut: a change that puts every byte back is not seen, and neither is a commit that began and ended without changing a file
       if (
-        read &&
-        (read.files.length !== now.loaded.files.length ||
-          read.files.some(
-            (f, i) =>
-              f.path !== now.loaded.files[i]!.path ||
-              f.sha256 !== now.loaded.files[i]!.sha256,
-          ))
+        (read && !same(read.files, now.loaded.files)) ||
+        !same(first, hashes) ||
+        text !== (await textOf(cwd)) ||
+        existsSync(journalFile(cwd))
       )
         return { problems: [staleRead] }
       const css = limits ?? now.config.limits
