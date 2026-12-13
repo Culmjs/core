@@ -1446,6 +1446,8 @@ test('a session that never read a hand edit cannot write over it; a retry from a
   const blind = await a('write', edit2(n + 1, 'After'))
   assert.equal(blind.error, true, JSON.stringify(blind.json))
   assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  // the first problem says what to do
+  assert.match(blind.json.problems[0].message, /read it \(describe or find\)/)
   assert.match(readFileSync(file, 'utf8'), /By hand/)
   assert.ok(!JSON.stringify(blind.json).includes('send the same write'))
   assert.equal((await b('describe')).json.revision, n + 1)

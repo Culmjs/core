@@ -352,7 +352,7 @@ test('an edited short block expands; editing one use is refused without touching
   assert.equal(after['blocks/hero.json'], before['blocks/hero.json'])
   const refused = await update(expanded.json.revision, 'visit1')
   assert.equal(refused.error, true)
-  assert.equal(refused.json.problems[0].code, 'SOURCE_CONFLICT')
+  assert.equal(refused.json.problems[0].code, 'INVALID_OPERATION')
   assert.ok(
     refused.json.problems.some(
       (p: { message: string; file?: string }) =>

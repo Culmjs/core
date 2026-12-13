@@ -229,9 +229,7 @@ test('a commit marked blind is refused at a hand edit and writes nothing; unmark
   const ops = [set('a1', 'X', { page: 'about' })]
   const refused = await apply(blind, registry, req(named, 'b', ops))
   assert.equal(codeOf(refused), 'REVISION_CONFLICT')
-  assert.ok(
-    !refused.ok && refused.problems.some(p => p.message.includes('read it')),
-  )
+  assert.ok(!refused.ok && refused.problems[0]!.message.includes('read it'))
   assert.ok(
     !existsSync(join(dir, `.culm/revisions/${named}.json`)),
     'no outside record',
@@ -351,7 +349,7 @@ test('a save between the read and the commit of a named hand edit is REVISION_CO
     req(named, 'b', [set('a1', 'X', { page: 'about' })]),
   )
   assert.equal(codeOf(r), 'REVISION_CONFLICT')
-  assert.deepEqual(r.ok ? [] : r.problems.slice(1), [
+  assert.deepEqual(r.ok ? [] : r.problems, [
     {
       code: 'REVISION_CONFLICT',
       message: 'The folder changed again after it was read; read it again.',

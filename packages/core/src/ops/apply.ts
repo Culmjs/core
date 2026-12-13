@@ -80,8 +80,8 @@ async function finish(
       ...more,
     ],
   })
-  // the store says what is wrong itself: sending again would not mend it
-  if (c.problems?.length) return refusal(false, c.problems)
+  // the store says what is wrong and what to do itself, so its problems lead: the generic line is for a store that gives none
+  if (c.problems?.length) return { ok: false, problems: c.problems }
   // The head moved between this batch's read and its commit (another writer, or files changed by hand): the refusal `begin` gives.
   if (c.code === 'REVISION_CONFLICT') {
     const head = await store.head(site)

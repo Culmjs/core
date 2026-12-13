@@ -207,7 +207,7 @@ test('a bad request is INVALID_OPERATION and never reaches the store', async () 
   assert.equal(s.calls, 0)
 })
 
-test('a conflict from the store carries its code first', async () => {
+test("a refusal that carries the store's own problems leads with them and adds no generic line", async () => {
   const store = memoryStore({ s: base() })
   const real = store.commit
   store.commit = async (...a) => {
@@ -220,15 +220,8 @@ test('a conflict from the store carries its code first', async () => {
   }
   const r = await apply(store, reg, A([set('t1', 'A')]))
   assert.ok(!r.ok)
-  assert.deepEqual(
-    r.problems.map(p => p.code),
-    ['REVISION_CONFLICT', 'INVALID_DOCUMENT'],
-  )
-  // the store's own problem says what is wrong: the refusal gives no advice of its own ahead of it
-  assert.equal(
-    r.problems[0]!.message,
-    'The store refused the change: REVISION_CONFLICT.',
-  )
+  // the store's own problem says what is wrong and what to do: nothing generic comes before it
+  assert.deepEqual(r.problems, [{ code: 'INVALID_DOCUMENT', message: 'more' }])
 })
 
 test('a conflict the store gives no reason for, on a head that did not move or cannot be read, keeps its code first', async () => {
