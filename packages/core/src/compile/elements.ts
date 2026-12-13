@@ -10,6 +10,7 @@ import {
 import { LAYERS } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
+import { dialogName } from '../document/names.ts'
 import { isInt, isObj, urlOk } from '../document/rules.ts'
 import {
   LIST_TOOLS,
@@ -74,7 +75,11 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
         const load = (x?.do as Record<string, unknown> | undefined)?.load
         if (typeof load === 'string') ids.add(load)
       }
-      if (typeof w.props?.labelledBy === 'string') ids.add(w.props.labelledBy)
+      // a dialog is named by its `labelledBy` text or its first heading, which gets a DOM id for `aria-labelledby`
+      const name = w.props?.layer === 'dialog' ? dialogName(w) : undefined
+      if (name) ids.add(name)
+      else if (typeof w.props?.labelledBy === 'string')
+        ids.add(w.props.labelledBy)
       anchor(w.props?.link)
       anchor(w.props?.viewAll)
       if (Array.isArray(w.props?.runs))
@@ -574,13 +579,13 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       }
     : {}
   // A container named by a text on the page: a div becomes a group.
+  const by = layer === 'dialog' ? dialogName(w) : p.labelledBy
   const named: Attrs =
-    typeof p.labelledBy === 'string' &&
-    SAFE_ID.test(p.labelledBy) &&
-    ctx.targets?.has(p.labelledBy)
+    typeof by === 'string' && SAFE_ID.test(by) && ctx.targets?.has(by)
       ? {
-          'aria-labelledby': domId(p.labelledBy),
-          role: tag === 'div' ? 'group' : undefined,
+          'aria-labelledby': domId(by),
+          // a tab list or a tab panel keeps the role the tabs gave it
+          role: attrs.role ?? (tag === 'div' ? 'group' : undefined),
         }
       : {}
   return el(

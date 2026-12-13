@@ -8,7 +8,8 @@ import type {
 } from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
 import { isRequired } from '../document/required.ts'
-import { walk } from '../document/tree.ts'
+import { orderedChildren, walk } from '../document/tree.ts'
+import { nodeCanShow } from '../document/visibility.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
@@ -536,6 +537,8 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
+  // the heading pairs the visual pass reported on desktop
+  const byPosition = new Set<string>()
   for (const L of layouts) {
     const on = `on ${L.layout}`
     const cell = { width: WIDTH_OF[L.layout], theme: 'light' as const }
@@ -1246,7 +1249,8 @@ export function runChecks(input: Input): Finding[] {
       )
     heads.forEach((h, i) => {
       const prev = heads[i - 1]
-      if (prev && Number(h.tag[1]) > Number(prev.tag[1]) + 1)
+      if (prev && Number(h.tag[1]) > Number(prev.tag[1]) + 1) {
+        if (L.layout === 'desktop') byPosition.add(`${prev.id},${h.id}`)
         add(
           'heading-order',
           [prev.id, h.id],
@@ -1254,6 +1258,7 @@ export function runChecks(input: Input): Finding[] {
           'a heading is at most one level below the one before it',
           `${label(h.id)} is an ${h.tag} right after the ${prev.tag} ${label(prev.id)}; a level is skipped.`,
         )
+      }
     })
     const h1 = heads.filter(h => h.tag === 'h1')
     if (h1.length > 1)
@@ -1304,6 +1309,36 @@ export function runChecks(input: Input): Finding[] {
             `On phone, ${label(h.id)} no longer comes right before ${label(content.id)} as it does on desktop.`,
           )
       }
+  }
+  // Headings in document order (the order a screen reader reads: header, page, footer; a dialog or popover is its own outline), once, on desktop.
+  if (layouts.some(x => x.layout === 'desktop')) {
+    const read: Node[] = []
+    const collect = (w: Node) => {
+      if (!nodeCanShow(w) || w.props?.layer !== undefined) return
+      if (w.kind === 'text' && /^h[1-6]$/.test(String(w.props?.level)))
+        read.push(w)
+      orderedChildren(w).forEach(collect)
+    }
+    for (const t of known ? [trees[1], trees[0], trees[2]] : trees)
+      if (t) collect(t)
+    read.forEach((h, i) => {
+      const prev = read[i - 1]
+      const [a, b] = [prev, h].map(x => String(x?.props?.level))
+      if (
+        prev &&
+        Number(b[1]) > Number(a[1]) + 1 &&
+        !byPosition.has(`${prev.id},${h.id}`)
+      )
+        push(
+          'heading-order',
+          3,
+          { width: WIDTH_OF.desktop, theme: 'light' },
+          [prev.id, h.id],
+          `${a} then ${b} in page order`,
+          'a heading is at most one level below the one before it',
+          `${label(h.id)} is an ${b} right after the ${a} ${label(prev.id)} in page order; a level is skipped.`,
+        )
+    })
   }
   // The overlap rule: a header or footer that fails header-edge is told about that, not also that it is as inserted.
   for (const h of design)

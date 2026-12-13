@@ -279,9 +279,10 @@ const commandOf = (w: Node, ctx: Pick<Inner, 'targets'>) => {
     : nativeCommand(w, ctx)
 }
 
+// Any click action, goTo included: the script does it, so the button must not also submit its form.
 const changesState = (w: Node) =>
   (Array.isArray(w.on) ? w.on : []).some(
-    t => isObj(t) && t.on === 'click' && isObj(t.do) && !('goTo' in t.do),
+    t => isObj(t) && t.on === 'click' && isObj(t.do),
   )
 
 /** A button with a link, or a bound link a live row fills in (`data-l-href`), is an `<a>`. */

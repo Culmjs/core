@@ -294,6 +294,26 @@ test('tabs: a list, its tabs and panels get role and aria attributes that pair u
     assert.ok(tag('pb').includes(a), a)
 })
 
+test('a dialog takes aria-labelledby from its first heading, and the heading gets the id; labelledBy wins', () => {
+  const h = (id: string, level = 'h2') =>
+    n(id, 'text', { level, runs: [{ text: id }] })
+  const dlg = (props: Node['props'], ...kids: Node[]) =>
+    n('dlg', 'box', { layer: 'dialog', ...props }, { children: kids })
+  const out = html(dlg({}, h('p', 'p'), h('t1'), h('t2')))
+  assert.match(out, /<dialog[^>]* aria-labelledby="w-t1"/)
+  assert.match(out, /<h2[^>]* id="w-t1"/)
+  assert.ok(!out.includes('id="w-t2"') && !out.includes('id="w-p"'), out)
+  // a boxed dialog (not a div) takes the attribute without a group role
+  assert.ok(!out.includes('role="group"'))
+  const by = html(
+    n('r', 'column', undefined, {
+      children: [h('cap'), dlg({ labelledBy: 'cap' }, h('t1'))],
+    }),
+  )
+  assert.match(by, /<dialog[^>]* aria-labelledby="w-cap"/)
+  assert.ok(!by.includes('id="w-t1"'), by)
+})
+
 test('a plug-in kind is written as its tag with its class and children', () => {
   const kinds = new Map<string, KindSpec>([
     [
@@ -773,6 +793,38 @@ test('a button that sets a gap writes its icon without a margin of its own; one 
     } as Partial<Node>),
   )
   assert.match(other, /<svg[^>]*style="margin-inline-start:0\.5em;flex:none"/)
+})
+
+test('a goTo-only button is a button type="button", alone and inside a form, and one with a link stays an <a>', () => {
+  const go = (more: Partial<Node> = {}, props: Node['props'] = {}) =>
+    btn(
+      { label: 'Go', ...props },
+      {
+        on: [{ on: 'click', do: { goTo: { url: 'https://x.org/t' } } }],
+        ...more,
+      },
+    )
+  assert.match(html(go()), /^<button[^>]* type="button">Go<\/button>$/)
+  const form = html(n('fm', 'form', undefined, { children: [go()] }))
+  assert.match(form, /<button[^>]* type="button">Go<\/button>/)
+  assert.ok(!form.includes('type="submit"'), form)
+  // nested under a form, inside a box
+  const nested = html(
+    n('fm', 'form', undefined, {
+      children: [n('bx', 'box', undefined, { children: [go()] })],
+    }),
+  )
+  assert.ok(!nested.includes('type="submit"'), nested)
+  // a button with a link is still an <a href>
+  assert.match(html(go({}, { link: { url: '/a' } })), /^<a [^>]*href="\/a"/)
+  // a plain button in the same form still submits it
+  const both = html(
+    n('fm', 'form', undefined, {
+      children: [go({ id: 'g' }), btn({ label: 'Send' }, { id: 's' })],
+    }),
+  )
+  assert.match(both, /type="button">Go</)
+  assert.match(both, /type="submit">Send</)
 })
 
 test('a link whose address fails urlOk is written without href', () => {

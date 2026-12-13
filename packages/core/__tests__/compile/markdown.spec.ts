@@ -429,7 +429,11 @@ test('showFirst rows beyond the first chunk are in the twin', () => {
 
 test('a closed dialog is not in the twin', () => {
   const dlg = {
-    ...node('d', 'box', [text('dt', 'Secret dialog words')]),
+    ...node('d', 'box', [
+      text('dt', 'Secret dialog words', {
+        props: { level: 'h2', runs: [{ text: 'Secret dialog words' }] },
+      }),
+    ]),
     props: { layer: 'dialog' },
   }
   const md = twinOf([text('t', 'Shown words'), dlg])

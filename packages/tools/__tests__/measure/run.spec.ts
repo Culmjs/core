@@ -271,8 +271,8 @@ async function twoRevisions(limits: Record<number, Limits | undefined>) {
 
 test('measureSince judges the old revision by its own limits', async () => {
   // revision 0 was judged with a ceiling the home page overruns, revision 1 with none: the finding is fixed, whatever the caller passes
-  const { run } = await twoRevisions({ 0: { css: 2944 }, 1: {} })
-  for (const limits of [{ css: 2944 }, {}, undefined]) {
+  const { run } = await twoRevisions({ 0: { css: 3144 }, 1: {} })
+  for (const limits of [{ css: 3144 }, {}, undefined]) {
     const r = await run(limits ? { limits } : {})
     assert.ok(r.ok, JSON.stringify(r))
     assert.equal(r.notCompared, undefined)
@@ -285,7 +285,7 @@ test('measureSince judges the old revision by its own limits', async () => {
     assert.equal(r.report.findings.filter(f => f.check === 'invalid').length, 0)
   }
   // and the other way round: the head's own ceiling makes it new
-  const back = await twoRevisions({ 0: {}, 1: { css: 2944 } })
+  const back = await twoRevisions({ 0: {}, 1: { css: 3144 } })
   const r = await back.run()
   assert.ok(r.ok)
   assert.deepEqual(
@@ -295,7 +295,7 @@ test('measureSince judges the old revision by its own limits', async () => {
 })
 
 test('measureSince with limits it cannot rebuild compares nothing and says so', async () => {
-  const { run } = await twoRevisions({ 0: undefined, 1: { css: 2944 } })
+  const { run } = await twoRevisions({ 0: undefined, 1: { css: 3144 } })
   const r = await run()
   assert.ok(r.ok, JSON.stringify(r))
   assert.equal(r.notCompared, 'limits')
@@ -310,7 +310,7 @@ test('measureSince with limits it cannot rebuild compares nothing and says so', 
 
 test('measureSince with a head whose limits it cannot rebuild compares nothing, whatever limits the caller passes', async () => {
   const { run } = await twoRevisions({ 0: {}, 1: undefined })
-  const r = await run({ limits: { css: 2944 } })
+  const r = await run({ limits: { css: 3144 } })
   assert.ok(r.ok, JSON.stringify(r))
   assert.equal(r.notCompared, 'limits')
   assert.deepEqual(r.comparison, { was: [], added: [] })

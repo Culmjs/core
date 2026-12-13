@@ -10,6 +10,7 @@ export const BASE_GROUPS = [
   'placeholder',
   'marker',
   'form',
+  'skip',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -140,6 +141,11 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   [
     ':where(.s-sent){margin:0;padding:12px 16px;text-align:center;background:#e8f5e9;color:#14532d;font:500 14px/1.4 system-ui,sans-serif}',
+  ],
+  // Off the top of the page until it has focus; above the header (z-index 40), whose own background would hide it.
+  [
+    ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}',
+    'skip',
   ],
 ]
 

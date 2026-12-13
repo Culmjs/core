@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import test, { after, before } from 'node:test'
+import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
+import { node, sampleRegistry, siteWith, twoPages } from '../__tests__/kit.ts'
+import {
+  openBrowser,
+  type Browser,
+  type Page,
+} from '../../tools/src/measure/browser.ts'
+
+let browser: Browser
+before(async () => {
+  const b = await openBrowser()
+  assert.ok(b.ok, JSON.stringify(b))
+  browser = b.browser
+})
+after(() => browser?.close())
+
+const url = 'https://site.culm.invalid/'
+
+/** The compiled home page served at `url`; every other request is recorded in `seen` and answered with a bare page. */
+async function open(
+  doc: SiteDocument,
+  run: (p: Page, seen: string[]) => Promise<void>,
+) {
+  const r = compilePage(doc, 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
+  const seen: string[] = []
+  const p = await browser.newPage()
+  try {
+    await p.answer(async u => {
+      seen.push(u)
+      return u === url
+        ? { type: 'text/html', body: r.html }
+        : files.has(u)
+          ? { type: 'text/javascript', body: files.get(u)! }
+          : u === url + 'favicon.ico'
+            ? { type: 'image/x-icon', body: '' }
+            : { type: 'text/html', body: '<!doctype html><title>x</title>' }
+    })
+    await p.setViewport(800, 600)
+    assert.ok((await p.goto(url, 15000)).ok)
+    await run(p, seen)
+  } finally {
+    await p.close()
+  }
+}
+
+const active = (p: Page) =>
+  p.evaluate<string>(`(() => {
+    const e = document.activeElement
+    return e ? e.tagName + '|' + e.className + '|' + (e.textContent || '').trim() + '|' + !!e.closest('main') : ''
+  })()`)
+const settle = (ms = 250) => new Promise(r => setTimeout(r, ms))
+
+test('a goTo button is reached by Tab, Enter navigates once and submits no form', async () => {
+  const go: Node = {
+    ...node('go', 'button'),
+    props: { label: 'Go' },
+    on: [{ on: 'click', do: { goTo: { url: `${url}next` } } }],
+  }
+  const form = node('fm', 'form', [go])
+  await open(siteWith([form]), async (p, seen) => {
+    assert.ok(
+      (await p.evaluate<boolean>(
+        `document.querySelector('form button').type === 'button'`,
+      )) === true,
+    )
+    const action = await p.evaluate<string>(
+      `document.querySelector('form').getAttribute('action') || ''`,
+    )
+    await p.tab()
+    assert.match(await active(p), /^BUTTON\|[^|]*\|Go\|/)
+    await p.key('Enter', true)
+    await p.key('Enter', false)
+    await settle()
+    assert.equal(seen.filter(u => u === `${url}next`).length, 1)
+    assert.equal(
+      seen.filter(u => action && u.includes(action) && u !== url).length,
+      0,
+      `form posted: ${seen.join(' ')}`,
+    )
+  })
+})
+
+test('the first Tab lands on the skip link, Enter moves focus so the next Tab is inside main', async () => {
+  const doc = twoPages(
+    [{ ...node('inmain', 'button'), props: { label: 'In main' } }],
+    [],
+  )
+  doc.header = {
+    ...doc.header,
+    children: [{ ...node('mn', 'menu'), props: { which: 'menu' } }],
+  }
+  await open(doc, async p => {
+    await p.tab()
+    assert.match(await active(p), /^A\|s-skip\|Skip to main content\|false$/)
+    await p.key('Enter', true)
+    await p.key('Enter', false)
+    await settle()
+    await p.tab()
+    assert.match(await active(p), /^BUTTON\|[^|]*\|In main\|true$/)
+  })
+})

@@ -100,7 +100,7 @@ test('open, close and goTo are refused on events they do not run on, with a plai
     kind: 'box',
     name: 'D',
     slot: fs(),
-    props: { layer: 'dialog' },
+    props: { layer: 'dialog', labelledBy: 'name' },
   }
   const say = (on: unknown) =>
     messages(put(dlg, { ...btn('b', [on]), slot: fs() })).join('|')
@@ -184,7 +184,13 @@ test('trigger targets must exist and fit the action; toggle needs an on-off stat
     'open on a node that is not a layer',
   )
   const dlg = [
-    { id: 'dlg', kind: 'box', name: 'D', slot: {}, props: { layer: 'dialog' } },
+    {
+      id: 'dlg',
+      kind: 'box',
+      name: 'D',
+      slot: {},
+      props: { layer: 'dialog', labelledBy: 'name' },
+    },
   ]
   assert.ok(
     !ok([{ on: 'click', do: { open: 'dlg' } }], dlg),
@@ -242,7 +248,7 @@ test('submit goes on a form only; a button that opens has no link', () => {
     kind: 'box',
     name: 'D',
     slot: fs(),
-    props: { layer: 'dialog' },
+    props: { layer: 'dialog', labelledBy: 'name' },
   }
   assert.ok(
     okPage(dlg, {

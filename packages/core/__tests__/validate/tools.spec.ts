@@ -760,7 +760,7 @@ test('a node that does more than run the tool is refused', () => {
     { props: { label: 'b', command: 'show-modal', opens: 'layer' } },
   ]
   const layer = node('layer', 'column', [])
-  layer.props = { layer: 'dialog' }
+  layer.props = { layer: 'dialog', labelledBy: 'b' }
   const submit = { on: 'submit' as const, do: { goTo: { page: '/' } } }
   const save = { source: 'read', load: 'submit' as const }
   const cases: [Node[], string][] = [

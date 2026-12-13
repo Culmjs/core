@@ -63,7 +63,7 @@ import {
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { baseGroups } from './baseGroups.ts'
-import { el } from './elementsBase.ts'
+import { el, UI } from './elementsBase.ts'
 import {
   stateAttrs,
   toElements,
@@ -610,6 +610,12 @@ export function siteElement(
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
     el(tag, { class: cls }, [toElements(tree, holds ? { ...ctx, holds } : ctx)])
+  // A published page whose header has a menu (not only a language switch) opens with a link past it, to the page's own content.
+  let skip = false
+  if (mode === 'live' && !p.surface && shows(header, mode))
+    walk(header, w => {
+      if (w.kind === 'menu' && w.props?.which !== 'languages') skip = true
+    })
   return el(
     'div',
     {
@@ -618,8 +624,9 @@ export function siteElement(
       ...stateAttrs(header),
     },
     [
+      skip && el('a', { class: 's-skip', href: '#main' }, [UI.skip]),
       shows(header, mode) && strip('header', 's-header', header, true),
-      el('main', {}, [toElements(root, ctx)]),
+      el('main', skip ? { id: 'main' } : {}, [toElements(root, ctx)]),
       shows(footer, mode) && strip('footer', 's-footer', footer),
     ],
   )

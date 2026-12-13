@@ -1,4 +1,5 @@
 import { checkApp, imageOriginProblems } from './app.ts'
+import { checkDialogName } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
 import { checkComposedMotions, checkMotion } from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
@@ -15,4 +16,5 @@ export const SITE: SiteChecks = {
   postNameProblems,
   checkApp,
   imageOriginProblems,
+  checkDialogName,
 }

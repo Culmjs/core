@@ -102,6 +102,7 @@ export const UI = {
   footerMenu: 'Footer menu',
   languages: 'Languages',
   breadcrumb: 'Breadcrumb',
+  skip: 'Skip to main content',
   trap: 'Leave this empty',
   name: 'Name',
   email: 'Email',

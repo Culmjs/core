@@ -239,7 +239,8 @@ test('with no host option, every fixture page is byte for byte what it was', () 
   }).join('\n')
   assert.equal(
     createHash('sha256').update(all).digest('hex'),
-    'bf820dd85d41758525480819bab3dd9d89216630f85bab8cc250f3b7335689fe',
+    // beta.9: the form fixture's dialog holds an h2 its aria-labelledby names (a dialog needs a name); was bf820dd85d41758525480819bab3dd9d89216630f85bab8cc250f3b7335689fe
+    'bb16d57b8f5096952b32ecccf1dec4d4759ce17509dd8d968d55a3109341232b',
   )
 })
 

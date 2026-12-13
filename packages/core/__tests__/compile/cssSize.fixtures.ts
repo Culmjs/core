@@ -36,6 +36,9 @@ export const linklessAsButton = (html: string): string =>
 export function sameTree(a: string, b: string): void {
   const bare = (h: string) =>
     linklessAsButton(h)
+      // beta.9: a dialog has a name, so the features page's dialog points at the button that opens it, which gets an id
+      .replace(' aria-labelledby="w-open1"', '')
+      .replace(' id="w-open1"', '')
       .replace(/<style>[\s\S]*?<\/style>/, '')
       // A16 (R15 exception): the live script now reads a checkbox, radio and select, so its hash moved from beta.3's
       .replaceAll(BETA3_LIVE, LIVE_INTEGRITY)
@@ -203,7 +206,11 @@ export function featuresDoc(): SiteDocument {
         ...button('open1', {}),
         props: { label: 'Open', command: 'show-modal', opens: 'dlg' },
       },
-      { ...node('dlg', 'box'), props: { layer: 'dialog' } },
+      // named by the button that opens it: a name adds attributes only, so the page keeps beta.3's elements
+      {
+        ...node('dlg', 'box'),
+        props: { layer: 'dialog', labelledBy: 'open1' },
+      },
       {
         ...button('open2', {}),
         props: { label: 'Pop', command: 'toggle-popover', opens: 'pop' },

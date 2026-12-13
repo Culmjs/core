@@ -16,6 +16,7 @@ import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
+import type { checkDialogName } from './dialogs.ts'
 import type { checkComposedMotions, checkMotion } from './motion.ts'
 import type { checkComposedRows, own, ownerOf } from './rows.ts'
 import type { postNameProblems, toolProblems } from './tools.ts'
@@ -69,6 +70,7 @@ export type SiteChecks = {
   postNameProblems?: typeof postNameProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
+  checkDialogName?: typeof checkDialogName
 }
 export type Ctx = {
   reg: Registry

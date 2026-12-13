@@ -1163,7 +1163,7 @@ test("a live list's row refuses a trigger the page scripts wire only at load; a 
     } as Node
     const layer = {
       ...node('dlg', 'column'),
-      props: { layer: 'dialog' },
+      props: { layer: 'dialog', labelledBy: 'other' },
     } as Node
     const video = {
       ...node('v', 'video'),

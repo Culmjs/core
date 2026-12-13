@@ -1293,7 +1293,7 @@ const calmBrowser = () => {
   } as never
 }
 
-// site-basic's home page is 2,945 B of CSS, its menu page 2,842 B and its about page less: 2944 puts one page over, and only that one
+// site-basic's home page is 3,145 B of CSS (beta.9's skip link rule is 200 B of it), its menu page 3,042 B and its about page less: 3144 puts one page over, and only that one
 test('lowering the CSS limit marks one finding new and raising it back marks it fixed', async () => {
   const dir = await copyFixture('site-basic')
   const open = async () =>
@@ -1317,7 +1317,7 @@ test('lowering the CSS limit marks one finding new and raising it back marks it 
   const r = first.json.revision as number
   const low = await call('write', {
     baseRevision: r,
-    ops: [{ op: 'limits', css: 2944 }],
+    ops: [{ op: 'limits', css: 3144 }],
     measure: true,
   })
   assert.equal(low.error, false, JSON.stringify(low.json))

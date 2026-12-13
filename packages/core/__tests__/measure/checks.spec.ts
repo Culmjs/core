@@ -535,9 +535,76 @@ test('h1 then h3 is a heading-order finding; two h1 on a page is one too', () =>
         nr('b', b(80, 100, 400, 40), { tag: 'h2' }),
       ]),
     ],
-    root,
+    page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h2')),
   )
   assert.deepEqual(only(fine, 'heading-order'), [])
+})
+
+test('heading order is judged in document order, not by position', () => {
+  // the h3 sits above the h1 on the screen, so the visual pass sees h3 then h1; a screen reader reads h1 then h3
+  const root = page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h3'))
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 100, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 0, 400, 40), { tag: 'h3' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [[3, 1280, ['a', 'b']]])
+  assert.equal(one(f, 'heading-order').observed, 'h1 then h3 in page order')
+  // the header is read before the page, the footer after it
+  const doc = docOf(page(heading('p', 'Page', 'h2')))
+  doc.header = { ...doc.header, children: [heading('hd', 'Top', 'h1')] }
+  doc.footer = { ...doc.footer, children: [heading('ft', 'End', 'h4')] }
+  const g = run(
+    [
+      layout('desktop', 1280, [
+        nr('hd', b(0, 0, 400, 40), { tag: 'h1' }),
+        nr('p', b(0, 100, 400, 40), { tag: 'h2' }),
+        nr('ft', b(0, 200, 400, 40), { tag: 'h4' }),
+      ]),
+    ],
+    doc.pages[0]!.root,
+    { doc },
+  )
+  assert.deepEqual(only(g, 'heading-order'), [[3, 1280, ['p', 'ft']]])
+})
+
+test('a heading in a dialog or popover is not part of the page outline', () => {
+  const root = page(
+    heading('a', 'Name', 'h1'),
+    w('box', 'dlg', [heading('d', 'Deep', 'h5')], {
+      props: { layer: 'dialog' },
+    }),
+    heading('b', 'Bio', 'h2'),
+  )
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 100, 400, 40), { tag: 'h2' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [])
+})
+
+test('a pair the visual pass reports is not reported twice', () => {
+  const root = page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h3'))
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 100, 400, 40), { tag: 'h3' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [[3, 1280, ['a', 'b']]])
+  assert.equal(one(f, 'heading-order').observed, 'h1 then h3')
 })
 
 test('two headings with the same words one after another are a duplicate', () => {
