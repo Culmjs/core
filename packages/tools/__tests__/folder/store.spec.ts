@@ -1560,7 +1560,7 @@ test('a conflict during the publication puts back only the files the commit rena
     assert.equal(readFileSync(join(dir, p), 'utf8'), t, p)
 })
 
-test('two holders of the folder lock in a folder without .culm run one after the other and leave no .culm', async () => {
+test('three holders of the folder lock in a folder without .culm run one after the other and leave no .culm', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
   made.push(dir)
   const seen: string[] = []
@@ -1570,9 +1570,15 @@ test('two holders of the folder lock in a folder without .culm run one after the
       await writeAtomic(dir, `${n}.txt`, n)
       seen.push(`${n} out`)
     })
-  await Promise.all([hold('a'), hold('b')])
-  assert.equal(seen[0]!.split(' ')[0], seen[1]!.split(' ')[0], seen.join())
-  assert.deepEqual(readdirSync(dir).sort(), ['a.txt', 'b.txt'])
+  await Promise.all([hold('a'), hold('b'), hold('c')])
+  // each holder's "in" is followed at once by its own "out"
+  for (let i = 0; i < seen.length; i += 2)
+    assert.equal(
+      seen[i]!.split(' ')[0],
+      seen[i + 1]!.split(' ')[0],
+      seen.join(),
+    )
+  assert.deepEqual(readdirSync(dir).sort(), ['a.txt', 'b.txt', 'c.txt'])
 })
 
 test("a holder that made .culm leaves another holder's staging in .culm/tmp when it ends (a successor that took its lock over as stale)", async () => {

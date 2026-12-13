@@ -162,6 +162,7 @@ async function acquireLock(
 ): Promise<() => Promise<void>> {
   const lockPath = join(culm, 'lock')
   await mkdir(culm, { recursive: true })
+  let missed = 0
   for (;;) {
     const token = randomUUID()
     try {
@@ -191,9 +192,12 @@ async function acquireLock(
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
-        // ENOENT is retried even when `.culm` is back: a third holder may have made it again in between
+        // Both are retried even when `.culm` is back: a third holder may have made it again in between. A run of 50 in a row is
+        // not a holder going: it is thrown
+        const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
+        if (going && ++missed > 50) throw e
         if (
-          code(e) !== 'ENOENT' &&
+          !going &&
           (await access(culm).then(
             () => true,
             () => false,
@@ -204,6 +208,7 @@ async function acquireLock(
         continue
       }
     }
+    missed = 0
     const cur = await readFile(lockPath, 'utf8').catch(() => undefined)
     if (cur === undefined) continue
     let info: { pid?: unknown; time?: number }

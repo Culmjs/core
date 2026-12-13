@@ -320,6 +320,45 @@ test('adds_from_git: a bare repository at an exact commit', async () => {
   )
 })
 
+test('three first installs of different packages into a folder without .culm all succeed, each recorded with its fingerprint, and leave no .culm', async () => {
+  const names = ['aa', 'bb', 'cc']
+  const tarballs = await Promise.all(
+    names.map(async name => {
+      const files = await fixtureFiles()
+      files.set(
+        'culm-package.json',
+        files.get('culm-package.json')!.replace('"shop"', `"${name}"`),
+      )
+      files.delete('package.json')
+      return tgz(files)
+    }),
+  )
+  // a rare interleaving of the three holders shows only over many runs
+  for (let run = 0; run < 20; run++) {
+    const dir = await project()
+    const rs = await Promise.all(
+      names.map((name, i) =>
+        addTarball(dir, tarballs[i]!, { from: `${name}@1.0.0` }),
+      ),
+    )
+    rs.forEach(r => added(r))
+    const lock = await readLock(dir)
+    assert.deepEqual(Object.keys(lock.packages).sort(), names)
+    for (const name of names) {
+      const onDisk = new Map<string, Uint8Array>()
+      for (const p of Object.keys(lock.packages[name]!.files))
+        onDisk.set(p, await readFile(join(dir, 'packages', name, p)))
+      assert.equal(lock.packages[name]!.fingerprint, fingerprint(onDisk), name)
+    }
+    assert.deepEqual(await listing(join(dir, 'packages')), names)
+    assert.deepEqual(await listing(dir), [
+      'culm.json',
+      'culm.lock.json',
+      'packages',
+    ])
+  }
+})
+
 /** The fixture with this as its package.json. */
 async function withNpmFile(extra: Record<string, unknown>) {
   const files = await fixtureFiles()
