@@ -1,6 +1,7 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
+import { json } from 'node:stream/consumers'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -9,6 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { createMcpServer, folderMcpOptions, openProject } from '@culmjs/tools'
 import { sampleApp } from '../../__browser__/fixtures/sample-app.ts'
 import { edit } from '../cuj/kit.ts'
@@ -32,6 +34,7 @@ async function product(dir: string, more: object = {}) {
     },
   )
   const sessions = new Map<string, StreamableHTTPServerTransport>()
+  let built = 0 // test only: how many servers the recipe has built
   const http: Server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${TOKEN}`) {
       res.writeHead(401).end('Sign in')
@@ -43,7 +46,13 @@ async function product(dir: string, more: object = {}) {
       if (!known) return void res.writeHead(404).end('Unknown session')
       return await known.handleRequest(req, res)
     }
+    if (req.method !== 'POST')
+      return void res.writeHead(400).end('Send an initialize request')
+    const parsed = await json(req).catch(() => undefined)
+    if (!isInitializeRequest(parsed))
+      return void res.writeHead(400).end('Send an initialize request')
     const server = createMcpServer(options)
+    built++
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
       enableJsonResponse: true,
@@ -54,7 +63,7 @@ async function product(dir: string, more: object = {}) {
       void server.close()
     }
     await server.connect(transport)
-    await transport.handleRequest(req, res)
+    await transport.handleRequest(req, res, parsed)
   })
   await new Promise<void>(r => http.listen(0, '127.0.0.1', r))
   closers.push(
@@ -83,7 +92,7 @@ async function product(dir: string, more: object = {}) {
       return { error: r.isError === true, text, json: JSON.parse(text) as any }
     }
   }
-  return { call: await session(), url, session }
+  return { call: await session(), url, session, sessions, built: () => built }
 }
 
 const rev = async (call: Awaited<ReturnType<typeof product>>['call']) =>
@@ -419,4 +428,96 @@ test('a hosted session that read a hand edit writes over it and the hand text st
   const ok = await write(call, head, 'Two')
   assert.equal(ok.error, false, ok.text)
   assert.match(await readFile(file, 'utf8'), /Hand edit/)
+})
+
+/** A raw request to the product, as a client that is not the SDK's would send it. */
+const rpc = (
+  url: URL,
+  body: unknown,
+  headers: Record<string, string> = {},
+  method = 'POST',
+) =>
+  fetch(url, {
+    method,
+    headers: {
+      authorization: `Bearer ${TOKEN}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...headers,
+    },
+    ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+  })
+const setHome = (baseRevision: number) => ({
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'tools/call',
+  params: {
+    name: 'apply',
+    arguments: {
+      baseRevision,
+      key: 'k',
+      ops: [
+        {
+          op: 'setText',
+          tree: { page: 'home' },
+          id: 'hometitle',
+          text: 'X',
+        },
+      ],
+    },
+  },
+})
+
+test('a request with an unknown session id gets 404 and nothing is applied', async t => {
+  const dir = await sampleApp(t)
+  const { call, url, sessions, built } = await product(dir)
+  const before = await rev(call)
+  const [size, servers] = [sessions.size, built()]
+  const res = await rpc(url, setHome(before), { 'mcp-session-id': 'no-such' })
+  assert.equal(res.status, 404)
+  assert.equal(await rev(call), before)
+  assert.deepEqual([sessions.size, built()], [size, servers])
+})
+
+test('a request with no session id that is not initialize gets 400 and builds no session', async t => {
+  const dir = await sampleApp(t)
+  const { call, url, sessions, built } = await product(dir)
+  const before = await rev(call)
+  const [size, servers] = [sessions.size, built()]
+  for (const [method, body] of [
+    ['POST', setHome(before)],
+    ['POST', { not: 'json-rpc' }],
+    ['GET', undefined],
+  ] as const) {
+    const res = await rpc(url, body, {}, method)
+    assert.equal(res.status, 400, `${method} ${JSON.stringify(body)}`)
+  }
+  assert.equal(await rev(call), before)
+  assert.deepEqual([sessions.size, built()], [size, servers])
+})
+
+test('closing a session removes it: a later request with its id gets 404', async t => {
+  const dir = await sampleApp(t)
+  const { call, url, sessions } = await product(dir)
+  const before = await rev(call)
+  const init = await rpc(url, {
+    jsonrpc: '2.0',
+    id: 0,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'raw', version: '0' },
+    },
+  })
+  assert.equal(init.status, 200)
+  const sid = init.headers.get('mcp-session-id')!
+  assert.ok(sessions.has(sid))
+  // as the SDK client's terminateSession does
+  const closed = await rpc(url, undefined, { 'mcp-session-id': sid }, 'DELETE')
+  assert.equal(closed.status, 200)
+  assert.ok(!sessions.has(sid))
+  const later = await rpc(url, setHome(before), { 'mcp-session-id': sid })
+  assert.equal(later.status, 404)
+  assert.equal(await rev(call), before)
 })
