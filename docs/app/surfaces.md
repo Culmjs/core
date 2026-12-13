@@ -62,7 +62,7 @@ const made = createSurface({
 
 Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `remove`, `setAction`, `insertBlock` and `setBlockSetting`. They work on the one page `home`, whose root is `homeroot` (`surface.page` on a created surface). Any other operation is `INVALID_OPERATION`, and the refusal lists the nine that are allowed.
 
-`insertBlock` is limited to the profile's `blocks`; a block the profile does not list is refused with rule `surface.block`. Untouched sample text in an inserted block is not drawn.
+`insertBlock` is limited to the profile's `blocks`; a block the profile does not list is refused with rule `surface.block`. Untouched sample text in an inserted block is not drawn. In the outline spelling a block id may contain dots, and the `&` line reads the name as the longest block the profile lists, so `&ui.card.c1` is block `ui.card`, id `c1`. A bare name two listed blocks could both read (`&ui.card` with `ui` and `ui.card` listed: block `ui.card`, or block `ui` with id `card`) is refused, naming both; give the id.
 
 ## Refusals
 

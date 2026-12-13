@@ -126,6 +126,8 @@ A plug-in is a plain object. It declares its `name`, `version`, the Culm API ver
 
 Registering two things under one name is an error.
 
+A block's `onInsert` and a setting's `fn` run while a write is projected: before the host's `allow` check and before the write commits, possibly again on a retry or for a write that is then refused. Keep them pure, a look or a node in and a tree out, with no effect outside the document.
+
 ### Blocks
 
 A block has an id, a version, a name, a category and a list of **looks**. A look is a fixed tree of core nodes. `insertBlock` copies a look's tree into the site, gives every node its own id and tags the root with the block's name and version. From then on the nodes belong to the site, and each one can be edited on its own. A stored site never points back at a block. A link inside a block that points at a node of the block (`#faq`) follows that node to its new id; `#top` always means the top of the page, even when the block or the page holds a node named `top`, in a link and in a trigger's `goTo`. A trigger's `scrollTo: "top"` names a node, not the top of the page, so it still follows the block's `top` node to its new id.

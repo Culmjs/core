@@ -302,6 +302,7 @@ type Group = {
 export function openOutline(
   core: SurfaceStream,
   state: () => { document: SiteDocument },
+  blocks: readonly string[] = [],
 ): SurfaceStream {
   let buffer = ''
   let dropping = false
@@ -444,8 +445,35 @@ export function openOutline(
       return void sendOp(op, at)
     }
     if (t[0] === '&') {
-      const m = new RegExp(`^&([a-z][a-z0-9-]*)(?:\\.(${ID}))?(?= |$)`).exec(t)
+      // a listed block name may hold dots: the longest one that is the first word, or starts it before a `.`, is the block
+      const word = /^&(\S+)(?= |$)/.exec(t)?.[1] ?? ''
+      const listed = blocks
+        .filter(b => word === b || word.startsWith(`${b}.`))
+        .sort((a, b) => b.length - a.length)[0]
+      const rest = listed === undefined ? '' : word.slice(listed.length + 1)
+      const plain = new RegExp(
+        `^&([a-z][a-z0-9-]*)(?:\\.(${ID}))?(?= |$)`,
+      ).exec(t)
+      const m =
+        listed === undefined
+          ? plain
+          : word === listed || new RegExp(`^${ID}$`).test(rest)
+            ? ([`&${word}`, listed, rest || undefined] as const)
+            : null
       if (!m) throw new Error('a block line is &block.id look ^place')
+      // a bare listed name another listed block could read as its own id: refuse, never pick one silently
+      const other =
+        word === listed
+          ? blocks.find(
+              b =>
+                word.startsWith(`${b}.`) &&
+                new RegExp(`^${ID}$`).test(word.slice(b.length + 1)),
+            )
+          : undefined
+      if (other !== undefined)
+        throw new Error(
+          `&${word} is block ${word}, or block ${other} with id ${word.slice(other.length + 1)}: give the id (&${word}.<id>), or spell the line as core JSON.`,
+        )
       let look: string | undefined
       let place: Place | undefined
       for (const tok of tokens(t.slice(m[0].length))) {

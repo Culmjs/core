@@ -9,9 +9,12 @@ export function createSurface(
   if (!made.ok) return made
   const surface = made.surface
   const core = surface.stream
+  // the core keeps its own copy of the profile; the outline reads the same snapshot, not the caller's array
+  const blocks = [...options.profile.blocks]
   surface.stream = (o = {}) => {
     if (o.spelling === undefined || o.spelling === 'core') return core()
-    if (o.spelling === 'outline') return openOutline(core(), surface.state)
+    if (o.spelling === 'outline')
+      return openOutline(core(), surface.state, blocks)
     throw new TypeError(
       `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(o.spelling)}.`,
     )

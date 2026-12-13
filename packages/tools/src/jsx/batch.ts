@@ -10,6 +10,7 @@ import {
 } from '@culmjs/core'
 import { projectOps } from '@culmjs/core/internal/projection'
 import { isObj } from '../shared.ts'
+import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, type FontNeed } from './normalise.ts'
@@ -30,6 +31,9 @@ type Input = Parameters<typeof buildWrite>[2] & {
 }
 type Good = Extract<Built, { ok: true }>
 export const MAX_OPS = 32
+/** A block written as data: no `onInsert` and no setting `fn`, so inserting it runs no plug-in code. The compact write inserts only these. */
+export const dataOnly = (b: BlockDef) =>
+  !b.onInsert && !b.settings.some(x => x.fn !== undefined)
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 /** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
 const opsMessage = (live: boolean, gpu: boolean) => {
@@ -357,6 +361,37 @@ export function buildRequest(
       ]),
     )
   }
+  const insertUse = (
+    item: Obj,
+    path: string,
+    custom = 'Supply html, json or jsx to create a custom section.',
+  ) => {
+    fields(item, ['use', 'look', 'id', 'set'], path)
+    const b = typeof item.use === 'string' && registry.block(item.use)
+    if (!b) {
+      error(`${path}.use`, `Unknown block "${String(item.use)}". ${custom}`)
+      return
+    }
+    const r = root()
+    // an earlier edit in this write removed the page: refuse, or the write would commit without the block
+    if (!r)
+      return void error(path, `No page "${page}" to insert the block into.`)
+    project(
+      [
+        {
+          op: 'insertBlock',
+          tree,
+          parent: r.id,
+          index: r.children?.length ?? 0,
+          block: item.use,
+          look: item.look ?? b.looks[0]?.id,
+          ...(item.id !== undefined ? { id: item.id } : {}),
+          settings: settings(b.id, item.set, path + '.set'),
+        },
+      ],
+      path,
+    )
+  }
   inserts.forEach((item, i) => {
     const path = `insert[${i}]`
     if (!isObj(item)) {
@@ -364,32 +399,7 @@ export function buildRequest(
       return
     }
     if (item.use !== undefined) {
-      fields(item, ['use', 'look', 'id', 'set'], path)
-      const b = typeof item.use === 'string' && registry.block(item.use)
-      if (!b) {
-        error(
-          `${path}.use`,
-          `Unknown block "${String(item.use)}". Supply html, json or jsx to create a custom section.`,
-        )
-        return
-      }
-      const r = root()
-      if (!r) return
-      project(
-        [
-          {
-            op: 'insertBlock',
-            tree,
-            parent: r.id,
-            index: r.children?.length ?? 0,
-            block: item.use,
-            look: item.look ?? b.looks[0]?.id,
-            ...(item.id !== undefined ? { id: item.id } : {}),
-            settings: settings(b.id, item.set, path + '.set'),
-          },
-        ],
-        path,
-      )
+      insertUse(item, path)
     } else {
       fields(item, ['html', 'css', 'jsx', 'json'], path)
       add({ ...(item as Source), page, append: true }, path)
@@ -491,6 +501,16 @@ export function buildRequest(
         if (!isObj(p.set)) error(`${path}.set`, 'set must be an object.')
         else ops.push({ op: 'setInstance', ...scope, set: p.set })
       } else if (n.origin?.block) {
+        const owner = registry.block(n.origin.block)
+        // the compact write runs no plug-in code: setting any key of a block with a fn setting runs it (apply, or read for the others) during projection, before the host's allow check
+        if (
+          opts.convert === true &&
+          owner?.settings.some(x => x.fn !== undefined)
+        )
+          return void error(
+            `${path}.set`,
+            `Block "${owner!.id}" runs plug-in code in its settings; the compact write runs no block callbacks. Use culm mcp --full to set it.`,
+          )
         for (const [key, value] of Object.entries(
           settings(n.origin.block, p.set, path + '.set'),
         ))
@@ -746,6 +766,27 @@ export function buildRequest(
         project([edit], path)
         break
       case 'insert': {
+        if (edit.use !== undefined) {
+          if (edit.node !== undefined)
+            return void error(
+              path,
+              'Insert takes {node} for a custom section or {use,look?,id?,set?} for a registered block, not both.',
+            )
+          const coded = typeof edit.use === 'string' && registry.block(edit.use)
+          // plug-in code would run while the write is projected, before the host's allow check: only --full (convert false) reaches it
+          if (opts.convert === true && coded && !dataOnly(coded))
+            return void error(
+              `${path}.use`,
+              `Block "${edit.use}" runs plug-in code (onInsert or a setting fn); the compact write inserts only blocks written as data. Use culm mcp --full for it.`,
+            )
+          const rest = { ...edit }
+          delete rest.op
+          return void insertUse(
+            rest,
+            path,
+            'Send {op:"insert",node:{...}} to create a custom section.',
+          )
+        }
         fields(edit, ['op', 'node'], path, INSERT_HINT)
         if (
           !isObj(edit.node) ||

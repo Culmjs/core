@@ -7,8 +7,18 @@ import type { Problem } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
+import { openOutline } from '../src/outline.ts'
 import { LOOK } from '../../core/__tests__/kit.ts'
-import { make, P, readStream, registry, STREAMS, text } from './kit.ts'
+import { markerRegistry } from '../../core/__tests__/surfaceKit.ts'
+import {
+  make,
+  NOTES_PLUGIN,
+  P,
+  readStream,
+  registry,
+  STREAMS,
+  text,
+} from './kit.ts'
 import { encode } from './outlineKit.ts'
 
 test('stream() and stream({ spelling: "core" }) give the same results', () => {
@@ -1139,4 +1149,109 @@ test('a throwing node line still takes an auto id', () => {
     )
   assert.deepEqual(ids('column\n text "a"\ntext "d"\n'), ['n1', 'n3'])
   assert.deepEqual(ids('column\n text "a" "b"\ntext "d"\n'), ['n3'])
+})
+
+const dotted = (...ids: string[]) => {
+  const registry = markerRegistry()
+  registry.use({
+    ...NOTES_PLUGIN,
+    name: 'dotted',
+    blocks: ids.map(id => ({ ...NOTES_PLUGIN.blocks![0]!, id })),
+  })
+  return outline({ registry, profile: { ...P, blocks: ids } })
+}
+test("the & line reads the blocks the surface was made with, not a later change to the caller's list", () => {
+  const registry = markerRegistry()
+  registry.use({
+    ...NOTES_PLUGIN,
+    name: 'dotted',
+    blocks: ['ui', 'ui.card'].map(id => ({ ...NOTES_PLUGIN.blocks![0]!, id })),
+  })
+  const blocks = ['ui']
+  const surface = make({ registry, profile: { ...P, blocks } })
+  blocks.push('ui.card')
+  assert.deepEqual(
+    sent(surface.stream({ spelling: 'outline' }), '&ui.card default\n'),
+    [['ui', 'card', 'default']],
+  )
+})
+
+/** What each line sent (block, id, look) or its refusal. */
+const sent = (s: SurfaceStream, text: string) =>
+  [...s.write(text).lines, ...s.close().lines].map(l =>
+    !l.ok
+      ? l.problems[0]!.message
+      : l.op.op === 'insertBlock'
+        ? [l.op.block, l.op.id, l.op.look]
+        : l.op,
+  )
+
+test('the & line reads a dotted block id as the longest block the profile lists', () => {
+  assert.deepEqual(sent(dotted('ui.card'), '&ui.card.c1 default\n'), [
+    ['ui.card', 'c1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui.card'), '&ui.card default\n'), [
+    ['ui.card', 'n1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui', 'ui.card'), '&ui.card.c1 default\n'), [
+    ['ui.card', 'c1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui', 'ui.card'), '&ui.c1 default\n'), [
+    ['ui', 'c1', 'default'],
+  ])
+})
+
+test('the & line keeps its plain reading for a dotted name the profile does not list', () => {
+  const bad = sent(dotted('card'), '&9x default\n')
+  assert.equal(bad.length, 1)
+  assert.equal(typeof bad[0], 'string')
+  assert.deepEqual(sent(dotted('card'), '&ui.card.c1 default\n'), bad)
+  assert.deepEqual(sent(dotted('card'), '&card.c1 default\n'), [
+    ['card', 'c1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui.card'), '&ui.card.c1.x default\n'), bad)
+})
+
+test('a place may follow a dotted block with no look', () => {
+  // the core refuses an insertBlock with no look, so a recording core shows what the outline sent
+  const lines: string[] = []
+  const step = { lines: [], patches: [] }
+  const core = {
+    write: (c: string) => (lines.push(c), step),
+    close: () => ({ ...step, applied: 0, refused: 0 }),
+  }
+  openOutline(
+    core,
+    () => ({ document: { pages: [{ root: { id: 'homeroot' } }] } as never }),
+    ['ui.card'],
+  ).write('&ui.card.c1 ^homeroot:0\n')
+  assert.deepEqual(
+    lines.map(l => JSON.parse(l)),
+    [
+      {
+        op: 'insertBlock',
+        parent: 'homeroot',
+        index: 0,
+        block: 'ui.card',
+        id: 'c1',
+      },
+    ],
+  )
+})
+
+test('a & line two listed blocks could both read is refused, naming both readings', () => {
+  const [r] = sent(dotted('ui', 'ui.card'), '&ui.card default\n')
+  assert.match(
+    String(r),
+    /&ui\.card is block ui\.card, or block ui with id card/,
+  )
+  // the id makes it one reading
+  assert.deepEqual(sent(dotted('ui', 'ui.card'), '&ui.card.c1 default\n'), [
+    ['ui.card', 'c1', 'default'],
+  ])
+})
+
+test('a listed name that is only a string prefix is not the block', () => {
+  const bad = sent(dotted('card'), '&9x default\n')
+  assert.deepEqual(sent(dotted('ui.c'), '&ui.card.c1 default\n'), bad)
 })

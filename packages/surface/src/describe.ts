@@ -328,7 +328,11 @@ function outlineExamples(
       look: TRIAL_LOOK,
     })
     if (!made.ok) return []
-    const s = openOutline(made.surface.stream(), made.surface.state)
+    const s = openOutline(
+      made.surface.stream(),
+      made.surface.state,
+      profile.blocks,
+    )
     const results = [
       ...s.write(sections.flat().join('\n') + '\n').lines,
       ...s.close().lines,
