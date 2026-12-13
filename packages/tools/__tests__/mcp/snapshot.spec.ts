@@ -664,7 +664,7 @@ test('a package the site does not use that is changed and approved again during 
   assert.equal((await call('measure', { pages: ['about'] })).error, false)
 })
 
-test("the sources culm.json binds a used package to change during the session: refused; trusted, or an unused package's sources: not", async () => {
+test("the sources culm.json binds a used package to change during the session: refused; trusted while no island runs in the page, or an unused package's sources: not", async () => {
   // used, and the site declares a second source to bind it to
   const used = await approvedShop()
   await editJson(
@@ -724,6 +724,35 @@ test("the sources culm.json binds a used package to change during the session: r
   )
   for (const tool of ['describe', 'build'] as const)
     assert.equal((await b.call(tool)).error, false, tool)
+})
+
+test("a used package's trust changing during the session is refused when a page runs its island in the page", async () => {
+  const dir = await approvedShop({ trusted: true })
+  const about = join(dir, 'pages/about.json')
+  const text = await readFile(about, 'utf8')
+  await writeFile(
+    about,
+    text.replace(
+      '"children": [',
+      `"children": [ { "id": "own", "kind": "island", "name": "Own", "props": { "island": "stock", "run": "in-page" },
+        "children": [{ "id": "ownfb", "kind": "text", "name": "Fb", "props": { "level": "p", "runs": [{ "text": "wait" }] } }] },`,
+    ),
+  )
+  const a = await open(true, dir)
+  assert.equal((await a.call('measure', { pages: ['about'] })).error, false)
+  // the registry the session began with stamped `trusted` on the island; a person takes it off while an agent works
+  await editJson(dir, 'culm.json', ['packages', 'shop', 'trusted'], undefined)
+  for (const [tool, args] of [
+    ['measure', { pages: ['about'] }],
+    ['render', { page: 'about', out: 'shots/about.png' }],
+    ['build', {}],
+    ['describe', {}],
+  ] as const) {
+    const r = await a.call(tool, args)
+    assert.equal(r.error, true, `${tool}: ${JSON.stringify(r.json)}`)
+    assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+    assert.match(r.json.problems[0].message, /^The package "shop" /, tool)
+  }
 })
 
 test('a host with its own setLimits and no snapshot sees its ceiling move after the limits op', async () => {
