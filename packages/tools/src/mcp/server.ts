@@ -2266,7 +2266,8 @@ export function createMcpServer(o: McpOptions): Server {
       blindAt(h.revision) ? true : undefined,
     )
     if (!done.ok) return fail(done.problems)
-    // culm.json holds the ceiling now: the next snapshot reads it from there
+    // culm.json holds the ceiling now: the next snapshot reads it from there; a host with no snapshot has only these options to say it
+    if (!o.snapshot) o.limits = { ...o.limits, css }
     return reply({ revision: done.revision, limits: { css } })
   }
 

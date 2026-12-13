@@ -66,12 +66,12 @@ export async function ownsOutput(target: string): Promise<boolean> {
 }
 
 /**
- * What a build hashes of the project's files besides its packages: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`) and every
- * islands/*.js, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
+ * What a build hashes of the project's files: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`), every
+ * islands/*.js and every file of each package the site uses, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
  * so it is the one of `culm build`. `doc` is compiled to see which fonts it uses. Links that leave the project are not read.
  */
 export async function buildFiles(
-  project: Pick<Project, 'dir' | 'registry' | 'config' | 'links'> & {
+  project: Pick<Project, 'dir' | 'registry' | 'config' | 'links' | 'loaded'> & {
     held: Pick<Project['held'], 'fonts' | 'icons'>
   },
   doc: SiteDocument,
@@ -84,7 +84,22 @@ export async function buildFiles(
   return [
     ...hashed(site.files, hashes, project.held.fonts),
     ...(await islandHashes(project.dir)),
+    ...packageInputs(doc, project.loaded, project.registry),
   ]
+}
+
+/** Every file of each package the site uses, as an input of the build identity: another approved version is another build. */
+const packageInputs = (
+  doc: SiteDocument,
+  loaded: Loaded,
+  registry: Project['registry'],
+) => {
+  const held = packagesOf(registry)
+  return [...usedPackages(doc, loaded, registry, held)].flatMap(name =>
+    Object.entries(packageHashes(held.get(name)?.files ?? new Map())).map(
+      ([path, sha256]) => ({ path: `packages/${name}/${path}`, sha256 }),
+    ),
+  )
 }
 
 /** The options `compileSite` gets for a folder site: build, the dev server and `buildFiles` compile alike. */
@@ -548,12 +563,7 @@ export async function buildSite(
     build: await buildIdentity(doc, loaded.data, registry, [
       ...hashed(site.files, hashes, project.held.fonts),
       ...(await islandHashes(dir)),
-      // every file of a package the site uses is an input too, so another approved version is another build
-      ...[...usedPackages(doc, loaded, registry, held)].flatMap(name =>
-        Object.entries(packageHashes(held.get(name)?.files ?? new Map())).map(
-          ([path, sha256]) => ({ path: `packages/${name}/${path}`, sha256 }),
-        ),
-      ),
+      ...packageInputs(doc, loaded, registry),
     ]),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]

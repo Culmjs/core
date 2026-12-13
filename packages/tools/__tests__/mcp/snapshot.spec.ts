@@ -2,10 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createRegistry, emptySite } from '@culmjs/core'
+import { memoryStore } from '@culmjs/core/ops'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
+import { approvedShop } from '../packages/shop.ts'
 import { connectClient } from './serve.ts'
 
 /** A browser that finds nothing wrong with a page and keeps the HTML each page was served, by path. */
@@ -261,4 +265,35 @@ test('the limits op moves the ceiling that measure, describe and build read', as
     ),
     true,
   )
+})
+
+test('measure names the same build as build for a site that uses an approved package', async () => {
+  const { call } = await open(true, await approvedShop())
+  const m = await call('measure', { pages: ['about'] })
+  assert.equal(m.error, false, JSON.stringify(m.json))
+  const b = await call('build')
+  assert.equal(b.error, false, JSON.stringify(b.json))
+  assert.match(b.json.build, /^[0-9a-f]{64}$/)
+  assert.equal(m.json.build, b.json.build)
+})
+
+test('a host with its own setLimits and no snapshot sees its ceiling move after the limits op', async () => {
+  const call = await connectClient(
+    createMcpServer({
+      store: memoryStore({ s: { ...emptySite('Ada', LOOK), styles: STYLES } }),
+      registry: createRegistry(),
+      site: 's',
+      data: { rows: {} },
+      jsonOps: true,
+      setLimits: async () => ({ ok: true as const, revision: 1 }),
+    }),
+  )
+  const d = await call('describe')
+  assert.equal(d.json.ceilings.page.css, 16000)
+  const w = await call('write', {
+    baseRevision: d.json.revision,
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.equal((await call('describe')).json.ceilings.page.css, 24000)
 })
