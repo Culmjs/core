@@ -889,11 +889,12 @@ export function createMcpServer(o: McpOptions): Server {
       // completed meanwhile stands unless it is of an older revision than this head: of two describes under way together, the newer
       // head is the marker whichever finishes first
       const before = lastRead
-      // the reply is built first: a reply that cannot be built (a redaction that throws) is not a read
+      // the reply is built first: a reply that cannot be built (a redaction that throws) or that is refused is not a read
       const marked = (r: Result): Result => {
         if (
-          lastRead === before ||
-          (lastRead !== undefined && lastRead.n < h.revision)
+          !r.isError &&
+          (lastRead === before ||
+            (lastRead !== undefined && lastRead.n < h.revision))
         )
           lastRead = readOf(h)
         return r
