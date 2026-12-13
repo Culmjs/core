@@ -357,18 +357,21 @@ export function buildRequest(
       ]),
     )
   }
-  const insertUse = (item: Obj, path: string) => {
+  const insertUse = (
+    item: Obj,
+    path: string,
+    custom = 'Supply html, json or jsx to create a custom section.',
+  ) => {
     fields(item, ['use', 'look', 'id', 'set'], path)
     const b = typeof item.use === 'string' && registry.block(item.use)
     if (!b) {
-      error(
-        `${path}.use`,
-        `Unknown block "${String(item.use)}". Supply html, json or jsx to create a custom section.`,
-      )
+      error(`${path}.use`, `Unknown block "${String(item.use)}". ${custom}`)
       return
     }
     const r = root()
-    if (!r) return
+    // an earlier edit in this write removed the page: refuse, or the write would commit without the block
+    if (!r)
+      return void error(path, `No page "${page}" to insert the block into.`)
     project(
       [
         {
@@ -757,7 +760,11 @@ export function buildRequest(
             )
           const rest = { ...edit }
           delete rest.op
-          return void insertUse(rest, path)
+          return void insertUse(
+            rest,
+            path,
+            'Send {op:"insert",node:{...}} to create a custom section.',
+          )
         }
         fields(edit, ['op', 'node'], path, INSERT_HINT)
         if (

@@ -1160,6 +1160,22 @@ const dotted = (...ids: string[]) => {
   })
   return outline({ registry, profile: { ...P, blocks: ids } })
 }
+test("the & line reads the blocks the surface was made with, not a later change to the caller's list", () => {
+  const registry = markerRegistry()
+  registry.use({
+    ...NOTES_PLUGIN,
+    name: 'dotted',
+    blocks: ['ui', 'ui.card'].map(id => ({ ...NOTES_PLUGIN.blocks![0]!, id })),
+  })
+  const blocks = ['ui']
+  const surface = make({ registry, profile: { ...P, blocks } })
+  blocks.push('ui.card')
+  assert.deepEqual(
+    sent(surface.stream({ spelling: 'outline' }), '&ui.card default\n'),
+    [['ui', 'card', 'default']],
+  )
+})
+
 /** What each line sent (block, id, look) or its refusal. */
 const sent = (s: SurfaceStream, text: string) =>
   [...s.write(text).lines, ...s.close().lines].map(l =>

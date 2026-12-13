@@ -96,8 +96,29 @@ test('compact insert: an unknown block is refused at ops[0].use', async () => {
   assert.equal(w.json.problems[0].path, 'ops[0].use')
   assert.equal(
     w.json.problems[0].message,
-    'Unknown block "nope". Supply html, json or jsx to create a custom section.',
+    'Unknown block "nope". Send {op:"insert",node:{...}} to create a custom section.',
   )
+})
+
+test('compact insert: a block after removePage of its page is refused, and nothing commits', async () => {
+  const { call } = await connect()
+  const a = await call('write', {
+    baseRevision: 0,
+    ops: [{ op: 'addPage', page: 'about', title: 'About', slug: '/about' }],
+  })
+  assert.equal(a.error, false, a.text)
+  const w = await call('write', {
+    baseRevision: a.json.revision,
+    page: 'about',
+    ops: [
+      { op: 'removePage', page: 'about' },
+      { op: 'insert', use: 'demo', id: 'b1' },
+    ],
+  })
+  assert.equal(w.error, true, w.text)
+  assert.equal(w.json.problems[0].path, 'ops[1]')
+  const f = await call('find', { query: 'about' })
+  assert.match(f.text, /about/)
 })
 
 test('compact insert: node and use together are refused, naming both forms', async () => {
