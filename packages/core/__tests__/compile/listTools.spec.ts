@@ -411,3 +411,25 @@ test('measure mode reports the same styleBytes as live, though it writes no tool
     assert.equal(stats('measure'), stats('live'))
   }
 })
+
+test('a bound tag that loses a word is an INVALID_NODE problem at bind.tag, and the page keeps the rest', () => {
+  const build = (themes: string[]) => {
+    const r = compilePage(siteWith([rows()]), 'home', {
+      registry,
+      mode: 'live',
+      data: { rows: { items: [{ title: 'One', themes }] } as never },
+    })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    return r
+  }
+  const bad = build(['Кофе', 'tea', 'قهوة'])
+  assert.match(bad.html, /<li [^>]*data-s-tag="tea"/)
+  assert.equal(bad.problems.length, 1)
+  const [p] = bad.problems
+  assert.equal(p!.code, 'INVALID_NODE')
+  assert.equal(p!.path, 'bind.tag')
+  assert.equal(p!.nodeId, 'rowsit')
+  assert.match(p!.message, /кофе/)
+  assert.match(p!.message, /قهوة/)
+  assert.deepEqual(build(['tea']).problems, [])
+})

@@ -822,8 +822,9 @@ export type Node = {
   children?: Node[]
   repeat?: Repeat
   bind?: Record<string, Ref>
+  /** The block shows when this field has a value. A missing value, null, '', false, 0 and [] are not a value; any other, `{}` and '0' included, is. Item, site and value references follow the same rule. */
   showIf?: Ref
-  /** More fields besides `showIf`: the block shows when `showIf` or ANY of these has a value (2 to 8 fields). With none set, it is always shown. */
+  /** More fields besides `showIf`: the block shows when `showIf` or ANY of these has a value, by the same rule (2 to 8 fields). With none set, it is always shown. */
   showIfAny?: Ref[]
   hide?: { desktop?: true; tablet?: true; phone?: true }
   /** Editor only: can't be picked or dragged on the canvas. The compiler ignores it. */

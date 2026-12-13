@@ -197,6 +197,45 @@ test('showIf drops a node whose field is empty; so does a showIfAny whose fields
   assert.equal(kept(any, ctx(undefined, { values: { b: 'x' } })), 1)
 })
 
+test('showIf follows one truth table for item, site and value references', () => {
+  const HIDDEN = [false, 0, -0, '', null, undefined, []]
+  const SHOWN = [{}, '0', 'false', true, 1, 'x', [0], { a: 1 }]
+  const kept = (from: 'item' | 'site' | 'value', v: unknown, extra = {}) => {
+    const gate = { from, field: 'f' } as Node['showIf']
+    const n = box('n', [], { showIf: gate, ...extra })
+    if (from === 'item')
+      return expand(
+        list({ filter: undefined, sort: undefined, max: 5 }, [n]),
+        ctx({ projects: [{ f: v } as never] }),
+      ).tree.children!.length
+    return expand(box('r', [n]), {
+      ...ctx(undefined, { values: from === 'site' ? { f: v } : undefined }),
+      values:
+        from === 'value'
+          ? [{ name: 'f', initial: v, type: 'text', keep: 'view' } as never]
+          : undefined,
+    }).tree.children!.length
+  }
+  for (const from of ['item', 'site', 'value'] as const) {
+    for (const v of HIDDEN)
+      assert.equal(kept(from, v), 0, `${from} ${String(v)} hides`)
+    for (const v of SHOWN)
+      assert.equal(kept(from, v), 1, `${from} ${JSON.stringify(v)} shows`)
+  }
+  const any = (f: unknown, g: unknown) =>
+    expand(
+      list({ filter: undefined, sort: undefined, max: 5 }, [
+        box('n', [], {
+          showIf: { from: 'item', field: 'f' },
+          showIfAny: [{ from: 'item', field: 'g' }],
+        }),
+      ]),
+      ctx({ projects: [{ f, g } as never] }),
+    ).tree.children!.length
+  assert.equal(any(false, 0), 0)
+  assert.equal(any(false, 1), 1)
+})
+
 test('a site reference reads the caller values by its whole dotted name', () => {
   const gated = (v: unknown) =>
     expand(
@@ -1423,4 +1462,20 @@ test('a live list row template preserves item bindHref without leaking an outer 
   const run = (rowNode.props!.runs as Record<string, unknown>[])[0]!
   assert.deepEqual(run.bindHref, { from: 'item', field: 'url' })
   assert.equal(run.link, undefined)
+})
+
+test('expand reports a bound tag that loses a word, once per node and word', () => {
+  const tagged = box('t', [], {
+    bind: { tag: { from: 'item', field: 'title' } },
+  })
+  const rows = [
+    { title: 'Кофе tea' },
+    { title: 'Кофе' },
+    { title: 'tea' },
+  ] as never[]
+  const { lostTags } = expand(
+    list({ filter: undefined, sort: undefined, max: 5 }, [tagged]),
+    ctx({ projects: rows }),
+  )
+  assert.deepEqual(lostTags, [{ id: 't', words: ['кофе'] }])
 })

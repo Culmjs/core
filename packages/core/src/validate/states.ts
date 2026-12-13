@@ -10,6 +10,7 @@ import { isObj } from '../document/rules.ts'
 import {
   isListTool,
   SCHEMES,
+  tagLost,
   tagWords,
   toolEvent,
   type ListTool,
@@ -291,6 +292,19 @@ export function checkStates(
         path,
       )
   }
+  const lost = ['box', 'row', 'column', 'grid', 'button'].includes(w.kind)
+    ? tagLost(isObj(w.props) ? w.props.tag : undefined)
+    : []
+  if (lost.length)
+    say(
+      `Its tag loses "${lost
+        .slice(0, 3)
+        .map(x => x.slice(0, 20))
+        .join(
+          '", "',
+        )}": a tag word is 1 to 32 of a-z, 0-9 and "-", at most 12 words. Rewrite the tag with plain words.`,
+      'props.tag',
+    )
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
       say(`Its triggers are not a list of at most ${MAX_TRIGGERS}.`, 'on')

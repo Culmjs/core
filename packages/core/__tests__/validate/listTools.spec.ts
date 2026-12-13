@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Node, SiteDocument } from '../../src/document/index.ts'
+import { tagLost } from '../../src/document/listTools.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
 import { found, n as sn, surfaceDoc } from '../surfaceKit.ts'
@@ -500,4 +501,32 @@ test("a use's states collide with an action only when its top part holds them", 
     'f',
     'on.0.do',
   )
+})
+
+test('a tag word the filter would drop is refused at props.tag', () => {
+  const tagged = (tag: string, kind: Node['kind'] = 'box') =>
+    siteWith([{ ...node('t', kind), props: { tag } }])
+  for (const tag of [
+    'Кофе',
+    'قائمة',
+    'Café',
+    'a_b',
+    'x'.repeat(33),
+    Array.from({ length: 13 }, (_, i) => `w${i}`).join(' '),
+  ])
+    refusedAt(tagged(tag), 't', 'props.tag')
+  for (const tag of ['ai ml', 'Menu', '']) passes(tagged(tag), tag)
+  passes(siteWith([text('tx', 'x')]), 'a text with no tag')
+})
+
+test('tagLost lists what tagWords drops', () => {
+  assert.deepEqual(tagLost('Кофе tea'), ['кофе'])
+  assert.deepEqual(tagLost(['Coffee beans', 'ai']), ['coffee beans'])
+  assert.deepEqual(
+    tagLost(Array.from({ length: 13 }, (_, i) => `w${i + 1}`).join(' ')),
+    ['w13'],
+  )
+  assert.deepEqual(tagLost(null), [])
+  assert.deepEqual(tagLost('a,b'), [])
+  assert.deepEqual(tagLost(['x', 5]), [])
 })

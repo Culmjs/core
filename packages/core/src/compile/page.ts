@@ -226,6 +226,22 @@ export const cutProblems = (over: boolean, depth: number): Problem[] =>
       ]
     : []
 
+/** One INVALID_NODE problem for each node whose bound tag loses words, so a Cyrillic or accented tag is not silently the untagged one. */
+export const lostTagProblems = (
+  lost: { id: string; words: string[] }[],
+): Problem[] =>
+  lost.map(({ id, words }) => ({
+    code: 'INVALID_NODE',
+    nodeId: id,
+    path: 'bind.tag',
+    message: `Its bound tag loses "${words
+      .slice(0, 3)
+      .map(x => x.slice(0, 20))
+      .join(
+        '", "',
+      )}": a tag word is 1 to 32 of a-z, 0-9 and "-", at most 12 words. Change the field's words to plain ones, or bind another field.`,
+  }))
+
 /** A font address is written bare into `url(...)`: it must be a plain path or address. */
 export function optionProblems(o: CompileOptions): Problem[] {
   const f = o.fontBase
@@ -519,6 +535,7 @@ export function prepare(
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
     over: done.some(d => d.over),
+    lostTags: done.flatMap(d => d.lostTags),
   }
 }
 
@@ -1121,6 +1138,7 @@ export function build(
     problems: [
       ...cutProblems(p.over, options.registry.limits.depth),
       ...missingMedia.values(),
+      ...lostTagProblems(p.lostTags),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
       ...checkBudgets(stats, options.limits, options.registry).filter(
