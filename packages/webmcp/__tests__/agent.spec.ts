@@ -419,6 +419,31 @@ test('static form: fields set by name, one requestSubmit, no result', async () =
   assert.deepEqual(page.log, ['requestSubmit form'])
 })
 
+test('two parameters fill two separate controls, each with its own value', async () => {
+  for (const attr of ['name', 'data-key']) {
+    const one = h('input', { [attr]: 'first' })
+    const two = h('input', { [attr]: 'second' })
+    const form = h('form', { id: 'form', 'data-t': 'pair' }, one, two)
+    const page = boot(
+      [
+        entry('pair', 'f', {
+          c: 's',
+          i: input({ first: 'string', second: 'string' }),
+          p: { first: 'first', second: 'second' },
+          ...(attr === 'data-key' && { l: 1 }),
+        }),
+      ],
+      [form],
+    )
+    void page.call('pair', { first: 'A', second: 'B' })
+    await flush()
+    // what the form sends: each control under its own name or key
+    const body = form.kids.map(k => `${k.attrs[attr]}=${k.value}`).join('&')
+    assert.equal(body, 'first=A&second=B', attr)
+    assert.deepEqual(page.log, ['requestSubmit form'])
+  }
+})
+
 test('a visible field is preferred, one that is not is still filled', async () => {
   const f = formPage('name')
   f.field.shown = false

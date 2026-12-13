@@ -607,11 +607,15 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const r = await addPackage(cwd, args[0]!)
       if (!r.ok) return (show(r.problems), 1)
       out(
-        `Added ${r.name} to packages/${r.name} (${r.fingerprint}).\n${factLines(r.facts)}`,
+        `${r.unchanged ? `packages/${r.name} already holds this package (${r.fingerprint}); nothing changed.` : `Added ${r.name} to packages/${r.name} (${r.fingerprint}).`}\n${factLines(r.facts)}`,
       )
       if (r.note) out(`${r.note}\n`)
       out(await bindingNote(cwd, r.name, r.facts.sources))
-      out(`It is waiting for approval. A person runs: ${r.command}\n`)
+      out(
+        r.status === 'approved'
+          ? 'It is approved already.\n'
+          : `It is waiting for approval. A person runs: ${r.command}\n`,
+      )
       return 0
     }
 

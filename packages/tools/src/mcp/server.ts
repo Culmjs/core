@@ -1792,8 +1792,10 @@ export function createMcpServer(o: McpOptions): Server {
       if (!o.addPackage)
         return fail([
           {
-            code: 'UNSUPPORTED_CAPABILITY',
-            message: 'This server has no project folder to add a package to.',
+            code: 'POLICY_VIOLATION',
+            rule: 'package',
+            message:
+              'This server does not add packages; a person runs `culm add` on the project.',
           },
         ])
       if (typeof a.spec !== 'string')
@@ -1807,7 +1809,8 @@ export function createMcpServer(o: McpOptions): Server {
       return reply({
         status: r.status,
         facts: agentFacts(r.facts),
-        command: r.command,
+        // an approved package needs no person to approve it
+        ...(r.status === 'approved' ? {} : { command: r.command }),
         ...(r.note ? { note: r.note } : {}),
       })
     },

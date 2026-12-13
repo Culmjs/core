@@ -41,6 +41,7 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   fireInRepeat: 'Its firing node is inside a repeating node.',
   fireHidden: 'Its firing node is hidden on every layout.',
   sharedName: 'Two of its visible fields post under one name',
+  sharedControl: 'Two of its parameters fill one field',
   undescribed: 'A field of it has no description, label or placeholder',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',

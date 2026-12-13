@@ -1,6 +1,8 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
+import { readFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -210,6 +212,36 @@ test('a remote caller is refused every person-only change, each with its rule', 
     'textRange',
   ])
   assert.equal(await rev(call), before, 'nothing was applied')
+})
+
+test('a remote caller cannot add a package: the call is refused with rule package, and the folder is as it was', async t => {
+  const dir = await sampleApp(t)
+  const { call } = await product(dir)
+  // every file under packages/ and the lock, as bytes
+  const snapshot = async () => {
+    const files = (await readdir(join(dir, 'packages'), { recursive: true }))
+      .sort()
+      .map(f => join('packages', f))
+    return JSON.stringify(
+      await Promise.all(
+        [...files, 'culm.lock.json'].map(async f => [
+          f,
+          await readFile(join(dir, f)).then(
+            b => b.toString('base64'),
+            () => null,
+          ),
+        ]),
+      ),
+    )
+  }
+  const before = await snapshot()
+  const r = await call('add_package', { spec: 'shop@1.0.0' })
+  assert.equal(r.error, true, r.text)
+  assert.ok(
+    r.json.problems.some((p: { rule?: string }) => p.rule === 'package'),
+    r.text,
+  )
+  assert.equal(await snapshot(), before)
 })
 
 test('a request without the bearer gets 401 and nothing is applied', async t => {

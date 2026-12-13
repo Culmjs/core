@@ -6,6 +6,7 @@ import test from 'node:test'
 import { SCHEMA_VERSION } from '@culmjs/core'
 import { buildSite } from '../../src/build/bundle.ts'
 import { fileEdits } from '../../src/folder/write.ts'
+import { withFolderLock } from '../../src/folder/store.ts'
 import { init } from '../../src/cli/init.ts'
 import { main } from '../../src/cli/main.ts'
 import { minifyModule } from '../../src/folder/islands.ts'
@@ -270,6 +271,37 @@ test('a Project held by a caller is checked again by build: a byte that changed 
   assert.deepEqual(project.loaded.problems, [])
   await writeFile(stockJs(dir), (await readFile(stockJs(dir), 'utf8')) + ' ')
   const r = await buildSite(project)
+  assert.equal(r.ok, false)
+  assert.match(JSON.stringify(!r.ok && r.problems), /shop/)
+  await assert.rejects(readFile(join(dir, 'dist/index.html')))
+})
+
+test('a package that changes while a build waits for the folder lock fails that build: approval is checked again under the lock', async () => {
+  const dir = await approvedShop()
+  const project = await openProject(dir)
+  // `config.host` is first read just before the build takes the lock, after its first package check
+  let reached!: () => void
+  const nearLock = new Promise<void>(r => (reached = r))
+  const config = Object.defineProperty({ ...project.config }, 'host', {
+    get: () => (reached(), project.config.host),
+    enumerable: true,
+  })
+  let release!: () => void
+  const held = new Promise<void>(r => (release = r))
+  let entered!: () => void
+  const inLock = new Promise<void>(r => (entered = r))
+  const holder = withFolderLock(dir, async () => {
+    entered()
+    await held
+  })
+  await inLock
+  const build = buildSite({ ...project, config })
+  await nearLock
+  // what a `culm add` holding the lock would leave: bytes the approval does not name
+  await writeFile(stockJs(dir), (await readFile(stockJs(dir), 'utf8')) + ' ')
+  release()
+  await holder
+  const r = await build
   assert.equal(r.ok, false)
   assert.match(JSON.stringify(!r.ok && r.problems), /shop/)
   await assert.rejects(readFile(join(dir, 'dist/index.html')))

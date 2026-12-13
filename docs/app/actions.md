@@ -102,6 +102,7 @@ With `INVALID_NODE`:
 - a firing node that does more than load: a second trigger on that event, a link, a command, or its own live load on `submit`;
 - a firing node inside a repeating node, or hidden on every layout (by itself or by something around it; a component part is judged where its use puts it);
 - two visible fields of a static form that post under one name;
+- two parameters of a live form or trigger-loaded tool that `send` from one field;
 - a parameter with no description, label or placeholder;
 - a declaration inside a repeating node, inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
 - a `tool` with a key other than `name`, `description`, `confirm` and `returns`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool; `returns` other than `"text"`, or on anything but a trigger-loaded `read` tool whose node is not a `form`;

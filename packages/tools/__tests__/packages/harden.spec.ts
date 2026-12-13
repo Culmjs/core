@@ -687,7 +687,13 @@ test('agent_fetch_never_starts_a_process_for_ssh_file_or_userinfo', async () => 
 
 test('the MCP server adds as an agent: the hook folderMcpOptions sets refuses ssh, a local repository and userinfo before any process', async () => {
   const dir = await copyFixture('site-basic')
-  const options = await folderMcpOptions(dir, await openProject(dir))
+  const options = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    undefined,
+    { local: true },
+  )
   const before = await listing(dir)
   const cases: [string, RegExp][] = [
     [`git+ssh://git@example.com/r.git#${SHA}`, /git\+https/],
@@ -695,7 +701,7 @@ test('the MCP server adds as an agent: the hook folderMcpOptions sets refuses ss
     [`git+https://u:tok3n@example.com/r.git#${SHA}`, /no credentials/],
   ]
   for (const [spec, why] of cases) {
-    const r = refused(await options.addPackage(spec))
+    const r = refused(await options.addPackage!(spec))
     assert.equal(r[0]!.code, 'INVALID_OPERATION', spec)
     // refused as an agent's spec, not tried and failed by npm
     assert.match(r[0]!.message, why, spec)

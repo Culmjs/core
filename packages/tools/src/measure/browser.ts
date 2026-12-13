@@ -294,6 +294,12 @@ export async function openBrowser(
       child!.once('error', () => r())
     })
     child.on('error', () => {})
+    // 'close' waits for every pipe, and Chrome's crashpad handler (its own process group) holds standard error for minutes: a second after Chrome exits, its pipes are closed.
+    child.once('exit', () =>
+      setTimeout(() => {
+        for (const s of child!.stdio) s?.destroy()
+      }, 1000).unref(),
+    )
     child.stderr?.on('data', d => (said = (said + d).slice(-2000)))
     const cdp = connect(child)
     const v = await cdp.send('Browser.getVersion', {}, undefined, 15000)

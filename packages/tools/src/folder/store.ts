@@ -11,7 +11,9 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   stat,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
@@ -168,12 +170,39 @@ async function acquireLock(
         JSON.stringify({ pid: process.pid, time: now(), token }),
       )
       await fh.close()
+      // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale. It only touches the
+      // file's time, never replaces it: a holder that stalled and was taken over then keeps its successor's lock fresh, which is
+      // harmless, and can never put its own lock in the successor's place
+      let beat = Promise.resolve()
+      const refresh = () =>
+        utimes(lockPath, new Date(now()), new Date(now())).catch(() => {})
+      const fresh = setInterval(
+        () => void (beat = beat.then(refresh)),
+        LOCK_STALE_MS / 3,
+      )
+      fresh.unref()
       return async () => {
+        clearInterval(fresh)
+        // a refresh under way would write the lock back after it is removed
+        await beat
         const cur = await readFile(lockPath, 'utf8').catch(() => '')
         if (cur.includes(token)) await rm(lockPath, { force: true })
       }
     } catch (e) {
-      if (code(e) !== 'EEXIST') throw e
+      if (code(e) !== 'EEXIST') {
+        // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
+        // ENOENT is retried even when `.culm` is back: a third holder may have made it again in between
+        if (
+          code(e) !== 'ENOENT' &&
+          (await access(culm).then(
+            () => true,
+            () => false,
+          ))
+        )
+          throw e
+        await mkdir(culm, { recursive: true })
+        continue
+      }
     }
     const cur = await readFile(lockPath, 'utf8').catch(() => undefined)
     if (cur === undefined) continue
@@ -181,13 +210,16 @@ async function acquireLock(
     try {
       info = JSON.parse(cur)
     } catch {
-      const m = await stat(lockPath).then(
-        s => s.mtimeMs,
-        () => Infinity,
-      )
-      info = { time: m }
+      info = {}
     }
-    const stale = now() - (info.time ?? 0) > LOCK_STALE_MS || !alive(info.pid)
+    // the later of the time the holder wrote and the file's time, which a live holder's refresh moves on
+    const touched = await stat(lockPath).then(
+      s => s.mtimeMs,
+      () => undefined,
+    )
+    if (touched === undefined) continue
+    const time = Math.max(info.time ?? 0, touched)
+    const stale = now() - time > LOCK_STALE_MS || !alive(info.pid)
     if (!stale) {
       await sleep(20)
       continue
@@ -204,29 +236,28 @@ async function acquireLock(
   }
 }
 
-/** Runs `fn` while holding `.culm/lock`. Removes `.culm` again if it did not exist beforehand and is empty when done. */
+/** Runs `fn` while holding `.culm/lock`. Removes `.culm` again if it held nothing but a lock beforehand and is empty when done. */
 export async function withFolderLock<T>(
   dir: string,
   fn: () => Promise<T>,
 ): Promise<T> {
   const culm = join(dir, '.culm')
-  const hadCulm = await access(culm).then(
-    () => true,
-    () => false,
+  // a `.culm` holding only another holder's lock and tmp is one that holder made, not the site's
+  const hadCulm = (await readdir(culm).catch(() => [] as string[])).some(
+    n => n !== 'lock' && n !== 'tmp' && !n.startsWith('lock.'),
   )
   const release = await acquireLock(culm, Date.now)
   try {
     return await fn()
   } finally {
-    await release()
-    if (!hadCulm) {
-      await rm(join(culm, 'tmp'), { recursive: true, force: true }).catch(
-        () => {},
-      )
-      const rest = await readdir(culm).catch(() => ['keep'])
-      if (!rest.length)
-        await rm(culm, { recursive: true, force: true }).catch(() => {})
-    }
+    // only an empty tmp: every holder removes its own entries, and a holder whose lock was taken over as stale (LOCK_STALE_MS)
+    // still runs this, so anything left in tmp may be the new holder's staging, the only copy of what it replaces
+    if (!hadCulm) await rmdir(join(culm, 'tmp')).catch(() => {})
+    // the work is done (a build's output is already swapped): a lock that cannot be removed is no longer refreshed, so the next
+    // holder takes it over as stale after LOCK_STALE_MS; failing here would report finished work as failed
+    await release().catch(() => {})
+    // only if empty: a waiting holder may already have made its lock in it
+    if (!hadCulm) await rmdir(culm).catch(() => {})
   }
 }
 

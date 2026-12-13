@@ -1,6 +1,14 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import {
@@ -115,6 +123,47 @@ test('a Chrome that closed without a word adds nothing to the message', async ()
   assert.equal(
     await problem({ executable: exe }),
     `Chrome at "${exe}" did not start: Chrome closed`,
+  )
+})
+
+test('close returns when Chrome has exited, even while a helper it detached still holds its standard error', async t => {
+  // Chrome on macOS starts chrome_crashpad_handler in its own process group, holding Chrome's standard error for minutes after Chrome is gone.
+  const dir = await empty()
+  const pidFile = join(dir, 'helper.pid')
+  const fake = join(dir, 'chrome.cjs')
+  await writeFile(
+    fake,
+    `const { spawn } = require('node:child_process')
+const fs = require('node:fs')
+const h = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: ['ignore', 'ignore', 'inherit'] })
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(h.pid))
+h.unref()
+const out = fs.createWriteStream(null, { fd: 4 })
+let buf = ''
+fs.createReadStream(null, { fd: 3 }).on('data', d => {
+  buf += d
+  let i
+  while ((i = buf.indexOf('\\0')) >= 0) {
+    const m = JSON.parse(buf.slice(0, i))
+    buf = buf.slice(i + 1)
+    if (m.method === 'Browser.close') process.exit(0)
+    out.write(JSON.stringify({ id: m.id, result: { product: 'Fake/1' } }) + '\\0')
+  }
+})`,
+  )
+  const exe = await script(`exec "${process.execPath}" "${fake}"`)
+  const b = await openBrowser({ executable: exe })
+  assert.ok(b.ok, JSON.stringify(b))
+  t.after(async () => {
+    try {
+      process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL')
+    } catch {}
+  })
+  const started = Date.now()
+  await b.browser.close()
+  assert.ok(
+    Date.now() - started < 10_000,
+    `close took ${Date.now() - started} ms`,
   )
 })
 

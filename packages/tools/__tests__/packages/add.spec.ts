@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  chmod,
   copyFile,
   mkdir,
   readdir,
@@ -1464,6 +1465,101 @@ test('update_keeps_old_approval_unusable: a new version keeps approved.fingerpri
   assert.deepEqual(await listing(join(dir, 'packages')), ['shop'])
 })
 
+test('readd_keeps_local_edits: adding the same archive over a changed package folder is refused, and the edits and the lock stay', async () => {
+  const dir = await project()
+  const archive = await packFixture()
+  added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const table = join(dir, 'packages/shop/price-table.json')
+  const bytes = await readFile(table)
+  bytes[bytes.length - 1] ^= 1
+  await writeFile(table, bytes)
+  await writeFile(join(dir, 'packages/shop/note.txt'), 'mine')
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const state = (await readPackages(dir)).key
+  const r = refused(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.equal((await readPackages(dir)).key, state)
+  assert.match(r[0]!.message, /packages\/shop/)
+  assert.match(r[0]!.message, /differs from what was added/)
+  assert.deepEqual(await readFile(table), bytes)
+  assert.equal(
+    await readFile(join(dir, 'packages/shop/note.txt'), 'utf8'),
+    'mine',
+  )
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+})
+
+test('readd_identical_is_a_noop: the same archive over a clean approved folder writes nothing and reports approved', async () => {
+  const dir = await project()
+  const archive = await packFixture()
+  added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const r = added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.equal(r.status, 'approved')
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+  assert.equal((await readPackages(dir)).states.get('shop')!.status, 'approved')
+})
+
+test('readd_unreadable_folder_says_why: a package folder add cannot read is refused with the reason, not as an edit', async () => {
+  const dir = await project()
+  const archive = await packFixture()
+  added(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  await symlink('/etc/passwd', join(dir, 'packages/shop/link.json'))
+  const r = refused(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+  assert.match(r[0]!.message, /packages\/shop\/link\.json is a link/)
+  assert.doesNotMatch(r[0]!.message, /differs from what was added/)
+})
+
+test('readd_new_version_replaces: a new version over a clean approved folder replaces it and waits for approval', async () => {
+  const files = await fixtureFiles()
+  const dir = await project()
+  added(await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }))
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const next = new Map(files)
+  next.set('more.txt', 'new file')
+  const r = added(
+    await addTarball(dir, await tgz(next), { from: 'shop@1.0.0' }),
+  )
+  assert.equal(r.status, 'waiting for approval')
+  assert.equal(
+    await readFile(join(dir, 'packages/shop/more.txt'), 'utf8'),
+    'new file',
+  )
+  assert.equal((await readLock(dir)).packages.shop!.fingerprint, r.fingerprint)
+})
+
+test('readd_failed_lock_write_keeps_old_folder: when the lock cannot be written, the old folder and the lock stay as they were', async t => {
+  if (process.getuid?.() === 0) return t.skip('root writes everywhere')
+  const files = await fixtureFiles()
+  const dir = await project()
+  added(await addTarball(dir, await tgz(files), { from: 'shop@1.0.0' }))
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const next = new Map(files)
+  next.set('more.txt', 'new file')
+  const archive = await tgz(next)
+  // .culm is made first, as the folder lock would make it, so the lock's rename is the only write the project folder refuses
+  await mkdir(join(dir, '.culm'))
+  await chmod(dir, 0o555)
+  try {
+    const r = refused(await addTarball(dir, archive, { from: 'shop@1.0.0' }))
+    assert.match(
+      r[0]!.message,
+      /EACCES: permission denied, rename .*\.culm\/tmp\//,
+    )
+  } finally {
+    await chmod(dir, 0o755)
+  }
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+  assert.equal(await exists(join(dir, 'packages/shop/more.txt')), false)
+  const read = await readPackageFiles(dir, 'shop')
+  assert.ok('files' in read)
+  assert.equal(
+    fingerprint(read.files),
+    (await readLock(dir)).packages.shop!.fingerprint,
+  )
+})
+
 test("a package named as the site's own pieces are (local, local-islands) is refused, and no lock is written", async () => {
   for (const name of ['local', 'local-islands']) {
     const files = await fixtureFiles()
@@ -1493,6 +1589,7 @@ test('a name another source already holds is not taken over, and a lock that doe
   assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
   // the same package, another git commit, is an update
   added(await addTarball(dir, await tgz(files), { from: 'shop@1.0.1' }))
+  assert.equal((await readLock(dir)).packages.shop!.from, 'shop@1.0.1')
 
   const broken = await project()
   await writeFile(join(broken, 'culm.lock.json'), '{ nope')
@@ -1588,6 +1685,21 @@ test('culm add: a spec that is not an exact pin exits 1 with INVALID_OPERATION, 
   assert.equal((await cli(bare, 'add', repo.spec)).code, 1)
 })
 
+test('culm add: an identical add of an approved package says it changed nothing and is approved, with no command to run', async () => {
+  const dir = await copyFixture('site-basic')
+  const repo = await bareRepo(await fixtureFiles())
+  assert.equal((await cli(dir, 'add', repo.spec)).code, 0)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const lock = await readFile(join(dir, 'culm.lock.json'), 'utf8')
+  const r = await cli(dir, 'add', repo.spec)
+  assert.equal(r.code, 0, r.err)
+  assert.doesNotMatch(r.out, /Added shop/)
+  assert.match(r.out, /nothing changed/)
+  assert.match(r.out, /It is approved already\./)
+  assert.doesNotMatch(r.out, /culm approve/)
+  assert.equal(await readFile(join(dir, 'culm.lock.json'), 'utf8'), lock)
+})
+
 const strings = (v: unknown, out: string[] = []): string[] => {
   if (typeof v === 'string') out.push(v)
   else if (Array.isArray(v)) for (const x of v) strings(x, out)
@@ -1623,6 +1735,17 @@ async function agentServer(dir: string, tarball: string) {
   )
   return { call, calls: s.calls }
 }
+
+test('mcp_add_approved: an identical add of an approved package replies approved, with no command', async () => {
+  const dir = await project()
+  const { call } = await agentServer(dir, await packFixture())
+  assert.equal((await call('add_package', { spec: 'shop@1.0.0' })).error, false)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const r = await call('add_package', { spec: 'shop@1.0.0' })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.equal(r.json.status, 'approved')
+  assert.ok(!('command' in r.json), JSON.stringify(r.json))
+})
 
 test('mcp_add_waits: the result is waiting for approval with the facts, the command and a short labelled note; nothing is approved', async () => {
   const dir = await copyFixture('site-basic')
@@ -1679,7 +1802,18 @@ test('mcp_add_waits: the result is waiting for approval with the facts, the comm
 
 test('no tool of any profile approves or trusts: tools/list holds no name with approve or trust, and add_package is offered where there is a folder', async () => {
   const dir = await copyFixture('site-basic')
-  const base = await folderMcpOptions(dir, await openProject(dir))
+  // `culm mcp` is the local caller; a remote one is not offered the tool and a call to it is refused
+  const base = await folderMcpOptions(
+    dir,
+    await openProject(dir),
+    undefined,
+    undefined,
+    { local: true },
+  )
+  const remote = await folderMcpOptions(dir, await openProject(dir))
+  assert.ok(
+    !(await toolNames({ ...remote, jsonOps: false })).includes('add_package'),
+  )
   const full = await toolNames({ ...base, jsonOps: false })
   const compact = await toolNames({ ...base, jsonOps: true })
   const sections = await toolNames({ ...base, jsonOps: true, sections: true })

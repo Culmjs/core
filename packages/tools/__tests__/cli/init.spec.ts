@@ -1,7 +1,15 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareTarballs, init } from '../../src/cli/init.ts'
@@ -251,4 +259,107 @@ test('init writes the package scripts; --from prefers highest semver', async () 
     pkg.dependencies['@culmjs/core'],
     `file:${join(from, 'culmjs-core-0.10.0.tgz')}`,
   )
+})
+
+test('a failed init leaves what another writer put in the folder after the check', async () => {
+  const dir = await tmp()
+  const note = join(dir, 'pages', 'home.json', 'note.txt')
+  const r = await init(dir, {
+    // a directory where init wants a file makes its own write fail
+    afterCheck: async () => {
+      await mkdir(join(dir, 'pages', 'home.json'), { recursive: true })
+      await writeFile(note, 'mine')
+    },
+  })
+  assert.equal(r.ok, false)
+  assert.equal(await readFile(note, 'utf8'), 'mine')
+})
+
+test(
+  'a write that fails part way (a file size limit) leaves no partial file: the folder init made is gone',
+  { skip: process.platform === 'win32' && 'ulimit' },
+  async () => {
+    const dir = join(await tmp(), 'site')
+    const script = `const { init } = await import(${JSON.stringify(new URL('../../src/cli/init.ts', import.meta.url).href)})
+try { await init(process.env.DIR, { afterWrite: f => console.log('wrote', f) }) } catch (e) { console.log(e.code) }`
+    // 32 blocks (16 KB where sh counts 512 bytes, 32 KB where it counts 1024): every blank-site file fits, the 300 KB culm.schema.json
+    // does not. Node ignores SIGXFSZ, so the write rejects with EFBIG
+    const r = spawnSync(
+      'sh',
+      [
+        '-c',
+        'ulimit -f 32; exec "$0" --conditions=@culmjs/source --import tsx --input-type=module -e "$1"',
+        process.execPath,
+        script,
+      ],
+      { env: { ...process.env, DIR: dir }, encoding: 'utf8' },
+    )
+    // the target's own files were written first, so the failure is in a target write, not in making the schema
+    assert.match(r.stdout, /^wrote site\.json$/m, r.stderr)
+    assert.match(r.stdout, /EFBIG/, r.stderr)
+    assert.equal(
+      existsSync(dir),
+      false,
+      String(existsSync(dir) && (await list(dir))),
+    )
+  },
+)
+
+test('a failed init leaves a folder someone put where a file it created was', async () => {
+  const dir = await tmp()
+  await assert.rejects(
+    init(dir, {
+      afterWrite: async file => {
+        if (file !== 'package.json') return
+        await rm(join(dir, 'site.json'))
+        await mkdir(join(dir, 'site.json'))
+        await writeFile(join(dir, 'site.json', 'note.txt'), 'mine')
+        throw new Error('injected')
+      },
+    }),
+    /injected/,
+  )
+  assert.equal(
+    await readFile(join(dir, 'site.json', 'note.txt'), 'utf8'),
+    'mine',
+  )
+})
+
+test('a failed init leaves a file it created that someone else then edited, and removes the rest', async () => {
+  const dir = await tmp()
+  await assert.rejects(
+    init(dir, {
+      afterWrite: async file => {
+        if (file !== 'site.json') return
+        await writeFile(join(dir, 'site.json'), 'edited')
+        throw new Error('injected')
+      },
+    }),
+    /injected/,
+  )
+  assert.deepEqual(await list(dir), ['site.json'])
+  assert.equal(await readFile(join(dir, 'site.json'), 'utf8'), 'edited')
+})
+
+test('two inits started together on one empty folder: one writes the site, the other is refused and removes nothing', async () => {
+  const dir = await tmp()
+  const aloneDir = await tmp()
+  assert.ok((await init(aloneDir)).ok)
+  // each waits after its emptiness check until the other has passed its own
+  let release!: () => void
+  const both = new Promise<void>(r => (release = r))
+  let waiting = 0
+  const afterCheck = async () => {
+    if (++waiting === 2) release()
+    await both
+  }
+  const rs = await Promise.all([
+    init(dir, { afterCheck }),
+    init(dir, { afterCheck }),
+  ])
+  assert.equal(waiting, 2)
+  assert.equal(rs.filter(r => r.ok).length, 1, JSON.stringify(rs))
+  const lost = rs.find(r => !r.ok)
+  assert.equal(lost && !lost.ok && lost.problems[0]!.code, 'INVALID_OPERATION')
+  assert.deepEqual(await list(dir), await list(aloneDir))
 })

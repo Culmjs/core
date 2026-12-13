@@ -9,9 +9,10 @@ import {
   readFileSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { apply, restore } from '@culmjs/core/ops'
@@ -27,6 +28,8 @@ import {
   fileStore,
   KEPT_REVISIONS,
   LOCK_STALE_MS,
+  withFolderLock,
+  writeAtomic,
 } from '../../src/folder/store.ts'
 
 const made: string[] = []
@@ -542,10 +545,13 @@ test('a stale lock is taken over by exactly one of two contenders', async () => 
   }
   const { dir, registry } = await project(two())
   mkdirSync(join(dir, '.culm'), { recursive: true })
+  const was = NOW - LOCK_STALE_MS - 1000
   writeFileSync(
     join(dir, '.culm/lock'),
-    JSON.stringify({ pid: process.pid, time: NOW - LOCK_STALE_MS - 1000 }),
+    JSON.stringify({ pid: process.pid, time: was }),
   )
+  // a lock left that long ago was last touched then too: a contender reads the file's time with the time written in it
+  utimesSync(join(dir, '.culm/lock'), new Date(was), new Date(was))
   const a = await fileStore(dir, registry, { now: () => NOW, after: hook('a') })
   const b = await fileStore(dir, registry, { now: () => NOW, after: hook('b') })
   const r0 = (await headOf(a)).revision
@@ -1504,3 +1510,79 @@ test('a conflict during the publication puts back only the files the commit rena
   for (const [p, t] of planned)
     assert.equal(readFileSync(join(dir, p), 'utf8'), t, p)
 })
+
+test('two holders of the folder lock in a folder without .culm run one after the other and leave no .culm', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const seen: string[] = []
+  const hold = (n: string) =>
+    withFolderLock(dir, async () => {
+      seen.push(`${n} in`)
+      await writeAtomic(dir, `${n}.txt`, n)
+      seen.push(`${n} out`)
+    })
+  await Promise.all([hold('a'), hold('b')])
+  assert.equal(seen[0]!.split(' ')[0], seen[1]!.split(' ')[0], seen.join())
+  assert.deepEqual(readdirSync(dir).sort(), ['a.txt', 'b.txt'])
+})
+
+test("a holder that made .culm leaves another holder's staging in .culm/tmp when it ends (a successor that took its lock over as stale)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const staging = join(dir, '.culm', 'tmp', 'add-successor', 'previous')
+  await withFolderLock(dir, async () => {
+    // what a `culm add` that took the lock over would hold: the only copy of the package it is replacing
+    await mkdir(staging, { recursive: true })
+    await writeFile(join(staging, 'block.json'), '{}')
+  })
+  assert.equal(readFileSync(join(staging, 'block.json'), 'utf8'), '{}')
+})
+
+test('a live holder keeps its lock fresh, so one that holds it past LOCK_STALE_MS is never taken over as stale', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
+  let release!: () => void
+  const held = new Promise<void>(r => (release = r))
+  let entered!: () => void
+  const inLock = new Promise<void>(r => (entered = r))
+  const holder = withFolderLock(dir, async () => {
+    entered()
+    await held
+  })
+  await inLock
+  const lockPath = join(dir, '.culm', 'lock')
+  for (let i = 0; i < 9; i++) t.mock.timers.tick(LOCK_STALE_MS / 3)
+  // the refreshes are file writes: wait for them in real time (setTimeout is not mocked)
+  // a refresh moves the lock file's time on, which is what a contender reads with the time written in it
+  const age = () => Date.now() - statSync(lockPath).mtimeMs
+  for (let n = 0; n < 250 && age() >= LOCK_STALE_MS; n++)
+    await new Promise(r => setTimeout(r, 20))
+  assert.ok(age() < LOCK_STALE_MS, `lock is ${age()} ms old`)
+  release()
+  await holder
+})
+
+test(
+  "a lock that cannot be removed does not turn the holder's finished work into a failure",
+  {
+    skip:
+      (process.platform === 'win32' || process.getuid?.() === 0) &&
+      'needs a folder the process cannot write',
+  },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+    made.push(dir)
+    const culm = join(dir, '.culm')
+    try {
+      const r = await withFolderLock(dir, async () => {
+        // the work is done (a build has swapped its output); now the lock's folder refuses the removal
+        await chmod(culm, 0o555)
+        return 'done'
+      })
+      assert.equal(r, 'done')
+    } finally {
+      await chmod(culm, 0o755)
+    }
+  },
+)

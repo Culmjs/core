@@ -544,6 +544,14 @@ test('each declaration with no single origin has its reason, is left out, and no
       ],
       { tool: tool('f') },
     ),
+    form('twin', [field('z1', { key: 'k', label: 'Name' })], {
+      tool: tool('k'),
+      live: {
+        source: 'write',
+        load: 'submit',
+        send: { first: { field: 'k' }, second: { field: 'k' } },
+      },
+    }),
     form('bare', [field('y1', { name: 'email' })], { tool: tool('g') }),
     form(
       'signin',
@@ -571,6 +579,7 @@ test('each declaration with no single origin has its reason, is left out, and no
     ['second', 'fireSecondTrigger'],
     ['posted', 'notOffered'],
     ['shared', 'sharedName'],
+    ['twin', 'sharedControl'],
     ['bare', 'undescribed'],
     ['signin', 'password'],
     ['peek', 'password'],
@@ -584,6 +593,7 @@ test('each declaration with no single origin has its reason, is left out, and no
   )
   assert.deepEqual(fields, [
     ['shared', 'x2'],
+    ['twin', 'z1'],
     ['bare', 'y1'],
     ['signin', 'p2'],
     ['peek', 'p2'],

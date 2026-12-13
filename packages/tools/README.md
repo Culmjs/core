@@ -84,7 +84,7 @@ Exit codes: 0 done, 1 problems or findings, 2 wrong usage, no browser, or no ter
 
 ## Exports
 
-`@culmjs/tools` exports thirteen names: `openProject`, `fileStore`, `folderMcpOptions` (the options `culm mcp` serves a folder with; the `agents.mayTurnToolsOn` setting is honoured only when you pass `{ local: true }` as the fifth argument: `folderMcpOptions(dir, project, undefined, undefined, { local: true })`), `loadFolder`, `buildSite`, `runMeasure`, `measureSince`, `authoringSchema`, `createMcpServer`, `protect`, `toolsOnGuard`, `renderImage` and `approvePackage` (the function a product's own approval screen calls; it takes a callback that must ask a person). A product's own server must chain both `protect` and `toolsOnGuard`.
+`@culmjs/tools` exports thirteen names: `openProject`, `fileStore`, `folderMcpOptions` (the options `culm mcp` serves a folder with; `{ local: true }` as the fifth argument, `folderMcpOptions(dir, project, undefined, undefined, { local: true })`, honours the `agents.mayTurnToolsOn` setting and offers `add_package`; without it, neither), `loadFolder`, `buildSite`, `runMeasure`, `measureSince`, `authoringSchema`, `createMcpServer`, `protect`, `toolsOnGuard`, `renderImage` and `approvePackage` (the function a product's own approval screen calls; it takes a callback that must ask a person). A product's own server must chain both `protect` and `toolsOnGuard`.
 
 It also exports four types: `Project` (what `openProject` returns), `Loaded` and `LoadOptions` (the result and the options of `loadFolder`) and `McpOptions` (what `createMcpServer` takes and `folderMcpOptions` returns).
 

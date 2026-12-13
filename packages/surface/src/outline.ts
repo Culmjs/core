@@ -430,21 +430,21 @@ export function openOutline(
     const depth = /^ */.exec(text)![0].length
     const t = text.slice(depth)
     if (skipping) {
-      // an indented node line belongs to the refused section; anything else ends it
-      if (depth && t[0] !== '{' && t[0] !== '&') return void written++
+      // every indented line belongs to the refused section; only a root line ends it
+      if (depth) return void written++
       skipping = false
     }
-    if (t[0] === '{') {
+    // an indented line is text, never an op or a block: a removal must not be reachable from inside a section
+    if (!depth && t[0] === '{') {
       flush()
       return void send(text, at)
     }
-    // an indented line is text, never an op: a removal must not be reachable from inside a section
     const op = depth ? undefined : opLine(t)
     if (op) {
       flush()
       return void sendOp(op, at)
     }
-    if (t[0] === '&') {
+    if (!depth && t[0] === '&') {
       // a listed block name may hold dots: the longest one that is the first word, or starts it before a `.`, is the block
       const word = /^&(\S+)(?= |$)/.exec(t)?.[1] ?? ''
       const listed = blocks
@@ -539,10 +539,8 @@ export function openOutline(
     if (raw.length <= MAX && !text.trim()) return
     const at = ++line
     if (raw.length > MAX) {
-      // an indented node line of a section already dropped is dropped with it, as decode does with a short one
-      const t = text.replace(/^ +/, '')
-      if (skipping && t !== text && t[0] !== '{' && t[0] !== '&')
-        return void written++
+      // an indented line of a section already dropped is dropped with it, as decode does with a short one
+      if (skipping && /^ /.test(text)) return void written++
       // as for a line the decoder cannot read: below a section's first line it drops the section
       if (/^ /.test(raw)) group = undefined
       else flush()
