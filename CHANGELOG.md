@@ -8,7 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [0.0.1-beta.7] - 2026-12-12
 
-A safety patch for 0.0.1-beta.6. It stops three ways a normal command could delete files it did not make, closes one way a package re-add discarded a person's edits, closes two ways an outline or a tool declaration changed what an agent meant, and takes `add_package` away from remote callers. It adds no feature. The upgrade path is the same as beta.6's: nothing in a folder needs migrating, but read **Compatibility** for what is now refused, and **If you use beta.6** for what to do before you upgrade.
+A safety patch for 0.0.1-beta.6. It stops three ways a normal command could delete files it did not make, closes one way a package re-add discarded a person's edits, closes two ways an outline or a tool declaration changed what an agent meant, and takes `add_package` away from remote callers. Its one addition, plug-in blocks with dotted ids (#9), landed on main after beta.6 and ships with it. The upgrade path is the same as beta.6's: nothing in a folder needs migrating, but read **Compatibility** for what is now refused, and **If you use beta.6** for what to do before you upgrade.
+
+### Added
+
+- **Plug-in blocks with dotted ids (#9).** The outline's `&` line reads a dotted block name against the profile's blocks (the longest listed name wins; a bare name that another block could read as its own id is refused), the compact MCP write inserts a registered block with `{use, look, id, set}`, and the compact describe lists plug-in blocks.
 
 ### Fixed
 
