@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { AddressInfo } from 'node:net'
+import { connect, type AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -34,11 +34,16 @@ const bodyOf = async (
   if (Number.isFinite(declared) && declared > READ_CAP) return { large: true }
   const parts: Buffer[] = []
   let size = 0
-  for await (const c of req) {
-    size += (c as Buffer).length
-    if (size > READ_CAP) return { large: true }
-    if (size > MAX_BODY) parts.length = 0
-    else parts.push(c as Buffer)
+  try {
+    for await (const c of req) {
+      size += (c as Buffer).length
+      if (size > READ_CAP) return { large: true }
+      if (size > MAX_BODY) parts.length = 0
+      else parts.push(c as Buffer)
+    }
+  } catch {
+    // the client went away mid-body: nothing to start a session from
+    return { body: undefined }
   }
   if (size > MAX_BODY) return { large: true }
   try {
@@ -566,6 +571,42 @@ test('an initialize body over 4 MiB gets 413 and builds no session, and a small 
   )
   assert.ok(huge === 413 || huge === 'closed', String(huge))
   assert.deepEqual([sessions.size, built()], [size + 1, servers + 1])
+})
+
+test('a client that goes away in the middle of its initialize body does not stop the product', async t => {
+  const dir = await sampleApp(t)
+  const { url, sessions, built } = await product(dir)
+  const [size, servers] = [sessions.size, built()]
+  const failures: unknown[] = []
+  const note = (e: unknown) => failures.push(e)
+  process.on('unhandledRejection', note)
+  try {
+    const sock = connect(Number(url.port), '127.0.0.1')
+    await new Promise<void>(r => sock.once('connect', r))
+    sock.write(
+      `POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nauthorization: Bearer ${TOKEN}\r\ncontent-type: application/json\r\ncontent-length: 5000\r\n\r\n{"jsonrpc":"2.0",`,
+    )
+    // let the server start reading, then drop the connection with the body unfinished
+    await new Promise(r => setTimeout(r, 100))
+    sock.resetAndDestroy()
+    await new Promise(r => setTimeout(r, 200))
+  } finally {
+    process.off('unhandledRejection', note)
+  }
+  assert.deepEqual(failures, [])
+  assert.deepEqual([sessions.size, built()], [size, servers])
+  // the product still serves
+  const init = await rpc(url, {
+    jsonrpc: '2.0',
+    id: 0,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'after', version: '0' },
+    },
+  })
+  assert.equal(init.status, 200)
 })
 
 test('a JSON body that is the string "large" is an ordinary bad request, not a body over the cap', async t => {

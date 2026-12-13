@@ -288,6 +288,84 @@ test('a blind commit on a folder with no history is refused over a hand edit nam
   }
 })
 
+test('a refused write on a folder with no history leaves the edit it did not read unread', async () => {
+  const { dir, registry, store } = await open(two())
+  const blindOf = (st: SiteStore) =>
+    ({
+      ...st,
+      commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+        st.commit(s, { ...c, blind: true } as never),
+    }) as SiteStore
+  const ops = [set('a1', 'X', { page: 'about' })]
+  const headAtRead = await store.head(SITE)
+  const read = (await headOf(store)).revision
+  hand(dir, 'One', 'Hand')
+  // a concurrent reader names the edit; the session still holds the older number and is refused
+  const named = (await headOf(store)).revision
+  assert.notEqual(named, read)
+  // (its write read the head before the edit was named, so it reaches the commit)
+  const stale = { ...store, head: async () => headAtRead } as SiteStore
+  assert.equal(
+    codeOf(await apply(stale, registry, req(read, 'a', ops))),
+    'REVISION_CONFLICT',
+  )
+  assert.ok(
+    !existsSync(join(dir, '.culm/head')),
+    'the refusal recorded nothing',
+  )
+  // a write from the edit's number that never read it is still refused, and one that read it commits
+  const refused = await apply(blindOf(store), registry, req(named, 'b', ops))
+  assert.equal(codeOf(refused), 'REVISION_CONFLICT')
+  assert.ok(!refused.ok && refused.problems[0]!.message.includes('read it'))
+  const ok = await apply(store, registry, req(named, 'b', ops))
+  assert.ok(ok.ok, JSON.stringify(ok))
+})
+
+test('a blind retry of a write that committed gets its receipt after a hand edit, and another blind write is refused', async () => {
+  const { dir, registry, store } = await open(two())
+  const ops = [set('a1', 'X', { page: 'about' })]
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'first', [set('t1', 'Mine')]))).ok,
+  )
+  const n = (await headOf(store)).revision
+  const headAtN = await store.head(SITE)
+  const blind = (st: SiteStore) =>
+    ({
+      ...st,
+      commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+        st.commit(s, { ...c, blind: true } as never),
+    }) as SiteStore
+  const first = await apply(blind(store), registry, req(n, 'k', ops))
+  assert.ok(first.ok, JSON.stringify(first))
+  hand(dir, 'Mine', 'Hand')
+  // a second copy of the request read the head and the replay before the first committed
+  const late = blind({
+    ...store,
+    head: async () => headAtN,
+    replay: async () => undefined,
+  })
+  const again = await apply(late, registry, req(n, 'k', ops))
+  assert.ok(again.ok, JSON.stringify(again))
+  assert.deepEqual(again, first)
+  // the same key with other content is a key conflict, as the replay says
+  assert.equal(
+    codeOf(
+      await apply(
+        late,
+        registry,
+        req(n, 'k', [set('a1', 'Y', { page: 'about' })]),
+      ),
+    ),
+    'KEY_CONFLICT',
+  )
+  // a blind write that would make a new revision is still refused
+  const other = await apply(late, registry, req(n, 'other', ops))
+  assert.equal(codeOf(other), 'REVISION_CONFLICT')
+  assert.ok(!other.ok && other.problems[0]!.message.includes('read it'))
+  assert.ok(readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'))
+})
+
 test('the base head named for a hand edit is applied on top of it', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision

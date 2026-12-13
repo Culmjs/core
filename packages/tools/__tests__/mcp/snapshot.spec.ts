@@ -12,7 +12,8 @@ import {
 } from '../../src/mcp/folderOptions.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
-import { approvedShop } from '../packages/shop.ts'
+import { approvedShop, yes } from '../packages/shop.ts'
+import { approvePackage } from '../../src/packages/approve.ts'
 import { connectClient } from './serve.ts'
 
 /** A browser that finds nothing wrong with a page and keeps the HTML each page was served, by path. */
@@ -433,6 +434,51 @@ test('a describe whose reply cannot be built is not a read of the edit it named'
   assert.match(w.json.problems[0].message, OUTSIDE)
 })
 
+test('a read that is refused does not count as a read of the edit it named', async () => {
+  const { call, insert, hand, n } = await withHistory()
+  await hand()
+  // the edit is named n + 1 by this head read, and the reply is a refusal that shows none of it
+  const refused = await call('find', { selector: '[[' })
+  assert.equal(refused.error, true, JSON.stringify(refused.json))
+  const w = await call('write', { baseRevision: n + 1, ...insert('two') })
+  assert.equal(w.error, true, JSON.stringify(w.json))
+  assert.match(w.json.problems[0].message, OUTSIDE)
+  // a read that shows it counts
+  assert.equal((await call('find', { query: 'about' })).error, false)
+  const ok = await call('write', { baseRevision: n + 1, ...insert('two') })
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+})
+
+test('a describe whose head arrives after a newer describe finished does not replace its marker', async () => {
+  const { options, call, insert, hand, n } = await withHistory()
+  // a host with no snapshot has nothing to refuse the older head as stale
+  ;(options as { snapshot?: unknown }).snapshot = undefined
+  const head = options.store.head.bind(options.store)
+  let hold = true
+  let reached!: () => void
+  const atGate = new Promise<void>(r => (reached = r))
+  let release!: () => void
+  const gate = new Promise<void>(r => (release = r))
+  options.store.head = async s => {
+    const h = await head(s)
+    if (hold) {
+      hold = false
+      reached()
+      await gate
+    }
+    return h
+  }
+  await hand()
+  const older = call('describe')
+  await atGate
+  await hand()
+  assert.equal((await call('describe')).json.revision, n + 2)
+  release()
+  assert.equal((await older).json.revision, n + 1)
+  const w = await call('write', { baseRevision: n + 2, ...insert('two') })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+})
+
 test('of two describes under way together, the newer head is the marker whichever finishes first', async () => {
   const { options, call, insert, hand, n } = await withHistory()
   const gate = () => {
@@ -559,6 +605,36 @@ test('measure names the same build as build for a site that uses an approved pac
   assert.equal(b.error, false, JSON.stringify(b.json))
   assert.match(b.json.build, /^[0-9a-f]{64}$/)
   assert.equal(m.json.build, b.json.build)
+})
+
+test('a package that is changed and approved again after the session began is refused, with a way on, and an unchanged one is not', async () => {
+  const dir = await approvedShop()
+  const { call } = await open(true, dir)
+  assert.equal((await call('measure', { pages: ['about'] })).error, false)
+  assert.equal((await call('describe')).error, false)
+  const file = join(dir, 'packages/shop/price-table.json')
+  await writeFile(file, (await readFile(file, 'utf8')) + '\n')
+  const again = await approvePackage(dir, 'shop', yes)
+  assert.ok(again.ok, JSON.stringify(again))
+  for (const [tool, args] of [
+    ['measure', { pages: ['about'] }],
+    ['render', { page: 'about', out: 'shots/about.png' }],
+    ['build', {}],
+    ['describe', {}],
+  ] as const) {
+    const r = await call(tool, args)
+    assert.equal(r.error, true, `${tool}: ${JSON.stringify(r.json)}`)
+    assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+    assert.match(
+      r.json.problems[0].message,
+      /^The package "shop" changed after this session began \(began with sha256-[0-9a-f]+, now sha256-[0-9a-f]+\)\. Nothing was done; reopen the folder session to use the package as it is now\.$/,
+    )
+  }
+  // a session opened now has the new package
+  const fresh = await open(true, dir)
+  const m = await fresh.call('measure', { pages: ['about'] })
+  assert.equal(m.error, false, JSON.stringify(m.json))
+  assert.equal((await fresh.call('build')).json.build, m.json.build)
 })
 
 test('a host with its own setLimits and no snapshot sees its ceiling move after the limits op', async () => {
