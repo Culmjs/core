@@ -3066,3 +3066,88 @@ test('every class 1 rule the registry refuses to allow is class 1 here, and no o
     [...CLASS_1_CHECKS],
   )
 })
+
+test("an exception covers a finding only when every node it names is the plug-in's own as-inserted block", () => {
+  const r = pluginsWith([{ rule: 'overlap' }])
+  const L = (a: string, c: string) =>
+    layout('desktop', 1280, [
+      nr(a, b(80, 0, 600, 300)),
+      nr(c, b(400, 100, 600, 300)),
+    ])
+  // the plug-in's button over the site's own text: the site's node is not covered
+  const mixed = runWith(
+    r,
+    page(inserted(r, 'kit.btn', 'b1'), text('t1', 'Site words')),
+    [L('b1', 't1')],
+  )
+  assert.equal(one(mixed, 'overlap').allowedBy, undefined)
+  // the site's node first: nothing is covered either
+  const first = runWith(
+    r,
+    page(text('t1', 'Site words'), inserted(r, 'kit.btn', 'b1')),
+    [L('t1', 'b1')],
+  )
+  assert.equal(one(first, 'overlap').allowedBy, undefined)
+  // two blocks of the same plug-in: covered
+  const both = runWith(
+    r,
+    page(inserted(r, 'kit.btn', 'b1'), inserted(r, 'kit.btn', 'b2')),
+    [L('b1', 'b2')],
+  )
+  assert.equal(one(both, 'overlap').allowedBy, 'k')
+  // a block of another plug-in is not the allowing plug-in's
+  const other = runWith(
+    r,
+    page(inserted(r, 'kit.btn', 'b1'), inserted(r, 'jet.btn', 'j1')),
+    [L('b1', 'j1')],
+  )
+  assert.equal(one(other, 'overlap').allowedBy, undefined)
+})
+
+test('a part entry has to fit every node of a multi-node finding', () => {
+  const r = pluginsWith([{ rule: 'overlap', block: 'kit.card', part: 'title' }])
+  const L = (a: string, c: string) =>
+    layout('desktop', 1280, [
+      nr(a, b(80, 0, 600, 300)),
+      nr(c, b(400, 100, 600, 300)),
+    ])
+  const root = page(inserted(r, 'kit.card', 'c1'))
+  assert.equal(
+    one(runWith(r, root, [L('c1.title', 'c1.desc')]), 'overlap').allowedBy,
+    undefined,
+  )
+})
+
+test('a contrast exception stops at 3:1: a site colour that drops the text lower is a finding', () => {
+  const r = pluginsWith([{ rule: 'contrast', block: 'kit.card', part: 'desc' }])
+  const root = page(inserted(r, 'kit.card', 'c1'))
+  const at = (ratio: number) =>
+    one(
+      runWith(r, root, [], {
+        contrast: [{ ...contrastRaw('c1.desc'), ratio }],
+      }),
+      'contrast',
+    ).allowedBy
+  assert.equal(at(4.3), 'k')
+  assert.equal(at(3.1), 'k')
+  assert.equal(at(2.9), undefined)
+  assert.equal(at(1.4), undefined)
+})
+
+test('a tap-target exception stops at 24 px on the smaller side', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const root = page(inserted(r, 'kit.btn', 'b1'))
+  const at = (w: number, h: number) =>
+    one(
+      runWith(r, root, [
+        layout('phone', 390, [
+          nr('b1', b(0, 0, w, h), { tag: 'a', tap: { w, h } }),
+        ]),
+      ]),
+      'tap-target',
+    ).allowedBy
+  assert.equal(at(36, 36), 'k')
+  assert.equal(at(120, 24), 'k')
+  assert.equal(at(120, 20), undefined)
+  assert.equal(at(20, 20), undefined)
+})

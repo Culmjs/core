@@ -73,6 +73,8 @@ export const THRESHOLDS = {
   longForm: 0.7,
 } as const
 const T = THRESHOLDS
+/** What no plug-in exception lowers: contrast ratio, and the smaller side of a tap target in px (WCAG 2.2 AA). */
+const FLOOR = { contrast: 3, tapSide: 24 } as const
 
 /** The window width each layout is measured at. */
 export const WIDTH_OF: Record<Layout, number> = {
@@ -1307,8 +1309,10 @@ export function runChecks(input: Input): Finding[] {
 }
 
 /**
- * Marks the findings a plug-in allows: the first node of the finding lies in a block of that plug-in (below the nearest node with an
- * origin), its `rule` and `part` match an entry of `registry.allowed`, and the block's root is still as inserted. Class 1 never.
+ * Marks the findings a plug-in allows: every node the finding names lies in a block of the same plug-in (below the nearest node with an
+ * origin), its `rule` and `part` match an entry of `registry.allowed` for that node's block, and each block's root is still as inserted.
+ * Class 1 never. Two floors no exception lowers: a `contrast` finding is allowed only at 3:1 or more, a `tap-target` one only when its
+ * smaller side is 24 px or more (WCAG 2.2 AA), so a site edit that makes the text or the target worse than the plug-in drew it is a finding.
  */
 function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   const rootOf = new Map<string, Node>()
@@ -1319,21 +1323,30 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   }
   for (const t of trees) mark(t)
   const asIs = new Map<Node, boolean>()
-  for (const f of out) {
-    const id = f.nodes[0]
-    const root = id === undefined ? undefined : rootOf.get(id)
+  const covered = (id: string, check: string) => {
+    const root = rootOf.get(id)
     const block = root?.origin?.block
     const by = block && registry.pluginOf(block)
-    if (!root || !by || f.class === 1) continue
+    if (!root || !by) return undefined
     const hit = registry
       .allowed(block)
       .some(
         a =>
-          a.rule === f.check &&
+          a.rule === check &&
           (a.part === undefined || id === `${root.id}.${a.part}`),
       )
-    if (!hit) continue
+    if (!hit) return undefined
     if (!asIs.has(root)) asIs.set(root, isAsInserted(registry, root))
-    if (asIs.get(root)) f.allowedBy = by
+    return asIs.get(root) ? by : undefined
+  }
+  for (const f of out) {
+    if (f.class === 1 || !f.nodes.length) continue
+    if (f.check === 'contrast' && Number(f.observed) < FLOOR.contrast) continue
+    if (f.check === 'tap-target') {
+      const side = String(f.observed).split(' x ').map(Number)
+      if (Math.min(...side) < FLOOR.tapSide) continue
+    }
+    const by = f.nodes.map(id => covered(id, f.check))
+    if (by[0] && by.every(x => x === by[0])) f.allowedBy = by[0]
   }
 }
