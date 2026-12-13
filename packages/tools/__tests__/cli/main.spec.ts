@@ -1703,3 +1703,32 @@ test('a reader that closes the pipe early ends the command quietly, with no stac
     assert.equal(code, stream === 'stdout' ? 0 : 2, stream)
   }
 })
+
+test('check says it, not the build, found an approved package changed after it was loaded, and what to do', async () => {
+  const dir = await sample()
+  // a plug-in that runs while the project loads edits an approved package's file, after that package was read
+  const store = await mkdtemp(join(tmpdir(), 'culm-linked-'))
+  made.push(store)
+  const root = join(store, 'drifter')
+  await mkdir(root)
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({ name: 'drifter', version: '1.0.0', type: 'module' }),
+  )
+  const pkg = join(dir, 'packages', 'shop')
+  const [first] = (await readdir(pkg)).filter(f => f.endsWith('.json'))
+  await writeFile(
+    join(root, 'index.js'),
+    `import { appendFileSync } from 'node:fs'
+appendFileSync(${JSON.stringify(join(pkg, first!))}, '\\n')
+${goodPlugin('drifter')}`,
+  )
+  await mkdir(join(dir, 'node_modules'), { recursive: true })
+  await symlink(root, join(dir, 'node_modules', 'drifter'), 'dir')
+  await edit(dir, 'culm.json', ['plugins'], ['drifter'])
+  const r = await run(['check'], dir)
+  assert.equal(r.code, 1, r.err)
+  assert.match(r.err, /The package "shop" changed/)
+  assert.doesNotMatch(r.err, /while the build was starting|nothing was built/)
+  assert.match(r.err, /culm check/)
+})

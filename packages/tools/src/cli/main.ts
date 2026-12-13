@@ -735,7 +735,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     if (command === 'check') {
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
       // what `culm build` refuses, before any browser: media, slugs, packages, the site's own problems and fonts
-      const { problems } = await buildPreflight(project)
+      const { problems } = await buildPreflight(project, { checking: true })
       if (problems.length) {
         show(problems)
         return 1

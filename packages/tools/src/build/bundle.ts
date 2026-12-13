@@ -442,6 +442,7 @@ const foreignProblem = (target: string) =>
 async function packageDrift(
   dir: string,
   held: ReturnType<typeof packagesOf>,
+  checking = false,
 ): Promise<Located[]> {
   const now = await readPackages(dir)
   const out: Located[] = [...now.problems]
@@ -456,7 +457,9 @@ async function packageDrift(
     )
       out.push({
         code: 'POLICY_VIOLATION',
-        message: `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
+        message: checking
+          ? `The package "${name}" changed after culm check loaded it (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was measured. Run culm check again once the package is as you want it.`
+          : `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
         file: LOCK_FILE,
         line: 1,
         column: 1,
@@ -471,7 +474,7 @@ async function packageDrift(
  */
 export async function buildPreflight(
   project: Project,
-  opts?: { out?: string },
+  opts?: { out?: string; checking?: true },
 ): Promise<{
   problems: Located[]
   site: CompiledSite
@@ -497,7 +500,9 @@ export async function buildPreflight(
 
   // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
   // differs on disk from the approval fails the build whether or not the site uses it.
-  problems.push(...(await packageDrift(dir, packagesOf(registry))))
+  problems.push(
+    ...(await packageDrift(dir, packagesOf(registry), opts?.checking === true)),
+  )
 
   const { files, refused, hashes } = await media(dir)
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
