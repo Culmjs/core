@@ -889,12 +889,14 @@ export function createMcpServer(o: McpOptions): Server {
       // completed meanwhile stands unless it is of an older revision than this head: of two describes under way together, the newer
       // head is the marker whichever finishes first
       const before = lastRead
-      const mark = () => {
+      // the reply is built first: a reply that cannot be built (a redaction that throws) is not a read
+      const marked = (r: Result): Result => {
         if (
           lastRead === before ||
           (lastRead !== undefined && lastRead.n < h.revision)
         )
           lastRead = readOf(h)
+        return r
       }
       if (a.example !== undefined) {
         if (
@@ -904,12 +906,13 @@ export function createMcpServer(o: McpOptions): Server {
           return fail([
             bad(`Choose ${Object.keys(examples).join(', ')}.`, 'example'),
           ])
-        mark()
-        return reply({
-          revision: h.revision,
-          example: a.example,
-          node: examples[a.example as keyof typeof examples],
-        })
+        return marked(
+          reply({
+            revision: h.revision,
+            example: a.example,
+            node: examples[a.example as keyof typeof examples],
+          }),
+        )
       }
       // picked field by field: a path or a refusal reason is never served
       const plugins = (o.plugins ?? []).map(({ name, npmVersion }) => ({
@@ -919,7 +922,6 @@ export function createMcpServer(o: McpOptions): Server {
       // the raw head, never the redacted one: the snapshot is of the document that was read
       const snap = await snapshotOf(h)
       if (snap && 'content' in snap) return snap
-      mark()
       const css = (snap ? snap.limits : o.limits)?.css
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
@@ -938,65 +940,69 @@ export function createMcpServer(o: McpOptions): Server {
       // the guide is served here once: `fit` counts it but trims only the outline, then the pages, then the block list
       if (compact) {
         const { doc } = readable(h)
-        return reply(
-          fit(
-            {
-              revision: h.revision,
-              name: doc.name,
-              ...(gpu ? { features: { gpu: true } } : {}),
-              ...(doc.styles?.textRange
-                ? { textRange: doc.styles.textRange }
-                : {}),
-              // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
-              ceilings: { ...ceilings(), operations: MAX_OPS },
-              plugins,
-              pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
-              outline: indexOf(doc),
-              guide: JSON_GUIDE,
-              ...(blocks
-                ? {
-                    // no guides here: they can run to 500 characters each
-                    blocks: [
-                      'Blocks (insert {use}):',
-                      ...registry
-                        .blocks()
-                        .filter(dataOnly)
-                        .map(
-                          b =>
-                            `${b.id}: looks ${b.looks.map(l => l.id).join(', ')}${b.settings?.length ? `; set ${b.settings.map(x => x.key).join(', ')}` : ''}`,
-                        ),
-                    ],
-                  }
-                : {}),
-            },
-            ['outline', 'pages', 'blocks'],
-            true,
+        return marked(
+          reply(
+            fit(
+              {
+                revision: h.revision,
+                name: doc.name,
+                ...(gpu ? { features: { gpu: true } } : {}),
+                ...(doc.styles?.textRange
+                  ? { textRange: doc.styles.textRange }
+                  : {}),
+                // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
+                ceilings: { ...ceilings(), operations: MAX_OPS },
+                plugins,
+                pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
+                outline: indexOf(doc),
+                guide: JSON_GUIDE,
+                ...(blocks
+                  ? {
+                      // no guides here: they can run to 500 characters each
+                      blocks: [
+                        'Blocks (insert {use}):',
+                        ...registry
+                          .blocks()
+                          .filter(dataOnly)
+                          .map(
+                            b =>
+                              `${b.id}: looks ${b.looks.map(l => l.id).join(', ')}${b.settings?.length ? `; set ${b.settings.map(x => x.key).join(', ')}` : ''}`,
+                          ),
+                      ],
+                    }
+                  : {}),
+              },
+              ['outline', 'pages', 'blocks'],
+              true,
+            ),
           ),
         )
       }
       const s = siteOutline(h)
       if (!s.ok) return fail(s.problems)
       // the pages are the one list of this reply: on a site with more than fit, they are cut
-      return reply(
-        fit(
-          {
-            framework: FRAMEWORK_VERSION,
-            schema: SCHEMA_VERSION,
-            pluginApi: API_VERSION,
-            measureProfile: MEASURE_PROFILE,
-            site,
-            name: s.name,
-            revision: h.revision,
-            ceilings: ceilings(),
-            readCap: READ_CAP,
-            required: s.required,
-            textRange: s.textRange ?? null,
-            folder: o.folder === true,
-            plugins,
-            ...(o.out ? { out: o.out } : {}),
-            pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
-          },
-          ['pages'],
+      return marked(
+        reply(
+          fit(
+            {
+              framework: FRAMEWORK_VERSION,
+              schema: SCHEMA_VERSION,
+              pluginApi: API_VERSION,
+              measureProfile: MEASURE_PROFILE,
+              site,
+              name: s.name,
+              revision: h.revision,
+              ceilings: ceilings(),
+              readCap: READ_CAP,
+              required: s.required,
+              textRange: s.textRange ?? null,
+              folder: o.folder === true,
+              plugins,
+              ...(o.out ? { out: o.out } : {}),
+              pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
+            },
+            ['pages'],
+          ),
         ),
       )
     },
