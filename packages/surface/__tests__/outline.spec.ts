@@ -7,6 +7,7 @@ import type { Problem } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
+import { openOutline } from '../src/outline.ts'
 import { LOOK } from '../../core/__tests__/kit.ts'
 import { markerRegistry } from '../../core/__tests__/surfaceKit.ts'
 import {
@@ -1193,4 +1194,36 @@ test('the & line keeps its plain reading for a dotted name the profile does not 
     ['card', 'c1', 'default'],
   ])
   assert.deepEqual(sent(dotted('ui.card'), '&ui.card.c1.x default\n'), bad)
+})
+
+test('a place may follow a dotted block with no look', () => {
+  // the core refuses an insertBlock with no look, so a recording core shows what the outline sent
+  const lines: string[] = []
+  const step = { lines: [], patches: [] }
+  const core = {
+    write: (c: string) => (lines.push(c), step),
+    close: () => ({ ...step, applied: 0, refused: 0 }),
+  }
+  openOutline(
+    core,
+    () => ({ document: { pages: [{ root: { id: 'homeroot' } }] } as never }),
+    ['ui.card'],
+  ).write('&ui.card.c1 ^homeroot:0\n')
+  assert.deepEqual(
+    lines.map(l => JSON.parse(l)),
+    [
+      {
+        op: 'insertBlock',
+        parent: 'homeroot',
+        index: 0,
+        block: 'ui.card',
+        id: 'c1',
+      },
+    ],
+  )
+})
+
+test('a listed name that is only a string prefix is not the block', () => {
+  const bad = sent(dotted('card'), '&9x default\n')
+  assert.deepEqual(sent(dotted('ui.c'), '&ui.card.c1 default\n'), bad)
 })
