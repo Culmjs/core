@@ -126,6 +126,11 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
       'Its key is a lower-case letter and then up to 31 letters or digits.',
       'props.key',
     )
+  if (w.kind === 'field' && pr.post !== undefined && !nameOk(pr.post))
+    say(
+      "A field's post name is a lower-case letter then up to 31 letters or digits, the name the form sends it under.",
+      'props.post',
+    )
   // a use's overrides are a second way to author a `when` layer
   if (w.kind === 'instance' && isObj(w.overrides))
     for (const [id, o] of Object.entries(w.overrides))

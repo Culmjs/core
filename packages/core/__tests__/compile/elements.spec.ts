@@ -1015,6 +1015,28 @@ test('input and textarea receive their own compiled control class', () => {
   )
 })
 
+test('a field posts under its post name, else under the four old names; its key does not change what it posts', () => {
+  assert.match(html(n('f', 'field', { name: 'email' })), /<input name="email"/)
+  // a key is for a live form's send, not a posted name
+  const keyed = html(n('f', 'field', { name: 'email', key: 'ordemail' }))
+  assert.match(keyed, /<input name="email"[^>]*data-key="ordemail"/)
+  // the label default, type and autocomplete follow the role, not the post name
+  const phone = html(n('f', 'field', { name: 'email', post: 'phone' }))
+  assert.match(phone, /Email<input name="phone"[^>]*type="email"/)
+  assert.ok(!phone.includes('data-key'))
+  const notes = html(n('f', 'field', { name: 'message', post: 'notes' }))
+  assert.match(notes, /Message<textarea[^>]*name="notes"/)
+  assert.match(
+    html(n('f', 'field', { name: 'subject', post: 'topic' })),
+    /Subject<input name="topic"[^>]*maxlength="200"/,
+  )
+  // a post name that is a property of the label table takes no wrong label
+  for (const post of ['play', 'trap']) {
+    const out = html(n('f', 'field', { post }))
+    assert.match(out, new RegExp(`<label[^>]*>Name<input name="${post}"`))
+  }
+})
+
 test('a field the author named name or email says so to the browser; a field with no name, a subject and a number do not', () => {
   const auto = (props: Record<string, string>) =>
     /autocomplete="([^"]*)"/.exec(html(n('f', 'field', props)))?.[1]

@@ -1,4 +1,5 @@
 import { postedName, type Link } from '../document/index.ts'
+import { fieldRole } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
@@ -253,6 +254,7 @@ function unname(
 
 function field({ p, attrs, ctx, w }: Build): HtmlNode {
   const name = postedName(p)
+  const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =
     p.input === 'select' || p.input === 'checkbox' || p.input === 'radio'
@@ -269,7 +271,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
-  const label = bare ? '' : str(p.label, UI[name])
+  const label = bare ? '' : str(p.label, UI[role])
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
   if (choice === 'select')
     return el('label', attrs, [
@@ -316,13 +318,13 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   return el('label', attrs, [
     label,
     // a `message` is a textarea unless it names another input, which a textarea cannot be (a password stays masked)
-    name === 'message' && (p.input === undefined || p.input === 'text')
+    role === 'message' && (p.input === undefined || p.input === 'text')
       ? el('textarea', { ...input, rows: 3 })
       : {
           tag: 'input',
           attrs: {
             ...input,
-            type: kind?.type ?? (name === 'email' ? 'email' : undefined),
+            type: kind?.type ?? (role === 'email' ? 'email' : undefined),
             min: bound('min'),
             max: bound('max'),
             step: bound('step'),
@@ -334,7 +336,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
                 : p.name === 'name' || p.name === 'email'
                   ? p.name
                   : undefined,
-            maxlength: name === 'subject' ? 200 : undefined,
+            maxlength: role === 'subject' ? 200 : undefined,
           },
         },
   ])

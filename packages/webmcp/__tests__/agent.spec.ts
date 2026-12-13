@@ -419,6 +419,19 @@ test('static form: fields set by name, one requestSubmit, no result', async () =
   assert.deepEqual(page.log, ['requestSubmit form'])
 })
 
+test('static form: a field is found by the post name it carries', async () => {
+  const field = h('input', { name: 'phone' })
+  const other = h('input', { name: 'name' })
+  const form = h('form', { 'data-t': 'save' }, other, field)
+  const page = boot(
+    [save({ i: input({ phone: 'string' }), p: { phone: 'phone' } })],
+    [form],
+  )
+  await page.call('save', { phone: '555' })
+  assert.equal(field.value, '555')
+  assert.equal(other.value, '')
+})
+
 test('two parameters fill two separate controls, each with its own value', async () => {
   for (const attr of ['name', 'data-key']) {
     const one = h('input', { [attr]: 'first' })

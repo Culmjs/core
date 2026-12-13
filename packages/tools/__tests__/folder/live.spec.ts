@@ -211,4 +211,6 @@ test('the authoring schema names the new site keys and the live setting of a nod
   assert.equal(defs.plainNode.properties.live.type, 'object')
   assert.ok(defs['kind.field'])
   assert.match(JSON.stringify(defs['kind.field']), /password/)
+  // a field's `post` name comes from the kind's own props: nothing to edit by hand
+  assert.match(JSON.stringify(defs['kind.field']), /"post"/)
 })

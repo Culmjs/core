@@ -51,3 +51,27 @@ test('a field inside a component use counts in its form, and a checkbox in one i
   assert.deepEqual(named(one(field('c', tick), field('a', text))), ['u'])
   assert.deepEqual(named(one(field('c', tick))), [])
 })
+
+test('a post name a component use overrides counts in its form: the same name on two uses is refused', () => {
+  const part = comp('card', field('f', { label: 'F' }), { props: [] })
+  const use = (id: string, post: string) =>
+    n({
+      id,
+      kind: 'instance',
+      name: id,
+      slot: {},
+      component: 'card',
+      overrides: { f: { props: { post } } },
+    })
+  const doc = (a: string, b: string) => ({
+    ...put(form(use('u1', a), use('u2', b))),
+    components: [part],
+  })
+  const problems = (d: object) =>
+    validateSite(d as never, reg).map(p => [p.nodeId, p.path])
+  assert.deepEqual(problems(doc('a', 'b')), [])
+  assert.deepEqual(problems(doc('a', 'a')), [
+    ['u1', 'props.post'],
+    ['u2', 'props.post'],
+  ])
+})

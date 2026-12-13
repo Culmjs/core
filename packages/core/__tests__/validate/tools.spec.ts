@@ -348,6 +348,142 @@ test('a step binary cannot hold is described, not a multipleOf, and one-sided da
   assert.equal(ok({ name: 0.3, email: 19.99 }), true)
 })
 
+test('a date step is stated from its min, or from 1970-01-01', () => {
+  const date = (props: Record<string, unknown>) => {
+    const doc = site([
+      x,
+      form('f', [field('a', { input: 'date', label: 'Day', ...props })], {
+        tool: tool('go'),
+      }),
+    ])
+    assert.deepEqual(found(doc), [])
+    return toolsOf(doc, reg, 'home')[0]!.input.properties!.name!.description
+  }
+  assert.equal(
+    date({ min: '2026-01-05', max: '2026-12-31', step: 7 }),
+    'Day (every 7 days from 2026-01-05 to 2026-12-31)',
+  )
+  assert.equal(date({ step: 14 }), 'Day (every 14 days from 1970-01-01)')
+  assert.equal(
+    date({ step: 3, max: '2026-12-31' }),
+    'Day (every 3 days from 1970-01-01 to 2026-12-31)',
+  )
+  // a step of 1 is the default, and no step is nothing to state
+  assert.equal(date({ step: 1, min: '2026-01-01' }), 'Day (from 2026-01-01)')
+  assert.equal(date({ min: '2026-01-01' }), 'Day (from 2026-01-01)')
+})
+
+const six = ['first', 'last', 'phone', 'city', 'zip', 'note']
+const posting = (posts: (string | undefined)[], tools = true) =>
+  site([
+    x,
+    form(
+      'f',
+      posts.map((post, i) =>
+        field(`p${i}`, { label: `F${i}`, ...(post ? { post } : {}) }),
+      ),
+      tools ? { tool: tool('go') } : {},
+    ),
+  ])
+
+test('a static form tool takes more than four fields when each has a post name', () => {
+  const doc = posting(six)
+  assert.deepEqual(found(doc), [])
+  const input = toolsOf(doc, reg, 'home')[0]!.input
+  assert.deepEqual(Object.keys(input.properties!), six)
+  assert.equal(
+    new Ajv2020({ strict: false }).compile(input as object)({ first: 'a' }),
+    true,
+  )
+  assert.deepEqual(found(posting(six.map(() => undefined))), [bad('f')])
+})
+
+test('two fields of one static form may not post under the same explicit post name', () => {
+  const say = (doc: SiteDocument) =>
+    validateSite(doc, reg).map(p => [p.code, p.nodeId, p.path])
+  // refused with no tool, and for plain text inputs
+  assert.deepEqual(say(posting(['a', 'a'], false)), [
+    ['INVALID_NODE', 'p0', 'props.post'],
+    ['INVALID_NODE', 'p1', 'props.post'],
+  ])
+  // a post name equal to another field's role name
+  const clash = site([
+    x,
+    form('f', [
+      field('e', { name: 'email', label: 'E' }),
+      field('p', { label: 'P', post: 'email' }),
+    ]),
+  ])
+  assert.deepEqual(say(clash), [['INVALID_NODE', 'p', 'props.post']])
+  // the same post name in two different forms is fine
+  const two = site([
+    x,
+    form('f', [field('a', { label: 'A', post: 'a' })]),
+    form('g', [field('b', { label: 'B', post: 'a' })]),
+  ])
+  assert.deepEqual(say(two), [])
+  // two default text fields without a post name still compile
+  assert.deepEqual(say(posting([undefined, undefined], false)), [])
+  // the message says what to do
+  assert.match(
+    validateSite(posting(['a', 'a'], false), reg)[0]!.message,
+    /post name/,
+  )
+})
+
+test('a field posts under its post name, not its key', () => {
+  const doc = site([
+    x,
+    form(
+      'f',
+      [
+        field('a', { name: 'email', key: 'ordemail', label: 'E' }),
+        field('b', { key: 'ignored', post: 'phone', label: 'P' }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(doc), [])
+  assert.deepEqual(
+    Object.keys(toolsOf(doc, reg, 'home')[0]!.input.properties!),
+    ['email', 'phone'],
+  )
+})
+
+test('a post name that is not a lower-case letter then up to 31 letters or digits is refused', () => {
+  for (const post of [
+    'First',
+    'a_b',
+    'a-b',
+    '1a',
+    'a'.repeat(33),
+    '__proto__',
+    'x y',
+    5,
+    '',
+  ]) {
+    const doc = site([
+      x,
+      form('f', [field('a', { label: 'A', post: post as never })]),
+    ])
+    // a value too long for the setting is also told by the generic length check
+    assert.deepEqual(
+      [
+        ...new Set(
+          validateSite(doc, reg).map(p => `${p.code} ${p.nodeId} ${p.path}`),
+        ),
+      ],
+      ['INVALID_NODE a props.post'],
+      String(post),
+    )
+  }
+  const doc = site([
+    x,
+    form('f', [field('a', { label: 'A', post: 'a'.repeat(32) })]),
+  ])
+  assert.deepEqual(validateSite(doc, reg), [])
+})
+
 test('a message field with its own input is accepted, and a password one still refuses the tool', () => {
   const msg = (input: string) =>
     site([

@@ -381,7 +381,7 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
       !/select|checkbox|radio/.test(input) && input.includes('date'),
       input,
     )
-    assert.ok(!/[ ,](options|min|max|step)(,|$)/.test(r.text), spelling)
+    assert.ok(!/[ ,](options|min|max|step|post)(,|$)/.test(r.text), spelling)
   }
   assert.ok(
     await refused({

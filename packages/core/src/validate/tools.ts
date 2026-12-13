@@ -5,6 +5,7 @@ import {
   type Node,
   type SiteDocument,
 } from '../document/index.ts'
+import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import {
   isToolName,
@@ -193,7 +194,7 @@ export function postNameProblems(
 ) {
   // a cheap gate before every page is composed: a tick box can come from a node, a component's variant, or a use's override or the values it sets
   const tick = (v: unknown) =>
-    /"(checkbox|radio)"/.test(JSON.stringify(v) ?? '')
+    /"(checkbox|radio|post)"/.test(JSON.stringify(v) ?? '')
   let any = doc.components.some(c => tick(c.variants))
   for (const root of [
     doc.header,
@@ -205,6 +206,7 @@ export function postNameProblems(
       any ||=
         w.props?.input === 'checkbox' ||
         w.props?.input === 'radio' ||
+        w.props?.post !== undefined ||
         (w.kind === 'instance' && tick([w.overrides, w.set]))
     })
   if (!any) return
@@ -215,8 +217,8 @@ export function postNameProblems(
         told.add(w.id)
         say(
           w,
-          `Another field of its form also posts as "${postedName({ ...w.props })}"; a field posts under the name email, message or subject when it has it, and as "name" otherwise.`,
-          'props.name',
+          `Another field of its form also posts as "${postedName({ ...w.props })}"; a field posts under its post name, else under email, message or subject when it has that name, and as "name" otherwise, so give this field a post name of its own.`,
+          nameOk(w.props?.post) ? 'props.post' : 'props.name',
         )
       }
 }

@@ -182,8 +182,12 @@ export function sharedPostNames(
         posting.push(s.node)
     }
     const name = (n: Node) => postedName({ ...n.props })
+    // an explicit post name is unique in its form; the four default names may repeat, as they always could
     for (const n of posting)
-      if (tick(n) && posting.filter(f => name(f) === name(n)).length > 1)
+      if (
+        (tick(n) || nameOk(n.props?.post)) &&
+        posting.filter(f => name(f) === name(n)).length > 1
+      )
         out.push(n)
   }
   return out
@@ -516,8 +520,12 @@ function entries(f: Found): ToolEntry[] {
               ? stepped
               : 0
           // JSON Schema has no date bound
+          // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
+          const days = date && typeof step === 'number' && step > 1 ? step : 0
           const note = [
-            date && typeof min === 'string' && `from ${min}`,
+            days &&
+              `every ${days} days from ${typeof min === 'string' ? min : '1970-01-01'}`,
+            date && !days && typeof min === 'string' && `from ${min}`,
             date && typeof max === 'string' && `to ${max}`,
             stepped &&
               !multiple &&

@@ -693,6 +693,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       required: { type: 'switch' },
       // `key` names the field for a live node's `send` (a lower-case letter, then up to 31 letters or digits); `input` is the kind of input
       key: { type: 'text', maxLength: 32 },
+      // `post` is the name a static form sends the field under (same grammar); with none it sends `email`, `message`, `subject` or `name`
+      post: { type: 'text', maxLength: 32 },
       input: sel([
         'text',
         'email',
