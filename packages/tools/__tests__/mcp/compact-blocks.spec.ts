@@ -21,12 +21,12 @@ after(async () => {
   for (const c of closers) await c()
 })
 
-async function connect() {
+async function connect(withBlocks = true) {
   const store = memoryStore({
     s: { ...emptySite('Ada', LOOK), styles: STYLES },
   })
   const registry = createRegistry()
-  registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK] })
+  if (withBlocks) registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK] })
   const server = createMcpServer({
     store,
     registry,
@@ -52,7 +52,7 @@ async function connect() {
     const root = tree === 'header' ? doc.header : doc.pages[0]!.root
     return find(root, id)
   }
-  return { call, stored }
+  return { call, stored, client }
 }
 
 test('compact insert: use, look, id and set make a block with that look and setting', async () => {
@@ -132,10 +132,11 @@ test('compact insert: a block on page header lands in the header tree', async ()
   assert.equal(await stored('hb', 'home'), undefined)
 })
 
-test('the write schema lists use, look, id and set on insert, with node or use required', () => {
+test('the write schema lists use, look, id and set on insert, with neither required, as node or use', () => {
   const insert = (
-    editSchema(false, false).items.oneOf as {
+    editSchema(false, false, false, false, true).items.oneOf as {
       properties: Record<string, { const?: string }>
+      required: string[]
       oneOf?: unknown
     }[]
   ).find(o => o.properties.op?.const === 'insert')!
@@ -143,8 +144,24 @@ test('the write schema lists use, look, id and set on insert, with node or use r
     ['use', 'look', 'id', 'set'].filter(k => !(k in insert.properties)),
     [],
   )
-  assert.deepEqual(insert.oneOf, [
-    { required: ['node'] },
-    { required: ['use'] },
-  ])
+  assert.deepEqual(insert.required, ['op'])
+  assert.equal(insert.oneOf, undefined)
+})
+
+test('compact insert: neither node nor use is refused', async () => {
+  const { call } = await connect()
+  const w = await call('write', { baseRevision: 0, ops: [{ op: 'insert' }] })
+  assert.equal(w.error, true)
+  assert.equal(w.json.problems[0].path, 'ops[0].node')
+})
+
+test('a registry with no blocks lists no use form and no block clause', async () => {
+  const { client } = await connect(false)
+  const write = (await client.listTools()).tools.find(t => t.name === 'write')!
+  assert.ok(!JSON.stringify(write.inputSchema).includes('"use"'))
+  assert.ok(!write.description!.includes('registered block'))
+  const { client: withBlocks } = await connect()
+  const w = (await withBlocks.listTools()).tools.find(t => t.name === 'write')!
+  assert.ok(JSON.stringify(w.inputSchema).includes('"use"'))
+  assert.ok(w.description!.includes('registered block'))
 })

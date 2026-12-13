@@ -216,12 +216,13 @@ const operation = (
   required: ['op', ...required],
   additionalProperties: false,
 })
-/** The ordered operations; `site` adds the site-name op, and `limits` the op that moves `culm.json` `limits.css` (a server that can write `culm.json`), which only the compact `write` lists (`--full` refuses them); `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. */
+/** The ordered operations; `site` adds the site-name op, and `limits` the op that moves `culm.json` `limits.css` (a server that can write `culm.json`), which only the compact `write` lists (`--full` refuses them); `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. `blocks` adds the `use` form of `insert`, for a registry that has blocks. */
 export const editSchema = (
   live: boolean,
   gpu: boolean,
   site = false,
   limits = false,
+  blocks = false,
 ) => ({
   type: 'array',
   minItems: 1,
@@ -243,27 +244,22 @@ export const editSchema = (
             ]),
           ]
         : []),
-      {
-        ...operation(
-          'insert',
-          {
-            node: {
-              ...obj,
-              properties: {
-                motion: obj,
-                tool: obj,
-                ...(live ? { live: obj } : {}),
-              },
+      operation(
+        'insert',
+        {
+          node: {
+            ...obj,
+            properties: {
+              motion: obj,
+              tool: obj,
+              ...(live ? { live: obj } : {}),
             },
-            use: str,
-            look: str,
-            id: str,
-            set: obj,
           },
-          [],
-        ),
-        oneOf: [{ required: ['node'] }, { required: ['use'] }],
-      },
+          ...(blocks ? { use: str, look: str, id: str, set: obj } : {}),
+        },
+        // with blocks, node or use: the writer refuses both or neither
+        blocks ? [] : ['node'],
+      ),
       operation(
         'update',
         {
