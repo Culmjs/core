@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import {
+  link,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
+  rename,
   rm,
   rmdir,
   writeFile,
@@ -144,10 +148,36 @@ export async function init(
         if (p === first) break
       }
   }
+  /** Removes a file init made, only while `ours` says it still holds init's text. It is moved aside first, so a save to its name after that makes a new file, which stays. */
+  const unmake = async (path: string, ours: (now: string) => boolean) => {
+    const aside = `${path}.culm-init-${randomUUID()}`
+    try {
+      await rename(path, aside)
+    } catch {
+      return
+    }
+    const now = await readFile(aside, 'utf8').catch(() => undefined)
+    if (now !== undefined && ours(now))
+      return void (await rm(aside, { force: true }).catch(() => {}))
+    // edited before it was moved aside: put it back, unless a new file took its name (then the edit stays under the aside name)
+    await link(aside, path).then(
+      () => rm(aside, { force: true }),
+      () => {},
+    )
+  }
   const put = async (file: string, text: string) => {
     const path = join(target, file)
     await mkdirs(dirname(path))
-    await writeFile(path, text, { flag: 'wx' })
+    // the exclusive open makes the file init's; a write that then fails leaves a prefix of its text, removed here
+    const fh = await open(path, 'wx')
+    try {
+      await fh.writeFile(text)
+      await fh.close()
+    } catch (e) {
+      await fh.close().catch(() => {})
+      await unmake(path, now => text.startsWith(now))
+      throw e
+    }
     created.set(path, text)
     await options.afterWrite?.(file)
   }
@@ -192,9 +222,7 @@ export async function init(
       .sort()
     return { ok: true, files }
   } catch (e) {
-    for (const [path, text] of created)
-      if ((await readFile(path, 'utf8').catch(() => undefined)) === text)
-        await rm(path, { force: true }).catch(() => {})
+    for (const [path, text] of created) await unmake(path, now => now === text)
     for (const d of madeDirs.sort((a, b) => b.length - a.length))
       await rmdir(d).catch(() => {})
     // another writer made a name init wanted: the folder was not empty after all

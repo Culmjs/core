@@ -1,5 +1,6 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import {
   mkdir,
@@ -273,6 +274,33 @@ test('a failed init leaves what another writer put in the folder after the check
   assert.equal(r.ok, false)
   assert.equal(await readFile(note, 'utf8'), 'mine')
 })
+
+test(
+  'a write that fails part way (a file size limit) leaves no partial file: the folder init made is gone',
+  { skip: process.platform === 'win32' && 'ulimit' },
+  async () => {
+    const dir = join(await tmp(), 'site')
+    const script = `const { init } = await import(${JSON.stringify(new URL('../../src/cli/init.ts', import.meta.url).href)})
+try { await init(process.env.DIR) } catch (e) { console.log(e.code) }`
+    // 8 blocks of 512 bytes: the small files fit, culm.schema.json does not; Node ignores SIGXFSZ, so the write rejects with EFBIG
+    const r = spawnSync(
+      'sh',
+      [
+        '-c',
+        'ulimit -f 8; exec "$0" --conditions=@culmjs/source --import tsx --input-type=module -e "$1"',
+        process.execPath,
+        script,
+      ],
+      { env: { ...process.env, DIR: dir }, encoding: 'utf8' },
+    )
+    assert.match(r.stdout, /EFBIG/, r.stderr)
+    assert.equal(
+      existsSync(dir),
+      false,
+      String(existsSync(dir) && (await list(dir))),
+    )
+  },
+)
 
 test('a failed init leaves a file it created that someone else then edited, and removes the rest', async () => {
   const dir = await tmp()
