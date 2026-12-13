@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   link,
+  lstat,
   mkdir,
   mkdtemp,
   open,
@@ -150,6 +151,8 @@ export async function init(
   }
   /** Removes a file init made, only while `ours` says it still holds init's text. It is moved aside first, so a save to its name after that makes a new file, which stays. */
   const unmake = async (path: string, ours: (now: string) => boolean) => {
+    // a folder or link someone put in its place is theirs: it stays where it is
+    if (!(await lstat(path).catch(() => undefined))?.isFile()) return
     const aside = `${path}.culm-init-${randomUUID()}`
     try {
       await rename(path, aside)
