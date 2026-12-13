@@ -17,6 +17,7 @@ import type { Registry } from '../registry/index.ts'
 import {
   originsOf,
   sharedPostNames,
+  strayPosts,
   type Found,
   type Reason,
 } from './origins.ts'
@@ -211,7 +212,17 @@ export function postNameProblems(
     })
   if (!any) return
   const told = new Set<string>()
-  for (const { doc: d, pageId } of pagesOf(doc))
+  const strayTold = new Set<string>()
+  for (const { doc: d, pageId } of pagesOf(doc)) {
+    for (const w of strayPosts(d, registry, pageId))
+      if (!strayTold.has(w.id)) {
+        strayTold.add(w.id)
+        say(
+          w,
+          "A field's post name only applies in a static form, which posts it to an address; in a live form or outside a form it would do nothing. Remove post.",
+          'props.post',
+        )
+      }
     for (const w of sharedPostNames(d, registry, pageId))
       if (!told.has(w.id)) {
         told.add(w.id)
@@ -221,4 +232,5 @@ export function postNameProblems(
           nameOk(w.props?.post) ? 'props.post' : 'props.name',
         )
       }
+  }
 }

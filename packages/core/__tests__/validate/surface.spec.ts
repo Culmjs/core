@@ -218,6 +218,12 @@ const rows: Row[] = [
     'x',
   ]),
   [
+    'post',
+    one('field', { props: { name: 'name', label: 'P', post: 'phone' } }),
+    'surface.post',
+    'x',
+  ],
+  [
     'math',
     one('text', { props: { runs: [{ text: 'a' }, { math: '<math/>' }] } }),
     'surface.math',

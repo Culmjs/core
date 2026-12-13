@@ -351,6 +351,13 @@ export function surfaceProblems(
         'control',
         'a select, checkbox or radio field, or a field with a bound',
       )
+    // a surface posts nothing, so a post name has nowhere to go (its own rule: `surface.control` keeps its frozen message)
+    if (kind === 'field' && p.post !== undefined)
+      refuse(
+        'post',
+        "A surface does not post its fields, so a field's post name does nothing here. Remove post.",
+        id,
+      )
     if (runs.some(r => r.math !== undefined)) no('math', 'math')
     if (
       p.src !== undefined ||

@@ -193,6 +193,23 @@ export function sharedPostNames(
   return out
 }
 
+/** Each field of a page, as composed, that has a `post` name but is in a live form or in no form: only a static form posts to an address, so the name would do nothing. */
+export function strayPosts(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): Node[] {
+  const page = compose(doc, registry, pageId)
+  if (!page) return []
+  return page.spots
+    .filter(s => s.node.kind === 'field' && s.node.props?.post !== undefined)
+    .filter(s => {
+      const form = chain(s.up).find(a => a.node.kind === 'form')
+      return !form || isObj(form.node.live)
+    })
+    .map(s => s.node)
+}
+
 const found = (s: Spot, uses: number) => ({
   node: s.node,
   inRepeat: repeated(s),

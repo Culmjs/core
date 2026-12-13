@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validateSite } from '../../src/validate/index.ts'
+import { strayPosts } from '../../src/validate/origins.ts'
 import type { Node } from '../../src/document/index.ts'
 import { comp, fs, n, put, reg } from './helpers.ts'
 
@@ -74,4 +75,50 @@ test('a post name a component use overrides counts in its form: the same name on
     ['u1', 'props.post'],
     ['u2', 'props.post'],
   ])
+})
+
+const STRAY = /only applies in a static form/
+const stray = (d: object) =>
+  validateSite(d as never, reg)
+    .filter(p => STRAY.test(p.message))
+    .map(p => [p.nodeId, p.path])
+
+test('a post name on a field in a live form, or in no form, is refused; in a static form it is accepted', () => {
+  const posted = field('a', { label: 'A', post: 'phone' })
+  assert.deepEqual(stray(put(form(posted))), [])
+  const live = {
+    ...form(posted),
+    live: { source: 'read', load: 'submit' },
+  } as Node
+  assert.deepEqual(
+    stray({
+      ...put(live),
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+    }),
+    [['a', 'props.post']],
+  )
+  // outside any form is refused already ("A field has to be inside a form"); the composed check agrees
+  const part = {
+    ...comp('card', field('f', { label: 'F', post: 'p' })),
+    props: [],
+  }
+  const use = n({
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'card',
+  })
+  const bare = { ...put(use), components: [part] }
+  assert.ok(
+    validateSite(bare as never, reg).some(p =>
+      /has to be inside a form/.test(p.message),
+    ),
+  )
+  assert.deepEqual(
+    strayPosts(bare as never, reg, 'home').map(w => w.id),
+    ['u'],
+  )
+  assert.deepEqual(stray({ ...put(form(use)), components: [part] }), [])
 })
