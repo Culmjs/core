@@ -214,6 +214,10 @@ export type SiteStore = {
       expected: number
       /** Optional opaque identity of the source files read by this transaction's head. */
       readStamp?: string
+      /** The files the caller last read at revision `expected`, when it read them. */
+      saw?: string
+      /** The caller has not read revision `expected`; a store may refuse a commit over an outside change. */
+      blind?: true
       doc: SiteDocument
       key: string
       request: string

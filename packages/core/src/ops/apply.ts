@@ -93,7 +93,12 @@ async function finish(
         { path: 'baseRevision' },
       )
   }
-  return refusal(c.code !== 'KEY_CONFLICT', [])
+  // the key was taken between the replay and the commit: the same refusal the replay gives
+  if (c.code === 'KEY_CONFLICT')
+    return refuse('KEY_CONFLICT', 'This key was used for other content.', {
+      path: 'key',
+    })
+  return refusal(true, [])
 }
 
 /**

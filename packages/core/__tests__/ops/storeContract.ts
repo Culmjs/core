@@ -178,6 +178,8 @@ export function storeContract(
             req(site, r0, 'k', [set('t1', 'B')]),
           )
           assert.equal(code(late), 'KEY_CONFLICT')
+          assert.ok(!late.ok)
+          assert.equal(late.problems[0].path, 'key')
           assert.equal((await headOf(store, site)).revision, r0 + 1)
         })
 
