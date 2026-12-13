@@ -503,13 +503,14 @@ export async function measureSince(
       ...(limits ? { limits } : {}),
     })
     const was = store.limitsAt ? await store.limitsAt(site, since) : rest.limits
-    const now = (await store.limitsAt?.(site, head.revision)) ?? rest.limits
+    const nowAt = await store.limitsAt?.(site, head.revision)
     const report = await runMeasure({
-      ...judged(now),
+      ...judged(nowAt ?? rest.limits),
       doc: head.doc,
       revision: head.revision,
     })
-    if (store.limitsAt && was === undefined)
+    // either side's limits unknown: the caller's would judge it by ceilings it was not judged with
+    if (store.limitsAt && (was === undefined || nowAt === undefined))
       return {
         ok: true,
         report,

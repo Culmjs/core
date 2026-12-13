@@ -307,3 +307,12 @@ test('measureSince with limits it cannot rebuild compares nothing and says so', 
     ['home'],
   )
 })
+
+test('measureSince with a head whose limits it cannot rebuild compares nothing, whatever limits the caller passes', async () => {
+  const { run } = await twoRevisions({ 0: {}, 1: undefined })
+  const r = await run({ limits: { css: 2944 } })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(r.notCompared, 'limits')
+  assert.deepEqual(r.comparison, { was: [], added: [] })
+  assert.equal(r.report.revision, 1)
+})
