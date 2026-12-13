@@ -76,6 +76,14 @@ const T = THRESHOLDS
 /** What no plug-in exception lowers: contrast ratio, and the smaller side of a tap target in px (WCAG 2.2 AA). */
 const FLOOR = { contrast: 3, tapSide: 24 } as const
 
+/** Whether a finding clears the floor an exception can't go below; an observed value that doesn't read as a number never does. */
+export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
+  if (f.check === 'contrast') return Number(f.observed) >= FLOOR.contrast
+  if (f.check !== 'tap-target') return true
+  const side = String(f.observed).split(' x ').map(Number)
+  return side.length === 2 && Math.min(...side) >= FLOOR.tapSide
+}
+
 /** The window width each layout is measured at. */
 export const WIDTH_OF: Record<Layout, number> = {
   desktop: 1280,
@@ -1341,11 +1349,7 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   }
   for (const f of out) {
     if (f.class === 1 || !f.nodes.length) continue
-    if (f.check === 'contrast' && Number(f.observed) < FLOOR.contrast) continue
-    if (f.check === 'tap-target') {
-      const side = String(f.observed).split(' x ').map(Number)
-      if (Math.min(...side) < FLOOR.tapSide) continue
-    }
+    if (!meetsFloor(f)) continue
     const by = f.nodes.map(id => covered(id, f.check))
     if (by[0] && by.every(x => x === by[0])) f.allowedBy = by[0]
   }

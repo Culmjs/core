@@ -9,6 +9,7 @@ import {
   findingKey,
   runChecks,
   THRESHOLDS,
+  meetsFloor,
 } from '../../src/measure/checks.ts'
 import { isAccent, resolveColour } from '../../src/measure/designDoc.ts'
 import { RECIPES } from '../../src/ops/recipes.ts'
@@ -3150,4 +3151,32 @@ test('a tap-target exception stops at 24 px on the smaller side', () => {
   assert.equal(at(120, 24), 'k')
   assert.equal(at(120, 20), undefined)
   assert.equal(at(20, 20), undefined)
+})
+
+test('an observed value that does not read as a number never meets a floor', () => {
+  for (const observed of [
+    '20x20',
+    '20×20',
+    '20px x 30px',
+    '36 x 36 x 36',
+    '4.3:1',
+    undefined,
+  ])
+    assert.equal(
+      meetsFloor({
+        check:
+          observed === '4.3:1' || observed === undefined
+            ? 'contrast'
+            : 'tap-target',
+        observed,
+      } as never),
+      false,
+      String(observed),
+    )
+  assert.equal(
+    meetsFloor({ check: 'tap-target', observed: '36 x 36' } as never),
+    true,
+  )
+  assert.equal(meetsFloor({ check: 'contrast', observed: 3.1 } as never), true)
+  assert.equal(meetsFloor({ check: 'overlap', observed: 'x' } as never), true)
 })
