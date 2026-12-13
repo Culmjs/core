@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
+import { canonicalJson } from '@culmjs/core/internal/projection'
 import type { Allow } from '@culmjs/core/ops'
 import { buildSite, staleRead, usedPackages } from '../build/bundle.ts'
 import { media, readAsset } from '../folder/files.ts'
@@ -34,7 +35,7 @@ const same = (
 
 /**
  * The first package the head document uses, by the project a session began with or the one it reads now, that is no longer as it
- * was: its files or its approval differ. A package the site does not use can change and be approved without a word.
+ * was: its files, its approval or the sources culm.json binds it to differ. A package the site does not use can change and be approved without a word.
  */
 const packageDrift = (
   doc: SiteDocument,
@@ -50,7 +51,16 @@ const packageDrift = (
   for (const name of [...used].sort()) {
     const a = was.get(name)
     const b = is.get(name)
-    if (a?.status === b?.status && a?.current === b?.current) continue
+    // the sources a package is bound to in culm.json are rebound into its pieces when the registry is built; `trusted` is read when a
+    // site is built and a person may turn it on while an agent works
+    const set = (c: Project) =>
+      canonicalJson(c.config.packages?.[name]?.sources ?? null)
+    if (
+      a?.status === b?.status &&
+      a?.current === b?.current &&
+      set(began) === set(now)
+    )
+      continue
     // the messages are cut to 220 characters in a write's reply: the package and the next step lead, and no fingerprint is in them
     return {
       code: 'POLICY_VIOLATION',

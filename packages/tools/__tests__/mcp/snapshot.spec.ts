@@ -12,6 +12,7 @@ import {
 } from '../../src/mcp/folderOptions.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
+import { edit as editJson } from '../cuj/kit.ts'
 import { approvedShop, bindShop, withShop, yes } from '../packages/shop.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { connectClient } from './serve.ts'
@@ -661,6 +662,68 @@ test('a package the site does not use that is changed and approved again during 
   for (const tool of ['describe', 'build'] as const)
     assert.equal((await call(tool)).error, false, tool)
   assert.equal((await call('measure', { pages: ['about'] })).error, false)
+})
+
+test("the sources culm.json binds a used package to change during the session: refused; trusted, or an unused package's sources: not", async () => {
+  // used, and the site declares a second source to bind it to
+  const used = await approvedShop()
+  await editJson(
+    used,
+    'site.json',
+    ['liveSources'],
+    [
+      { name: 'shopProducts', backend: 'api', path: '/products' },
+      { name: 'shopOrders', backend: 'api', path: '/orders' },
+    ],
+  )
+  const a = await open(true, used)
+  assert.equal((await a.call('measure', { pages: ['about'] })).error, false)
+  // a person may turn trusted on while an agent works
+  await editJson(used, 'culm.json', ['packages', 'shop', 'trusted'], true)
+  assert.equal((await a.call('describe')).error, false)
+  await editJson(
+    used,
+    'culm.json',
+    ['packages', 'shop', 'sources', 'products'],
+    'shopOrders',
+  )
+  for (const [tool, args] of [
+    ['measure', { pages: ['about'] }],
+    ['render', { page: 'about', out: 'shots/about.png' }],
+    ['build', {}],
+    ['describe', {}],
+  ] as const) {
+    const r = await a.call(tool, args)
+    assert.equal(r.error, true, `${tool}: ${JSON.stringify(r.json)}`)
+    assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+    assert.equal(
+      r.json.problems[0].message,
+      'The package "shop" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.',
+    )
+  }
+  // not used: nothing in the session was built from it
+  const idle = await withShop()
+  await bindShop(idle)
+  await editJson(
+    idle,
+    'site.json',
+    ['liveSources'],
+    [
+      { name: 'shopProducts', backend: 'api', path: '/products' },
+      { name: 'shopOrders', backend: 'api', path: '/orders' },
+    ],
+  )
+  assert.ok((await approvePackage(idle, 'shop', yes)).ok)
+  const b = await open(true, idle)
+  assert.equal((await b.call('measure', { pages: ['about'] })).error, false)
+  await editJson(
+    idle,
+    'culm.json',
+    ['packages', 'shop', 'sources', 'products'],
+    'shopOrders',
+  )
+  for (const tool of ['describe', 'build'] as const)
+    assert.equal((await b.call(tool)).error, false, tool)
 })
 
 test('a host with its own setLimits and no snapshot sees its ceiling move after the limits op', async () => {
