@@ -185,3 +185,24 @@ test('a finding an exception allows keeps allowedBy, and the reply counts the al
   assert.equal('allowed' in plain, false)
   assert.equal('allowedBy' in (plain.findings as object[])[0]!, false)
 })
+
+test('a comparison that could not be made says notCompared: "limits", with nothing fixed, unchecked or new', () => {
+  const r = measureReply(
+    report([finding(1280), finding(390)]),
+    { was: [], added: [] },
+    'limits',
+  ) as Record<string, unknown>
+  assert.equal(r.notCompared, 'limits')
+  assert.deepEqual(r.fixed, [])
+  assert.equal(r.unchecked, 0)
+  assert.equal(
+    (r.findings as Record<string, unknown>[]).some(f => 'new' in f),
+    false,
+  )
+  assert.equal((r.findings as unknown[]).length, 1)
+  // a comparison that was made has no such field
+  assert.equal(
+    'notCompared' in measureReply(report([]), { was: [], added: [] }),
+    false,
+  )
+})

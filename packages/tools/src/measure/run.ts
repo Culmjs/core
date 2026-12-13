@@ -446,7 +446,8 @@ async function measureAll(input: MeasureInput): Promise<Report> {
 
 /**
  * Measures the revision `since` and the head of the site in one browser session, and returns the head's report with `compareReports`. A revision the store does not
- * hold is UNSUPPORTED_CAPABILITY; a site it does not hold is its own problem.
+ * hold is UNSUPPORTED_CAPABILITY; a site it does not hold is its own problem. A store with `limitsAt` has each run judged by the limits of its own revision; when
+ * those of `since` cannot be rebuilt nothing is compared, and the result says `notCompared: 'limits'`.
  */
 export async function measureSince(
   input: Omit<MeasureInput, 'doc' | 'revision'> & {
@@ -457,7 +458,12 @@ export async function measureSince(
     head?: { doc: SiteDocument; revision: number }
   },
 ): Promise<
-  | { ok: true; report: Report; comparison: ReturnType<typeof compareReports> }
+  | {
+      ok: true
+      report: Report
+      comparison: ReturnType<typeof compareReports>
+      notCompared?: 'limits'
+    }
   | { ok: false; problems: Problem[] }
 > {
   const { store, site, since, head: read, ...rest } = input
@@ -491,11 +497,30 @@ export async function measureSince(
   }
   try {
     const shared = { ...rest, ...(browser ? { browser } : {}) }
-    const old = await runMeasure({ ...shared, doc: before, revision: since })
-    const report = await runMeasure({
+    // each revision by the limits it was judged with, when the store keeps them; else the caller's, as before
+    const judged = (limits: Limits | undefined) => ({
       ...shared,
+      ...(limits ? { limits } : {}),
+    })
+    const was = store.limitsAt ? await store.limitsAt(site, since) : rest.limits
+    const nowAt = await store.limitsAt?.(site, head.revision)
+    const report = await runMeasure({
+      ...judged(nowAt ?? rest.limits),
       doc: head.doc,
       revision: head.revision,
+    })
+    // either side's limits unknown: the caller's would judge it by ceilings it was not judged with
+    if (store.limitsAt && (was === undefined || nowAt === undefined))
+      return {
+        ok: true,
+        report,
+        comparison: { was: [], added: [] },
+        notCompared: 'limits',
+      }
+    const old = await runMeasure({
+      ...judged(was),
+      doc: before,
+      revision: since,
     })
     return {
       ok: true,

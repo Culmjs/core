@@ -3,6 +3,7 @@
 //   StdioServerTransport          from '@modelcontextprotocol/sdk/server/stdio.js'
 //   InMemoryTransport             from '@modelcontextprotocol/sdk/inMemory.js'
 //   StreamableHTTPServerTransport from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import {
   CallToolRequestSchema,
@@ -53,7 +54,8 @@ import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
-import { unheldFonts } from '../build/bundle.ts'
+import { buildFiles, unheldFonts } from '../build/bundle.ts'
+import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
 import {
   findNodes,
@@ -108,7 +110,12 @@ export type McpOptions = {
   ): ReturnType<typeof fetchFor>
   /** Folder sites: what the folder holds (fonts), read again for each measure. */
   held?(): ReturnType<typeof readHeld>
-  /** Folder sites: the ceilings culm.json moves. */
+  /** Folder sites: one read of the folder for a head (its rows, ceilings, favicon, held fonts and file hashes), or `{problems}` when the folder changed while it was read. Measure, render, describe and build work from it. Absent: they read the options below. */
+  snapshot?(h: {
+    revision: number
+    doc: SiteDocument
+  }): Promise<FolderSnapshot | { problems: Problem[] }>
+  /** The ceilings culm.json moves, for a host with no `snapshot`. */
   limits?: Limits
   /** Folder sites: writes `limits.css` into culm.json (comments kept) and answers ok. Absent: the `limits` op is refused with UNSUPPORTED_CAPABILITY. */
   setLimits?(
@@ -120,13 +127,17 @@ export type McpOptions = {
       /** The files this session last read at this revision (`readStamp` of its read). */
       saw?: string
     },
+    /** The session has not read `head.revision`: refused when that revision is a hand edit. */
+    blind?: true,
   ): Promise<
     { ok: true; revision: number } | { ok: false; problems: Problem[] }
   >
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
-  /** Absent: `build` returns UNSUPPORTED_CAPABILITY. */
-  build?(): Promise<
+  /** Absent: `build` returns UNSUPPORTED_CAPABILITY. Given the request's snapshot, it builds that. */
+  build?(
+    s?: FolderSnapshot,
+  ): Promise<
     { ok: true; manifest: Manifest } | { ok: false; problems: Problem[] }
   >
   folder?: boolean
@@ -649,17 +660,25 @@ export const servedText = (o: {
 
 export function createMcpServer(o: McpOptions): Server {
   const { registry, site, allow, locate } = o
-  /** What this session last read of the folder: a hand edit it names is judged by those files, so another session's read never stands for this one's. */
-  let lastRead: { n: number; stamp: string } | undefined
+  /** What this session last read of the folder: a hand edit it names is judged by those files, so another session's read never stands for this one's. A write from a revision it has not read is blind. */
+  let lastRead: { n: number; stamp?: string } | undefined
   const sawOf = (n: number) => (lastRead?.n === n ? lastRead.stamp : undefined)
+  const blindAt = (n: number) => lastRead?.n !== n
   // every method runs on the store given, so a class store's private fields stay readable
   const store: SiteStore = {
     head: s => o.store.head(s),
     get: (s, n) => o.store.get(s, n),
+    ...(o.store.limitsAt
+      ? { limitsAt: (s, n) => o.store.limitsAt!(s, n) }
+      : {}),
     replay: (s, k) => o.store.replay(s, k),
     commit: (s, c) => {
       const saw = sawOf(c.expected)
-      return o.store.commit(s, saw === undefined ? c : ({ ...c, saw } as never))
+      return o.store.commit(s, {
+        ...c,
+        ...(saw !== undefined ? { saw } : {}),
+        ...(blindAt(c.expected) ? { blind: true as const } : {}),
+      })
     },
   }
   const sectionTools = [
@@ -770,13 +789,31 @@ export function createMcpServer(o: McpOptions): Server {
 
   const fail = (problems: Problem[]) => refuse(problems, locate)
   const drafts = writeDrafts()
+  /** The limits a revision was judged with, when the store keeps them per revision; else the ones this server was given. */
+  const limitsOf = async (revision: number) =>
+    (await store.limitsAt?.(site, revision)) ?? o.limits
+  /** The one read of the folder a request works from: a refusal, the snapshot, or nothing for a host without a folder (its options are read as they are). */
+  const snapshotOf = async (h: {
+    revision: number
+    doc: SiteDocument
+  }): Promise<FolderSnapshot | Result | undefined> => {
+    if (!o.snapshot) return undefined
+    const s = await o.snapshot({ revision: h.revision, doc: h.doc })
+    return 'problems' in s ? fail(s.problems) : s
+  }
+  const readOf = (h: { revision: number; readStamp?: string }) => ({
+    n: h.revision,
+    ...(h.readStamp !== undefined ? { stamp: h.readStamp } : {}),
+  })
+  /** The call a reading tool runs in: what was there before it began, and the head it read. */
+  const calls = new AsyncLocalStorage<{
+    before: typeof lastRead
+    head?: Head
+  }>()
   const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
-    if (reading)
-      lastRead =
-        'revision' in h && h.readStamp !== undefined
-          ? { n: h.revision, stamp: h.readStamp }
-          : undefined
+    const call = calls.getStore()
+    if (reading && call && 'revision' in h) call.head = h
     return 'problems' in h ? fail(h.problems) : h
   }
   /** The head as an agent reads it. */
@@ -824,7 +861,7 @@ export function createMcpServer(o: McpOptions): Server {
       return fail([
         {
           code: 'KEY_CONFLICT',
-          message: 'This key was used for other content.',
+          message: 'This key was used for other content; use another key.',
           path: 'key',
         },
       ])
@@ -891,6 +928,10 @@ export function createMcpServer(o: McpOptions): Server {
       }))
       // a plug-in's looks, named here; `look` gives one whole, to pass as `setLook` (--full) or as the compact `theme`
       const looks = registry.looks().map(({ id, name }) => ({ id, name }))
+      // the raw head, never the redacted one: the snapshot is of the document that was read
+      const snap = await snapshotOf(h)
+      if (snap && 'content' in snap) return snap
+      const css = (snap ? snap.limits : o.limits)?.css
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
         page: {
@@ -898,7 +939,7 @@ export function createMcpServer(o: McpOptions): Server {
           depth: registry.limits.depth,
           appScripts: registry.limits.appScripts,
           // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
-          ...(o.limits?.css === undefined ? {} : { css: o.limits.css }),
+          ...(css === undefined ? {} : { css }),
         },
         nodes: MAX_NODES,
         treeDepth: registry.limits.depth,
@@ -1114,7 +1155,7 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([
           {
             code: 'KEY_CONFLICT',
-            message: 'This key was used for other content.',
+            message: 'This key was used for other content; use another key.',
             path: 'key',
           },
         ])
@@ -1126,7 +1167,7 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([
           {
             code: 'REVISION_CONFLICT',
-            message: `The site is at revision ${h.revision}, not ${a.baseRevision}.`,
+            message: `The site is at revision ${h.revision}. Nothing was written; read it again (describe or find), then send the write from revision ${h.revision}.`,
             path: 'baseRevision',
           },
         ])
@@ -1230,7 +1271,7 @@ export function createMcpServer(o: McpOptions): Server {
       const moved = (revision: number) =>
         ({
           code: 'REVISION_CONFLICT',
-          message: `The site is at revision ${revision}, not ${base}. Nothing was written; send the same write with baseRevision ${revision} (find returns the current ids).`,
+          message: `The site is at revision ${revision}. Nothing was written; read it again (describe or find), then send the write from revision ${revision}.`,
           path: 'baseRevision',
           revision,
         }) as Problem
@@ -1697,24 +1738,32 @@ export function createMcpServer(o: McpOptions): Server {
           ),
         ])
       if (a.cursor === undefined) {
-        const held = o.held ? await o.held() : undefined
+        const s = await snapshotOf(h)
+        if (s && 'content' in s) return s
+        const held = s ? s.held : o.held ? await o.held() : undefined
         // as `culm build` refuses it: the findings would not say the font cannot load
         const unheld =
           held && unheldFonts({ doc: h.doc, files: [] }, held.fonts)
         if (unheld?.length) return fail(unheld)
+        const limits = s ? s.limits : await limitsOf(h.revision)
+        const favicon = s ? s.favicon : o.favicon
         const input = {
           registry,
-          data: o.data,
+          data: s ? s.data : o.data,
           ...(a.pages ? { pages: a.pages as string[] } : {}),
           ...(a.widths ? { widths: a.widths as number[] } : {}),
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
-          ...(o.files ? { files: await o.files(h.doc, held) } : {}),
+          ...(s
+            ? { files: await buildFiles(s.project, s.doc, s.data, s.hashes) }
+            : o.files
+              ? { files: await o.files(h.doc, held) }
+              : {}),
           ...(held ? held : {}),
-          ...(o.limits ? { limits: o.limits } : {}),
-          ...(o.favicon ? { favicon: o.favicon } : {}),
+          ...(limits ? { limits } : {}),
+          ...(favicon ? { favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
         }
         const m =
@@ -1749,10 +1798,15 @@ export function createMcpServer(o: McpOptions): Server {
           was: m.comparison.was.map(w => ({ ...w, finding: at(w.finding) })),
           added: m.comparison.added.map(at),
         }
-        const x = measureReply(r, c) as Obj & {
+        const x = measureReply(
+          r,
+          c,
+          'notCompared' in m ? m.notCompared : undefined,
+        ) as Obj & {
           findings: Obj[]
           allowed?: number
           fixed?: Obj[]
+          notCompared?: 'limits'
           incomplete: Obj[]
           blocked: unknown[]
         }
@@ -1760,10 +1814,13 @@ export function createMcpServer(o: McpOptions): Server {
           key,
           meta: {
             revision: x.revision,
+            // the build this measure was of: what `build` names when it builds the same folder
+            ...(r.build ? { build: r.build } : {}),
             measured: x.measured,
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
             ...(x.allowed ? { allowed: x.allowed } : {}),
+            ...(x.notCompared ? { notCompared: x.notCompared } : {}),
           },
           rows: [
             ...x.findings.map(finding => ({ finding })),
@@ -1796,7 +1853,11 @@ export function createMcpServer(o: McpOptions): Server {
               'This site has no output folder, so it cannot be built here.',
           },
         ])
-      const r = await o.build()
+      // a folder whose head cannot be read is built as before: the build says why
+      const h = await store.head(site).catch(() => undefined)
+      const s = h && 'doc' in h ? await snapshotOf(h) : undefined
+      if (s && 'content' in s) return s
+      const r = await o.build(s)
       if (!r.ok) return fail(r.problems)
       const { pages, scripts, styles, build } = r.manifest
       return reply(
@@ -1875,7 +1936,15 @@ export function createMcpServer(o: McpOptions): Server {
           : await store.head(site).catch(() => undefined)
       if (h && 'content' in h) return h
       const doc = h && 'doc' in h ? h.doc : undefined
-      const held = o.held ? await o.held() : undefined
+      const s = h && 'doc' in h ? await snapshotOf(h) : undefined
+      if (s && 'content' in s) return s
+      const held = s ? s.held : o.held ? await o.held() : undefined
+      const limits = s
+        ? s.limits
+        : h && 'doc' in h
+          ? await limitsOf(h.revision)
+          : o.limits
+      const favicon = s ? s.favicon : o.favicon
       const res = await renderImage(
         {
           ...(a.out !== undefined ? { out: a.out as string } : {}),
@@ -1902,10 +1971,10 @@ export function createMcpServer(o: McpOptions): Server {
           lenient: compact,
           doc,
           registry,
-          data: o.data,
+          data: s ? s.data : o.data,
           ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
-          ...(o.limits ? { limits: o.limits } : {}),
-          ...(o.favicon ? { favicon: o.favicon } : {}),
+          ...(limits ? { limits } : {}),
+          ...(favicon ? { favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
@@ -2224,7 +2293,7 @@ export function createMcpServer(o: McpOptions): Server {
       return fail([
         {
           code: 'REVISION_CONFLICT',
-          message: `The site is at revision ${h.revision}, not ${a.baseRevision}. Nothing was written; send the same write with baseRevision ${h.revision}.`,
+          message: `The site is at revision ${h.revision}. Nothing was written; read it again (describe or find), then send the write from revision ${h.revision}.`,
           path: 'baseRevision',
           revision: h.revision,
         } as Problem,
@@ -2233,10 +2302,11 @@ export function createMcpServer(o: McpOptions): Server {
     const done = await o.setLimits(
       { css },
       saw === undefined ? h : { ...h, saw },
+      blindAt(h.revision) ? true : undefined,
     )
     if (!done.ok) return fail(done.problems)
-    // describe, measure and build read the ceiling from here
-    o.limits = { ...o.limits, css }
+    // culm.json holds the ceiling now: the next snapshot reads it from there; a host with no snapshot has only these options to say it
+    if (!o.snapshot) o.limits = { ...o.limits, css }
     return reply({ revision: done.revision, limits: { css } })
   }
 
@@ -2284,7 +2354,19 @@ export function createMcpServer(o: McpOptions): Server {
       if (!run || (profile && !profile.includes(name)))
         return fail([bad(`There is no tool "${name}".`)])
       try {
-        return await run(isObj(args) ? args : {})
+        // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile
+        const call: { before: typeof lastRead; head?: Head } = {
+          before: lastRead,
+        }
+        const r = await calls.run(call, () => run(isObj(args) ? args : {}))
+        if (
+          !r.isError &&
+          call.head &&
+          (lastRead === call.before ||
+            (lastRead !== undefined && lastRead.n < call.head.revision))
+        )
+          lastRead = readOf(call.head)
+        return r
       } catch (e) {
         // a store that throws, a browser that dies: a refusal, never a protocol error
         return fail([bad(`The tool "${name}" failed: ${why(e)}`)])

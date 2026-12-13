@@ -4,8 +4,8 @@ import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { buildFiles, buildSite, unheldFonts } from '../build/bundle.ts'
-import { media, readAsset, refusal } from '../folder/files.ts'
+import { buildFiles, buildPreflight, buildSite } from '../build/bundle.ts'
+import { readAsset } from '../folder/files.ts'
 import { parseFile } from '../folder/jsonc.ts'
 import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
@@ -740,15 +740,10 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
 
     if (command === 'check') {
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
-      const { refused } = await media(cwd)
-      if (refused.size) {
-        show([...refused].map(([rel, why]) => refusal(rel, why)))
-        return 1
-      }
-      // the problem `culm build` gives: the page would draw the fallback font, and the findings would not say so
-      const unheld = unheldFonts(loaded, project.held.fonts)
-      if (unheld.length) {
-        show(unheld)
+      // what `culm build` refuses, before any browser: media, slugs, packages, the site's own problems and fonts
+      const { problems } = await buildPreflight(project, { checking: true })
+      if (problems.length) {
+        show(problems)
         return 1
       }
       printTools(loaded.doc!, project.registry, out)
@@ -800,13 +795,15 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           : 0
     }
 
-    const options = {
-      ...(await folderMcpOptions(cwd, project, values.chrome, undefined, {
+    const options = Object.assign(
+      await folderMcpOptions(cwd, project, values.chrome, undefined, {
         local: true,
-      })),
-      jsonOps: !values.full,
-      sections: values.sections,
-    }
+      }),
+      {
+        jsonOps: !values.full,
+        sections: values.sections,
+      },
+    )
     const local =
       port === undefined
         ? undefined

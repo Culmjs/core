@@ -1,0 +1,18 @@
+import type { Data, Limits, SiteDocument } from '@culmjs/core'
+import type { Project } from '../folder/project.ts'
+
+/**
+ * One read of a folder for one request: the head's document and rows, the ceilings that revision was judged with, and the files,
+ * held fonts and project one measure, render or build works from. A request that takes this and nothing else cannot mix two states of the folder.
+ */
+export type FolderSnapshot = {
+  revision: number
+  doc: SiteDocument
+  data: Data
+  limits?: Limits
+  favicon?: string
+  held: Project['held']
+  /** `assets/` and `fonts/` with the SHA-256 of each, as `culm build` hashes them. */
+  hashes: { path: string; sha256: string }[]
+  project: Project
+}

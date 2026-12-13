@@ -383,7 +383,7 @@ export function createSurface(
             : rejected(
                 'KEY_CONFLICT',
                 'key',
-                'This key was used for other content.',
+                'This key was used for other content; use another key.',
               )
         if (baseRevision !== undefined && baseRevision !== held.revision)
           return rejected(

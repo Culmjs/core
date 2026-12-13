@@ -119,8 +119,7 @@ async function options(dir: string, after?: (step: number) => void) {
   })
   return {
     project,
-    options: {
-      ...base,
+    options: Object.assign(base, {
       ...(after
         ? { store: await fileStore(dir, project.registry, { after }) }
         : {}),
@@ -135,7 +134,7 @@ async function options(dir: string, after?: (step: number) => void) {
             return ''
           },
         }),
-    },
+    }),
   }
 }
 async function serve(dir: string, after?: (step: number) => void) {

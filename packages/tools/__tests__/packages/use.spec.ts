@@ -519,7 +519,8 @@ test('package_content_locked: an MCP write into the package, or at packages/, cu
 
 test('a restore never puts culm.json back: what a person wrote there since stays', async () => {
   const dir = await approvedShop()
-  const { call } = await serve(dir)
+  // the package's trust is compared for the session, so a person who changes it starts the server again, as the refusal says
+  let { call } = await serve(dir)
   const start = (await call('describe')).json.revision
   const step = async (key: string, ops: unknown[]) => {
     // a file changed by hand since the last revision is a revision of its own: the first write sees it and says so, the second goes
@@ -542,6 +543,7 @@ test('a restore never puts culm.json back: what a person wrote there since stays
   await step('a', [{ op: 'setSite', name: 'Renamed' }])
   // a person turns the package on in the page by hand, then an agent restores an older revision
   await edit(dir, 'culm.json', ['packages', 'shop', 'trusted'], true)
+  ;({ call } = await serve(dir))
   const hand = await readFile(join(dir, 'culm.json'), 'utf8')
   await step('b', [{ op: 'setSite', name: 'Again' }])
   const back = await call('restore', {
@@ -553,6 +555,7 @@ test('a restore never puts culm.json back: what a person wrote there since stays
   assert.equal(await readFile(join(dir, 'culm.json'), 'utf8'), hand)
   // and the other way: a person takes it off, the restore does not bring it back
   await edit(dir, 'culm.json', ['packages', 'shop', 'trusted'], undefined)
+  ;({ call } = await serve(dir))
   const off = await readFile(join(dir, 'culm.json'), 'utf8')
   await step('c', [{ op: 'setSite', name: 'Third' }])
   const again = await call('restore', {

@@ -25,6 +25,8 @@ async function serve(files: Files, header: string, t: test.TestContext) {
     let path = new URL(req.url!, 'http://x').pathname
     if (path.endsWith('/')) path += 'index.html'
     const body = files.get(path.slice(1))
+    // Chrome asks for /favicon.ico by itself; a 404 there is a console error that is not the site's
+    if (path === '/favicon.ico') return void res.writeHead(204).end()
     if (body === undefined) return void res.writeHead(404).end()
     res
       .setHeader('content-type', MIME[extname(path)] ?? 'text/html')

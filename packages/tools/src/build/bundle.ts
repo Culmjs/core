@@ -66,23 +66,40 @@ export async function ownsOutput(target: string): Promise<boolean> {
 }
 
 /**
- * What a build hashes of the project's files besides its packages: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`) and every
- * islands/*.js, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
+ * What a build hashes of the project's files: the files it ships from assets/ and fonts/ with each used font's font.json (see `hashed`), every
+ * islands/*.js and every file of each package the site uses, each as a project-relative path with its SHA-256, in path order within each. `culm check` and `measure` take their build identity from this,
  * so it is the one of `culm build`. `doc` is compiled to see which fonts it uses. Links that leave the project are not read.
  */
 export async function buildFiles(
-  project: Pick<Project, 'dir' | 'registry' | 'config' | 'links'> & {
+  project: Pick<Project, 'dir' | 'registry' | 'config' | 'links' | 'loaded'> & {
     held: Pick<Project['held'], 'fonts' | 'icons'>
   },
   doc: SiteDocument,
   data: Loaded['data'],
+  // the media of the snapshot a request works from; read now when none is given
+  given?: { path: string; sha256: string }[],
 ) {
-  const { hashes } = await media(project.dir)
+  const hashes = given ?? (await media(project.dir)).hashes
   const site = compileSite(doc, siteOptions(project, hashes, data))
   return [
     ...hashed(site.files, hashes, project.held.fonts),
     ...(await islandHashes(project.dir)),
+    ...packageInputs(doc, project.loaded, project.registry),
   ]
+}
+
+/** Every file of each package the site uses, as an input of the build identity: another approved version is another build. */
+const packageInputs = (
+  doc: SiteDocument,
+  loaded: Loaded,
+  registry: Project['registry'],
+) => {
+  const held = packagesOf(registry)
+  return [...usedPackages(doc, loaded, registry, held)].flatMap(name =>
+    Object.entries(packageHashes(held.get(name)?.files ?? new Map())).map(
+      ([path, sha256]) => ({ path: `packages/${name}/${path}`, sha256 }),
+    ),
+  )
 }
 
 /** The options `compileSite` gets for a folder site: build, the dev server and `buildFiles` compile alike. */
@@ -132,6 +149,18 @@ async function outRefused(dir: string, target: string): Promise<boolean> {
   return false
 }
 
+/** A folder that changed while a request read it: nothing was used, and the request is to be made again. */
+export const staleRead: Located = {
+  code: 'REVISION_CONFLICT',
+  message: 'The folder changed while it was read; run it again.',
+}
+const sameMedia = (
+  a: { path: string; sha256: string }[],
+  b: { path: string; sha256: string }[],
+) =>
+  a.length === b.length &&
+  a.every((h, i) => h.path === b[i]!.path && h.sha256 === b[i]!.sha256)
+
 const bad = (message: string, extra: Partial<Located> = {}): Located => ({
   code: 'INVALID_DOCUMENT',
   message,
@@ -139,7 +168,7 @@ const bad = (message: string, extra: Partial<Located> = {}): Located => ({
 })
 
 /** The packages the document uses: one of its components is used (by a page, the header or the footer, or by a component that is), or one of its islands is drawn. */
-function usedPackages(
+export function usedPackages(
   doc: SiteDocument,
   loaded: Loaded,
   registry: Project['registry'],
@@ -409,6 +438,84 @@ const foreignProblem = (target: string) =>
     `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Choose an empty folder with --out.`,
   )
 
+/** What the package files say now against what was loaded: any that differs from its approval, or is gone, is a problem. */
+async function packageDrift(
+  dir: string,
+  held: ReturnType<typeof packagesOf>,
+  checking = false,
+): Promise<Located[]> {
+  const now = await readPackages(dir)
+  const out: Located[] = [...now.problems]
+  for (const p of now.states.values())
+    if (p.status === 'changed' || p.status === 'invalid')
+      out.push(...p.problems)
+  for (const [name, was] of held) {
+    const p = now.states.get(name)
+    if (
+      was.status === 'approved' &&
+      (p?.status !== 'approved' || p.current !== was.current)
+    )
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: checking
+          ? `The package "${name}" changed after culm check loaded it (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was measured. Run culm check again once the package is as you want it.`
+          : `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
+        file: LOCK_FILE,
+        line: 1,
+        column: 1,
+      })
+  }
+  return out
+}
+
+/**
+ * Everything `buildSite` refuses before it writes, and what it compiled to find out; it writes nothing. The folder at `opts.out`
+ * is looked at only when given (`culm check` has no output to replace). The caller has checked that the project loaded.
+ */
+export async function buildPreflight(
+  project: Project,
+  opts?: { out?: string; checking?: true },
+): Promise<{
+  problems: Located[]
+  site: CompiledSite
+  hashes: Awaited<ReturnType<typeof media>>['hashes']
+  media: Awaited<ReturnType<typeof media>>['files']
+}> {
+  const { dir, loaded, registry } = project
+  const doc = loaded.doc!
+  const target = resolve(dir, opts?.out ?? project.config.out)
+  const problems: Located[] = []
+
+  // the folder build may clear is never the project folder or one that holds it
+  if (await outRefused(dir, target))
+    problems.push(
+      bad(
+        `The output folder "${target}" is, holds or lies inside the project folder or one of its source folders.`,
+      ),
+    )
+  if (opts?.out !== undefined && !problems.length && (await foreign(target)))
+    problems.push(foreignProblem(target))
+
+  problems.push(...slugProblems(doc, loaded))
+
+  // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
+  // differs on disk from the approval fails the build whether or not the site uses it.
+  problems.push(
+    ...(await packageDrift(dir, packagesOf(registry), opts?.checking === true)),
+  )
+
+  const { files, refused, hashes } = await media(dir)
+  for (const [rel, why] of refused) problems.push(refusal(rel, why))
+  const site = compileSite(
+    doc,
+    siteOptions(project, hashes, loaded.data),
+    project.config.features?.llms === true ? { llms: true } : undefined,
+  )
+  problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
+  problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
+  return { problems, site, hashes, media: files }
+}
+
 /**
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
@@ -416,6 +523,8 @@ const foreignProblem = (target: string) =>
 export async function buildSite(
   project: Project,
   out?: string,
+  // the media the caller's snapshot hashed: a build that finds others refuses, as nothing it was asked to build is on disk any more
+  opts?: { hashes?: { path: string; sha256: string }[] },
 ): Promise<
   | {
       ok: true
@@ -440,57 +549,15 @@ export async function buildSite(
         : [bad('The project could not be loaded.')],
     }
 
-  const problems: Located[] = []
-
-  // the folder build may clear is never the project folder or one that holds it
-  if (await outRefused(dir, target))
-    problems.push(
-      bad(
-        `The output folder "${target}" is, holds or lies inside the project folder or one of its source folders.`,
-      ),
-    )
-  if (!problems.length && (await foreign(target)))
-    problems.push(foreignProblem(target))
-
-  problems.push(...slugProblems(doc, loaded))
-
-  // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
-  // differs on disk from the approval fails the build whether or not the site uses it.
+  const {
+    problems,
+    site,
+    hashes,
+    media: media_,
+  } = await buildPreflight(project, { out: target })
   const held = packagesOf(registry)
-  // run again under the folder lock: a `culm add` can finish while the build waits for it
-  const packageDrift = async () => {
-    const now = await readPackages(dir)
-    const out: Located[] = [...now.problems]
-    for (const p of now.states.values())
-      if (p.status === 'changed' || p.status === 'invalid')
-        out.push(...p.problems)
-    for (const [name, was] of held) {
-      const p = now.states.get(name)
-      if (
-        was.status === 'approved' &&
-        (p?.status !== 'approved' || p.current !== was.current)
-      )
-        out.push({
-          code: 'POLICY_VIOLATION',
-          message: `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
-          file: LOCK_FILE,
-          line: 1,
-          column: 1,
-        })
-    }
-    return out
-  }
-  problems.push(...(await packageDrift()))
-
-  const { files: media_, refused, hashes } = await media(dir)
-  for (const [rel, why] of refused) problems.push(refusal(rel, why))
-  const site = compileSite(
-    doc,
-    siteOptions(project, hashes, loaded.data),
-    project.config.features?.llms === true ? { llms: true } : undefined,
-  )
-  problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
-  problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
+  if (opts?.hashes && !sameMedia(hashes, opts.hashes))
+    return { ok: false, problems: [staleRead] }
   if (problems.length) return { ok: false, problems }
   // the copied set; the hashed set adds each used font's font.json
   const sent = shipped(site.files, hashes)
@@ -501,12 +568,7 @@ export async function buildSite(
     build: await buildIdentity(doc, loaded.data, registry, [
       ...hashed(site.files, hashes, project.held.fonts),
       ...(await islandHashes(dir)),
-      // every file of a package the site uses is an input too, so another approved version is another build
-      ...[...usedPackages(doc, loaded, registry, held)].flatMap(name =>
-        Object.entries(packageHashes(held.get(name)?.files ?? new Map())).map(
-          ([path, sha256]) => ({ path: `packages/${name}/${path}`, sha256 }),
-        ),
-      ),
+      ...packageInputs(doc, loaded, registry),
     ]),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]
@@ -523,7 +585,8 @@ export async function buildSite(
     let staging: string | undefined
     let backup: string | undefined
     try {
-      const late = await packageDrift()
+      // run again under the folder lock: a `culm add` can finish while the build waits for it
+      const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })
       const prefix = `.${basename(target)}-build-`

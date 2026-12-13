@@ -374,6 +374,96 @@ test('mcp --full passes protect: setRequired null through the tool is refused', 
   }
 })
 
+/** `culm mcp` as its own process, with no Chrome: a measure is incomplete, and still names the build it was of. */
+async function mcpOver(dir: string, ...args: string[]) {
+  const client = new Client({ name: 't', version: '0' })
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: childArgs('mcp', '--chrome', '/nonexistent/chrome', ...args),
+      cwd: dir,
+      stderr: 'ignore',
+    }),
+  )
+  const call = async (name: string, a: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: a })
+    const text = (r.content as { text: string }[])[0]!.text
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { error: r.isError === true, json: JSON.parse(text) as any }
+  }
+  return { call, close: () => client.close() }
+}
+type McpCall = Awaited<ReturnType<typeof mcpOver>>['call']
+
+/** What a measure and a build of the folder say they are of; they must say the same. */
+async function sameBuild(call: McpCall) {
+  const m = await call('measure', { pages: ['menu'] })
+  assert.equal(m.error, false, JSON.stringify(m.json))
+  const b = await call('build')
+  assert.equal(b.error, false, JSON.stringify(b.json))
+  assert.match(m.json.build, /^[0-9a-f]{64}$/)
+  assert.equal(m.json.build, b.json.build)
+  return b.json.build as string
+}
+const editIn = async (dir: string, file: string, from: string, to: string) =>
+  writeFile(
+    join(dir, file),
+    (await readFile(join(dir, file), 'utf8')).replace(from, to),
+  )
+
+for (const args of [[], ['--full']]) {
+  test(`mcp${args.length ? ' --full' : ''}: measure identity equals build identity after a row, a limit and an asset change`, async () => {
+    const dir = await copyFixture('site-basic')
+    const { call, close } = await mcpOver(dir, ...args)
+    try {
+      const first = await sameBuild(call)
+      await editIn(dir, 'data/menu.json', 'Sourdough', 'Rye')
+      const row = await sameBuild(call)
+      assert.notEqual(row, first)
+      // the ceiling is not part of the identity: it is what describe says, and what the build is judged by
+      await writeFile(
+        join(dir, 'culm.json'),
+        JSON.stringify({ plugins: [], out: 'dist', limits: { css: 30000 } }),
+      )
+      assert.equal((await call('describe')).json.ceilings.page.css, 30000)
+      assert.equal(await sameBuild(call), row)
+      await mkdir(join(dir, 'assets'), { recursive: true })
+      await writeFile(
+        join(dir, 'assets/loaf.svg'),
+        '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      )
+      const asset = await sameBuild(call)
+      assert.notEqual(asset, row)
+    } finally {
+      await close()
+    }
+  })
+}
+
+test('mcp: two servers on one folder name the build the folder has now', async () => {
+  const dir = await copyFixture('site-basic')
+  const a = await mcpOver(dir)
+  const b = await mcpOver(dir, '--full')
+  try {
+    const first = await sameBuild(a.call)
+    assert.equal(await sameBuild(b.call), first)
+    await editIn(dir, 'data/menu.json', 'Sourdough', 'Rye')
+    await writeFile(
+      join(dir, 'culm.json'),
+      JSON.stringify({ plugins: [], out: 'dist', limits: { css: 30000 } }),
+    )
+    // each reads what the other cannot have told it
+    const now = await sameBuild(b.call)
+    assert.notEqual(now, first)
+    assert.equal(await sameBuild(a.call), now)
+    assert.equal((await a.call('describe')).json.ceilings.page.css, 30000)
+    assert.equal((await b.call('describe')).json.ceilings.page.css, 30000)
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
 test('an unknown command and a missing argument: exit 2 and the usage text', async () => {
   const dir = await copyFixture('site-basic')
   for (const args of [
@@ -432,6 +522,94 @@ test('check with no Chromium exits 2', async () => {
   assert.equal(r.code, 2)
   assert.match(r.err, /MEASUREMENT_INCOMPLETE/)
   assert.match(r.err, /CULM_CHROME/)
+  assert.doesNotMatch(r.err, /INVALID_DOCUMENT/)
+})
+
+/** Runs `check` on `dir` with a measure spy; what it printed, its exit code, and whether anything was measured. */
+async function checkAndSpy(dir: string) {
+  let measured = false
+  let err = ''
+  const code = await main(['check'], {
+    cwd: dir,
+    out: () => {},
+    err: s => void (err += s),
+    measure: (async () => {
+      measured = true
+      return { findings: [], measured: [], incomplete: [] }
+    }) as never,
+  })
+  return { code, err, measured }
+}
+
+/** Rewrites `pages/<page>.json` with `edit` applied to its text. */
+async function editPage(
+  dir: string,
+  page: string,
+  edit: (t: string) => string,
+) {
+  const file = join(dir, 'pages', `${page}.json`)
+  const t = await readFile(file, 'utf8')
+  assert.notEqual(edit(t), t)
+  await writeFile(file, edit(t))
+}
+
+test("check: a site whose every page is off fails with build's problem, before any browser", async () => {
+  const dir = await copyFixture('site-basic')
+  for (const page of ['home', 'about', 'menu'])
+    await editPage(dir, page, t => t.replace('"on": true', '"on": false'))
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /No page that is on has the slug "\/"/)
+  assert.equal(r.measured, false)
+  const b = await run(['build'], dir)
+  assert.equal(b.code, 1)
+  assert.match(b.err, /No page that is on has the slug "\/"/)
+})
+
+test('check: a site with no page at / fails as build does', async () => {
+  const dir = await copyFixture('site-basic')
+  await editPage(dir, 'home', t => t.replace('"slug": "/"', '"slug": "/home"'))
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /No page that is on has the slug "\/"/)
+  assert.equal(r.measured, false)
+  assert.equal((await run(['build'], dir)).code, 1)
+})
+
+test('check: a page on a path build writes fails before any browser', async () => {
+  const dir = await copyFixture('site-basic')
+  await editPage(dir, 'about', t =>
+    t.replace('"slug": "/about"', '"slug": "/assets"'),
+  )
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.equal(r.measured, false)
+  assert.equal((await run(['build'], dir)).code, 1)
+})
+
+test('check: an out folder inside a source folder fails before any browser', async () => {
+  const dir = await copyFixture('site-basic')
+  const file = join(dir, 'culm.json')
+  await writeFile(
+    file,
+    (await readFile(file, 'utf8')).replace(
+      '"out": "dist"',
+      '"out": "pages/dist"',
+    ),
+  )
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /"out" must be a folder inside the project/)
+  assert.equal(r.measured, false)
+  assert.equal((await run(['build'], dir)).code, 1)
+})
+
+test('check: a folder at out that Culm did not write does not fail check', async () => {
+  const dir = await copyFixture('site-basic')
+  await mkdir(join(dir, 'dist'))
+  await writeFile(join(dir, 'dist/x.txt'), 'x')
+  const r = await run(['check', '--chrome', '/nonexistent/chrome'], dir)
+  assert.equal(r.code, 2)
 })
 
 test('check: a problem in the files is exit 1 before any browser is opened', async () => {
@@ -1569,4 +1747,33 @@ test('check: allowed findings are printed with the plug-in and do not fail the c
   assert.equal(none.code, 1)
   assert.doesNotMatch(none.err + none.out, /allowed/)
   assert.match(none.out, /1 findings, 0 not measured/)
+})
+
+test('check says it, not the build, found an approved package changed after it was loaded, and what to do', async () => {
+  const dir = await sample()
+  // a plug-in that runs while the project loads edits an approved package's file, after that package was read
+  const store = await mkdtemp(join(tmpdir(), 'culm-linked-'))
+  made.push(store)
+  const root = join(store, 'drifter')
+  await mkdir(root)
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({ name: 'drifter', version: '1.0.0', type: 'module' }),
+  )
+  const pkg = join(dir, 'packages', 'shop')
+  const [first] = (await readdir(pkg)).filter(f => f.endsWith('.json'))
+  await writeFile(
+    join(root, 'index.js'),
+    `import { appendFileSync } from 'node:fs'
+appendFileSync(${JSON.stringify(join(pkg, first!))}, '\\n')
+${goodPlugin('drifter')}`,
+  )
+  await mkdir(join(dir, 'node_modules'), { recursive: true })
+  await symlink(root, join(dir, 'node_modules', 'drifter'), 'dir')
+  await edit(dir, 'culm.json', ['plugins'], ['drifter'])
+  const r = await run(['check'], dir)
+  assert.equal(r.code, 1, r.err)
+  assert.match(r.err, /The package "shop" changed/)
+  assert.doesNotMatch(r.err, /while the build was starting|nothing was built/)
+  assert.match(r.err, /culm check/)
 })
