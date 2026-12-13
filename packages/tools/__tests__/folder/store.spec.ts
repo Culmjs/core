@@ -73,6 +73,23 @@ storeContract('file', async doc => {
   return { store: await fileStore(dir, registry), site: SITE, registry }
 })
 
+test('an identical retry from a new fileStore of the same folder returns the first receipt', async () => {
+  const { dir, registry, store } = await open(
+    twoPages([text('t1', 'One')], [text('a1', 'Two')]),
+  )
+  const r0 = (await store.head(SITE)) as { revision: number }
+  const request = {
+    site: SITE,
+    baseRevision: r0.revision,
+    key: 'k',
+    ops: [{ op: 'setText', tree: { page: 'home' }, id: 't1', text: 'A' }],
+  } as Parameters<typeof apply>[2]
+  const first = await apply(store, registry, request)
+  assert.ok(first.ok, JSON.stringify(!first.ok && first.problems))
+  const again = await apply(await fileStore(dir, registry), registry, request)
+  assert.deepEqual(again, first)
+})
+
 const T = { page: 'home' }
 const set = (id: string, words: string, tree: { page: string } = T) => ({
   op: 'setText',

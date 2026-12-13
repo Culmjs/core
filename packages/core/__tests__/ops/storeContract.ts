@@ -30,6 +30,24 @@ const headOf = async (store: SiteStore, site: string) => {
   return h
 }
 
+/** `store` with a rival write run once, right after its first `at` read: the interleaving of one batch with another writer. */
+const interleave = (
+  store: SiteStore,
+  at: 'replay' | 'head',
+  winner: () => Promise<ApplyResult>,
+) => {
+  let won: ApplyResult | undefined
+  const wrapped: SiteStore = {
+    ...store,
+    [at]: async (...a: [never, never]) => {
+      const r = await (store[at] as (...x: unknown[]) => unknown)(...a)
+      won ??= await winner()
+      return r
+    },
+  }
+  return { wrapped, won: () => won! }
+}
+
 /** The tests every store must pass. Revisions are compared relative to the first head, never to 0. */
 export function storeContract(
   name: string,
@@ -132,6 +150,73 @@ export function storeContract(
       assert.deepEqual(await store.get(site, first.revision), first.doc)
       assert.deepEqual(await store.get(site, first.revision + 1), changed.doc)
     })
+
+    for (const at of ['replay', 'head'] as const) {
+      describe(`a rival commit between the ${at} read and the rest`, () => {
+        test('an identical retry whose first copy commits between replay and head returns the first receipt', async () => {
+          const { store, site, registry } = await make(doc())
+          const r0 = (await headOf(store, site)).revision
+          const request = req(site, r0, 'k', [set('t1', 'A')])
+          const { wrapped, won } = interleave(store, at, () =>
+            apply(store, registry, request),
+          )
+          const late = ok(await apply(wrapped, registry, request))
+          assert.equal(late.revision, r0 + 1)
+          assert.deepEqual(late, won())
+          assert.equal((await headOf(store, site)).revision, r0 + 1)
+        })
+
+        test('other content under the same key, committed between replay and head, is KEY_CONFLICT', async () => {
+          const { store, site, registry } = await make(doc())
+          const r0 = (await headOf(store, site)).revision
+          const { wrapped } = interleave(store, at, () =>
+            apply(store, registry, req(site, r0, 'k', [set('t1', 'A')])),
+          )
+          const late = await apply(
+            wrapped,
+            registry,
+            req(site, r0, 'k', [set('t1', 'B')]),
+          )
+          assert.equal(code(late), 'KEY_CONFLICT')
+          assert.equal((await headOf(store, site)).revision, r0 + 1)
+        })
+
+        test('another key committed between replay and head is REVISION_CONFLICT', async () => {
+          const { store, site, registry } = await make(doc())
+          const r0 = (await headOf(store, site)).revision
+          const { wrapped } = interleave(store, at, () =>
+            apply(store, registry, req(site, r0, 'a', [set('t2', 'B')])),
+          )
+          const late = await apply(
+            wrapped,
+            registry,
+            req(site, r0, 'b', [set('t1', 'A')]),
+          )
+          assert.equal(code(late), 'REVISION_CONFLICT')
+          assert.ok(!late.ok)
+          assert.equal(late.problems[0].path, 'baseRevision')
+          assert.match(
+            late.problems[0].message,
+            new RegExp(`revision ${r0 + 1},`),
+          )
+          assert.equal((await headOf(store, site)).revision, r0 + 1)
+        })
+
+        test('an identical restore retried across a commit between replay and head returns the first receipt', async () => {
+          const { store, site, registry } = await make(doc())
+          const r0 = (await headOf(store, site)).revision
+          ok(await apply(store, registry, req(site, r0, 'a', [set('t1', 'A')])))
+          const request = { site, to: r0, baseRevision: r0 + 1, key: 'r' }
+          const { wrapped, won } = interleave(store, at, () =>
+            restore(store, registry, request),
+          )
+          const late = ok(await restore(wrapped, registry, request))
+          assert.equal(late.revision, r0 + 2)
+          assert.deepEqual(late, won())
+          assert.equal((await headOf(store, site)).revision, r0 + 2)
+        })
+      })
+    }
 
     test('restore to a revision the store does not hold is UNSUPPORTED_CAPABILITY, and asks the store', async () => {
       const { store, site, registry } = await make(doc())
