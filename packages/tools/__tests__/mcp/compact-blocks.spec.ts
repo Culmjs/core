@@ -495,3 +495,57 @@ test('compact update: any set on a coded node already in the site is refused, an
   assert.equal(decl.json.problems[0].path, 'ops[0].set')
   assert.equal(calls, 0)
 })
+
+test('compact update: a declarative set on a block with only onInsert commits, and onInsert does not run', async () => {
+  let inserts = 0
+  const only: BlockDef = {
+    ...DATA,
+    id: 'onlyinsert',
+    onInsert: () => {
+      inserts++
+      return demoTree()
+    },
+  }
+  const inner = {
+    ...demoTree(),
+    id: 'inner',
+    origin: { block: 'onlyinsert', version: 1, look: 'default' },
+  }
+  const outer: BlockDef = {
+    ...DATA,
+    id: 'outer',
+    settings: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { label: 'Plain', value: 'plain' },
+          { label: 'Nested', value: 'nested' },
+        ],
+        actions: [
+          {
+            do: 'choose',
+            default: 'plain',
+            options: {
+              plain: {},
+              nested: { write: { '$root.children': [inner] } },
+            },
+          },
+        ],
+      },
+    ],
+  }
+  const { call } = await connect(true, [only, outer])
+  const first = await call('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'outer', id: 'o1', set: { mode: 'nested' } }],
+  })
+  assert.equal(first.error, false, first.text)
+  const w = await call('write', {
+    baseRevision: first.json.revision,
+    ops: [{ op: 'update', id: 'inner', set: { heading: 'Hi' } }],
+  })
+  assert.equal(w.error, false, w.text)
+  assert.equal(inserts, 0)
+})

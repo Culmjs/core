@@ -503,10 +503,13 @@ export function buildRequest(
       } else if (n.origin?.block) {
         const owner = registry.block(n.origin.block)
         // the compact write runs no plug-in code: setting any key of a block with a fn setting runs it (apply, or read for the others) during projection, before the host's allow check
-        if (opts.convert === true && owner && !dataOnly(owner))
+        if (
+          opts.convert === true &&
+          owner?.settings.some(x => x.fn !== undefined)
+        )
           return void error(
             `${path}.set`,
-            `Block "${owner.id}" runs plug-in code in its settings; the compact write runs no block callbacks. Use culm mcp --full to set it.`,
+            `Block "${owner!.id}" runs plug-in code in its settings; the compact write runs no block callbacks. Use culm mcp --full to set it.`,
           )
         for (const [key, value] of Object.entries(
           settings(n.origin.block, p.set, path + '.set'),
