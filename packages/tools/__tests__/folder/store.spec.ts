@@ -359,6 +359,15 @@ test('a blind retry of a write that committed gets its receipt after a hand edit
     ),
     'KEY_CONFLICT',
   )
+  // a retry that is not blind, and whose read of the folder is out of date, gets the receipt too, not "changed again"
+  const stamped = {
+    ...store,
+    head: async () => headAtN,
+    replay: async () => undefined,
+    commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+      store.commit(s, { ...c, saw: 'an older read' } as never),
+  } as SiteStore
+  assert.deepEqual(await apply(stamped, registry, req(n, 'k', ops)), first)
   // a blind write that would make a new revision is still refused
   const other = await apply(late, registry, req(n, 'other', ops))
   assert.equal(codeOf(other), 'REVISION_CONFLICT')

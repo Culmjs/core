@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import type { Allow } from '@culmjs/core/ops'
-import { buildSite, staleRead } from '../build/bundle.ts'
+import { buildSite, staleRead, usedPackages } from '../build/bundle.ts'
 import { media, readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
@@ -32,19 +32,32 @@ const same = (
   a.length === b.length &&
   a.every((f, i) => f.path === b[i]!.path && f.sha256 === b[i]!.sha256)
 
-/** The first approved package, now or at the start, whose files or standing differ between the project a session began with and the one it reads now. */
-const packageDrift = (began: Project, now: Project): Problem | undefined => {
+/**
+ * The first package the head document uses, by the project a session began with or the one it reads now, that is no longer as it
+ * was: its files or its approval differ. A package the site does not use can change and be approved without a word.
+ */
+const packageDrift = (
+  doc: SiteDocument,
+  began: Project,
+  now: Project,
+): Problem | undefined => {
   const was = packagesOf(began.registry)
   const is = packagesOf(now.registry)
-  for (const name of [...new Set([...was.keys(), ...is.keys()])].sort()) {
+  const used = new Set([
+    ...usedPackages(doc, began.loaded, began.registry, was),
+    ...usedPackages(doc, now.loaded, now.registry, is),
+  ])
+  for (const name of [...used].sort()) {
     const a = was.get(name)
     const b = is.get(name)
-    // only an approved package is ever used: the files of one that is not are a person's to change
-    if (a?.status !== 'approved' && b?.status !== 'approved') continue
     if (a?.status === b?.status && a?.current === b?.current) continue
+    // the messages are cut to 220 characters in a write's reply: the package and the next step lead, and no fingerprint is in them
     return {
       code: 'POLICY_VIOLATION',
-      message: `The package "${name}" changed after this session began (began with ${a?.current ?? 'none'}, now ${b?.current ?? 'gone'}). Nothing was done; reopen the folder session to use the package as it is now.`,
+      message:
+        b && b.status !== 'approved'
+          ? `The package "${name}" is no longer as approved. Nothing was done; run culm approve ${name}, then start the MCP server again (a host builds its options again).`
+          : `The package "${name}" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.`,
     }
   }
   return undefined
@@ -201,7 +214,7 @@ export async function folderMcpOptionsWith(
         return { problems: [staleRead] }
       // the registry and the head's document were built from the packages as they were when this session began: a package changed
       // (or approved) since would be measured with its old pieces and named by its new files
-      const drift = packageDrift(project, now)
+      const drift = packageDrift(h.doc, project, now)
       if (drift) return { problems: [drift] }
       const css = limits ?? now.config.limits
       return {

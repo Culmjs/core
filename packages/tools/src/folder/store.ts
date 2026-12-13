@@ -867,6 +867,9 @@ export async function fileStore(
           editedFresh = false
         } else {
           head = st.revision
+          // a retry of a write that already committed gets its receipt, as the replay gives it, whatever the folder has become since
+          const stored = await storedKey(c, st.revision)
+          if (stored) return end(stored)
           const f = hashes(mine)
           let named: typeof outside
           const hand =
@@ -874,9 +877,7 @@ export async function fileStore(
             !heldAs(st.revision, f) ||
             st.rec.by === 'outside'
           // a caller that never read this edit must not write over it, even when a later try names the edit again
-          // a retry of a write that already committed gets its receipt, as the replay gives it, not a refusal about an edit made since
-          if (c.blind && hand)
-            return end((await storedKey(c, st.revision)) ?? unreadEdit)
+          if (c.blind && hand) return end<Refusal>(unreadEdit)
           if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
             named = outside?.over === st.revision ? outside : undefined
             outside = undefined

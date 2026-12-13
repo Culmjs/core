@@ -12,7 +12,7 @@ import {
 } from '../../src/mcp/folderOptions.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
-import { approvedShop, yes } from '../packages/shop.ts'
+import { approvedShop, bindShop, withShop, yes } from '../packages/shop.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { connectClient } from './serve.ts'
 
@@ -607,13 +607,20 @@ test('measure names the same build as build for a site that uses an approved pac
   assert.equal(m.json.build, b.json.build)
 })
 
-test('a package that is changed and approved again after the session began is refused, with a way on, and an unchanged one is not', async () => {
+test('a package the site uses that is changed and approved again after the session began is refused, with a next step that fits in a write reply', async () => {
   const dir = await approvedShop()
   const { call } = await open(true, dir)
   assert.equal((await call('measure', { pages: ['about'] })).error, false)
   assert.equal((await call('describe')).error, false)
   const file = join(dir, 'packages/shop/price-table.json')
   await writeFile(file, (await readFile(file, 'utf8')) + '\n')
+  // changed, not yet approved again: the next step is to approve it
+  const changed = await call('measure', { pages: ['about'] })
+  assert.equal(changed.error, true, JSON.stringify(changed.json))
+  assert.match(
+    changed.json.problems[0].message,
+    /^The package "shop" is no longer as approved\. Nothing was done; run culm approve shop, then start the MCP server again \(a host builds its options again\)\.$/,
+  )
   const again = await approvePackage(dir, 'shop', yes)
   assert.ok(again.ok, JSON.stringify(again))
   for (const [tool, args] of [
@@ -625,16 +632,35 @@ test('a package that is changed and approved again after the session began is re
     const r = await call(tool, args)
     assert.equal(r.error, true, `${tool}: ${JSON.stringify(r.json)}`)
     assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
-    assert.match(
+    assert.equal(
       r.json.problems[0].message,
-      /^The package "shop" changed after this session began \(began with sha256-[0-9a-f]+, now sha256-[0-9a-f]+\)\. Nothing was done; reopen the folder session to use the package as it is now\.$/,
+      'The package "shop" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.',
     )
+    assert.ok(r.json.problems[0].message.length < 160)
   }
-  // a session opened now has the new package
+  // a server started now has the new package
   const fresh = await open(true, dir)
   const m = await fresh.call('measure', { pages: ['about'] })
   assert.equal(m.error, false, JSON.stringify(m.json))
   assert.equal((await fresh.call('build')).json.build, m.json.build)
+})
+
+test('a package the site does not use that is changed and approved again during the session is no refusal', async () => {
+  // approved, bound and unused
+  const dir = await withShop()
+  await bindShop(dir)
+  const first = await approvePackage(dir, 'shop', yes)
+  assert.ok(first.ok, JSON.stringify(first))
+  const { call } = await open(true, dir)
+  assert.equal((await call('measure', { pages: ['about'] })).error, false)
+  const file = join(dir, 'packages/shop/price-table.json')
+  await writeFile(file, (await readFile(file, 'utf8')) + '\n')
+  assert.equal((await call('describe')).error, false)
+  const again = await approvePackage(dir, 'shop', yes)
+  assert.ok(again.ok, JSON.stringify(again))
+  for (const tool of ['describe', 'build'] as const)
+    assert.equal((await call(tool)).error, false, tool)
+  assert.equal((await call('measure', { pages: ['about'] })).error, false)
 })
 
 test('a host with its own setLimits and no snapshot sees its ceiling move after the limits op', async () => {

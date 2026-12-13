@@ -168,7 +168,7 @@ const bad = (message: string, extra: Partial<Located> = {}): Located => ({
 })
 
 /** The packages the document uses: one of its components is used (by a page, the header or the footer, or by a component that is), or one of its islands is drawn. */
-function usedPackages(
+export function usedPackages(
   doc: SiteDocument,
   loaded: Loaded,
   registry: Project['registry'],
