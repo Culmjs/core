@@ -11,7 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { apply, restore } from '@culmjs/core/ops'
@@ -1557,3 +1557,27 @@ test('a live holder keeps its lock fresh, so one that holds it past LOCK_STALE_M
   release()
   await holder
 })
+
+test(
+  "a lock that cannot be removed does not turn the holder's finished work into a failure",
+  {
+    skip:
+      (process.platform === 'win32' || process.getuid?.() === 0) &&
+      'needs a folder the process cannot write',
+  },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+    made.push(dir)
+    const culm = join(dir, '.culm')
+    try {
+      const r = await withFolderLock(dir, async () => {
+        // the work is done (a build has swapped its output); now the lock's folder refuses the removal
+        await chmod(culm, 0o555)
+        return 'done'
+      })
+      assert.equal(r, 'done')
+    } finally {
+      await chmod(culm, 0o755)
+    }
+  },
+)

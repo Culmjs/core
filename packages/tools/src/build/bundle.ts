@@ -514,7 +514,7 @@ export async function buildSite(
   // left by a build that stopped, and two builds of one project replace the output one after the other.
   // shortcut: a holder keeps its lock fresh while it lives, so only one that died or hung past LOCK_STALE_MS (60 s) loses it; two
   // projects building to one output are not serialised.
-  // the body catches its own errors, so one that reaches the outer catch came from taking the lock, or from releasing it once held
+  // the body catches its own errors and a failed release is not one, so an error that reaches the outer catch came from taking the lock
   let locked = false
   const failed = await withFolderLock<
     { ok: false; problems: Located[] } | undefined

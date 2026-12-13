@@ -256,7 +256,9 @@ export async function withFolderLock<T>(
     // only an empty tmp: every holder removes its own entries, and a holder whose lock was taken over as stale (LOCK_STALE_MS)
     // still runs this, so anything left in tmp may be the new holder's staging, the only copy of what it replaces
     if (!hadCulm) await rmdir(join(culm, 'tmp')).catch(() => {})
-    await release()
+    // the work is done (a build's output is already swapped): a lock that cannot be removed is no longer refreshed, so the next
+    // holder takes it over as stale after LOCK_STALE_MS; failing here would report finished work as failed
+    await release().catch(() => {})
     // only if empty: a waiting holder may already have made its lock in it
     if (!hadCulm) await rmdir(culm).catch(() => {})
   }
