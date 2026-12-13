@@ -1,7 +1,7 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -11,6 +11,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createMcpServer, folderMcpOptions, openProject } from '@culmjs/tools'
 import { sampleApp } from '../../__browser__/fixtures/sample-app.ts'
 import { edit } from '../cuj/kit.ts'
+import { copyFixture } from '../fixtures.ts'
 
 // The exit test of part 10b: a product's own transport, its own sign-in, and the folder's options. No `listenLocal`.
 const TOKEN = 'product-sign-in-token'
@@ -21,11 +22,14 @@ after(async () => {
 })
 
 /** The product: its sign-in is a fixed bearer; each request gets its own server and stateless transport. */
-async function product(dir: string) {
-  const options = {
-    ...(await folderMcpOptions(dir, await openProject(dir))),
-    jsonOps: false,
-  }
+async function product(dir: string, more: object = {}) {
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    {
+      jsonOps: false,
+      ...more,
+    },
+  )
   const http: Server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${TOKEN}`) {
       res.writeHead(401).end('Sign in')
@@ -79,12 +83,16 @@ test('a remote caller is refused every person-only change, each with its rule', 
 
   // The restore case needs a revision that has tools on, and no remote caller can make one: a local server (the setting
   // honoured there) turns them on and off again, as the person would with `culm agents on` and `off`.
-  const local = createMcpServer({
-    ...(await folderMcpOptions(dir, project, undefined, undefined, {
-      local: true,
-    })),
-    jsonOps: false,
-  })
+  const local = createMcpServer(
+    Object.assign(
+      await folderMcpOptions(dir, project, undefined, undefined, {
+        local: true,
+      }),
+      {
+        jsonOps: false,
+      },
+    ),
+  )
   const [a, b] = InMemoryTransport.createLinkedPair()
   const person = new Client({ name: 'person', version: '0' })
   await Promise.all([local.connect(b), person.connect(a)])
@@ -320,4 +328,52 @@ test('an allowed change still applies', async t => {
   })
   assert.equal(r.error, false, r.text)
   assert.equal(await rev(call), before + 1)
+})
+
+test('the hosting recipe keeps data live: a row changed after the server starts is in the next measure', async () => {
+  const dir = await copyFixture('site-basic')
+  // a browser that keeps the HTML the measured page is served
+  let serve: ((url: string) => Promise<unknown>) | undefined
+  let html = ''
+  const page = {
+    close: async () => {},
+    blocked: [] as string[],
+    errors: [] as string[],
+    setViewport: async () => {},
+    setScheme: async () => {},
+    setReducedMotion: async () => {},
+    setTouch: async () => {},
+    pointer: async () => {},
+    tab: async () => {},
+    setScripts: async () => {},
+    unblock: async () => {},
+    answer: async (f: typeof serve) => {
+      serve = f
+    },
+    goto: async (url: string) => {
+      const a = (await serve?.(url)) as { body?: string } | undefined
+      if (typeof a?.body === 'string') html = a.body
+      return { ok: true }
+    },
+    screenshot: async () => new Uint8Array(),
+    evaluate: async (expr: string) => {
+      const m = /\)\(document, window, (\d+)\)$/.exec(expr)
+      if (m) return { width: +m[1]!, docWidth: +m[1]!, nodes: [], wide: [] }
+      return expr.includes('fonts.ready') ? true : []
+    },
+  }
+  const browser = {
+    version: 'Fake/1',
+    newPage: async () => page,
+    close: async () => {},
+  }
+  const { call } = await product(dir, { browser })
+  const file = join(dir, 'data/menu.json')
+  await writeFile(
+    file,
+    (await readFile(file, 'utf8')).replace('Sourdough', 'NewRow1'),
+  )
+  const r = await call('measure', { pages: ['menu'] })
+  assert.equal(r.error, false, r.text)
+  assert.ok(html.includes('NewRow1'), 'the menu served the row as it is now')
 })

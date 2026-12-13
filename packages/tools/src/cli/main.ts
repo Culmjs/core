@@ -788,13 +788,15 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           : 0
     }
 
-    const options = {
-      ...(await folderMcpOptions(cwd, project, values.chrome, undefined, {
+    const options = Object.assign(
+      await folderMcpOptions(cwd, project, values.chrome, undefined, {
         local: true,
-      })),
-      jsonOps: !values.full,
-      sections: values.sections,
-    }
+      }),
+      {
+        jsonOps: !values.full,
+        sections: values.sections,
+      },
+    )
     const local =
       port === undefined
         ? undefined

@@ -35,10 +35,11 @@ const ok = async (
 }
 const compact = async (dir: string) =>
   connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
 const readNode = async (call: Call, id: string) =>
   (await ok(call, 'read', { what: 'node', tree, id })).node

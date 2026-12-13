@@ -26,7 +26,9 @@ async function fresh(full: boolean) {
     undefined,
     { local: true },
   )
-  return connectClient(createMcpServer({ ...options, jsonOps: !full }))
+  return connectClient(
+    createMcpServer(Object.assign(options, { jsonOps: !full })),
+  )
 }
 
 test('the write examples of docs/mcp.md are taken by the site culm init writes', async () => {

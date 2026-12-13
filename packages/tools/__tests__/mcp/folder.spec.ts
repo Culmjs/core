@@ -437,10 +437,11 @@ test('a server with no fetch hook refuses a {google} entry with the folder-site 
   const dir = await copyFixture('site-basic')
   const project = await openProject(dir)
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, project)),
-      fetch: undefined,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, project), {
+        fetch: undefined,
+      }),
+    ),
   )
   const n = (await call('describe')).json.revision as number
   const r = await call('apply', {

@@ -12,10 +12,12 @@ import { createServer } from 'node:http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { createMcpServer, folderMcpOptions, openProject } from '@culmjs/tools'
 
-const options = {
-  ...(await folderMcpOptions(dir, await openProject(dir))),
-  jsonOps: false, // the full interface, with `read`, `apply` and `restore`, as the test serves it (`true` is the compact profile `culm mcp` has, which has no `read`)
-}
+const options = Object.assign(
+  await folderMcpOptions(dir, await openProject(dir)),
+  {
+    jsonOps: false, // the full interface, with `read`, `apply` and `restore`, as the test serves it (`true` is the compact profile `culm mcp` has, which has no `read`)
+  },
+)
 
 createServer(async (req, res) => {
   if (!signedIn(req)) return void res.writeHead(401).end('Sign in') // the product's own check
@@ -29,6 +31,8 @@ createServer(async (req, res) => {
   await transport.handleRequest(req, res)
 }).listen(port)
 ```
+
+The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, never spread it: a spread copies the data once and a row changed after the server starts is never seen.
 
 The sign-in comes first: a request that is not signed in never reaches a server, and nothing is applied (the test checks a 401 and an unchanged revision). The sample builds a server for each request; the options are built once.
 

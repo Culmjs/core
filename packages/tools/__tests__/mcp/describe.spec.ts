@@ -163,10 +163,11 @@ test('describe_redacted: the outline is the agent-facing document, as find reads
 test('describe_package_opaque: on a site with an approved package piece, describe and find read the same outline, with none of the package author text', async () => {
   const dir = await approvedShop()
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const d = await call('describe')
   const f = await call('find')
@@ -181,9 +182,14 @@ test('describe_plugins: the compact and the full reply name each loaded code plu
     'good',
     'gone',
   ])
-  const options = await folderMcpOptions(dir, await openProject(dir))
   for (const jsonOps of [true, false]) {
-    const call = await connectClient(createMcpServer({ ...options, jsonOps }))
+    const call = await connectClient(
+      createMcpServer(
+        Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+          jsonOps,
+        }),
+      ),
+    )
     const d = await call('describe')
     assert.deepEqual(d.json.plugins, [{ name: 'good', npmVersion: '1.2.3' }])
     // the temporary folders' own names, which hold whether or not /var is shown as /private/var
