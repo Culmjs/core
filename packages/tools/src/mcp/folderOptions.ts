@@ -41,14 +41,24 @@ const textOf = async (cwd: string) => {
  * The options `culm mcp` serves a folder with. The map and the data are read again whenever the store reads the folder, so a later
  * change, by a batch or by hand, is located and used as it is now. With `where.local` it is what `culm mcp` serves; without, the caller is remote and `mayTurnToolsOn` is never read.
  */
-export async function folderMcpOptions(
+export function folderMcpOptions(
   cwd: string,
   project: Project,
   executable?: string,
   fetchOptions?: FetchOptions,
   // remote unless said otherwise: a caller that forgets the flag must not get the person's setting honoured
   where: { local?: true } = {},
-  /** A test's pause between the reads of a snapshot, as the store's `after` is for a commit's steps. */
+) {
+  return folderMcpOptionsWith(cwd, project, executable, fetchOptions, where)
+}
+
+/** `folderMcpOptions` with a pause between the reads of a snapshot, as the store's `after` is for a commit's steps; for tests, and not exported from the package. */
+export async function folderMcpOptionsWith(
+  cwd: string,
+  project: Project,
+  executable: string | undefined,
+  fetchOptions: FetchOptions | undefined,
+  where: { local?: true } = {},
   between?: (step: 'project' | 'media') => Promise<void>,
 ) {
   const { loaded } = project

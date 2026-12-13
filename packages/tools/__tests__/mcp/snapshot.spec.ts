@@ -6,7 +6,10 @@ import { createRegistry, emptySite } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
-import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
+import {
+  folderMcpOptions,
+  folderMcpOptionsWith,
+} from '../../src/mcp/folderOptions.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
 import { approvedShop } from '../packages/shop.ts'
@@ -61,7 +64,7 @@ async function open(jsonOps: boolean, dir?: string) {
   // what to do at a pause between the reads of one snapshot, once
   const pause: Partial<Record<'project' | 'media', () => Promise<void>>> = {}
   const options = Object.assign(
-    await folderMcpOptions(
+    await folderMcpOptionsWith(
       dir,
       await openProject(dir),
       undefined,
@@ -405,6 +408,40 @@ test('a describe whose head is refused as stale leaves the marker of a read that
   assert.equal(stale.error, true, JSON.stringify(stale.json))
   assert.equal(stale.json.problems[0].message, SENTENCE)
   // the find read n + 2: its marker stands, so a write from n + 2 is not blind
+  const w = await call('write', { baseRevision: n + 2, ...insert('two') })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+})
+
+test('of two describes under way together, the newer head is the marker whichever finishes first', async () => {
+  const { options, call, insert, hand, n } = await withHistory()
+  const gate = () => {
+    let open!: () => void
+    const promise = new Promise<void>(r => (open = r))
+    return { promise, open }
+  }
+  const reached = [gate(), gate()]
+  const held = [gate(), gate()]
+  const snapshot = options.snapshot!.bind(options)
+  let turn = 0
+  // each describe's snapshot is whole, then waits: both have their heads before either marks a read
+  options.snapshot = async h => {
+    const i = turn++
+    const s = await snapshot(h)
+    reached[i]!.open()
+    await held[i]!.promise
+    return s
+  }
+  await hand()
+  const first = call('describe')
+  await reached[0]!.promise
+  await hand()
+  const second = call('describe')
+  await reached[1]!.promise
+  // the older head finishes first, the newer second
+  held[0]!.open()
+  assert.equal((await first).json.revision, n + 1)
+  held[1]!.open()
+  assert.equal((await second).json.revision, n + 2)
   const w = await call('write', { baseRevision: n + 2, ...insert('two') })
   assert.equal(w.error, false, JSON.stringify(w.json))
 })

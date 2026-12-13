@@ -885,11 +885,16 @@ export function createMcpServer(o: McpOptions): Server {
     async describe(a) {
       const h = await headOf()
       if ('content' in h) return h
-      // counted as a read once the reply is whole, so a describe that fails or is refused leaves the marker as it was; a read that
-      // completed meanwhile is later than this head, and its marker stands
+      // counted as a read once the reply is whole, so a describe that fails or is refused leaves the marker as it was. A read that
+      // completed meanwhile stands unless it is of an older revision than this head: of two describes under way together, the newer
+      // head is the marker whichever finishes first
       const before = lastRead
       const mark = () => {
-        if (lastRead === before) lastRead = readOf(h)
+        if (
+          lastRead === before ||
+          (lastRead !== undefined && lastRead.n < h.revision)
+        )
+          lastRead = readOf(h)
       }
       if (a.example !== undefined) {
         if (
