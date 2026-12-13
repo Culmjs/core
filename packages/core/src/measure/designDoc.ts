@@ -2,6 +2,8 @@ import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
+import { stylesOf } from '../style/siteStyles.ts'
 import { THRESHOLDS } from './checks.ts'
 
 export type DocCheck =
@@ -365,11 +367,20 @@ function tells(
  * (`trees` as `unrolledTrees` returns them; a tree is told apart by its id). Nothing here reads a layout.
  */
 export function docDesign(
-  doc: SiteDocument,
+  site: SiteDocument,
   page: string,
   trees: Node[],
   registry: Registry,
 ): DocHit[] {
+  // A plug-in's colours and shadows count as the site's own, with the compiler's precedence; a site with none reads its document as written.
+  const plugin = registry.styles()
+  const doc =
+    plugin.colors.length || plugin.shadows.length
+      ? {
+          ...site,
+          styles: resolveStyles(stylesOf(site), site.look, plugin),
+        }
+      : site
   const pageRoot = doc.pages.find(p => p.id === page)?.root.id
   const root = trees.find(t => t.id === pageRoot)
   const footer = trees.find(t => t.id === doc.footer?.id && t !== root)

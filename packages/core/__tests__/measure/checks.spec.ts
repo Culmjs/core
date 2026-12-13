@@ -18,6 +18,8 @@ import type {
   NodeRaw,
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
+import { API_VERSION } from '../../src/registry/index.ts'
+import type { Registry } from '../../src/registry/index.ts'
 import { checkSiteFont, type SiteFonts } from '../../src/style/fonts.ts'
 import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
 
@@ -72,6 +74,7 @@ type Extra = {
   held?: SiteFonts
   problems?: Problem[]
   doc?: SiteDocument
+  registry?: Registry
   dir?: 'ltr' | 'rtl'
 }
 const docOf = (root: Node, more: Partial<SiteDocument> = {}): SiteDocument => {
@@ -92,7 +95,7 @@ const run = (layouts: LayoutRaw[], root: Node, x: Extra = {}) =>
     layouts,
     contrast: x.contrast ?? [],
     doc: x.doc ?? docOf(root),
-    registry: sampleRegistry(),
+    registry: x.registry ?? sampleRegistry(),
     loaded: { fonts: x.fonts ?? true, assets: true },
     ...(x.held ? { fonts: x.held } : {}),
     ...(x.problems ? { problems: x.problems } : {}),
@@ -1590,6 +1593,80 @@ test('glow reads every layer of a shadow list, and of the site shadow a layer na
   } as unknown as SiteDocument['styles']
   assert.deepEqual(sh({ style: 'ring' }, { styles }), [['card']])
   assert.deepEqual(sh([{ style: 'ring' }], { styles }), [['card']])
+})
+
+// A plug-in's colours and shadows are the site's own for the design findings, with the compiler's precedence.
+const kitRegistry = () => {
+  const r = sampleRegistry()
+  r.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-brand', name: 'Brand', value: LOOK.brand as never }],
+      shadows: [
+        {
+          id: 'kit-glow',
+          name: 'Glow',
+          value: {
+            x: 0,
+            y: 0,
+            blur: 24,
+            spread: 0,
+            color: { style: 'kit-brand' },
+          },
+        },
+      ],
+    },
+  })
+  return r
+}
+const designWith = (root: Node, registry: Registry) =>
+  run([], root, { doc: docOf(root), registry }).filter(f =>
+    DOC_FIND.includes(f.check),
+  )
+
+test('a plug-in colour counts for no-accent and side-stripe, and a plug-in glow shadow for glow', () => {
+  const kit = kitRegistry()
+  const plain0 = sampleRegistry()
+  const accent = page(
+    sect('s1'),
+    sect('s2', { bg: { style: 'kit-brand' } }),
+    sect('s3'),
+  )
+  assert.deepEqual(kinds(designWith(accent, kit)), [])
+  assert.deepEqual(kinds(designWith(accent, plain0)), ['no-accent'])
+  const stripe = card(BORDER(3, { style: 'kit-brand' } as never, 'left'))
+  assert.equal(kinds(designWith(stripe, kit)).includes('side-stripe'), true)
+  assert.equal(kinds(designWith(stripe, plain0)).includes('side-stripe'), false)
+  const glow = card({ shadow: { style: 'kit-glow' } })
+  assert.deepEqual(
+    only(designWith(glow, kit), 'glow').map(x => x[2]),
+    [['card']],
+  )
+  assert.deepEqual(only(designWith(glow, plain0), 'glow'), [])
+})
+
+test('a site with no plug-in style gets the same design findings with and without a plug-in registered', () => {
+  const r = page(
+    sect('s1'),
+    sect('s2', { bg: 'brand' }, [
+      w('box', 'c', [], {
+        style: {
+          base: { shadow: { x: 0, y: 0, blur: 24, spread: 0, color: 'brand' } },
+        },
+      } as Partial<Node>),
+    ]),
+    sect('s3'),
+  )
+  assert.deepEqual(
+    designWith(r, kitRegistry()),
+    designWith(r, sampleRegistry()),
+  )
+  assert.equal(designWith(r, sampleRegistry()).length > 0, true)
 })
 
 test('emoji-icon fires on a text whose words are only emoji and on each text of a page with 3 emoji; two emoji in a sentence do not', () => {
