@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createRegistry, emptySite } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
@@ -58,12 +58,25 @@ const capturing = () => {
 async function open(jsonOps: boolean, dir?: string) {
   dir ??= await copyFixture('site-basic')
   const { html, browser } = capturing()
+  // what to do at a pause between the reads of one snapshot, once
+  const pause: Partial<Record<'project' | 'media', () => Promise<void>>> = {}
   const options = Object.assign(
-    await folderMcpOptions(dir, await openProject(dir)),
+    await folderMcpOptions(
+      dir,
+      await openProject(dir),
+      undefined,
+      undefined,
+      {},
+      async step => {
+        const go = pause[step]
+        delete pause[step]
+        await go?.()
+      },
+    ),
     { jsonOps, browser },
   )
   const call = await connectClient(createMcpServer(options))
-  return { dir, options, call, html }
+  return { dir, options, call, html, pause }
 }
 type Call = Awaited<ReturnType<typeof open>>['call']
 
@@ -71,6 +84,23 @@ const edit = async (dir: string, file: string, from: string, to: string) => {
   const text = await readFile(join(dir, file), 'utf8')
   assert.ok(text.includes(from), `${file} holds ${from}`)
   await writeFile(join(dir, file), text.replace(from, to))
+}
+const row = async (dir: string, n: number) => {
+  const file = join(dir, 'data/menu.json')
+  await writeFile(
+    file,
+    (await readFile(file, 'utf8')).replace(
+      /"name": "(Sourdough|Row\d+)"/,
+      `"name": "Row${n}"`,
+    ),
+  )
+}
+const image = async (dir: string, n: number) => {
+  await mkdir(join(dir, 'assets'), { recursive: true })
+  await writeFile(
+    join(dir, `assets/img${n}.svg`),
+    `<svg xmlns="http://www.w3.org/2000/svg"><title>${n}</title></svg>`,
+  )
 }
 const setCss = (dir: string, css: number) =>
   writeFile(
@@ -222,6 +252,85 @@ for (const jsonOps of [true, false]) {
     assert.equal(m.error, false, JSON.stringify(m.json))
   })
 
+  test(`a change between the project read and the media read is a stale error, not mixed content (${profile})`, async () => {
+    const { dir, call, html, pause } = await open(jsonOps)
+    let n = 0
+    const changes = {
+      'a row, after the project was read': ['project', () => row(dir, ++n)],
+      'an image, after the project was read': [
+        'project',
+        () => image(dir, ++n),
+      ],
+      'a row and its image together': [
+        'project',
+        async () => {
+          await row(dir, ++n)
+          await image(dir, n)
+        },
+      ],
+      'a row, after the media was read': ['media', () => row(dir, ++n)],
+    } as const
+    for (const [name, [step, change]] of Object.entries(changes))
+      for (const [tool, args] of [
+        ['measure', { pages: ['menu'] }],
+        ['render', { page: 'menu', out: 'shots/menu.png' }],
+        ['describe', {}],
+        ['build', {}],
+      ] as const) {
+        pause[step] = change
+        for (const k of Object.keys(html)) delete html[k]
+        const r = await call(tool, args)
+        assert.equal(
+          r.error,
+          true,
+          `${tool}, ${name}: ${JSON.stringify(r.json)}`,
+        )
+        assert.equal(
+          r.json.problems[0].code,
+          'REVISION_CONFLICT',
+          `${tool}, ${name}: ${JSON.stringify(r.json)}`,
+        )
+        assert.equal(r.json.problems[0].message, SENTENCE)
+        assert.deepEqual(html, {}, `${tool} served nothing`)
+      }
+    // run again, it reads the folder as it is now
+    const m = await call('measure', { pages: ['menu'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+  })
+
+  test(`a commit under way while the folder is read is a stale error, not mixed content (${profile})`, async () => {
+    const { dir, options, call, html } = await open(jsonOps)
+    const head = options.store.head.bind(options.store)
+    const journal = join(dir, '.culm/journal.json')
+    let arm = false
+    options.store.head = async s => {
+      const h = await head(s)
+      if (arm) {
+        // a commit that wrote its journal after the head's check and has not renamed every file yet
+        await mkdir(join(dir, '.culm'), { recursive: true })
+        await writeFile(journal, '{"paths":[],"sums":{}}')
+      }
+      return h
+    }
+    for (const [name, args] of [
+      ['measure', { pages: ['menu'] }],
+      ['render', { page: 'menu', out: 'shots/menu.png' }],
+      ['describe', {}],
+      ['build', {}],
+    ] as const) {
+      arm = true
+      const r = await call(name, args)
+      assert.equal(r.error, true, `${name}: ${JSON.stringify(r.json)}`)
+      assert.equal(r.json.problems[0].code, 'REVISION_CONFLICT')
+      assert.equal(r.json.problems[0].message, SENTENCE)
+      assert.deepEqual(html, {}, `${name} served nothing`)
+      arm = false
+      await rm(journal, { force: true })
+    }
+    const m = await call('measure', { pages: ['menu'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+  })
+
   test(`a spread options object still measures the live row (${profile})`, async () => {
     const dir = await copyFixture('site-basic')
     const options = await folderMcpOptions(dir, await openProject(dir))
@@ -235,6 +344,70 @@ for (const jsonOps of [true, false]) {
     assert.ok(html['/menu']!.includes('NewRow1'))
   })
 }
+
+/** A server over a folder that already has history, and the revision it holds; `about` is hand-edited by `hand`. */
+async function withHistory() {
+  const o = await open(true)
+  const insert = (id: string) => ({
+    page: 'home',
+    ops: [{ op: 'insert', node: { kind: 'text', id, text: id } }],
+  })
+  const first = await o.call('write', {
+    baseRevision: (await o.call('describe')).json.revision,
+    ...insert('one'),
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const about = join(o.dir, 'pages/about.json')
+  let n = 0
+  const hand = async () =>
+    writeFile(
+      about,
+      (await readFile(about, 'utf8')).replace(
+        /"title": "[^"]*"/,
+        `"title": "By hand ${++n}"`,
+      ),
+    )
+  return { ...o, insert, hand, n: first.json.revision as number }
+}
+const OUTSIDE = /changed outside this session/
+
+test('a describe that fails does not count as a read of the edit it named', async () => {
+  const { options, call, insert, hand, n } = await withHistory()
+  await hand()
+  options.snapshot = () =>
+    Promise.reject(new Error('the folder cannot be read'))
+  const failed = await call('describe')
+  assert.equal(failed.error, true, JSON.stringify(failed.json))
+  // the edit was named n + 1 and never read: a write from it is blind, and the store refuses it
+  const w = await call('write', { baseRevision: n + 1, ...insert('two') })
+  assert.equal(w.error, true, JSON.stringify(w.json))
+  assert.equal(w.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(w.json.problems[0].message, OUTSIDE)
+})
+
+test('a describe whose head is refused as stale leaves the marker of a read that completed meanwhile', async () => {
+  const { options, call, insert, hand, n } = await withHistory()
+  await hand()
+  const head = options.store.head.bind(options.store)
+  let arm = false
+  options.store.head = async s => {
+    const h = await head(s)
+    if (!arm) return h
+    arm = false
+    // the describe has its head; a person saves again and a find reads the folder as it is now
+    await hand()
+    const f = await call('find', { query: 'about' })
+    assert.equal(f.error, false, JSON.stringify(f.json))
+    return h
+  }
+  arm = true
+  const stale = await call('describe')
+  assert.equal(stale.error, true, JSON.stringify(stale.json))
+  assert.equal(stale.json.problems[0].message, SENTENCE)
+  // the find read n + 2: its marker stands, so a write from n + 2 is not blind
+  const w = await call('write', { baseRevision: n + 2, ...insert('two') })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+})
 
 test('the limits op moves the ceiling that measure, describe and build read', async () => {
   const { dir, call, html } = await open(true)
