@@ -664,7 +664,7 @@ test('a package the site does not use that is changed and approved again during 
   assert.equal((await call('measure', { pages: ['about'] })).error, false)
 })
 
-test("the sources culm.json binds a used package to change during the session: refused; trusted while no island runs in the page, or an unused package's sources: not", async () => {
+test("the sources culm.json binds a used package to change during the session: refused; an unused package's sources: not", async () => {
   // used, and the site declares a second source to bind it to
   const used = await approvedShop()
   await editJson(
@@ -678,9 +678,6 @@ test("the sources culm.json binds a used package to change during the session: r
   )
   const a = await open(true, used)
   assert.equal((await a.call('measure', { pages: ['about'] })).error, false)
-  // a person may turn trusted on while an agent works
-  await editJson(used, 'culm.json', ['packages', 'shop', 'trusted'], true)
-  assert.equal((await a.call('describe')).error, false)
   await editJson(
     used,
     'culm.json',
@@ -726,7 +723,27 @@ test("the sources culm.json binds a used package to change during the session: r
     assert.equal((await b.call(tool)).error, false, tool)
 })
 
-test("a used package's trust changing during the session is refused when a page runs its island in the page", async () => {
+test("a used package's trust changing during the session is refused, framed islands or not, and an unused package's is not", async () => {
+  const refused = async (a: Awaited<ReturnType<typeof open>>) => {
+    for (const [tool, args] of [
+      ['measure', { pages: ['about'] }],
+      ['render', { page: 'about', out: 'shots/about.png' }],
+      ['build', {}],
+      ['describe', {}],
+    ] as const) {
+      const r = await a.call(tool, args)
+      assert.equal(r.error, true, `${tool}: ${JSON.stringify(r.json)}`)
+      assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
+      assert.match(r.json.problems[0].message, /^The package "shop" /, tool)
+    }
+  }
+  // the package's islands are only framed, and a person turns trusted on: the build identity hashes the island's trust, so it is refused
+  const framed = await approvedShop()
+  const f = await open(true, framed)
+  assert.equal((await f.call('measure', { pages: ['about'] })).error, false)
+  await editJson(framed, 'culm.json', ['packages', 'shop', 'trusted'], true)
+  await refused(f)
+  // a page runs the island in the page, and a person takes trusted off
   const dir = await approvedShop({ trusted: true })
   const about = join(dir, 'pages/about.json')
   const text = await readFile(about, 'utf8')
@@ -740,19 +757,17 @@ test("a used package's trust changing during the session is refused when a page 
   )
   const a = await open(true, dir)
   assert.equal((await a.call('measure', { pages: ['about'] })).error, false)
-  // the registry the session began with stamped `trusted` on the island; a person takes it off while an agent works
   await editJson(dir, 'culm.json', ['packages', 'shop', 'trusted'], undefined)
-  for (const [tool, args] of [
-    ['measure', { pages: ['about'] }],
-    ['render', { page: 'about', out: 'shots/about.png' }],
-    ['build', {}],
-    ['describe', {}],
-  ] as const) {
-    const r = await a.call(tool, args)
-    assert.equal(r.error, true, `${tool}: ${JSON.stringify(r.json)}`)
-    assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
-    assert.match(r.json.problems[0].message, /^The package "shop" /, tool)
-  }
+  await refused(a)
+  // not used: nothing in the session was built from it
+  const idle = await withShop()
+  await bindShop(idle)
+  assert.ok((await approvePackage(idle, 'shop', yes)).ok)
+  const b = await open(true, idle)
+  assert.equal((await b.call('measure', { pages: ['about'] })).error, false)
+  await editJson(idle, 'culm.json', ['packages', 'shop', 'trusted'], true)
+  for (const tool of ['describe', 'build'] as const)
+    assert.equal((await b.call(tool)).error, false, tool)
 })
 
 test('a host with its own setLimits and no snapshot sees its ceiling move after the limits op', async () => {

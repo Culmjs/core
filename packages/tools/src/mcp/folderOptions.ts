@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { walk } from '@culmjs/core'
 import type { Problem, Registry, SiteDocument } from '@culmjs/core'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import type { Allow } from '@culmjs/core/ops'
@@ -40,31 +39,14 @@ const boundTo = (c: Project, name: string) => {
   return sources && Object.keys(sources).length ? canonicalJson(sources) : ''
 }
 
-/** The packages whose islands the document asks to run in the page: only for these does `trusted` change what a page is. */
-const inPageOwners = (doc: SiteDocument, registry: Registry) => {
-  const owners = new Set<string>()
-  for (const root of [
-    doc.header,
-    doc.footer,
-    ...doc.pages.map(p => p.root),
-    ...doc.components.map(c => c.root),
-  ])
-    walk(root, n => {
-      if (n.kind !== 'island' || n.props?.run !== 'in-page') return
-      const owner = registry.island(String(n.props.island))?.plugin
-      if (owner !== undefined) owners.add(owner)
-    })
-  return owners
-}
-
 /** Whether the registry gives a package's islands the trust a person's culm.json asked for. */
 const trustedIn = (registry: Registry, name: string) =>
   registry.islands().some(i => i.plugin === name && i.trusted === true)
 
 /**
  * The first package the head document uses, by the project a session began with or the one it reads now, that is no longer as it
- * was: its files, its approval, the sources culm.json binds it to, or (when the document runs one of its islands in the page) its
- * `trusted`, which the registry stamps on its islands. A package the site does not use can change and be approved without a word.
+ * was: its files, its approval, the sources culm.json binds it to, or its `trusted`. The registry stamps `trusted` on the package's islands,
+ * and the build identity hashes each drawn island, so a flip changes what measure and render see and what `build` names, framed or not. A package the site does not use can change and be approved without a word.
  */
 const packageDrift = (
   doc: SiteDocument,
@@ -77,10 +59,6 @@ const packageDrift = (
     ...usedPackages(doc, began.loaded, began.registry, was),
     ...usedPackages(doc, now.loaded, now.registry, is),
   ])
-  const inPage = new Set([
-    ...inPageOwners(doc, began.registry),
-    ...inPageOwners(doc, now.registry),
-  ])
   for (const name of [...used].sort()) {
     const a = was.get(name)
     const b = is.get(name)
@@ -88,8 +66,7 @@ const packageDrift = (
       a?.status === b?.status &&
       a?.current === b?.current &&
       boundTo(began, name) === boundTo(now, name) &&
-      (!inPage.has(name) ||
-        trustedIn(began.registry, name) === trustedIn(now.registry, name))
+      trustedIn(began.registry, name) === trustedIn(now.registry, name)
     )
       continue
     // the messages are cut to 220 characters in a write's reply: the package and the next step lead, and no fingerprint is in them
