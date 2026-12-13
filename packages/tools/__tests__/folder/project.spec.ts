@@ -35,6 +35,22 @@ test('links.file("loaf.svg") is "/assets/loaf.svg"', async () => {
   assert.equal(p.links.file('loaf.svg'), '/assets/loaf.svg')
 })
 
+test('links.file encodes each segment once and keeps pre-encoded ids', async () => {
+  const { file } = (await openProject(await copyFixture('site-basic'))).links
+  for (const [id, url] of [
+    ['hero#1.svg', '/assets/hero%231.svg'],
+    ['my pic.svg', '/assets/my%20pic.svg'],
+    ['café.svg', '/assets/caf%C3%A9.svg'],
+    ['100%.svg', '/assets/100%25.svg'],
+    ['my%20pic.svg', '/assets/my%20pic.svg'],
+    ['a%2520b.svg', '/assets/a%2520b.svg'],
+    ['a%3fb', '/assets/a%3Fb'],
+    ['gen/x.webp', '/assets/gen/x.webp'],
+    ['\ud800.svg', undefined],
+  ] as const)
+    assert.equal(file(id), url, id)
+})
+
 test('a piece linked outside the project is a located refusal through openProject', async () => {
   const dir = await copyFixture('site-basic')
   const outside = await mkdtemp(join(tmpdir(), 'culm-outside-'))

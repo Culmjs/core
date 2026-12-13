@@ -31,6 +31,7 @@ import type { SiteStore } from '@culmjs/core/ops'
 import { openBrowser, type Answer, type Browser, type Page } from './browser.ts'
 import { contrastOf } from './contrast.ts'
 import {
+  assetUrl,
   deploymentPolicy,
   mediaAddresses,
   MIME,
@@ -383,7 +384,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
     const compileOptions: CompileOptions = {
       registry: input.registry,
       data: input.data,
-      links: { page: slug => slug, file: id => `/assets/${id}` },
+      links: { page: slug => slug, file: assetUrl },
       availableMedia: input.files && mediaAddresses(input.files),
       fonts: input.fonts,
       icons: input.icons,

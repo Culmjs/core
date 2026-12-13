@@ -285,6 +285,20 @@ test('a Host header other than 127.0.0.1:<port> or localhost:<port> is refused w
   })
 })
 
+test('a dev server serves the bytes of an encoded asset url', async () => {
+  await withDev(
+    async ({ dev }) => {
+      assert.equal((await get(dev, '/assets/hero%231.svg')).body, 'HASH')
+      assert.equal((await get(dev, '/assets/hero')).body, 'PLAIN')
+    },
+    async dir => {
+      await mkdir(join(dir, 'assets'))
+      await writeFile(join(dir, 'assets/hero#1.svg'), 'HASH')
+      await writeFile(join(dir, 'assets/hero'), 'PLAIN')
+    },
+  )
+})
+
 test('a path that resolves outside assets/ and fonts/ is 404', async () => {
   await withDev(
     async ({ dev }) => {

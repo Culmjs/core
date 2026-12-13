@@ -53,7 +53,7 @@ import {
   type Page,
 } from '../measure/browser.ts'
 import { contrastOf } from '../measure/contrast.ts'
-import { isObj, MIME } from '../shared.ts'
+import { assetUrl, isObj, MIME } from '../shared.ts'
 
 export const SIZE_PRESETS: Record<string, [number, number]> = {
   square: [1080, 1080],
@@ -605,7 +605,7 @@ export async function renderImage(
         registry,
         data: env.data,
         mode: 'measure',
-        links: { page: slug => slug, file: id => `/assets/${id}` },
+        links: { page: slug => slug, file: assetUrl },
         ...(fonts ? { fonts } : {}),
         ...(icons ? { icons } : {}),
         ...(env.limits ? { limits: env.limits } : {}),
@@ -714,7 +714,7 @@ export async function renderImage(
         {
           registry,
           data: env.data,
-          links: { page: slug => slug, file: id => `/assets/${id}` },
+          links: { page: slug => slug, file: assetUrl },
           ...(fonts ? { fonts } : {}),
           ...(icons ? { icons } : {}),
           ...(env.limits ? { limits: env.limits } : {}),
@@ -761,7 +761,7 @@ export async function renderImage(
       registry,
       data: env.data,
       mode: 'measure',
-      links: { page: slug => slug, file: id => `/assets/${id}` },
+      links: { page: slug => slug, file: assetUrl },
       ...(fonts ? { fonts } : {}),
       ...(icons ? { icons } : {}),
       ...(env.limits ? { limits: env.limits } : {}),

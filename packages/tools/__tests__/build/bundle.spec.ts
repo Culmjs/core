@@ -496,6 +496,57 @@ test('an image address in a built page resolves to a file in the output', async 
   assert.ok(await exists(join(r.out, src.slice(1))))
 })
 
+test('ids with #, %, a space and Unicode build to the right bytes', async () => {
+  const dir = await site()
+  const names = [
+    'hero',
+    'hero#1.svg',
+    'my pic.svg',
+    '100%.svg',
+    'café.svg',
+    'السلام.svg',
+    'Привет.svg',
+  ]
+  const img = (id: string, i: number) =>
+    `{ "id": "p${i}", "kind": "image", "name": "P${i}", "props": { "assetId": ${JSON.stringify(id)}, "alt": "P${i}" } },`
+  // the legacy pre-encoded spelling of a file whose name holds a space
+  const ids = [...names, 'a%20b.svg']
+  const bytes = (n: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg"><title>${n}</title></svg>`
+  for (const n of [...names, 'a b.svg'])
+    await writeFile(join(dir, 'assets', n), bytes(n))
+  const about = join(dir, 'pages/about.json')
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"children": [',
+      `"children": [\n${ids.map(img).join('\n')}`,
+    ),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const html = await readFile(join(r.out, 'about/index.html'), 'utf8')
+  const srcs = [...html.matchAll(/<img[^>]*\ssrc="([^"]+)"/g)].map(m => m[1])
+  const want = [
+    'hero',
+    'hero%231.svg',
+    'my%20pic.svg',
+    '100%25.svg',
+    'caf%C3%A9.svg',
+    ...names.slice(5).map(encodeURIComponent),
+    'a%20b.svg',
+  ].map(n => `/assets/${n}`)
+  for (const w of want) assert.ok(srcs.includes(w), `${w} in ${srcs.join(' ')}`)
+  for (const s of srcs.filter(s => s !== '/assets/loaf.svg')) {
+    const file = decodeURIComponent(s.slice('/assets/'.length))
+    assert.equal(
+      await readFile(join(r.out, 'assets', file), 'utf8'),
+      bytes(file),
+      s,
+    )
+  }
+})
+
 test('a catalogue font whose file is missing from fonts/ is a problem', async () => {
   const dir = await site()
   const sj = join(dir, 'site.json')

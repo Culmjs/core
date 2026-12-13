@@ -8,6 +8,7 @@ import {
 } from './load.ts'
 import { readPackages } from '../packages/read.ts'
 import { readHeld } from './held.ts'
+import { assetUrl } from '../shared.ts'
 import {
   loadPlugins,
   readByPlugins,
@@ -80,7 +81,7 @@ export async function openProject(dir: string): Promise<Project> {
           files: cached.loaded.files.map(f => ({ ...f })),
         },
         held: await readHeld(dir),
-        links: { page: slug => slug, file: id => `/assets/${id}` },
+        links: { page: slug => slug, file: assetUrl },
       }
     }
     const canReusePlugins =
@@ -130,7 +131,7 @@ export async function openProject(dir: string): Promise<Project> {
       loaded,
       held: await readHeld(dir),
       // no `page`: the default, the slug itself, is right
-      links: { page: slug => slug, file: id => `/assets/${id}` },
+      links: { page: slug => slug, file: assetUrl },
     }
   }
   const { registry, config, problems, notices, plugins } = await loadPlugins(
@@ -154,6 +155,6 @@ export async function openProject(dir: string): Promise<Project> {
     loaded,
     held: await readHeld(dir),
     // no `page`: the default, the slug itself, is right
-    links: { page: slug => slug, file: id => `/assets/${id}` },
+    links: { page: slug => slug, file: assetUrl },
   }
 }

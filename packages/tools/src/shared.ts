@@ -23,6 +23,26 @@ export function mediaAddresses(files: readonly { path: string }[]) {
   return urls
 }
 
+/** The address of the file with id `id` (its path under assets/). A segment that already holds a %HH escape is read as written
+ * before this scheme: decoded once, then encoded. A file whose own name holds %HH is addressed by its escaped form (`a%2520b.svg`). */
+export const assetUrl = (id: string): string | undefined => {
+  try {
+    return (
+      '/assets/' +
+      id
+        .split('/')
+        .map(s =>
+          encodeURIComponent(
+            /%[0-9A-Fa-f]{2}/.test(s) ? decodeURIComponent(s) : s,
+          ),
+        )
+        .join('/')
+    )
+  } catch {
+    return undefined // a lone surrogate or a malformed escape: no file (Links.file may return undefined)
+  }
+}
+
 /** A plain JSON object (not null, not an array). */
 export const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
