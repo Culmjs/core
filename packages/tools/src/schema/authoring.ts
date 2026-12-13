@@ -573,7 +573,22 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           type: 'array',
           items: {
             type: 'object',
-            properties: { code: str, dir: { const: 'rtl' } },
+            properties: {
+              code: str,
+              dir: { const: 'rtl' },
+              labels: {
+                type: 'object',
+                properties: {
+                  siteMenu: str,
+                  footerMenu: str,
+                  menu: str,
+                  languages: str,
+                  breadcrumb: str,
+                  skip: str,
+                },
+                additionalProperties: false,
+              },
+            },
             required: ['code'],
           },
         },

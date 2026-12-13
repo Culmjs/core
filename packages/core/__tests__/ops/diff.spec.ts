@@ -732,6 +732,15 @@ test('every global setting that changes a compiled page lists that page', () => 
   }
 })
 
+test("a language's labels change lists every live page, since the menus and skip link show them", () => {
+  const a = twoPages([text('h', 'Home')], [text('t', 'About')], {
+    languages: [{ code: 'en' }, { code: 'ar', dir: 'rtl' }],
+  })
+  const b = clone(a)
+  b.languages![1]!.labels = { siteMenu: 'قائمة الموقع' }
+  assert.deepEqual(ok(diffSites(a, b)).pages, ['home', 'about'])
+})
+
 test('a changed navLabel lists every live page, since their menus show it', () => {
   const a = twoPages([text('h', 'Home')], [text('t', 'About')])
   a.pages.push({

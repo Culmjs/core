@@ -3,7 +3,15 @@ import { fieldRole } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
-import { UI, el, glyph, str, type Attrs, type Build } from './elementsBase.ts'
+import {
+  UI,
+  el,
+  glyph,
+  labelOf,
+  str,
+  type Attrs,
+  type Build,
+} from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { href } from './links.ts'
 
@@ -110,7 +118,7 @@ function menu(b: Build): HtmlNode | null {
       doc.languages?.find(l => l.code === code)?.dir === 'rtl' ? 'rtl' : 'ltr'
     const pageDir = dirOf(ctx.lang)
     return wrap(
-      now?.name ?? UI.languages,
+      now?.name ?? labelOf(ctx, 'languages'),
       now?.code,
       alts.map(a =>
         el(
@@ -125,7 +133,7 @@ function menu(b: Build): HtmlNode | null {
           [a.name],
         ),
       ),
-      UI.languages,
+      labelOf(ctx, 'languages'),
     )
   }
   const footer = p.which === 'footer'
@@ -188,10 +196,10 @@ function menu(b: Build): HtmlNode | null {
       ),
     )
   return wrap(
-    UI.menu,
+    labelOf(ctx, 'menu'),
     undefined,
     items,
-    `${footer ? UI.footerMenu : UI.siteMenu}${p.half === 'second' ? ' (2)' : ''}`,
+    `${labelOf(ctx, footer ? 'footerMenu' : 'siteMenu')}${p.half === 'second' ? ' (2)' : ''}`,
   )
 }
 

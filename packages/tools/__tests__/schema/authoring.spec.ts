@@ -73,6 +73,28 @@ test('every valid document fixture of core tests, written out as a page file, pa
   }
 })
 
+test("a language's labels are in the schema: the six known words pass, an unknown or non-text one fails", () => {
+  const ok = check(createRegistry())
+  const site = (labels: unknown) => ({
+    name: 'S',
+    languages: [{ code: 'ar', dir: 'rtl', labels }],
+  })
+  assert.ok(
+    ok(
+      site({
+        siteMenu: 'قائمة الموقع',
+        footerMenu: 'قائمة التذييل',
+        menu: 'القائمة',
+        languages: 'اللغات',
+        breadcrumb: 'مسار التنقل',
+        skip: 'انتقل إلى المحتوى',
+      }),
+    ).ok,
+  )
+  assert.equal(ok(site({ x: 'y' })).ok, false)
+  assert.equal(ok(site({ siteMenu: 3 })).ok, false)
+})
+
 test('a misspelt kind fails and the error lists the kinds', async () => {
   const { project } = await sample()
   const r = check(project.registry)({

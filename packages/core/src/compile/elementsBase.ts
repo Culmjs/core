@@ -1,5 +1,6 @@
 import {
   type Kind,
+  type Language,
   type KindSpec,
   type Look,
   type Node,
@@ -111,6 +112,13 @@ export const UI = {
   play: (name: string) => `Play ${name}`,
   open: (name: string) => `Open ${name}`,
 }
+
+/** A word of the markup in the page's language: the language's own label, else the English one. */
+export const labelOf = (
+  ctx: Pick<ElementCtx, 'doc' | 'lang'>,
+  key: keyof NonNullable<Language['labels']>,
+): string =>
+  ctx.doc.languages?.find(l => l.code === ctx.lang)?.labels?.[key] ?? UI[key]
 
 /** A prop's words: a string or a finite number as text, anything else the default. */
 export const str = (v: unknown, dflt = ''): string =>

@@ -177,6 +177,46 @@ test('INVALID_DOCUMENT: name, header, footer, components, fonts, look, styles an
   )
 })
 
+test("a language's labels are checked", () => {
+  const msg =
+    "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters, and only siteMenu, footerMenu, menu, languages, breadcrumb and skip are known."
+  const run = (labels: unknown) =>
+    validateSite(
+      { ...base(), languages: [{ code: 'ar', dir: 'rtl', labels }] },
+      reg,
+    )
+  for (const labels of [
+    { siteMenu: '' },
+    { siteMenu: '   ' },
+    { x: 'y' },
+    { siteMenu: '<b>' },
+    { footerMenu: 'a'.repeat(61) },
+    { skip: 3 },
+    'x',
+    null,
+    [],
+  ]) {
+    const d = run(labels)
+    assert.equal(d.length, 1, JSON.stringify(labels))
+    assert.equal(d[0]!.code, 'INVALID_DOCUMENT', JSON.stringify(labels))
+    assert.equal(d[0]!.message, msg, JSON.stringify(labels))
+    assert.equal(d[0]!.path, 'languages.0.labels', JSON.stringify(labels))
+  }
+  assert.deepEqual(run({}), [])
+  assert.deepEqual(run({ siteMenu: 'a'.repeat(60) }), [])
+  assert.deepEqual(
+    run({
+      siteMenu: 'قائمة الموقع',
+      footerMenu: 'قائمة التذييل',
+      menu: 'القائمة',
+      languages: 'اللغات',
+      breadcrumb: 'مسار التنقل',
+      skip: 'انتقل إلى المحتوى',
+    }),
+    [],
+  )
+})
+
 test('validateSite never throws, whatever it is given', () => {
   const boom = {
     get schemaVersion(): number {

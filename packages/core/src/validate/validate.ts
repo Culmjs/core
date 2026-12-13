@@ -11,6 +11,7 @@ import {
   type SurfaceProfile,
 } from '../document/index.ts'
 import { ID_RE } from '../document/kinds.ts'
+import { textBad } from '../document/tools.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
@@ -123,7 +124,19 @@ export const STYLE_ENTRY_KEYS = {
   }),
 }
 
-export const LANGUAGE_KEYS = fieldsOf<Language>({ code: true, dir: true })
+export const LANGUAGE_KEYS = fieldsOf<Language>({
+  code: true,
+  dir: true,
+  labels: true,
+})
+export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
+  siteMenu: true,
+  footerMenu: true,
+  menu: true,
+  languages: true,
+  breadcrumb: true,
+  skip: true,
+})
 export const COMPONENT_KEYS = fieldsOf<Component>({
   id: true,
   name: true,
@@ -416,7 +429,22 @@ export function checkDocument(
         )
           bad('A language is a code, and may read right to left.', at)
         else if (codes.has(l.code)) bad('A language is listed twice.', at)
-        else codes.add(l.code)
+        else {
+          codes.add(l.code)
+          const { labels } = l
+          if (
+            labels !== undefined &&
+            (!isObj(labels) ||
+              Object.entries(labels).some(
+                ([k, w]) =>
+                  !LABEL_KEYS.has(k) || textBad(w) || (w as string).length > 60,
+              ))
+          )
+            bad(
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters, and only siteMenu, footerMenu, menu, languages, breadcrumb and skip are known.",
+              `${at}.labels`,
+            )
+        }
       })
     }
   }

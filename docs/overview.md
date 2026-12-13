@@ -19,7 +19,7 @@ The document holds the pages and what they share.
 | `header`, `footer`        | A node tree each, shared by every page                                                                                                       |
 | `components`              | Reusable trees. An `instance` node points at one                                                                                             |
 | `fonts`, `styles`, `look` | Fonts in use, named styles (colours, text styles, spacing, shadows) and the site's look tokens                                               |
-| `languages`               | Language codes and direction                                                                                                                 |
+| `languages`               | Language codes, direction, and `labels`: the words a page shows for its menus and skip link                                                  |
 | `agents`                  | Optional: whether the site's declared tools are on ([app/actions.md](app/actions.md))                                                        |
 
 A page slug is a site path. It begins with `/`, the home page is exactly `/`, and each segment uses lowercase letters, digits and dashes. `compileSite` reports a problem when no page that is switched on has the slug `/`, and still returns the files, so a preview can show a site that has no home page yet.

@@ -63,7 +63,7 @@ import {
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { baseGroups } from './baseGroups.ts'
-import { el, UI } from './elementsBase.ts'
+import { el, labelOf } from './elementsBase.ts'
 import {
   stateAttrs,
   toElements,
@@ -626,7 +626,8 @@ export function siteElement(
       ...stateAttrs(header),
     },
     [
-      skip && el('a', { class: 's-skip', href: '#main' }, [UI.skip]),
+      skip &&
+        el('a', { class: 's-skip', href: '#main' }, [labelOf(ctx, 'skip')]),
       shows(header, mode) && strip('header', 's-header', header, true),
       el('main', skip ? { id: 'main' } : {}, [toElements(root, ctx)]),
       shows(footer, mode) && strip('footer', 's-footer', footer),

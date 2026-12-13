@@ -28,7 +28,7 @@ import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
   SAFE_ID,
   TAGS,
-  UI,
+  labelOf,
   domId,
   el,
   nativeCommand,
@@ -607,7 +607,9 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           ? p.span
           : undefined,
       'aria-label':
-        w.kind === 'row' && p.as === 'breadcrumb' ? UI.breadcrumb : undefined,
+        w.kind === 'row' && p.as === 'breadcrumb'
+          ? labelOf(ctx, 'breadcrumb')
+          : undefined,
       ...named,
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
       'data-track': ctx.surface

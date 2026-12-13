@@ -897,7 +897,19 @@ export type Page = {
   root: Node
 }
 
-export type Language = { code: string; dir?: 'rtl' }
+export type Language = {
+  code: string
+  dir?: 'rtl'
+  /** The words a page in this language shows for its menus and links; a word left out stays English. */
+  labels?: {
+    siteMenu?: string
+    footerMenu?: string
+    menu?: string
+    languages?: string
+    breadcrumb?: string
+    skip?: string
+  }
+}
 
 /** Site-owned fragment data. Execution and review permissions belong to the host. */
 export type CustomEffect = {
