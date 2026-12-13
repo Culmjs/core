@@ -502,17 +502,11 @@ export function buildRequest(
         else ops.push({ op: 'setInstance', ...scope, set: p.set })
       } else if (n.origin?.block) {
         const owner = registry.block(n.origin.block)
-        // the compact write runs no plug-in code: a setting backed by a fn would run during projection, before the host's allow check
-        const coded =
-          opts.convert === true && isObj(p.set)
-            ? Object.keys(p.set).find(
-                k => owner?.settings.find(x => x.key === k)?.fn !== undefined,
-              )
-            : undefined
-        if (coded !== undefined)
+        // the compact write runs no plug-in code: setting any key of a block with a fn setting runs it (apply, or read for the others) during projection, before the host's allow check
+        if (opts.convert === true && owner && !dataOnly(owner))
           return void error(
-            `${path}.set.${coded}`,
-            `Setting "${coded}" of block "${owner!.id}" runs plug-in code; the compact write runs none. Use culm mcp --full to set it.`,
+            `${path}.set`,
+            `Block "${owner.id}" runs plug-in code in its settings; the compact write runs no block callbacks. Use culm mcp --full to set it.`,
           )
         for (const [key, value] of Object.entries(
           settings(n.origin.block, p.set, path + '.set'),

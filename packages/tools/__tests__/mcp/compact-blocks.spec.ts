@@ -241,6 +241,28 @@ const CODE: BlockDef = {
   },
 }
 
+/** DEMO's setting fns, counting every read and apply. */
+const counted = () => {
+  const upper = DEMO_PLUGIN.settingFns!.upper!
+  const n = { calls: 0 }
+  const fns = {
+    upper: {
+      read: (r: Parameters<typeof upper.read>[0]) => {
+        n.calls++
+        return upper.read(r)
+      },
+      apply: (
+        r: Parameters<typeof upper.apply>[0],
+        v: Parameters<typeof upper.apply>[1],
+      ) => {
+        n.calls++
+        return upper.apply(r, v)
+      },
+    },
+  }
+  return { n, fns }
+}
+
 test('compact insert: a block that runs plug-in code is refused before it runs, and describe does not list it', async () => {
   const { call } = await connect(true, [CODE])
   codeCalls = 0
@@ -343,7 +365,7 @@ test('compact update: a set on a coded block node this write introduced is refus
     ],
   })
   assert.equal(w.error, true, w.text)
-  assert.equal(w.json.problems[0].path, 'ops[1].set.upper')
+  assert.equal(w.json.problems[0].path, 'ops[1].set')
   assert.match(w.json.problems[0].message, /plug-in code/)
 })
 
@@ -380,7 +402,8 @@ test("compact update: reusing a removed node's id for a coded block node does no
       },
     ],
   }
-  const { call } = await connect(true, [coded, outer])
+  const { n, fns } = counted()
+  const { call } = await connect(true, [coded, outer], fns)
   const first = await call('write', {
     baseRevision: 0,
     ops: [
@@ -397,15 +420,19 @@ test("compact update: reusing a removed node's id for a coded block node does no
     ],
   })
   assert.equal(w.error, true, w.text)
-  assert.equal(w.json.problems[0].path, 'ops[2].set.upper', w.text)
+  assert.equal(w.json.problems[0].path, 'ops[2].set', w.text)
+  assert.equal(n.calls, 0)
 })
 
-test('compact update: a fn setting on a coded node already in the site is refused and its fn never runs; a declarative one still applies', async () => {
+test('compact update: any set on a coded node already in the site is refused, and neither its read nor its apply runs', async () => {
   let calls = 0
   const upper = DEMO_PLUGIN.settingFns!.upper!
   const counting = {
     upper: {
-      read: upper.read,
+      read: (root: Parameters<typeof upper.read>[0]) => {
+        calls++
+        return upper.read(root)
+      },
       apply: (
         root: Parameters<typeof upper.apply>[0],
         v: Parameters<typeof upper.apply>[1],
@@ -457,12 +484,14 @@ test('compact update: a fn setting on a coded node already in the site is refuse
     ops: [{ op: 'update', id: 'inner', set: { upper: 'x' } }],
   })
   assert.equal(w.error, true, w.text)
-  assert.equal(w.json.problems[0].path, 'ops[0].set.upper')
+  assert.equal(w.json.problems[0].path, 'ops[0].set')
   assert.equal(calls, 0)
-  const ok = await call('write', {
+  // a declarative key too: setting it reads the block's other settings, the fn one included
+  const decl = await call('write', {
     baseRevision: first.json.revision,
     ops: [{ op: 'update', id: 'inner', set: { heading: 'Hi' } }],
   })
-  assert.equal(ok.error, false, ok.text)
+  assert.equal(decl.error, true, decl.text)
+  assert.equal(decl.json.problems[0].path, 'ops[0].set')
   assert.equal(calls, 0)
 })
