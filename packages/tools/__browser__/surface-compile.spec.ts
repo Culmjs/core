@@ -47,6 +47,9 @@ before(async () => {
   browser = o.browser
   page = await browser.newPage()
   await page.answer(async url => {
+    // Chrome asks for the icon on its own: not a request the surface made
+    if (url === `${ORIGIN}/favicon.ico`)
+      return { status: 204, type: 'image/x-icon', body: '' }
     requests.push(url)
     return url.startsWith(`${ORIGIN}/page`)
       ? { type: 'text/html', body }

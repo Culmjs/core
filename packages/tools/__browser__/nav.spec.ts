@@ -579,6 +579,8 @@ test('a built fixture site with navigation swaps by its real addresses, behind a
       return void res.writeHead(301, { location: path + '/' }).end()
     }
     if (path.endsWith('/')) path += 'index.html'
+    // Chrome asks for the icon on its own, at a varying time: its 404 is not the site's
+    if (path === '/favicon.ico') return void res.writeHead(204).end()
     const body = files.get(path.slice(1))
     if (body === undefined) return void res.writeHead(404).end()
     res
@@ -630,5 +632,11 @@ test('a built fixture site with navigation swaps by its real addresses, behind a
   await p.evaluate(`document.querySelector('a[href="/about"]').click()`)
   await until(p, `location.pathname==='/about'`)
   assert.ok(await same(p), 'swapped in dev')
-  assert.deepEqual(p.errors, [])
+  // a site with no icon: culm dev answers Chrome's own icon request 404, as a host does
+  const errors: string[] = p.errors
+  const icon = `${dev.url.replace(/\/$/, '')}/favicon.ico`
+  assert.deepEqual(
+    errors.filter(e => !e.endsWith(icon)),
+    [],
+  )
 })
