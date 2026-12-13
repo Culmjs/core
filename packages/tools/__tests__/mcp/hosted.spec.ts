@@ -1,7 +1,6 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer, type Server } from 'node:http'
-import { json } from 'node:stream/consumers'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -23,6 +22,25 @@ const closers: (() => Promise<void>)[] = []
 after(async () => {
   for (const c of closers) await c()
 })
+
+// as the sample in docs/hosting-mcp.md reads a body: capped before anything parses it
+const MAX_BODY = 4 * 1024 * 1024
+const bodyOf = async (req: IncomingMessage) => {
+  const parts: Buffer[] = []
+  let size = 0
+  for await (const c of req) {
+    size += (c as Buffer).length
+    // past the cap nothing is kept, but the rest is read so the client sees the 413 and not a broken pipe
+    if (size > MAX_BODY) parts.length = 0
+    else parts.push(c as Buffer)
+  }
+  if (size > MAX_BODY) return 'large' as const
+  try {
+    return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown
+  } catch {
+    return undefined
+  }
+}
 
 /** The product: its sign-in is a fixed bearer; each agent session gets its own server and transport, reused for that session's requests. */
 async function product(dir: string, more: object = {}) {
@@ -52,7 +70,13 @@ async function product(dir: string, more: object = {}) {
         .end(
           'This request has no session. Send an initialize request to start one.',
         )
-    const parsed = await json(req).catch(() => undefined)
+    const parsed = await bodyOf(req)
+    if (parsed === 'large')
+      return void res
+        .writeHead(413, { connection: 'close' })
+        .end(
+          'This request body is larger than 4 MiB, so no session was started. Send a smaller initialize request.',
+        )
     if (!isInitializeRequest(parsed))
       return void res
         .writeHead(400)
@@ -502,6 +526,30 @@ test('a request with no session id that is not initialize gets 400 and builds no
   }
   assert.equal(await rev(call), before)
   assert.deepEqual([sessions.size, built()], [size, servers])
+})
+
+test('an initialize body over 4 MiB gets 413 and builds no session, and a small one starts a session', async t => {
+  const dir = await sampleApp(t)
+  const { url, sessions, built } = await product(dir)
+  const [size, servers] = [sessions.size, built()]
+  const init = (name: string) => ({
+    jsonrpc: '2.0',
+    id: 0,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name, version: '0' },
+    },
+  })
+  // the 5 MiB name is valid JSON and a valid initialize request: only its size refuses it
+  const big = await rpc(url, init('x'.repeat(5 * 1024 * 1024)))
+  assert.equal(big.status, 413)
+  assert.match(await big.text(), /so no session was started\. Send a smaller/)
+  assert.deepEqual([sessions.size, built()], [size, servers])
+  const small = await rpc(url, init('x'.repeat(1024)))
+  assert.equal(small.status, 200)
+  assert.deepEqual([sessions.size, built()], [size + 1, servers + 1])
 })
 
 test('closing a session removes it: a later request with its id gets 404', async t => {
