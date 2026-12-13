@@ -508,10 +508,14 @@ export async function buildSite(
   // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was
   // left by a build that stopped, and two builds of one project replace the output one after the other.
   // shortcut: the lock is taken as stale after LOCK_STALE_MS (60 s), so a write phase longer than that can still lose its staging
-  // to another build, and two projects building to one output are not serialised; refresh the lock while held if that matters.
+  // to another build, and two projects building to one output are not serialised; a holder taken over from that found no `.culm`
+  // also deletes `.culm/tmp` when it finishes, which can remove the new holder's temp file mid-write; refresh the lock while held if that matters.
+  // the body catches its own errors, so one that reaches the outer catch came from taking the lock, or from releasing it once held
+  let locked = false
   const failed = await withFolderLock<
     { ok: false; problems: Located[] } | undefined
   >(dir, async () => {
+    locked = true
     let staging: string | undefined
     let backup: string | undefined
     try {
@@ -591,14 +595,19 @@ export async function buildSite(
         await rm(staging, { recursive: true, force: true }).catch(() => {})
     }
     return undefined
-  }).catch((e: unknown): { ok: false; problems: Located[] } => ({
-    ok: false,
-    problems: [
-      bad(
-        `The build could not write "${target}": ${e instanceof Error ? e.message : String(e)}`,
-      ),
-    ],
-  }))
+  }).catch((e: unknown): { ok: false; problems: Located[] } => {
+    const msg = e instanceof Error ? e.message : String(e)
+    return {
+      ok: false,
+      problems: [
+        bad(
+          locked
+            ? `The build could not write "${target}": ${msg}`
+            : `The build could not take the project's lock "${join(dir, '.culm', 'lock')}" (a build writes it, so it needs write access to the project folder): ${msg}`,
+        ),
+      ],
+    }
+  })
   if (failed) return failed
 
   return {

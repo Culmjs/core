@@ -230,7 +230,8 @@ export async function withFolderLock<T>(
   try {
     return await fn()
   } finally {
-    // tmp goes while the lock is held: the next holder may write in it
+    // tmp goes while the lock is held: the next holder may write in it. shortcut: a holder whose lock was taken over as stale
+    // (LOCK_STALE_MS) still runs this, so it can remove the new holder's in-flight temp file; refresh the lock if that matters.
     if (!hadCulm)
       await rm(join(culm, 'tmp'), { recursive: true, force: true }).catch(
         () => {},

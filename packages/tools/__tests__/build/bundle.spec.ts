@@ -375,7 +375,10 @@ test('a build that cannot take the folder lock says so and writes nothing', asyn
   await writeFile(join(dir, '.culm'), 'not a folder')
   const r = await buildSite(await openProject(dir))
   assert.ok(!r.ok)
-  assert.match(r.problems[0]!.message, /could not write/)
+  assert.match(
+    r.problems[0]!.message,
+    /^The build could not take the project's lock ".*\/\.culm\/lock" \(a build writes it, so it needs write access to the project folder\): /,
+  )
   assert.ok(!(await exists(join(dir, 'dist'))))
 })
 
