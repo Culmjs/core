@@ -1521,3 +1521,15 @@ test('two holders of the folder lock in a folder without .culm run one after the
   assert.equal(seen[0]!.split(' ')[0], seen[1]!.split(' ')[0], seen.join())
   assert.deepEqual(readdirSync(dir).sort(), ['a.txt', 'b.txt'])
 })
+
+test("a holder that made .culm leaves another holder's staging in .culm/tmp when it ends (a successor that took its lock over as stale)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const staging = join(dir, '.culm', 'tmp', 'add-successor', 'previous')
+  await withFolderLock(dir, async () => {
+    // what a `culm add` that took the lock over would hold: the only copy of the package it is replacing
+    await mkdir(staging, { recursive: true })
+    await writeFile(join(staging, 'block.json'), '{}')
+  })
+  assert.equal(readFileSync(join(staging, 'block.json'), 'utf8'), '{}')
+})

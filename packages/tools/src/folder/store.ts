@@ -175,12 +175,14 @@ async function acquireLock(
       }
     } catch (e) {
       if (code(e) !== 'EEXIST') {
-        // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS)
+        // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
+        // ENOENT is retried even when `.culm` is back: a third holder may have made it again in between
         if (
-          await access(culm).then(
+          code(e) !== 'ENOENT' &&
+          (await access(culm).then(
             () => true,
             () => false,
-          )
+          ))
         )
           throw e
         await mkdir(culm, { recursive: true })
@@ -230,12 +232,9 @@ export async function withFolderLock<T>(
   try {
     return await fn()
   } finally {
-    // tmp goes while the lock is held: the next holder may write in it. shortcut: a holder whose lock was taken over as stale
-    // (LOCK_STALE_MS) still runs this, so it can remove the new holder's in-flight temp file; refresh the lock if that matters.
-    if (!hadCulm)
-      await rm(join(culm, 'tmp'), { recursive: true, force: true }).catch(
-        () => {},
-      )
+    // only an empty tmp: every holder removes its own entries, and a holder whose lock was taken over as stale (LOCK_STALE_MS)
+    // still runs this, so anything left in tmp may be the new holder's staging, the only copy of what it replaces
+    if (!hadCulm) await rmdir(join(culm, 'tmp')).catch(() => {})
     await release()
     // only if empty: a waiting holder may already have made its lock in it
     if (!hadCulm) await rmdir(culm).catch(() => {})
