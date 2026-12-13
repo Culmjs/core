@@ -138,6 +138,7 @@ const FONT_ROLES = [
 function siteOps(
   el: El,
   doc: SiteDocument,
+  registry: Registry,
   weights: (
     refs: Record<string, 'heading' | 'body'>,
     moved: (t: { id: string }) => unknown,
@@ -168,19 +169,8 @@ function siteOps(
     return x ? (x.value as Obj) : undefined
   }
   const look: Obj = { ...objOf('look') }
-  // a whole look (every required field, as a plug-in's look is) replaces the site's: merging would leave the old look's accent, texture and styles behind
-  const whole = [
-    'id',
-    'name',
-    'family',
-    'brand',
-    'ink',
-    'bg',
-    'headingFont',
-    'bodyFont',
-    'corners',
-    'dark',
-  ].every(k => look[k] !== undefined)
+  // a look a plug-in ships replaces the site's: merging would leave the old look's accent, texture and styles behind. Any other look merges.
+  const shipped = registry.looks().find(l => l.id === look.id)
   const fonts: Obj = { ...objOf('fonts') }
   /** The font role a theme change moves a text preset to, by the preset's id: the heading levels, title and heading follow the heading font, every other preset the body font. */
   const presetRole = (t: { id: string }) => {
@@ -311,7 +301,7 @@ function siteOps(
     Object.assign(look, refs)
   }
   if (Object.keys(look).length)
-    ops.push({ op: 'setLook', look: whole ? look : { ...doc.look, ...look } })
+    ops.push({ op: 'setLook', look: { ...(shipped ?? doc.look), ...look } })
   const colors = objOf('colors')
   if (colors) {
     const have = (doc.styles ?? defaultSiteStyles(doc.look)).colors
@@ -799,7 +789,7 @@ export function buildWrite(
   if (first) {
     siteAt = first.at
     try {
-      site = siteOps(first, base, weightsByRole(all, doc), theme, {
+      site = siteOps(first, base, registry, weightsByRole(all, doc), theme, {
         convert: opts.convert,
         fetchFonts: opts.fetchFonts,
         incoming: JSON.stringify(all) + (opts.batch ?? ''),

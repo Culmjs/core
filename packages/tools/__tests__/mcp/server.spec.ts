@@ -305,6 +305,27 @@ test('on the default compact profile an agent lists a plug-in look, reads it, an
   }
 })
 
+test('a full look that no plug-in ships, sent as theme, still merges: the optional tokens it leaves out stay', async () => {
+  const doc = base()
+  doc.look = { ...LOOK, accent: '#cc3300', texture: 'dots' }
+  const { call, store } = await connect(doc, { jsonOps: true })
+  const { revision } = (await call('describe')).json
+  const w = await call('write', {
+    baseRevision: revision,
+    ops: [{ op: 'theme', value: { ...LOOK, id: 'mine', brand: '#224488' } }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  const h = await store.head('s')
+  if (!('doc' in h)) throw new Error('no site')
+  assert.deepEqual(h.doc.look, {
+    ...LOOK,
+    id: 'mine',
+    brand: '#224488',
+    accent: '#cc3300',
+    texture: 'dots',
+  })
+})
+
 test('describe states the registry depth and appScripts ceilings', async () => {
   const at = async (limits?: { depth: number; appScripts: number }) => {
     const { call } = await connect(base(), {
