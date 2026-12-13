@@ -18,12 +18,14 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Registry, SiteDocument } from '@culmjs/core'
+import type { Limits, Registry, SiteDocument } from '@culmjs/core'
 import type { ApplyResult, SiteStore } from '@culmjs/core/ops'
 import { loadFiles, loadFolder, readFolder } from './load.ts'
 import type { Loaded } from './load.ts'
-import type { Located } from './plugins.ts'
+import { readLimits, type Located } from './plugins.ts'
+import { parseFile } from './jsonc.ts'
 import { fileEdits } from './write.ts'
+import { isObj } from '../shared.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
 
@@ -706,6 +708,43 @@ export async function fileStore(
           files.set(p, await blobText(h))
         const loaded = await loadFiles(files, registry)
         return loaded.problems.length ? undefined : loaded.doc
+      } catch {
+        return undefined
+      }
+    },
+
+    async limitsAt(_site, revision) {
+      if (!Number.isSafeInteger(revision) || revision < 0) return undefined
+      const st = await state()
+      if (st.kind === 'bad') return undefined
+      /** The limits of this culm.json text, as `loadPlugins` reads them. */
+      const of = (text: string): Limits | undefined => {
+        const f = parseFile(text)
+        return f.errors.length === 0 && isObj(f.value)
+          ? readLimits(f.value.limits)
+          : undefined
+      }
+      const named =
+        st.kind === 'fresh'
+          ? revision === pending?.n
+          : revision === outside?.n && outside.over === st.revision
+      if (named) {
+        // a number head named for what is on disk: culm.json is that revision's only while it is the file head named
+        const want = namedFor.get(revision)?.['culm.json']
+        const disk = await readFile(join(dir, 'culm.json'), 'utf8').catch(
+          () => undefined,
+        )
+        if (want === undefined) return disk === undefined ? {} : undefined
+        return disk !== undefined && sha(disk) === want ? of(disk) : undefined
+      }
+      if (st.kind === 'fresh' || revision > st.revision) return undefined
+      const rec = await readRec(revision)
+      // another process committed other files under a number this store named: not the revision its reader chose
+      if (!rec || !heldAs(revision, rec.files)) return undefined
+      const h = rec.files['culm.json']
+      if (h === undefined) return {}
+      try {
+        return of(await blobText(h))
       } catch {
         return undefined
       }

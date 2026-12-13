@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SiteDocument } from '@culmjs/core'
-import { memoryStore } from '@culmjs/core/ops'
+import type { Limits, SiteDocument } from '@culmjs/core'
+import { memoryStore, type SiteStore } from '@culmjs/core/ops'
 import { copyFixture } from '../fixtures.ts'
 import { openProject } from '../../src/folder/project.ts'
 import {
@@ -206,4 +206,104 @@ test('measure loads every page under reduced motion and settles it before each p
   const settle = log.indexOf('evaluate:settle')
   assert.ok(scheme >= 0 && settle > scheme, log.join(' '))
   assert.ok(settle < log.indexOf('evaluate:probe'), log.join(' '))
+})
+
+/** A browser that loads any page and finds nothing wrong with it: the findings are the compile's. */
+const calm = () => {
+  const page = {
+    close: async () => {},
+    blocked: [] as string[],
+    errors: [] as string[],
+    setViewport: async () => {},
+    setScheme: async () => {},
+    setReducedMotion: async () => {},
+    setTouch: async () => {},
+    pointer: async () => {},
+    tab: async () => {},
+    setScripts: async () => {},
+    unblock: async () => {},
+    answer: async () => {},
+    goto: async () => ({ ok: true }),
+    screenshot: async () => new Uint8Array(),
+    evaluate: async (expr: string) => {
+      const m = /\)\(document, window, (\d+)\)$/.exec(expr)
+      if (m) return { width: +m[1]!, docWidth: +m[1]!, nodes: [], wide: [] }
+      return expr.includes('fonts.ready') ? true : []
+    },
+  }
+  return {
+    version: 'Fake/1',
+    newPage: async () => page,
+    close: async () => {},
+  } as unknown as Browser
+}
+
+/** Revisions 0 and 1 of the same site, judged by `limits[n]`. */
+async function twoRevisions(limits: Record<number, Limits | undefined>) {
+  const p = await openProject(await copyFixture('site-basic'))
+  const doc = p.loaded.doc!
+  const memory = memoryStore({ site: doc })
+  await memory.commit('site', {
+    expected: 0,
+    key: 'k',
+    request: '{}',
+    doc,
+    result: {} as never,
+  })
+  const store = {
+    ...memory,
+    limitsAt: async (_site: string, n: number) => limits[n],
+  } as SiteStore
+  return {
+    store,
+    run: (more: object = {}) =>
+      measureSince({
+        store,
+        site: 'site',
+        since: 0,
+        registry: p.registry,
+        data: p.loaded.data,
+        browser: calm(),
+        ...more,
+      }),
+  }
+}
+
+test('measureSince judges the old revision by its own limits', async () => {
+  // revision 0 was judged with a ceiling the home page overruns, revision 1 with none: the finding is fixed, whatever the caller passes
+  const { run } = await twoRevisions({ 0: { css: 2944 }, 1: {} })
+  for (const limits of [{ css: 2944 }, {}, undefined]) {
+    const r = await run(limits ? { limits } : {})
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.equal(r.notCompared, undefined)
+    const css = r.comparison.was.filter(w => w.finding.check === 'invalid')
+    assert.deepEqual(
+      css.map(w => [w.finding.page, w.status]),
+      [['home', 'fixed']],
+    )
+    assert.deepEqual(r.comparison.added, [])
+    assert.equal(r.report.findings.filter(f => f.check === 'invalid').length, 0)
+  }
+  // and the other way round: the head's own ceiling makes it new
+  const back = await twoRevisions({ 0: {}, 1: { css: 2944 } })
+  const r = await back.run()
+  assert.ok(r.ok)
+  assert.deepEqual(
+    r.comparison.added.map(f => [f.page, f.check]),
+    [['home', 'invalid']],
+  )
+})
+
+test('measureSince with limits it cannot rebuild compares nothing and says so', async () => {
+  const { run } = await twoRevisions({ 0: undefined, 1: { css: 2944 } })
+  const r = await run()
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.equal(r.notCompared, 'limits')
+  assert.deepEqual(r.comparison, { was: [], added: [] })
+  // the head is still measured, by its own limits
+  assert.equal(r.report.revision, 1)
+  assert.deepEqual(
+    r.report.findings.filter(f => f.check === 'invalid').map(f => f.page),
+    ['home'],
+  )
 })

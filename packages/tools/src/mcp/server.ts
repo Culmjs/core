@@ -658,6 +658,9 @@ export function createMcpServer(o: McpOptions): Server {
   const store: SiteStore = {
     head: s => o.store.head(s),
     get: (s, n) => o.store.get(s, n),
+    ...(o.store.limitsAt
+      ? { limitsAt: (s, n) => o.store.limitsAt!(s, n) }
+      : {}),
     replay: (s, k) => o.store.replay(s, k),
     commit: (s, c) => {
       const saw = sawOf(c.expected)
@@ -776,6 +779,9 @@ export function createMcpServer(o: McpOptions): Server {
 
   const fail = (problems: Problem[]) => refuse(problems, locate)
   const drafts = writeDrafts()
+  /** The limits a revision was judged with, when the store keeps them per revision; else the ones this server was given. */
+  const limitsOf = async (revision: number) =>
+    (await store.limitsAt?.(site, revision)) ?? o.limits
   const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
     if (reading)
@@ -1684,6 +1690,7 @@ export function createMcpServer(o: McpOptions): Server {
         const unheld =
           held && unheldFonts({ doc: h.doc, files: [] }, held.fonts)
         if (unheld?.length) return fail(unheld)
+        const limits = await limitsOf(h.revision)
         const input = {
           registry,
           data: o.data,
@@ -1695,7 +1702,7 @@ export function createMcpServer(o: McpOptions): Server {
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
           ...(o.files ? { files: await o.files(h.doc, held) } : {}),
           ...(held ? held : {}),
-          ...(o.limits ? { limits: o.limits } : {}),
+          ...(limits ? { limits } : {}),
           ...(o.favicon ? { favicon: o.favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
         }
@@ -1731,9 +1738,14 @@ export function createMcpServer(o: McpOptions): Server {
           was: m.comparison.was.map(w => ({ ...w, finding: at(w.finding) })),
           added: m.comparison.added.map(at),
         }
-        const x = measureReply(r, c) as Obj & {
+        const x = measureReply(
+          r,
+          c,
+          'notCompared' in m ? m.notCompared : undefined,
+        ) as Obj & {
           findings: Obj[]
           fixed?: Obj[]
+          notCompared?: 'limits'
           incomplete: Obj[]
           blocked: unknown[]
         }
@@ -1744,6 +1756,7 @@ export function createMcpServer(o: McpOptions): Server {
             measured: x.measured,
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
+            ...(x.notCompared ? { notCompared: x.notCompared } : {}),
           },
           rows: [
             ...x.findings.map(finding => ({ finding })),
@@ -1856,6 +1869,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (h && 'content' in h) return h
       const doc = h && 'doc' in h ? h.doc : undefined
       const held = o.held ? await o.held() : undefined
+      const limits = h && 'doc' in h ? await limitsOf(h.revision) : o.limits
       const res = await renderImage(
         {
           ...(a.out !== undefined ? { out: a.out as string } : {}),
@@ -1884,7 +1898,7 @@ export function createMcpServer(o: McpOptions): Server {
           registry,
           data: o.data,
           ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
-          ...(o.limits ? { limits: o.limits } : {}),
+          ...(limits ? { limits } : {}),
           ...(o.favicon ? { favicon: o.favicon } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),

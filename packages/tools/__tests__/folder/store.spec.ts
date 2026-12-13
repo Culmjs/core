@@ -1641,3 +1641,65 @@ test(
     }
   },
 )
+
+test('limitsAt rebuilds the limits each revision was committed with, and is undefined for a record whose culm.json cannot be read', async () => {
+  const { dir, store } = await open(two())
+  const limitsAt = (n: number) => store.limitsAt!(SITE, n)
+  // a folder with no history: the number head named, with no limits in culm.json
+  const r0 = (await headOf(store)).revision
+  assert.deepEqual(await limitsAt(r0), {})
+  const setCss = async (key: string, css: number) => {
+    const h = await headOf(store)
+    const c = await store.commit(SITE, {
+      expected: h.revision,
+      doc: h.doc,
+      key,
+      request: key,
+      result: {
+        ok: true,
+        revision: 0,
+        created: [],
+        changed: [],
+        pages: [],
+        notes: [],
+      },
+      own: {
+        path: 'culm.json',
+        edit: (t: string) =>
+          t.replace(/"out"/, `"limits": { "css": ${css} },\n  "out"`),
+      },
+    } as Parameters<SiteStore['commit']>[1])
+    assert.ok(c.ok, JSON.stringify(c))
+    return c.revision
+  }
+  const r1 = await setCss('l1', 24000)
+  assert.deepEqual(await limitsAt(r1), { css: 24000 })
+  // a hand edit of culm.json is named above the head: its limits are the file's, while the file is that revision's
+  const file = join(dir, 'culm.json')
+  writeFileSync(
+    file,
+    '{\n  "plugins": [],\n  "out": "dist",\n  "limits": { "css": 5 }\n}\n',
+  )
+  const out = (await headOf(store)).revision
+  assert.ok(out > r1)
+  assert.deepEqual(await limitsAt(out), { css: 5 })
+  assert.equal(await limitsAt(out + 1), undefined)
+  // the file changed again after the number was named: it is not that revision's culm.json
+  writeFileSync(
+    file,
+    '{\n  "plugins": [],\n  "out": "dist",\n  "limits": { "css": 6 }\n}\n',
+  )
+  assert.equal(await limitsAt(out), undefined)
+  // a revision above the head, and a negative one
+  assert.equal(await limitsAt(out + 5), undefined)
+  assert.equal(await limitsAt(-1), undefined)
+  // a record whose culm.json blob is not JSON cannot be rebuilt
+  const rec = JSON.parse(
+    readFileSync(join(dir, '.culm', 'revisions', `${r1}.json`), 'utf8'),
+  ) as { files: Record<string, string> }
+  writeFileSync(
+    join(dir, '.culm', 'blobs', rec.files['culm.json']!),
+    'not json {',
+  )
+  assert.equal(await limitsAt(r1), undefined)
+})

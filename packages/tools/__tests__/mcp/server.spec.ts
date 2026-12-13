@@ -1120,6 +1120,87 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   })
 })
 
+/** A browser that loads any page and finds nothing wrong with it: the findings are the compile's. */
+const calmBrowser = () => {
+  const page = {
+    close: async () => {},
+    blocked: [] as string[],
+    errors: [] as string[],
+    setViewport: async () => {},
+    setScheme: async () => {},
+    setReducedMotion: async () => {},
+    setTouch: async () => {},
+    pointer: async () => {},
+    tab: async () => {},
+    setScripts: async () => {},
+    unblock: async () => {},
+    answer: async () => {},
+    goto: async () => ({ ok: true }),
+    screenshot: async () => new Uint8Array(),
+    evaluate: async (expr: string) => {
+      const m = /\)\(document, window, (\d+)\)$/.exec(expr)
+      if (m) return { width: +m[1]!, docWidth: +m[1]!, nodes: [], wide: [] }
+      return expr.includes('fonts.ready') ? true : []
+    },
+  }
+  return {
+    version: 'Fake/1',
+    newPage: async () => page,
+    close: async () => {},
+  } as never
+}
+
+// site-basic's home page is 2,945 B of CSS, its menu page 2,842 B and its about page less: 2944 puts one page over, and only that one
+test('lowering the CSS limit marks one finding new and raising it back marks it fixed', async () => {
+  const dir = await copyFixture('site-basic')
+  const open = async () =>
+    connectClient(
+      createMcpServer({
+        ...(await folderMcpOptions(dir, await openProject(dir))),
+        jsonOps: true,
+        browser: calmBrowser(),
+      }),
+    )
+  const call = await open()
+  // a client that never sends a limits op: it started with the ceiling the file had then
+  const other = await open()
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const r = first.json.revision as number
+  const low = await call('write', {
+    baseRevision: r,
+    ops: [{ op: 'limits', css: 2944 }],
+    measure: true,
+  })
+  assert.equal(low.error, false, JSON.stringify(low.json))
+  const news = (j: { findings: { new?: true; check: string }[] }) =>
+    j.findings.filter(f => f.new)
+  assert.equal(news(low.json.measure).length, 1, JSON.stringify(low.json))
+  assert.equal(news(low.json.measure)[0].check, 'invalid')
+  assert.equal(low.json.measure.fixed.length, 0)
+  const own = await other('measure', { since: r })
+  assert.equal(own.error, false, JSON.stringify(own.json))
+  assert.deepEqual(
+    news(own.json).map(f => f.check),
+    ['invalid'],
+  )
+  const high = await call('write', {
+    baseRevision: low.json.revision,
+    ops: [{ op: 'limits', css: 16000 }],
+    measure: true,
+  })
+  assert.equal(high.error, false, JSON.stringify(high.json))
+  assert.equal(high.json.measure.fixed.length, 1, JSON.stringify(high.json))
+  assert.equal(news(high.json.measure).length, 0)
+  const again = await other('measure', { since: low.json.revision })
+  assert.equal(again.json.fixed.length, 1, JSON.stringify(again.json))
+  assert.equal(news(again.json).length, 0)
+})
+
 test('after a second limits op, or a limits op after a hand edit, the write at the revision the reply named is taken', async () => {
   const open = async () => {
     const dir = await copyFixture('site-basic')
