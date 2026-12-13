@@ -66,7 +66,7 @@ export async function openProject(dir: string): Promise<Project> {
       return {
         dir,
         registry: cached.registry,
-        config: cached.config,
+        config: structuredClone(cached.config),
         plugins: cached.plugins,
         loaded: {
           ...cached.loaded,
@@ -77,7 +77,7 @@ export async function openProject(dir: string): Promise<Project> {
           data: structuredClone(cached.loaded.data),
           problems: [...cached.loaded.problems],
           notices: [...cached.loaded.notices],
-          files: [...cached.loaded.files],
+          files: cached.loaded.files.map(f => ({ ...f })),
         },
         held: await readHeld(dir),
         links: { page: slug => slug, file: id => `/assets/${id}` },
@@ -118,14 +118,14 @@ export async function openProject(dir: string): Promise<Project> {
           data: structuredClone(loaded.data),
           problems: [...loaded.problems],
           notices: [...loaded.notices],
-          files: [...loaded.files],
+          files: loaded.files.map(f => ({ ...f })),
         },
       })
     } else projectCache.delete(abs)
     return {
       dir,
       registry: plugins.registry,
-      config: plugins.config,
+      config: structuredClone(plugins.config),
       plugins: plugins.plugins,
       loaded,
       held: await readHeld(dir),

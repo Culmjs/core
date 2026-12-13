@@ -71,3 +71,27 @@ test('a missing folder is a problem that names the folder, through openProject a
     JSON.stringify(l.problems),
   )
 })
+
+test('a caller that changes config.out, config.packages or loaded.files does not change the next openProject of the unchanged folder', async () => {
+  const dir = await copyFixture('site-basic')
+  const scribble = (p: Awaited<ReturnType<typeof openProject>>) => {
+    p.config.out = 'preview'
+    ;(p.config.packages ??= {}).shop = { trusted: true }
+    p.loaded.files[0]!.text = 'changed'
+  }
+  const first = await openProject(dir)
+  const files = structuredClone(first.loaded.files)
+  assert.equal(first.config.out, 'dist')
+  assert.equal(first.config.packages, undefined)
+  scribble(first)
+  // the second open is a cache hit
+  const second = await openProject(dir)
+  assert.equal(second.config.out, 'dist')
+  assert.equal(second.config.packages, undefined)
+  assert.deepEqual(second.loaded.files, files)
+  scribble(second)
+  const third = await openProject(dir)
+  assert.equal(third.config.out, 'dist')
+  assert.equal(third.config.packages, undefined)
+  assert.deepEqual(third.loaded.files, files)
+})
