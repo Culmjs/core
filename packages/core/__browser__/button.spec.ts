@@ -108,3 +108,66 @@ for (const [name, style] of [
       await p.close()
     }
   })
+
+test('a button with a gap puts exactly that gap between its icon and its label, and takes justify and align', async () => {
+  const withIcon = (id: string, style: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: 'Save', icon: 'home' },
+    style,
+  })
+  const r = compilePage(
+    siteWith([
+      withIcon('gapped', {
+        base: { gap: 8, justify: 'center', align: 'center' },
+      }),
+      withIcon('plain', {}),
+    ]),
+    'home',
+    { registry: sampleRegistry(), mode: 'live' },
+  )
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const p = await browser.newPage()
+  try {
+    await p.answer(async u =>
+      u === url
+        ? { type: 'text/html', body: r.html }
+        : u === url + 'favicon.ico'
+          ? { type: 'image/x-icon', body: '' }
+          : undefined,
+    )
+    await p.setViewport(800, 600)
+    assert.ok((await p.goto(url, 15000)).ok)
+    const read = JSON.parse(
+      await p.evaluate<string>(`JSON.stringify([...document.querySelectorAll('button')].map(b => {
+        const svg = b.querySelector('svg'), r = document.createRange()
+        r.selectNodeContents([...b.childNodes].find(n => n.nodeType === 3))
+        const cs = getComputedStyle(b)
+        return { icon: svg.getBoundingClientRect().right, label: r.getBoundingClientRect().left, gap: cs.columnGap, justify: cs.justifyContent, align: cs.alignItems, font: parseFloat(cs.fontSize) }
+      }))`),
+    ) as {
+      icon: number
+      label: number
+      gap: string
+      justify: string
+      align: string
+      font: number
+    }[]
+    const [gapped, plain] = read
+    assert.deepEqual(
+      [gapped.gap, gapped.justify, gapped.align],
+      ['8px', 'center', 'center'],
+    )
+    assert.ok(
+      Math.abs(gapped.label - gapped.icon - 8) < 0.5,
+      JSON.stringify(gapped),
+    )
+    // with no gap the icon keeps its own 0.5em margin
+    assert.ok(
+      Math.abs(plain.label - plain.icon - 0.5 * plain.font) < 0.5,
+      JSON.stringify(plain),
+    )
+    assert.deepEqual(p.errors, [])
+  } finally {
+    await p.close()
+  }
+})

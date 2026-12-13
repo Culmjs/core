@@ -306,13 +306,19 @@ function button(b: Build): HtmlNode {
   const name = str(p.label)
   const disabled = mode === 'edit' ? '' : undefined
   const only = p.iconOnly === true
+  // A button that sets a `gap` spaces its icon with that gap alone, so the icon carries no margin of its own.
+  const gapped = Object.values(w.style ?? {}).some(
+    l => isObj(l) && l.gap !== undefined,
+  )
   const svg = glyph(
     p.icon,
     only
       ? {}
-      : {
-          style: `${p.iconAfter === true ? 'margin-inline-start' : 'margin-inline-end'}:0.5em;flex:none`,
-        },
+      : gapped
+        ? { style: 'flex:none' }
+        : {
+            style: `${p.iconAfter === true ? 'margin-inline-start' : 'margin-inline-end'}:0.5em;flex:none`,
+          },
     ctx.icons,
   )
   // A button with words to show once it has done its job, or while it works (scripts/toolsHost.ts), holds its label in a span the
