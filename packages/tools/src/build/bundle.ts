@@ -457,25 +457,30 @@ export async function buildSite(
   // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
   // differs on disk from the approval fails the build whether or not the site uses it.
   const held = packagesOf(registry)
-  const now = await readPackages(dir)
-  problems.push(...now.problems)
-  for (const p of now.states.values())
-    if (p.status === 'changed' || p.status === 'invalid')
-      problems.push(...p.problems)
-  for (const [name, was] of held) {
-    const p = now.states.get(name)
-    if (
-      was.status === 'approved' &&
-      (p?.status !== 'approved' || p.current !== was.current)
-    )
-      problems.push({
-        code: 'POLICY_VIOLATION',
-        message: `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
-        file: LOCK_FILE,
-        line: 1,
-        column: 1,
-      })
+  // run again under the folder lock: a `culm add` can finish while the build waits for it
+  const packageDrift = async () => {
+    const now = await readPackages(dir)
+    const out: Located[] = [...now.problems]
+    for (const p of now.states.values())
+      if (p.status === 'changed' || p.status === 'invalid')
+        out.push(...p.problems)
+    for (const [name, was] of held) {
+      const p = now.states.get(name)
+      if (
+        was.status === 'approved' &&
+        (p?.status !== 'approved' || p.current !== was.current)
+      )
+        out.push({
+          code: 'POLICY_VIOLATION',
+          message: `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
+          file: LOCK_FILE,
+          line: 1,
+          column: 1,
+        })
+    }
+    return out
   }
+  problems.push(...(await packageDrift()))
 
   const { files: media_, refused, hashes } = await media(dir)
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
@@ -508,8 +513,7 @@ export async function buildSite(
   // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was
   // left by a build that stopped, and two builds of one project replace the output one after the other.
   // shortcut: the lock is taken as stale after LOCK_STALE_MS (60 s), so a write phase longer than that can still lose its staging
-  // to another build, and two projects building to one output are not serialised; a holder taken over from that found no `.culm`
-  // also deletes `.culm/tmp` when it finishes, which can remove the new holder's temp file mid-write; refresh the lock while held if that matters.
+  // to another build, and two projects building to one output are not serialised; refresh the lock while held if that matters.
   // the body catches its own errors, so one that reaches the outer catch came from taking the lock, or from releasing it once held
   let locked = false
   const failed = await withFolderLock<
@@ -519,6 +523,8 @@ export async function buildSite(
     let staging: string | undefined
     let backup: string | undefined
     try {
+      const late = await packageDrift()
+      if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })
       const prefix = `.${basename(target)}-build-`
       // What a build that was stopped left behind: nothing else removes it. Only a folder whose STAGING_FILE names this output is
