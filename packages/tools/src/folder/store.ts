@@ -665,6 +665,23 @@ export async function fileStore(
     return { write, remove, notes: [], problems: [] }
   }
 
+  /** What the history holds for the commit's key, up to revision `upTo`: the first receipt for the same request, or a key conflict for another. */
+  async function storedKey(c: OwnCommit, upTo: number) {
+    for (const n of (await numbers()).filter(n => n <= upTo)) {
+      const rec = await readRec(n)
+      if (rec?.key !== c.key || !rec.result) continue
+      return rec.request === c.request &&
+        !(
+          c.receipt &&
+          rec.receipt &&
+          c.receipt.identity !== rec.receipt.identity
+        )
+        ? { ok: true as const, revision: n, result: rec.result }
+        : ({ ok: false, code: 'KEY_CONFLICT' } satisfies Refusal)
+    }
+    return undefined
+  }
+
   // ------------------------------------------------------------------- store
   const store: FileStore = {
     async head() {
@@ -842,6 +859,9 @@ export async function fileStore(
           // a caller that never read this edit must not write over it, as for a folder with history
           if (c.blind && editedFresh) return end<Refusal>(unreadEdit)
           head = pending?.n ?? fresh()
+          // before the folder is recorded: a refused write must not turn an edit nobody here read into a revision of ours
+          if (c.expected !== head)
+            return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
           await record(head, mine, 'culm')
           pending = undefined
           editedFresh = false
@@ -854,7 +874,9 @@ export async function fileStore(
             !heldAs(st.revision, f) ||
             st.rec.by === 'outside'
           // a caller that never read this edit must not write over it, even when a later try names the edit again
-          if (c.blind && hand) return end<Refusal>(unreadEdit)
+          // a retry of a write that already committed gets its receipt, as the replay gives it, not a refusal about an edit made since
+          if (c.blind && hand)
+            return end((await storedKey(c, st.revision)) ?? unreadEdit)
           if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
             named = outside?.over === st.revision ? outside : undefined
             outside = undefined
@@ -887,20 +909,8 @@ export async function fileStore(
         seen(head)
         hook(2)
         // 3. the key, then the revision
-        for (const n of (await numbers()).filter(n => n <= head)) {
-          const rec = await readRec(n)
-          if (rec?.key !== c.key || !rec.result) continue
-          return end(
-            rec.request === c.request &&
-              !(
-                c.receipt &&
-                rec.receipt &&
-                c.receipt.identity !== rec.receipt.identity
-              )
-              ? { ok: true as const, revision: n, result: rec.result }
-              : ({ ok: false, code: 'KEY_CONFLICT' } satisfies Refusal),
-          )
-        }
+        const stored = await storedKey(c, head)
+        if (stored) return end(stored)
         if (c.expected !== head)
           return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
         hook(3)
