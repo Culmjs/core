@@ -1,5 +1,6 @@
 import { KINDS } from '../document/index.ts'
-import type { KindSpec } from '../document/index.ts'
+import type { KindSpec, PluginStyles, SiteStyles } from '../document/index.ts'
+import { checkSiteStyles } from '../style/index.ts'
 import type { BlockDef, SettingFn } from './block.ts'
 import { checkDeclaration } from './declaration.ts'
 import type { Declaration } from './declaration.ts'
@@ -25,6 +26,8 @@ export type Plugin = Declaration & {
   islands?: IslandDef[]
   kinds?: Record<string, KindSpec>
   settingFns?: Record<string, SettingFn>
+  /** Colours and shadows a page may use like its own; each id starts with the namespace and a hyphen. A site style with the same id wins. */
+  styles?: PluginStyles
   /**
    * Experimental. Finished script text that runs in every visitor's browser on pages with tools. Only a plug-in that runs in the
    * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
@@ -67,6 +70,8 @@ export type Registry = {
   kinds(): ReadonlyMap<string, KindSpec>
   settingFn(name: string): SettingFn | undefined
   toolScript(): ToolScript | undefined
+  /** The colours and shadows every registered plug-in ships, in registration order. */
+  styles(): Pick<SiteStyles, 'colors' | 'shadows'>
   /** Each registered plug-in's name and version, in name order. */
   plugins(): { name: string; version: number }[]
 }
@@ -108,6 +113,9 @@ export function createRegistry({
   const kinds = new Map<string, KindSpec>()
   const fns = new Map<string, SettingFn>()
   let toolScript: ToolScript | undefined
+  const namespaces = new Map<string, string>()
+  const styleColors: SiteStyles['colors'] = []
+  const styleShadows: SiteStyles['shadows'] = []
 
   // Collects a plug-in's entries, refusing a name taken in `into`, in the core kinds, or earlier in the same plug-in.
   function stage<T>(
@@ -166,6 +174,55 @@ export function createRegistry({
       bytes: data.length,
       code,
     })
+  }
+
+  // What a page may use from a plug-in's `styles`: the namespace form, the prefix of each id, and each value as a site style is checked.
+  function stageStyles(
+    p: Plugin,
+    plugin: string,
+  ):
+    | { namespace: string; styles: Pick<SiteStyles, 'colors' | 'shadows'> }
+    | undefined {
+    const field: unknown = p.styles
+    if (field === undefined) return undefined
+    const refuse = (why: string): never => {
+      throw new Error(`Plug-in "${plugin}": ${why}`)
+    }
+    if (
+      !isObj(field) ||
+      Object.keys(field).some(
+        k => !['namespace', 'colors', 'shadows'].includes(k),
+      )
+    )
+      return refuse('its styles may hold only namespace, colors and shadows.')
+    const { namespace, colors = [], shadows = [] } = field
+    if (
+      typeof namespace !== 'string' ||
+      !/^[a-z][a-z0-9]{0,15}$/.test(namespace)
+    )
+      return refuse(
+        'its styles namespace must be 1 to 16 lowercase letters or digits, starting with a letter.',
+      )
+    const taken = namespaces.get(namespace)
+    if (taken !== undefined)
+      return refuse(`namespace "${namespace}" is already used by ${taken}.`)
+    const { styles, problems } = checkSiteStyles({
+      colors,
+      text: [],
+      space: { xs: 4, s: 8, m: 12, l: 20, xl: 32, '2xl': 48 },
+      shadows,
+    })
+    if (!styles || problems.length) return refuse(problems.join('; ') + '.')
+    for (const x of [...styles.colors, ...styles.shadows])
+      if (!x.id.startsWith(`${namespace}-`))
+        return refuse(`the style id "${x.id}" must start with "${namespace}-".`)
+    return {
+      namespace,
+      styles: structuredClone({
+        colors: styles.colors,
+        shadows: styles.shadows,
+      }),
+    }
   }
 
   return {
@@ -260,7 +317,13 @@ export function createRegistry({
         Object.entries(p.settingFns ?? {}),
       )
       const script = stageToolScript(p, d)
+      const look = stageStyles(p, name)
       plugins.set(name, version)
+      if (look) {
+        namespaces.set(look.namespace, name)
+        styleColors.push(...look.styles.colors)
+        styleShadows.push(...look.styles.shadows)
+      }
       if (script) toolScript = script
       for (const [m, add] of [
         [blocks, b],
@@ -286,6 +349,7 @@ export function createRegistry({
     kinds: () => new Map(kinds),
     settingFn: name => fns.get(name),
     toolScript: () => toolScript,
+    styles: () => ({ colors: [...styleColors], shadows: [...styleShadows] }),
     plugins: () =>
       [...plugins]
         .map(([name, version]) => ({ name, version }))

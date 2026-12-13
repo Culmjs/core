@@ -114,6 +114,7 @@ export type {
   ShadowLayer,
   ShadowLayerValue,
   SiteDocument,
+  PluginStyles,
   SiteShadowValue,
   SiteStyles,
   Size,

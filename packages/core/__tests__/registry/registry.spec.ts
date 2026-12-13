@@ -318,3 +318,127 @@ test('use reads the declaration once, so a changing getter cannot pass one check
   assert.equal(r.toolScript()!.plugin, 'ok')
   assert.deepEqual(r.plugins(), [{ name: 'ok', version: 1 }])
 })
+
+const kitColors = [
+  { id: 'kit-border', name: 'Border', value: '#e5e5e5', darkValue: '#262626' },
+] as const
+
+test('a plug-in may declare namespaced colours and shadows', () => {
+  const r = createRegistry()
+  r.use(
+    plug({
+      name: 'k',
+      styles: {
+        namespace: 'kit',
+        colors: [...kitColors],
+        shadows: [
+          {
+            id: 'kit-sm',
+            name: 'Small',
+            value: [
+              { x: 0, y: 1, blur: 2, spread: 0, color: '#00000010' },
+              {
+                x: 0,
+                y: 0,
+                blur: 0,
+                spread: 1,
+                color: { style: 'kit-border' },
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  )
+  assert.deepEqual(
+    r.styles().colors.map(c => c.id),
+    ['kit-border'],
+  )
+  assert.deepEqual(
+    r.styles().shadows.map(s => s.id),
+    ['kit-sm'],
+  )
+  assert.deepEqual(createRegistry().styles(), { colors: [], shadows: [] })
+})
+
+test('an id outside the namespace is refused and nothing registers', () => {
+  const r = createRegistry()
+  assert.throws(
+    () =>
+      r.use(
+        plug({
+          name: 'k',
+          blocks: [blk('k-b')],
+          styles: {
+            namespace: 'kit',
+            colors: [{ id: 'border', name: 'B', value: '#000000' }],
+          },
+        }),
+      ),
+    /must start with "kit-"/,
+  )
+  assert.deepEqual(r.plugins(), [])
+  assert.deepEqual(r.blocks(), [])
+  assert.deepEqual(r.styles(), { colors: [], shadows: [] })
+})
+
+test('a bad namespace, a bad value or a shadow naming a colour of another plug-in is refused', () => {
+  const use = (styles: unknown) =>
+    createRegistry().use(plug({ name: 'k', styles: styles as never }))
+  assert.throws(() => use({ namespace: 'Kit' }), /namespace must be/)
+  assert.throws(() => use({ namespace: 'a'.repeat(17) }), /namespace must be/)
+  assert.throws(() => use({ namespace: 'kit', extra: 1 }), /may hold only/)
+  assert.throws(
+    () =>
+      use({
+        namespace: 'kit',
+        colors: [{ id: 'kit-a', name: 'A', value: 'red' }],
+      }),
+    /must be #rrggbb/,
+  )
+  assert.throws(
+    () =>
+      use({
+        namespace: 'kit',
+        shadows: [
+          {
+            id: 'kit-s',
+            name: 'S',
+            value: {
+              x: 0,
+              y: 1,
+              blur: 2,
+              spread: 0,
+              color: { style: 'site-c' },
+            },
+          },
+        ],
+      }),
+    /not allowed/,
+  )
+})
+
+test('a second plug-in with the same namespace is refused', () => {
+  const r = createRegistry()
+  r.use(
+    plug({ name: 'k', styles: { namespace: 'kit', colors: [...kitColors] } }),
+  )
+  assert.throws(
+    () =>
+      r.use(
+        plug({
+          name: 'j',
+          styles: {
+            namespace: 'kit',
+            colors: [{ id: 'kit-x', name: 'X', value: '#000000' }],
+          },
+        }),
+      ),
+    /namespace "kit" is already used by k/,
+  )
+  assert.deepEqual(r.plugins(), [{ name: 'k', version: 1 }])
+  assert.deepEqual(
+    r.styles().colors.map(c => c.id),
+    ['kit-border'],
+  )
+})

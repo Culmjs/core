@@ -318,7 +318,7 @@ export const detach: OpFn<'detach'> = (doc, registry, op) => {
   const unrolled = unrollInstances(
     bare as Node,
     doc.components,
-    { ...unrollEnv(doc, registry.kinds()), masterRoot },
+    { ...unrollEnv(doc, registry.kinds(), registry.styles()), masterRoot },
     budget,
   )
   if (budget.over)

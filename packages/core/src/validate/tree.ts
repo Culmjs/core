@@ -30,6 +30,7 @@ import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
 import { checkSiteStyles } from '../style/index.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import {
   checkColor,
   checkSize,
@@ -274,7 +275,11 @@ export function checkTrees(
   const look = doc.look
   let styles: SiteStyles
   try {
-    styles = stylesOf({ styles: checkSiteStyles(doc.styles).styles, look })
+    styles = resolveStyles(
+      stylesOf({ styles: checkSiteStyles(doc.styles).styles, look }),
+      look,
+      reg.styles(),
+    )
   } catch {
     styles = {
       colors: [],

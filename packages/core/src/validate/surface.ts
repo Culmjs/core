@@ -405,7 +405,7 @@ export function surfaceProblems(
   eachNode(doc, depth, check)
   // an instance's overrides and settings are not stored nodes: check what it draws
   if (doc.components.length) {
-    const env = unrollEnv(doc, registry.kinds())
+    const env = unrollEnv(doc, registry.kinds(), registry.styles())
     for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
       visit(unrollInstances(root, doc.components, env), depth, check)
   }

@@ -189,6 +189,12 @@ export type SiteStyles = {
     /** Opt-in H1/H2 display scale, with tighter default leading and tracking. */ displayMax?: number
   }
 }
+/** The colours and shadows a plug-in ships. Every id starts with `<namespace>-`; a site may use them like its own, and a site style with the same id wins. */
+export type PluginStyles = {
+  namespace: string
+  colors?: SiteStyles['colors']
+  shadows?: SiteStyles['shadows']
+}
 /** a FileRef id */
 export type AssetId = string
 export type FontRef =

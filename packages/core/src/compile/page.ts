@@ -13,6 +13,7 @@ import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
 import { BASE_GROUPS, baseCss } from '../style/baseCss.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
 import {
@@ -470,7 +471,8 @@ export function prepare(
   surface?: { sources: ReadonlyMap<string, DataSource> },
 ) {
   const r = resolve(doc, o)
-  const styles = stylesOf(doc)
+  const plugin = o.registry.styles()
+  const styles = resolveStyles(stylesOf(doc), doc.look, plugin)
   const done = roots.map(root =>
     expand(root, {
       kinds: r.kinds,
@@ -499,6 +501,7 @@ export function prepare(
     mode: r.mode,
     still: r.ids && !surface,
     styles: doc.styles,
+    plugin,
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
     prefix,

@@ -9,7 +9,7 @@ import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
 import { renderClient } from '../build-client.ts'
 
-test('client.js is self-contained, deterministic and at most 130,117 bytes Brotli', t => {
+test('client.js is self-contained, deterministic and at most 130,363 bytes Brotli', t => {
   const text = renderClient()
   assert.equal(text, renderClient())
   const brotli = brotliCompressSync(text).length
@@ -17,8 +17,8 @@ test('client.js is self-contained, deterministic and at most 130,117 bytes Brotl
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
   assert.ok(
-    brotli <= 130_117,
-    `${brotli} B Brotli is over 130,117 B (ruling 11, raised twenty-five times, last on 2026-12-13 for a shadow list of up to four layers, measure 130,090 against 129,632 before; raised again the same day to the measure 130,077 + 40 after the button with no link became a button; before that on 2026-12-12 for a required node in a closed details, measure 129,686 + 40; before that for the CSS paper cuts: code containment, framed legend, donut legend fit; lowered after the site-check split on 2026-12-12): shrink core or ask the owner`,
+    brotli <= 130_363,
+    `${brotli} B Brotli is over 130,363 B (ruling 11, raised twenty-six times, last on 2026-12-13 for the plug-in colours and shadows, measure 130,323 + 40 against 130,077 before; before that for a shadow list of up to four layers, measure 130,090 against 129,632 before; raised again the same day to the measure 130,077 + 40 after the button with no link became a button; before that on 2026-12-12 for a required node in a closed details, measure 129,686 + 40; before that for the CSS paper cuts: code containment, framed legend, donut legend fit; lowered after the site-check split on 2026-12-12): shrink core or ask the owner`,
   )
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)

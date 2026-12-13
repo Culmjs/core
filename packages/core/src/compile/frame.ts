@@ -17,6 +17,7 @@ import {
 } from '../style/colors.ts'
 import { dropShadowText, SIZE_RANGE } from '../style/decl.ts'
 import { lookVars, onAccent } from '../style/look.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import { compilePage, type CompileOptions } from './page.ts'
 
@@ -61,6 +62,7 @@ const DEFAULT_LOOK: Look = {
 function tokenMap(
   look: Look,
   styles: SiteStyles | undefined,
+  plugin: Pick<SiteStyles, 'colors' | 'shadows'>,
   dark: boolean,
 ): Record<string, string> {
   const { light, dark: darkPalette } = siteColors(look)
@@ -83,7 +85,7 @@ function tokenMap(
     vars['--s-accent'] = look.accent
     vars['--s-on-accent'] = onAccent(look)
   }
-  const resolved = stylesOf({ styles, look })
+  const resolved = resolveStyles(stylesOf({ styles, look }), look, plugin)
   for (const c of resolved.colors)
     vars[`--s-c-${c.id}`] = dark
       ? (c.darkValue ?? darkOf(look, c.value))
@@ -286,7 +288,12 @@ export function compileFrame(
           },
         ],
       }
-    const vars = tokenMap(baseLook, input.styles, dark)
+    const vars = tokenMap(
+      baseLook,
+      input.styles,
+      options.registry.styles(),
+      dark,
+    )
     const rawSvg = svgXmlCase(resolveVars(m[0], vars)).replace(
       /<svg\b([^>]*)>/i,
       (_tag, attrs: string) => {

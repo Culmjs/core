@@ -141,7 +141,7 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
     for (const k of node.children ?? []) visit(k, spot, into, uses)
   }
   const env = {
-    ...unrollEnv(doc, registry.kinds()),
+    ...unrollEnv(doc, registry.kinds(), registry.styles()),
     masterRoot: (root: Node) => {
       const id = ids.get(root)!
       // a use written inside a master loses its own declaration the same way; reported once, however often the master is used

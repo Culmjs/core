@@ -30,6 +30,7 @@ import {
   orderedBox,
 } from '../layout/display.ts'
 import { checkSiteStyles } from '../style/index.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import {
   checkStyle,
   declCss,
@@ -165,6 +166,8 @@ export function prepareStyles(
     still?: boolean
     style: StyleCtx
     styles?: SiteStyles
+    /** The colours and shadows the registry's plug-ins ship; the site's own styles win. */
+    plugin?: Pick<SiteStyles, 'colors' | 'shadows'>
     dir?: 'rtl'
     prefix?: string
     /** The kinds a registry's plug-ins add; a node of one is styled like any other node. */
@@ -194,10 +197,14 @@ export function prepareStyles(
   }
   const rtl = ctx.dir === 'rtl'
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
-  const siteStyles = stylesOf({
-    styles: checkSiteStyles(stylesOf(ctx)).styles,
-    look: ctx.look,
-  })
+  const siteStyles = resolveStyles(
+    stylesOf({
+      styles: checkSiteStyles(stylesOf(ctx)).styles,
+      look: ctx.look,
+    }),
+    ctx.look,
+    ctx.plugin ?? { colors: [], shadows: [] },
+  )
   const textStyles = siteStyles.text
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<

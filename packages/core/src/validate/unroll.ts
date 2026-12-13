@@ -23,6 +23,7 @@ import {
 } from '../document/components.ts'
 import { blockIds, resolvePart } from '../document/tree.ts'
 import { touched } from '../document/samples.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import { overrideProblem } from './components.ts'
 
@@ -30,7 +31,12 @@ import { overrideProblem } from './components.ts'
 export const unrollEnv = (
   doc: Pick<SiteDocument, 'fonts' | 'styles' | 'look'>,
   kinds: ReadonlyMap<string, KindSpec>,
-): Env => ({ fonts: doc.fonts, styles: stylesOf(doc), kinds })
+  plugin: Pick<SiteStyles, 'colors' | 'shadows'> = { colors: [], shadows: [] },
+): Env => ({
+  fonts: doc.fonts,
+  styles: resolveStyles(stylesOf(doc), doc.look, plugin),
+  kinds,
+})
 
 type Env = {
   fonts: FontRef[]
