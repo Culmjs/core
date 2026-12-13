@@ -31,7 +31,12 @@ import { fetchFor } from '../../src/folder/fetch.ts'
 import { media } from '../../src/folder/files.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { withFolderLock } from '../../src/folder/store.ts'
-import { buildFiles, buildSite, MANIFEST_FILE } from '../../src/build/bundle.ts'
+import {
+  buildFiles,
+  buildPreflight,
+  buildSite,
+  MANIFEST_FILE,
+} from '../../src/build/bundle.ts'
 import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
@@ -128,6 +133,34 @@ test('what an interrupted build left beside the output, marked for it, is remove
     await readFile(join(kept, 'previous/index.html'), 'utf8'),
     'earlier',
   )
+})
+
+test('buildPreflight reports what buildSite refuses and writes nothing', async () => {
+  const dir = await copyFixture('site-basic')
+  const file = join(dir, 'pages/about.json')
+  writeFileSync(
+    file,
+    readFileSync(file, 'utf8').replace('"slug": "/about"', '"slug": "/assets"'),
+  )
+  const project = await openProject(dir)
+  const before = readdirSync(dir).sort()
+  const pre = await buildPreflight(project)
+  assert.ok(pre.problems.length)
+  const built = await buildSite(project)
+  assert.ok(!built.ok)
+  assert.deepEqual(
+    pre.problems.map(p => p.message),
+    built.problems.map(p => p.message),
+  )
+  assert.deepEqual(readdirSync(dir).sort(), before)
+  // a folder at out that Culm did not write is build's refusal, and only when the output is asked for
+  mkdirSync(join(dir, 'dist'))
+  writeFileSync(join(dir, 'dist/x.txt'), 'x')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('/assets', '/about'))
+  const fixed = await openProject(dir)
+  assert.deepEqual((await buildPreflight(fixed)).problems, [])
+  const owned = await buildPreflight(fixed, { out: 'dist' })
+  assert.match(owned.problems[0]!.message, /was not written by Culm/)
 })
 
 test('a sibling folder that only looks like staging is kept', async () => {

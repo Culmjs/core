@@ -409,6 +409,79 @@ const foreignProblem = (target: string) =>
     `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Choose an empty folder with --out.`,
   )
 
+/** What the package files say now against what was loaded: any that differs from its approval, or is gone, is a problem. */
+async function packageDrift(
+  dir: string,
+  held: ReturnType<typeof packagesOf>,
+): Promise<Located[]> {
+  const now = await readPackages(dir)
+  const out: Located[] = [...now.problems]
+  for (const p of now.states.values())
+    if (p.status === 'changed' || p.status === 'invalid')
+      out.push(...p.problems)
+  for (const [name, was] of held) {
+    const p = now.states.get(name)
+    if (
+      was.status === 'approved' &&
+      (p?.status !== 'approved' || p.current !== was.current)
+    )
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
+        file: LOCK_FILE,
+        line: 1,
+        column: 1,
+      })
+  }
+  return out
+}
+
+/**
+ * Everything `buildSite` refuses before it writes, and what it compiled to find out; it writes nothing. The folder at `opts.out`
+ * is looked at only when given (`culm check` has no output to replace). The caller has checked that the project loaded.
+ */
+export async function buildPreflight(
+  project: Project,
+  opts?: { out?: string },
+): Promise<{
+  problems: Located[]
+  site: CompiledSite
+  hashes: Awaited<ReturnType<typeof media>>['hashes']
+  media: Awaited<ReturnType<typeof media>>['files']
+}> {
+  const { dir, loaded, registry } = project
+  const doc = loaded.doc!
+  const target = resolve(dir, opts?.out ?? project.config.out)
+  const problems: Located[] = []
+
+  // the folder build may clear is never the project folder or one that holds it
+  if (await outRefused(dir, target))
+    problems.push(
+      bad(
+        `The output folder "${target}" is, holds or lies inside the project folder or one of its source folders.`,
+      ),
+    )
+  if (opts?.out !== undefined && !problems.length && (await foreign(target)))
+    problems.push(foreignProblem(target))
+
+  problems.push(...slugProblems(doc, loaded))
+
+  // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
+  // differs on disk from the approval fails the build whether or not the site uses it.
+  problems.push(...(await packageDrift(dir, packagesOf(registry))))
+
+  const { files, refused, hashes } = await media(dir)
+  for (const [rel, why] of refused) problems.push(refusal(rel, why))
+  const site = compileSite(
+    doc,
+    siteOptions(project, hashes, loaded.data),
+    project.config.features?.llms === true ? { llms: true } : undefined,
+  )
+  problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
+  problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
+  return { problems, site, hashes, media: files }
+}
+
 /**
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
@@ -440,57 +513,13 @@ export async function buildSite(
         : [bad('The project could not be loaded.')],
     }
 
-  const problems: Located[] = []
-
-  // the folder build may clear is never the project folder or one that holds it
-  if (await outRefused(dir, target))
-    problems.push(
-      bad(
-        `The output folder "${target}" is, holds or lies inside the project folder or one of its source folders.`,
-      ),
-    )
-  if (!problems.length && (await foreign(target)))
-    problems.push(foreignProblem(target))
-
-  problems.push(...slugProblems(doc, loaded))
-
-  // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
-  // differs on disk from the approval fails the build whether or not the site uses it.
+  const {
+    problems,
+    site,
+    hashes,
+    media: media_,
+  } = await buildPreflight(project, { out: target })
   const held = packagesOf(registry)
-  // run again under the folder lock: a `culm add` can finish while the build waits for it
-  const packageDrift = async () => {
-    const now = await readPackages(dir)
-    const out: Located[] = [...now.problems]
-    for (const p of now.states.values())
-      if (p.status === 'changed' || p.status === 'invalid')
-        out.push(...p.problems)
-    for (const [name, was] of held) {
-      const p = now.states.get(name)
-      if (
-        was.status === 'approved' &&
-        (p?.status !== 'approved' || p.current !== was.current)
-      )
-        out.push({
-          code: 'POLICY_VIOLATION',
-          message: `The package "${name}" changed while the build was starting (loaded ${was.current}, now ${p?.current ?? 'gone'}); nothing was built.`,
-          file: LOCK_FILE,
-          line: 1,
-          column: 1,
-        })
-    }
-    return out
-  }
-  problems.push(...(await packageDrift()))
-
-  const { files: media_, refused, hashes } = await media(dir)
-  for (const [rel, why] of refused) problems.push(refusal(rel, why))
-  const site = compileSite(
-    doc,
-    siteOptions(project, hashes, loaded.data),
-    project.config.features?.llms === true ? { llms: true } : undefined,
-  )
-  problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
-  problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   if (problems.length) return { ok: false, problems }
   // the copied set; the hashed set adds each used font's font.json
   const sent = shipped(site.files, hashes)
@@ -523,7 +552,8 @@ export async function buildSite(
     let staging: string | undefined
     let backup: string | undefined
     try {
-      const late = await packageDrift()
+      // run again under the folder lock: a `culm add` can finish while the build waits for it
+      const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })
       const prefix = `.${basename(target)}-build-`

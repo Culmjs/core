@@ -432,6 +432,94 @@ test('check with no Chromium exits 2', async () => {
   assert.equal(r.code, 2)
   assert.match(r.err, /MEASUREMENT_INCOMPLETE/)
   assert.match(r.err, /CULM_CHROME/)
+  assert.doesNotMatch(r.err, /INVALID_DOCUMENT/)
+})
+
+/** Runs `check` on `dir` with a measure spy; what it printed, its exit code, and whether anything was measured. */
+async function checkAndSpy(dir: string) {
+  let measured = false
+  let err = ''
+  const code = await main(['check'], {
+    cwd: dir,
+    out: () => {},
+    err: s => void (err += s),
+    measure: (async () => {
+      measured = true
+      return { findings: [], measured: [], incomplete: [] }
+    }) as never,
+  })
+  return { code, err, measured }
+}
+
+/** Rewrites `pages/<page>.json` with `edit` applied to its text. */
+async function editPage(
+  dir: string,
+  page: string,
+  edit: (t: string) => string,
+) {
+  const file = join(dir, 'pages', `${page}.json`)
+  const t = await readFile(file, 'utf8')
+  assert.notEqual(edit(t), t)
+  await writeFile(file, edit(t))
+}
+
+test("check: a site whose every page is off fails with build's problem, before any browser", async () => {
+  const dir = await copyFixture('site-basic')
+  for (const page of ['home', 'about', 'menu'])
+    await editPage(dir, page, t => t.replace('"on": true', '"on": false'))
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /No page that is on has the slug "\/"/)
+  assert.equal(r.measured, false)
+  const b = await run(['build'], dir)
+  assert.equal(b.code, 1)
+  assert.match(b.err, /No page that is on has the slug "\/"/)
+})
+
+test('check: a site with no page at / fails as build does', async () => {
+  const dir = await copyFixture('site-basic')
+  await editPage(dir, 'home', t => t.replace('"slug": "/"', '"slug": "/home"'))
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /No page that is on has the slug "\/"/)
+  assert.equal(r.measured, false)
+  assert.equal((await run(['build'], dir)).code, 1)
+})
+
+test('check: a page on a path build writes fails before any browser', async () => {
+  const dir = await copyFixture('site-basic')
+  await editPage(dir, 'about', t =>
+    t.replace('"slug": "/about"', '"slug": "/assets"'),
+  )
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.equal(r.measured, false)
+  assert.equal((await run(['build'], dir)).code, 1)
+})
+
+test('check: an out folder inside a source folder fails before any browser', async () => {
+  const dir = await copyFixture('site-basic')
+  const file = join(dir, 'culm.json')
+  await writeFile(
+    file,
+    (await readFile(file, 'utf8')).replace(
+      '"out": "dist"',
+      '"out": "pages/dist"',
+    ),
+  )
+  const r = await checkAndSpy(dir)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /"out" must be a folder inside the project/)
+  assert.equal(r.measured, false)
+  assert.equal((await run(['build'], dir)).code, 1)
+})
+
+test('check: a folder at out that Culm did not write does not fail check', async () => {
+  const dir = await copyFixture('site-basic')
+  await mkdir(join(dir, 'dist'))
+  await writeFile(join(dir, 'dist/x.txt'), 'x')
+  const r = await run(['check', '--chrome', '/nonexistent/chrome'], dir)
+  assert.equal(r.code, 2)
 })
 
 test('check: a problem in the files is exit 1 before any browser is opened', async () => {
