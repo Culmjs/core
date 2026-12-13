@@ -1548,16 +1548,12 @@ test('a live holder keeps its lock fresh, so one that holds it past LOCK_STALE_M
   })
   await inLock
   const lockPath = join(dir, '.culm', 'lock')
-  for (let i = 0; i < 9; i++) {
-    t.mock.timers.tick(LOCK_STALE_MS / 3)
-    // let the refresh write land
-    for (let k = 0; k < 20; k++) await new Promise(setImmediate)
-  }
-  const { time } = JSON.parse(readFileSync(lockPath, 'utf8'))
-  assert.ok(
-    Date.now() - time < LOCK_STALE_MS,
-    `lock is ${Date.now() - time} ms old`,
-  )
+  for (let i = 0; i < 9; i++) t.mock.timers.tick(LOCK_STALE_MS / 3)
+  // the refreshes are file writes: wait for them in real time (setTimeout is not mocked)
+  const age = () => Date.now() - JSON.parse(readFileSync(lockPath, 'utf8')).time
+  for (let n = 0; n < 250 && age() >= LOCK_STALE_MS; n++)
+    await new Promise(r => setTimeout(r, 20))
+  assert.ok(age() < LOCK_STALE_MS, `lock is ${age()} ms old`)
   release()
   await holder
 })
