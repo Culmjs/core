@@ -766,12 +766,13 @@ test('a button that sets a gap writes its icon without a margin of its own; one 
   )
   assert.match(gapped, /<svg[^>]*style="flex:none"/)
   assert.ok(!gapped.includes('margin-inline'))
-  const after = html(
+  // a gap set only in another layer leaves the margin, so the icon and label never touch at the base layout
+  const other = html(
     btn({ ...props, iconAfter: true }, {
       style: { phone: { gap: 4 } },
     } as Partial<Node>),
   )
-  assert.ok(!after.includes('margin-inline'))
+  assert.match(other, /<svg[^>]*style="margin-inline-start:0\.5em;flex:none"/)
 })
 
 test('a link whose address fails urlOk is written without href', () => {
