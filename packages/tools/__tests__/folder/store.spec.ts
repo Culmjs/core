@@ -243,6 +243,51 @@ test('a commit marked blind is refused at a hand edit and writes nothing; unmark
   assert.ok(clean.ok, JSON.stringify(clean))
 })
 
+test('a blind commit on a folder with no history is refused over a hand edit named after it, and commits otherwise', async () => {
+  const blindOf = (store: SiteStore) =>
+    ({
+      ...store,
+      commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+        store.commit(s, { ...c, blind: true } as never),
+    }) as SiteStore
+  const ops = [set('a1', 'X', { page: 'about' })]
+  // nobody edited the folder since the number was named: a blind commit commits
+  const clean = await open(two())
+  const n0 = (await headOf(clean.store)).revision
+  const ok = await apply(
+    blindOf(clean.store),
+    clean.registry,
+    req(n0, 'a', ops),
+  )
+  assert.ok(ok.ok, JSON.stringify(ok))
+  // another reader named the number after a hand edit: the writer that never read it is refused, and writes nothing
+  for (const how of ['named', 'refused'] as const) {
+    const { dir, registry, store } = await open(two())
+    const first = (await headOf(store)).revision
+    hand(dir, 'One', 'Hand')
+    if (how === 'refused')
+      assert.equal(
+        codeOf(await apply(store, registry, req(first, 'x', ops))),
+        'REVISION_CONFLICT',
+      )
+    const named = (await headOf(store)).revision
+    assert.notEqual(named, first)
+    const refused = await apply(blindOf(store), registry, req(named, 'b', ops))
+    assert.equal(codeOf(refused), 'REVISION_CONFLICT', how)
+    assert.ok(!refused.ok && refused.problems[0]!.message.includes('read it'))
+    assert.ok(
+      !existsSync(join(dir, '.culm')) ||
+        !existsSync(join(dir, `.culm/revisions/${named}.json`)),
+    )
+    assert.ok(
+      readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'),
+    )
+    // the same write from a caller that read it commits
+    const read = await apply(store, registry, req(named, 'b', ops))
+    assert.ok(read.ok, JSON.stringify(read))
+  }
+})
+
 test('the base head named for a hand edit is applied on top of it', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision

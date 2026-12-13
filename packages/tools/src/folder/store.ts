@@ -37,6 +37,8 @@ const sameDoc = (a: SiteDocument, b: SiteDocument, lookChanged: boolean) => {
 
 export const KEPT_REVISIONS = 200
 export const LOCK_STALE_MS = 60_000
+/** Where a commit in flight records what it will rename, from before its first rename until the commit is done. */
+export const journalFile = (dir: string) => join(dir, '.culm', 'journal.json')
 
 /** The format of a revision record. A record with no `v` was written before the number, and is 1. */
 const REC_VERSION = 1
@@ -311,11 +313,13 @@ export async function fileStore(
   const now = options.now ?? Date.now
   const hook = (n: number) => options.after?.(n)
   const culm = join(dir, '.culm')
-  const journalPath = join(culm, 'journal.json')
+  const journalPath = journalFile(dir)
   /** The highest revision number this instance has reported or committed; a new history always starts above it. */
   let last = -1
   /** The number, and the files, that `head` reported for a folder with no history yet, until the first commit creates it. */
   let pending: { n: number; files: Record<string, string> } | undefined
+  /** Whether the files of that folder changed after a number was named for them: the number then names an edit nobody here has read, until the first commit records it. */
+  let editedFresh = false
   /** The number, and the files, that `head` named for a hand edit over revision `over`, until the next commit records it. A number names one set of files only: a later save is named anew. */
   let outside:
     { n: number; files: Record<string, string>; over: number } | undefined
@@ -324,6 +328,19 @@ export async function fileStore(
   /** Whether revision `n` holds `files` as far as this store named it. */
   const heldAs = (n: number, files: Record<string, string>) =>
     sameFiles(namedFor.get(n) ?? files, files)
+  /** What a blind commit over a hand edit gets. */
+  const unreadEdit: Refusal = {
+    ok: false,
+    code: 'REVISION_CONFLICT',
+    problems: [
+      {
+        code: 'REVISION_CONFLICT',
+        message:
+          'The folder was changed outside this session since it was read. Nothing was written; read it (describe or find), then write from that revision.',
+        path: 'baseRevision',
+      },
+    ],
+  }
   const seen = (n: number) => (last = Math.max(last, n))
   const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
 
@@ -677,8 +694,10 @@ export async function fileStore(
       }
       // a file changed since this number was named (culm.json by the limits op, or a hand edit): name the next one, as commit expects
       const files = hashes(mineOf(loaded))
-      if (!pending || !sameFiles(files, pending.files))
+      if (!pending || !sameFiles(files, pending.files)) {
+        if (pending) editedFresh = true
         pending = { n: fresh(), files }
+      }
       namedFor.set(pending.n, files)
       seen(pending.n)
       return { revision: pending.n, doc: loaded.doc, ...readSet }
@@ -803,11 +822,15 @@ export async function fileStore(
           // the files changed since `head` reported this number: the same rule as for a later revision
           if (pending && !sameFiles(f, pending.files)) {
             pending = undefined
+            editedFresh = true
             return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
           }
+          // a caller that never read this edit must not write over it, as for a folder with history
+          if (c.blind && editedFresh) return end<Refusal>(unreadEdit)
           head = pending?.n ?? fresh()
           await record(head, mine, 'culm')
           pending = undefined
+          editedFresh = false
         } else {
           head = st.revision
           const f = hashes(mine)
@@ -817,19 +840,7 @@ export async function fileStore(
             !heldAs(st.revision, f) ||
             st.rec.by === 'outside'
           // a caller that never read this edit must not write over it, even when a later try names the edit again
-          if (c.blind && hand)
-            return end<Refusal>({
-              ok: false,
-              code: 'REVISION_CONFLICT',
-              problems: [
-                {
-                  code: 'REVISION_CONFLICT',
-                  message:
-                    'The folder was changed outside this session since it was read. Nothing was written; read it (describe or find), then write from that revision.',
-                  path: 'baseRevision',
-                },
-              ],
-            })
+          if (c.blind && hand) return end<Refusal>(unreadEdit)
           if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
             named = outside?.over === st.revision ? outside : undefined
             outside = undefined
