@@ -888,7 +888,7 @@ export function createMcpServer(o: McpOptions): Server {
         operations: 200,
         requestChars: 1_000_000,
       })
-      // the guide is served here once: `fit` counts it but trims only the outline, then the pages
+      // the guide is served here once: `fit` counts it but trims only the outline, then the pages, then the block list
       if (compact) {
         const { doc } = readable(h)
         return reply(
