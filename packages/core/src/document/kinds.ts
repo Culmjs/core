@@ -244,7 +244,7 @@ const container = (
   ...o,
 })
 
-/** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest, and the compiler marks these. */
+/** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest; the compiler's `ROW_ATTR` marks these, and a test holds the two together. */
 export const ROW_FILLED: Readonly<Record<string, readonly string[]>> = {
   image: ['src'],
   button: ['label', 'link'],

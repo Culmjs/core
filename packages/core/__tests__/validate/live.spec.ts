@@ -1153,6 +1153,52 @@ test("a live list's row refuses its own state and a trigger that sets state", ()
   assert.deepEqual(found(site([free])), [])
 })
 
+test("a live list's row refuses a trigger the page scripts wire only at load; a value trigger is accepted", () => {
+  const rowWith = (on: object[]) => {
+    const btn = { ...node('r', 'button'), props: { label: 'x' }, on } as Node
+    const list = liveList({ children: [node('row', 'column', [btn])] })
+    const wrap = {
+      ...node('wrap', 'box', [list]),
+      state: [{ name: 'pane', values: 'on-off', initial: 'off' }],
+    } as Node
+    const layer = {
+      ...node('dlg', 'column'),
+      props: { layer: 'dialog' },
+    } as Node
+    const video = {
+      ...node('v', 'video'),
+      props: { assetId: 'img1' },
+    } as Node
+    return site([wrap, text('other', 'x'), layer, video], {
+      values: [TOKEN, THEME],
+    })
+  }
+  const click = (d: object) => [{ on: 'click', do: d }]
+  const refusedAs = (d: object, verb: string) => {
+    const ps = validateSite(rowWith(click(d)), reg)
+    assert.deepEqual(
+      ps.map(p => [p.code, p.nodeId, p.path]),
+      [[UNSUPPORTED, 'r', 'on.0']],
+      verb,
+    )
+    assert.match(ps[0]!.message, new RegExp(`trigger in a row \\(${verb}\\)`))
+    assert.match(ps[0]!.message, /use the row's link for navigation/)
+  }
+  refusedAs({ goTo: { page: '/' } }, 'goTo')
+  refusedAs({ open: 'dlg' }, 'open')
+  refusedAs({ close: 'dlg' }, 'close')
+  refusedAs({ scrollTo: 'other' }, 'scrollTo')
+  refusedAs({ play: 'v' }, 'play')
+  refusedAs({ pause: 'v' }, 'pause')
+  refusedAs({ set: 'pane', to: 'on' }, 'set')
+  for (const d of [{ value: 'theme', to: 'b' }, { clear: 'theme' }])
+    assert.deepEqual(
+      found(rowWith(click(d))).filter(([, id]) => id === 'r'),
+      [],
+      JSON.stringify(d),
+    )
+})
+
 test('a component used inside a live row is refused on the authored node', () => {
   const comp = {
     id: 'pic',
@@ -1214,4 +1260,24 @@ test('a site value bound to a prop the page never updates is refused; a text run
   assert.deepEqual(found(withTheme(use, { components: [comp('label')] })), [
     [UNSUPPORTED, 'u', 'bind.words'],
   ])
+})
+
+test('a site value bound to a run address or to a code run is refused', () => {
+  const val = { from: 'value', field: 'theme' }
+  const runs = (level: string, r: object) =>
+    site([text('t', '', { props: { level, runs: [r] } } as never)], {
+      values: [TOKEN, THEME],
+    })
+  assert.deepEqual(found(runs('p', { text: 'x', bindHref: val })), [
+    [UNSUPPORTED, 't', 'props.runs'],
+  ])
+  assert.deepEqual(found(runs('code', { text: '', bind: val })), [
+    [UNSUPPORTED, 't', 'props.runs'],
+  ])
+  assert.match(
+    validateSite(runs('code', { text: '', bind: val }), reg)[0]!.message,
+    /reads a site value into "text", but the page sets it once/,
+  )
+  // a paragraph's words from a value stay accepted
+  assert.deepEqual(found(runs('p', { text: '', bind: val })), [])
 })

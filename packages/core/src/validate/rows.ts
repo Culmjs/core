@@ -20,7 +20,21 @@ const ROW_CONDITION =
 const ROW_CODE =
   'This code block shows a field of the row, but a live list writes row fields into paragraph text only, so the code would stay empty. Use a paragraph for the field.'
 const ROW_STATE =
-  'A live list copies its row after the page scripts have run, so a row cannot hold its own state or a state-changing trigger. Move the state to a block outside the list.'
+  'A live list copies its row after the page scripts have run, so a row cannot hold its own state. Move the state to a block outside the list.'
+/** The trigger verbs of `data-s-on` that the list tools do not own (a list action in a row is refused by `checkComposedLive`). */
+const WIRED_ONCE = [
+  'set',
+  'toggle',
+  'step',
+  'goTo',
+  'scrollTo',
+  'open',
+  'close',
+  'play',
+  'pause',
+]
+const rowTrigger = (verb: string) =>
+  `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
 const rowBind = (k: string) =>
   `This block binds "${k}" to a field of the row, but a live list fills only a button's label and link, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const valueBind = (k: string) =>
@@ -42,6 +56,22 @@ export function checkComposedRows(
         key,
         UC,
       )
+    // a run's address from a value is fixed at build, and a code run has no mark for one
+    for (const { w } of t.entries) {
+      const p = isObj(w.props) ? w.props : {}
+      if (Array.isArray(p.runs))
+        for (const r of p.runs as unknown[])
+          if (isObj(r)) {
+            if (isObj(r.bindHref) && r.bindHref.from === 'value')
+              add(c, w, valueBind('link'), 'props.runs', UC)
+            else if (
+              p.level === 'code' &&
+              isObj(r.bind) &&
+              r.bind.from === 'value'
+            )
+              add(c, w, valueBind('text'), 'props.runs', UC)
+          }
+    }
     // a value on a prop only a text run keeps current is frozen at its initial: a use's prop is judged by the part it fills
     for (const { w } of t.entries)
       for (const [k, ref] of Object.entries(isObj(w.bind) ? w.bind : {})) {
@@ -99,8 +129,9 @@ export function checkComposedRows(
         if (Array.isArray(w.on))
           w.on.forEach((x, i) => {
             const d = isObj(x) ? x.do : undefined
-            if (isObj(d) && ('set' in d || 'toggle' in d || 'step' in d))
-              say(w, ROW_STATE, `on.${i}`)
+            // what the states script wires once at load; value, clear and load go to the live script, which scans each copy
+            const verb = isObj(d) ? WIRED_ONCE.find(v => v in d) : undefined
+            if (verb) say(w, rowTrigger(verb), `on.${i}`)
           })
       }
       const list = w.live !== undefined && w.repeat !== undefined && own(w)

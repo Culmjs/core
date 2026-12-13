@@ -277,7 +277,10 @@ test('every row binding is marked in the template or refused by validation', () 
       }
       const doc = withApp([list])
       const refused = validateSite(doc, registry).some(
-        p => p.nodeId === 'b' && p.path === `bind.${key}`,
+        p =>
+          p.nodeId === 'b' &&
+          p.path === `bind.${key}` &&
+          p.code === 'UNSUPPORTED_CAPABILITY',
       )
       if (refused) continue
       const tpl = /<template>(.*)<\/template>/s.exec(compile(doc).html)![1]!
