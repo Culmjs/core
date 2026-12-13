@@ -799,16 +799,13 @@ export function createMcpServer(o: McpOptions): Server {
     const s = await o.snapshot({ revision: h.revision, doc: h.doc })
     return 'problems' in s ? fail(s.problems) : s
   }
+  const readOf = (h: { revision: number; readStamp?: string }) => ({
+    n: h.revision,
+    ...(h.readStamp !== undefined ? { stamp: h.readStamp } : {}),
+  })
   const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
-    if (reading)
-      lastRead =
-        'revision' in h
-          ? {
-              n: h.revision,
-              ...(h.readStamp !== undefined ? { stamp: h.readStamp } : {}),
-            }
-          : undefined
+    if (reading) lastRead = 'revision' in h ? readOf(h) : undefined
     return 'problems' in h ? fail(h.problems) : h
   }
   /** The head as an agent reads it. */
@@ -886,9 +883,14 @@ export function createMcpServer(o: McpOptions): Server {
     (a: Obj, snapshot?: Head, ordered?: OrderedWrite) => Promise<Result>
   > = {
     async describe(a) {
-      const read = lastRead
-      const h = await headOf(true)
+      const h = await headOf()
       if ('content' in h) return h
+      // counted as a read once the reply is whole, so a describe that fails or is refused leaves the marker as it was; a read that
+      // completed meanwhile is later than this head, and its marker stands
+      const before = lastRead
+      const mark = () => {
+        if (lastRead === before) lastRead = readOf(h)
+      }
       if (a.example !== undefined) {
         if (
           typeof a.example !== 'string' ||
@@ -897,6 +899,7 @@ export function createMcpServer(o: McpOptions): Server {
           return fail([
             bad(`Choose ${Object.keys(examples).join(', ')}.`, 'example'),
           ])
+        mark()
         return reply({
           revision: h.revision,
           example: a.example,
@@ -910,10 +913,8 @@ export function createMcpServer(o: McpOptions): Server {
       }))
       // the raw head, never the redacted one: the snapshot is of the document that was read
       const snap = await snapshotOf(h)
-      if (snap && 'content' in snap) {
-        lastRead = read // a read the snapshot refused as stale does not count
-        return snap
-      }
+      if (snap && 'content' in snap) return snap
+      mark()
       const css = (snap ? snap.limits : o.limits)?.css
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
