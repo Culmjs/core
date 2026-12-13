@@ -1,16 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { Problem, SiteDocument } from '@culmjs/core'
+import type { Problem, Registry, SiteDocument } from '@culmjs/core'
+import { canonicalJson } from '@culmjs/core/internal/projection'
 import type { Allow } from '@culmjs/core/ops'
-import { buildFiles, buildSite } from '../build/bundle.ts'
-import { readAsset } from '../folder/files.ts'
+import { buildSite, staleRead, usedPackages } from '../build/bundle.ts'
+import { media, readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
 import { editFile, parseFile } from '../folder/jsonc.ts'
 import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
+import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
+import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
-import { fileStore } from '../folder/store.ts'
+import { packagesOf } from '../packages/view.ts'
+import { commitMark, fileStore } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
   opaquePackages,
@@ -19,18 +23,93 @@ import {
 } from '../packages/agent.ts'
 import { isObj } from '../shared.ts'
 import { lockPackages, protect, toolsOnGuard } from './protect.ts'
+import type { FolderSnapshot } from './snapshot.ts'
+
+/** Whether two reads list the same files, in the same order, with the same bytes. */
+const same = (
+  a: { path: string; sha256: string }[],
+  b: { path: string; sha256: string }[],
+) =>
+  a.length === b.length &&
+  a.every((f, i) => f.path === b[i]!.path && f.sha256 === b[i]!.sha256)
+
+/** The sources culm.json binds a package to, as one comparable text; none, and an empty object, are the same. */
+const boundTo = (c: Project, name: string) => {
+  const sources = c.config.packages?.[name]?.sources
+  return sources && Object.keys(sources).length ? canonicalJson(sources) : ''
+}
+
+/** Whether the registry gives a package's islands the trust a person's culm.json asked for. */
+const trustedIn = (registry: Registry, name: string) =>
+  registry.islands().some(i => i.plugin === name && i.trusted === true)
+
+/**
+ * The first package the head document uses, by the project a session began with or the one it reads now, that is no longer as it
+ * was: its files, its approval, the sources culm.json binds it to, or its `trusted`. The registry stamps `trusted` on the package's islands,
+ * and the build identity hashes each drawn island, so a flip changes what measure and render see and what `build` names, framed or not. A package the site does not use can change and be approved without a word.
+ */
+const packageDrift = (
+  doc: SiteDocument,
+  began: Project,
+  now: Project,
+): Problem | undefined => {
+  const was = packagesOf(began.registry)
+  const is = packagesOf(now.registry)
+  const used = new Set([
+    ...usedPackages(doc, began.loaded, began.registry, was),
+    ...usedPackages(doc, now.loaded, now.registry, is),
+  ])
+  for (const name of [...used].sort()) {
+    const a = was.get(name)
+    const b = is.get(name)
+    if (
+      a?.status === b?.status &&
+      a?.current === b?.current &&
+      boundTo(began, name) === boundTo(now, name) &&
+      trustedIn(began.registry, name) === trustedIn(now.registry, name)
+    )
+      continue
+    // the messages are cut to 220 characters in a write's reply: the package and the next step lead, and no fingerprint is in them
+    return {
+      code: 'POLICY_VIOLATION',
+      message:
+        b && b.status !== 'approved'
+          ? `The package "${name}" is no longer as approved. Nothing was done; run culm approve ${name}, then start the MCP server again (a host builds its options again).`
+          : `The package "${name}" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.`,
+    }
+  }
+  return undefined
+}
+
+/** The folder's text files and packages as one fingerprint. */
+const textOf = async (cwd: string) => {
+  const { files, refused } = await readFolder(cwd)
+  return `${folderFingerprint(files, refused)}:${(await readPackages(cwd)).key}`
+}
 
 /**
  * The options `culm mcp` serves a folder with. The map and the data are read again whenever the store reads the folder, so a later
  * change, by a batch or by hand, is located and used as it is now. With `where.local` it is what `culm mcp` serves; without, the caller is remote and `mayTurnToolsOn` is never read.
  */
-export async function folderMcpOptions(
+export function folderMcpOptions(
   cwd: string,
   project: Project,
   executable?: string,
   fetchOptions?: FetchOptions,
   // remote unless said otherwise: a caller that forgets the flag must not get the person's setting honoured
   where: { local?: true } = {},
+) {
+  return folderMcpOptionsWith(cwd, project, executable, fetchOptions, where)
+}
+
+/** `folderMcpOptions` with a pause between the reads of a snapshot, as the store's `after` is for a commit's steps; for tests, and not exported from the package. */
+export async function folderMcpOptionsWith(
+  cwd: string,
+  project: Project,
+  executable: string | undefined,
+  fetchOptions: FetchOptions | undefined,
+  where: { local?: true } = {},
+  between?: (step: 'project' | 'media') => Promise<void>,
 ) {
   const { loaded } = project
   let map = loaded.map
@@ -71,10 +150,13 @@ export async function folderMcpOptions(
     return packageLock(op, doc, head)
   }
   let data = loaded.data
+  /** What the store read for each head it handed out, so a request that holds a head's document gets the files that document was read from. */
+  const reads = new WeakMap<SiteDocument, Loaded>()
   const store = await fileStore(cwd, project.registry, {
     onHead(now) {
       map = now.map
       data = now.data
+      if (now.doc) reads.set(now.doc, now)
       if (now.doc) authored = packageNames(now.doc, now.map)
       // Installed plugins and their registry are fixed for this MCP session.
       // A later opt-out must not leave that registry's GPU grant usable.
@@ -117,16 +199,53 @@ export async function folderMcpOptions(
     cwd,
     images: project.config.images,
     executable,
-    // the files `culm build` hashes, read for each measure: the build identity of the document measured, with the held fonts it measured (read afresh when none is given)
-    files: async (
-      doc: SiteDocument,
-      held?: Awaited<ReturnType<typeof readHeld>>,
-    ) =>
-      buildFiles(
-        { ...project, held: held ?? (await readHeld(cwd)) },
-        doc,
-        data,
-      ),
+    // one read of the folder for a head: what a measure, a render, a describe and a build work from, so they cannot see two states of it
+    async snapshot(h: {
+      revision: number
+      doc: SiteDocument
+    }): Promise<FolderSnapshot | { problems: Problem[] }> {
+      const read = reads.get(h.doc)
+      // the ceilings that revision was judged with, read before the files: a culm.json changed since is a stale read below
+      const limits = await store.limitsAt?.('site', h.revision)
+      // The reads take no lock. A commit that renames files while they run can show the same half-written set to the head read and to
+      // these: the commit's mark, taken before the first read and after the last, refuses that (its journal is there, or its head moved).
+      // A person's save does not go through the store, so the text files and the media are also read before the project and again
+      // after it, and the project is the folder as it was only if the second read finds both as the first did.
+      const marked = await commitMark(cwd)
+      const text = await textOf(cwd)
+      const first = (await media(cwd)).hashes
+      const now = await openProject(cwd)
+      await between?.('project')
+      const { hashes } = await media(cwd)
+      await between?.('media')
+      // the files this head was read from, and the files as they are now, must be the same set; a head of a store the caller swapped in
+      // was not read by this one, so it has no read to compare and the project as just read stands for it
+      // shortcut: a save that puts every byte back is not seen, and neither is a commit that failed after some renames and was rolled back wholly between the marks
+      if (
+        (read && !same(read.files, now.loaded.files)) ||
+        !same(first, hashes) ||
+        text !== (await textOf(cwd)) ||
+        // a commit that wrote its journal, or finished (the head moved), while the reads ran
+        marked === undefined ||
+        marked !== (await commitMark(cwd))
+      )
+        return { problems: [staleRead] }
+      // the registry and the head's document were built from the packages as they were when this session began: a package changed
+      // (or approved) since would be measured with its old pieces and named by its new files
+      const drift = packageDrift(h.doc, project, now)
+      if (drift) return { problems: [drift] }
+      const css = limits ?? now.config.limits
+      return {
+        revision: h.revision,
+        doc: h.doc,
+        data: (read ?? now.loaded).data,
+        ...(css ? { limits: css } : {}),
+        ...(now.config.favicon ? { favicon: now.config.favicon } : {}),
+        held: now.held,
+        hashes,
+        project: now,
+      }
+    },
     // a Google family or generated image a batch names is fetched once into fonts/ or assets/gen/ (hosts are a parameter for fake tests)
     fetch: (
       ops: unknown[],
@@ -158,6 +277,7 @@ export async function folderMcpOptions(
         readStamp?: string
         saw?: string
       },
+      blind?: true,
     ) {
       let bad = false
       const key = `limits-${randomUUID()}`
@@ -165,6 +285,7 @@ export async function folderMcpOptions(
         expected: h.revision,
         ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
         ...(h.saw !== undefined ? { saw: h.saw } : {}),
+        ...(blind ? { blind } : {}),
         doc: h.doc,
         key,
         request: key,
@@ -210,15 +331,16 @@ export async function folderMcpOptions(
             ]),
       }
     },
-    ...(project.config.limits ? { limits: project.config.limits } : {}),
-    ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
     assets: (p: string) => readAsset(cwd, p),
     // a problem the store already located stays as it is
     locate: <P extends Problem>(p: P): P =>
       (p as { file?: string }).file ? p : (map.locateProblem(p) as P),
     pageFile: (id: string) => map.pageFile(id),
-    // the folder may have changed since the server started
-    build: async () => buildSite(await openProject(cwd)),
+    // a request's snapshot is what is built; with none, the folder as it is now
+    build: async (s?: FolderSnapshot) =>
+      s
+        ? buildSite(s.project, undefined, { hashes: s.hashes })
+        : buildSite(await openProject(cwd)),
     // copies the package and returns its facts; nothing the agent can reach approves it. Fetching runs with the host's network and npm
     // credentials, so only a local caller gets it; for a remote one the tool is not offered
     ...(where.local

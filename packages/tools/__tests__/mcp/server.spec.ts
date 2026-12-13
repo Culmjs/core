@@ -553,6 +553,34 @@ test('build with a build function returns a summary of the manifest, or its prob
   assert.equal(bad.json.problems[0].message, 'no')
 })
 
+test('build on a host whose head throws still builds, as it did before the snapshot', async () => {
+  const manifest: Manifest = {
+    schemaVersion: 1,
+    pages: [{ id: 'home', path: 'index.html' }],
+    scripts: [],
+    styles: [],
+  }
+  const store = memoryStore({ s: base() })
+  store.head = async () => {
+    throw new Error('the host cannot read its head')
+  }
+  let given: unknown = 'not called'
+  const { call } = await connect(
+    base(),
+    {
+      build: async s => {
+        given = s
+        return { ok: true, manifest }
+      },
+    },
+    store,
+  )
+  const r = await call('build')
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.equal(given, undefined)
+  assert.deepEqual(r.json.pages, manifest.pages)
+})
+
 test('plan accepts what apply accepts: an older head is migrated first', async () => {
   const old = { ...base(), schemaVersion: 1 } as unknown as SiteDocument
   const op = { op: 'setText', tree: T, id: 't1', text: 'Two' }
@@ -1041,10 +1069,11 @@ test("find's tool entry holds no words of a package: a field inside one of its c
 test('a write after a hand edit and a second describe is not refused', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const start = (await call('describe')).json.revision
   // a folder with a history: the first write creates it
@@ -1071,10 +1100,12 @@ test('a write after a hand edit and a second describe is not refused', async () 
 // D2: an agent may move the CSS ceiling in culm.json, and nothing else about limits
 test('the limits op moves limits.css in culm.json, keeps its comments and is the next revision', async () => {
   const dir = await copyFixture('site-basic')
-  const options = {
-    ...(await folderMcpOptions(dir, await openProject(dir))),
-    jsonOps: true,
-  }
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    {
+      jsonOps: true,
+    },
+  )
   const call = await connectClient(createMcpServer(options))
   // a folder with a history: the first write creates it
   const first = await call('write', {
@@ -1097,7 +1128,7 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   const d = (await call('describe')).json
   assert.equal(w.json.revision, d.revision)
   // the server reads the new ceiling from here, and so does a server opened on the folder afterwards
-  assert.equal(options.limits?.css, 24000)
+  assert.equal(d.ceilings.page.css, 24000)
   const reopened = await connectClient(
     createMcpServer(await folderMcpOptions(dir, await openProject(dir))),
   )
@@ -1120,14 +1151,97 @@ test('the limits op moves limits.css in culm.json, keeps its comments and is the
   })
 })
 
+/** A browser that loads any page and finds nothing wrong with it: the findings are the compile's. */
+const calmBrowser = () => {
+  const page = {
+    close: async () => {},
+    blocked: [] as string[],
+    errors: [] as string[],
+    setViewport: async () => {},
+    setScheme: async () => {},
+    setReducedMotion: async () => {},
+    setTouch: async () => {},
+    pointer: async () => {},
+    tab: async () => {},
+    setScripts: async () => {},
+    unblock: async () => {},
+    answer: async () => {},
+    goto: async () => ({ ok: true }),
+    screenshot: async () => new Uint8Array(),
+    evaluate: async (expr: string) => {
+      const m = /\)\(document, window, (\d+)\)$/.exec(expr)
+      if (m) return { width: +m[1]!, docWidth: +m[1]!, nodes: [], wide: [] }
+      return expr.includes('fonts.ready') ? true : []
+    },
+  }
+  return {
+    version: 'Fake/1',
+    newPage: async () => page,
+    close: async () => {},
+  } as never
+}
+
+// site-basic's home page is 2,945 B of CSS, its menu page 2,842 B and its about page less: 2944 puts one page over, and only that one
+test('lowering the CSS limit marks one finding new and raising it back marks it fixed', async () => {
+  const dir = await copyFixture('site-basic')
+  const open = async () =>
+    connectClient(
+      createMcpServer(
+        Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+          jsonOps: true,
+          browser: calmBrowser(),
+        }),
+      ),
+    )
+  const call = await open()
+  // a client that never sends a limits op: it started with the ceiling the file had then
+  const other = await open()
+  const first = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const r = first.json.revision as number
+  const low = await call('write', {
+    baseRevision: r,
+    ops: [{ op: 'limits', css: 2944 }],
+    measure: true,
+  })
+  assert.equal(low.error, false, JSON.stringify(low.json))
+  const news = (j: { findings: { new?: true; check: string }[] }) =>
+    j.findings.filter(f => f.new)
+  assert.equal(news(low.json.measure).length, 1, JSON.stringify(low.json))
+  assert.equal(news(low.json.measure)[0].check, 'invalid')
+  assert.equal(low.json.measure.fixed.length, 0)
+  const own = await other('measure', { since: r })
+  assert.equal(own.error, false, JSON.stringify(own.json))
+  assert.deepEqual(
+    news(own.json).map(f => f.check),
+    ['invalid'],
+  )
+  const high = await call('write', {
+    baseRevision: low.json.revision,
+    ops: [{ op: 'limits', css: 16000 }],
+    measure: true,
+  })
+  assert.equal(high.error, false, JSON.stringify(high.json))
+  assert.equal(high.json.measure.fixed.length, 1, JSON.stringify(high.json))
+  assert.equal(news(high.json.measure).length, 0)
+  const again = await other('measure', { since: low.json.revision })
+  assert.equal(again.json.fixed.length, 1, JSON.stringify(again.json))
+  assert.equal(news(again.json).length, 0)
+})
+
 test('after a second limits op, or a limits op after a hand edit, the write at the revision the reply named is taken', async () => {
   const open = async () => {
     const dir = await copyFixture('site-basic')
     const call = await connectClient(
-      createMcpServer({
-        ...(await folderMcpOptions(dir, await openProject(dir))),
-        jsonOps: true,
-      }),
+      createMcpServer(
+        Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+          jsonOps: true,
+        }),
+      ),
     )
     const first = await call('write', {
       baseRevision: (await call('describe')).json.revision,
@@ -1170,10 +1284,11 @@ test('after a second limits op, or a limits op after a hand edit, the write at t
 test('each limits op is a recorded revision of its own, so an op from an earlier reply is refused', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const first = await call('write', {
     baseRevision: (await call('describe')).json.revision,
@@ -1200,10 +1315,11 @@ test('each limits op is a recorded revision of its own, so an op from an earlier
 test('a second hand save before describe is the one a write is judged against', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const first = await call('write', {
     baseRevision: (await call('describe')).json.revision,
@@ -1230,10 +1346,12 @@ test('a second hand save before describe is the one a write is judged against', 
 
 test('a read counts for its own session: another session reading the hand save does not stand for it', async () => {
   const dir = await copyFixture('site-basic')
-  const options = {
-    ...(await folderMcpOptions(dir, await openProject(dir))),
-    jsonOps: true,
-  }
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    {
+      jsonOps: true,
+    },
+  )
   const a = await connectClient(createMcpServer(options))
   const b = await connectClient(createMcpServer(options))
   const first = await a('write', {
@@ -1262,10 +1380,11 @@ test('a read counts for its own session: another session reading the hand save d
 test('a hand save the agent never read, made before its limits op, refuses the op and is kept', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const first = await call('write', {
     baseRevision: (await call('describe')).json.revision,
@@ -1300,10 +1419,11 @@ test('a hand save the agent never read, made before its limits op, refuses the o
   // a folder with no history: the second save moves the number before the limits op
   const fresh = await copyFixture('site-basic')
   const c2 = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(fresh, await openProject(fresh))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(fresh, await openProject(fresh)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const f2 = join(fresh, 'pages/home.json')
   writeFileSync(f2, readFileSync(f2, 'utf8').replace('"intro"', '"intro" '))
@@ -1318,13 +1438,141 @@ test('a hand save the agent never read, made before its limits op, refuses the o
   assert.equal(l2.json.problems[0].code, 'REVISION_CONFLICT')
 })
 
+/** Two sessions on one folder, and a way to edit a page by hand. */
+const twoSessions = async () => {
+  const dir = await copyFixture('site-basic')
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    { jsonOps: true },
+  )
+  const a = await connectClient(createMcpServer(options))
+  const b = await connectClient(createMcpServer(options))
+  const file = join(dir, 'pages/home.json')
+  const save = (from: string, to: string) =>
+    writeFileSync(file, readFileSync(file, 'utf8').replace(from, to))
+  const mine = async () => {
+    const first = await a('write', {
+      baseRevision: (await a('describe')).json.revision,
+      page: 'home',
+      ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+    })
+    assert.equal(first.error, false, JSON.stringify(first.json))
+    return first.json.revision as number
+  }
+  return { dir, a, b, file, save, mine }
+}
+const edit2 = (base: number, text: string) => ({
+  baseRevision: base,
+  page: 'home',
+  ops: [{ op: 'update', id: 'intro', text }],
+})
+
+test('a describe whose snapshot was refused does not count as a read of the hand edit', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    { jsonOps: true },
+  )
+  const real = options.snapshot!
+  let stale = false
+  options.snapshot = async h =>
+    stale
+      ? {
+          problems: [
+            {
+              code: 'REVISION_CONFLICT',
+              message: 'The folder changed while it was read; run it again.',
+            },
+          ],
+        }
+      : real(h)
+  const a = await connectClient(createMcpServer(options))
+  const first = await a('write', {
+    baseRevision: (await a('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const file = join(dir, 'pages/home.json')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('Mine', 'By hand'))
+  stale = true
+  const refused = await a('describe')
+  assert.equal(refused.error, true, JSON.stringify(refused.json))
+  stale = false
+  const n = first.json.revision as number
+  const blind = await a('write', edit2(n + 1, 'After'))
+  assert.equal(blind.error, true, JSON.stringify(blind.json))
+  assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.equal((await a('describe')).json.revision, n + 1)
+  const ok = await a('write', edit2(n + 1, 'After'))
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+})
+
+test('a session that never read a hand edit cannot write over it; a retry from a new session that read it commits', async () => {
+  const { a, b, file, save, mine } = await twoSessions()
+  const n = await mine()
+  save('Mine', 'By hand')
+  const blind = await a('write', edit2(n + 1, 'After'))
+  assert.equal(blind.error, true, JSON.stringify(blind.json))
+  assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  // the first problem says what to do
+  assert.match(blind.json.problems[0].message, /read it \(describe or find\)/)
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.ok(!JSON.stringify(blind.json).includes('send the same write'))
+  assert.equal((await b('describe')).json.revision, n + 1)
+  const ok = await b('write', edit2(n + 1, 'After'))
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+  assert.match(readFileSync(file, 'utf8'), /After/)
+})
+
+test("a hand edit recorded by another session's commit still needs a read in this one", async () => {
+  const { dir, a, b, file, save, mine } = await twoSessions()
+  const n = await mine()
+  save('Mine', 'By hand')
+  assert.equal((await b('describe')).json.revision, n + 1)
+  // a second save of a file the history does not hold keeps the number but changes what B read
+  const menu = join(dir, 'data/menu.json')
+  writeFileSync(menu, readFileSync(menu, 'utf8') + '\n')
+  // B's commit records the edit as outside, then refuses: the record is now the head
+  const lost = await b('write', edit2(n + 1, 'B'))
+  assert.equal(lost.error, true, JSON.stringify(lost.json))
+  assert.equal(lost.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.ok(existsSync(join(dir, `.culm/revisions/${n + 1}.json`)))
+  // A never read it, and the head is a record of the edit, not a revision of A's
+  const blind = await a('write', edit2(n + 1, 'A'))
+  assert.equal(blind.error, true, JSON.stringify(blind.json))
+  assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.equal((await a('describe')).json.revision, n + 1)
+  const ok = await a('write', edit2(n + 1, 'A'))
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+})
+
+test('the limits op from a session that never read a hand edit is refused', async () => {
+  const { a, file, save, mine } = await twoSessions()
+  const n = await mine()
+  save('Mine', 'By hand')
+  const before = readFileSync(join(file, '../../culm.json'), 'utf8')
+  const l = await a('write', {
+    baseRevision: n + 1,
+    ops: [{ op: 'limits', css: 31000 }],
+  })
+  assert.equal(l.error, true, JSON.stringify(l.json))
+  assert.equal(l.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.ok(!JSON.stringify(l.json).includes('send the same write'))
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.equal(readFileSync(join(file, '../../culm.json'), 'utf8'), before)
+})
+
 test('the limits op on a folder with no history names the next revision, and the next page write takes it', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const r = (await call('describe')).json.revision as number
   const w = await call('write', {
@@ -1345,10 +1593,11 @@ test('the limits op on a folder with no history names the next revision, and the
 test("the limits op is written alone, and removing a ceiling or touching depth or appScripts is a person's change", async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, await openProject(dir))),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+        jsonOps: true,
+      }),
+    ),
   )
   const r = (await call('describe')).json.revision as number
   const before = readFileSync(join(dir, 'culm.json'), 'utf8')

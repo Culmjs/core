@@ -18,12 +18,14 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Registry, SiteDocument } from '@culmjs/core'
+import type { Limits, Registry, SiteDocument } from '@culmjs/core'
 import type { ApplyResult, SiteStore } from '@culmjs/core/ops'
 import { loadFiles, loadFolder, readFolder } from './load.ts'
 import type { Loaded } from './load.ts'
-import type { Located } from './plugins.ts'
+import { readLimits, type Located } from './plugins.ts'
+import { parseFile } from './jsonc.ts'
 import { fileEdits } from './write.ts'
+import { isObj } from '../shared.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
 
@@ -35,6 +37,22 @@ const sameDoc = (a: SiteDocument, b: SiteDocument, lookChanged: boolean) => {
 
 export const KEPT_REVISIONS = 200
 export const LOCK_STALE_MS = 60_000
+/** Where a commit in flight records what it will rename, from before its first rename until the commit is done. */
+export const journalFile = (dir: string) => join(dir, '.culm', 'journal.json')
+/**
+ * What a reader takes before and after its reads to know that no commit touched the folder between them, or undefined while a commit's
+ * journal is present. A commit writes its journal before it renames a file, writes the head (`.culm/head`, which a first commit
+ * creates) before it removes the journal, and holds the lock throughout: a commit that began or ended between two marks left the
+ * journal at one of them or changed the head. shortcut: a commit that failed after some renames and was rolled back, entirely between
+ * two marks, leaves the same mark and is not seen.
+ */
+export const commitMark = async (dir: string) =>
+  (await access(journalFile(dir)).then(
+    () => true,
+    () => false,
+  ))
+    ? undefined
+    : await readFile(join(dir, '.culm', 'head'), 'utf8').catch(() => '')
 
 /** The format of a revision record. A record with no `v` was written before the number, and is 1. */
 const REC_VERSION = 1
@@ -162,6 +180,7 @@ async function acquireLock(
 ): Promise<() => Promise<void>> {
   const lockPath = join(culm, 'lock')
   await mkdir(culm, { recursive: true })
+  let missed = 0
   for (;;) {
     const token = randomUUID()
     try {
@@ -191,9 +210,12 @@ async function acquireLock(
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
-        // ENOENT is retried even when `.culm` is back: a third holder may have made it again in between
+        // Both are retried even when `.culm` is back: a third holder may have made it again in between. A run of 50 in a row is
+        // not a holder going: it is thrown
+        const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
+        if (going && ++missed > 50) throw e
         if (
-          code(e) !== 'ENOENT' &&
+          !going &&
           (await access(culm).then(
             () => true,
             () => false,
@@ -204,6 +226,7 @@ async function acquireLock(
         continue
       }
     }
+    missed = 0
     const cur = await readFile(lockPath, 'utf8').catch(() => undefined)
     if (cur === undefined) continue
     let info: { pid?: unknown; time?: number }
@@ -278,12 +301,14 @@ export async function writeAtomic(
  * `commit` refuses with SOURCE_CONFLICT (and the problems) when `fileEdits` cannot make an edit, and with REVISION_CONFLICT (and
  * the problems) when the folder does not load or `.culm/` is damaged. A restore of a revision the store holds writes that revision's
  * files back as they were; any other change is planned by `fileEdits`.
- * ponytail: a reader does not take the lock, so it can see a folder halfway through a commit; take it for reads if that matters.
+ * A reader does not take the lock, so `head` can see a folder halfway through a commit. A measure, render, describe or build does not rely on it: `folderMcpOptions` hands each a snapshot, which reads the folder again and refuses (`REVISION_CONFLICT`) when its files are not the head's.
  */
 /** A commit that also writes one file of the server's own, edited from its text under the lock (`undefined`: the text cannot take the edit, and nothing is written). */
 type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   /** The `readStamp` of the files the caller last read at `expected`, when that is a hand edit: the commit is refused (`REVISION_CONFLICT`) if the files have changed since. Absent: the files `head` named first. */
   saw?: string
+  /** The caller has not read revision `expected`: refused (`REVISION_CONFLICT`) when that head is a hand edit. Absent: as before. */
+  blind?: true
   own?: { path: string; edit(text: string): string | undefined }
 }
 export type FileStore = SiteStore & {
@@ -302,11 +327,13 @@ export async function fileStore(
   const now = options.now ?? Date.now
   const hook = (n: number) => options.after?.(n)
   const culm = join(dir, '.culm')
-  const journalPath = join(culm, 'journal.json')
+  const journalPath = journalFile(dir)
   /** The highest revision number this instance has reported or committed; a new history always starts above it. */
   let last = -1
   /** The number, and the files, that `head` reported for a folder with no history yet, until the first commit creates it. */
   let pending: { n: number; files: Record<string, string> } | undefined
+  /** Whether the files of that folder changed after a number was named for them: the number then names an edit nobody here has read, until the first commit records it. */
+  let editedFresh = false
   /** The number, and the files, that `head` named for a hand edit over revision `over`, until the next commit records it. A number names one set of files only: a later save is named anew. */
   let outside:
     { n: number; files: Record<string, string>; over: number } | undefined
@@ -315,6 +342,19 @@ export async function fileStore(
   /** Whether revision `n` holds `files` as far as this store named it. */
   const heldAs = (n: number, files: Record<string, string>) =>
     sameFiles(namedFor.get(n) ?? files, files)
+  /** What a blind commit over a hand edit gets. */
+  const unreadEdit: Refusal = {
+    ok: false,
+    code: 'REVISION_CONFLICT',
+    problems: [
+      {
+        code: 'REVISION_CONFLICT',
+        message:
+          'The folder was changed outside this session since it was read. Nothing was written; read it (describe or find), then write from that revision.',
+        path: 'baseRevision',
+      },
+    ],
+  }
   const seen = (n: number) => (last = Math.max(last, n))
   const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
 
@@ -625,6 +665,23 @@ export async function fileStore(
     return { write, remove, notes: [], problems: [] }
   }
 
+  /** What the history holds for the commit's key, up to revision `upTo`: the first receipt for the same request, or a key conflict for another. */
+  async function storedKey(c: OwnCommit, upTo: number) {
+    for (const n of (await numbers()).filter(n => n <= upTo)) {
+      const rec = await readRec(n)
+      if (rec?.key !== c.key || !rec.result) continue
+      return rec.request === c.request &&
+        !(
+          c.receipt &&
+          rec.receipt &&
+          c.receipt.identity !== rec.receipt.identity
+        )
+        ? { ok: true as const, revision: n, result: rec.result }
+        : ({ ok: false, code: 'KEY_CONFLICT' } satisfies Refusal)
+    }
+    return undefined
+  }
+
   // ------------------------------------------------------------------- store
   const store: FileStore = {
     async head() {
@@ -668,8 +725,10 @@ export async function fileStore(
       }
       // a file changed since this number was named (culm.json by the limits op, or a hand edit): name the next one, as commit expects
       const files = hashes(mineOf(loaded))
-      if (!pending || !sameFiles(files, pending.files))
+      if (!pending || !sameFiles(files, pending.files)) {
+        if (pending) editedFresh = true
         pending = { n: fresh(), files }
+      }
       namedFor.set(pending.n, files)
       seen(pending.n)
       return { revision: pending.n, doc: loaded.doc, ...readSet }
@@ -699,6 +758,43 @@ export async function fileStore(
           files.set(p, await blobText(h))
         const loaded = await loadFiles(files, registry)
         return loaded.problems.length ? undefined : loaded.doc
+      } catch {
+        return undefined
+      }
+    },
+
+    async limitsAt(_site, revision) {
+      if (!Number.isSafeInteger(revision) || revision < 0) return undefined
+      const st = await state()
+      if (st.kind === 'bad') return undefined
+      /** The limits of this culm.json text, as `loadPlugins` reads them. */
+      const of = (text: string): Limits | undefined => {
+        const f = parseFile(text)
+        return f.errors.length === 0 && isObj(f.value)
+          ? readLimits(f.value.limits)
+          : undefined
+      }
+      const named =
+        st.kind === 'fresh'
+          ? revision === pending?.n
+          : revision === outside?.n && outside.over === st.revision
+      if (named) {
+        // a number head named for what is on disk: culm.json is that revision's only while it is the file head named
+        const want = namedFor.get(revision)?.['culm.json']
+        const disk = await readFile(join(dir, 'culm.json'), 'utf8').catch(
+          () => undefined,
+        )
+        if (want === undefined) return disk === undefined ? {} : undefined
+        return disk !== undefined && sha(disk) === want ? of(disk) : undefined
+      }
+      if (st.kind === 'fresh' || revision > st.revision) return undefined
+      const rec = await readRec(revision)
+      // another process committed other files under a number this store named: not the revision its reader chose
+      if (!rec || !heldAs(revision, rec.files)) return undefined
+      const h = rec.files['culm.json']
+      if (h === undefined) return {}
+      try {
+        return of(await blobText(h))
       } catch {
         return undefined
       }
@@ -757,15 +853,31 @@ export async function fileStore(
           // the files changed since `head` reported this number: the same rule as for a later revision
           if (pending && !sameFiles(f, pending.files)) {
             pending = undefined
+            editedFresh = true
             return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
           }
+          // a caller that never read this edit must not write over it, as for a folder with history
+          if (c.blind && editedFresh) return end<Refusal>(unreadEdit)
           head = pending?.n ?? fresh()
+          // before the folder is recorded: a refused write must not turn an edit nobody here read into a revision of ours
+          if (c.expected !== head)
+            return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
           await record(head, mine, 'culm')
           pending = undefined
+          editedFresh = false
         } else {
           head = st.revision
+          // a retry of a write that already committed gets its receipt, as the replay gives it, whatever the folder has become since
+          const stored = await storedKey(c, st.revision)
+          if (stored) return end(stored)
           const f = hashes(mine)
           let named: typeof outside
+          const hand =
+            !sameFiles(f, st.rec.files) ||
+            !heldAs(st.revision, f) ||
+            st.rec.by === 'outside'
+          // a caller that never read this edit must not write over it, even when a later try names the edit again
+          if (c.blind && hand) return end<Refusal>(unreadEdit)
           if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
             named = outside?.over === st.revision ? outside : undefined
             outside = undefined
@@ -798,20 +910,8 @@ export async function fileStore(
         seen(head)
         hook(2)
         // 3. the key, then the revision
-        for (const n of (await numbers()).filter(n => n <= head)) {
-          const rec = await readRec(n)
-          if (rec?.key !== c.key || !rec.result) continue
-          return end(
-            rec.request === c.request &&
-              !(
-                c.receipt &&
-                rec.receipt &&
-                c.receipt.identity !== rec.receipt.identity
-              )
-              ? { ok: true as const, revision: n, result: rec.result }
-              : ({ ok: false, code: 'KEY_CONFLICT' } satisfies Refusal),
-          )
-        }
+        const stored = await storedKey(c, head)
+        if (stored) return end(stored)
         if (c.expected !== head)
           return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })
         hook(3)

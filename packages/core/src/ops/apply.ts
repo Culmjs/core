@@ -23,7 +23,7 @@ const keyOk = (k: unknown): k is string =>
   typeof k === 'string' && k.length >= 1 && k.length <= 200
 const KEY_MESSAGE = 'key must be a text of 1 to 200 characters.'
 
-/** The steps both functions share: replay, then head. Returns the refusal, or the head to work from. */
+/** The steps both functions share: head, then replay. Returns the refusal, or the head to work from. */
 async function begin(
   store: SiteStore,
   site: string,
@@ -31,14 +31,19 @@ async function begin(
   baseRevision: number,
   request: string,
 ): Promise<ApplyResult | { doc: SiteDocument; readStamp?: string }> {
+  // The head first: a commit the head counts has already stored its key, so a replay read after it finds that key.
+  const head = await store.head(site)
   const seen = await store.replay(site, key)
   if (seen)
     return seen.request === request
       ? seen.result
-      : refuse('KEY_CONFLICT', 'This key was used for other content.', {
-          path: 'key',
-        })
-  const head = await store.head(site)
+      : refuse(
+          'KEY_CONFLICT',
+          'This key was used for other content; use another key.',
+          {
+            path: 'key',
+          },
+        )
   if ('problems' in head) return { ok: false, problems: head.problems }
   if (head.revision !== baseRevision)
     return refuse(
@@ -79,8 +84,8 @@ async function finish(
       ...more,
     ],
   })
-  // the store says what is wrong itself: sending again would not mend it
-  if (c.problems?.length) return refusal(false, c.problems)
+  // the store says what is wrong and what to do itself, so its problems lead: the generic line is for a store that gives none
+  if (c.problems?.length) return { ok: false, problems: c.problems }
   // The head moved between this batch's read and its commit (another writer, or files changed by hand): the refusal `begin` gives.
   if (c.code === 'REVISION_CONFLICT') {
     const head = await store.head(site)
@@ -92,7 +97,16 @@ async function finish(
         { path: 'baseRevision' },
       )
   }
-  return refusal(c.code !== 'KEY_CONFLICT', [])
+  // the key was taken between the replay and the commit: the same refusal the replay gives
+  if (c.code === 'KEY_CONFLICT')
+    return refuse(
+      'KEY_CONFLICT',
+      'This key was used for other content; use another key.',
+      {
+        path: 'key',
+      },
+    )
+  return refusal(true, [])
 }
 
 /**

@@ -73,6 +73,23 @@ storeContract('file', async doc => {
   return { store: await fileStore(dir, registry), site: SITE, registry }
 })
 
+test('an identical retry from a new fileStore of the same folder returns the first receipt', async () => {
+  const { dir, registry, store } = await open(
+    twoPages([text('t1', 'One')], [text('a1', 'Two')]),
+  )
+  const r0 = (await store.head(SITE)) as { revision: number }
+  const request = {
+    site: SITE,
+    baseRevision: r0.revision,
+    key: 'k',
+    ops: [{ op: 'setText', tree: { page: 'home' }, id: 't1', text: 'A' }],
+  } as Parameters<typeof apply>[2]
+  const first = await apply(store, registry, request)
+  assert.ok(first.ok, JSON.stringify(!first.ok && first.problems))
+  const again = await apply(await fileStore(dir, registry), registry, request)
+  assert.deepEqual(again, first)
+})
+
 const T = { page: 'home' }
 const set = (id: string, words: string, tree: { page: string } = T) => ({
   op: 'setText',
@@ -196,6 +213,168 @@ test('a hand edit is named by head as the next revision and recorded as outside 
   assert.deepEqual(await store.get(SITE, r0 + 2), seen.doc)
 })
 
+test('a commit marked blind is refused at a hand edit and writes nothing; unmarked it commits as before', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  const blind = {
+    ...store,
+    commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+      store.commit(s, { ...c, blind: true } as never),
+  } as SiteStore
+  const ops = [set('a1', 'X', { page: 'about' })]
+  const refused = await apply(blind, registry, req(named, 'b', ops))
+  assert.equal(codeOf(refused), 'REVISION_CONFLICT')
+  assert.ok(!refused.ok && refused.problems[0]!.message.includes('read it'))
+  assert.ok(
+    !existsSync(join(dir, `.culm/revisions/${named}.json`)),
+    'no outside record',
+  )
+  assert.equal(await store.replay(SITE, 'b'), undefined)
+  assert.ok(readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'))
+  const ok = await apply(store, registry, req(named, 'b', ops))
+  assert.ok(ok.ok && ok.revision === named + 1, JSON.stringify(ok))
+  // a blind commit on a folder nobody edited commits
+  const clean = await apply(blind, registry, req(named + 1, 'c', ops))
+  assert.ok(clean.ok, JSON.stringify(clean))
+})
+
+test('a blind commit on a folder with no history is refused over a hand edit named after it, and commits otherwise', async () => {
+  const blindOf = (store: SiteStore) =>
+    ({
+      ...store,
+      commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+        store.commit(s, { ...c, blind: true } as never),
+    }) as SiteStore
+  const ops = [set('a1', 'X', { page: 'about' })]
+  // nobody edited the folder since the number was named: a blind commit commits
+  const clean = await open(two())
+  const n0 = (await headOf(clean.store)).revision
+  const ok = await apply(
+    blindOf(clean.store),
+    clean.registry,
+    req(n0, 'a', ops),
+  )
+  assert.ok(ok.ok, JSON.stringify(ok))
+  // another reader named the number after a hand edit: the writer that never read it is refused, and writes nothing
+  for (const how of ['named', 'refused'] as const) {
+    const { dir, registry, store } = await open(two())
+    const first = (await headOf(store)).revision
+    hand(dir, 'One', 'Hand')
+    if (how === 'refused')
+      assert.equal(
+        codeOf(await apply(store, registry, req(first, 'x', ops))),
+        'REVISION_CONFLICT',
+      )
+    const named = (await headOf(store)).revision
+    assert.notEqual(named, first)
+    const refused = await apply(blindOf(store), registry, req(named, 'b', ops))
+    assert.equal(codeOf(refused), 'REVISION_CONFLICT', how)
+    assert.ok(!refused.ok && refused.problems[0]!.message.includes('read it'))
+    assert.ok(
+      !existsSync(join(dir, '.culm')) ||
+        !existsSync(join(dir, `.culm/revisions/${named}.json`)),
+    )
+    assert.ok(
+      readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'),
+    )
+    // the same write from a caller that read it commits
+    const read = await apply(store, registry, req(named, 'b', ops))
+    assert.ok(read.ok, JSON.stringify(read))
+  }
+})
+
+test('a refused write on a folder with no history leaves the edit it did not read unread', async () => {
+  const { dir, registry, store } = await open(two())
+  const blindOf = (st: SiteStore) =>
+    ({
+      ...st,
+      commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+        st.commit(s, { ...c, blind: true } as never),
+    }) as SiteStore
+  const ops = [set('a1', 'X', { page: 'about' })]
+  const headAtRead = await store.head(SITE)
+  const read = (await headOf(store)).revision
+  hand(dir, 'One', 'Hand')
+  // a concurrent reader names the edit; the session still holds the older number and is refused
+  const named = (await headOf(store)).revision
+  assert.notEqual(named, read)
+  // (its write read the head before the edit was named, so it reaches the commit)
+  const stale = { ...store, head: async () => headAtRead } as SiteStore
+  assert.equal(
+    codeOf(await apply(stale, registry, req(read, 'a', ops))),
+    'REVISION_CONFLICT',
+  )
+  assert.ok(
+    !existsSync(join(dir, '.culm/head')),
+    'the refusal recorded nothing',
+  )
+  // a write from the edit's number that never read it is still refused, and one that read it commits
+  const refused = await apply(blindOf(store), registry, req(named, 'b', ops))
+  assert.equal(codeOf(refused), 'REVISION_CONFLICT')
+  assert.ok(!refused.ok && refused.problems[0]!.message.includes('read it'))
+  const ok = await apply(store, registry, req(named, 'b', ops))
+  assert.ok(ok.ok, JSON.stringify(ok))
+})
+
+test('a blind retry of a write that committed gets its receipt after a hand edit, and another blind write is refused', async () => {
+  const { dir, registry, store } = await open(two())
+  const ops = [set('a1', 'X', { page: 'about' })]
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'first', [set('t1', 'Mine')]))).ok,
+  )
+  const n = (await headOf(store)).revision
+  const headAtN = await store.head(SITE)
+  const blind = (st: SiteStore) =>
+    ({
+      ...st,
+      commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+        st.commit(s, { ...c, blind: true } as never),
+    }) as SiteStore
+  const first = await apply(blind(store), registry, req(n, 'k', ops))
+  assert.ok(first.ok, JSON.stringify(first))
+  hand(dir, 'Mine', 'Hand')
+  // a second copy of the request read the head and the replay before the first committed
+  const late = blind({
+    ...store,
+    head: async () => headAtN,
+    replay: async () => undefined,
+  })
+  const again = await apply(late, registry, req(n, 'k', ops))
+  assert.ok(again.ok, JSON.stringify(again))
+  assert.deepEqual(again, first)
+  // the same key with other content is a key conflict, as the replay says
+  assert.equal(
+    codeOf(
+      await apply(
+        late,
+        registry,
+        req(n, 'k', [set('a1', 'Y', { page: 'about' })]),
+      ),
+    ),
+    'KEY_CONFLICT',
+  )
+  // a retry that is not blind, and whose read of the folder is out of date, gets the receipt too, not "changed again"
+  const stamped = {
+    ...store,
+    head: async () => headAtN,
+    replay: async () => undefined,
+    commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+      store.commit(s, { ...c, saw: 'an older read' } as never),
+  } as SiteStore
+  assert.deepEqual(await apply(stamped, registry, req(n, 'k', ops)), first)
+  // a blind write that would make a new revision is still refused
+  const other = await apply(late, registry, req(n, 'other', ops))
+  assert.equal(codeOf(other), 'REVISION_CONFLICT')
+  assert.ok(!other.ok && other.problems[0]!.message.includes('read it'))
+  assert.ok(readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'))
+})
+
 test('the base head named for a hand edit is applied on top of it', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision
@@ -302,7 +481,7 @@ test('a save between the read and the commit of a named hand edit is REVISION_CO
     req(named, 'b', [set('a1', 'X', { page: 'about' })]),
   )
   assert.equal(codeOf(r), 'REVISION_CONFLICT')
-  assert.deepEqual(r.ok ? [] : r.problems.slice(1), [
+  assert.deepEqual(r.ok ? [] : r.problems, [
     {
       code: 'REVISION_CONFLICT',
       message: 'The folder changed again after it was read; read it again.',
@@ -1511,7 +1690,7 @@ test('a conflict during the publication puts back only the files the commit rena
     assert.equal(readFileSync(join(dir, p), 'utf8'), t, p)
 })
 
-test('two holders of the folder lock in a folder without .culm run one after the other and leave no .culm', async () => {
+test('three holders of the folder lock in a folder without .culm run one after the other and leave no .culm', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
   made.push(dir)
   const seen: string[] = []
@@ -1521,9 +1700,15 @@ test('two holders of the folder lock in a folder without .culm run one after the
       await writeAtomic(dir, `${n}.txt`, n)
       seen.push(`${n} out`)
     })
-  await Promise.all([hold('a'), hold('b')])
-  assert.equal(seen[0]!.split(' ')[0], seen[1]!.split(' ')[0], seen.join())
-  assert.deepEqual(readdirSync(dir).sort(), ['a.txt', 'b.txt'])
+  await Promise.all([hold('a'), hold('b'), hold('c')])
+  // each holder's "in" is followed at once by its own "out"
+  for (let i = 0; i < seen.length; i += 2)
+    assert.equal(
+      seen[i]!.split(' ')[0],
+      seen[i + 1]!.split(' ')[0],
+      seen.join(),
+    )
+  assert.deepEqual(readdirSync(dir).sort(), ['a.txt', 'b.txt', 'c.txt'])
 })
 
 test("a holder that made .culm leaves another holder's staging in .culm/tmp when it ends (a successor that took its lock over as stale)", async () => {
@@ -1586,3 +1771,65 @@ test(
     }
   },
 )
+
+test('limitsAt rebuilds the limits each revision was committed with, and is undefined for a record whose culm.json cannot be read', async () => {
+  const { dir, store } = await open(two())
+  const limitsAt = (n: number) => store.limitsAt!(SITE, n)
+  // a folder with no history: the number head named, with no limits in culm.json
+  const r0 = (await headOf(store)).revision
+  assert.deepEqual(await limitsAt(r0), {})
+  const setCss = async (key: string, css: number) => {
+    const h = await headOf(store)
+    const c = await store.commit(SITE, {
+      expected: h.revision,
+      doc: h.doc,
+      key,
+      request: key,
+      result: {
+        ok: true,
+        revision: 0,
+        created: [],
+        changed: [],
+        pages: [],
+        notes: [],
+      },
+      own: {
+        path: 'culm.json',
+        edit: (t: string) =>
+          t.replace(/"out"/, `"limits": { "css": ${css} },\n  "out"`),
+      },
+    } as Parameters<SiteStore['commit']>[1])
+    assert.ok(c.ok, JSON.stringify(c))
+    return c.revision
+  }
+  const r1 = await setCss('l1', 24000)
+  assert.deepEqual(await limitsAt(r1), { css: 24000 })
+  // a hand edit of culm.json is named above the head: its limits are the file's, while the file is that revision's
+  const file = join(dir, 'culm.json')
+  writeFileSync(
+    file,
+    '{\n  "plugins": [],\n  "out": "dist",\n  "limits": { "css": 5 }\n}\n',
+  )
+  const out = (await headOf(store)).revision
+  assert.ok(out > r1)
+  assert.deepEqual(await limitsAt(out), { css: 5 })
+  assert.equal(await limitsAt(out + 1), undefined)
+  // the file changed again after the number was named: it is not that revision's culm.json
+  writeFileSync(
+    file,
+    '{\n  "plugins": [],\n  "out": "dist",\n  "limits": { "css": 6 }\n}\n',
+  )
+  assert.equal(await limitsAt(out), undefined)
+  // a revision above the head, and a negative one
+  assert.equal(await limitsAt(out + 5), undefined)
+  assert.equal(await limitsAt(-1), undefined)
+  // a record whose culm.json blob is not JSON cannot be rebuilt
+  const rec = JSON.parse(
+    readFileSync(join(dir, '.culm', 'revisions', `${r1}.json`), 'utf8'),
+  ) as { files: Record<string, string> }
+  writeFileSync(
+    join(dir, '.culm', 'blobs', rec.files['culm.json']!),
+    'not json {',
+  )
+  assert.equal(await limitsAt(r1), undefined)
+})

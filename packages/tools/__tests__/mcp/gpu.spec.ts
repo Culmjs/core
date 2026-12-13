@@ -84,10 +84,11 @@ test('retained compact key replays after predecessor pruning and restart; change
   await gpuFolder(dir)
   const open = async () =>
     connectClient(
-      createMcpServer({
-        ...(await folderMcpOptions(dir, await openProject(dir))),
-        jsonOps: true,
-      }),
+      createMcpServer(
+        Object.assign(await folderMcpOptions(dir, await openProject(dir)), {
+          jsonOps: true,
+        }),
+      ),
     )
   const call = await open()
   const { revision } = (await call('describe')).json

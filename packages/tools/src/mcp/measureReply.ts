@@ -61,10 +61,12 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
 /**
  * What the agent reads of a measure: the compact findings and what was not measured. With a comparison, `findings` holds the
  * still-failing and the new (`new: true`), `fixed` those no longer present, and `unchecked` counts the ones that could not be compared.
+ * `notCompared: 'limits'` says the limits the old revision was judged with could not be rebuilt, so nothing was compared and no row is new.
  */
 export function measureReply(
   r: Report,
   comparison?: ReturnType<typeof compareReports>,
+  notCompared?: 'limits',
 ): Record<string, unknown> {
   const base = {
     revision: r.revision,
@@ -90,5 +92,6 @@ export function measureReply(
     unchecked: comparison.was.filter(
       w => w.status === 'unchecked' || w.status === 'unobservable',
     ).length,
+    ...(notCompared ? { notCompared } : {}),
   }
 }

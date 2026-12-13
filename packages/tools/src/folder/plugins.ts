@@ -306,6 +306,18 @@ export type PluginRecord = {
   refused: { name: string; reason: string }[]
 }
 
+/** The one rule for the `limits` of culm.json that a build and a store's `limitsAt` both use: what the site changes (`css`), `{}` when it sets none, `undefined` when `css` is not a whole number from 1 or `false`. */
+export function readLimits(value: unknown): Limits | undefined {
+  if (value === undefined) return {}
+  if (!isObj(value)) return undefined
+  const css = value.css
+  if (css === undefined) return {}
+  return css === false ||
+    (typeof css === 'number' && Number.isInteger(css) && css >= 1)
+    ? { css }
+    : undefined
+}
+
 export async function loadPlugins(
   dir: string,
   files: ReadonlyMap<string, string>,
@@ -452,13 +464,9 @@ export async function loadPlugins(
               )
           }
           if (Object.keys(host).length) config.hostLimits = host
-          const css = limits.css
-          if (
-            css === false ||
-            (typeof css === 'number' && Number.isInteger(css) && css >= 1)
-          )
-            config.limits = { css }
-          else if (css !== undefined)
+          const read = readLimits(limits)
+          if (read?.css !== undefined) config.limits = read
+          else if (!read)
             bad(
               'INVALID_DOCUMENT',
               'limits.css must be a whole number from 1, or false for no ceiling.',

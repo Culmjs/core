@@ -39,10 +39,11 @@ test('measure and render never quote a package node name beyond its labelled, cu
   assert.deepEqual((await openProject(dir)).loaded.problems, [])
   for (const profile of [{}, { jsonOps: true }, { sections: true }] as const) {
     const project = await openProject(dir)
-    const server = createMcpServer({
-      ...(await folderMcpOptions(dir, project)),
-      ...profile,
-    })
+    const server = createMcpServer(
+      Object.assign(await folderMcpOptions(dir, project), {
+        ...profile,
+      }),
+    )
     const call = await connectClient(server)
     const seen: string[] = []
     const ask = async (name: string, args: Record<string, unknown> = {}) => {
@@ -207,10 +208,11 @@ test('a write that asks for its measurement and a read shows package node names 
   const dir = await marked()
   const project = await openProject(dir)
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, project)),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, project), {
+        jsonOps: true,
+      }),
+    ),
   )
   const base = (await call('describe')).json.revision as number
   const w = await call('write', {
@@ -262,10 +264,11 @@ test('a write reply with many package nodes with findings and a read stays insid
   const project = await openProject(dir)
   // connectClient asserts that no reply is longer than the cap
   const call = await connectClient(
-    createMcpServer({
-      ...(await folderMcpOptions(dir, project)),
-      jsonOps: true,
-    }),
+    createMcpServer(
+      Object.assign(await folderMcpOptions(dir, project), {
+        jsonOps: true,
+      }),
+    ),
   )
   const w = await call('write', {
     baseRevision: (await call('describe')).json.revision,
