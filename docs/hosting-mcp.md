@@ -32,11 +32,16 @@ const bodyOf = async (
   if (Number.isFinite(declared) && declared > READ_CAP) return { large: true }
   const parts: Buffer[] = []
   let size = 0
-  for await (const c of req) {
-    size += (c as Buffer).length
-    if (size > READ_CAP) return { large: true }
-    if (size > MAX_BODY) parts.length = 0
-    else parts.push(c as Buffer)
+  try {
+    for await (const c of req) {
+      size += (c as Buffer).length
+      if (size > READ_CAP) return { large: true }
+      if (size > MAX_BODY) parts.length = 0
+      else parts.push(c as Buffer)
+    }
+  } catch {
+    // the client went away mid-body: nothing to start a session from
+    return { body: undefined }
   }
   if (size > MAX_BODY) return { large: true }
   try {
