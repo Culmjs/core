@@ -169,9 +169,17 @@ async function acquireLock(
         JSON.stringify({ pid: process.pid, time: now(), token }),
       )
       await fh.close()
+      // moved aside before it is read, as a takeover does: a lock that a successor made in between is never the one removed
       return async () => {
-        const cur = await readFile(lockPath, 'utf8').catch(() => '')
-        if (cur.includes(token)) await rm(lockPath, { force: true })
+        const gone = join(culm, `lock.${randomUUID()}`)
+        try {
+          await rename(lockPath, gone)
+        } catch {
+          return
+        }
+        if (!(await readFile(gone, 'utf8').catch(() => '')).includes(token))
+          await link(gone, lockPath).catch(() => undefined)
+        await rm(gone, { force: true })
       }
     } catch (e) {
       if (code(e) !== 'EEXIST') {
