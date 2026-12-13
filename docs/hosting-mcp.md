@@ -21,22 +21,30 @@ const options = Object.assign(
   },
 )
 
-// a body is read through this, so the size is capped before anything parses it: 'large' once it passes MAX_BODY bytes, undefined if it is not JSON
+// a body is read through this, so its size is capped before anything parses it: `{ large: true }` once it passes MAX_BODY bytes, `{ body: undefined }` if it is not JSON
 const MAX_BODY = 4 * 1024 * 1024
-const bodyOf = async (req: IncomingMessage) => {
+// a body over MAX_BODY is refused, but up to four times that is read and dropped first, so a client still sending sees the 413 and not a broken pipe; past it the read stops
+const READ_CAP = 4 * MAX_BODY
+const bodyOf = async (
+  req: IncomingMessage,
+): Promise<{ large: true } | { body: unknown }> => {
+  const declared = Number(req.headers['content-length'])
+  if (Number.isFinite(declared) && declared > READ_CAP) return { large: true }
   const parts: Buffer[] = []
   let size = 0
   for await (const c of req) {
     size += (c as Buffer).length
-    // past the cap nothing is kept, but the rest is read so the client sees the 413 and not a broken pipe
+    if (size > READ_CAP) return { large: true }
     if (size > MAX_BODY) parts.length = 0
     else parts.push(c as Buffer)
   }
-  if (size > MAX_BODY) return 'large' as const
+  if (size > MAX_BODY) return { large: true }
   try {
-    return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown
+    return {
+      body: JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown,
+    }
   } catch {
-    return undefined
+    return { body: undefined }
   }
 }
 
@@ -59,13 +67,14 @@ createServer(async (req, res) => {
       .end(
         'This request has no session. Send an initialize request to start one.',
       )
-  const parsed = await bodyOf(req)
-  if (parsed === 'large')
+  const read = await bodyOf(req)
+  if ('large' in read)
     return void res
       .writeHead(413, { connection: 'close' })
       .end(
         'This request body is larger than 4 MiB, so no session was started. Send a smaller initialize request.',
       )
+  const parsed = read.body
   if (!isInitializeRequest(parsed))
     return void res
       .writeHead(400)

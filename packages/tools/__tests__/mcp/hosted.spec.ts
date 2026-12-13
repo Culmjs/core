@@ -25,20 +25,28 @@ after(async () => {
 
 // as the sample in docs/hosting-mcp.md reads a body: capped before anything parses it
 const MAX_BODY = 4 * 1024 * 1024
-const bodyOf = async (req: IncomingMessage) => {
+// a body over MAX_BODY is refused, but up to four times that is read and dropped first, so a client still sending sees the 413 and not a broken pipe; past it the read stops
+const READ_CAP = 4 * MAX_BODY
+const bodyOf = async (
+  req: IncomingMessage,
+): Promise<{ large: true } | { body: unknown }> => {
+  const declared = Number(req.headers['content-length'])
+  if (Number.isFinite(declared) && declared > READ_CAP) return { large: true }
   const parts: Buffer[] = []
   let size = 0
   for await (const c of req) {
     size += (c as Buffer).length
-    // past the cap nothing is kept, but the rest is read so the client sees the 413 and not a broken pipe
+    if (size > READ_CAP) return { large: true }
     if (size > MAX_BODY) parts.length = 0
     else parts.push(c as Buffer)
   }
-  if (size > MAX_BODY) return 'large' as const
+  if (size > MAX_BODY) return { large: true }
   try {
-    return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown
+    return {
+      body: JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown,
+    }
   } catch {
-    return undefined
+    return { body: undefined }
   }
 }
 
@@ -70,13 +78,14 @@ async function product(dir: string, more: object = {}) {
         .end(
           'This request has no session. Send an initialize request to start one.',
         )
-    const parsed = await bodyOf(req)
-    if (parsed === 'large')
+    const read = await bodyOf(req)
+    if ('large' in read)
       return void res
         .writeHead(413, { connection: 'close' })
         .end(
           'This request body is larger than 4 MiB, so no session was started. Send a smaller initialize request.',
         )
+    const parsed = read.body
     if (!isInitializeRequest(parsed))
       return void res
         .writeHead(400)
@@ -550,6 +559,23 @@ test('an initialize body over 4 MiB gets 413 and builds no session, and a small 
   const small = await rpc(url, init('x'.repeat(1024)))
   assert.equal(small.status, 200)
   assert.deepEqual([sessions.size, built()], [size + 1, servers + 1])
+  // a body past four times the cap is refused as soon as its length is known: a 413, or the connection closed under a client still sending
+  const huge = await rpc(url, init('x'.repeat(17 * 1024 * 1024))).then(
+    r => r.status,
+    () => 'closed',
+  )
+  assert.ok(huge === 413 || huge === 'closed', String(huge))
+  assert.deepEqual([sessions.size, built()], [size + 1, servers + 1])
+})
+
+test('a JSON body that is the string "large" is an ordinary bad request, not a body over the cap', async t => {
+  const dir = await sampleApp(t)
+  const { url, sessions, built } = await product(dir)
+  const [size, servers] = [sessions.size, built()]
+  const res = await rpc(url, 'large')
+  assert.equal(res.status, 400)
+  assert.match(await res.text(), /^This request has no session\./)
+  assert.deepEqual([sessions.size, built()], [size, servers])
 })
 
 test('closing a session removes it: a later request with its id gets 404', async t => {
