@@ -456,7 +456,7 @@ test('a server with no fetch hook refuses a {google} entry with the folder-site 
   assert.ok(!(await isDir(join(dir, 'fonts'))))
 })
 
-test('a write or an apply after a hand edit is refused with the revision the site is at now, and sent again from it commits', async () => {
+test('a write or an apply after a hand edit is refused, a blind resend is refused too, and a resend after describe commits', async () => {
   const dir = await copyFixture('site-basic')
   const options = await folderMcpOptions(
     dir,
@@ -494,15 +494,30 @@ test('a write or an apply after a hand edit is refused with the revision the sit
   assert.equal(lost.json.problems[0].path, 'baseRevision')
   assert.equal(lost.json.problems[0].revision, n + 1)
   assert.ok(
-    lost.json.problems[0].message.includes(`baseRevision ${n + 1}`),
+    lost.json.problems[0].message.includes(`revision ${n + 1}`),
     lost.json.problems[0].message,
   )
-  const again = await call('write', {
+  const revisions = join(dir, '.culm/revisions')
+  const held = (await readdir(revisions)).length
+  const blind = await call('write', {
     baseRevision: lost.json.problems[0].revision,
     ...insert('two'),
   })
+  assert.equal(blind.error, true, JSON.stringify(blind.json))
+  assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(await readFile(about, 'utf8'), /By hand/)
+  assert.equal((await readdir(revisions)).length, held)
+  const read = await call('describe')
+  assert.equal(read.json.revision, n + 1)
+  const again = await call('write', { baseRevision: n + 1, ...insert('two') })
   assert.equal(again.error, false, JSON.stringify(again.json))
   assert.equal(again.json.revision, n + 2)
+  assert.match(await readFile(about, 'utf8'), /By hand/)
+  for (const r of [lost, blind])
+    assert.ok(
+      !JSON.stringify(r.json).includes('send the same write'),
+      JSON.stringify(r.json),
+    )
 
   // the operation tools of the general server say the same
   const full = await connectClient(createMcpServer(options))
@@ -513,7 +528,7 @@ test('a write or an apply after a hand edit is refused with the revision the sit
   assert.deepEqual(late.json.problems, [
     {
       code: 'REVISION_CONFLICT',
-      message: `The site is at revision ${n + 3}, not ${n + 2}.`,
+      message: `The site is at revision ${n + 3}. Nothing was written; read it again (describe or find), then send the write from revision ${n + 3}.`,
       path: 'baseRevision',
     },
   ])

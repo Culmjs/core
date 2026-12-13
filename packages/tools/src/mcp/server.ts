@@ -120,6 +120,8 @@ export type McpOptions = {
       /** The files this session last read at this revision (`readStamp` of its read). */
       saw?: string
     },
+    /** The session has not read `head.revision`: refused when that revision is a hand edit. */
+    blind?: true,
   ): Promise<
     { ok: true; revision: number } | { ok: false; problems: Problem[] }
   >
@@ -648,9 +650,10 @@ export const servedText = (o: {
 
 export function createMcpServer(o: McpOptions): Server {
   const { registry, site, allow, locate } = o
-  /** What this session last read of the folder: a hand edit it names is judged by those files, so another session's read never stands for this one's. */
-  let lastRead: { n: number; stamp: string } | undefined
+  /** What this session last read of the folder: a hand edit it names is judged by those files, so another session's read never stands for this one's. A write from a revision it has not read is blind. */
+  let lastRead: { n: number; stamp?: string } | undefined
   const sawOf = (n: number) => (lastRead?.n === n ? lastRead.stamp : undefined)
+  const blindAt = (n: number) => lastRead?.n !== n
   // every method runs on the store given, so a class store's private fields stay readable
   const store: SiteStore = {
     head: s => o.store.head(s),
@@ -658,7 +661,11 @@ export function createMcpServer(o: McpOptions): Server {
     replay: (s, k) => o.store.replay(s, k),
     commit: (s, c) => {
       const saw = sawOf(c.expected)
-      return o.store.commit(s, saw === undefined ? c : ({ ...c, saw } as never))
+      return o.store.commit(s, {
+        ...c,
+        ...(saw !== undefined ? { saw } : {}),
+        ...(blindAt(c.expected) ? { blind: true } : {}),
+      } as never)
     },
   }
   const sectionTools = [
@@ -773,8 +780,11 @@ export function createMcpServer(o: McpOptions): Server {
     const h = await store.head(site)
     if (reading)
       lastRead =
-        'revision' in h && h.readStamp !== undefined
-          ? { n: h.revision, stamp: h.readStamp }
+        'revision' in h
+          ? {
+              n: h.revision,
+              ...(h.readStamp !== undefined ? { stamp: h.readStamp } : {}),
+            }
           : undefined
     return 'problems' in h ? fail(h.problems) : h
   }
@@ -1101,7 +1111,7 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([
           {
             code: 'REVISION_CONFLICT',
-            message: `The site is at revision ${h.revision}, not ${a.baseRevision}.`,
+            message: `The site is at revision ${h.revision}. Nothing was written; read it again (describe or find), then send the write from revision ${h.revision}.`,
             path: 'baseRevision',
           },
         ])
@@ -1205,7 +1215,7 @@ export function createMcpServer(o: McpOptions): Server {
       const moved = (revision: number) =>
         ({
           code: 'REVISION_CONFLICT',
-          message: `The site is at revision ${revision}, not ${base}. Nothing was written; send the same write with baseRevision ${revision} (find returns the current ids).`,
+          message: `The site is at revision ${revision}. Nothing was written; read it again (describe or find), then send the write from revision ${revision}.`,
           path: 'baseRevision',
           revision,
         }) as Problem
@@ -2189,7 +2199,7 @@ export function createMcpServer(o: McpOptions): Server {
       return fail([
         {
           code: 'REVISION_CONFLICT',
-          message: `The site is at revision ${h.revision}, not ${a.baseRevision}. Nothing was written; send the same write with baseRevision ${h.revision}.`,
+          message: `The site is at revision ${h.revision}. Nothing was written; read it again (describe or find), then send the write from revision ${h.revision}.`,
           path: 'baseRevision',
           revision: h.revision,
         } as Problem,
@@ -2198,6 +2208,7 @@ export function createMcpServer(o: McpOptions): Server {
     const done = await o.setLimits(
       { css },
       saw === undefined ? h : { ...h, saw },
+      blindAt(h.revision) ? true : undefined,
     )
     if (!done.ok) return fail(done.problems)
     // describe, measure and build read the ceiling from here

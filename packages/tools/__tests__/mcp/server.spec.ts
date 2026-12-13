@@ -1318,6 +1318,89 @@ test('a hand save the agent never read, made before its limits op, refuses the o
   assert.equal(l2.json.problems[0].code, 'REVISION_CONFLICT')
 })
 
+/** Two sessions on one folder, and a way to edit a page by hand. */
+const twoSessions = async () => {
+  const dir = await copyFixture('site-basic')
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    { jsonOps: true },
+  )
+  const a = await connectClient(createMcpServer(options))
+  const b = await connectClient(createMcpServer(options))
+  const file = join(dir, 'pages/home.json')
+  const save = (from: string, to: string) =>
+    writeFileSync(file, readFileSync(file, 'utf8').replace(from, to))
+  const mine = async () => {
+    const first = await a('write', {
+      baseRevision: (await a('describe')).json.revision,
+      page: 'home',
+      ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+    })
+    assert.equal(first.error, false, JSON.stringify(first.json))
+    return first.json.revision as number
+  }
+  return { dir, a, b, file, save, mine }
+}
+const edit2 = (base: number, text: string) => ({
+  baseRevision: base,
+  page: 'home',
+  ops: [{ op: 'update', id: 'intro', text }],
+})
+
+test('a session that never read a hand edit cannot write over it; a retry from a new session that read it commits', async () => {
+  const { a, b, file, save, mine } = await twoSessions()
+  const n = await mine()
+  save('Mine', 'By hand')
+  const blind = await a('write', edit2(n + 1, 'After'))
+  assert.equal(blind.error, true, JSON.stringify(blind.json))
+  assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.ok(!JSON.stringify(blind.json).includes('send the same write'))
+  assert.equal((await b('describe')).json.revision, n + 1)
+  const ok = await b('write', edit2(n + 1, 'After'))
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+  assert.match(readFileSync(file, 'utf8'), /After/)
+})
+
+test("a hand edit recorded by another session's commit still needs a read in this one", async () => {
+  const { dir, a, b, file, save, mine } = await twoSessions()
+  const n = await mine()
+  save('Mine', 'By hand')
+  assert.equal((await b('describe')).json.revision, n + 1)
+  // a second save of a file the history does not hold keeps the number but changes what B read
+  const menu = join(dir, 'data/menu.json')
+  writeFileSync(menu, readFileSync(menu, 'utf8') + '\n')
+  // B's commit records the edit as outside, then refuses: the record is now the head
+  const lost = await b('write', edit2(n + 1, 'B'))
+  assert.equal(lost.error, true, JSON.stringify(lost.json))
+  assert.equal(lost.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.ok(existsSync(join(dir, `.culm/revisions/${n + 1}.json`)))
+  // A never read it, and the head is a record of the edit, not a revision of A's
+  const blind = await a('write', edit2(n + 1, 'A'))
+  assert.equal(blind.error, true, JSON.stringify(blind.json))
+  assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.equal((await a('describe')).json.revision, n + 1)
+  const ok = await a('write', edit2(n + 1, 'A'))
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
+})
+
+test('the limits op from a session that never read a hand edit is refused', async () => {
+  const { a, file, save, mine } = await twoSessions()
+  const n = await mine()
+  save('Mine', 'By hand')
+  const before = readFileSync(join(file, '../../culm.json'), 'utf8')
+  const l = await a('write', {
+    baseRevision: n + 1,
+    ops: [{ op: 'limits', css: 31000 }],
+  })
+  assert.equal(l.error, true, JSON.stringify(l.json))
+  assert.equal(l.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.ok(!JSON.stringify(l.json).includes('send the same write'))
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.equal(readFileSync(join(file, '../../culm.json'), 'utf8'), before)
+})
+
 test('the limits op on a folder with no history names the next revision, and the next page write takes it', async () => {
   const dir = await copyFixture('site-basic')
   const call = await connectClient(

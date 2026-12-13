@@ -213,6 +213,38 @@ test('a hand edit is named by head as the next revision and recorded as outside 
   assert.deepEqual(await store.get(SITE, r0 + 2), seen.doc)
 })
 
+test('a commit marked blind is refused at a hand edit and writes nothing; unmarked it commits as before', async () => {
+  const { dir, registry, store } = await open(two())
+  const r0 = (await headOf(store)).revision
+  assert.ok(
+    (await apply(store, registry, req(r0, 'a', [set('t1', 'Mine')]))).ok,
+  )
+  hand(dir, 'Mine', 'Hand')
+  const named = (await headOf(store)).revision
+  const blind = {
+    ...store,
+    commit: (s: string, c: Parameters<SiteStore['commit']>[1]) =>
+      store.commit(s, { ...c, blind: true } as never),
+  } as SiteStore
+  const ops = [set('a1', 'X', { page: 'about' })]
+  const refused = await apply(blind, registry, req(named, 'b', ops))
+  assert.equal(codeOf(refused), 'REVISION_CONFLICT')
+  assert.ok(
+    !refused.ok && refused.problems.some(p => p.message.includes('read it')),
+  )
+  assert.ok(
+    !existsSync(join(dir, `.culm/revisions/${named}.json`)),
+    'no outside record',
+  )
+  assert.equal(await store.replay(SITE, 'b'), undefined)
+  assert.ok(readFileSync(join(dir, 'pages/home.json'), 'utf8').includes('Hand'))
+  const ok = await apply(store, registry, req(named, 'b', ops))
+  assert.ok(ok.ok && ok.revision === named + 1, JSON.stringify(ok))
+  // a blind commit on a folder nobody edited commits
+  const clean = await apply(blind, registry, req(named + 1, 'c', ops))
+  assert.ok(clean.ok, JSON.stringify(clean))
+})
+
 test('the base head named for a hand edit is applied on top of it', async () => {
   const { dir, registry, store } = await open(two())
   const r0 = (await headOf(store)).revision

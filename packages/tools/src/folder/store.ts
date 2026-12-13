@@ -284,6 +284,8 @@ export async function writeAtomic(
 type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   /** The `readStamp` of the files the caller last read at `expected`, when that is a hand edit: the commit is refused (`REVISION_CONFLICT`) if the files have changed since. Absent: the files `head` named first. */
   saw?: string
+  /** The caller has not read revision `expected`: refused (`REVISION_CONFLICT`) when that head is a hand edit. Absent: as before. */
+  blind?: true
   own?: { path: string; edit(text: string): string | undefined }
 }
 export type FileStore = SiteStore & {
@@ -766,6 +768,24 @@ export async function fileStore(
           head = st.revision
           const f = hashes(mine)
           let named: typeof outside
+          const hand =
+            !sameFiles(f, st.rec.files) ||
+            !heldAs(st.revision, f) ||
+            st.rec.by === 'outside'
+          // a caller that never read this edit must not write over it, even when a later try names the edit again
+          if (c.blind && hand)
+            return end<Refusal>({
+              ok: false,
+              code: 'REVISION_CONFLICT',
+              problems: [
+                {
+                  code: 'REVISION_CONFLICT',
+                  message:
+                    'The folder was changed outside this session since it was read. Nothing was written; read it (describe or find), then write from that revision.',
+                  path: 'baseRevision',
+                },
+              ],
+            })
           if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
             named = outside?.over === st.revision ? outside : undefined
             outside = undefined

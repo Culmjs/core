@@ -158,6 +158,7 @@ export async function folderMcpOptions(
         readStamp?: string
         saw?: string
       },
+      blind?: true,
     ) {
       let bad = false
       const key = `limits-${randomUUID()}`
@@ -165,6 +166,7 @@ export async function folderMcpOptions(
         expected: h.revision,
         ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
         ...(h.saw !== undefined ? { saw: h.saw } : {}),
+        ...(blind ? { blind } : {}),
         doc: h.doc,
         key,
         request: key,
