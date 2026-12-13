@@ -5,6 +5,7 @@ import type { Node, SiteDocument } from '../../src/document/index.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import type { Registry } from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
+import { plan } from '../../src/ops/plan.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
 import { LOOK, node, siteWith, text } from '../kit.ts'
 
@@ -139,4 +140,139 @@ test('a plug-in shadow list reaches the page and a frame', () => {
   )
   assert.ok(frame.ok, frame.ok ? '' : JSON.stringify(frame.problems))
   assert.match(frame.svg!, /drop-shadow\(0px 2px 4px #e5e5e5\)/)
+})
+
+const SLATE = {
+  ...LOOK,
+  id: 'kit-slate',
+  name: 'Slate',
+  styles: {
+    colors: [
+      { id: 'kit-border', value: '#e4e4e7', darkValue: '#27272a' },
+      { id: 'kit-ring', value: '#94a3b8', darkValue: '#64748b' },
+    ],
+  },
+} as const
+const withKitLooks = (): Registry => {
+  const r = createRegistry()
+  r.use({
+    ...KIT,
+    styles: {
+      ...KIT.styles,
+      colors: [
+        ...KIT.styles.colors,
+        { id: 'kit-ring', name: 'Ring', value: '#a3a3a3' },
+      ],
+    },
+    looks: [SLATE],
+  } as never)
+  return r
+}
+const both = boxed({
+  base: { bg: { style: 'kit-border' }, color: { style: 'kit-ring' } },
+})
+
+test('a look may carry values for plug-in colours, and they beat the plug-in defaults', () => {
+  const doc = siteWith([both], { look: SLATE as never })
+  assert.deepEqual(validateSite(doc, withKitLooks()), [])
+  const html = css(doc, withKitLooks())
+  assert.match(html, /--s-c-kit-border:#e4e4e7/)
+  assert.match(html, /\.s-site\.s-scheme-dark\{[^}]*--s-c-kit-border:#27272a/)
+  assert.match(html, /--s-c-kit-ring:#94a3b8/)
+  assert.ok(!html.includes('#e5e5e5') && !html.includes('#a3a3a3'))
+})
+
+test('a site colour still beats the look value, in light and dark', () => {
+  const doc = siteWith([both], {
+    look: SLATE as never,
+    styles: {
+      ...defaultSiteStyles(LOOK),
+      colors: [
+        {
+          id: 'kit-border',
+          name: 'Mine',
+          value: '#ff0000',
+          darkValue: '#00ff00',
+        },
+      ],
+    },
+  })
+  const html = css(doc, withKitLooks())
+  assert.match(html, /--s-c-kit-border:#ff0000/)
+  assert.match(html, /\.s-site\.s-scheme-dark\{[^}]*--s-c-kit-border:#00ff00/)
+  assert.ok(!html.includes('#e4e4e7') && !html.includes('#27272a'))
+  assert.match(html, /--s-c-kit-ring:#94a3b8/)
+})
+
+test('switching the look with setLook changes every plug-in colour at once', () => {
+  const registry = withKitLooks()
+  const doc = siteWith([both])
+  const before = css(doc, registry)
+  assert.match(before, /--s-c-kit-border:#e5e5e5/)
+  assert.match(before, /--s-c-kit-ring:#a3a3a3/)
+  const p = plan(doc, registry, {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [{ op: 'setLook', look: SLATE }] as never,
+  })
+  assert.ok(p.ok, p.ok ? '' : JSON.stringify(p.problems))
+  const after = css(p.doc, registry)
+  assert.match(after, /--s-c-kit-border:#e4e4e7/)
+  assert.match(after, /--s-c-kit-ring:#94a3b8/)
+})
+
+test('a look that names no styles compiles as before, with or without the plug-in', () => {
+  const doc = siteWith([both])
+  assert.match(css(doc, withKitLooks()), /--s-c-kit-ring:#a3a3a3/)
+})
+
+test('a look naming a colour no plug-in declares is refused when a registry is given', () => {
+  const look = {
+    ...SLATE,
+    styles: { colors: [{ id: 'kit-zzz', value: '#94a3b8' }] },
+  }
+  const msgs = validateSite(
+    siteWith([both], { look: look as never }),
+    withKitLooks(),
+  )
+    .map(p => p.message)
+    .join('\n')
+  assert.match(
+    msgs,
+    /The look sets "kit-zzz", which no plug-in of this site declares\./,
+  )
+  const noPlugin = validateSite(
+    siteWith([], { look: SLATE as never }),
+    createRegistry(),
+  )
+    .map(p => p.message)
+    .join('\n')
+  assert.match(
+    noPlugin,
+    /The look sets "kit-border", which no plug-in of this site declares\./,
+  )
+  assert.match(noPlugin, /The look sets "kit-ring"/)
+})
+
+test('a look shadow naming a colour that is not there is refused', () => {
+  const look = {
+    ...SLATE,
+    styles: {
+      shadows: [
+        {
+          id: 'kit-sm',
+          value: { x: 0, y: 1, blur: 2, spread: 0, color: { style: 'nope' } },
+        },
+      ],
+    },
+  }
+  const msgs = validateSite(
+    siteWith([], { look: look as never }),
+    withKitLooks(),
+  )
+    .map(p => p.message)
+    .join('\n')
+  assert.doesNotMatch(msgs, /no plug-in of this site declares/)
+  assert.match(msgs, /colour "nope" the site does not have/)
 })

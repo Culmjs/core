@@ -14,6 +14,7 @@ import { ID_RE } from '../document/kinds.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
+import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'
 import {
   diagnosticId,
@@ -90,6 +91,7 @@ export const LOOK_KEYS = fieldsOf<Look>({
   headingTracking: true,
   typeScale: true,
   buttonShape: true,
+  styles: true,
   custom: true,
 })
 export const SPACE_KEYS = fieldsOf<SiteStyles['space']>({
@@ -342,6 +344,39 @@ export function checkDocument(
         )
     }
     for (const m of checkLook(look as Look)) bad(m, 'look')
+    // the shape holds (checkLook said so): each id it sets must be one a plug-in of this site declares
+    const set = (look as Look).styles
+    if (set && lookStylesOk(set)) {
+      const known = registry.styles()
+      const colours = new Set([
+        ...known.colors.map(c => c.id),
+        ...(isObj(doc.styles) && Array.isArray(doc.styles.colors)
+          ? (doc.styles.colors as { id: string }[])
+          : []
+        ).map(c => c.id),
+      ])
+      for (const [list, have] of [
+        [set.colors, known.colors],
+        [set.shadows, known.shadows],
+      ] as const)
+        for (const s of list ?? [])
+          if (!have.some(h => h.id === s.id))
+            bad(
+              `The look sets "${s.id}", which no plug-in of this site declares.`,
+              `look.styles.${s.id}`,
+            )
+      for (const s of set.shadows ?? [])
+        for (const l of [s.value].flat())
+          if (
+            isObj(l) &&
+            isObj(l.color) &&
+            !colours.has(l.color.style as string)
+          )
+            bad(
+              `The look shadow "${s.id}" uses a colour "${String(l.color.style)}" the site does not have.`,
+              `look.styles.${s.id}`,
+            )
+    }
   }
   if (doc.styles !== undefined) {
     unknownStyleFields(doc.styles, bad)

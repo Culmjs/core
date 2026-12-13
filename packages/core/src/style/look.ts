@@ -10,7 +10,14 @@ import {
 import type { FontRef, Look, SiteStyles } from '../document/index.ts'
 import { fontFamily, isFontRef, SYSTEM_STACKS } from './fonts.ts'
 import { stylesOf } from './siteStyles.ts'
-import { dropShadowText, escapeCss, shadowText } from './decl.ts'
+import {
+  dropShadowText,
+  escapeCss,
+  PROPS,
+  shadowText,
+  STYLE_ID_RE,
+} from './decl.ts'
+import { isObj } from '../document/rules.ts'
 
 const MIN = 4.5
 
@@ -474,6 +481,7 @@ export const LOOK_TOKENS = [
   'headingCase',
   'headingWeight',
   'headingTracking',
+  'styles',
 ] as const
 
 /** Whether two looks differ in what a person can change: the three colours, both fonts, corners, dark mode and every optional token. Name, family and id are not compared. */
@@ -513,6 +521,43 @@ export const LOOK_VOCAB: Record<
 const whole = (v: unknown, lo: number, hi: number, step: number) =>
   typeof v === 'number' && Number.isInteger(v / step) && v >= lo && v <= hi
 
+/** Whether a look's plug-in style values have the shape: lists of at most 32 unique ids, a hex pair per colour, one allowed shadow of layers (no named shadow) per shadow. Which ids exist is for the registry. */
+export function lookStylesOk(v: unknown): v is NonNullable<Look['styles']> {
+  const list = (
+    items: unknown,
+    keys: string[],
+    ok: (x: unknown[]) => boolean,
+  ) =>
+    items === undefined ||
+    (Array.isArray(items) &&
+      items.length <= 32 &&
+      new Set(items.map(x => (isObj(x) ? x.id : x))).size === items.length &&
+      items.every(
+        x =>
+          isObj(x) &&
+          typeof x.id === 'string' &&
+          STYLE_ID_RE.test(x.id) &&
+          Object.keys(x).every(k => keys.includes(k)) &&
+          ok([x.value, x.darkValue]),
+      ))
+  const hex = (x: unknown) => typeof x === 'string' && SITE_HEX.test(x)
+  return (
+    isObj(v) &&
+    Object.keys(v).every(k => k === 'colors' || k === 'shadows') &&
+    list(
+      v.colors,
+      ['id', 'value', 'darkValue'],
+      ([a, b]) => hex(a) && (b === undefined || hex(b)),
+    ) &&
+    list(v.shadows, ['id', 'value'], ([a]) => {
+      const ok = PROPS.shadow.check(a)
+      return (
+        ok !== undefined && [ok].flat().every(l => !(isObj(l) && 'style' in l))
+      )
+    })
+  )
+}
+
 /** The tokens whose value is outside the vocabulary. The accent is hex-checked by checkLook and the save check; the edge colour here. */
 export function badTokens(look: Record<string, unknown>): string[] {
   const edge = look.edge as
@@ -535,6 +580,7 @@ export function badTokens(look: Record<string, unknown>): string[] {
         (edge.color === undefined ||
           (typeof edge.color === 'string' && HEX.test(edge.color)))
       )
+    if (k === 'styles') return !lookStylesOk(v)
     if (k === 'textureStrength') return !whole(v, 2, 30, 1)
     if (k === 'headingWeight') return !whole(v, 100, 900, 100)
     if (k === 'headingTracking')

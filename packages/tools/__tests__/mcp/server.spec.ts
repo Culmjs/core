@@ -215,6 +215,36 @@ test('the compact write lists the site op; --full does not', async () => {
   assert.ok(!(await ops(false)).includes('site'))
 })
 
+test('describe also lists plug-in looks by id and name, in both profiles; with none it says nothing of looks', async () => {
+  const registry = kitRegistry()
+  registry.use({
+    name: 'themes',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-border', name: 'Border', value: '#e5e5e5' }],
+    },
+    looks: [
+      {
+        ...LOOK,
+        id: 'kit-slate',
+        name: 'Slate',
+        styles: { colors: [{ id: 'kit-border', value: '#e4e4e7' }] },
+      },
+    ],
+  })
+  for (const jsonOps of [false, true]) {
+    const { call } = await connect(base(), { registry, jsonOps })
+    const d = await call('describe')
+    assert.deepEqual(d.json.looks, [{ id: 'kit-slate', name: 'Slate' }])
+    const none = await (await connect(base(), { jsonOps })).call('describe')
+    assert.ok(!('looks' in none.json))
+  }
+})
+
 test('describe states the registry depth and appScripts ceilings', async () => {
   const at = async (limits?: { depth: number; appScripts: number }) => {
     const { call } = await connect(base(), {

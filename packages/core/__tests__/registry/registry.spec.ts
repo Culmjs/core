@@ -8,6 +8,7 @@ import {
 } from '../../src/registry/index.ts'
 import { BUDGETS } from '../../src/compile/budgets.ts'
 import { integrityOf } from '../../src/registry/island.ts'
+import { LOOK } from '../kit.ts'
 import type {
   BlockDef,
   DataSource,
@@ -441,4 +442,55 @@ test('a second plug-in with the same namespace is refused', () => {
     r.styles().colors.map(c => c.id),
     ['kit-border'],
   )
+})
+
+const slate = (more: Record<string, unknown> = {}) => ({
+  ...LOOK,
+  id: 'kit-slate',
+  name: 'Slate',
+  styles: {
+    colors: [{ id: 'kit-border', value: '#e4e4e7', darkValue: '#27272a' }],
+  },
+  ...more,
+})
+const withLooks = (looks: unknown[], namespace: string | null = 'kit') =>
+  plug({
+    name: 'k',
+    looks: looks as never,
+    ...(namespace ? { styles: { namespace, colors: [...kitColors] } } : {}),
+  })
+
+test('a plug-in may ship looks; registry.looks() lists them in order, as copies', () => {
+  const r = createRegistry()
+  assert.deepEqual(r.looks(), [])
+  r.use(withLooks([slate(), slate({ id: 'kit-stone', name: 'Stone' })]))
+  assert.deepEqual(
+    r.looks().map(l => [l.id, l.name]),
+    [
+      ['kit-slate', 'Slate'],
+      ['kit-stone', 'Stone'],
+    ],
+  )
+  r.looks()[0]!.name = 'Changed'
+  assert.equal(r.looks()[0]!.name, 'Slate')
+})
+
+test('a look outside the plug-in namespace, a bad look, a repeated id or looks without a namespace are refused and nothing registers', () => {
+  const refused = (looks: unknown[], re: RegExp, namespace?: string | null) => {
+    const r = createRegistry()
+    assert.throws(() => r.use(withLooks(looks, namespace)), re)
+    assert.deepEqual(r.plugins(), [])
+    assert.deepEqual(r.looks(), [])
+    assert.deepEqual(r.styles(), { colors: [], shadows: [] })
+  }
+  refused([slate({ id: 'slate' })], /look id "slate" must start with "kit-"/)
+  refused(
+    [slate({ styles: { colors: [{ id: 'other-x', value: '#000000' }] } })],
+    /look "kit-slate" sets "other-x", which is outside the namespace "kit-"/,
+  )
+  refused([slate({ brand: 'red' })], /look "kit-slate".*brand colour/)
+  refused([slate({ family: 'Nope' })], /look "kit-slate".*family/)
+  refused([slate(), slate()], /Duplicate look "kit-slate"/)
+  refused([null], /look must be an object/)
+  refused([slate()], /looks need styles with a namespace/, null)
 })

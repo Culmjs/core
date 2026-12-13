@@ -302,6 +302,8 @@ Returns `framework`, `schema` (document version), `pluginApi`, `measureProfile`,
 
 `plugins` lists the code plug-ins of `culm.json` that loaded, each by name and installed version (`"unknown"` when its `package.json` holds no plain one); it is empty when there are none. The default profile's `describe {}` reply has it too, and `describe {example}` does not. It also has `ceilings`, the same object as above. No path, refused plug-in or refusal reason is served.
 
+When a plug-in ships looks, `describe {}` also returns `looks: [{ id, name }]`, one per look in the registry (in the default profile as well as `--full`), and nothing when none does. A plug-in's look is set by passing its whole object to the `setLook` operation (`--full`), which changes every colour and shadow of that plug-in the look sets at once; the listing names the looks and does not carry their objects.
+
 ### `read`
 
 - `what: "site"`: the site outline, one row per page and component with node counts, the styles and fonts, the text range and the required count.

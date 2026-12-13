@@ -874,6 +874,8 @@ export function createMcpServer(o: McpOptions): Server {
         name,
         npmVersion,
       }))
+      // a plug-in's looks: setLook with the whole object picks one
+      const looks = registry.looks().map(({ id, name }) => ({ id, name }))
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
         page: {
@@ -903,6 +905,7 @@ export function createMcpServer(o: McpOptions): Server {
               // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
               ceilings: { ...ceilings(), operations: MAX_OPS },
               plugins,
+              ...(looks.length ? { looks } : {}),
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
               guide: JSON_GUIDE,
@@ -922,7 +925,7 @@ export function createMcpServer(o: McpOptions): Server {
                   }
                 : {}),
             },
-            ['outline', 'pages', 'blocks'],
+            ['outline', 'pages', 'blocks', 'looks'],
             true,
           ),
         )
@@ -946,10 +949,11 @@ export function createMcpServer(o: McpOptions): Server {
             textRange: s.textRange ?? null,
             folder: o.folder === true,
             plugins,
+            ...(looks.length ? { looks } : {}),
             ...(o.out ? { out: o.out } : {}),
             pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
           },
-          ['pages'],
+          ['pages', 'looks'],
         ),
       )
     },

@@ -54,3 +54,54 @@ test('with nothing to add the site comes back as it is', () => {
     site,
   )
 })
+
+test('a look value sits between the site and the plug-in; a look id no plug-in declares adds nothing', () => {
+  const kit = {
+    colors: [
+      { id: 'kit-a', name: 'A', value: '#aaaaaa', darkValue: '#010101' },
+      c('kit-b', '#bbbbbb'),
+      c('kit-c', '#cccccc'),
+    ] as SiteStyles['colors'],
+    shadows: [{ id: 'kit-s', name: 'S', value: 'soft' as const }],
+  }
+  const withLook: Look = {
+    ...look,
+    styles: {
+      colors: [
+        { id: 'kit-a', value: '#a1a1a1' },
+        { id: 'kit-b', value: '#b1b1b1', darkValue: '#020202' },
+        { id: 'kit-c', value: '#c1c1c1' },
+        { id: 'kit-zzz', value: '#999999' },
+      ],
+      shadows: [{ id: 'kit-s', value: 'strong' }],
+    },
+  }
+  const site: SiteStyles = {
+    ...defaultSiteStyles(withLook),
+    colors: [c('kit-c', '#c2c2c2')],
+  }
+  const out = resolveStyles(site, withLook, kit)
+  assert.deepEqual(
+    out.colors.map(x => [x.id, x.name, x.value, x.darkValue]),
+    [
+      ['kit-c', 'kit-c', '#c2c2c2', undefined],
+      // the look's pair replaces the plug-in's, so its dark value is not left behind
+      ['kit-a', 'A', '#a1a1a1', undefined],
+      ['kit-b', 'kit-b', '#b1b1b1', '#020202'],
+    ],
+  )
+  assert.deepEqual(
+    out.shadows.map(x => [x.id, x.value]),
+    [
+      ['soft', 'soft'],
+      ['strong', 'strong'],
+      ['kit-s', 'strong'],
+    ],
+  )
+})
+
+test('a look with no styles changes nothing', () => {
+  const kit = { colors: [c('kit-a', '#aaaaaa')], shadows: [] }
+  const out = resolveStyles(defaultSiteStyles(look), look, kit)
+  assert.equal(out.colors[0]!.value, '#aaaaaa')
+})

@@ -161,6 +161,10 @@ const whole = (minimum: number, maximum: number): Schema => ({
   minimum,
   maximum,
 })
+const siteHex: Schema = {
+  type: 'string',
+  pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$',
+}
 const look: Schema = {
   type: 'object',
   properties: {
@@ -224,6 +228,40 @@ const look: Schema = {
     headingCase: words('caps'),
     headingWeight: { ...whole(100, 900), multipleOf: 100 },
     headingTracking: { type: 'number', minimum: -0.1, maximum: 0.3 },
+    // values for a plug-in's colours and shadows, by its ids (no names)
+    styles: {
+      type: 'object',
+      properties: {
+        colors: {
+          type: 'array',
+          maxItems: 32,
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', pattern: '^[a-z0-9-]{1,32}$' },
+              value: siteHex,
+              darkValue: siteHex,
+            },
+            required: ['id', 'value'],
+            additionalProperties: false,
+          },
+        },
+        shadows: {
+          type: 'array',
+          maxItems: 32,
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', pattern: '^[a-z0-9-]{1,32}$' },
+              value: ref('style.shadow'),
+            },
+            required: ['id', 'value'],
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
   },
 }
 
@@ -239,10 +277,6 @@ const named = (properties: Schema): Schema => ({
     },
   },
 })
-const siteHex: Schema = {
-  type: 'string',
-  pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$',
-}
 const styles: Schema = {
   type: 'object',
   properties: {

@@ -71,6 +71,15 @@ export type Look = {
   typeScale?: 'compact' | 'large' | 'poster'
   /** Absent: follow the corners. */
   buttonShape?: 'pill'
+  /** Values for the colours and shadows of plug-ins, by their ids (a plug-in's look sets its own, `<namespace>-…`). A site style with the same id still wins; a plug-in's own value is the fallback. */
+  styles?: {
+    colors?: {
+      id: string
+      value: `#${string}`
+      darkValue?: `#${string}`
+    }[]
+    shadows?: { id: string; value: SiteShadowValue }[]
+  }
   /** Set when the person made this look or reworked a library look's colours, fonts or tokens (the Look screen compares them on save). Blocks then take their first look. */
   custom?: true
 }
