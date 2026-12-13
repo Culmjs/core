@@ -110,6 +110,12 @@ export function buildRequest(
     fetchFonts?: boolean
   } = {},
 ): Built {
+  // the document before this write: a block node it introduces is not in it
+  const base = doc
+  const inBase = (id: string) =>
+    [base.header, base.footer, ...base.pages.map(p => p.root)].some(
+      r => r !== undefined && find(r, id) !== undefined,
+    )
   const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined
@@ -505,6 +511,13 @@ export function buildRequest(
         if (!isObj(p.set)) error(`${path}.set`, 'set must be an object.')
         else ops.push({ op: 'setInstance', ...scope, set: p.set })
       } else if (n.origin?.block) {
+        const owner = registry.block(n.origin.block)
+        // the compact write runs no plug-in code: a coded block node this write brought in (a look or a setting copied it) cannot be set here
+        if (opts.convert === true && owner && !dataOnly(owner) && !inBase(n.id))
+          return void error(
+            `${path}.set`,
+            `${n.id} is a "${owner.id}" block, which runs plug-in code, and this write introduced it; the compact write runs no plug-in code. Set it in a later write, or use culm mcp --full.`,
+          )
         for (const [key, value] of Object.entries(
           settings(n.origin.block, p.set, path + '.set'),
         ))

@@ -328,3 +328,50 @@ test('--full: the ordered write still inserts a block that runs plug-in code', a
   const text = (r.content as { text: string }[])[0]!.text
   assert.equal(r.isError === true, false, text)
 })
+
+test('compact update: a set on a coded block node this write introduced is refused before it runs', async () => {
+  // the demo block with its `upper` fn setting, under another id
+  const coded: BlockDef = { ...DEMO, id: 'upperdemo' }
+  const tree = demoTree()
+  const inner = {
+    ...tree.children![0]!,
+    id: 'inner',
+    origin: { block: 'upperdemo', version: 1, look: 'default' },
+  }
+  const outer: BlockDef = {
+    ...DATA,
+    id: 'outer',
+    settings: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { label: 'Plain', value: 'plain' },
+          { label: 'Nested', value: 'nested' },
+        ],
+        actions: [
+          {
+            do: 'choose',
+            default: 'plain',
+            options: {
+              plain: {},
+              nested: { write: { '$root.children': [inner] } },
+            },
+          },
+        ],
+      },
+    ],
+  }
+  const { call } = await connect(true, [coded, outer])
+  const w = await call('write', {
+    baseRevision: 0,
+    ops: [
+      { op: 'insert', use: 'outer', id: 'o1', set: { mode: 'nested' } },
+      { op: 'update', id: 'inner', set: { upper: 'x' } },
+    ],
+  })
+  assert.equal(w.error, true, w.text)
+  assert.equal(w.json.problems[0].path, 'ops[1].set')
+  assert.match(w.json.problems[0].message, /plug-in code/)
+})
