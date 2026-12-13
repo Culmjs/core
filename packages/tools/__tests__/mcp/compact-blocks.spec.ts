@@ -270,3 +270,61 @@ test('a registry whose only blocks run plug-in code lists no use form', async ()
   assert.ok(!JSON.stringify(write.inputSchema).includes('"use"'))
   assert.ok(!write.description!.includes('registered block'))
 })
+
+test("compact insert: a block whose look carries another block's node is refused and not listed", async () => {
+  const tree = demoTree()
+  const nested: BlockDef = {
+    ...DATA,
+    id: 'nests',
+    looks: [
+      {
+        id: 'default',
+        name: 'Default',
+        tree: {
+          ...tree,
+          children: [
+            ...(tree.children ?? []),
+            {
+              ...tree.children![0]!,
+              id: 'inner',
+              origin: { block: 'coded', version: 1, look: 'default' },
+            },
+          ],
+        },
+      },
+    ],
+  }
+  const { call } = await connect(true, [CODE, nested])
+  const w = await call('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'nests', id: 'n1' }],
+  })
+  assert.equal(w.error, true, w.text)
+  assert.equal(w.json.problems[0].path, 'ops[0].use')
+  const d = await call('describe', {})
+  assert.ok(!JSON.stringify(d.json.blocks).includes('nests'), d.text)
+})
+
+test('--full: the ordered write still inserts a block that runs plug-in code', async () => {
+  const registry = createRegistry()
+  registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK, CODE] })
+  const server = createMcpServer({
+    store: memoryStore({ s: { ...emptySite('Ada', LOOK), styles: STYLES } }),
+    registry,
+    site: 's',
+    data: { rows: {} },
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  const r = await client.callTool({
+    name: 'write',
+    arguments: {
+      baseRevision: 0,
+      ops: [{ op: 'insert', use: 'coded', id: 'c1' }],
+    },
+  })
+  const text = (r.content as { text: string }[])[0]!.text
+  assert.equal(r.isError === true, false, text)
+})
