@@ -3,6 +3,7 @@
 //   StdioServerTransport          from '@modelcontextprotocol/sdk/server/stdio.js'
 //   InMemoryTransport             from '@modelcontextprotocol/sdk/inMemory.js'
 //   StreamableHTTPServerTransport from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import {
   CallToolRequestSchema,
@@ -803,9 +804,15 @@ export function createMcpServer(o: McpOptions): Server {
     n: h.revision,
     ...(h.readStamp !== undefined ? { stamp: h.readStamp } : {}),
   })
+  /** The call a reading tool runs in: what was there before it began, and the head it read. */
+  const calls = new AsyncLocalStorage<{
+    before: typeof lastRead
+    head?: Head
+  }>()
   const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
-    if (reading) lastRead = 'revision' in h ? readOf(h) : undefined
+    const call = calls.getStore()
+    if (reading && call && 'revision' in h) call.head = h
     return 'problems' in h ? fail(h.problems) : h
   }
   /** The head as an agent reads it. */
@@ -883,22 +890,8 @@ export function createMcpServer(o: McpOptions): Server {
     (a: Obj, snapshot?: Head, ordered?: OrderedWrite) => Promise<Result>
   > = {
     async describe(a) {
-      const h = await headOf()
+      const h = await headOf(true)
       if ('content' in h) return h
-      // counted as a read once the reply is whole, so a describe that fails or is refused leaves the marker as it was. A read that
-      // completed meanwhile stands unless it is of an older revision than this head: of two describes under way together, the newer
-      // head is the marker whichever finishes first
-      const before = lastRead
-      // the reply is built first: a reply that cannot be built (a redaction that throws) or that is refused is not a read
-      const marked = (r: Result): Result => {
-        if (
-          !r.isError &&
-          (lastRead === before ||
-            (lastRead !== undefined && lastRead.n < h.revision))
-        )
-          lastRead = readOf(h)
-        return r
-      }
       if (a.example !== undefined) {
         if (
           typeof a.example !== 'string' ||
@@ -907,13 +900,11 @@ export function createMcpServer(o: McpOptions): Server {
           return fail([
             bad(`Choose ${Object.keys(examples).join(', ')}.`, 'example'),
           ])
-        return marked(
-          reply({
-            revision: h.revision,
-            example: a.example,
-            node: examples[a.example as keyof typeof examples],
-          }),
-        )
+        return reply({
+          revision: h.revision,
+          example: a.example,
+          node: examples[a.example as keyof typeof examples],
+        })
       }
       // picked field by field: a path or a refusal reason is never served
       const plugins = (o.plugins ?? []).map(({ name, npmVersion }) => ({
@@ -941,69 +932,65 @@ export function createMcpServer(o: McpOptions): Server {
       // the guide is served here once: `fit` counts it but trims only the outline, then the pages, then the block list
       if (compact) {
         const { doc } = readable(h)
-        return marked(
-          reply(
-            fit(
-              {
-                revision: h.revision,
-                name: doc.name,
-                ...(gpu ? { features: { gpu: true } } : {}),
-                ...(doc.styles?.textRange
-                  ? { textRange: doc.styles.textRange }
-                  : {}),
-                // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
-                ceilings: { ...ceilings(), operations: MAX_OPS },
-                plugins,
-                pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
-                outline: indexOf(doc),
-                guide: JSON_GUIDE,
-                ...(blocks
-                  ? {
-                      // no guides here: they can run to 500 characters each
-                      blocks: [
-                        'Blocks (insert {use}):',
-                        ...registry
-                          .blocks()
-                          .filter(dataOnly)
-                          .map(
-                            b =>
-                              `${b.id}: looks ${b.looks.map(l => l.id).join(', ')}${b.settings?.length ? `; set ${b.settings.map(x => x.key).join(', ')}` : ''}`,
-                          ),
-                      ],
-                    }
-                  : {}),
-              },
-              ['outline', 'pages', 'blocks'],
-              true,
-            ),
+        return reply(
+          fit(
+            {
+              revision: h.revision,
+              name: doc.name,
+              ...(gpu ? { features: { gpu: true } } : {}),
+              ...(doc.styles?.textRange
+                ? { textRange: doc.styles.textRange }
+                : {}),
+              // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
+              ceilings: { ...ceilings(), operations: MAX_OPS },
+              plugins,
+              pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
+              outline: indexOf(doc),
+              guide: JSON_GUIDE,
+              ...(blocks
+                ? {
+                    // no guides here: they can run to 500 characters each
+                    blocks: [
+                      'Blocks (insert {use}):',
+                      ...registry
+                        .blocks()
+                        .filter(dataOnly)
+                        .map(
+                          b =>
+                            `${b.id}: looks ${b.looks.map(l => l.id).join(', ')}${b.settings?.length ? `; set ${b.settings.map(x => x.key).join(', ')}` : ''}`,
+                        ),
+                    ],
+                  }
+                : {}),
+            },
+            ['outline', 'pages', 'blocks'],
+            true,
           ),
         )
       }
       const s = siteOutline(h)
       if (!s.ok) return fail(s.problems)
       // the pages are the one list of this reply: on a site with more than fit, they are cut
-      return marked(
-        reply(
-          fit(
-            {
-              framework: FRAMEWORK_VERSION,
-              schema: SCHEMA_VERSION,
-              pluginApi: API_VERSION,
-              measureProfile: MEASURE_PROFILE,
-              site,
-              name: s.name,
-              revision: h.revision,
-              ceilings: ceilings(),
-              readCap: READ_CAP,
-              required: s.required,
-              textRange: s.textRange ?? null,
-              folder: o.folder === true,
-              plugins,
-              ...(o.out ? { out: o.out } : {}),
-              pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
-            },
-            ['pages'],
-          ),
+      return reply(
+        fit(
+          {
+            framework: FRAMEWORK_VERSION,
+            schema: SCHEMA_VERSION,
+            pluginApi: API_VERSION,
+            measureProfile: MEASURE_PROFILE,
+            site,
+            name: s.name,
+            revision: h.revision,
+            ceilings: ceilings(),
+            readCap: READ_CAP,
+            required: s.required,
+            textRange: s.textRange ?? null,
+            folder: o.folder === true,
+            plugins,
+            ...(o.out ? { out: o.out } : {}),
+            pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
+          },
+          ['pages'],
         ),
       )
     },
@@ -2332,7 +2319,19 @@ export function createMcpServer(o: McpOptions): Server {
       if (!run || (profile && !profile.includes(name)))
         return fail([bad(`There is no tool "${name}".`)])
       try {
-        return await run(isObj(args) ? args : {})
+        // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile
+        const call: { before: typeof lastRead; head?: Head } = {
+          before: lastRead,
+        }
+        const r = await calls.run(call, () => run(isObj(args) ? args : {}))
+        if (
+          !r.isError &&
+          call.head &&
+          (lastRead === call.before ||
+            (lastRead !== undefined && lastRead.n < call.head.revision))
+        )
+          lastRead = readOf(call.head)
+        return r
       } catch (e) {
         // a store that throws, a browser that dies: a refusal, never a protocol error
         return fail([bad(`The tool "${name}" failed: ${why(e)}`)])

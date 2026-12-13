@@ -12,6 +12,7 @@ import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
 import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
 import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
+import { packagesOf } from '../packages/view.ts'
 import { commitMark, fileStore } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
@@ -30,6 +31,24 @@ const same = (
 ) =>
   a.length === b.length &&
   a.every((f, i) => f.path === b[i]!.path && f.sha256 === b[i]!.sha256)
+
+/** The first approved package, now or at the start, whose files or standing differ between the project a session began with and the one it reads now. */
+const packageDrift = (began: Project, now: Project): Problem | undefined => {
+  const was = packagesOf(began.registry)
+  const is = packagesOf(now.registry)
+  for (const name of [...new Set([...was.keys(), ...is.keys()])].sort()) {
+    const a = was.get(name)
+    const b = is.get(name)
+    // only an approved package is ever used: the files of one that is not are a person's to change
+    if (a?.status !== 'approved' && b?.status !== 'approved') continue
+    if (a?.status === b?.status && a?.current === b?.current) continue
+    return {
+      code: 'POLICY_VIOLATION',
+      message: `The package "${name}" changed after this session began (began with ${a?.current ?? 'none'}, now ${b?.current ?? 'gone'}). Nothing was done; reopen the folder session to use the package as it is now.`,
+    }
+  }
+  return undefined
+}
 
 /** The folder's text files and packages as one fingerprint. */
 const textOf = async (cwd: string) => {
@@ -180,6 +199,10 @@ export async function folderMcpOptionsWith(
         marked !== (await commitMark(cwd))
       )
         return { problems: [staleRead] }
+      // the registry and the head's document were built from the packages as they were when this session began: a package changed
+      // (or approved) since would be measured with its old pieces and named by its new files
+      const drift = packageDrift(project, now)
+      if (drift) return { problems: [drift] }
       const css = limits ?? now.config.limits
       return {
         revision: h.revision,
