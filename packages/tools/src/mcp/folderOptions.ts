@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Problem, SiteDocument } from '@culmjs/core'
@@ -12,7 +12,7 @@ import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
 import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
 import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
-import { fileStore, journalFile } from '../folder/store.ts'
+import { commitMark, fileStore } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
   opaquePackages,
@@ -157,9 +157,11 @@ export async function folderMcpOptionsWith(
       const read = reads.get(h.doc)
       // the ceilings that revision was judged with, read before the files: a culm.json changed since is a stale read below
       const limits = await store.limitsAt?.('site', h.revision)
-      // The reads take no lock, so a commit that renames files while they run can show the same half-written set to the head read and
-      // to these, and a person can save between them. The folder's text files and its media are read before the project and again after
-      // it: the project is the folder as it was only if the second read finds both as the first did, and no commit's journal is there.
+      // The reads take no lock. A commit that renames files while they run can show the same half-written set to the head read and to
+      // these: the commit's mark, taken before the first read and after the last, refuses that (its journal is there, or its head moved).
+      // A person's save does not go through the store, so the text files and the media are also read before the project and again
+      // after it, and the project is the folder as it was only if the second read finds both as the first did.
+      const marked = await commitMark(cwd)
       const text = await textOf(cwd)
       const first = (await media(cwd)).hashes
       const now = await openProject(cwd)
@@ -168,12 +170,14 @@ export async function folderMcpOptionsWith(
       await between?.('media')
       // the files this head was read from, and the files as they are now, must be the same set; a head of a store the caller swapped in
       // was not read by this one, so it has no read to compare and the project as just read stands for it
-      // shortcut: a change that puts every byte back is not seen, and neither is a commit that began and ended without changing a file
+      // shortcut: a save that puts every byte back is not seen, and neither is a commit that failed after some renames and was rolled back wholly between the marks
       if (
         (read && !same(read.files, now.loaded.files)) ||
         !same(first, hashes) ||
         text !== (await textOf(cwd)) ||
-        existsSync(journalFile(cwd))
+        // a commit that wrote its journal, or finished (the head moved), while the reads ran
+        marked === undefined ||
+        marked !== (await commitMark(cwd))
       )
         return { problems: [staleRead] }
       const css = limits ?? now.config.limits

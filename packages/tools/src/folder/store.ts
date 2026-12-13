@@ -39,6 +39,20 @@ export const KEPT_REVISIONS = 200
 export const LOCK_STALE_MS = 60_000
 /** Where a commit in flight records what it will rename, from before its first rename until the commit is done. */
 export const journalFile = (dir: string) => join(dir, '.culm', 'journal.json')
+/**
+ * What a reader takes before and after its reads to know that no commit touched the folder between them, or undefined while a commit's
+ * journal is present. A commit writes its journal before it renames a file, writes the head (`.culm/head`, which a first commit
+ * creates) before it removes the journal, and holds the lock throughout: a commit that began or ended between two marks left the
+ * journal at one of them or changed the head. shortcut: a commit that failed after some renames and was rolled back, entirely between
+ * two marks, leaves the same mark and is not seen.
+ */
+export const commitMark = async (dir: string) =>
+  (await access(journalFile(dir)).then(
+    () => true,
+    () => false,
+  ))
+    ? undefined
+    : await readFile(join(dir, '.culm', 'head'), 'utf8').catch(() => '')
 
 /** The format of a revision record. A record with no `v` was written before the number, and is 1. */
 const REC_VERSION = 1
