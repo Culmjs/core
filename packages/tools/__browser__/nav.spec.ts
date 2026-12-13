@@ -171,6 +171,12 @@ async function open(
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 /** Polls the page. A poll that lands while a full load replaces the document is refused by Chrome, and is only a poll that has not seen it yet. */
+/** Runs `expression`, which starts a full load: the load may close the document before its reply comes. */
+const leave = (p: Page, expression: string) =>
+  p.evaluate(expression).catch(e => {
+    if (!String(e?.message).includes('Inspected target navigated or closed'))
+      throw e
+  })
 async function until(p: Page, expression: string, what = expression) {
   for (let n = 0; n < 250; n++) {
     const seen = await p.evaluate<boolean>(`!!(${expression})`).catch(e => {
@@ -356,7 +362,7 @@ test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the 
   await mark(p)
   await visit(p, '/about/', 'About page')
   assert.ok(await same(p))
-  await p.evaluate(`document.querySelector('a[href="/gpu/"]').click()`)
+  await leave(p, `document.querySelector('a[href="/gpu/"]').click()`)
   await until(
     p,
     `location.pathname==='/gpu/' && window.__same===undefined`,
@@ -368,7 +374,7 @@ test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the 
     1,
   )
   // back lands on the page that was swapped in; its links swap again
-  await p.evaluate(`history.back()`)
+  await leave(p, `history.back()`)
   await until(
     p,
     `location.pathname==='/about/' && document.querySelector('main')?.textContent.includes('About page')`,
