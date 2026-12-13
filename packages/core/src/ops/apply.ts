@@ -37,9 +37,13 @@ async function begin(
   if (seen)
     return seen.request === request
       ? seen.result
-      : refuse('KEY_CONFLICT', 'This key was used for other content.', {
-          path: 'key',
-        })
+      : refuse(
+          'KEY_CONFLICT',
+          'This key was used for other content; send the change with a new key.',
+          {
+            path: 'key',
+          },
+        )
   if ('problems' in head) return { ok: false, problems: head.problems }
   if (head.revision !== baseRevision)
     return refuse(
@@ -95,9 +99,13 @@ async function finish(
   }
   // the key was taken between the replay and the commit: the same refusal the replay gives
   if (c.code === 'KEY_CONFLICT')
-    return refuse('KEY_CONFLICT', 'This key was used for other content.', {
-      path: 'key',
-    })
+    return refuse(
+      'KEY_CONFLICT',
+      'This key was used for other content; send the change with a new key.',
+      {
+        path: 'key',
+      },
+    )
   return refusal(true, [])
 }
 
