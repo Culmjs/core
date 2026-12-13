@@ -553,6 +553,34 @@ test('build with a build function returns a summary of the manifest, or its prob
   assert.equal(bad.json.problems[0].message, 'no')
 })
 
+test('build on a host whose head throws still builds, as it did before the snapshot', async () => {
+  const manifest: Manifest = {
+    schemaVersion: 1,
+    pages: [{ id: 'home', path: 'index.html' }],
+    scripts: [],
+    styles: [],
+  }
+  const store = memoryStore({ s: base() })
+  store.head = async () => {
+    throw new Error('the host cannot read its head')
+  }
+  let given: unknown = 'not called'
+  const { call } = await connect(
+    base(),
+    {
+      build: async s => {
+        given = s
+        return { ok: true, manifest }
+      },
+    },
+    store,
+  )
+  const r = await call('build')
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.equal(given, undefined)
+  assert.deepEqual(r.json.pages, manifest.pages)
+})
+
 test('plan accepts what apply accepts: an older head is migrated first', async () => {
   const old = { ...base(), schemaVersion: 1 } as unknown as SiteDocument
   const op = { op: 'setText', tree: T, id: 't1', text: 'Two' }
@@ -1437,6 +1465,48 @@ const edit2 = (base: number, text: string) => ({
   baseRevision: base,
   page: 'home',
   ops: [{ op: 'update', id: 'intro', text }],
+})
+
+test('a describe whose snapshot was refused does not count as a read of the hand edit', async () => {
+  const dir = await copyFixture('site-basic')
+  const options = Object.assign(
+    await folderMcpOptions(dir, await openProject(dir)),
+    { jsonOps: true },
+  )
+  const real = options.snapshot!
+  let stale = false
+  options.snapshot = async h =>
+    stale
+      ? {
+          problems: [
+            {
+              code: 'REVISION_CONFLICT',
+              message: 'The folder changed while it was read; run it again.',
+            },
+          ],
+        }
+      : real(h)
+  const a = await connectClient(createMcpServer(options))
+  const first = await a('write', {
+    baseRevision: (await a('describe')).json.revision,
+    page: 'home',
+    ops: [{ op: 'update', id: 'intro', text: 'Mine' }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const file = join(dir, 'pages/home.json')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('Mine', 'By hand'))
+  stale = true
+  const refused = await a('describe')
+  assert.equal(refused.error, true, JSON.stringify(refused.json))
+  stale = false
+  const n = first.json.revision as number
+  const blind = await a('write', edit2(n + 1, 'After'))
+  assert.equal(blind.error, true, JSON.stringify(blind.json))
+  assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(readFileSync(file, 'utf8'), /By hand/)
+  assert.equal((await a('describe')).json.revision, n + 1)
+  const ok = await a('write', edit2(n + 1, 'After'))
+  assert.equal(ok.error, false, JSON.stringify(ok.json))
 })
 
 test('a session that never read a hand edit cannot write over it; a retry from a new session that read it commits', async () => {

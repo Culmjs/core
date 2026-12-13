@@ -675,8 +675,8 @@ export function createMcpServer(o: McpOptions): Server {
       return o.store.commit(s, {
         ...c,
         ...(saw !== undefined ? { saw } : {}),
-        ...(blindAt(c.expected) ? { blind: true } : {}),
-      } as never)
+        ...(blindAt(c.expected) ? { blind: true as const } : {}),
+      })
     },
   }
   const sectionTools = [
@@ -886,6 +886,7 @@ export function createMcpServer(o: McpOptions): Server {
     (a: Obj, snapshot?: Head, ordered?: OrderedWrite) => Promise<Result>
   > = {
     async describe(a) {
+      const read = lastRead
       const h = await headOf(true)
       if ('content' in h) return h
       if (a.example !== undefined) {
@@ -909,7 +910,10 @@ export function createMcpServer(o: McpOptions): Server {
       }))
       // the raw head, never the redacted one: the snapshot is of the document that was read
       const snap = await snapshotOf(h)
-      if (snap && 'content' in snap) return snap
+      if (snap && 'content' in snap) {
+        lastRead = read // a read the snapshot refused as stale does not count
+        return snap
+      }
       const css = (snap ? snap.limits : o.limits)?.css
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
@@ -1820,8 +1824,8 @@ export function createMcpServer(o: McpOptions): Server {
           },
         ])
       // a folder whose head cannot be read is built as before: the build says why
-      const h = await store.head(site)
-      const s = 'doc' in h ? await snapshotOf(h) : undefined
+      const h = await store.head(site).catch(() => undefined)
+      const s = h && 'doc' in h ? await snapshotOf(h) : undefined
       if (s && 'content' in s) return s
       const r = await o.build(s)
       if (!r.ok) return fail(r.problems)
