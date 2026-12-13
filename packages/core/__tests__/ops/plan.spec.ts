@@ -120,6 +120,23 @@ test('a batch that ends invalid returns no document, and the problem carries the
   assert.equal(hit.op, 2)
 })
 
+test('bindData of showIf on homeroot is refused with op 0', () => {
+  const ps = refused(
+    run([
+      {
+        op: 'bindData',
+        tree: T,
+        id: 'homeroot',
+        showIf: { from: 'site', field: 'open' },
+      },
+    ]),
+  )
+  assert.deepEqual(
+    ps.map(p => [p.code, p.nodeId, p.path, p.op]),
+    [['UNSUPPORTED_CAPABILITY', 'homeroot', 'showIf', 0]],
+  )
+})
+
 test('a problem that names no node carries no index', () => {
   const ps = refused(
     run([

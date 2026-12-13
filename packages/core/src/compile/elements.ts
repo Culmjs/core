@@ -7,7 +7,7 @@ import {
   type Node,
   type Pattern,
 } from '../document/index.ts'
-import { LAYERS } from '../document/kinds.ts'
+import { LAYERS, ROW_FILLED } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
 import { isInt, isObj, urlOk } from '../document/rules.ts'
@@ -109,11 +109,14 @@ function valueArm(d: Record<string, unknown>): string | undefined {
 }
 
 /** The prop a row's field fills, and the attribute that says so. */
-const ROW_ATTR: Record<string, string> = {
-  src: 'data-l-src',
-  link: 'data-l-href',
-  label: 'data-l-text',
-}
+const ROW_ATTR: Record<string, string> = Object.fromEntries(
+  Object.values(ROW_FILLED)
+    .flat()
+    .map(k => [
+      k,
+      { src: 'data-l-src', link: 'data-l-href', label: 'data-l-text' }[k]!,
+    ]),
+)
 
 /** A list tool's arm of `data-s-on` (after the event): `<verb>:<dom id>` or the verb's own word, `turn:<dom id>:<1|-1>`, `scheme:<which>`. */
 function toolArm(verb: ListTool, d: Record<string, unknown>) {

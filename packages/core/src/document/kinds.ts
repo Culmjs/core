@@ -244,6 +244,12 @@ const container = (
   ...o,
 })
 
+/** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest, and the compiler marks these. */
+export const ROW_FILLED: Readonly<Record<string, readonly string[]>> = {
+  image: ['src'],
+  button: ['label', 'link'],
+}
+
 /** Every other module reads what a kind allows from this one table. */
 export const KINDS: Record<CoreKind, KindSpec> = {
   free: container({

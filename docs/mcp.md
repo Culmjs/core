@@ -343,7 +343,7 @@ A reply holds `counts`, `roots` (created nodes whose parent was not created in t
 Operations for live data and islands (stage 5). Each takes the whole new list and replaces what the site has; the default guard refuses the ones marked, see "What `protect` refuses":
 
 - `setBackends` (refused), `setOrigins` (refused), `setValues` (refused when it adds, changes or removes a `secret` binding), `setLiveSources` (refused when it changes or removes a source a grant or a package binding names), `setGrants` (refused). The file forms are `backends`, `origins`, `values`, `liveSources` and `grants` in `site.json` ([live-data.md](app/live-data.md)).
-- `setLive { tree, id, live }` sets or, with `null`, removes the live setting of a node. It is open to an agent.
+- `setLive { tree, id, live }` sets or, with `null`, removes the live setting of a node. It is open to an agent. In a live list's row only paragraph text, an image's source and a button's label and link can read a field of the row; a condition on a row field, row state and a state-changing trigger are refused (`UNSUPPORTED_CAPABILITY`). A site value (`bind {from:"value"}`) is read only through the words of a paragraph, the one prop the page keeps current.
 - `setSite { navigation: "swap" | null }` turns in-place page changes on or off. It is open to an agent.
 - The node kind `island` (`props.island`, `props.settings`, `props.run`) is added like any other with `add`, and its children are the fallback. An agent can draw an island that the registry knows; it cannot write one (`islands/` is not reachable) or install a package (below).
 

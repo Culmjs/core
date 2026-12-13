@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validateSite } from '../../src/validate/index.ts'
 import {} from '../kit.ts'
+import type { Node, SiteDocument } from '../../src/document/index.ts'
 import {
   codes,
   col,
@@ -15,6 +16,7 @@ import {
   reg2,
   row,
   site,
+  text,
   ttl,
 } from './helpers.ts'
 
@@ -355,4 +357,53 @@ test('a site reference refuses prototype field names (__proto__, constructor, pr
     })
     assert.ok(validateSite(doc, reg).length > 0, field)
   }
+})
+
+const gate = { from: 'site', field: 'vis' } as const
+
+test("a show condition on a page's top block, the header or the footer is refused with the wrap-the-children hint", () => {
+  const who = {
+    page: "This page's top block",
+    header: "The header's top block",
+    footer: "The footer's top block",
+  }
+  for (const which of ['page', 'header', 'footer'] as const)
+    for (const key of ['showIf', 'showIfAny'] as const) {
+      const d = site(col(text('t')))
+      const set = (r: Node) =>
+        which === 'page'
+          ? (d.pages[0]!.root = r)
+          : (d[which] = r as typeof d.header)
+      const top = which === 'page' ? d.pages[0]!.root : d[which]
+      set({ ...top, [key]: key === 'showIf' ? gate : [gate] } as Node)
+      const ps = validateSite(d, reg)
+      assert.equal(ps.length, 1, JSON.stringify(ps))
+      assert.deepEqual(
+        [ps[0]!.code, ps[0]!.nodeId, ps[0]!.path],
+        ['UNSUPPORTED_CAPABILITY', top.id, key],
+      )
+      assert.ok(ps[0]!.message.startsWith(`${who[which]} has a show condition`))
+      assert.match(ps[0]!.message, /put the content inside one new block/)
+    }
+})
+
+test("a component's own root condition is refused", () => {
+  const comp = {
+    id: 'badge',
+    name: 'Badge',
+    props: [],
+    variants: [],
+    root: { ...col(text('t')), id: 'badgeroot', showIf: gate },
+  } as unknown as SiteDocument['components'][number]
+  const ps = validateSite(site(col(), { components: [comp] }), reg)
+  assert.deepEqual(pc(ps), [['UNSUPPORTED_CAPABILITY', 'badgeroot', 'showIf']])
+  assert.match(
+    ps[0]!.message,
+    /^The component's top block has a show condition/,
+  )
+})
+
+test('the same condition on a block inside the page is accepted', () => {
+  assert.deepEqual(codes(site(col(text('t', { showIf: gate })))), [])
+  assert.deepEqual(codes(site(col(text('t', { showIfAny: [gate] })))), [])
 })

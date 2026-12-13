@@ -9,6 +9,8 @@ import {
 } from '../../src/compile/budgets.ts'
 import { compilePage, compileSite } from '../../src/compile/index.ts'
 import { lowerLive } from '../../src/compile/live.ts'
+import { KINDS } from '../../src/document/index.ts'
+import { validateSite } from '../../src/validate/index.ts'
 import type { HtmlNode } from '../../src/compile/html.ts'
 import type {
   Live,
@@ -253,6 +255,37 @@ test('rows_are_a_template: a bound link and image, and a repeat.max, are marks o
   assert.ok(!/<img [^>]* src=/.test(tpl))
   assert.match(tpl, /<a [^>]*data-l-text="title" data-l-href="kind">Open<\/a>/)
   assert.deepEqual(attr(r.html, 'data-l-max'), ['5'])
+})
+
+test('every row binding is marked in the template or refused by validation', () => {
+  let marked = 0
+  for (const [kind, spec] of Object.entries(KINDS))
+    for (const key of spec.bindable) {
+      if (!Object.hasOwn(spec.props, key)) continue
+      const bound: Node = {
+        ...node('b', kind as Node['kind']),
+        props: Object.fromEntries(
+          ['label', 'alt', 'summary'].flatMap(k =>
+            Object.hasOwn(spec.props, k) ? [[k, k === 'alt' ? '' : 'x']] : [],
+          ),
+        ),
+        bind: { [key]: { from: 'item', field: 'title' } },
+      } as Node
+      const list: Node = {
+        ...liveList(),
+        children: [node('row', 'column', [bound])],
+      }
+      const doc = withApp([list])
+      const refused = validateSite(doc, registry).some(
+        p => p.nodeId === 'b' && p.path === `bind.${key}`,
+      )
+      if (refused) continue
+      const tpl = /<template>(.*)<\/template>/s.exec(compile(doc).html)![1]!
+      assert.match(tpl, /data-l-(text|href|src)="title"/, `${kind}.${key}`)
+      marked++
+    }
+  // an image's source, and a button's label and link
+  assert.equal(marked, 3)
 })
 
 test('row_budget', () => {

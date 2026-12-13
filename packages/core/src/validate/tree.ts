@@ -384,6 +384,7 @@ export function checkTrees(
   checkComposedTrees(c, trees, composed)
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
+  c.site?.checkComposedRows?.(c, trees, composed)
   // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
   const authored = new Map(
     trees.flatMap(t =>

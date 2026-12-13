@@ -14,9 +14,9 @@ export const GUIDE: readonly string[] = [
 
 /** The rows for operations a site that declares backends, live sources or values may use; `catalogue guide` adds them for such a site only, before the last row. */
 export const LIVE_GUIDE: readonly string[] = [
-  'setValues [{name,type:"text"|"number"|"boolean",initial,keep:"view"|"tab"|"visits",secret?:{backend}}] holds what outlives a view; a secret is never shown. Change one with on {value,to|from|by} or {clear}; read it by bind {from:"value",field} or a when layer on state "site.<name>".',
+  'setValues [{name,type:"text"|"number"|"boolean",initial,keep:"view"|"tab"|"visits",secret?:{backend}}] holds what outlives a view; a secret is never shown. Change one with on {value,to|from|by} or {clear}; read it by bind {from:"value",field} on the words of a paragraph (no other prop) or a when layer on state "site.<name>".',
   'setLiveSources [{name,backend,path,method?}] names requests to a backend a person declared.',
-  'setLive {tree,id,live:{source,load:"view"|"enter-view"|"trigger"|"submit"|{every:5},send?,then?,else?:[{store,field}|{clear}|{goTo:pageId}]}} fetches in the browser; null clears. With repeat it is a live list (max only). State live: loading, ready, empty or error, styled by when layers.',
+  'setLive {tree,id,live:{source,load:"view"|"enter-view"|"trigger"|"submit"|{every:5},send?,then?,else?:[{store,field}|{clear}|{goTo:pageId}]}} fetches in the browser; null clears. With repeat it is a live list (max only). State live: loading, ready, empty or error, styled by when layers. In a live row only paragraph text, an image source and a button label and link can read a field of the row; a condition on a row field, row state and a state-changing trigger are refused.',
   'setGrants [{island,source}]: GET sources a framed island may read; a person sets it.',
 ]
 

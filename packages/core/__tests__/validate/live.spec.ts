@@ -1041,3 +1041,177 @@ test('a list tool refuses a live list, whose rows arrive after the tools script 
       JSON.stringify(d),
     )
 })
+
+// ---- what a live list's row cannot realise: the script fills only a run's words and address, an image's source and a button's label and link
+
+const item = (field: string) => ({ from: 'item', field })
+const inRow = (row: Node, more: Partial<SiteDocument> = {}) =>
+  site([liveList({ children: [node('row', 'column', [row])] })], more)
+const UNSUPPORTED = 'UNSUPPORTED_CAPABILITY'
+const bound = (id: string, kind: string, props: object, bind: object): Node =>
+  ({ id, kind, name: id, slot: {}, props, bind }) as Node
+
+test("a live list's row refuses a condition on a row field, alone or mixed with a site field", () => {
+  const site1 = { from: 'site', field: 'vis' }
+  const row = (more: object) => text('r', 'x', more as Partial<Node>)
+  assert.deepEqual(found(inRow(row({ showIf: item('kind') }))), [
+    [UNSUPPORTED, 'r', 'showIf'],
+  ])
+  assert.deepEqual(found(inRow(row({ showIfAny: [item('kind')] }))), [
+    [UNSUPPORTED, 'r', 'showIfAny.0'],
+  ])
+  assert.deepEqual(
+    found(inRow(row({ showIf: site1, showIfAny: [site1, item('kind')] }))),
+    [[UNSUPPORTED, 'r', 'showIfAny.1']],
+  )
+  const p = validateSite(inRow(row({ showIf: item('kind') })), reg)[0]!
+  assert.match(p.message, /source return only the rows that should show/)
+  // a site field alone, and the same condition in a list that is not live, are fine
+  assert.deepEqual(found(inRow(row({ showIf: site1 }))), [])
+  const plain = {
+    ...projectsList('pl'),
+    children: [node('row', 'column', [row({ showIf: item('kind') })])],
+  }
+  assert.deepEqual(found(site([plain])), [])
+})
+
+test("a live list's row refuses alt, fallback, summary, tag and icon link bound to a row field", () => {
+  const cases: [Node, string][] = [
+    [bound('x', 'image', { alt: '' }, { alt: item('title') }), 'bind.alt'],
+    [
+      bound('x', 'image', { alt: '' }, { fallback: item('title') }),
+      'bind.fallback',
+    ],
+    [
+      bound('x', 'details', { summary: 's' }, { summary: item('title') }),
+      'bind.summary',
+    ],
+    [bound('x', 'button', { label: 'b' }, { tag: item('title') }), 'bind.tag'],
+    [bound('x', 'box', {}, { tag: item('title') }), 'bind.tag'],
+    [bound('x', 'icon', {}, { link: item('kind') }), 'bind.link'],
+  ]
+  for (const [row, path] of cases)
+    assert.deepEqual(found(inRow(row)), [[UNSUPPORTED, 'x', path]], path)
+  // what the script does fill stays accepted
+  for (const row of [
+    bound('x', 'image', { alt: '' }, { src: item('title') }),
+    bound(
+      'x',
+      'button',
+      { label: 'b' },
+      { label: item('title'), link: item('kind') },
+    ),
+  ])
+    assert.deepEqual(found(inRow(row)), [])
+  const p = validateSite(inRow(cases[0]![0]), reg)[0]!
+  assert.match(p.message, /binds "alt" to a field of the row/)
+  assert.match(p.message, /write "alt" on the block instead/)
+})
+
+test("a live list's row refuses a code run bound to a row field; a paragraph run is accepted", () => {
+  const run = (level: string, r: object) =>
+    text('r', '', { props: { level, runs: [r] } } as never)
+  assert.deepEqual(
+    found(inRow(run('code', { text: '', bind: item('title') }))),
+    [[UNSUPPORTED, 'r', 'props.runs']],
+  )
+  assert.deepEqual(
+    found(inRow(run('code', { text: '', bindHref: item('kind') }))),
+    [[UNSUPPORTED, 'r', 'props.runs']],
+  )
+  assert.deepEqual(found(inRow(run('code', { text: 'plain' }))), [])
+  assert.deepEqual(
+    found(inRow(run('p', { text: '', bind: item('title') }))),
+    [],
+  )
+})
+
+test("a live list's row refuses its own state and a trigger that sets state", () => {
+  const state = [{ name: 'pane', values: 'on-off', initial: 'off' }]
+  const toggle = { on: 'click', do: { toggle: 'pane' } }
+  const btn: Node = {
+    ...node('r', 'button'),
+    props: { label: 'x' },
+    on: [toggle],
+  } as never
+  const own = { ...node('row', 'column', [btn]), state } as Node
+  const ps = validateSite(site([liveList({ children: [own] })]), reg)
+  assert.deepEqual(
+    ps.map(p => [p.code, p.nodeId, p.path]),
+    [
+      [UNSUPPORTED, 'row', 'state'],
+      [UNSUPPORTED, 'r', 'on.0'],
+    ],
+  )
+  assert.match(ps[0]!.message, /Move the state to a block outside the list\./)
+  // a trigger that sets a state held outside the list is not wired on a copy either
+  const list = liveList({ children: [node('row', 'column', [btn])] })
+  const outer = { ...node('wrap', 'box', [list]), state } as Node
+  assert.deepEqual(found(site([outer])), [[UNSUPPORTED, 'r', 'on.0']])
+  // the same state and trigger outside a row are fine
+  const free = { ...node('wrap', 'box', [btn]), state } as Node
+  assert.deepEqual(found(site([free])), [])
+})
+
+test('a component used inside a live row is refused on the authored node', () => {
+  const comp = {
+    id: 'pic',
+    name: 'Pic',
+    props: [
+      { key: 'alt', label: 'Alt', type: 'text', part: 'img', field: 'alt' },
+    ],
+    variants: [],
+    root: node('picroot', 'column', [bound('img', 'image', { alt: '' }, {})]),
+  } as unknown as SiteDocument['components'][number]
+  const use = {
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'pic',
+    bind: { alt: item('title') },
+  } as unknown as Node
+  assert.deepEqual(found(inRow(use, { components: [comp] })), [
+    [UNSUPPORTED, 'u', 'parts.img.bind.alt'],
+  ])
+})
+
+test('a site value bound to a prop the page never updates is refused; a text run is accepted', () => {
+  const val = { from: 'value', field: 'theme' }
+  const withTheme = (n: Node, more: Partial<SiteDocument> = {}) =>
+    site([n], { values: [TOKEN, THEME], ...more })
+  const btn = bound('b', 'button', { label: 'x' }, { label: val })
+  assert.deepEqual(found(withTheme(btn)), [[UNSUPPORTED, 'b', 'bind.label']])
+  assert.match(
+    validateSite(withTheme(btn), reg)[0]!.message,
+    /reads a site value into "label", but the page sets it once when it loads and never updates it/,
+  )
+  const run = text('t', '', {
+    props: { level: 'p', runs: [{ text: '', bind: val }] },
+  } as never)
+  assert.deepEqual(found(withTheme(run)), [])
+  const comp = (field: string) =>
+    ({
+      id: 'badge',
+      name: 'Badge',
+      props: [{ key: 'words', label: 'W', type: 'text', part: 'p', field }],
+      variants: [],
+      root: node('badgeroot', 'column', [
+        field === 'label'
+          ? bound('p', 'button', { label: 'x' }, {})
+          : text('p', 'x'),
+      ]),
+    }) as unknown as SiteDocument['components'][number]
+  const use = {
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'badge',
+    bind: { words: val },
+  } as unknown as Node
+  assert.deepEqual(found(withTheme(use, { components: [comp('text')] })), [])
+  assert.deepEqual(found(withTheme(use, { components: [comp('label')] })), [
+    [UNSUPPORTED, 'u', 'bind.words'],
+  ])
+})
