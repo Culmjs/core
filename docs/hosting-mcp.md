@@ -47,7 +47,7 @@ createServer(async (req, res) => {
 }).listen(port)
 ```
 
-The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, never spread it: a spread copies the data once and a row changed after the server starts is never seen.
+The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, not a spread: a spread copies `data` once. With the options' `snapshot`, `measure`, `render` and `build` still read the folder live through a spread; what it freezes is `options.data` itself, which the server reads only without a snapshot, and which your own code sees as it was when you spread.
 
 The sign-in comes first: a request that is not signed in never reaches a server, and nothing is applied (the test checks a 401 and an unchanged revision). The options are built once; the sample builds one server for each agent session and reuses it for that session's requests, the way `listenLocal` does.
 
