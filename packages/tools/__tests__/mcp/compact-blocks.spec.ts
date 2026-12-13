@@ -25,12 +25,17 @@ after(async () => {
   for (const c of closers) await c()
 })
 
-async function connect(withBlocks = true, extra: BlockDef[] = []) {
+async function connect(
+  withBlocks = true,
+  extra: BlockDef[] = [],
+  settingFns = DEMO_PLUGIN.settingFns,
+) {
   const store = memoryStore({
     s: { ...emptySite('Ada', LOOK), styles: STYLES },
   })
   const registry = createRegistry()
-  if (withBlocks) registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK, ...extra] })
+  if (withBlocks)
+    registry.use({ ...DEMO_PLUGIN, settingFns, blocks: [BLOCK, ...extra] })
   const server = createMcpServer({
     store,
     registry,
@@ -271,40 +276,6 @@ test('a registry whose only blocks run plug-in code lists no use form', async ()
   assert.ok(!write.description!.includes('registered block'))
 })
 
-test("compact insert: a block whose look carries another block's node is refused and not listed", async () => {
-  const tree = demoTree()
-  const nested: BlockDef = {
-    ...DATA,
-    id: 'nests',
-    looks: [
-      {
-        id: 'default',
-        name: 'Default',
-        tree: {
-          ...tree,
-          children: [
-            ...(tree.children ?? []),
-            {
-              ...tree.children![0]!,
-              id: 'inner',
-              origin: { block: 'coded', version: 1, look: 'default' },
-            },
-          ],
-        },
-      },
-    ],
-  }
-  const { call } = await connect(true, [CODE, nested])
-  const w = await call('write', {
-    baseRevision: 0,
-    ops: [{ op: 'insert', use: 'nests', id: 'n1' }],
-  })
-  assert.equal(w.error, true, w.text)
-  assert.equal(w.json.problems[0].path, 'ops[0].use')
-  const d = await call('describe', {})
-  assert.ok(!JSON.stringify(d.json.blocks).includes('nests'), d.text)
-})
-
 test('--full: the ordered write still inserts a block that runs plug-in code', async () => {
   const registry = createRegistry()
   registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK, CODE] })
@@ -372,7 +343,7 @@ test('compact update: a set on a coded block node this write introduced is refus
     ],
   })
   assert.equal(w.error, true, w.text)
-  assert.equal(w.json.problems[0].path, 'ops[1].set')
+  assert.equal(w.json.problems[0].path, 'ops[1].set.upper')
   assert.match(w.json.problems[0].message, /plug-in code/)
 })
 
@@ -426,5 +397,72 @@ test("compact update: reusing a removed node's id for a coded block node does no
     ],
   })
   assert.equal(w.error, true, w.text)
-  assert.equal(w.json.problems[0].path, 'ops[2].set', w.text)
+  assert.equal(w.json.problems[0].path, 'ops[2].set.upper', w.text)
+})
+
+test('compact update: a fn setting on a coded node already in the site is refused and its fn never runs; a declarative one still applies', async () => {
+  let calls = 0
+  const upper = DEMO_PLUGIN.settingFns!.upper!
+  const counting = {
+    upper: {
+      read: upper.read,
+      apply: (
+        root: Parameters<typeof upper.apply>[0],
+        v: Parameters<typeof upper.apply>[1],
+      ) => {
+        calls++
+        return upper.apply(root, v)
+      },
+    },
+  }
+  const coded: BlockDef = { ...DEMO, id: 'upperdemo' }
+  const inner = {
+    ...demoTree(),
+    id: 'inner',
+    origin: { block: 'upperdemo', version: 1, look: 'default' },
+  }
+  const outer: BlockDef = {
+    ...DATA,
+    id: 'outer',
+    settings: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        type: 'select',
+        options: [
+          { label: 'Plain', value: 'plain' },
+          { label: 'Nested', value: 'nested' },
+        ],
+        actions: [
+          {
+            do: 'choose',
+            default: 'plain',
+            options: {
+              plain: {},
+              nested: { write: { '$root.children': [inner] } },
+            },
+          },
+        ],
+      },
+    ],
+  }
+  const { call } = await connect(true, [coded, outer], counting)
+  const first = await call('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'outer', id: 'o1', set: { mode: 'nested' } }],
+  })
+  assert.equal(first.error, false, first.text)
+  const w = await call('write', {
+    baseRevision: first.json.revision,
+    ops: [{ op: 'update', id: 'inner', set: { upper: 'x' } }],
+  })
+  assert.equal(w.error, true, w.text)
+  assert.equal(w.json.problems[0].path, 'ops[0].set.upper')
+  assert.equal(calls, 0)
+  const ok = await call('write', {
+    baseRevision: first.json.revision,
+    ops: [{ op: 'update', id: 'inner', set: { heading: 'Hi' } }],
+  })
+  assert.equal(ok.error, false, ok.text)
+  assert.equal(calls, 0)
 })

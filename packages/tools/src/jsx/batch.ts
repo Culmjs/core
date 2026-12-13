@@ -10,7 +10,7 @@ import {
 } from '@culmjs/core'
 import { projectOps } from '@culmjs/core/internal/projection'
 import { isObj } from '../shared.ts'
-import type { BlockDef, Node } from '@culmjs/core'
+import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, type FontNeed } from './normalise.ts'
@@ -31,13 +31,9 @@ type Input = Parameters<typeof buildWrite>[2] & {
 }
 type Good = Extract<Built, { ok: true }>
 export const MAX_OPS = 32
-const carriesBlock = (n: Node): boolean =>
-  (n.children ?? []).some(c => c.origin !== undefined || carriesBlock(c))
-/** A block written as data: no `onInsert`, no setting `fn`, and no node in a look tagged as another block's (whose settings could run code), so inserting and setting it runs no plug-in code. The compact write reaches only these. */
+/** A block written as data: no `onInsert` and no setting `fn`, so inserting it runs no plug-in code. The compact write inserts only these. */
 export const dataOnly = (b: BlockDef) =>
-  !b.onInsert &&
-  !b.settings.some(x => x.fn !== undefined) &&
-  !b.looks.some(l => l.tree.origin !== undefined || carriesBlock(l.tree))
+  !b.onInsert && !b.settings.some(x => x.fn !== undefined)
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 /** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
 const opsMessage = (live: boolean, gpu: boolean) => {
@@ -110,13 +106,6 @@ export function buildRequest(
     fetchFonts?: boolean
   } = {},
 ): Built {
-  // the document before this write: a block node it introduces, or brings back under a reused id, is not in it as that block
-  const base = doc
-  const inBase = (n: Node) =>
-    [base.header, base.footer, ...base.pages.map(p => p.root)].some(r => {
-      const was = r === undefined ? undefined : find(r, n.id)
-      return was !== undefined && was.origin?.block === n.origin?.block
-    })
   const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined
@@ -513,11 +502,17 @@ export function buildRequest(
         else ops.push({ op: 'setInstance', ...scope, set: p.set })
       } else if (n.origin?.block) {
         const owner = registry.block(n.origin.block)
-        // the compact write runs no plug-in code: a coded block node this write brought in (a look or a setting copied it) cannot be set here
-        if (opts.convert === true && owner && !dataOnly(owner) && !inBase(n))
+        // the compact write runs no plug-in code: a setting backed by a fn would run during projection, before the host's allow check
+        const coded =
+          opts.convert === true && isObj(p.set)
+            ? Object.keys(p.set).find(
+                k => owner?.settings.find(x => x.key === k)?.fn !== undefined,
+              )
+            : undefined
+        if (coded !== undefined)
           return void error(
-            `${path}.set`,
-            `${n.id} is a "${owner.id}" block, which runs plug-in code, and this write introduced it; the compact write runs no plug-in code. Set it in a later write, or use culm mcp --full.`,
+            `${path}.set.${coded}`,
+            `Setting "${coded}" of block "${owner!.id}" runs plug-in code; the compact write runs none. Use culm mcp --full to set it.`,
           )
         for (const [key, value] of Object.entries(
           settings(n.origin.block, p.set, path + '.set'),
