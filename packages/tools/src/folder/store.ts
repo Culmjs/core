@@ -13,6 +13,7 @@ import {
   rm,
   rmdir,
   stat,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
@@ -169,19 +170,12 @@ async function acquireLock(
         JSON.stringify({ pid: process.pid, time: now(), token }),
       )
       await fh.close()
-      // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale
+      // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale. It only touches the
+      // file's time, never replaces it: a holder that stalled and was taken over then keeps its successor's lock fresh, which is
+      // harmless, and can never put its own lock in the successor's place
       let beat = Promise.resolve()
-      const refresh = async () => {
-        const cur = await readFile(lockPath, 'utf8').catch(() => '')
-        if (!cur.includes(token)) return
-        const next = join(culm, `lock.${randomUUID()}`)
-        await writeFile(
-          next,
-          JSON.stringify({ pid: process.pid, time: now(), token }),
-        )
-          .then(() => rename(next, lockPath))
-          .catch(() => rm(next, { force: true }).catch(() => {}))
-      }
+      const refresh = () =>
+        utimes(lockPath, new Date(now()), new Date(now())).catch(() => {})
       const fresh = setInterval(
         () => void (beat = beat.then(refresh)),
         LOCK_STALE_MS / 3,
@@ -216,13 +210,16 @@ async function acquireLock(
     try {
       info = JSON.parse(cur)
     } catch {
-      const m = await stat(lockPath).then(
-        s => s.mtimeMs,
-        () => Infinity,
-      )
-      info = { time: m }
+      info = {}
     }
-    const stale = now() - (info.time ?? 0) > LOCK_STALE_MS || !alive(info.pid)
+    // the later of the time the holder wrote and the file's time, which a live holder's refresh moves on
+    const touched = await stat(lockPath).then(
+      s => s.mtimeMs,
+      () => undefined,
+    )
+    if (touched === undefined) continue
+    const time = Math.max(info.time ?? 0, touched)
+    const stale = now() - time > LOCK_STALE_MS || !alive(info.pid)
     if (!stale) {
       await sleep(20)
       continue

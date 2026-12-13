@@ -9,6 +9,7 @@ import {
   readFileSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -544,10 +545,13 @@ test('a stale lock is taken over by exactly one of two contenders', async () => 
   }
   const { dir, registry } = await project(two())
   mkdirSync(join(dir, '.culm'), { recursive: true })
+  const was = NOW - LOCK_STALE_MS - 1000
   writeFileSync(
     join(dir, '.culm/lock'),
-    JSON.stringify({ pid: process.pid, time: NOW - LOCK_STALE_MS - 1000 }),
+    JSON.stringify({ pid: process.pid, time: was }),
   )
+  // a lock left that long ago was last touched then too: a contender reads the file's time with the time written in it
+  utimesSync(join(dir, '.culm/lock'), new Date(was), new Date(was))
   const a = await fileStore(dir, registry, { now: () => NOW, after: hook('a') })
   const b = await fileStore(dir, registry, { now: () => NOW, after: hook('b') })
   const r0 = (await headOf(a)).revision
@@ -1550,7 +1554,8 @@ test('a live holder keeps its lock fresh, so one that holds it past LOCK_STALE_M
   const lockPath = join(dir, '.culm', 'lock')
   for (let i = 0; i < 9; i++) t.mock.timers.tick(LOCK_STALE_MS / 3)
   // the refreshes are file writes: wait for them in real time (setTimeout is not mocked)
-  const age = () => Date.now() - JSON.parse(readFileSync(lockPath, 'utf8')).time
+  // a refresh moves the lock file's time on, which is what a contender reads with the time written in it
+  const age = () => Date.now() - statSync(lockPath).mtimeMs
   for (let n = 0; n < 250 && age() >= LOCK_STALE_MS; n++)
     await new Promise(r => setTimeout(r, 20))
   assert.ok(age() < LOCK_STALE_MS, `lock is ${age()} ms old`)
