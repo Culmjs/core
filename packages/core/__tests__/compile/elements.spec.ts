@@ -314,6 +314,20 @@ test('a dialog takes aria-labelledby from its first heading, and the heading get
   assert.ok(!by.includes('id="w-t1"'), by)
 })
 
+test('a dialog whose labelledBy names nothing on the page is named by its heading', () => {
+  const h = n('t1', 'text', { level: 'h2', runs: [{ text: 'T' }] })
+  const out = html(
+    n(
+      'dlg',
+      'box',
+      { layer: 'dialog', labelledBy: 'ghost' },
+      { children: [h] },
+    ),
+  )
+  assert.match(out, /<dialog[^>]* aria-labelledby="w-t1"/)
+  assert.match(out, /<h2[^>]* id="w-t1"/)
+})
+
 test('a plug-in kind is written as its tag with its class and children', () => {
   const kinds = new Map<string, KindSpec>([
     [

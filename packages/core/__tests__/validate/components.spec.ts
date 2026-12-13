@@ -476,13 +476,13 @@ test('layers through a component in a list: no open layer, no dialog directly un
   )
   assert.ok(
     run(
-      [layer({ layer: 'dialog', labelledBy: 'name' })],
+      [layer({ layer: 'dialog', labelledBy: 'm' })],
       inList('lay', false),
     ).some(m => /Nest the dialog/.test(m)),
     'a dialog root straight under the list',
   )
   assert.deepEqual(
-    run([layer({ layer: 'dialog', labelledBy: 'name' })], inList('lay', true)),
+    run([layer({ layer: 'dialog', labelledBy: 'm' })], inList('lay', true)),
     [],
     'nested in the item it is fine',
   )

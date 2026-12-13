@@ -759,8 +759,13 @@ test('a node that does more than run the tool is refused', () => {
     { bind: { link: { from: 'site', field: 'url' } } },
     { props: { label: 'b', command: 'show-modal', opens: 'layer' } },
   ]
-  const layer = node('layer', 'column', [])
-  layer.props = { layer: 'dialog', labelledBy: 'b' }
+  const layer = node('layer', 'column', [
+    {
+      ...node('lh', 'text'),
+      props: { level: 'h2', runs: [{ text: 'Layer' }] },
+    },
+  ])
+  layer.props = { layer: 'dialog' }
   const submit = { on: 'submit' as const, do: { goTo: { page: '/' } } }
   const save = { source: 'read', load: 'submit' as const }
   const cases: [Node[], string][] = [

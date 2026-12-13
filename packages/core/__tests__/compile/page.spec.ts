@@ -130,6 +130,25 @@ test('a page with no header menu, or a languages-only header, has neither skip l
   }
 })
 
+test('a header menu hidden at every width, or inside a hidden block, gives no skip link', () => {
+  const hidden = { style: { base: { hidden: true } } }
+  const mn = { ...node('mn', 'menu'), props: { which: 'menu' } }
+  const asHeader = (kid: Node) => {
+    const doc = siteWith([text('t', 'Hi')])
+    return { ...doc, header: { ...doc.header, children: [kid] } }
+  }
+  for (const kid of [
+    { ...mn, ...hidden },
+    { ...node('wrap', 'row', [mn]), ...hidden },
+  ])
+    assert.ok(!page(asHeader(kid)).html.includes('s-skip'), kid.id)
+  const phone = {
+    ...mn,
+    style: { base: { hidden: true }, phone: { hidden: false } },
+  }
+  assert.ok(page(asHeader(phone)).html.includes('s-skip'), 'shown on a phone')
+})
+
 test('the skip link is absent in the editor mode', () => {
   const h = page(headed('menu'), { mode: 'edit' }).html
   assert.ok(!h.includes('s-skip'))

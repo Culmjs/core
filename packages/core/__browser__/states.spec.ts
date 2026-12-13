@@ -26,6 +26,8 @@ async function open(
   const r = compilePage(doc, 'home', {
     registry: sampleRegistry(),
     mode: 'live',
+    // the form posts to its own address, which the run records
+    links: { page: s => s, file: f => `/f/${f}`, form: () => '/submitted' },
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
@@ -65,13 +67,15 @@ test('a goTo button is reached by Tab, Enter navigates once and submits no form'
   }
   const form = node('fm', 'form', [go])
   await open(siteWith([form]), async (p, seen) => {
-    assert.ok(
-      (await p.evaluate<boolean>(
-        `document.querySelector('form button').type === 'button'`,
-      )) === true,
+    assert.equal(
+      await p.evaluate<string>(
+        `document.querySelector('form').getAttribute('action')`,
+      ),
+      '/submitted',
     )
-    const action = await p.evaluate<string>(
-      `document.querySelector('form').getAttribute('action') || ''`,
+    assert.equal(
+      await p.evaluate<string>(`document.querySelector('form button').type`),
+      'button',
     )
     await p.tab()
     assert.match(await active(p), /^BUTTON\|[^|]*\|Go\|/)
@@ -80,7 +84,7 @@ test('a goTo button is reached by Tab, Enter navigates once and submits no form'
     await settle()
     assert.equal(seen.filter(u => u === `${url}next`).length, 1)
     assert.equal(
-      seen.filter(u => action && u.includes(action) && u !== url).length,
+      seen.filter(u => u.includes('/submitted')).length,
       0,
       `form posted: ${seen.join(' ')}`,
     )

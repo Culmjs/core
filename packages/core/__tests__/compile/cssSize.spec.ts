@@ -8,6 +8,7 @@ import { SYSTEM_STACKS } from '../../src/style/fonts.ts'
 import {
   agentRegistry,
   LOOK,
+  node,
   pressTool,
   siteWith,
   text,
@@ -134,6 +135,27 @@ test('the skip rule is in the CSS only when the link is', () => {
   const withLink = baseCss(new Set(['skip'] as const))
   assert.equal(withLink, baseCss(new Set()) + SKIP.replace(/^/, ''))
   assert.equal(Buffer.byteLength(SKIP), 200)
+})
+
+test('a page that writes every group because of an island or a host script pays for the skip rule only with a skip link', () => {
+  const page = (doc: ReturnType<typeof siteWith>) => {
+    const r = compilePage(doc, 'home', {
+      registry: registryWith(counter()),
+      mode: 'live',
+      hostScripts: ['window.a=1'],
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return styleOf(r.html)
+  }
+  const plain = siteWith([text('t', 'x')])
+  assert.ok(page(plain).includes(':where(.s-trap)'), 'every other group')
+  assert.ok(!page(plain).includes('s-skip'))
+  const doc = siteWith([text('t', 'x')])
+  doc.header = {
+    ...doc.header,
+    children: [{ ...node('mn', 'menu'), props: { which: 'menu' } }],
+  }
+  assert.ok(page(doc).includes(SKIP))
 })
 
 test('a page with no group writes the core only', () => {

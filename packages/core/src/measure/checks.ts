@@ -1331,7 +1331,7 @@ export function runChecks(input: Input): Finding[] {
       )
         push(
           'heading-order',
-          3,
+          CLASS['heading-order'],
           { width: WIDTH_OF.desktop, theme: 'light' },
           [prev.id, h.id],
           `${a} then ${b} in page order`,

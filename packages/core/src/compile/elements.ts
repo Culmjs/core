@@ -10,7 +10,7 @@ import {
 import { LAYERS } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
-import { dialogName } from '../document/names.ts'
+import { dialogName, firstHeading } from '../document/names.ts'
 import { isInt, isObj, urlOk } from '../document/rules.ts'
 import {
   LIST_TOOLS,
@@ -75,11 +75,7 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
         const load = (x?.do as Record<string, unknown> | undefined)?.load
         if (typeof load === 'string') ids.add(load)
       }
-      // a dialog is named by its `labelledBy` text or its first heading, which gets a DOM id for `aria-labelledby`
-      const name = w.props?.layer === 'dialog' ? dialogName(w) : undefined
-      if (name) ids.add(name)
-      else if (typeof w.props?.labelledBy === 'string')
-        ids.add(w.props.labelledBy)
+      if (typeof w.props?.labelledBy === 'string') ids.add(w.props.labelledBy)
       anchor(w.props?.link)
       anchor(w.props?.viewAll)
       if (Array.isArray(w.props?.runs))
@@ -88,6 +84,16 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
     })
   for (const t of trees)
     walk(t, w => void (ids.has(w.id) && found.set(w.id, w)))
+  // a dialog whose `labelledBy` finds nothing is named by its first heading, which then gets a DOM id for `aria-labelledby`
+  for (const t of trees)
+    walk(t, w => {
+      const name =
+        w.props?.layer === 'dialog'
+          ? dialogName(w, i => found.has(i))
+          : undefined
+      const head = name && !found.has(name) ? firstHeading(w) : undefined
+      if (head) found.set(head.id, head)
+    })
   return found
 }
 
@@ -579,7 +585,10 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       }
     : {}
   // A container named by a text on the page: a div becomes a group.
-  const by = layer === 'dialog' ? dialogName(w) : p.labelledBy
+  const by =
+    layer === 'dialog'
+      ? dialogName(w, id => !!ctx.targets?.has(id))
+      : p.labelledBy
   const named: Attrs =
     typeof by === 'string' && SAFE_ID.test(by) && ctx.targets?.has(by)
       ? {

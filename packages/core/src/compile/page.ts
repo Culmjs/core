@@ -611,11 +611,13 @@ export function siteElement(
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
     el(tag, { class: cls }, [toElements(tree, holds ? { ...ctx, holds } : ctx)])
   // A published page whose header has a menu (not only a language switch) opens with a link past it, to the page's own content.
-  let skip = false
-  if (mode === 'live' && !p.surface && shows(header, mode))
-    walk(header, w => {
-      if (w.kind === 'menu' && w.props?.which !== 'languages') skip = true
-    })
+  const menu = (w: Node): boolean =>
+    nodeCanShow(w) &&
+    (w.kind === 'menu'
+      ? w.props?.which !== 'languages'
+      : (w.children ?? []).some(menu))
+  const skip =
+    mode === 'live' && !p.surface && shows(header, mode) && menu(header)
   return el(
     'div',
     {
@@ -906,8 +908,14 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
+  // (not `skip`: only a page that writes the link needs its rule)
   const base = (every: boolean) =>
-    baseCss(every ? new Set(BASE_GROUPS) : baseGroups(site))
+    baseCss(
+      new Set([
+        ...(every ? BASE_GROUPS.filter(g => g !== 'skip') : []),
+        ...baseGroups(site),
+      ]),
+    )
   const every = !!(hasIslands || hostScripts.length || (tools && agent))
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +

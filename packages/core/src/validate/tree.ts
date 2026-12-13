@@ -1894,7 +1894,8 @@ export function checkSettings(
         say("A layer can't sit inside a repeating list.", 'props.layer')
         break
       }
-  if (pr.layer === 'dialog') c.site?.checkDialogName?.(w, say)
+  if (pr.layer === 'dialog')
+    c.site?.checkDialogName?.(w, id => t.targets.has(id), say)
   if (pr.layer === 'dialog' && parent?.kind === 'list')
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',
