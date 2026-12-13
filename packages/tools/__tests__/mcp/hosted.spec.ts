@@ -47,10 +47,18 @@ async function product(dir: string, more: object = {}) {
       return await known.handleRequest(req, res)
     }
     if (req.method !== 'POST')
-      return void res.writeHead(400).end('Send an initialize request')
+      return void res
+        .writeHead(400)
+        .end(
+          'This request has no session. Send an initialize request to start one.',
+        )
     const parsed = await json(req).catch(() => undefined)
     if (!isInitializeRequest(parsed))
-      return void res.writeHead(400).end('Send an initialize request')
+      return void res
+        .writeHead(400)
+        .end(
+          'This request has no session. Send an initialize request to start one.',
+        )
     const server = createMcpServer(options)
     built++
     const transport = new StreamableHTTPServerTransport({

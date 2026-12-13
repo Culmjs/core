@@ -36,10 +36,18 @@ createServer(async (req, res) => {
   }
   // no session yet: only an initialize request starts one (add a limit on the body's size)
   if (req.method !== 'POST')
-    return void res.writeHead(400).end('Send an initialize request')
+    return void res
+      .writeHead(400)
+      .end(
+        'This request has no session. Send an initialize request to start one.',
+      )
   const parsed = await json(req).catch(() => undefined)
   if (!isInitializeRequest(parsed))
-    return void res.writeHead(400).end('Send an initialize request')
+    return void res
+      .writeHead(400)
+      .end(
+        'This request has no session. Send an initialize request to start one.',
+      )
   const server = createMcpServer(options)
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: randomUUID,
@@ -55,7 +63,7 @@ createServer(async (req, res) => {
 }).listen(port)
 ```
 
-The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, not a spread: a spread copies `data` once. With the options' `snapshot`, `measure`, `render` and `build` still read the folder live through a spread; what it freezes is `options.data` itself, which the server reads only without a snapshot, and which your own code sees as it was when you spread.
+The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, not a spread: a spread copies `data` once. With the options' `snapshot`, `measure`, `render` and `build` still read the folder live through a spread; what it freezes is `options.data` itself, which the server reads only without a snapshot, or for a `render` of a node whose head cannot be read, and which your own code sees as it was when you spread.
 
 The sign-in comes first: a request that is not signed in never reaches a server, and nothing is applied (the test checks a 401 and an unchanged revision). The options are built once; the sample builds a server only for an initialize request with no session id (any other request without one is refused with 400, and an unknown session id with 404), and reuses it for that session's requests, the way `listenLocal` does.
 
