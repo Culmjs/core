@@ -642,6 +642,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
             })
             break
           }
+  c.site?.own?.(c.out, before, t0.root)
 }
 
 export function checkId(c: Ctx, e: Entry, seen: Set<string>) {

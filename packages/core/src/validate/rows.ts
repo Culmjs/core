@@ -1,4 +1,4 @@
-import type { Node } from '../document/index.ts'
+import type { Node, Problem } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { add, addComposed, type Ctx, type Tree, type Which } from './common.ts'
@@ -39,6 +39,12 @@ const rowBind = (k: string) =>
   `This block binds "${k}" to a field of the row, but a live list fills only a button's label and link, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const valueBind = (k: string) =>
   `This block reads a site value into "${k}", but the page sets it once when it loads and never updates it. Bind the words of a paragraph instead, which the page keeps current, or remove the binding.`
+
+/** The tree root each problem of `checkTree` came from, so a refusal can name the operation on that tree when two trees share a local id. */
+const roots = new WeakMap<Problem, Node>()
+export const own = (out: Problem[], from: number, root: Node): void =>
+  out.slice(from).forEach(p => roots.set(p, root))
+export const ownerOf = (p: Problem): Node | undefined => roots.get(p)
 
 export function checkComposedRows(
   c: Ctx,

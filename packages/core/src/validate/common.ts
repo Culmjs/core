@@ -17,7 +17,7 @@ import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
 import type { checkComposedMotions, checkMotion } from './motion.ts'
-import type { checkComposedRows } from './rows.ts'
+import type { checkComposedRows, own, ownerOf } from './rows.ts'
 import type { postNameProblems, toolProblems } from './tools.ts'
 
 export type Obj = Record<string, unknown>
@@ -63,6 +63,8 @@ export type SiteChecks = {
   checkMotion?: typeof checkMotion
   checkComposedMotions?: typeof checkComposedMotions
   checkComposedRows?: typeof checkComposedRows
+  own?: typeof own
+  ownerOf?: typeof ownerOf
   toolProblems?: typeof toolProblems
   postNameProblems?: typeof postNameProblems
   checkApp?: typeof checkApp

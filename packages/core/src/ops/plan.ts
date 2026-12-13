@@ -157,6 +157,7 @@ function pageLinks(n: unknown): string[] {
   if (!isObj(n)) return out
   if (isObj(n.props)) {
     take(n.props.link)
+    take(n.props.viewAll)
     if (Array.isArray(n.props.runs))
       for (const r of n.props.runs) if (isObj(r)) take(r.link)
   }
@@ -443,9 +444,14 @@ function planWith(
     const workTrees = trees(work)
     const blameOp = (p: Problem): number | undefined => {
       if (p.nodeId === undefined) return undefined
+      const root = checks?.ownerOf?.(p)
       const match = workTrees
-        .map(t => ({ tree: t.tree, node: find(t.root, p.nodeId!) }))
-        .find(x => x.node)
+        .map(t => ({
+          tree: t.tree,
+          root: t.root,
+          node: find(t.root, p.nodeId!),
+        }))
+        .find(x => x.node && (!root || x.root === root))
       const ownerKey = match ? refKey(match.tree, p.nodeId) : undefined
       const baseOp =
         (ownerKey !== undefined ? last.get(ownerKey) : undefined) ??
