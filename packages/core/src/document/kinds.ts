@@ -545,7 +545,17 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     },
     // Up to 4 shapes drawn behind the label (each `behind` at every layout).
     children: { min: 0, max: 4, kinds: ['shape'] },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, ...TEXT_FX],
+    styles: [
+      ...BOX,
+      'justify',
+      'align',
+      'gap',
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      ...TEXT_FX,
+    ],
     states: ['pressed', 'focus', 'current'],
     bindable: ['label', 'link', 'tag'],
     label: 'Button',

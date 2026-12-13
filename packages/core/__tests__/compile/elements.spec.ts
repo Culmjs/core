@@ -731,6 +731,30 @@ test('a button that sets a state is a real button; one that goes to a page is a 
   )
 })
 
+test('a button with no link is a focusable <button type="button">; with a link it is an <a>; in a form it submits', () => {
+  const plain = btn({ label: 'Save' })
+  assert.match(html(plain), /^<button[^>]* type="button">Save<\/button>$/)
+  assert.equal(rendersButton(plain, {}), true)
+  assert.match(
+    html(btn({ label: 'Save', link: { url: '/a' } })),
+    /^<a href="\/a">Save<\/a>$/,
+  )
+  const form = n('fm', 'form', undefined, { children: [btn({ label: 'Go' })] })
+  assert.match(html(form), /<button[^>]* type="submit">Go<\/button>/)
+  // a button that changes a state does not submit the form it sits in
+  const sets = btn(
+    { label: 'Next' },
+    {
+      on: [{ on: 'click', do: { set: 's', to: 'b' } }],
+      state: [{ name: 's', values: ['a', 'b'], initial: 'a' }],
+    },
+  )
+  assert.match(
+    html(n('fm', 'form', undefined, { children: [sets] })),
+    /<button[^>]* type="button">Next<\/button>/,
+  )
+})
+
 test('a link whose address fails urlOk is written without href', () => {
   assert.equal(
     html(btn({ label: 'x', link: { url: 'javascript:x' } })),
@@ -1347,8 +1371,7 @@ test('rendersButton says what the compiler writes: a <button> or an <a>, link or
     }
     let said = false
     const go = (w: Node, parent: Node | null, inForm: boolean) => {
-      if (w.kind === 'button')
-        said = rendersButton(w, { ...ctx, inForm }, parent?.kind ?? null)
+      if (w.kind === 'button') said = rendersButton(w, ctx)
       for (const c of w.children ?? []) go(c, w, inForm || w.kind === 'form')
     }
     go(top, null, false)

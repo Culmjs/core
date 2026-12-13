@@ -2621,7 +2621,7 @@ const thaiHeld = (): SiteFonts => {
   }
 }
 
-test('fonts finding: labelFont goes to a button drawn as a <button> (a state change, a form submit), not to a link-button, which inherits', () => {
+test('fonts finding: labelFont goes to a button drawn as a <button> (one with no link, a state change, a form submit), not to a link-button, which inherits', () => {
   const words = 'สวัสดี'
   const set = [{ on: 'click', do: { set: 's', to: 'b' } }]
   const state = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
@@ -2641,8 +2641,8 @@ test('fonts finding: labelFont goes to a button drawn as a <button> (a state cha
     run([], root, { doc: thaiLabelDoc(root), held: thaiHeld() }),
     'fonts',
   )
-  // a link is an <a>, and a button with nothing to do is one too: both read the body font
-  assert.deepEqual([...hit.nodes].sort(), ['linked', 'plain', 'sub-link'])
+  // a link is an <a> and reads the body font; a button with no link is a <button> and reads the label font
+  assert.deepEqual([...hit.nodes].sort(), ['linked', 'sub-link'])
 })
 
 test('fonts finding: a site with no styles has the default title and heading text styles, which set the heading font', () => {

@@ -1022,6 +1022,20 @@ test('align on a text is refused with the textAlign hint', () => {
   )
 })
 
+test('a button takes gap, justify and align, but still refuses direction and wrap', () => {
+  assert.deepEqual(
+    checkStyle('button', {
+      base: { gap: 8, justify: 'center', align: 'center' },
+    }).problems,
+    [],
+  )
+  for (const d of [{ direction: 'column' }, { wrap: true }])
+    assert.match(
+      checkStyle('button', { base: d }).problems.join(),
+      /does not apply to button/,
+    )
+})
+
 test('a refused colour names the colours it can take', () => {
   const [p] = checkStyle('text', { base: { color: 'red' } }).problems
   for (const n of ['brand', 'ink', 'bg']) assert.ok(p.includes(n), p)

@@ -486,7 +486,7 @@ export function runChecks(input: Input): Finding[] {
         ? headingFont
         : n.kind === 'button' &&
             labelFont &&
-            rendersButton(n, { ...ctx, targets }, parent?.kind ?? null)
+            rendersButton(n, { ...ctx, targets })
           ? labelFont
           : inherited
       // code text with no font of its own is set in the system monospace, which is not the site's to cover; its runs' styles are not drawn

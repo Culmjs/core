@@ -284,21 +284,19 @@ const changesState = (w: Node) =>
     t => isObj(t) && t.on === 'click' && isObj(t.do) && !('goTo' in t.do),
   )
 
+/** A button with a link, or a bound link a live row fills in (`data-l-href`), is an `<a>`. */
+const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
+
 /**
- * Whether a button kind draws as a `<button>` (the look's label font applies) and not as a link `<a>`: the same order of tests as `button` below.
- * `parent` is the kind of the node's parent; `ctx` holds what the walk carries (tab attributes, trigger targets, a surface, being inside a form).
+ * Whether a button kind draws as a `<button>` (the look's label font applies) and not as a link `<a>`: one with no link is a `<button>`, so the keyboard reaches it.
+ * `ctx` holds what the walk carries (tab attributes, trigger targets).
  */
 export function rendersButton(
   w: Node,
-  ctx: Pick<Inner, 'tabs' | 'targets' | 'surface' | 'inForm'>,
-  parent: string | null,
+  ctx: Pick<Inner, 'tabs' | 'targets'>,
 ): boolean {
-  const link = !!w.props?.link
   return (
-    ctx.tabs?.get(w.id)?.role === 'tab' ||
-    !!commandOf(w, ctx) ||
-    (!link &&
-      (!!ctx.surface || changesState(w) || parent === 'form' || !!ctx.inForm))
+    ctx.tabs?.get(w.id)?.role === 'tab' || !!commandOf(w, ctx) || !linked(w)
   )
 }
 
@@ -342,22 +340,19 @@ function button(b: Build): HtmlNode {
   // A command button needs a target in the same document: the browser does the rest.
   const cmd = commandOf(w, ctx)
   if (cmd) return real(cmd)
-  // On a surface only the button validation counts as a submit presses its form; every other one with no link does nothing by itself.
-  if (ctx.surface && !p.link)
+  // With no link a button is a real button, so the keyboard reaches it and a screen reader announces it. Only the button validation counts
+  // as a submit on a surface; one that changes a state or scrolls does not submit; a form's other button submits it, which an `a` can't
+  // (including inside row/column/grid/box nested under a form).
+  if (!linked(w)) {
+    const submit = ctx.surface
+      ? ctx.inActionForm && submits(w)
+      : !changesState(w) && (parent === 'form' || ctx.inForm)
     return el(
       'button',
-      {
-        ...attrs,
-        type: ctx.inActionForm && submits(w) ? 'submit' : 'button',
-        disabled,
-      },
+      { ...attrs, type: submit ? 'submit' : 'button', disabled },
       label,
     )
-  // A button that changes a state or scrolls is a real button, so the keyboard reaches it and a screen reader announces it.
-  if (!p.link && changesState(w)) return real()
-  // A form's ordinary button submits it, which an `a` can't (including inside row/column/grid/box nested under a form).
-  if ((parent === 'form' || b.ctx.inForm) && !p.link)
-    return el('button', { ...attrs, type: 'submit', disabled }, label)
+  }
   const link =
     p.link && typeof p.link === 'object'
       ? href(p.link as Link, ctx.doc, ctx.links)
