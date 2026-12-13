@@ -11,7 +11,8 @@ export function createSurface(
   const core = surface.stream
   surface.stream = (o = {}) => {
     if (o.spelling === undefined || o.spelling === 'core') return core()
-    if (o.spelling === 'outline') return openOutline(core(), surface.state)
+    if (o.spelling === 'outline')
+      return openOutline(core(), surface.state, options.profile.blocks)
     throw new TypeError(
       `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(o.spelling)}.`,
     )

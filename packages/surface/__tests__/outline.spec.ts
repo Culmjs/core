@@ -8,7 +8,16 @@ import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { buildSync } from 'esbuild'
 import type { SurfaceStream } from '../src/index.ts'
 import { LOOK } from '../../core/__tests__/kit.ts'
-import { make, P, readStream, registry, STREAMS, text } from './kit.ts'
+import { markerRegistry } from '../../core/__tests__/surfaceKit.ts'
+import {
+  make,
+  NOTES_PLUGIN,
+  P,
+  readStream,
+  registry,
+  STREAMS,
+  text,
+} from './kit.ts'
 import { encode } from './outlineKit.ts'
 
 test('stream() and stream({ spelling: "core" }) give the same results', () => {
@@ -1139,4 +1148,49 @@ test('a throwing node line still takes an auto id', () => {
     )
   assert.deepEqual(ids('column\n text "a"\ntext "d"\n'), ['n1', 'n3'])
   assert.deepEqual(ids('column\n text "a" "b"\ntext "d"\n'), ['n3'])
+})
+
+const dotted = (...ids: string[]) => {
+  const registry = markerRegistry()
+  registry.use({
+    ...NOTES_PLUGIN,
+    name: 'dotted',
+    blocks: ids.map(id => ({ ...NOTES_PLUGIN.blocks![0]!, id })),
+  })
+  return outline({ registry, profile: { ...P, blocks: ids } })
+}
+/** What each line sent (block, id, look) or its refusal. */
+const sent = (s: SurfaceStream, text: string) =>
+  [...s.write(text).lines, ...s.close().lines].map(l =>
+    !l.ok
+      ? l.problems[0]!.message
+      : l.op.op === 'insertBlock'
+        ? [l.op.block, l.op.id, l.op.look]
+        : l.op,
+  )
+
+test('the & line reads a dotted block id as the longest block the profile lists', () => {
+  assert.deepEqual(sent(dotted('ui.card'), '&ui.card.c1 default\n'), [
+    ['ui.card', 'c1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui.card'), '&ui.card default\n'), [
+    ['ui.card', 'n1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui', 'ui.card'), '&ui.card.c1 default\n'), [
+    ['ui.card', 'c1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui', 'ui.card'), '&ui.c1 default\n'), [
+    ['ui', 'c1', 'default'],
+  ])
+})
+
+test('the & line keeps its plain reading for a dotted name the profile does not list', () => {
+  const bad = sent(dotted('card'), '&9x default\n')
+  assert.equal(bad.length, 1)
+  assert.equal(typeof bad[0], 'string')
+  assert.deepEqual(sent(dotted('card'), '&ui.card.c1 default\n'), bad)
+  assert.deepEqual(sent(dotted('card'), '&card.c1 default\n'), [
+    ['card', 'c1', 'default'],
+  ])
+  assert.deepEqual(sent(dotted('ui.card'), '&ui.card.c1.x default\n'), bad)
 })
