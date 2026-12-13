@@ -20,7 +20,8 @@ const options = Object.assign(
   },
 )
 
-// one server and transport for each agent session, kept for that session's requests
+// one server and transport for each agent session, kept for that session's requests.
+// Nothing here expires an idle session: prune this map (and close the transport) by your own policy, or it grows with every agent that connects
 const sessions = new Map<string, StreamableHTTPServerTransport>()
 
 createServer(async (req, res) => {
@@ -50,7 +51,7 @@ The options object reads the folder's data live (`data` is a getter), so extend 
 
 The sign-in comes first: a request that is not signed in never reaches a server, and nothing is applied (the test checks a 401 and an unchanged revision). The options are built once; the sample builds one server for each agent session and reuses it for that session's requests, the way `listenLocal` does.
 
-**Keep one server for each agent session, not one for each request.** A server remembers what its session has read of the folder. A write over an outside edit (a hand edit of the folder) is accepted only from a session that read that edit, so a server built for each request has read nothing when the write arrives, and every write is refused once the folder has been edited by hand. A session that never read the head is refused the same way, which is the protection. Sessions expire with the product's own policy; `listenLocal` also drops idle ones.
+**Keep one server for each agent session, not one for each request.** A server remembers what its session has read of the folder. A write over an outside edit (a hand edit of the folder) is accepted only from a session that read that edit, so a server built for each request has read nothing when the write arrives, and every write is refused once the folder has been edited by hand. A session that never read the head is refused the same way, which is the protection. Sessions expire with the product's own policy; `listenLocal` also drops idle ones. The session map in the recipe has no idle expiry of its own, so a product must close and delete a session by its own policy, or the map grows with every agent that connects.
 
 ### What the flag means
 
