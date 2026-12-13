@@ -1,0 +1,150 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { createRegistry, emptySite, find } from '@culmjs/core'
+import type { BlockDef } from '@culmjs/core'
+import { memoryStore } from '@culmjs/core/ops'
+import { LOOK, STYLES } from '../../src/cli/blank.ts'
+import { editSchema } from '../../src/mcp/json-authoring.ts'
+import { createMcpServer } from '../../src/mcp/server.ts'
+import { DEMO, DEMO_PLUGIN, demoTree } from '../../../core/__tests__/kit.ts'
+
+// the shared demo block with a second look
+const BLOCK: BlockDef = {
+  ...DEMO,
+  looks: [...DEMO.looks, { id: 'wide', name: 'Wide', tree: demoTree() }],
+}
+
+const closers: (() => Promise<void>)[] = []
+after(async () => {
+  for (const c of closers) await c()
+})
+
+async function connect() {
+  const store = memoryStore({
+    s: { ...emptySite('Ada', LOOK), styles: STYLES },
+  })
+  const registry = createRegistry()
+  registry.use({ ...DEMO_PLUGIN, blocks: [BLOCK] })
+  const server = createMcpServer({
+    store,
+    registry,
+    site: 's',
+    data: { rows: {} },
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args })
+    const text = (r.content as { text: string }[])[0]!.text
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { error: r.isError === true, json: JSON.parse(text) as any, text }
+  }
+  /** The node `id` of the stored site, searched in the home page and the header. */
+  const stored = async (id: string, tree: 'home' | 'header' = 'home') => {
+    const head = await store.head('s')
+    if (!('doc' in head)) throw new Error('no site')
+    const doc = head.doc
+    const root = tree === 'header' ? doc.header : doc.pages[0]!.root
+    return find(root, id)
+  }
+  return { call, stored }
+}
+
+test('compact insert: use, look, id and set make a block with that look and setting', async () => {
+  const { call, stored } = await connect()
+  const w = await call('write', {
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'insert',
+        use: 'demo',
+        id: 'b1',
+        look: 'wide',
+        set: { heading: 'Hi' },
+      },
+    ],
+  })
+  assert.equal(w.error, false, w.text)
+  const b = await stored('b1')
+  assert.deepEqual(b?.origin, { block: 'demo', version: 1, look: 'wide' })
+  const runs = (await stored('b1.title'))?.props?.runs as { text: string }[]
+  assert.equal(runs[0]?.text, 'Hi')
+})
+
+test('compact insert: use without look takes the first look', async () => {
+  const { call, stored } = await connect()
+  const w = await call('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'demo', id: 'b1' }],
+  })
+  assert.equal(w.error, false, w.text)
+  assert.equal((await stored('b1'))?.origin?.look, 'default')
+})
+
+test('compact insert: an unknown block is refused at ops[0].use', async () => {
+  const { call } = await connect()
+  const w = await call('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'nope' }],
+  })
+  assert.equal(w.error, true)
+  assert.equal(w.json.problems[0].path, 'ops[0].use')
+  assert.equal(
+    w.json.problems[0].message,
+    'Unknown block "nope". Supply html, json or jsx to create a custom section.',
+  )
+})
+
+test('compact insert: node and use together are refused, naming both forms', async () => {
+  const { call } = await connect()
+  const w = await call('write', {
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'insert',
+        use: 'demo',
+        node: { kind: 'column', id: 'x', children: [] },
+      },
+    ],
+  })
+  assert.equal(w.error, true)
+  assert.equal(w.json.problems[0].path, 'ops[0]')
+  assert.match(
+    w.json.problems[0].message,
+    /\{node\}.*\{use,look\?,id\?,set\?\}/,
+  )
+})
+
+test('compact insert: a block on page header lands in the header tree', async () => {
+  const { call, stored } = await connect()
+  const w = await call('write', {
+    baseRevision: 0,
+    page: 'header',
+    ops: [{ op: 'insert', use: 'demo', id: 'hb' }],
+  })
+  assert.equal(w.error, false, w.text)
+  assert.equal((await stored('hb', 'header'))?.origin?.block, 'demo')
+  assert.equal(await stored('hb', 'home'), undefined)
+})
+
+test('the write schema lists use, look, id and set on insert, with node or use required', () => {
+  const insert = (
+    editSchema(false, false).items.oneOf as {
+      properties: Record<string, { const?: string }>
+      oneOf?: unknown
+    }[]
+  ).find(o => o.properties.op?.const === 'insert')!
+  assert.deepEqual(
+    ['use', 'look', 'id', 'set'].filter(k => !(k in insert.properties)),
+    [],
+  )
+  assert.deepEqual(insert.oneOf, [
+    { required: ['node'] },
+    { required: ['use'] },
+  ])
+})

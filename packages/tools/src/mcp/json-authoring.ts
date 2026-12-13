@@ -243,20 +243,27 @@ export const editSchema = (
             ]),
           ]
         : []),
-      operation(
-        'insert',
-        {
-          node: {
-            ...obj,
-            properties: {
-              motion: obj,
-              tool: obj,
-              ...(live ? { live: obj } : {}),
+      {
+        ...operation(
+          'insert',
+          {
+            node: {
+              ...obj,
+              properties: {
+                motion: obj,
+                tool: obj,
+                ...(live ? { live: obj } : {}),
+              },
             },
+            use: str,
+            look: str,
+            id: str,
+            set: obj,
           },
-        },
-        ['node'],
-      ),
+          [],
+        ),
+        oneOf: [{ required: ['node'] }, { required: ['use'] }],
+      },
       operation(
         'update',
         {

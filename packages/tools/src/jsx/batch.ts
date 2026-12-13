@@ -357,6 +357,34 @@ export function buildRequest(
       ]),
     )
   }
+  const insertUse = (item: Obj, path: string) => {
+    fields(item, ['use', 'look', 'id', 'set'], path)
+    const b = typeof item.use === 'string' && registry.block(item.use)
+    if (!b) {
+      error(
+        `${path}.use`,
+        `Unknown block "${String(item.use)}". Supply html, json or jsx to create a custom section.`,
+      )
+      return
+    }
+    const r = root()
+    if (!r) return
+    project(
+      [
+        {
+          op: 'insertBlock',
+          tree,
+          parent: r.id,
+          index: r.children?.length ?? 0,
+          block: item.use,
+          look: item.look ?? b.looks[0]?.id,
+          ...(item.id !== undefined ? { id: item.id } : {}),
+          settings: settings(b.id, item.set, path + '.set'),
+        },
+      ],
+      path,
+    )
+  }
   inserts.forEach((item, i) => {
     const path = `insert[${i}]`
     if (!isObj(item)) {
@@ -364,32 +392,7 @@ export function buildRequest(
       return
     }
     if (item.use !== undefined) {
-      fields(item, ['use', 'look', 'id', 'set'], path)
-      const b = typeof item.use === 'string' && registry.block(item.use)
-      if (!b) {
-        error(
-          `${path}.use`,
-          `Unknown block "${String(item.use)}". Supply html, json or jsx to create a custom section.`,
-        )
-        return
-      }
-      const r = root()
-      if (!r) return
-      project(
-        [
-          {
-            op: 'insertBlock',
-            tree,
-            parent: r.id,
-            index: r.children?.length ?? 0,
-            block: item.use,
-            look: item.look ?? b.looks[0]?.id,
-            ...(item.id !== undefined ? { id: item.id } : {}),
-            settings: settings(b.id, item.set, path + '.set'),
-          },
-        ],
-        path,
-      )
+      insertUse(item, path)
     } else {
       fields(item, ['html', 'css', 'jsx', 'json'], path)
       add({ ...(item as Source), page, append: true }, path)
@@ -746,6 +749,16 @@ export function buildRequest(
         project([edit], path)
         break
       case 'insert': {
+        if (edit.use !== undefined) {
+          if (edit.node !== undefined)
+            return void error(
+              path,
+              'Insert takes {node} for a custom section or {use,look?,id?,set?} for a registered block, not both.',
+            )
+          const rest = { ...edit }
+          delete rest.op
+          return void insertUse(rest, path)
+        }
         fields(edit, ['op', 'node'], path, INSERT_HINT)
         if (
           !isObj(edit.node) ||
