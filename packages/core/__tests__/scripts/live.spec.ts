@@ -101,17 +101,17 @@ class El {
   }
   querySelectorAll(sel: string): El[] {
     return this.kids.flatMap(k => [
-      ...(k.matches(sel) ? [k] : []),
-      ...k.querySelectorAll(sel),
+      ...(El.prototype.matches.call(k, sel) ? [k] : []),
+      ...El.prototype.querySelectorAll.call(k, sel),
     ])
   }
   querySelector(sel: string) {
-    return this.querySelectorAll(sel)[0] ?? null
+    return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
   }
   closest(sel: string): El | null {
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- a DOM stub walks its own parent chain
     for (let e: El | undefined = this; e; e = e.parent)
-      if (e.matches(sel)) return e
+      if (El.prototype.matches.call(e, sel)) return e
     return null
   }
   addEventListener(t: string, f: Fn) {
@@ -150,6 +150,8 @@ function rig(
     ignoreAbort?: number[]
     /** The states script's one state write, when the page has that script. */
     put?: (h: El, k: string, v: string) => void
+    /** Optional HTMLFormElement constructor for DOM clobbering tests. */
+    HTMLFormElement?: unknown
   } = {},
 ) {
   log = []
@@ -235,6 +237,7 @@ function rig(
       return local.s
     },
     __culm: undefined as undefined | Record<string, (...a: unknown[]) => never>,
+    ...(o.HTMLFormElement ? { HTMLFormElement: o.HTMLFormElement } : {}),
   }
   const doc = {
     _P: o.put,
@@ -991,4 +994,108 @@ test('empty or whitespace link and image values in live rows are dropped instead
     assert.equal(row.kids[1]!.getAttribute('href'), null)
     assert.equal(row.kids[2]!.getAttribute('src'), null)
   }
+})
+
+test('empty, whitespace or non-finite number inputs are omitted instead of sending empty strings', () => {
+  const mkNum = (key: string, value: string) =>
+    Object.assign(new El('input', { 'data-key': key }), {
+      type: 'number',
+      value,
+    })
+  const f = new El(
+    'form',
+    {
+      'data-l': JSON.stringify({
+        source: 'save',
+        load: 'submit',
+        send: {
+          empty: { field: 'empty' },
+          spaces: { field: 'spaces' },
+          nan: { field: 'nan' },
+          inf: { field: 'inf' },
+          zero: { field: 'zero' },
+          ok: { field: 'ok' },
+        },
+      }),
+    },
+    [
+      mkNum('empty', ''),
+      mkNum('spaces', '   '),
+      mkNum('nan', 'NaN'),
+      mkNum('inf', 'Infinity'),
+      mkNum('zero', '0'),
+      mkNum('ok', '12.5'),
+    ],
+  )
+  const r = rig({ config: cfg(), html: [f] })
+  f.fire('submit')
+  assert.deepEqual(JSON.parse(r.calls[0]!.init.body!), {
+    zero: 0,
+    ok: 12.5,
+  })
+})
+
+test('named controls clobbering HTMLFormElement methods and isConnected do not break scan, submit, honeypot check or interval cleanup', async () => {
+  class FormEl extends El {}
+  const decoy = new El('input', { name: 'decoy' })
+  const clobber = (form: FormEl) => {
+    for (const k of [
+      'querySelector',
+      'querySelectorAll',
+      'closest',
+      'matches',
+      'getAttribute',
+      'setAttribute',
+      'addEventListener',
+      'isConnected',
+    ])
+      Object.defineProperty(form, k, { value: decoy, configurable: true })
+  }
+  const field = new El('input', { 'data-key': 'msg' })
+  field.value = 'hi'
+  const pw = new El('input', { type: 'password' })
+  pw.value = 'secret'
+  const form = new FormEl(
+    'form',
+    {
+      'data-l': JSON.stringify({
+        source: 'save',
+        load: 'submit',
+        send: { msg: { field: 'msg' } },
+        then: [{ show: 'done', is: 'on' }],
+      }),
+      'data-s-done': 'off',
+      'data-s-live': 'idle',
+    },
+    [field, pw],
+  )
+  clobber(form)
+  const poller = new FormEl('form', {
+    'data-l': JSON.stringify({
+      source: 'items',
+      load: { every: 5 },
+    }),
+  })
+  clobber(poller)
+  const after = list({ source: 'items', load: 'view', rows: 'rows' })
+  const r = rig({
+    config: cfg(),
+    html: [form, poller, after],
+    HTMLFormElement: FormEl,
+  })
+  // Both poller and the sibling live node after clobbered forms were wired
+  assert.equal(r.calls.length, 2)
+  form.fire('submit')
+  assert.equal(prevented, 1)
+  assert.equal(r.calls.length, 3)
+  assert.deepEqual(JSON.parse(r.calls[2]!.init.body!), { msg: 'hi' })
+  r.calls[2]!.ok({})
+  await flush()
+  assert.equal(El.prototype.getAttribute.call(form, 'data-s-live'), 'ready')
+  assert.equal(El.prototype.getAttribute.call(form, 'data-s-done'), 'on')
+  assert.equal(pw.value, '')
+  // Removing the clobbered polling form stops its interval despite clobbered truthy isConnected
+  poller.remove()
+  await r.tick(20000)
+  assert.equal(r.calls.length, 3)
 })
