@@ -191,8 +191,8 @@ A full state is reconciled with the elements already there, so typed text surviv
 
 - It sets `display: block` and `contain: layout paint` on `el`, inline with `!important`. `destroy` restores what was there.
 - `css` goes to the shadow root through `adoptedStyleSheets`.
-- `fonts` goes to a sheet on the product document, which `destroy` removes. Its face rules are built only from core's font catalogue and the product's `fonts`, with addresses under `fontBase`. A batch chooses which faces are used, never their text or address.
-- It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes.
+- `fonts` goes to a sheet on the product document, which `destroy` removes. Its face rules are built only from core's font catalogue and the product's `fonts`, with addresses under `fontBase`. A batch chooses which faces are used, never their text or address. Before adopting `patch.fonts` onto the outer document, `mountSurface` verifies every parsed rule is a `@font-face` rule whose `src` URLs are `http(s)` or root-relative; any other rule or URL throws before outer adoption and changes nothing.
+- It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes. After a patch re-wires tablists, each tablist with visible enabled tabs keeps a `tabindex="0"` tab stop.
 - An element is kept while its tag, `type`, field key and parent stay the same. The rest lose typed text and focus, and the browser may fire `blur`.
 - The focused element is not moved within its parent, but it can still move across inline wrappers.
 - Every submit is cancelled. A form with an action reports `submit`.

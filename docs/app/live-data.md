@@ -71,7 +71,7 @@ Marking a value secret, or changing where it is sent, is a person's decision: th
 - **A page marked "signed-in only" is still a public file.** A `when` layer that shows content only when `site.token` is `set` hides it with CSS. Every byte of it is in the HTML that anyone can request. Hiding is not access control. Put private data in the backend's replies, and make the backend check the key.
 - **Rows are text.** They are written with `textContent`, never as HTML. A link in a row is used only if it is `http:`, `https:` or `mailto:` after it is resolved against the page (so `javascript:` and its disguised spellings get no `href`), and an image only if `http:` or `https:`.
 - **The policy does not restrict where a link goes** ([policy.md](policy.md)).
-- **A live form never posts natively.** It has no address, `method="dialog"` (a native submit does nothing; Firefox before 98 does not know `dialog` and may navigate to the same page with no field values), no static form id and no `name` on its fields, so with scripts off, or before the live script has run, nothing a visitor typed is sent anywhere. The script reads the fields by their `key`.
+- **A live form never posts natively.** It has no address, `method="dialog"` (a native submit does nothing; Firefox before 98 does not know `dialog` and may navigate to the same page with no field values), no static form id and no `name` on its fields (only radio inputs carry `r-<key>`, or a fieldset group name when keyless, so a radio group works without shadowing any form element member), so with scripts off, or before the live script has run, nothing a visitor typed is sent anywhere. The script reads the fields by their `key`.
 - **The honeypot is not a defence.** A form carries a hidden `website` field; a filled one sends nothing. It stops a form-filling bot and nothing else.
 - **A live request is limited by the browser, not by Culm.** There is no rate limit and no retry. `every` is the only repeat.
 
@@ -88,12 +88,12 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 - The link is on the same origin, no modifier key is down, the button is the main one, `target` is not another window, and it is not a download.
 - The fetched page answers 200 as HTML, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline, a GPU effect, a tool table ([actions.md](actions.md)), a container with `track` or a list tool (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`) is not: the pointer and tools scripts wire their nodes only as the page loads. A `track` or a list tool in the header or footer is on every page, so no page of that site is swappable.
 - **A page that loads in full does not load `nav.js`.** It never swaps, so it needs no script: the file, its hash and the page's tag are left out, and `stats.scriptBytes.nav` is absent. A site with no page that can swap ships no `_culm/nav.js`, and its policy drops the `'self'` that navigation puts in `connect-src`; declared backends stay, and it is `'none'` only with no backend and no island with `fetch: "self"`. Where one page can swap, the file and `'self'` stay, and only that page loads the script.
-- **Every `_culm/` script of the fetched page is already loaded on this page.** A swap never adds a script. So to move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
+- **Every `_culm/` script of the fetched page is already loaded on this page, with the same tracker `data-*` attributes.** A swap never adds a script, and reloads in full when a tracker tag's `data-*` settings (such as vendor IDs or `consent`) change. So to move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
 - **The fetched page carries the same policy text.** A page of another build, after a redeploy, has other hashes; the visitor gets a full load ([policy.md](policy.md)).
 
 The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,423 bytes, held to 2,500.
+Cost: the navigation script is 2,497 bytes, held to 2,500.
 
 ## Bytes
 
@@ -101,15 +101,15 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 | Script             | Bytes | Ceiling |
 | ------------------ | ----: | ------: |
-| live               | 5,125 |   6,000 |
-| navigation         | 2,423 |   2,500 |
-| islands (+broker)  | 2,822 |   3,500 |
+| live               | 5,057 |   6,000 |
+| navigation         | 2,497 |   2,500 |
+| islands (+broker)  | 2,853 |   3,500 |
 | pointer (`track`)  | 1,036 |   1,500 |
 | tools (list tools) | 3,717 |   4,500 |
 | a frame's runtime  |   714 |       - |
 
-The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,084 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,670 by the build's own page figures (5,125 + 2,423 + 2,822 + 586 for the two modules, counted after they are minified, + 714), 403 under the ceiling; the items and account pages are 10,779.
+The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,121 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,705 by the build's own page figures (5,057 + 2,497 + 2,853 + 584 for the two modules, counted after they are minified, + 714), 368 under the ceiling; the items and account pages are 10,816.
 
-The five scripts together are 15,123 bytes, over the 12,073 default before any island module or frame, but no page loads all five: a page with a tool table, a `track` or a list tool is loaded in full and loads no navigation script. Live, navigation and islands are 10,370. Live, islands, pointer and tools are 12,700 (12,975 with a scheme button, whose 275-byte restore the tools figure carries), already over the 12,073 default before any module or frame: such a page is refused until the ceiling is raised. On the default registry a page with swap navigation, a live list and an island is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when its frames and modules add 1,704 bytes or more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+The five scripts together are 15,160 bytes, over the 12,073 default before any island module or frame, but no page loads all five: a page with a tool table, a `track` or a list tool is loaded in full and loads no navigation script. Live, navigation and islands are 10,407. Live, islands, pointer and tools are 12,663 (12,938 with a scheme button, whose 275-byte restore the tools figure carries), already over the 12,073 default before any module or frame: such a page is refused until the ceiling is raised. On the default registry a page with swap navigation, a live list and an island is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when its frames and modules add 1,667 bytes or more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.

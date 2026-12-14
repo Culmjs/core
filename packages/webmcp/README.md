@@ -58,7 +58,7 @@ A class `read` tool carries the read-only hint and a class `send` tool the conse
 
 - Setting a field writes its `value` and dispatches `input` and `change`. A number is written as its text. In a textarea, CRLF and CR become LF.
 - An optional parameter the agent leaves out keeps whatever its field already holds, including text the visitor typed, and that is sent.
-- In a live form or a trigger-loaded tool, the first control with the field's `data-key` is set. In a static form, whether it waits or not, where several controls share a name: the first that is not `type="hidden"` and is visible, else the first that is not hidden.
+- In a live form or a trigger-loaded tool, the first control with the field's `data-key` outside `.s-trap` is set. In a static form, whether it waits or not, where several controls share a name: the first that is not `type="hidden"`, not inside `.s-trap` and is visible, else the first that is not hidden and not inside `.s-trap`.
 
 ## Failures
 
