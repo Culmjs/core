@@ -751,10 +751,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           },
           additionalProperties: false,
         },
-        // the icon every page names: a file under assets/
+        // the icon every page names: a file under assets/ (no backslash, control chars, or dot/empty segments)
         favicon: {
           type: 'string',
-          pattern: '^assets/[^?#%]+\\.(?:ico|svg|png)$',
+          pattern: '^assets/[^?#%\\\\\\x00-\\x1f\\x7f]+\\.(?:ico|svg|png)$',
+          not: { pattern: '(?:^|/)\\.{1,2}(?:/|$)|//' },
         },
         // the trackers a person names: written by hand, never by an operation; `widenPolicy` is the opt-in `vendors` needs
         analytics: {
@@ -774,7 +775,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               properties: {
                 website: { type: 'string', pattern: UMAMI_WEBSITE.source },
                 api: { type: 'string' },
-                path: { type: 'string', pattern: UMAMI_PATH.source },
+                path: {
+                  type: 'string',
+                  maxLength: 64,
+                  pattern: UMAMI_PATH.source,
+                },
               },
               required: ['website'],
               additionalProperties: false,
@@ -794,7 +799,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           },
           additionalProperties: false,
         },
-        // verification tags for every page's head
+        // verification tags for every page's head (name: 1–100 safe chars, never "viewport"; content: 1–500 single-line chars)
         head: {
           type: 'array',
           maxItems: 20,
@@ -804,8 +809,19 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               meta: {
                 type: 'object',
                 properties: {
-                  name: { type: 'string' },
-                  content: { type: 'string' },
+                  name: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 100,
+                    pattern: '^[A-Za-z0-9._:-]{1,100}$',
+                    not: { pattern: '^[Vv][Ii][Ee][Ww][Pp][Oo][Rr][Tt]$' },
+                  },
+                  content: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 500,
+                    pattern: '^[^\\x00-\\x1f\\x7f]+$',
+                  },
                 },
                 required: ['name', 'content'],
                 additionalProperties: false,

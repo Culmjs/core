@@ -16,6 +16,7 @@ import {
   emptySite,
   insertBlock,
   type Plugin,
+  type Registry,
   type SiteDocument,
 } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
@@ -575,4 +576,198 @@ test('CLI render prints an allowed finding and exits 0 when it is the only one; 
     assert.equal(/\(allowed by kit\)/.test(err), code === 0)
     assert.equal(/\(1 allowed\)/.test(out), code === 0, out)
   }
+})
+
+test('nodesWithin forwards registry plugin kinds and styles when unrolling component overrides', () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-mint', name: 'Mint', value: '#22aa88' }],
+      shadows: [
+        {
+          id: 'kit-soft',
+          name: 'Soft',
+          value: { x: 0, y: 4, blur: 12, spread: 0, color: '#000000' },
+        },
+      ],
+    },
+    kinds: {
+      badge: {
+        role: 'leaf',
+        parents: 'any',
+        tag: () => 'span',
+        display: () => 'inline',
+        props: { label: { type: 'text' } },
+        styles: ['color', 'shadow'],
+        states: [],
+        bindable: [],
+        repeatable: false,
+        label: 'Badge',
+        icon: 'star',
+      },
+    },
+  })
+  const doc: SiteDocument = {
+    ...siteWith([
+      {
+        id: 'i1',
+        kind: 'instance',
+        name: 'i1',
+        slot: {},
+        component: 'card',
+        props: {},
+        overrides: {
+          tag: {
+            props: { label: 'Sale' },
+            style: { base: { color: 'kit-mint', shadow: 'kit-soft' } },
+          },
+        },
+      } as never,
+    ]),
+    components: [
+      {
+        id: 'card',
+        name: 'Card',
+        props: [],
+        variants: [],
+        root: node('root', 'box', [
+          {
+            id: 'tag',
+            kind: 'badge',
+            name: 'Badge',
+            slot: {},
+            props: { label: 'New' },
+          } as never,
+          {
+            ...node('rows', 'list', [node('item', 'text')]),
+            repeat: { source: 'items' },
+          } as never,
+        ]),
+      } as never,
+    ],
+  }
+  const data = { rows: { items: [{ t: 'a' }, { t: 'b' }] } }
+  let kindsReads = 0
+  let stylesReads = 0
+  const tracked: Registry = {
+    ...reg,
+    kinds: () => (kindsReads++, reg.kinds()),
+    styles: () => (stylesReads++, reg.styles()),
+  }
+  const withReg = nodesWithin(doc, 'home', 'i1', data, tracked)
+  assert.ok(withReg)
+  assert.ok(kindsReads >= 1, 'nodesWithin reads registry.kinds()')
+  assert.ok(stylesReads >= 1, 'nodesWithin reads registry.styles()')
+  assert.equal(withReg.has('i1.tag'), true)
+  assert.equal(withReg.has('i1.item~0'), true)
+  assert.equal(withReg.has('i1.item~1'), true)
+})
+
+test('renderImage replaces env.doc.look cleanly for shipped plugin looks and rejects encoded separators in frameAnswers', async () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: { namespace: 'kit' },
+    looks: [
+      {
+        id: 'kit-paper',
+        name: 'Paper',
+        family: 'Editorial',
+        brand: '#224488',
+        ink: '#111111',
+        bg: '#faf8f4',
+        headingFont: 'cat:lora',
+        bodyFont: 'cat:inter',
+        corners: 6,
+        dark: 'auto',
+      },
+    ],
+  })
+  let capturedAnswer:
+    | ((
+        url: string,
+      ) => Promise<{ type: string; body: string | Uint8Array } | undefined>)
+    | undefined
+  const browser = {
+    version: 'Fake/1',
+    close: async () => {},
+    newPage: async () => ({
+      close: async () => {},
+      blocked: [] as string[],
+      errors: [] as string[],
+      setViewport: async () => {},
+      setScheme: async () => {},
+      setReducedMotion: async () => {},
+      setTouch: async () => {},
+      pointer: async () => {},
+      tab: async () => {},
+      setScripts: async () => {},
+      unblock: async () => {},
+      answer: async (fn: typeof capturedAnswer) => {
+        capturedAnswer = fn
+      },
+      goto: async () => ({ ok: true }),
+      capture: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      evaluate: async (expr: string) =>
+        expr.includes('fonts.ready')
+          ? true
+          : expr.includes('PROBE') ||
+              /\)\(document, window, (\d+)\)$/.test(expr)
+            ? { width: 800, docWidth: 800, wide: [], nodes: [] }
+            : [],
+    }),
+  }
+  const envDoc = siteWith([])
+  envDoc.look = {
+    ...envDoc.look,
+    bg: '#123456',
+    accent: '#ff0099',
+    texture: 'grain',
+  }
+  const r = await renderImage(
+    {
+      node: { kind: 'text', id: 't1', text: 'Hello' },
+      look: { id: 'kit-paper' },
+      size: '800x600',
+    },
+    {
+      doc: envDoc,
+      registry: reg,
+      lenient: true,
+      browser: browser as never,
+      assets: async p =>
+        p === 'assets/sub/a.png' ? new Uint8Array([1, 2, 3]) : undefined,
+    },
+  )
+  assert.equal(r.ok, true, JSON.stringify(!r.ok && r.problems))
+  assert.ok(capturedAnswer)
+  const pageAns = await capturedAnswer!('https://frame.culm.invalid/')
+  assert.ok(pageAns && typeof pageAns.body === 'string')
+  // Shipped plugin look bg is applied and old env.doc.look accent/texture do not leak
+  assert.match(pageAns.body, /#faf8f4/i)
+  assert.doesNotMatch(pageAns.body, /#ff0099/i)
+  assert.doesNotMatch(pageAns.body, /feTurbulence/)
+
+  // frameAnswers decodes per segment and rejects %2F and %5C
+  assert.ok(
+    await capturedAnswer!('https://frame.culm.invalid/assets/sub/a.png'),
+  )
+  assert.equal(
+    await capturedAnswer!('https://frame.culm.invalid/assets/sub%2Fa.png'),
+    undefined,
+  )
+  assert.equal(
+    await capturedAnswer!('https://frame.culm.invalid/assets/sub%5Ca.png'),
+    undefined,
+  )
 })
