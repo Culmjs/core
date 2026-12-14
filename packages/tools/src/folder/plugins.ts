@@ -523,7 +523,7 @@ export async function loadPlugins(
       if (favicon !== undefined) {
         if (
           typeof favicon === 'string' &&
-          /^assets\/[^?#%\\\0-\x1f]+\.(?:ico|svg|png)$/.test(favicon) &&
+          /^assets\/[^?#%\\\x00-\x1f\x7f]+\.(?:ico|svg|png)$/.test(favicon) &&
           favicon.split('/').every(s => s !== '' && s !== '.' && s !== '..')
         )
           config.favicon = favicon.slice('assets/'.length)
