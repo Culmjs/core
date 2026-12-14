@@ -40,7 +40,7 @@ const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export const paths = (p: string | string[]): string[] => [p].flat()
 const isEmpty = (v: unknown) => v === undefined || v === null || v === ''
 
-function equal(a: unknown, b: unknown): boolean {
+export function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
   if (Array.isArray(a) !== Array.isArray(b)) return false
@@ -51,9 +51,9 @@ function equal(a: unknown, b: unknown): boolean {
   )
 }
 
-const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+export const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
-const dig = (hit: Hit | null): unknown =>
+export const dig = (hit: Hit | null): unknown =>
   hit?.path.reduce<unknown>(
     (o, k) =>
       o !== null &&
@@ -65,7 +65,7 @@ const dig = (hit: Hit | null): unknown =>
     hit.node,
   )
 
-const UNSAFE_FIELDS = new Set([
+export const UNSAFE_FIELDS = new Set([
   '__proto__',
   'constructor',
   'prototype',

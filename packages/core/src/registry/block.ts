@@ -1,9 +1,18 @@
 import { find, walk } from '../document/index.ts'
+import { isObj } from '../document/rules.ts'
 import { blockIds, localTarget } from '../document/tree.ts'
 import { touched } from '../document/samples.ts'
 import type { Node, Problem, PropValue, Run } from '../document/index.ts'
-import { applyAction, paths, readAction } from './actions.ts'
-import type { Action } from './actions.ts'
+import {
+  applyAction,
+  dig,
+  equal,
+  paths,
+  PROTO_KEYS,
+  readAction,
+  UNSAFE_FIELDS,
+} from './actions.ts'
+import type { Action, SetAction } from './actions.ts'
 import type { Registry } from './registry.ts'
 
 export type SettingType =
@@ -117,6 +126,7 @@ export function readSettings(
   const block = root.origin && registry.block(root.origin.block)
   const out: Record<string, PropValue | undefined> = {}
   for (const s of block ? block.settings : []) {
+    if (PROTO_KEYS.has(s.key)) continue
     const v = readOne(registry, root, s)
     if (v !== undefined) out[s.key] = v
   }
@@ -229,21 +239,98 @@ export function applySetting(
   return { ok: true, root: next }
 }
 
-const UNSAFE_PATH = new Set(['__proto__', 'constructor', 'prototype'])
+/** A setting target path safe to drop during `isAsInserted`: no prototype/identity fields and no wholesale `style`/`props`/`children`/`repeat` wipes. */
+const safeDropPath = (path: string[]): boolean =>
+  path.length > 0 &&
+  !path.some(k => UNSAFE_FIELDS.has(k)) &&
+  path[0] !== 'children' &&
+  !(path[0] === 'props' && path.length < 2) &&
+  !(path[0] === 'style' && path.length < 3) &&
+  !(path[0] === 'repeat' && path.length < 2)
 
 /** Deletes the value at a setting path from a copy of the tree, with the sample marks the setting's write leaves on its node. */
 function dropPath(root: Node, target: string): void {
   const hit = localTarget(root, target)
-  // a path through an object's prototype would delete from every object of the process
-  if (!hit?.path.length || hit.path.some(k => UNSAFE_PATH.has(k))) return
-  let o = hit.node as unknown as Record<string, unknown> | undefined
-  for (const k of hit.path.slice(0, -1))
-    o = o?.[k] as Record<string, unknown> | undefined
-  if (o) delete o[hit.path.at(-1)!]
+  // a path through an object's prototype would delete from every object of the process; wholesale container wipes would hide arbitrary edits
+  if (!hit || !safeDropPath(hit.path)) return
+  let o: Record<string, unknown> = hit.node as unknown as Record<
+    string,
+    unknown
+  >
+  for (const k of hit.path.slice(0, -1)) {
+    if (!Object.hasOwn(o, k)) return
+    const next = o[k]
+    if (next === null || typeof next !== 'object') return
+    o = next as Record<string, unknown>
+  }
+  const last = hit.path.at(-1)!
+  if (Object.hasOwn(o, last)) delete o[last]
   if (hit.path[0] === 'props' && hit.node.props) {
     delete hit.node.props.sample
     delete hit.node.props.chrome
   }
+}
+
+const plainRuns = (v: unknown): boolean =>
+  Array.isArray(v) &&
+  v.every(
+    r =>
+      isObj(r) &&
+      Object.keys(r).length === 1 &&
+      (typeof r.text === 'string' || r.br === true),
+  )
+
+const scalarOk = (s: Setting, v: unknown): boolean => {
+  if (s.type === 'number')
+    return (
+      typeof v === 'number' &&
+      Number.isFinite(v) &&
+      (s.min === undefined || v >= s.min) &&
+      (s.max === undefined || v <= s.max)
+    )
+  if (s.type === 'switch') return typeof v === 'boolean'
+  if (s.type === 'select')
+    return typeof v === 'string' && !!s.options?.some(o => o.value === v)
+  if (s.type === 'link') return typeof v === 'string' || isObj(v)
+  return typeof v === 'string'
+}
+
+/** Whether `v` at `target` could have come from `applySetting` for `s`/`act` (or still equals the fresh shipped `orig`). */
+function setValueOk(
+  s: Setting,
+  act: SetAction,
+  target: string,
+  v: unknown,
+  orig: unknown,
+): boolean {
+  if (equal(v, orig)) return true
+  if (v === undefined)
+    return (
+      !!act.unsetWhenEmpty &&
+      (s.type !== 'select' || !!s.options?.some(o => o.value === ''))
+    )
+  if (s.type === 'number') {
+    const n = act.as
+      ? isObj(v) && Object.keys(v).length === 2 && v.unit === act.as.unit
+        ? v.n
+        : undefined
+      : v
+    return scalarOk(s, n)
+  }
+  if (s.type === 'select' && target.endsWith('.runs')) {
+    const raw =
+      Array.isArray(v) &&
+      v.length === 1 &&
+      isObj(v[0]) &&
+      Object.keys(v[0]).length === 1 &&
+      typeof v[0].text === 'string'
+        ? v[0].text
+        : undefined
+    return scalarOk(s, raw)
+  }
+  if (s.type === 'textarea') return plainRuns(v) || typeof v === 'string'
+  if (s.type === 'text' && target.endsWith('.runs')) return plainRuns(v)
+  return scalarOk(s, v)
 }
 
 /**
@@ -260,34 +347,106 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
   const b: Node = JSON.parse(JSON.stringify(fresh.root))
   // Where the block sits is not how it looks: placing it in a column, row, grid or free area gives its root that parent's slot.
   b.slot = a.slot
+  // Validate each setting's current values against its bounds/options on the unmodified trees before dropping any paths.
+  const toDrop = new Set<string>()
   for (const s of block.settings)
     for (const act of s.actions ?? []) {
-      const targets =
-        act.do === 'set'
-          ? paths(act.path)
-          : act.do === 'choose'
-            ? Object.values(act.options).flatMap(x => [
-                ...Object.keys(x.write ?? {}),
-                ...(x.remove ?? []),
-              ])
-            : act.do === 'show'
-              ? act.nodes.map(n => `${n}.style.base.hidden`)
-              : []
-      for (const t of targets) {
-        dropPath(a, t)
-        dropPath(b, t)
+      if (act.do === 'set') {
+        for (const t of paths(act.path)) {
+          const hit = localTarget(root, t)
+          const origHit = localTarget(fresh.root, t)
+          if (!hit && !origHit) continue
+          if (!safeDropPath((hit ?? origHit)!.path)) continue
+          if (!hit || setValueOk(s, act, t, dig(hit), dig(origHit)))
+            toDrop.add(t)
+        }
+      } else if (act.do === 'choose') {
+        const all = new Set(
+          Object.values(act.options).flatMap(x => [
+            ...Object.keys(x.write ?? {}),
+            ...(x.remove ?? []),
+          ]),
+        )
+        const untouched = [...all].every(t =>
+          equal(dig(localTarget(root, t)), dig(localTarget(fresh.root, t))),
+        )
+        const allowedKeys =
+          s.type === 'select' && s.options
+            ? new Set([...s.options.map(x => x.value), act.default])
+            : s.type === 'switch'
+              ? new Set(['true', 'false', act.default])
+              : undefined
+        const matches = Object.entries(act.options).some(([k, opt]) => {
+          if (allowedKeys && !allowedKeys.has(k)) return false
+          return [...all].every(t => {
+            const hit = localTarget(root, t)
+            if (!hit) return true
+            const want =
+              opt.write && Object.hasOwn(opt.write, t)
+                ? opt.write[t]
+                : undefined
+            return equal(dig(hit), want)
+          })
+        })
+        if (untouched || matches)
+          for (const t of all) {
+            const hit = localTarget(root, t) ?? localTarget(fresh.root, t)
+            if (hit && safeDropPath(hit.path)) toDrop.add(t)
+          }
+      } else if (act.do === 'show') {
+        for (const n of act.nodes) {
+          const t = `${n}.style.base.hidden`
+          const hit = localTarget(root, t)
+          const origHit = localTarget(fresh.root, t)
+          if (!hit && !origHit) continue
+          if (!safeDropPath((hit ?? origHit)!.path)) continue
+          const v = dig(hit)
+          if (v === undefined || v === true || equal(v, dig(origHit)))
+            toDrop.add(t)
+        }
+      } else if (act.do === 'filter') {
+        for (const id of paths(act.list)) {
+          const t = `${id}.repeat.filter`
+          const hit = localTarget(root, t)
+          const origHit = localTarget(fresh.root, t)
+          if (!hit && !origHit) continue
+          if (!safeDropPath((hit ?? origHit)!.path)) continue
+          const v = dig(hit)
+          const orig = dig(origHit)
+          const ok =
+            !hit ||
+            equal(v, orig) ||
+            (v === undefined && (!act.empty || act.empty === 'remove')) ||
+            (isObj(v) &&
+              Object.keys(v).length === 2 &&
+              v.field === act.field &&
+              ((isObj(act.empty) && v.is === act.empty.is) ||
+                scalarOk(s, v.is)))
+          if (ok) toDrop.add(t)
+        }
       }
     }
-  // Appearance only: a node the block inserted may be removed or hidden, a node added may not.
+  for (const t of toDrop) {
+    dropPath(a, t)
+    dropPath(b, t)
+  }
+  // Appearance only: a node the block inserted may be removed or hidden (not unhidden if shipped hidden); a node added may not.
   const gone = (n: Node) => {
     n.children = n.children?.filter(c => find(a, c.id))
     n.children?.forEach(gone)
   }
   gone(b)
-  for (const t of [a, b])
-    walk(t, n => {
-      if (n.style?.base) delete n.style.base.hidden
-    })
+  walk(a, n => {
+    const shipped = find(b, n.id)
+    if (
+      n.style?.base?.hidden === true &&
+      shipped?.style?.base?.hidden !== true
+    ) {
+      delete n.style.base.hidden
+      if (shipped?.style?.base?.hidden === false)
+        delete shipped.style.base.hidden
+    }
+  })
   return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
 }
 

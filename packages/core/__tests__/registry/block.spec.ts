@@ -301,3 +301,233 @@ test('isAsInserted never deletes through a prototype, whatever path a setting na
   assert.equal(Object.prototype.toString, toString)
   assert.equal(Object.prototype.valueOf, valueOf)
 })
+
+test('readSettings ignores prototype keys and never mutates the returned object prototype', () => {
+  const { r, root } = regWith([
+    {
+      key: '__proto__',
+      label: 'Proto',
+      type: 'link',
+      actions: [{ do: 'set', path: 'title.props.runs' }],
+    },
+    {
+      key: 'constructor',
+      label: 'Ctor',
+      type: 'text',
+      actions: [{ do: 'set', path: 'title.props.runs.0.text' }],
+    },
+    {
+      key: 'prototype',
+      label: 'P',
+      type: 'text',
+      actions: [{ do: 'set', path: 'title.props.runs.0.text' }],
+    },
+    {
+      key: 'ok',
+      label: 'Ok',
+      type: 'text',
+      actions: [{ do: 'set', path: 'title.props.runs.0.text' }],
+    },
+  ])
+  const read = readSettings(r, root)
+  assert.equal(Object.getPrototypeOf(read), Object.prototype)
+  assert.equal(Object.hasOwn(read, '__proto__'), false)
+  assert.equal(Object.hasOwn(read, 'constructor'), false)
+  assert.equal(Object.hasOwn(read, 'prototype'), false)
+  assert.equal(read.ok, 'Old')
+})
+
+test('isAsInserted refuses wholesale style/props/children drops and identity paths', () => {
+  for (const path of [
+    'title.style',
+    'title.style.base',
+    'title.props',
+    '$root.children',
+    'title.id',
+    'title.kind',
+    '$root.origin',
+  ]) {
+    const { r, root } = regWith([
+      {
+        key: 'wide',
+        label: 'Wide',
+        type: 'text',
+        actions: [{ do: 'set', path }],
+      },
+    ])
+    const edited: Node = JSON.parse(JSON.stringify(root))
+    if (path.startsWith('title.style'))
+      find(edited, 'abc.title')!.style = { base: { size: 99 } }
+    else if (path === 'title.props')
+      find(edited, 'abc.title')!.props = {
+        level: 'h6',
+        runs: [{ text: 'Hijack' }],
+      }
+    else if (path === '$root.children')
+      edited.children!.push({ id: 'extra', kind: 'box', name: 'E', slot: {} })
+    else if (path === 'title.id') find(edited, 'abc.title')!.id = 'abc.renamed'
+    else if (path === 'title.kind')
+      (find(edited, 'abc.title') as unknown as Record<string, unknown>).kind =
+        'box'
+    else if (path === '$root.origin')
+      edited.origin = { ...edited.origin!, look: 'other' }
+    assert.equal(isAsInserted(r, edited), false, path)
+  }
+})
+
+test('isAsInserted rejects unhiding a shipped-hidden node unless a show setting owns it', () => {
+  const hiddenTree = () => {
+    const t = demoTree()
+    t.children![2]!.style = { base: { hidden: true } }
+    return t
+  }
+  const withHidden = (settings: Setting[]) => {
+    const r = createRegistry()
+    r.use({
+      ...DEMO_PLUGIN,
+      blocks: [
+        {
+          ...DEMO,
+          looks: [{ id: 'default', name: 'Default', tree: hiddenTree() }],
+          settings,
+        },
+      ],
+    })
+    const out = insertBlock(r, 'demo', 'default', 'abc')
+    assert.ok(out.ok)
+    return { r, root: out.root }
+  }
+  // No show setting: keeping hidden is true, unhiding is false, hiding a visible node is true
+  const plain = withHidden([])
+  assert.equal(isAsInserted(plain.r, plain.root), true)
+  const unhidden: Node = JSON.parse(JSON.stringify(plain.root))
+  delete find(unhidden, 'abc.note')!.style!.base!.hidden
+  assert.equal(isAsInserted(plain.r, unhidden), false)
+  const unhiddenFalse: Node = JSON.parse(JSON.stringify(plain.root))
+  find(unhiddenFalse, 'abc.note')!.style!.base!.hidden = false
+  assert.equal(isAsInserted(plain.r, unhiddenFalse), false)
+  const hidVisible: Node = JSON.parse(JSON.stringify(plain.root))
+  find(hidVisible, 'abc.title')!.style = { base: { hidden: true } }
+  assert.equal(isAsInserted(plain.r, hidVisible), true)
+
+  // With a show setting owning `note`: unhiding via the setting stays as inserted
+  const shown = withHidden([
+    {
+      key: 'body',
+      label: 'Body',
+      type: 'text',
+      actions: [
+        { do: 'set', path: 'note.props.runs' },
+        { do: 'show', nodes: ['note'] },
+      ],
+    },
+  ])
+  const revealed = applySetting(shown.r, shown.root, 'body', 'Shown')
+  assert.ok(revealed.ok)
+  assert.equal(isAsInserted(shown.r, revealed.root), true)
+})
+
+test('isAsInserted validates set/choose values against setting bounds and options', () => {
+  // number min/max and select options on set
+  const { r, root } = regWith([
+    {
+      key: 'size',
+      label: 'Size',
+      type: 'number',
+      min: 14,
+      max: 24,
+      actions: [{ do: 'set', path: 'title.style.base.size' }],
+    },
+    {
+      key: 'align',
+      label: 'Align',
+      type: 'select',
+      options: [
+        { label: 'Start', value: 'start' },
+        { label: 'Center', value: 'center' },
+      ],
+      actions: [{ do: 'set', path: 'title.style.base.textAlign' }],
+    },
+    {
+      key: 'layout',
+      label: 'Layout',
+      type: 'select',
+      options: [
+        { label: 'Compact', value: 'compact' },
+        { label: 'Airy', value: 'airy' },
+      ],
+      actions: [
+        {
+          do: 'choose',
+          default: 'compact',
+          options: {
+            compact: {
+              write: {
+                'list.style.base.gap': 8,
+                'list.style.base.padding': 8,
+              },
+            },
+            airy: {
+              write: {
+                'list.style.base.gap': 24,
+                'list.style.base.padding': 24,
+              },
+            },
+          },
+        },
+      ],
+    },
+  ])
+  const okNum = applySetting(r, root, 'size', 18)
+  assert.ok(okNum.ok)
+  assert.equal(isAsInserted(r, okNum.root), true)
+  const overNum: Node = JSON.parse(JSON.stringify(root))
+  find(overNum, 'abc.title')!.style = { base: { size: 99 } }
+  assert.equal(isAsInserted(r, overNum), false)
+
+  const okSel = applySetting(r, root, 'align', 'center')
+  assert.ok(okSel.ok)
+  assert.equal(isAsInserted(r, okSel.root), true)
+  const badSel: Node = JSON.parse(JSON.stringify(root))
+  find(badSel, 'abc.title')!.style = { base: { textAlign: 'end' } }
+  assert.equal(isAsInserted(r, badSel), false)
+
+  const okChoose = applySetting(r, root, 'layout', 'airy')
+  assert.ok(okChoose.ok)
+  assert.equal(isAsInserted(r, okChoose.root), true)
+  const mixedChoose: Node = JSON.parse(JSON.stringify(okChoose.root))
+  find(mixedChoose, 'abc.list')!.style = { base: { gap: 24, padding: 8 } }
+  assert.equal(isAsInserted(r, mixedChoose), false)
+  const bogusChoose: Node = JSON.parse(JSON.stringify(okChoose.root))
+  find(bogusChoose, 'abc.list')!.style = { base: { gap: 100, padding: 24 } }
+  assert.equal(isAsInserted(r, bogusChoose), false)
+})
+
+test('isAsInserted preserves filter setting edits and rejects invalid filter edits', () => {
+  const { r, root } = regWith([
+    {
+      key: 'kind',
+      label: 'Kind',
+      type: 'select',
+      options: [
+        { label: 'All', value: '' },
+        { label: 'News', value: 'news' },
+      ],
+      actions: [{ do: 'filter', list: 'list', field: 'kind' }],
+    },
+  ])
+  const filtered = applySetting(r, root, 'kind', 'news')
+  assert.ok(filtered.ok)
+  assert.equal(isAsInserted(r, filtered.root), true)
+  const cleared = applySetting(r, filtered.root, 'kind', '')
+  assert.ok(cleared.ok)
+  assert.equal(isAsInserted(r, cleared.root), true)
+
+  const badVal: Node = JSON.parse(JSON.stringify(root))
+  find(badVal, 'abc.list')!.repeat!.filter = { field: 'kind', is: 'other' }
+  assert.equal(isAsInserted(r, badVal), false)
+
+  const badField: Node = JSON.parse(JSON.stringify(root))
+  find(badField, 'abc.list')!.repeat!.filter = { field: 'wrong', is: 'news' }
+  assert.equal(isAsInserted(r, badField), false)
+})
