@@ -2075,3 +2075,48 @@ test('journalDamaged treats non-ENOENT read errors (EISDIR, EACCES) as damaged',
     }
   }
 })
+
+test('withTakeoverLock treats macOS EINVAL during concurrent .culm removal like ENOENT when missingOk is set', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-einval-'))
+  made.push(dir)
+  const culm = join(dir, '.culm')
+  const lockPath = join(culm, 'lock')
+  await mkdir(culm, { recursive: true })
+  // stale lock left by a dead process so acquireLock enters withTakeoverLock(missingOk: true)
+  await writeFile(
+    lockPath,
+    JSON.stringify({ pid: 999_999_999, time: 0, token: 'dead' }),
+  )
+  utimesSync(lockPath, new Date(0), new Date(0))
+
+  const realOpen = fsp.open
+  let failedOnce = false
+  const fault = mock.method(
+    fsp,
+    'open',
+    async (...a: Parameters<typeof realOpen>) => {
+      if (
+        !failedOnce &&
+        String(a[0]).endsWith(join('.culm', 'lock.takeover'))
+      ) {
+        failedOnce = true
+        // Simulate concurrent holder removing .culm while we open lock.takeover (macOS reports EINVAL)
+        await rm(lockPath, { force: true })
+        throw Object.assign(new Error('EINVAL'), { code: 'EINVAL' })
+      }
+      return realOpen(...a)
+    },
+  )
+  syncBuiltinESMExports()
+  let ran = false
+  try {
+    await withFolderLock(dir, async () => {
+      ran = true
+    })
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(failedOnce, true)
+  assert.equal(ran, true)
+})

@@ -241,8 +241,8 @@ async function withTakeoverLock<T>(
       fh = await open(path, 'wx')
     } catch (e) {
       if (code(e) !== 'EEXIST') {
-        if (options.missingOk && code(e) === 'ENOENT') return undefined
         const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
+        if (options.missingOk && going) return undefined
         if (going && !options.missingOk && ++missed <= 50) {
           await sleep(10)
           continue
