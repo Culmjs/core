@@ -470,9 +470,13 @@ function keyTabs(o: { rtl?: boolean; noStyle?: boolean } = {}) {
       }),
   )
   const r = run(ts, o)
-  const press = (t: El, key: string) => {
+  const press = (
+    t: El,
+    key: string,
+    mods: { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {},
+  ) => {
     let stopped = 0
-    t.fire('keydown', { key, preventDefault: () => stopped++ })
+    t.fire('keydown', { key, ...mods, preventDefault: () => stopped++ })
     return stopped
   }
   const stops = () => ts.map(t => t.getAttribute('tabindex'))
@@ -517,6 +521,29 @@ test('arrow keys, Home and End move focus and select', () => {
   assert.equal(p.press(p.ts[0], 'ArrowDown'), 0)
 })
 
+test('a key held with Alt, Ctrl or Meta is left to the browser', () => {
+  const p = keyTabs()
+  for (const [key, mods] of [
+    ['ArrowLeft', { altKey: true }],
+    ['ArrowRight', { altKey: true }],
+    ['Home', { ctrlKey: true }],
+    ['End', { metaKey: true }],
+  ] as const) {
+    assert.equal(
+      p.press(p.ts[0], key, mods),
+      0,
+      `${key} with ${Object.keys(mods)}`,
+    )
+  }
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'a')
+  assert.deepEqual(p.ts[0].calls, [])
+  assert.deepEqual(p.ts[1].calls, [])
+  assert.deepEqual(p.ts[2].calls, [])
+  // the same key with no modifier still moves
+  assert.equal(p.press(p.ts[0], 'ArrowRight'), 1)
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'b')
+})
+
 test('Home on the first tab keeps it', () => {
   const p = keyTabs()
   p.press(p.ts[0], 'Home')
@@ -555,7 +582,7 @@ test('a nested tablist is ignored by the outer one', () => {
   assert.equal(holder.getAttribute('data-s-tab'), 'b')
 })
 
-test('a tab with no list around it, or a page with no getComputedStyle, takes no key', () => {
+test('a tab with no list around it does nothing on a key, and a page with no getComputedStyle still moves', () => {
   const holder = new El(undefined, { 'data-s-tab': 'a' })
   const t = new El(holder, { role: 'tab', 'data-s-on': 'click:set:tab:a' })
   run([t])

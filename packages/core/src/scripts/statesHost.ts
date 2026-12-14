@@ -138,10 +138,19 @@ export function hostStates(
         // arrow keys move along the tab list (it flips in a right-to-left one), Home and End go to its ends; a nested list is its own
         if (ev == 'click' && v == 'set' && ga(el, 'role') == 'tab')
           on(el, 'keydown', e => {
-            const key = (e as KeyboardEvent).key,
+            const x = e as KeyboardEvent,
+              key = x.key,
               l = el.closest('[role=tablist]'),
               ts: HTMLElement[] = []
-            if (!l || !/^(Arrow(Left|Right)|Home|End)$/.test(key)) return
+            // Alt+ArrowLeft (back), Ctrl or Meta with Home or End (scroll) belong to the browser
+            if (
+              !l ||
+              x.altKey ||
+              x.ctrlKey ||
+              x.metaKey ||
+              !/^(Arrow(Left|Right)|Home|End)$/.test(key)
+            )
+              return
             l.querySelectorAll('[role=tab]').forEach(
               t =>
                 t.closest('[role=tablist]') == l && ts.push(t as HTMLElement),

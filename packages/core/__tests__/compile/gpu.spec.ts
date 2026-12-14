@@ -318,10 +318,10 @@ test('host and joined shared limits are inclusive; shader and module bytes are n
       ...p.stats,
       scriptBytes: { base: 10000, states: 577, gpuLoader, gpuHost },
     }).map(p => p.path)
-  // 0.0.1-beta.9: the shared ceiling is 21,061 (was 20,427), so the loader's room is 971 bytes (was 337)
-  assert.deepEqual(findings(9513, 971), [])
+  // 0.0.1-beta.9: the shared ceiling is 21,097 (was 20,427), so the loader's room is 1,007 bytes (was 337)
+  assert.deepEqual(findings(9513, 1007), [])
   assert.deepEqual(findings(9514, 5), ['gpuHostScript'])
-  assert.deepEqual(findings(9513, 972), ['sharedScripts'])
+  assert.deepEqual(findings(9513, 1008), ['sharedScripts'])
 })
 
 test('an explicit local poster belongs to the emitted owner even without a runnable leaf', () => {

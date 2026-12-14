@@ -459,7 +459,11 @@ export async function loadPlugins(
             else if (v !== undefined)
               bad(
                 'INVALID_DOCUMENT',
-                `limits.${key} must be a whole number from ${from} to ${to}.`,
+                `limits.${key} must be a whole number from ${from} to ${to}. ${
+                  typeof v == 'number' && v < from
+                    ? `A limit can only be raised: raise it to at least ${from} or remove it.`
+                    : `Use a whole number in that range or remove it.`
+                }`,
                 ['limits', key],
               )
           }

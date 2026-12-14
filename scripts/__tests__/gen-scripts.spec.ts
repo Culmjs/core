@@ -173,7 +173,7 @@ test('each script is within its ceiling, all appendices included', () => {
   assert.ok(byteLength(base) <= 10_000)
   assert.ok(byteLength(STATES_SCRIPT) <= 6_193)
   assert.ok(byteLength(TIMELINE_SCRIPT) <= 8_192)
-  assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 21_061)
+  assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 21_097)
   assert.ok(byteLength(GPU_HOST_SCRIPT) <= BUDGETS.gpuHostScript)
 })
 
@@ -421,7 +421,7 @@ test('probeMin.ts is current', () => {
 test('PROBE_SCRIPT is one function expression', () =>
   assert.equal(typeof new Function(`return (${PROBE_SCRIPT})`)(), 'function'))
 
-test('mount.js is up to date, self-contained, parses no markup and is at most 10,628 bytes', t => {
+test('mount.js is up to date, self-contained, parses no markup and is at most 10,665 bytes', t => {
   const text = readFileSync(
     new URL('../../packages/surface/src/mount.js', import.meta.url),
     'utf8',
@@ -429,8 +429,8 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 10
   assert.equal(text, renderMount(), 'run `npm run gen:scripts`')
   const bytes = Buffer.byteLength(text)
   t.diagnostic(`mount.js: ${bytes} bytes`)
-  // 0.0.1-beta.9: 10,000 to 10,628 (R03 one state write, tab keys, roving tabindex; owner ruling 2026-12-13): the states script it carries grew by 634 and the mount allows `tabindex`, lets the script ask for `[role=tablist]` and passes `getComputedStyle`
-  assert.ok(bytes <= 10_628, `${bytes} bytes`)
+  // 0.0.1-beta.9: 10,000 to 10,665 (R03 one state write, tab keys, roving tabindex, modified keys left to the browser; owner ruling 2026-12-13): the states script it carries grew by 670 and the mount allows `tabindex`, lets the script ask for `[role=tablist]` and passes `getComputedStyle`
+  assert.ok(bytes <= 10_665, `${bytes} bytes`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
   assert.match(text, /export\s*\{[^}]*\bmountSurface\s*\}/)
   assert.match(text, /scrollIntoView/) // the states script is in the bundle
@@ -440,7 +440,7 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 10
   )
 })
 
-test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 11,905 bytes', async t => {
+test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 11,942 bytes', async t => {
   assert.equal(
     readFileSync(
       new URL('../../packages/surface/src/frameSource.ts', import.meta.url),
@@ -457,8 +457,8 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
   const { MCP_APPS_ACTION_TOOL } =
     await import('../../packages/surface/src/mcpApps.ts')
   assert.ok(FRAME_SOURCE.includes(`"${MCP_APPS_ACTION_TOOL}"`))
-  // 0.0.1-beta.9: 11,200 to 11,905 (R03 one state write, tab keys, roving tabindex; owner ruling 2026-12-13): the states script it carries grew by 634 and the mount it carries gained `tabindex`, the tab list selector and `getComputedStyle`
-  assert.ok(bytes <= 11_905, `${bytes} bytes`)
+  // 0.0.1-beta.9: 11,200 to 11,942 (R03 one state write, tab keys, roving tabindex, modified keys left to the browser; owner ruling 2026-12-13): the states script it carries grew by 670 and the mount it carries gained `tabindex`, the tab list selector and `getComputedStyle`
+  assert.ok(bytes <= 11_942, `${bytes} bytes`)
   assert.match(FRAME_SOURCE, /^<!doctype html><meta charset=utf-8><title>/)
   // one inline module, no other script, nothing fetched
   assert.equal(FRAME_SOURCE.match(/<script/gi)?.length, 1)

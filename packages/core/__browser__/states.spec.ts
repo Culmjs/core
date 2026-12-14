@@ -147,9 +147,9 @@ const tabs = (): Node => {
     state: [{ name: 'tab', values: vs, initial: 'a' }],
   }
 }
-const key = (p: Page, k: string) =>
-  p.evaluate(
-    `document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},bubbles:true,cancelable:true}))`,
+const key = (p: Page, k: string, mods = '') =>
+  p.evaluate<boolean>(
+    `document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},bubbles:true,cancelable:true${mods}}))`,
   )
 const picked = (p: Page) =>
   p.evaluate<string>(
@@ -180,6 +180,14 @@ test('tabs: Tab reaches the selected tab only, arrow keys, Home and End select, 
     await key(p, 'Home')
     assert.match(await active(p), /^BUTTON\|[^|]*\|a\|/)
     assert.equal(await picked(p), 't0 f-1 f-1')
+    // a key held with Alt, Ctrl or Meta is the browser's (Alt+ArrowLeft is back): nothing moves and the event is not cancelled
+    assert.equal(await key(p, 'ArrowLeft', ',altKey:true'), true)
+    assert.equal(await key(p, 'End', ',ctrlKey:true'), true)
+    assert.equal(await key(p, 'Home', ',metaKey:true'), true)
+    assert.match(await active(p), /^BUTTON\|[^|]*\|a\|/)
+    assert.equal(await picked(p), 't0 f-1 f-1')
+    assert.equal(await key(p, 'ArrowRight'), false)
+    await key(p, 'ArrowLeft')
     await p.evaluate(`document.querySelector('[role=tablist]').dir='rtl'`)
     await key(p, 'ArrowLeft')
     assert.match(await active(p), /^BUTTON\|[^|]*\|b\|/)

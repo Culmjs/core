@@ -955,19 +955,23 @@ test('limits.depth and limits.appScripts reach the registry; a value out of rang
     assert.deepEqual(mixed.problems, [])
     assert.deepEqual(mixed.config.limits, { css: 20000 })
     assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12073 })
-    for (const [text, key, from, to] of [
-      ['{ "depth": 33 }', 'depth', 12, 32],
-      ['{ "depth": 11 }', 'depth', 12, 32],
-      ['{ "depth": 12.5 }', 'depth', 12, 32],
-      ['{ "depth": "18" }', 'depth', 12, 32],
-      ['{ "appScripts": 50000 }', 'appScripts', 12073, 48000],
-      ['{ "appScripts": 12072 }', 'appScripts', 12073, 48000],
+    const raise = (from: number) =>
+      `A limit can only be raised: raise it to at least ${from} or remove it.`
+    const inRange = 'Use a whole number in that range or remove it.'
+    for (const [text, key, from, to, then] of [
+      ['{ "depth": 33 }', 'depth', 12, 32, inRange],
+      ['{ "depth": 11 }', 'depth', 12, 32, raise(12)],
+      ['{ "depth": 12.5 }', 'depth', 12, 32, inRange],
+      ['{ "depth": "18" }', 'depth', 12, 32, inRange],
+      ['{ "appScripts": 50000 }', 'appScripts', 12073, 48000, inRange],
+      ['{ "appScripts": 12072 }', 'appScripts', 12073, 48000, raise(12073)],
+      ['{ "appScripts": 12000 }', 'appScripts', 12073, 48000, raise(12073)],
     ] as const) {
       const r = await read(text)
       assert.equal(r.problems.length, 1, text)
       assert.equal(
         r.problems[0]!.message,
-        `limits.${key} must be a whole number from ${from} to ${to}.`,
+        `limits.${key} must be a whole number from ${from} to ${to}. ${then}`,
       )
       assert.equal(r.problems[0]!.code, 'INVALID_DOCUMENT')
       assert.equal(r.problems[0]!.line, 1, text)
