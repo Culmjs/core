@@ -102,6 +102,9 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       // a row template keeps the reference: the page's script fills the row
       if (c.row && ref?.from === 'item') {
         ;(out.bind ??= {})[k] = ref
+        // a label or summary that comes from data is never a sample, whatever mark the stored node carries
+        if ((k === 'label' || k === 'summary') && out.props?.sample === true)
+          out.props.sample = false
         continue
       }
       const v = readRef(ref, scope)
@@ -164,9 +167,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   out.children = build(kids.slice(0, at))
   if (tpl && c.lower && w.live) {
     // A live list: the script fetches the rows, so the page keeps one template (the last child) and no row.
-    out.repeat = repeat
     const copy = node(tpl, { ...c, row: true }, depth + 1)
-    if (copy) out.children.push(copy)
+    if (copy) {
+      out.repeat = repeat
+      out.children.push(copy)
+    }
     return out
   }
   if (tpl) {

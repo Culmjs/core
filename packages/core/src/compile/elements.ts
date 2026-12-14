@@ -436,10 +436,14 @@ function draw(
     inActionForm:
       (w.kind === 'form' && w.action !== undefined) || ctx.inActionForm,
   }
-  // A live list keeps its row as a template (the last child); the live script copies it for each row of the answer.
+  // A live list keeps its row as a template (the last child, never a table's header row); the live script copies it for each row of the answer.
+  const last = w.children?.at(-1)
   const rowTemplate =
-    mode === 'live' && w.live !== undefined && w.repeat !== undefined
-      ? w.children?.at(-1)
+    mode === 'live' &&
+    w.live !== undefined &&
+    w.repeat !== undefined &&
+    !(w.kind === 'table' && !!p.header && last === children[0])
+      ? last
       : undefined
   const kids = () =>
     children

@@ -80,6 +80,23 @@ test('a header table puts th in its first row', () => {
     },
   )
   assert.equal(html(table), '<table><tbody><tr><th></th></tr></tbody></table>')
+  // a live header table with only its header row left never wraps <th> inside <template>
+  const lone = html(
+    n(
+      'tb',
+      'table',
+      { header: true },
+      {
+        children: [
+          n('r', 'table-row', undefined, { children: [n('c', 'table-cell')] }),
+        ],
+        live: { source: 'items', load: 'view' } as never,
+        repeat: { source: 'items' } as never,
+      },
+    ),
+  )
+  assert.match(lone, /<tbody><tr><th><\/th><\/tr><\/tbody>/)
+  assert.doesNotMatch(lone, /<template>/)
 })
 
 test('an empty List renders nothing live and a placeholder in edit; inside a repeated row it renders nothing', () => {
