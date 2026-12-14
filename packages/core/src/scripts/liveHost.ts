@@ -50,8 +50,12 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       const v = vd(n)
       if (v) set(n, init(v))
     },
-    st = (v: J[]): Storage | 0 =>
-      v[2] == 'tab' ? w.sessionStorage : v[2] == 'visits' ? w.localStorage : 0
+    st = (v: J[]): Storage | null =>
+      v[2] == 'tab'
+        ? w.sessionStorage
+        : v[2] == 'visits'
+          ? w.localStorage
+          : null
 
   // a value is mirrored on <html> (a secret only as set or unset) and in each element that shows it
   const mirror = (n: string) => {
