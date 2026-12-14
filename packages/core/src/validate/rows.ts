@@ -37,6 +37,8 @@ const rowTrigger = (verb: string) =>
   `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
 const rowBind = (k: string) =>
   `This block binds "${k}" to a field of the row, but a live list fills only a button's label and link, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
+const TOGGLE =
+  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
 const valueBind = (k: string) =>
   `This block reads a site value into "${k}", but the page sets it once when it loads and never updates it. Bind the words of a paragraph instead, which the page keeps current, or remove the binding.`
 
@@ -65,6 +67,9 @@ export function checkComposedRows(
     // a run's address from a value is fixed at build, and a code run has no mark for one
     for (const { w } of t.entries) {
       const p = isObj(w.props) ? w.props : {}
+      // the compiler draws the toggle glyph only on a menu that folds on phone
+      if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+        add(c, w, TOGGLE, 'props.toggle', UC)
       if (Array.isArray(p.runs))
         for (const r of p.runs as unknown[])
           if (isObj(r)) {

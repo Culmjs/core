@@ -643,7 +643,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       drop: sel(['down', 'up']),
       // `foldOn: phone` folds the links behind a menu button on phone (it always renders the dropdown markup); from the tablet width up they show in a row
       foldOn: sel(['phone']),
-      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn`; a plain `as: dropdown` draws no glyph, so it keeps its label visible and ignores `toggle`
+      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn: 'phone'`; a plain `as: dropdown` draws no glyph, so a site that sets `toggle` there is refused (`validate/rows.ts`)
       toggle: sel(['icon', 'box', 'outline']),
     },
     styles: [...LAYOUT, ...BOX, ...TYPE, ...FX, ...TYPE_MORE, 'linkHover'],

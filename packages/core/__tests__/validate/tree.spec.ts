@@ -1324,6 +1324,40 @@ test('a menu lists the pages of the menu or the footer, or the languages', () =>
   assert.notDeepEqual(codes(menu('pages')), [])
 })
 
+const TOGGLE =
+  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
+const toggleMenu = (props: object) =>
+  put({
+    id: 'mn',
+    kind: 'menu',
+    name: 'M',
+    slot: fs(),
+    props: { which: 'menu', ...props },
+  })
+
+test('toggle on a menu without foldOn "phone" is refused with the message', () => {
+  for (const props of [
+    { as: 'dropdown', toggle: 'box' },
+    { toggle: 'icon' },
+    { as: 'dropdown', which: 'footer', toggle: 'outline' },
+  ]) {
+    const ps = validateSite(toggleMenu(props), reg)
+    assert.deepEqual(
+      ps.map(p => [p.code, p.message, p.path]),
+      [['UNSUPPORTED_CAPABILITY', TOGGLE, 'props.toggle']],
+      JSON.stringify(props),
+    )
+  }
+})
+
+test('toggle with foldOn "phone" passes', () => {
+  assert.deepEqual(
+    codes(toggleMenu({ as: 'dropdown', foldOn: 'phone', toggle: 'box' })),
+    [],
+  )
+  assert.deepEqual(codes(toggleMenu({ as: 'dropdown' })), [])
+})
+
 test('required: "yes" is INVALID_NODE', () => {
   assert.ok(
     codes(put(text('t', { required: 'yes' } as never))).includes(

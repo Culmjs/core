@@ -443,9 +443,14 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
         await rename(tmp, to)
         continue
       } catch (e) {
-        // another write stored this family first: merge into its folder under the lock, below
+        // another write stored this family first: merge into its folder under the lock, below. Windows refuses the rename with EPERM, so EPERM merges only when the folder is there
         const code = (e as { code?: string }).code
-        if (code !== 'ENOTEMPTY' && code !== 'EEXIST') throw e
+        if (
+          code !== 'ENOTEMPTY' &&
+          code !== 'EEXIST' &&
+          !(code === 'EPERM' && (await plain(to)))
+        )
+          throw e
       } finally {
         await rm(tmp, { recursive: true, force: true })
       }

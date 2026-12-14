@@ -1162,6 +1162,58 @@ test('two concurrent fetches of a new family both succeed and keep the union of 
   assert.deepEqual(await fontsDir(dir), ['roboto-slab'])
 })
 
+/** Windows refuses a directory rename onto an existing one with EPERM where POSIX says ENOTEMPTY. The first rename onto `slug` runs `before`, then fails EPERM. */
+const eperm = (slug: string, before: () => Promise<unknown>) => {
+  const real = fsp.rename
+  let seen = false
+  const gate = mock.method(fsp, 'rename', async (from: string, to: string) => {
+    if (to === slug && !seen) {
+      seen = true
+      await before()
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+    }
+    return real(from, to)
+  })
+  syncBuiltinESMExports()
+  return () => {
+    gate.mock.restore()
+    syncBuiltinESMExports()
+  }
+}
+
+test('a rename that fails EPERM onto an existing family folder merges like ENOTEMPTY', async () => {
+  const { dir, doc, o } = await site()
+  const slug = join(dir, 'fonts/roboto-slab')
+  // the second writer saw no family; the first stores it before the second's rename, which Windows then refuses
+  const restore = eperm(slug, async () => {
+    const w = await fetchFor(dir, doc, set(slab({ italic: true })), o)
+    assert.ok(w.ok, JSON.stringify(w))
+  })
+  try {
+    const r = await fetchFor(dir, doc, set(slab()), o)
+    assert.ok(r.ok, JSON.stringify(r))
+  } finally {
+    restore()
+  }
+  assert.deepEqual((await readdir(slug)).sort(), [
+    '400-700-italic.woff2',
+    '400-700.woff2',
+    'LICENSE',
+    'font.json',
+  ])
+})
+
+test('EPERM when the folder is absent still throws', async () => {
+  const { dir, doc, o } = await site()
+  const restore = eperm(join(dir, 'fonts/roboto-slab'), async () => {})
+  try {
+    const r = await fetchFor(dir, doc, set(slab()), o)
+    assert.ok(!r.ok && /EPERM/.test(JSON.stringify(r)), JSON.stringify(r))
+  } finally {
+    restore()
+  }
+})
+
 test('re-fetching a held static family as variable adds no overlapping faces', async () => {
   const { dir, doc, o } = await site()
   await fetchFor(dir, doc, set(slab()), o)
