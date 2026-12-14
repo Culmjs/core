@@ -466,6 +466,35 @@ for (const [name, action] of [
   ['a choose with no options', '{ "do": "choose" }'],
   ['a show with no nodes', '{ "do": "show" }'],
   ['an unknown do', '{ "do": "fly" }'],
+  [
+    'a set path through __proto__',
+    '{ "do": "set", "path": "$root.__proto__.toString" }',
+  ],
+  [
+    'a set path through constructor.prototype',
+    '{ "do": "set", "path": "title.constructor.prototype.valueOf" }',
+  ],
+  [
+    'a set path writing identity field origin',
+    '{ "do": "set", "path": "$root.origin" }',
+  ],
+  [
+    'a set readWhen path through __proto__',
+    '{ "do": "set", "path": "title.props.runs.0.text", "readWhen": { "path": "title.__proto__.x", "is": 1 } }',
+  ],
+  [
+    'a choose write path through __proto__',
+    '{ "do": "choose", "default": "a", "options": { "a": { "write": { "$root.__proto__.x": 1 } } } }',
+  ],
+  [
+    'a choose remove path through constructor',
+    '{ "do": "choose", "default": "a", "options": { "a": { "remove": ["$root.constructor.prototype.toString"] } } }',
+  ],
+  ['a show node named __proto__', '{ "do": "show", "nodes": ["__proto__"] }'],
+  [
+    'a filter list through prototype',
+    '{ "do": "filter", "list": "list.prototype", "field": "k" }',
+  ],
 ] as const)
   test(`a setting action that is ${name} is a located problem and the file is skipped alone`, async () => {
     const r = await loadPlugins(
@@ -481,6 +510,25 @@ for (const [name, action] of [
     assert.equal(mine[0]!.code, 'INVALID_DOCUMENT')
     assert.equal(mine[0]!.line, 5)
     assert.match(mine[0]!.message, /action/)
+    assert.equal(r.registry.block('bad'), undefined)
+    assert.ok(r.registry.block('note'))
+  })
+
+for (const badKey of ['__proto__', 'constructor', 'prototype'])
+  test(`a block setting with reserved key "${badKey}" is refused and the file is skipped alone`, async () => {
+    const r = await loadPlugins(
+      '/nowhere',
+      files({
+        'culm.json': '{}',
+        'blocks/note.json': JSON.stringify(block),
+        'blocks/bad.json': `{\n"id": "bad", "version": 1, "name": "B", "category": "c",\n"looks": ${JSON.stringify(block.looks)},\n"settings": [\n{ "key": "${badKey}", "label": "L", "type": "text", "actions": [] }\n]\n}`,
+      }),
+    )
+    const mine = r.problems.filter(p => p.file === 'blocks/bad.json')
+    assert.equal(mine.length, 1, JSON.stringify(r.problems))
+    assert.equal(mine[0]!.code, 'INVALID_DOCUMENT')
+    assert.equal(mine[0]!.line, 5)
+    assert.match(mine[0]!.message, /key/)
     assert.equal(r.registry.block('bad'), undefined)
     assert.ok(r.registry.block('note'))
   })
