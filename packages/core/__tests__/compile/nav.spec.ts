@@ -33,8 +33,9 @@ const NAV = '<script defer src="/_culm/nav.js"'
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 // beta.9 Task 9.16: the nav script changed (culm:nav), so its integrity did; with the new integrity put back to the old one this
 // page's HTML is still e9809966ba783d6575adc1bcd7696070405dddb8a55b3ce39312e29b1d978607, the parent commit's
+// beta.9 audit hardening: navHost hardened (validates swap targets before mutating, uses location.replace after pushState/popstate, catches v.finished, targets Culm style, reloads on tracker data-* changes; 2,423 to 2,497 bytes), so its integrity changed; markup and CSS outside the nav integrity hash are unchanged; was a71eb6f66b827cf0960e6fb1f850b67d45672c28a53c4aae57978390344f81f2
 const PLAIN_SWAP_SHA =
-  'a71eb6f66b827cf0960e6fb1f850b67d45672c28a53c4aae57978390344f81f2'
+  '78cb48f94ec957fa2a047abc1382b954b46c371711daf1518f951032022d4556'
 
 test('a page that loads in full (a scheme button) loads no nav.js', () => {
   const r = page(swap([btn('b', { scheme: 'toggle' })]))
@@ -49,7 +50,7 @@ test('a plain page of a swap site still loads nav.js, and its HTML is the parent
   const r = page(swap([text('a', 'Hello')]))
   assert.match(r.html, /<html[^>]* data-n="1"/)
   assert.ok(r.html.includes(NAV))
-  assert.equal(r.stats.scriptBytes.nav, 2423)
+  assert.equal(r.stats.scriptBytes.nav, 2497)
   assert.equal(sha(r.html), PLAIN_SWAP_SHA)
 })
 

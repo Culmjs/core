@@ -242,7 +242,8 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.9: the form fixture's dialog holds an h2 its aria-labelledby names (a dialog needs a name); was bf820dd85d41758525480819bab3dd9d89216630f85bab8cc250f3b7335689fe
     // beta.9: the states script is the one state write with tab keys and a roving tabindex (R03, 3.8): its text is in every fixture page that has states, and a tab list keeps one tab stop when no tab is selected; was bb16d57b8f5096952b32ecccf1dec4d4759ce17509dd8d968d55a3109341232b
     // beta.9 fix round 1: a tab key held with Alt, Ctrl or Meta is left to the browser, so the states script text changed again (2,312 to 2,348 bytes); was 61eea529d249990bb42c27e153325329f9fbe820d1def79ffd29c4cbb00c6288
-    '1b380cd7b10c789c925ec72012afbb79349c3374d8d2f57425eb72f35d80ff30',
+    // beta.9 audit hardening: statesHost hardened (prototype form calls, file: goTo guard, visible/enabled tab stops, Shift modifier, Escape stopPropagation and invoking-toggle focus, focusout containment; 2,348 to 3,011 bytes); markup and CSS outside scripts/CSP hashes unchanged; was 1b380cd7b10c789c925ec72012afbb79349c3374d8d2f57425eb72f35d80ff30
+    'a0c93da269eae98a23ed75cb83565de0fa80ecc700656d0908233b0595c23b14',
   )
 })
 

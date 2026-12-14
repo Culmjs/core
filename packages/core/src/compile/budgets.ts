@@ -4,8 +4,8 @@ import { HOST_LIMITS } from '../registry/limits.ts'
 import type { Registry } from '../registry/registry.ts'
 
 export const BUDGETS = {
-  /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, 20,112 then (the loop), and 20,427 in 0.0.1-beta.4 (a split keeps its kerning: the timeline grew by 320, 7,335 to 7,655), so the largest page was 20,427 bytes, at the ceiling. 0.0.1-beta.9: 20,427 to 21,097 (R03 one state write, tab keys, roving tabindex with a tab stop always, modified keys left to the browser; owner ruling 2026-12-13): the states script grew by 670, 1,678 to 2,348, so the largest page is 21,097 bytes, at the ceiling (21,061 before the modifier keys). */
-  sharedScripts: 21_097,
+  /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, 20,112 then (the loop), and 20,427 in 0.0.1-beta.4 (a split keeps its kerning: the timeline grew by 320, 7,335 to 7,655), so the largest page was 20,427 bytes, at the ceiling. 0.0.1-beta.9: 20,427 to 21,097 (R03 one state write, tab keys, roving tabindex with a tab stop always, modified keys left to the browser; owner ruling 2026-12-13), then 21,097 to 21,760 (audit hardening of statesHost: prototype form calls, file: goTo guard, visible/enabled tab stops, Shift modifier, Escape stopPropagation and invoking-toggle focus, focusout containment): the states script grew from 2,348 to 3,011, so the largest page is 21,760 bytes, at the ceiling. */
+  sharedScripts: 21_760,
   /** Live, nav, islands, pointer and tools together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
   appScripts: HOST_LIMITS.appScripts.from,
   liveScript: 6_000,
