@@ -24,16 +24,25 @@ const row = (r: VendorSpec): Readonly<VendorSpec> =>
     frame: Object.freeze([...r.frame]),
   })
 
-// Google's "without Ads" lists (https://developers.google.com/tag-platform/security/guides/csp, checked 2026-12-13): the hosts of the Ads products are not here,
-// and `*.analytics.google.com` is inside `*.google.com`. Google Tag Manager gets the same rows: a tag it fires for another vendor is blocked, and says so in the docs.
+// Google's GA4 without Ads/Signals lists (https://developers.google.com/tag-platform/security/guides/csp):
+// Ads and Google Signals hosts (`*.google.com`, `*.google.<TLD>`, `*.g.doubleclick.net`) are not here.
+// Both `https://analytics.google.com` and `https://*.analytics.google.com` are listed because CSP's `*.analytics.google.com`
+// matches regional hosts (like `region1.analytics.google.com`) and not the bare `analytics.google.com` host.
+// Google Tag Manager gets the same rows: a tag it fires for another vendor is blocked, and says so in the docs.
 const GOOGLE = {
   script: ['https://www.googletagmanager.com'],
   connect: [
     'https://www.googletagmanager.com',
     'https://*.google-analytics.com',
-    'https://*.google.com',
+    'https://analytics.google.com',
+    'https://*.analytics.google.com',
   ],
-  img: ['https://www.googletagmanager.com', 'https://*.google-analytics.com'],
+  img: [
+    'https://www.googletagmanager.com',
+    'https://*.google-analytics.com',
+    'https://analytics.google.com',
+    'https://*.analytics.google.com',
+  ],
   frame: [],
 }
 

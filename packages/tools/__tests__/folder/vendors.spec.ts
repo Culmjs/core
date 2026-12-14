@@ -59,12 +59,12 @@ test('the notice names each vendor, its origins and the claim that no longer hol
   const n = widenedNotice(a, false)!
   assert.equal(
     n,
-    "The site policy is widened for ga4: script-src lists https://www.googletagmanager.com; connect-src lists https://www.googletagmanager.com, https://*.google-analytics.com, https://*.google.com. Culm's claim that every script is listed by hash no longer holds for this site: those hosts can serve it any script they choose.",
+    "The site policy is widened for ga4: script-src lists https://www.googletagmanager.com; connect-src lists https://www.googletagmanager.com, https://*.google-analytics.com, https://analytics.google.com, https://*.analytics.google.com. Culm's claim that every script is listed by hash no longer holds for this site: those hosts can serve it any script they choose.",
   )
   assert.equal(n.split('\n').length, 1, 'one notice, one line')
   assert.match(
     widenedNotice(a, true)!,
-    /; img-src lists https:\/\/www\.googletagmanager\.com, https:\/\/\*\.google-analytics\.com\. /,
+    /; img-src lists https:\/\/www\.googletagmanager\.com, https:\/\/\*\.google-analytics\.com, https:\/\/analytics\.google\.com, https:\/\/\*\.analytics\.google\.com\. /,
   )
   // nothing widened: no notice
   assert.equal(widenedNotice(undefined, false), undefined)
