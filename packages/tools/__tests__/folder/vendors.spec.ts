@@ -6,7 +6,11 @@ import { join } from 'node:path'
 import { VENDORS } from '@culmjs/core'
 import { main } from '../../src/cli/main.ts'
 import { startDev } from '../../src/dev/server.ts'
-import { VENDOR_IDS, widenedNotice } from '../../src/folder/trackers.ts'
+import {
+  VENDOR_IDS,
+  widenedNotice,
+  widenedVendors,
+} from '../../src/folder/trackers.ts'
 import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -80,6 +84,28 @@ test('the notice names each vendor, its origins and the claim that no longer hol
       false,
     ),
     undefined,
+  )
+  // invalid vendor IDs never trigger widenedVendors or widenedNotice
+  assert.deepEqual(
+    widenedVendors({
+      vendors: { ga4: 'not-a-ga4-id', gtm: 123 as never },
+      widenPolicy: true,
+    }),
+    [],
+  )
+  assert.equal(
+    widenedNotice(
+      { vendors: { ga4: 'bad', fathom: '' }, widenPolicy: true },
+      false,
+    ),
+    undefined,
+  )
+  assert.deepEqual(
+    widenedVendors({
+      vendors: { ga4: GA4, gtm: 'bad' },
+      widenPolicy: true,
+    }).map(v => v.vendor),
+    ['ga4'],
   )
 })
 
