@@ -127,6 +127,28 @@ test('an asset address never leaves assets/: an empty, dot or dot-dot segment, p
     assert.equal(assetUrl(id), undefined, id)
   assert.equal(assetUrl('img/a b.svg'), '/assets/img/a%20b.svg')
   assert.equal(assetUrl('a%2520b.svg'), '/assets/a%2520b.svg')
+  // mixed literal `%` and `%HH` falls back to encoding the raw segment; lone surrogates still return undefined
+  assert.equal(assetUrl('50%_off_%20.png'), '/assets/50%25_off_%2520.png')
+  assert.equal(assetUrl('\ud800%_off_%20.png'), undefined)
+
+  const { decodePathSegments } = await import('../../src/shared.ts')
+  assert.equal(
+    decodePathSegments('/assets/sub/a%20b.png'),
+    '/assets/sub/a b.png',
+  )
+  assert.equal(
+    decodePathSegments('/assets/50%25_off_%2520.png'),
+    '/assets/50%_off_%20.png',
+  )
+  for (const bad of [
+    '/assets/sub%2Fpic.png',
+    '/assets/sub%2fpic.png',
+    '/assets/sub%5Cpic.png',
+    '/assets/sub%5cpic.png',
+    '/assets/a%00b.png',
+    '/assets/%ZZ.png',
+  ])
+    assert.equal(decodePathSegments(bad), undefined, bad)
 })
 
 test('openProject bounds projectCache with LRU eviction and honours cache: false', async () => {

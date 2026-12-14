@@ -33,6 +33,7 @@ import { contrastOf } from './contrast.ts'
 import type { TrackerOptions } from '../folder/trackers.ts'
 import {
   assetUrl,
+  decodePathSegments,
   deploymentPolicy,
   mediaAddresses,
   MIME,
@@ -152,13 +153,8 @@ export function measureAnswers(
       return { type: MIME['.js']!, body: js, policy: deployed }
     const m = /^\/(assets|_fonts)\/(.+)$/.exec(u.pathname)
     if (!m || !assets) return undefined
-    let rest: string
-    try {
-      rest = decodeURIComponent(m[2]!)
-    } catch {
-      return undefined
-    }
-    if (/(^|\/)\.\.?(\/|$)|[\\\0]/.test(rest)) return undefined
+    const rest = decodePathSegments(m[2]!)
+    if (rest === undefined || /(^|\/)\.\.?(\/|$)/.test(rest)) return undefined
     const body = await assets(
       `${m[1] === '_fonts' ? 'fonts' : 'assets'}/${rest}`,
     ).catch(() => undefined)
@@ -371,7 +367,10 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       input.registry,
       input.files,
       undefined,
-      input.trackers,
+      {
+        ...input.trackers,
+        ...(input.favicon ? { favicon: input.favicon } : {}),
+      },
     )
   } catch {
     // data that cannot be written as JSON: the compile of each page reports it
