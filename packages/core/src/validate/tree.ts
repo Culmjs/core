@@ -64,7 +64,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkIsland, islandBad } from './islands.ts'
-import { checkStates, checkTabs, stateIn } from './states.ts'
+import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
   appScope,
@@ -78,6 +78,7 @@ import {
   componentBad,
   cyclicComponents,
   instanceBad,
+  partsOf,
   slotPart,
 } from './components.ts'
 
@@ -263,7 +264,13 @@ export function collect(
       })
     }
   }
-  return { which, root: root as unknown as Node, entries, comp }
+  return {
+    which,
+    root: root as unknown as Node,
+    origRoot: root as unknown as Node,
+    entries,
+    comp,
+  }
 }
 
 export function checkTrees(
@@ -392,12 +399,25 @@ export function checkTrees(
       t.comp ? [] : t.entries.map(e => [e.w.id, e.w] as const),
     ),
   )
-  c.site?.toolProblems?.(doc, reg, (w, message, path, code) =>
-    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
+  const treeOf = new Map(
+    trees.flatMap(t =>
+      t.comp ? [] : t.entries.map(e => [e.w.id, t] as const),
+    ),
   )
-  c.site?.postNameProblems?.(doc, reg, (w, message, path, code) =>
-    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
-  )
+  const saySite = (
+    w: Node,
+    message: string,
+    path?: string,
+    code?: Code,
+  ) => {
+    const before = c.out.length
+    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code)
+    const owner = c.out[before]?.nodeId
+    const ot = owner !== undefined ? treeOf.get(owner) : undefined
+    if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
+  }
+  c.site?.toolProblems?.(doc, reg, saySite)
+  c.site?.postNameProblems?.(doc, reg, saySite)
   return doc
 }
 
@@ -444,6 +464,13 @@ const variantTouchesDialog = (v: unknown): boolean =>
         o.hide !== undefined),
   )
 
+const variantTouchesTag = (v: unknown): boolean =>
+  isObj(v) &&
+  isObj(v.patch) &&
+  Object.values(v.patch).some(
+    o => isObj(o) && isObj(o.props) && o.props.tag !== undefined,
+  )
+
 function checkComposedTrees(
   c: Ctx,
   trees: Tree[],
@@ -452,10 +479,12 @@ function checkComposedTrees(
   env: { fonts: SiteDocument['fonts']; styles: SiteStyles; kinds: Ctx['kinds'] },
 ) {
   const badVariantDialogs = new Set<string>()
-  if (c.site?.checkDialogName)
-    for (const comp of components) {
-      const ct = c.compTrees.get(comp.id)
-      if (!ct || !comp.variants.some(variantTouchesDialog)) continue
+  const badVariantTags = new Set<string>()
+  for (const comp of components) {
+    const ct = c.compTrees.get(comp.id)
+    if (!ct || !comp.variants.length) continue
+    const before = c.out.length
+    if (c.site?.checkDialogName && comp.variants.some(variantTouchesDialog))
       comp.variants.forEach((v, vi) => {
         if (!variantTouchesDialog(v)) return
         const budget = { n: 0, over: false }
@@ -489,7 +518,32 @@ function checkComposedTrees(
           })
         })
       })
+    if (comp.variants.some(variantTouchesTag)) {
+      const parts = partsOf(c, comp)
+      comp.variants.forEach((v, vi) => {
+        if (!variantTouchesTag(v) || !isObj(v.patch)) return
+        for (const [partId, o] of Object.entries(v.patch)) {
+          const part = parts.get(partId)
+          if (!part || !isObj(o) || !isObj(o.props) || o.props.tag === undefined)
+            continue
+          const merged: Node = {
+            ...part,
+            props: { ...(isObj(part.props) ? part.props : {}), ...o.props },
+          }
+          tagProblems(merged, (msg, path) => {
+            badVariantTags.add(`${comp.id}|${partId}`)
+            add(
+              c,
+              ct.root,
+              msg,
+              `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
+            )
+          })
+        }
+      })
     }
+    c.site?.own?.(c.out, before, ct.origRoot ?? ct.root)
+  }
   if (!trees.some(t => t.entries.some(e => e.w.kind === 'instance'))) return
   const hdr = c.header ? composed(c.header).tree : undefined
   const ftr = c.footer ? composed(c.footer).tree : undefined
@@ -504,6 +558,10 @@ function checkComposedTrees(
           w.kind === 'embed' ||
           w.kind === 'island' ||
           pr.layer === 'dialog' ||
+          pr.tag !== undefined ||
+          (w.kind === 'button' &&
+            Array.isArray(w.on) &&
+            w.on.some(x => isObj(x) && isObj(x.do) && 'filter' in x.do)) ||
           (w.kind === 'shape' &&
             (pr.shadow !== undefined ||
               (isObj(pr.geometry) &&
@@ -531,6 +589,7 @@ function checkComposedTrees(
     const { tree, over } = composed(t)
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
     if (over) continue
+    const before = c.out.length
     const targets = new Map<string, Node>()
     for (const r of t.which === 'component'
       ? [tree]
@@ -538,6 +597,25 @@ function checkComposedTrees(
       walk(r, x => void targets.set(x.id, x))
     let drawn: Set<string> | undefined
     const parentMap = new Map<Node, Node | null>()
+    const variantKey = (w: Node): string | undefined => {
+      const localId =
+        t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
+      let ownerId = localId
+      while (!authored.has(ownerId) && ownerId.includes('.'))
+        ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
+      const owner = authored.get(ownerId)
+      if (owner?.kind === 'instance' && typeof owner.component === 'string') {
+        const comp = c.comps.get(owner.component)
+        if (comp) {
+          const partId =
+            localId === ownerId
+              ? comp.root.id
+              : localId.slice(ownerId.length + 1)
+          return `${comp.id}|${partId}`
+        }
+      }
+      return undefined
+    }
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
@@ -634,26 +712,9 @@ function checkComposedTrees(
           ...(t.which === 'component' ? [tree] : [tree, hdr, ftr]),
         )
         const from = authored.get(w.id)
-        let skip = false
-        if (!from || from.kind === 'instance') {
-          const localId =
-            t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-          let ownerId = localId
-          while (!authored.has(ownerId) && ownerId.includes('.'))
-            ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-          const owner = authored.get(ownerId)
-          if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-            const comp = c.comps.get(owner.component)
-            const partId = comp
-              ? localId === ownerId
-                ? comp.root.id
-                : localId.slice(ownerId.length + 1)
-              : undefined
-            if (comp && partId && badVariantDialogs.has(`${comp.id}|${partId}`))
-              skip = true
-          }
-        }
-        if (!skip) c.site.checkDialogName(w, id => drawn!.has(id), say)
+        const vk = !from || from.kind === 'instance' ? variantKey(w) : undefined
+        if (!(vk && badVariantDialogs.has(vk)))
+          c.site.checkDialogName(w, id => drawn!.has(id), say)
       }
       if (
         w.kind === 'button' &&
@@ -678,8 +739,12 @@ function checkComposedTrees(
           )
       }
       const from = authored.get(w.id)
-      // a use, a set value or a look can bring a second of the effects that share the ::after
-      if (!from || from.kind === 'instance') checkAfterEffects(w, say)
+      // a use, a set value or a look can bring a second of the effects that share the ::after, or a bad/multi-word tag
+      if (!from || from.kind === 'instance') {
+        checkAfterEffects(w, say)
+        const vk = variantKey(w)
+        if (!(vk && badVariantTags.has(vk))) tagProblems(w, say)
+      }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
         if (
@@ -700,6 +765,7 @@ function checkComposedTrees(
           say("Side belongs on the header's top blocks only.", 'style')
       }
     })
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
 }
 

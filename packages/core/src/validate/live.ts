@@ -419,6 +419,7 @@ export function checkComposedLive(
   }
   for (const t of trees) {
     if (!needs(t)) continue
+    const before = c.out.length
     let tree = t.root
     if (t.entries.some(e => e.w.kind === 'instance')) {
       const x = composed(t)
@@ -539,5 +540,6 @@ export function checkComposedLive(
         })
     }
     go(tree, { repeat: false, list: false })
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
 }

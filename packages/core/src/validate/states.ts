@@ -292,19 +292,10 @@ export function checkStates(
         path,
       )
   }
-  const lost = ['box', 'row', 'column', 'grid', 'button'].includes(w.kind)
+  const lost = tagKinds.includes(w.kind)
     ? tagLost(isObj(w.props) ? w.props.tag : undefined)
     : []
-  if (lost.length)
-    say(
-      `Its tag loses "${lost
-        .slice(0, 3)
-        .map(x => x.slice(0, 20))
-        .join(
-          '", "',
-        )}": a tag word is 1 to 32 of a-z, 0-9 and "-", at most 12 words. Rewrite the tag with plain words.`,
-      'props.tag',
-    )
+  if (lost.length) say(tagLostMessage(lost), 'props.tag')
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
       say(`Its triggers are not a list of at most ${MAX_TRIGGERS}.`, 'on')
@@ -332,6 +323,31 @@ export function checkStates(
           say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
       })
   }
+}
+
+const tagKinds = ['box', 'row', 'column', 'grid', 'button']
+const tagLostMessage = (lost: string[]) =>
+  `Its tag loses "${lost
+    .slice(0, 3)
+    .map(x => x.slice(0, 20))
+    .join(
+      '", "',
+    )}": a tag word is 1 to 32 of a-z, 0-9 and "-", at most 12 words. Rewrite the tag with plain words.`
+
+/** Tag word-loss and single-word filter checks for a node (raw or composed). */
+export function tagProblems(
+  w: Node,
+  say: (message: string, path: string) => void,
+): void {
+  const tag = isObj(w.props) ? w.props.tag : undefined
+  const lost = tagKinds.includes(w.kind) ? tagLost(tag) : []
+  if (lost.length) say(tagLostMessage(lost), 'props.tag')
+  if (
+    Array.isArray(w.on) &&
+    w.on.some(trig => isObj(trig) && isObj(trig.do) && 'filter' in trig.do) &&
+    tagWords(tag).includes(' ')
+  )
+    say('A filter button takes one word as its tag.', 'props.tag')
 }
 
 /** What each action reads off its own button (scripts/toolsHost.ts), so a state of that name there is misread even when the setting is absent. */

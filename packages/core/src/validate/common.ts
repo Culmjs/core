@@ -56,6 +56,8 @@ export type Entry = {
 export type Tree = {
   which: Which
   root: Node
+  /** The caller's original un-projected root reference, preserved when `effects` projects `root`. */
+  origRoot?: Node
   entries: Entry[]
   comp?: Component
 }

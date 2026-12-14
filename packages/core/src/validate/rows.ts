@@ -142,203 +142,215 @@ export function checkComposedRows(
   const compIssues = new Set<string>()
 
   for (const t of ordered) {
-    const r = t.root
-    const top =
-      r.showIf !== undefined || r.showIfAny !== undefined
-        ? r
-        : r.kind === 'instance'
-          ? (() => {
-              const x = composed(t)
-              return x.over ? r : x.tree
-            })()
-          : r
-    if (top.showIf !== undefined || top.showIfAny !== undefined)
-      add(
-        c,
-        r,
-        `${WHO[t.which]} has a show condition, but a top block cannot hide itself, so the condition would be ignored and the content would still be published. Remove the condition from this block, put the content inside one new block, and put the condition on that new block.`,
-        top.showIf !== undefined ? 'showIf' : 'showIfAny',
-        UC,
-      )
-
-    // a value on a prop only a text run keeps current is frozen at its initial: a use's prop is judged by the part it fills
-    const reportedValue = new Set<string>()
-    for (const { w } of t.entries)
-      for (const [k, ref] of Object.entries(isObj(w.bind) ? w.bind : {})) {
-        if (!fromValue(ref)) continue
-        const comp =
-          w.kind === 'instance'
-            ? c.comps.get(w.component as string)
-            : undefined
-        const p = comp
-          ? (comp.props as unknown[]).filter(isObj).find(x => x.key === k)
-          : undefined
-        const part =
-          comp && p && typeof p.part === 'string'
-            ? partsOf(c, comp).get(p.part)
-            : undefined
-        if (
-          w.kind !== 'instance' ||
-          (p &&
-            p.field !== 'hidden' &&
-            (p.field !== 'text' || part?.props?.level === 'code'))
-        ) {
-          add(c, w, valueBind(k), `bind.${k}`, UC)
-          if (comp && p && typeof p.part === 'string') {
-            const instId =
-              t.comp && w !== t.root ? `${t.root.id}.${w.id}` : w.id
-            const cid =
-              p.part === comp.root.id ? instId : `${instId}.${p.part}`
-            if (p.field === 'text') reportedValue.add(`code:${cid}`)
-            else if (p.field === 'link' && typeof p.run === 'number')
-              reportedValue.add(`link:${cid}:${p.run}`)
-          }
-        }
-      }
-
-    // Non-default variants of a component are not active in its default composed tree, so inspect their patches directly.
-    if (t.comp && Array.isArray(t.comp.variants) && t.comp.variants.length) {
-      const comp = t.comp
-      const vals = defaultValues(comp)
-      const parts = partsOf(c, comp)
-      const inRow = liveRowParts(t.root)
-      comp.variants.forEach((v, vi) => {
-        if (!isObj(v) || !isObj(v.patch)) return
-        const active =
-          isObj(v.when) &&
-          Object.entries(v.when).every(([k, val]) => vals[k] === val)
-        if (active) return
-        for (const [partId, o] of Object.entries(v.patch)) {
-          const part = parts.get(partId)
-          if (!part || !isObj(o) || !isObj(o.props)) continue
-          const bp = isObj(part.props) ? part.props : {}
-          const op = o.props
-          const mp = { ...bp, ...op }
-          const at = `variants.${vi}.patch.${partId.slice(0, 40)}`
-          if (
-            part.kind === 'menu' &&
-            mp.toggle !== undefined &&
-            mp.foldOn !== 'phone' &&
-            !(bp.toggle !== undefined && bp.foldOn !== 'phone')
-          ) {
-            add(c, t.root, TOGGLE, `${at}.props.toggle`, UC)
-            compIssues.add(`${comp.id}|${partId}|toggle`)
-          }
-          if (
-            op.runs !== undefined &&
-            runsHave(op.runs, x => fromValue(x.bindHref))
-          ) {
-            add(c, t.root, valueBind('link'), `${at}.props.runs`, UC)
-            compIssues.add(`${comp.id}|${partId}|val-href`)
-          }
-          if (
-            mp.level === 'code' &&
-            runsHave(mp.runs, x => fromValue(x.bind)) &&
-            !(bp.level === 'code' && runsHave(bp.runs, x => fromValue(x.bind)))
-          ) {
-            add(c, t.root, valueBind('text'), `${at}.props.runs`, UC)
-            compIssues.add(`${comp.id}|${partId}|val-code`)
-          }
-          if (
-            inRow.has(part) &&
-            mp.level === 'code' &&
-            runsHave(mp.runs, x => fromItem(x.bind) || fromItem(x.bindHref)) &&
-            !(
-              bp.level === 'code' &&
-              runsHave(bp.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
-            )
-          ) {
-            add(c, t.root, ROW_CODE, `${at}.props.runs`, UC)
-            compIssues.add(`${comp.id}|${partId}|row-code`)
-          }
-        }
-      })
-    }
-
-    if (!needs(t)) continue
-    let tree = t.root
-    if (t.comp || t.entries.some(e => e.w.kind === 'instance')) {
-      const x = composed(t)
-      if (x.over) continue
-      tree = x.tree
-    }
-    const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
-    const say = (w: Node, message: string, path: string, tag: string) => {
-      const localId = t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-      let ownerId = localId
-      while (!authored.has(ownerId) && ownerId.includes('.'))
-        ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-      const owner = authored.get(ownerId)
-      if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-        const comp = c.comps.get(owner.component)
-        if (comp) {
-          const partId =
-            localId === ownerId
-              ? comp.root.id
-              : localId.slice(ownerId.length + 1)
-          if (compIssues.has(`${comp.id}|${partId}|${tag}`)) {
-            if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
-            return
-          }
-        }
-      }
-      if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
-      if (tree === t.root) add(c, w, message, path, UC)
-      else addComposed(c, t, authored, tree, w, message, path, UC)
-    }
-    const go = (w: Node, row: boolean) => {
-      const p = isObj(w.props) ? w.props : {}
-      // the compiler draws the toggle glyph only on a menu that folds on phone
-      if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
-        say(w, TOGGLE, 'props.toggle', 'toggle')
-      if (Array.isArray(p.runs))
-        (p.runs as unknown[]).forEach((x, ri) => {
-          if (!isObj(x)) return
-          if (fromValue(x.bindHref)) {
-            if (!reportedValue.has(`link:${w.id}:${ri}`))
-              say(w, valueBind('link'), 'props.runs', 'val-href')
-          } else if (
-            p.level === 'code' &&
-            fromValue(x.bind) &&
-            !reportedValue.has(`code:${w.id}`)
-          )
-            say(w, valueBind('text'), 'props.runs', 'val-code')
-        })
-      if (row) {
-        if (fromItem(w.showIf)) say(w, ROW_CONDITION, 'showIf', 'row-showIf')
-        if (Array.isArray(w.showIfAny))
-          w.showIfAny.forEach((x, i) => {
-            if (fromItem(x))
-              say(w, ROW_CONDITION, `showIfAny.${i}`, `row-showIfAny.${i}`)
-          })
-        for (const [k, x] of Object.entries(isObj(w.bind) ? w.bind : {}))
-          if (
-            fromItem(x) &&
-            !(
-              Object.hasOwn(ROW_FILLED, w.kind) &&
-              ROW_FILLED[w.kind]!.includes(k)
-            )
-          )
-            say(w, rowBind(k), `bind.${k}`, `row-bind.${k}`)
-        if (
-          p.level === 'code' &&
-          runsHave(p.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
+    const before = c.out.length
+    try {
+      const r = t.root
+      const top =
+        r.showIf !== undefined || r.showIfAny !== undefined
+          ? r
+          : r.kind === 'instance'
+            ? (() => {
+                const x = composed(t)
+                return x.over ? r : x.tree
+              })()
+            : r
+      if (top.showIf !== undefined || top.showIfAny !== undefined)
+        add(
+          c,
+          r,
+          `${WHO[t.which]} has a show condition, but a top block cannot hide itself, so the condition would be ignored and the content would still be published. Remove the condition from this block, put the content inside one new block, and put the condition on that new block.`,
+          top.showIf !== undefined ? 'showIf' : 'showIfAny',
+          UC,
         )
-          say(w, ROW_CODE, 'props.runs', 'row-code')
-        if (Array.isArray(w.state) && w.state.length)
-          say(w, ROW_STATE, 'state', 'row-state')
-        if (Array.isArray(w.on))
-          w.on.forEach((x, i) => {
-            const d = isObj(x) ? x.do : undefined
-            // what the states script wires once at load; value, clear and load go to the live script, which scans each copy
-            const verb = isObj(d) ? WIRED_ONCE.find(v => v in d) : undefined
-            if (verb) say(w, rowTrigger(verb), `on.${i}`, `row-on.${i}`)
-          })
+
+      // a value on a prop only a text run keeps current is frozen at its initial: a use's prop is judged by the part it fills
+      const reportedValue = new Set<string>()
+      for (const { w } of t.entries)
+        for (const [k, ref] of Object.entries(isObj(w.bind) ? w.bind : {})) {
+          if (!fromValue(ref)) continue
+          const comp =
+            w.kind === 'instance'
+              ? c.comps.get(w.component as string)
+              : undefined
+          const p = comp
+            ? (comp.props as unknown[]).filter(isObj).find(x => x.key === k)
+            : undefined
+          const part =
+            comp && p && typeof p.part === 'string'
+              ? partsOf(c, comp).get(p.part)
+              : undefined
+          if (
+            w.kind !== 'instance' ||
+            (p &&
+              p.field !== 'hidden' &&
+              (p.field !== 'text' || part?.props?.level === 'code'))
+          ) {
+            add(c, w, valueBind(k), `bind.${k}`, UC)
+            if (comp && p && typeof p.part === 'string') {
+              const instId =
+                t.comp && w !== t.root ? `${t.root.id}.${w.id}` : w.id
+              const cid =
+                p.part === comp.root.id ? instId : `${instId}.${p.part}`
+              if (p.field === 'text') reportedValue.add(`code:${cid}`)
+              else if (p.field === 'link' && typeof p.run === 'number')
+                reportedValue.add(`link:${cid}:${p.run}`)
+            }
+          }
+        }
+
+      // Non-default variants of a component are not active in its default composed tree, so inspect their patches directly.
+      if (t.comp && Array.isArray(t.comp.variants) && t.comp.variants.length) {
+        const comp = t.comp
+        const vals = defaultValues(comp)
+        const parts = partsOf(c, comp)
+        const inRow = liveRowParts(t.root)
+        comp.variants.forEach((v, vi) => {
+          if (!isObj(v) || !isObj(v.patch)) return
+          const active =
+            isObj(v.when) &&
+            Object.entries(v.when).every(([k, val]) => vals[k] === val)
+          if (active) return
+          for (const [partId, o] of Object.entries(v.patch)) {
+            const part = parts.get(partId)
+            if (!part || !isObj(o) || !isObj(o.props)) continue
+            const bp = isObj(part.props) ? part.props : {}
+            const op = o.props
+            const mp = { ...bp, ...op }
+            const at = `variants.${vi}.patch.${partId.slice(0, 40)}`
+            if (
+              part.kind === 'menu' &&
+              mp.toggle !== undefined &&
+              mp.foldOn !== 'phone' &&
+              !(bp.toggle !== undefined && bp.foldOn !== 'phone')
+            ) {
+              add(c, t.root, TOGGLE, `${at}.props.toggle`, UC)
+              compIssues.add(`${comp.id}|${partId}|toggle`)
+            }
+            if (
+              op.runs !== undefined &&
+              runsHave(op.runs, x => fromValue(x.bindHref))
+            ) {
+              add(c, t.root, valueBind('link'), `${at}.props.runs`, UC)
+              compIssues.add(`${comp.id}|${partId}|val-href`)
+            }
+            if (
+              mp.level === 'code' &&
+              runsHave(mp.runs, x => fromValue(x.bind)) &&
+              !(
+                bp.level === 'code' &&
+                runsHave(bp.runs, x => fromValue(x.bind))
+              )
+            ) {
+              add(c, t.root, valueBind('text'), `${at}.props.runs`, UC)
+              compIssues.add(`${comp.id}|${partId}|val-code`)
+            }
+            if (
+              inRow.has(part) &&
+              mp.level === 'code' &&
+              runsHave(
+                mp.runs,
+                x => fromItem(x.bind) || fromItem(x.bindHref),
+              ) &&
+              !(
+                bp.level === 'code' &&
+                runsHave(bp.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
+              )
+            ) {
+              add(c, t.root, ROW_CODE, `${at}.props.runs`, UC)
+              compIssues.add(`${comp.id}|${partId}|row-code`)
+            }
+          }
+        })
       }
-      const list = w.live !== undefined && w.repeat !== undefined
-      const tpl = list ? w.children?.[templateIndex(w)] : undefined
-      for (const k of w.children ?? []) go(k, row || k === tpl)
+
+      if (!needs(t)) continue
+      let tree = t.root
+      if (t.comp || t.entries.some(e => e.w.kind === 'instance')) {
+        const x = composed(t)
+        if (x.over) continue
+        tree = x.tree
+      }
+      const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
+      const say = (w: Node, message: string, path: string, tag: string) => {
+        const localId =
+          t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
+        let ownerId = localId
+        while (!authored.has(ownerId) && ownerId.includes('.'))
+          ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
+        const owner = authored.get(ownerId)
+        if (owner?.kind === 'instance' && typeof owner.component === 'string') {
+          const comp = c.comps.get(owner.component)
+          if (comp) {
+            const partId =
+              localId === ownerId
+                ? comp.root.id
+                : localId.slice(ownerId.length + 1)
+            if (compIssues.has(`${comp.id}|${partId}|${tag}`)) {
+              if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
+              return
+            }
+          }
+        }
+        if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
+        if (tree === t.root) add(c, w, message, path, UC)
+        else addComposed(c, t, authored, tree, w, message, path, UC)
+      }
+      const go = (w: Node, row: boolean) => {
+        const p = isObj(w.props) ? w.props : {}
+        // the compiler draws the toggle glyph only on a menu that folds on phone
+        if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+          say(w, TOGGLE, 'props.toggle', 'toggle')
+        if (Array.isArray(p.runs))
+          (p.runs as unknown[]).forEach((x, ri) => {
+            if (!isObj(x)) return
+            if (fromValue(x.bindHref)) {
+              if (!reportedValue.has(`link:${w.id}:${ri}`))
+                say(w, valueBind('link'), 'props.runs', 'val-href')
+            } else if (
+              p.level === 'code' &&
+              fromValue(x.bind) &&
+              !reportedValue.has(`code:${w.id}`)
+            )
+              say(w, valueBind('text'), 'props.runs', 'val-code')
+          })
+        if (row) {
+          if (fromItem(w.showIf)) say(w, ROW_CONDITION, 'showIf', 'row-showIf')
+          if (Array.isArray(w.showIfAny))
+            w.showIfAny.forEach((x, i) => {
+              if (fromItem(x))
+                say(w, ROW_CONDITION, `showIfAny.${i}`, `row-showIfAny.${i}`)
+            })
+          for (const [k, x] of Object.entries(isObj(w.bind) ? w.bind : {}))
+            if (
+              fromItem(x) &&
+              !(
+                Object.hasOwn(ROW_FILLED, w.kind) &&
+                ROW_FILLED[w.kind]!.includes(k)
+              )
+            )
+              say(w, rowBind(k), `bind.${k}`, `row-bind.${k}`)
+          if (
+            p.level === 'code' &&
+            runsHave(p.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
+          )
+            say(w, ROW_CODE, 'props.runs', 'row-code')
+          if (Array.isArray(w.state) && w.state.length)
+            say(w, ROW_STATE, 'state', 'row-state')
+          if (Array.isArray(w.on))
+            w.on.forEach((x, i) => {
+              const d = isObj(x) ? x.do : undefined
+              // what the states script wires once at load; value, clear and load go to the live script, which scans each copy
+              const verb = isObj(d) ? WIRED_ONCE.find(v => v in d) : undefined
+              if (verb) say(w, rowTrigger(verb), `on.${i}`, `row-on.${i}`)
+            })
+        }
+        const list = w.live !== undefined && w.repeat !== undefined
+        const tpl = list ? w.children?.[templateIndex(w)] : undefined
+        for (const k of w.children ?? []) go(k, row || k === tpl)
+      }
+      go(tree, false)
+    } finally {
+      c.site?.own?.(c.out, before, t.origRoot ?? t.root)
     }
-    go(tree, false)
   }
 }
