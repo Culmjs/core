@@ -257,6 +257,37 @@ test('rows_are_a_template: a bound link and image, and a repeat.max, are marks o
   assert.deepEqual(attr(r.html, 'data-l-max'), ['5'])
 })
 
+test('a live-row image with bind.src and no fallback src keeps its width, height and link', () => {
+  const row = node('row', 'column', [
+    {
+      id: 'pic',
+      kind: 'image',
+      name: 'pic',
+      slot: {},
+      props: {
+        alt: 'Cover',
+        width: 320,
+        height: 180,
+        link: { url: 'https://example.com' },
+      },
+      bind: { src: { from: 'item', field: 'title' } },
+    },
+  ])
+  const list: Node = {
+    ...projectsList(),
+    repeat: { source: 'projects', max: 5 },
+    children: [row],
+    live: { source: 'items', load: 'view' },
+  }
+  const r = compile(withApp([list]))
+  const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  assert.match(
+    tpl,
+    /<a href="https:\/\/example\.com"[^>]*style="display:contents"><img [^>]*data-l-src="title"[^>]*alt="Cover"[^>]*width="320"[^>]*height="180"><\/a>/,
+  )
+  assert.ok(!/<img [^>]* src=/.test(tpl))
+})
+
 test('every row binding is marked in the template or refused by validation', () => {
   let marked = 0
   for (const [kind, spec] of Object.entries(KINDS))
@@ -673,4 +704,105 @@ test('a page with a tool table leaves its live lists two elements fewer', () => 
   // a row of this list is three elements (li, p, span): two fewer elements are one row fewer here
   assert.deepEqual(attr(without!.html, 'data-l-max'), ['661'])
   assert.deepEqual(attr(withTools!.html, 'data-l-max'), ['660'])
+})
+
+test('a live table whose template row is omitted by showIf keeps its header row outside template', () => {
+  const header = node('hr', 'table-row', [
+    node('hc', 'table-cell', [text('ht', 'Name')]),
+  ])
+  const row: Node = {
+    ...node('tr', 'table-row', [
+      node('tc', 'table-cell', [
+        text('tt', '', {
+          props: {
+            level: 'p',
+            runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+          },
+        }),
+      ]),
+    ]),
+    showIf: { from: 'site', field: 'missing' },
+  }
+  const table: Node = {
+    id: 'tbl',
+    kind: 'table',
+    name: 'tbl',
+    slot: {},
+    props: { header: true },
+    repeat: { source: 'projects' },
+    live: { source: 'items', load: 'view' },
+    children: [header, row],
+  }
+  const r = compile(withApp([table]))
+  assert.match(
+    r.html,
+    /<tbody><tr[^>]*><th[^>]*><p[^>]*>Name<\/p><\/th><\/tr><\/tbody>/,
+  )
+  assert.doesNotMatch(r.html, /<template>/)
+  assert.deepEqual(attr(r.html, 'data-l-max'), [])
+})
+
+test('a live-row button with bind.label puts data-l-text on its inner span when it has an icon, iconOnly, or shapes', () => {
+  const iconBtn: Node = {
+    id: 'b1',
+    kind: 'button',
+    name: 'b1',
+    slot: {},
+    props: { label: 'Open', icon: 'arrow-right' },
+    bind: {
+      label: { from: 'item', field: 'title' },
+      link: { from: 'item', field: 'kind' },
+    },
+  }
+  const iconOnlyBtn: Node = {
+    id: 'b2',
+    kind: 'button',
+    name: 'b2',
+    slot: {},
+    props: { label: 'Open', icon: 'arrow-right', iconOnly: true },
+    bind: { label: { from: 'item', field: 'title' } },
+  }
+  const shapeBtn: Node = {
+    id: 'b3',
+    kind: 'button',
+    name: 'b3',
+    slot: {},
+    props: { label: 'Open' },
+    bind: { label: { from: 'item', field: 'title' } },
+    children: [
+      {
+        id: 'sh',
+        kind: 'shape',
+        name: 'sh',
+        slot: {},
+        placement: { mode: 'behind' },
+        props: { geometry: { type: 'ellipse' }, fill: 'brand' },
+      },
+    ],
+  }
+  const list: Node = {
+    ...projectsList(),
+    repeat: { source: 'projects', max: 5 },
+    children: [node('row', 'column', [iconBtn, iconOnlyBtn, shapeBtn])],
+    live: { source: 'items', load: 'view' },
+  }
+  const r = compile(withApp([list]))
+  const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  // icon button: data-l-href on outer <a>, data-l-text on inner <span> next to <svg>
+  assert.match(
+    tpl,
+    /<a [^>]*data-l-href="kind"><svg[^>]*>.*?<\/svg><span data-l-text="title">Open<\/span><\/a>/,
+  )
+  assert.doesNotMatch(tpl, /<a [^>]*data-l-text=/)
+  // iconOnly button: preserves .s-vh and <svg>
+  assert.match(
+    tpl,
+    /<button [^>]*><svg[^>]*>.*?<\/svg><span class="s-vh" data-l-text="title">Open<\/span><\/button>/,
+  )
+  assert.doesNotMatch(tpl, /<button [^>]*data-l-text=/)
+  // shape button: preserves background shape and puts data-l-text on inner <span>
+  assert.match(
+    tpl,
+    /<button [^>]*><svg[^>]*><ellipse[^>]*><\/ellipse><\/svg><span data-l-text="title">Open<\/span><\/button>/,
+  )
 })

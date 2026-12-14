@@ -80,6 +80,23 @@ test('a header table puts th in its first row', () => {
     },
   )
   assert.equal(html(table), '<table><tbody><tr><th></th></tr></tbody></table>')
+  // a live header table with only its header row left never wraps <th> inside <template>
+  const lone = html(
+    n(
+      'tb',
+      'table',
+      { header: true },
+      {
+        children: [
+          n('r', 'table-row', undefined, { children: [n('c', 'table-cell')] }),
+        ],
+        live: { source: 'items', load: 'view' } as never,
+        repeat: { source: 'items' } as never,
+      },
+    ),
+  )
+  assert.match(lone, /<tbody><tr><th><\/th><\/tr><\/tbody>/)
+  assert.doesNotMatch(lone, /<template>/)
 })
 
 test('an empty List renders nothing live and a placeholder in edit; inside a repeated row it renders nothing', () => {
@@ -326,6 +343,37 @@ test('a dialog whose labelledBy names nothing on the page is named by its headin
   )
   assert.match(out, /<dialog[^>]* aria-labelledby="w-t1"/)
   assert.match(out, /<h2[^>]* id="w-t1"/)
+})
+
+test('a dialog skips all-layout-hidden and untouched sample headings when assigning aria-labelledby', () => {
+  const hiddenH = n(
+    'hh',
+    'text',
+    { level: 'h2', runs: [{ text: 'Hidden' }] },
+    { hide: { desktop: true, tablet: true, phone: true } },
+  )
+  const sampleH = n('sh', 'text', {
+    level: 'h2',
+    runs: [{ text: 'Sample' }],
+    sample: true,
+  })
+  const realH = n('ok', 'text', { level: 'h3', runs: [{ text: 'Real' }] })
+  const out = html(
+    n(
+      'dlg',
+      'box',
+      { layer: 'dialog' },
+      { children: [hiddenH, sampleH, realH] },
+    ),
+  )
+  assert.match(out, /<dialog[^>]* aria-labelledby="w-ok"/)
+  assert.match(out, /<h3[^>]* id="w-ok"/)
+  assert.ok(!out.includes('w-hh') && !out.includes('w-sh'), out)
+  // when only an all-layout-hidden heading exists, no dangling aria-labelledby is emitted
+  const none = html(
+    n('dlg', 'box', { layer: 'dialog' }, { children: [hiddenH] }),
+  )
+  assert.doesNotMatch(none, /aria-labelledby/)
 })
 
 test('a plug-in kind is written as its tag with its class and children', () => {
@@ -1200,12 +1248,12 @@ test('a date is an input of type date; a number and a date take their bounds, an
   assert.ok(!html(n('f', 'field', { input: 'text', min: 3 })).includes('min='))
 })
 
-test('a live form keeps a radio group together under its key, and every other control loses its name', () => {
+test('a live form keeps a radio group together under r-<key> (never clobbering form members), and every other control loses its name', () => {
   const radio = n('r', 'field', {
     name: 'subject',
     input: 'radio',
     options: opts,
-    key: 'size',
+    key: 'querySelector',
   })
   const text = n('t', 'field', { name: 'name', key: 'who' })
   const out = html(
@@ -1213,11 +1261,12 @@ test('a live form keeps a radio group together under its key, and every other co
   )
   assert.equal(
     out.match(
-      /<input[^>]*type="radio"[^>]*name="size"|name="size"[^>]*type="radio"/g,
+      /<input[^>]*type="radio"[^>]*name="r-querySelector"|name="r-querySelector"[^>]*type="radio"/g,
     )?.length,
     2,
   )
-  assert.ok(!/name="subject"|name="who"/.test(out))
+  assert.equal(out.match(/data-key="querySelector"/g)?.length, 2)
+  assert.ok(!/name="querySelector"|name="subject"|name="who"/.test(out))
 })
 
 test('a live form gives each radio group with no key a name of its own, so two groups stay apart', () => {

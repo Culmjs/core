@@ -78,3 +78,264 @@ test('dialogName: a labelledBy that resolves wins, else the first heading in doc
   assert.equal(dialogName(dlg(), all), undefined)
   assert.equal(dialogName(dlg({ labelledBy: 7 }), all), undefined)
 })
+
+test('a dialog whose heading sits inside a child component instance passes; one whose instance has no heading is refused', () => {
+  const txt = (id: string, level = 'h2'): Node =>
+    n({
+      id,
+      kind: 'text',
+      name: id,
+      slot: {},
+      props: { level, runs: [{ text: id }] },
+    })
+  const hdrComp = (level: string) => ({
+    id: 'hdr',
+    name: 'Hdr',
+    props: [],
+    variants: [],
+    root: n({
+      id: 'hroot',
+      kind: 'column',
+      name: 'hroot',
+      slot: {},
+      children: [txt('ht', level)],
+    }),
+  })
+  const inst = n({
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'hdr',
+  })
+  const docWith = (level: string) => ({
+    ...put(dlg({}, inst)),
+    components: [hdrComp(level)],
+  })
+  assert.deepEqual(validateSite(docWith('h2'), reg), [])
+  const bad = validateSite(docWith('p'), reg)
+  assert.deepEqual(
+    bad.map(p => [p.nodeId, p.path]),
+    [['dlg', 'props.labelledBy']],
+  )
+})
+
+test('instance overrides and component variants that create unnamed dialogs, demote headings, hide headings, or break labelledBy are refused', () => {
+  const txt = (id: string, level = 'h2'): Node =>
+    n({
+      id,
+      kind: 'text',
+      name: id,
+      slot: {},
+      props: { level, runs: [{ text: id }] },
+    })
+  const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }
+  const makeComp = (
+    boxProps: object,
+    children: Node[],
+    variants: object[] = [],
+    extra: Node[] = [],
+  ) => ({
+    id: 'c1',
+    name: 'C1',
+    props: variants.length ? [look] : [],
+    variants,
+    root: n({
+      id: 'croot',
+      kind: 'column',
+      name: 'croot',
+      slot: {},
+      children: [
+        n({
+          id: 'b',
+          kind: 'box',
+          name: 'b',
+          slot: {},
+          props: boxProps,
+          children,
+        }),
+        ...extra,
+      ],
+    }),
+  })
+  const use = (more: object = {}) =>
+    n({
+      id: 'u',
+      kind: 'instance',
+      name: 'u',
+      slot: fs(),
+      component: 'c1',
+      ...more,
+    })
+
+  // override sets layer: 'dialog' with no heading
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(use({ overrides: { b: { props: { layer: 'dialog' } } } })),
+        components: [makeComp({}, [txt('p', 'p')])],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['u', 'parts.b.props.labelledBy']],
+  )
+  // override demotes dialog heading h2 -> p
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(use({ overrides: { h: { props: { level: 'p' } } } })),
+        components: [makeComp({ layer: 'dialog' }, [txt('h', 'h2')])],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['u', 'parts.b.props.labelledBy']],
+  )
+  // override hides dialog heading on all layouts
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(
+          use({
+            overrides: {
+              h: { hide: { desktop: true, tablet: true, phone: true } },
+            },
+          }),
+        ),
+        components: [makeComp({ layer: 'dialog' }, [txt('h', 'h2')])],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['u', 'parts.b.props.labelledBy']],
+  )
+  // override breaks labelledBy to nonexistent id
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(use({ overrides: { b: { props: { labelledBy: 'ghost' } } } })),
+        components: [
+          makeComp(
+            { layer: 'dialog', labelledBy: 'cap' },
+            [],
+            [],
+            [txt('cap', 'p')],
+          ),
+        ],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['u', 'parts.b.props.labelledBy']],
+  )
+  // non-default variant (unused) sets layer: 'dialog' without a heading
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(),
+        components: [
+          makeComp(
+            {},
+            [txt('p', 'p')],
+            [
+              {
+                when: { look: 'b' },
+                patch: { b: { props: { layer: 'dialog' } } },
+              },
+            ],
+          ),
+        ],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['croot', 'variants.0.patch.b.props.labelledBy']],
+  )
+  // non-default variant demotes dialog heading h2 -> p
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(),
+        components: [
+          makeComp(
+            { layer: 'dialog' },
+            [txt('h', 'h2')],
+            [{ when: { look: 'b' }, patch: { h: { props: { level: 'p' } } } }],
+          ),
+        ],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['croot', 'variants.0.patch.b.props.labelledBy']],
+  )
+  // non-default variant breaks labelledBy
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(),
+        components: [
+          makeComp(
+            { layer: 'dialog', labelledBy: 'cap' },
+            [],
+            [
+              {
+                when: { look: 'b' },
+                patch: { b: { props: { labelledBy: 'ghost' } } },
+              },
+            ],
+            [txt('cap', 'p')],
+          ),
+        ],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['croot', 'variants.0.patch.b.props.labelledBy']],
+  )
+})
+
+test('all-layout-hidden and untouched sample headings do not name a dialog; a second visible heading saves it', () => {
+  const hiddenH: Node = {
+    ...head('hh', 'h2'),
+    hide: { desktop: true, tablet: true, phone: true },
+  }
+  const sampleH: Node = {
+    ...head('sh', 'h2'),
+    props: { level: 'h2', runs: [{ text: 'Placeholder' }], sample: true },
+  }
+  assert.equal(named(dlg({}, hiddenH)).length, 1)
+  assert.equal(named(dlg({}, sampleH)).length, 1)
+  assert.equal(named(dlg({}, hiddenH, head('ok', 'h3'))).length, 0)
+  assert.equal(named(dlg({}, sampleH, head('ok', 'h3'))).length, 0)
+  // labelledBy targeting an all-layout-hidden or untouched sample text does not name it either
+  assert.equal(named(dlg({ labelledBy: 'hh' }), hiddenH).length, 1)
+  assert.equal(named(dlg({ labelledBy: 'sh' }), sampleH).length, 1)
+  // dialogName skips hidden and untouched sample headings
+  assert.equal(
+    dialogName(dlg({}, hiddenH, head('ok', 'h3')), () => true),
+    'ok',
+  )
+  assert.equal(
+    dialogName(dlg({}, sampleH, head('ok', 'h3')), () => true),
+    'ok',
+  )
+  assert.equal(
+    dialogName(dlg({}, hiddenH), () => true),
+    undefined,
+  )
+  assert.equal(
+    dialogName(dlg({}, sampleH), () => true),
+    undefined,
+  )
+})
+
+test('a free dialog without a heading gives a heading-only refusal message (since free has no labelledBy prop)', () => {
+  const freeDlg = n({
+    id: 'fdlg',
+    kind: 'free',
+    name: 'FD',
+    slot: fs(),
+    props: { layer: 'dialog' },
+    children: [],
+  })
+  const ps = validateSite(put(freeDlg), reg)
+  assert.equal(ps.length, 1)
+  assert.equal(ps[0]!.nodeId, 'fdlg')
+  assert.equal(ps[0]!.path, 'props.layer')
+  assert.equal(ps[0]!.message, 'A dialog needs a name: give it a heading.')
+})

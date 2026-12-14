@@ -39,10 +39,20 @@ export const toolWord = (verb: string, v: unknown) =>
   TOOL_WORD[verb as ListTool] === v
 
 const TAG_WORD = /^[a-z0-9-]{1,32}$/
-/** Every word of a tag value, lower-cased: a text split on spaces and commas, or each text or number of a list as it is. */
+/** Every word of a tag value, lower-cased: a text split on spaces and commas, a finite number, or each text or finite number of a list as it is. */
 const tagParts = (v: unknown): string[] =>
-  (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : [])
-    .filter(x => typeof x === 'string' || typeof x === 'number')
+  (Array.isArray(v)
+    ? v
+    : typeof v === 'string'
+      ? v.split(/[\s,]+/)
+      : typeof v === 'number'
+        ? [v]
+        : []
+  )
+    .filter(
+      x =>
+        typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x)),
+    )
     .map(x => String(x).toLowerCase().trim())
     .filter(Boolean)
 /** A tag as the words `filter` matches by: a text or a list of texts, lower-cased, anything that is not a plain word dropped, at most 12. */

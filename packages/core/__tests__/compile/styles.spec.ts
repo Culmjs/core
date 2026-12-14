@@ -3025,3 +3025,37 @@ test('details marker chevron and plus render', () => {
     )
   }
 })
+
+test('a button with both justify and textAlign in the same layer keeps its justify', () => {
+  const { css, classOf } = compileStyles(
+    {
+      ...page,
+      children: [
+        {
+          id: 'b',
+          kind: 'button',
+          name: 'B',
+          slot: {},
+          props: { label: 'Go' },
+          style: {
+            base: { justify: 'between', textAlign: 'start' },
+            phone: { textAlign: 'end' },
+          },
+        },
+      ],
+    },
+    ctx(),
+  )
+  const cls = classOf.get('b')!
+  const beforeMedia = css.split('@media')[0]!
+  assert.match(
+    beforeMedia,
+    new RegExp(`\\.${cls}\\{[^}]*justify-content:space-between`),
+  )
+  assert.doesNotMatch(
+    beforeMedia,
+    new RegExp(`\\.${cls}\\{[^}]*justify-content:flex-start`),
+  )
+  // a layer that sets textAlign without justify still moves the label there
+  assert.match(css, new RegExp(`\\.${cls}\\{[^}]*justify-content:flex-end`))
+})

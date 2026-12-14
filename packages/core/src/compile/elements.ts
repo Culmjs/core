@@ -10,7 +10,12 @@ import {
 import { LAYERS } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
-import { dialogName, firstHeading } from '../document/names.ts'
+import {
+  dialogName,
+  droppedSampleText,
+  firstHeading,
+  hiddenEverywhere,
+} from '../document/names.ts'
 import { isInt, isObj, urlOk } from '../document/rules.ts'
 import {
   LIST_TOOLS,
@@ -82,11 +87,19 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
         for (const r of w.props.runs)
           if (isObj(r) && 'link' in r) anchor(r.link)
     })
+  const visitDrawn = (w: Node, fn: (n: Node) => void) => {
+    if (hiddenEverywhere(w)) return
+    fn(w)
+    for (const k of w.children ?? []) visitDrawn(k, fn)
+  }
   for (const t of trees)
-    walk(t, w => void (ids.has(w.id) && found.set(w.id, w)))
+    visitDrawn(
+      t,
+      w => void (ids.has(w.id) && !droppedSampleText(w) && found.set(w.id, w)),
+    )
   // a dialog whose `labelledBy` finds nothing is named by its first heading, which then gets a DOM id for `aria-labelledby`
   for (const t of trees)
-    walk(t, w => {
+    visitDrawn(t, w => {
       const name =
         w.props?.layer === 'dialog'
           ? dialogName(w, i => found.has(i))
@@ -436,10 +449,14 @@ function draw(
     inActionForm:
       (w.kind === 'form' && w.action !== undefined) || ctx.inActionForm,
   }
-  // A live list keeps its row as a template (the last child); the live script copies it for each row of the answer.
+  // A live list keeps its row as a template (the last child, never a table's header row); the live script copies it for each row of the answer.
+  const last = w.children?.at(-1)
   const rowTemplate =
-    mode === 'live' && w.live !== undefined && w.repeat !== undefined
-      ? w.children?.at(-1)
+    mode === 'live' &&
+    w.live !== undefined &&
+    w.repeat !== undefined &&
+    !(w.kind === 'table' && !!p.header && last === children[0])
+      ? last
       : undefined
   const kids = () =>
     children

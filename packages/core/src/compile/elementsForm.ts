@@ -247,8 +247,12 @@ function unname(
 ): void {
   for (const n of nodes)
     if (typeof n !== 'string') {
-      // a radio group needs one name to stay a group: its key, or one of its fieldset's own (no key starts with "_"); a native submit never sends it
-      if (n.attrs?.type === 'radio') n.attrs.name = n.attrs['data-key'] ?? group
+      // a radio group needs one name to stay a group: `r-<key>` (no DOM form member has a hyphen), or one of its fieldset's own (no key starts with "_"); a native submit never sends it
+      if (n.attrs?.type === 'radio')
+        n.attrs.name =
+          typeof n.attrs['data-key'] === 'string'
+            ? `r-${n.attrs['data-key']}`
+            : group
       else if (n.attrs && n.tag !== keep) delete n.attrs.name
       if (n.children)
         unname(

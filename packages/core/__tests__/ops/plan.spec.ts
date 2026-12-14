@@ -385,6 +385,50 @@ test('a refusal names the operation that broke the node when two components shar
     [0],
   )
 })
+test('a composed-check refusal names the operation on the right tree when a page and a component share a local id (even with effects projected)', () => {
+  const doc = base()
+  // put a motion effect on the page so `project(t.root)` replaces `t.root` before composed checks
+  const pageMenu: Node = {
+    ...node('m1', 'menu'),
+    props: { which: 'menu', foldOn: 'phone' },
+    motion: { trigger: 'load', effect: 'rise' } as never,
+  }
+  doc.pages[0].root.children!.push(pageMenu)
+  const compMenu: Node = {
+    ...node('m1', 'menu'),
+    props: { which: 'menu' },
+  }
+  doc.components.push({
+    id: 'c1',
+    name: 'C1',
+    props: [],
+    variants: [],
+    root: node('c1root', 'column', [compMenu]),
+  })
+  const C = { component: 'c1' }
+  const opOf = (ops: unknown[]) =>
+    refused(run(ops, doc)).filter(p => p.nodeId === 'm1')
+  const validPage = {
+    op: 'setProps',
+    tree: T,
+    id: 'm1',
+    props: { toggle: 'icon' },
+  }
+  const badComp = {
+    op: 'setProps',
+    tree: C,
+    id: 'm1',
+    props: { toggle: 'icon' },
+  }
+  assert.deepEqual(
+    opOf([validPage, badComp]).map(p => p.op),
+    [1],
+  )
+  assert.deepEqual(
+    opOf([badComp, validPage]).map(p => p.op),
+    [0],
+  )
+})
 
 const menuLinked = (): SiteDocument => {
   const doc = base()
@@ -407,6 +451,81 @@ test("a menu's view-all link that now leads to no page is reported by node id", 
     assert.deepEqual(n[0].ids, ['mn'])
   }
   assert.equal(dead(run([setText('t1', 'x')], menuLinked())).length, 0)
+})
+test('page links in instance set, instance overrides, component prop defaults and variant patches are reported when a page goes away', () => {
+  const doc = base()
+  doc.components.push({
+    id: 'cta',
+    name: 'CTA',
+    props: [
+      {
+        key: 'go',
+        label: 'Go',
+        type: 'link',
+        part: 'btn',
+        field: 'link',
+        default: { page: '/about' },
+      },
+      {
+        key: 'copy',
+        label: 'Copy',
+        type: 'text',
+        part: 'txt',
+        field: 'text',
+      },
+      {
+        key: 'look',
+        label: 'Look',
+        type: 'choice',
+        options: ['a', 'b'],
+      },
+    ],
+    variants: [
+      {
+        when: { look: 'b' },
+        patch: {
+          altbtn: { props: { link: { page: '/about' } } },
+        },
+      },
+    ],
+    root: node('ctaroot', 'column', [
+      { ...node('btn', 'button'), props: { label: 'Go' } },
+      { ...node('altbtn', 'button'), props: { label: 'Alt' } },
+      text('txt', 'Hi'),
+    ]),
+  })
+  doc.pages[0].root.children!.push(
+    {
+      id: 'uset',
+      kind: 'instance',
+      name: 'uset',
+      slot: {},
+      component: 'cta',
+      set: {
+        go: { page: '/about' },
+        copy: [{ text: 'Read', link: { page: '/about' } }],
+      },
+    } as Node,
+    {
+      id: 'uov',
+      kind: 'instance',
+      name: 'uov',
+      slot: {},
+      component: 'cta',
+      overrides: {
+        btn: { props: { link: { page: '/about' } } },
+      },
+    } as Node,
+  )
+  for (const op of [
+    { op: 'removePage', page: 'about' },
+    { op: 'setPage', page: 'about', slug: '/other' },
+    { op: 'setPage', page: 'about', on: false },
+  ]) {
+    const n = dead(run([op], doc))
+    assert.equal(n.length, 1, JSON.stringify(op))
+    assert.deepEqual(n[0].ids, ['uset', 'uov', 'btn', 'altbtn'])
+  }
 })
 test("a menu's view-all link retargeted in the same batch is not reported", () => {
   const r = run(

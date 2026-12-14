@@ -262,3 +262,74 @@ test("touched flips a sample to the owner's and takes the block's own wording of
   assert.deepEqual(touched({ level: 'h2', chrome: true }), { level: 'h2' })
   assert.deepEqual(touched({ level: 'p' }), { level: 'p' })
 })
+
+test('dropSamples keeps lowered live list rows with bound text, image, or sample button next to untouched sample text', () => {
+  const lower = (root: Node) =>
+    expand(root, {
+      data: { rows: { papers: rows } },
+      components: [],
+      fonts: [],
+      styles: defaultSiteStyles(emptySite('x', LOOK).look),
+      lower: true,
+    }).tree
+  const liveOf = (row: Node): Node => ({
+    ...node('l', 'list', [row]),
+    repeat: { source: 'papers' },
+    live: { source: 'items', load: 'view' },
+  })
+  for (const leaf of [
+    bound('t', 'title'),
+    {
+      ...node('img', 'image'),
+      props: { alt: '' },
+      bind: { src: { from: 'item', field: 'title' } },
+    } as Node,
+    {
+      ...node('btn', 'button'),
+      props: { label: 'Open', sample: true },
+      bind: { label: { from: 'item', field: 'title' } },
+    } as Node,
+  ]) {
+    const row = group('row', [sample('rowNote', 'Write a note.'), leaf])
+    const page = group('root', [
+      group('blk', [sample('sub', 'Write a subtitle.'), liveOf(row)]),
+    ])
+    const lowered = lower(page)
+    const out = dropSamples(lowered)
+    const ids: string[] = []
+    walk(out, x => void ids.push(x.id))
+    assert.ok(ids.includes('blk'), leaf.id)
+    assert.ok(ids.includes('l'), leaf.id)
+    assert.ok(ids.includes('row'), leaf.id)
+    assert.ok(ids.includes(leaf.id), leaf.id)
+    assert.ok(!ids.includes('sub'), leaf.id)
+    assert.ok(!ids.includes('rowNote'), leaf.id)
+    if (leaf.id === 'btn') {
+      let btnSample: unknown
+      walk(lowered, x => {
+        if (x.id === 'btn') btnSample = x.props?.sample
+      })
+      assert.equal(btnSample, false)
+    }
+  }
+})
+
+test('dropSamples drops repeat on a live table when its sample-only template row is removed', () => {
+  const header = node('hr', 'table-row', [
+    node('hc', 'table-cell', [chrome('h', 'Title')]),
+  ])
+  const tpl = node('tr', 'table-row', [
+    node('tc', 'table-cell', [sample('s', 'Write a row.')]),
+  ])
+  const tbl: Node = {
+    ...node('tbl', 'table', [header, tpl]),
+    props: { header: true },
+    repeat: { source: 'papers' },
+    live: { source: 'items', load: 'view' },
+  }
+  const out = dropSamples(group('root', [tbl]))
+  const kept = out.children![0]!
+  assert.equal(kept.children!.length, 1)
+  assert.equal(kept.children![0]!.id, 'hr')
+  assert.equal(kept.repeat, undefined)
+})

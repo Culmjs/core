@@ -184,10 +184,9 @@ export function textElement(b: Build): HtmlNode | null {
             ? p.src
             : undefined
           : fileOf(b, p.assetId)
-      // a row's picture: the script sets `src` from the answer
-      if (!src && ctx.mode === 'live' && attrs['data-l-src'] !== undefined)
-        return { tag: 'img', attrs: { ...attrs, alt: str(p.alt) } }
-      if (!src) {
+      // a row's picture: the script sets `src` from the answer, keeping its size and link
+      const liveSrc = ctx.mode === 'live' && attrs['data-l-src'] !== undefined
+      if (!src && !liveSrc) {
         if (typeof p.fallback === 'string' && p.fallback)
           return el(
             'span',
@@ -204,7 +203,7 @@ export function textElement(b: Build): HtmlNode | null {
         tag: 'img',
         attrs: {
           ...attrs,
-          src,
+          ...(src ? { src } : {}),
           alt: str(p.alt),
           ...(typeof p.width === 'number' && Number.isFinite(p.width)
             ? { width: Math.round(p.width) }
@@ -327,21 +326,33 @@ function button(b: Build): HtmlNode {
     mode === 'live' && !ctx.surface && (str(p.done) || str(p.busy))
       ? true
       : undefined
+  // Shapes behind the label are written first, inside the same element.
+  const shapes = w.children?.length ? b.kids() : []
+  // A live-row button with an icon, shapes, `iconOnly`, or a tool label keeps `data-l-text` on its inner span so row hydration preserves them.
+  const innerText =
+    attrs['data-l-text'] !== undefined &&
+    (svg || shapes.length > 0 || only || said)
+      ? attrs['data-l-text']
+      : undefined
+  const outerAttrs =
+    innerText !== undefined ? { ...attrs, 'data-l-text': undefined } : attrs
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
   const words: HtmlNode | string =
     only && svg
-      ? el('span', { class: 's-vh', 'data-s-label': said }, [name])
-      : said
-        ? el('span', { 'data-s-label': said }, [name])
+      ? el(
+          'span',
+          { class: 's-vh', 'data-s-label': said, 'data-l-text': innerText },
+          [name],
+        )
+      : said || innerText !== undefined
+        ? el('span', { 'data-s-label': said, 'data-l-text': innerText }, [name])
         : name
-  // Shapes behind the label are written first, inside the same element.
-  const shapes = w.children?.length ? b.kids() : []
   const label: (HtmlNode | string)[] = [
     ...shapes,
     ...(svg ? (p.iconAfter === true ? [words, svg] : [svg, words]) : [words]),
   ]
   const real = (more: Attrs = {}) =>
-    el('button', { ...attrs, ...more, type: 'button', disabled }, label)
+    el('button', { ...outerAttrs, ...more, type: 'button', disabled }, label)
   if (ctx.tabs?.get(w.id)?.role === 'tab') return real()
   // A command button needs a target in the same document: the browser does the rest.
   const cmd = commandOf(w, ctx)
@@ -355,7 +366,7 @@ function button(b: Build): HtmlNode {
       : !changesState(w) && (parent === 'form' || ctx.inForm)
     return el(
       'button',
-      { ...attrs, type: submit ? 'submit' : 'button', disabled },
+      { ...outerAttrs, type: submit ? 'submit' : 'button', disabled },
       label,
     )
   }
@@ -374,14 +385,19 @@ function button(b: Build): HtmlNode {
   return el(
     'a',
     {
-      ...attrs,
+      ...outerAttrs,
       ...mail.props,
       download: p.download ? '' : undefined,
       'aria-current':
         here && to === ctx.links.page(here.slug) ? 'page' : undefined,
     },
     mail.text !== undefined && mail.text !== name
-      ? [...shapes, mail.text]
+      ? [
+          ...shapes,
+          innerText !== undefined
+            ? el('span', { 'data-l-text': innerText }, [mail.text])
+            : mail.text,
+        ]
       : label,
   )
 }
