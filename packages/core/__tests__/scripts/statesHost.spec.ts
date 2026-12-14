@@ -114,6 +114,7 @@ function run(
   }
   const d = {
     _P: undefined as ((h: El, k: string, v: string) => void) | undefined,
+    activeElement: null as El | null,
     querySelectorAll: (s: string) =>
       els.filter(e => El.prototype.matches.call(e, s)),
     getElementById: (id: string) => byId.get(id) ?? null,
@@ -767,7 +768,7 @@ test('hover focusout ignores focus moving to a descendant inside the trigger ele
   const wrap = new El(holder, { 'data-s-on': 'hover:set:tip:on' })
   const child = new El(wrap)
   const outside = new El(holder)
-  run([wrap])
+  const { d } = run([wrap])
   wrap.fire('focusin')
   assert.equal(holder.getAttribute('data-s-tip'), 'on')
   // Moving focus to a child inside wrap keeps the hover state active
@@ -775,6 +776,35 @@ test('hover focusout ignores focus moving to a descendant inside the trigger ele
   assert.equal(holder.getAttribute('data-s-tip'), 'on')
   // Moving focus outside wrap undoes it
   wrap.fire('focusout', { type: 'focusout', relatedTarget: outside })
+  assert.equal(holder.getAttribute('data-s-tip'), 'off')
+
+  // Pointer leaving while keyboard focus stays inside wrap keeps the state active until focus leaves
+  wrap.fire('focusin')
+  wrap.fire('mouseenter')
+  d.activeElement = child
+  wrap.fire('mouseleave')
+  assert.equal(holder.getAttribute('data-s-tip'), 'on')
+  d.activeElement = outside
+  wrap.fire('focusout', { type: 'focusout', relatedTarget: outside })
+  assert.equal(holder.getAttribute('data-s-tip'), 'off')
+
+  // Even without a prior focusin, mouseleave respects d.activeElement inside wrap
+  d.activeElement = child
+  wrap.fire('mouseenter')
+  assert.equal(holder.getAttribute('data-s-tip'), 'on')
+  wrap.fire('mouseleave')
+  assert.equal(holder.getAttribute('data-s-tip'), 'on')
+  d.activeElement = outside
+  wrap.fire('focusout', { type: 'focusout', relatedTarget: outside })
+  assert.equal(holder.getAttribute('data-s-tip'), 'off')
+
+  // Focus leaving while pointer is still hovering keeps the state active until mouseleave
+  wrap.fire('mouseenter')
+  wrap.fire('focusin')
+  d.activeElement = outside
+  wrap.fire('focusout', { type: 'focusout', relatedTarget: outside })
+  assert.equal(holder.getAttribute('data-s-tip'), 'on')
+  wrap.fire('mouseleave')
   assert.equal(holder.getAttribute('data-s-tip'), 'off')
 })
 

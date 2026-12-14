@@ -5,6 +5,7 @@ type Elements = { forEach(f: (e: Element) => void): void; length: number }
 export type StatesDoc = {
   querySelectorAll(s: string): Elements
   getElementById(id: string): Element | null
+  activeElement?: Element | null
   /** Set by a run without a signal, so a second run on the page does nothing. */
   _r?: 1
   /** The one state write: the live script calls it for a `show` reply so every control on the holder follows. */
@@ -42,16 +43,14 @@ export function hostStates(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- prototype calls bypass HTMLFormElement named-control clobbering
   type J = any
   let io: { observe(e: Element): void; unobserve(e: Element): void } | undefined
-  let r: Promise<void> | void | undefined
-  const o = { signal },
-    O = 'data-s-',
+  const O = 'data-s-',
     A = O + 'on',
     TL = '[role=tablist]',
     TI = 'tabindex',
     IO = w.IntersectionObserver,
     F = w.HTMLFormElement as J,
     esc = new Map<Element, Record<string, Element[]>>(),
-    bootTabs = new Map<Element | null, [Element | null, boolean]>(),
+    bootTabs = new Map<Element | null, Element | 1>(),
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods
     cm = (e: J, k: string, ...a: unknown[]): J =>
       (F && e instanceof F ? F.prototype[k] : e[k]).apply(e, a),
@@ -60,31 +59,28 @@ export function hostStates(
       cm(e, 'setAttribute', k, '' + v),
     cl = (e: Element, s: string): Element | null => cm(e, 'closest', s),
     on = (e: Element, t: string, f: (e: Event) => unknown) =>
-      t.split(' ').forEach(n => cm(e, 'addEventListener', n, f, o)),
+      cm(e, 'addEventListener', t, f, { signal }),
     vis = (e: Element) =>
       !(e as HTMLButtonElement).disabled &&
       ga(e, 'aria-disabled') != 'true' &&
       !(e.getClientRects && !e.getClientRects().length),
     track = (
-      m: Map<Element | null, [Element | null, boolean]>,
+      m: Map<Element | null, Element | 1>,
       l: Element | null,
       t: Element,
       sel: boolean,
     ) => {
-      let c = m.get(l)
-      if (!c) m.set(l, (c = [null, false]))
-      if (vis(t)) {
-        if (!c[0]) c[0] = t
-        if (sel) c[1] = true
-      }
+      if (vis(t))
+        if (sel) m.set(l, 1)
+        else if (!m.has(l)) m.set(l, t)
     },
-    stop = (m: Map<Element | null, [Element | null, boolean]>) =>
-      m.forEach(([t, x]) => !x && t && sa(t, TI, 0))
+    stop = (m: Map<Element | null, Element | 1>) =>
+      m.forEach(t => t !== 1 && sa(t, TI, 0))
   // The one state write. It sets the holder's attribute, then makes every control of that holder (not of a nested holder of the same name)
   // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected).
   const put = (d._P = (h, k, v) => {
-    // the first visible enabled tab of each list, and whether the list has a visible selected one: with none, the first is the tab stop
-    const lists = new Map<Element | null, [Element | null, boolean]>(),
+    // the first visible enabled tab of each list, or `1` once the list has a visible selected one: with none, the first is the tab stop
+    const lists = new Map<Element | null, Element | 1>(),
       n = k.slice(O.length),
       sync = (t: Element) => {
         const e = ' ' + ga(t, A) + ' ',
@@ -142,7 +138,7 @@ export function hostStates(
               /* invalid URL */
             }
           else {
-            const t = d.getElementById(a) as Media | null
+            let t: J = d.getElementById(a)
             if (t)
               void (v == 'scrollTo'
                 ? cm(t, 'scrollIntoView', {
@@ -153,9 +149,9 @@ export function hostStates(
                         : 'smooth',
                   })
                 : /^p(lay|ause)$/.test(v) &&
-                  (r = t[v as 'play' | 'pause']()) &&
-                  r.catch &&
-                  r.catch(() => {}))
+                  (t = (t as Media)[v as 'play' | 'pause']()) &&
+                  t.catch &&
+                  t.catch(() => 0))
           }
         }
         if (h && v == 'toggle' && ev == 'click') {
@@ -174,8 +170,7 @@ export function hostStates(
                 return
               if (e.stopPropagation) e.stopPropagation()
               put(h, k, 'off')
-              const b = g!.find(vis)
-              if (b) cm(b, 'focus')
+              if ((e = g!.find(vis) as J)) cm(e, 'focus')
             })
           }
         }
@@ -183,65 +178,67 @@ export function hostStates(
         if (ev == 'click' && v == 'set' && ga(el, 'role') == 'tab') {
           const tl = cl(el, TL)
           if (tl) track(bootTabs, tl, el, ga(el, TI) == '0')
-          on(el, 'keydown', e => {
-            const x = e as KeyboardEvent,
-              key = x.key,
-              l = cl(el, TL),
-              ts: HTMLElement[] = []
+          on(el, 'keydown', (x: J) => {
+            const key = x.key,
+              l = cl(el, TL)
             // Alt+ArrowLeft (back), Ctrl/Meta/Shift with Home/End/Arrows belong to the browser
             if (
               !l ||
-              x.altKey ||
-              x.ctrlKey ||
-              x.metaKey ||
-              x.shiftKey ||
+              x.altKey | x.ctrlKey | x.metaKey | x.shiftKey ||
               !/^(Arrow(Left|Right)|Home|End)$/.test(key)
             )
               return
-            cm(l, 'querySelectorAll', '[role=tab]').forEach(
-              (t: Element) =>
-                cl(t, TL) == l && vis(t) && ts.push(t as HTMLElement),
-            )
-            const m = ts.length
+            const ts: HTMLElement[] = [
+                ...cm(l, 'querySelectorAll', '[role=tab]'),
+              ].filter((t: Element) => cl(t, TL) == l && vis(t)),
+              m = ts.length
             if (!m) return
             const cur = ts.indexOf(el as HTMLElement),
               j =
-                key == 'Home'
+                key[0] == 'H'
                   ? 0
-                  : key == 'End'
+                  : key[0] == 'E'
                     ? m - 1
                     : ((cur < 0 ? 0 : cur) +
-                        (key == 'ArrowLeft' ? -1 : 1) *
+                        (key[5] == 'L' ? -1 : 1) *
                           (w.getComputedStyle &&
                           w.getComputedStyle(l).direction == 'rtl'
                             ? -1
                             : 1) +
                         m) %
                       m
-            e.preventDefault()
+            x.preventDefault()
             ts[j].focus()
             ts[j].click()
           })
         }
-        if (ev == 'click')
-          on(el, ev, () => {
-            if (g) g[0] = el
+        if (ev == 'click' || ev == 'submit')
+          on(el, ev, e => {
+            if (ev == 'submit') {
+              if (e && e.preventDefault) e.preventDefault()
+            } else if (g) g[0] = el
             f()
           })
-        else if (ev == 'submit')
-          on(el, ev, e => (e && e.preventDefault && e.preventDefault(), f()))
         else if (ev == 'hover') {
-          on(el, 'mouseenter focusin', () => {
-            if (!u) u = f()
-          })
-          on(el, 'mouseleave focusout', e => {
-            const rt = e && (e as FocusEvent).relatedTarget
-            if (rt && cm(el, 'contains', rt)) return
-            if (u) u()
-            u = 0
-          })
+          let hv = 0
+          ;['mouseenter', 'focusin', 'mouseleave', 'focusout'].forEach((n, i) =>
+            on(el, n, e => {
+              if (i < 2) {
+                hv |= i + 1
+                if (!u) u = f()
+              } else {
+                const t =
+                  i > 2 ? e && (e as FocusEvent).relatedTarget : d.activeElement
+                if (i < 3) hv &= ~1
+                if (!(t && cm(el, 'contains', t)) && !(hv &= ~(i - 1)) && u) {
+                  u()
+                  u = 0
+                }
+              }
+            }),
+          )
         } else if (
-          ev.endsWith('-view') &&
+          /-view$/.test(ev) &&
           IO &&
           ((el as Held)._g || ((el as Held)._g = [])).push([ev, f]) < 2
         )
@@ -252,7 +249,7 @@ export function hostStates(
                 const t = e.target as Held,
                   i = e.isIntersecting
                 if (i || t._o) {
-                  t._g!.forEach(h => h[0][0] == (i ? 'e' : 'l') && h[1]())
+                  t._g!.forEach(h => (h[0][0] == 'e') == i && h[1]())
                   t._o = i
                 }
               }),
