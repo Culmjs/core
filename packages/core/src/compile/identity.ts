@@ -122,6 +122,8 @@ export async function buildIdentity(
   const tool = doc.agents?.tools === true ? registry.toolScript() : undefined
   let text: string
   try {
+    const opts =
+      options && canonicalJson(options) !== '{}' ? options : undefined
     text = canonicalJson([
       doc,
       data.rows,
@@ -133,7 +135,7 @@ export async function buildIdentity(
       ...(gpu ? [gpu] : []),
       ...(islands ? [['islands', islands]] : []),
       ...(tool ? [['toolScript', tool.plugin, tool.integrity]] : []),
-      ...(options && Object.keys(options).length ? [['options', options]] : []),
+      ...(opts ? [['options', opts]] : []),
     ])
   } catch {
     throw new Error(
