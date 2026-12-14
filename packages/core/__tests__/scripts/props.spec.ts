@@ -7,24 +7,50 @@ const hosts = [
   ...readdirSync(new URL('core/src/scripts/', root))
     .filter(f => f.endsWith('Host.ts'))
     .map(f => `core/src/scripts/${f}`),
+  'core/src/scripts/gpuLoader.ts',
+  'core/src/scripts/base.ts',
   'webmcp/src/agentHost.ts',
   'surface/src/mountHost.ts',
   'surface/src/frameHost.ts',
 ]
-/** Names two host scripts share on purpose: the marker on `document` that the navigation script clears so a swapped-in page runs the states script again, and the one state write the live script calls. */
+/**
+ * Names shared across scripts on purpose:
+ * - `_r`: `document` marker `navHost` clears so a swapped-in page re-runs `statesHost`
+ * - `_P`: state write hook `statesHost` exposes and `liveHost` calls
+ * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost` and `islandsHost`
+ * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
+ * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
+ */
 const shared: Record<string, string[]> = {
   _r: ['statesHost.ts', 'navHost.ts'],
   _P: ['statesHost.ts', 'liveHost.ts'],
+  __culm: ['liveHost.ts', 'navHost.ts', 'islandsHost.ts'],
+  __culmBeaconLocal: ['beaconHost.ts', 'vendorsHost.ts'],
+  culmGpu: ['gpuHost.ts', 'gpuTrustedHost.ts'],
 }
+/** Non-underscore custom DOM/document/window properties checked even when accessed via untyped casts. */
+const customNonUnderscore = ['observed', 'culmGpu', 'dataLayer', 'gtag', 'fbq']
+const customRe = new RegExp(
+  `\\b[\\w)\\]]\\.(${customNonUnderscore.join('|')})\\b`,
+  'g',
+)
 
-test('no two host scripts write the same element property', () => {
+test('no two host scripts write the same custom DOM, document, or window property', () => {
   const by = new Map<string, string[]>()
   for (const f of hosts) {
     const src = readFileSync(new URL(f, root), 'utf8')
     const file = f.split('/').pop()!
     const names = new Set<string>()
-    for (const m of src.matchAll(/\b[\w)\]]\.(_[A-Za-z]\w*)/g)) names.add(m[1]!)
-    for (const m of src.matchAll(/\b(_[A-Za-z]\w*)\??:/g)) names.add(m[1]!)
+    for (const m of src.matchAll(/\b[\w)\]]\.(__?[A-Za-z]\w*)/g))
+      names.add(m[1]!)
+    for (const m of src.matchAll(/\b(__?[A-Za-z]\w*)\??:/g)) names.add(m[1]!)
+    for (const m of src.matchAll(
+      /(?:Document|Window|HTMLElement|Element|HTMLFormElement|Node)\s*&\s*\{([^{}]+)\}/g,
+    )) {
+      for (const k of m[1]!.matchAll(/(?:^|[,;\n])\s*([A-Za-z_$]\w*)\??:/g))
+        names.add(k[1]!)
+    }
+    for (const m of src.matchAll(customRe)) names.add(m[1]!)
     for (const n of names) by.set(n, [...(by.get(n) ?? []), file])
   }
   const bad = [...by]
@@ -36,7 +62,9 @@ test('no two host scripts write the same element property', () => {
         `element property "${n}" is written by ${fs.join(' and ')}; each host needs its own name`,
     )
   assert.deepEqual(bad, [])
-  // the allowlist is exactly the pairs named, no more
+  // the allowlist is exactly the sets named, no more
   for (const [n, fs] of Object.entries(shared))
     assert.deepEqual(by.get(n)?.sort(), [...fs].sort(), n)
+  // non-underscore properties on DOM/document/window (like gpuLoader's `observed`) are actually tracked
+  assert.deepEqual(by.get('observed'), ['gpuLoader.ts'])
 })
