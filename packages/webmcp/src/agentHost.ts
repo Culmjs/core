@@ -75,7 +75,6 @@ export function hostAgent(d: Document, w: Window) {
         if (busy()) return fail('busy')
         on(press, 'click')
         return new Pr(res => {
-          let tm: any
           const end = () => {
             if (busy()) return
             clearTimeout(tm)
@@ -85,8 +84,8 @@ export function hostAgent(d: Document, w: Window) {
               e.s ? { state: h && on(h, 'getAttribute', 'data-s-' + e.s) } : {},
             )
           }
-          const o = new MutationObserver(end)
-          tm = setTimeout(() => (o.disconnect(), res(fail('timeout'))), 2e3)
+          const o = new MutationObserver(end),
+            tm = setTimeout(() => (o.disconnect(), res(fail('timeout'))), 2e3)
           o.observe(press, { attributes: true })
           end()
         })

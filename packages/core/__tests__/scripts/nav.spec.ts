@@ -1169,7 +1169,7 @@ test('prepended vendor or island <style> tags are not clobbered on swap', async 
 
 test('redeploy changing tracker data-* attributes on beacon.js or vendors.js triggers a full reload', async () => {
   const P = "default-src 'none'; script-src 'sha256-same'"
-  const baseScripts = [
+  const baseScripts: Record<string, string>[] = [
     {
       src: '/_culm/beacon.js',
       'data-plausible': 'a.example',
