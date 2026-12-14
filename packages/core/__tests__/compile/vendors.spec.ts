@@ -196,6 +196,22 @@ test('GA4 and GTM together list the Google origins once; with img declared the v
   ])
 })
 
+test('the Fathom image origin is in img-src under a declared origins.img, and not added while img-src is https:', () => {
+  const declared = compile(vendors('fathom'), undefined, {
+    img: ['https://img.example.com'],
+  })
+  assert.deepEqual(words(declared.policy, 'img-src'), [
+    "'self'",
+    'data:',
+    'https://img.example.com',
+    'https://cdn.usefathom.com',
+  ])
+  assert.deepEqual(
+    words(compile(vendors('fathom')).policy, 'img-src'),
+    words(compile().policy, 'img-src'),
+  )
+})
+
 test('every page loads _culm/vendors.js with its hash and each vendor ID on its own tag, once, and the manifest names the widening', () => {
   const r = compile(vendors('ga4', 'metaPixel', 'fathom'))
   assert.deepEqual(r.problems, [])

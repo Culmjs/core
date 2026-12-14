@@ -9,7 +9,7 @@ type J = any
  * `data-meta-pixel`, `data-fathom` and `data-cloudflare`, each holding the vendor's ID, which core has checked against the row of `VENDORS`.
  * Each vendor has one start function that writes the vendor's documented bootstrap (`dataLayer` and `gtag`, `fbq`) and inserts the vendor's own
  * `<script>`, from the host `script-src` lists for it. The start functions are called together by the one line at the end, which is where a consent
- * check goes. A swap re-runs nothing here: GA4, the Pixel, Fathom and Cloudflare count history page views themselves. On `localhost`, `127.0.0.1`,
+ * check goes. A swap re-runs nothing here: GA4, the Pixel, Fathom and Cloudflare count history page views themselves (GTM counts one only if the container has a History Change trigger). On `localhost`, `127.0.0.1`,
  * `[::1]` and `*.localhost` it starts nothing, unless a test has set `window.__culmBeaconLocal`, the one seam the page-view beacon has too.
  * Keep it plain: the minified text must stay at its `vendorsScript` ceiling.
  */

@@ -63,7 +63,8 @@ export const VENDORS: Readonly<Record<VendorName, Readonly<VendorSpec>>> =
       re: '^[A-Z]{4,12}$',
       script: ['https://cdn.usefathom.com'],
       connect: ['https://cdn.usefathom.com'],
-      img: [],
+      // observed, not documented: Fathom may send a page view as an image request to its own host, which a declared origins.img would otherwise refuse
+      img: ['https://cdn.usefathom.com'],
       frame: [],
     }),
     cloudflare: /*#__PURE__*/ row({
