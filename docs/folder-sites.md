@@ -303,7 +303,7 @@ Measure serves each page from memory under a Content-Security-Policy, answers on
   head                current revision number
   blobs/<sha256>      file contents, stored once each
   revisions/<n>.json  { v: 1, files: { path: sha256 }, by: "culm" | "outside", key?, request?, result?, time }
-  journal.json        present only while a batch is being written
+  journal.json        present while a batch is being written, and left when its file is damaged
   lock                present only while a process is writing
 ```
 

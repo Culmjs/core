@@ -54,13 +54,14 @@ export const commitMark = async (dir: string) =>
     ? undefined
     : await readFile(join(dir, '.culm', 'head'), 'utf8').catch(() => '')
 
-/** Whether `.culm/journal.json` is there and is not JSON. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
+/** Whether `.culm/journal.json` is there and is not a journal: not JSON, or not an object that lists `paths`. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
 export const journalDamaged = async (dir: string) => {
   const text = await readFile(journalFile(dir), 'utf8').catch(() => undefined)
   if (text === undefined) return false
   try {
-    JSON.parse(text)
-    return false
+    return !Array.isArray(
+      (JSON.parse(text) as { paths?: unknown } | null)?.paths,
+    )
   } catch {
     return true
   }
@@ -222,10 +223,11 @@ async function acquireLock(
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
-        // Both are retried even when `.culm` is back: a third holder may have made it again in between. A run of 50 in a row is
-        // not a holder going: it is thrown
+        // Both are retried, after 10 ms, even when `.culm` is back: a third holder may have made it again in between. A run of 50
+        // in a row (about half a second) is not a holder going: it is thrown
         const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
         if (going && ++missed > 50) throw e
+        if (going) await sleep(10)
         if (
           !going &&
           (await access(culm).then(
@@ -884,13 +886,11 @@ export async function fileStore(
           if (stored) return end(stored)
           const f = hashes(mine)
           let named: typeof outside
-          const hand =
-            !sameFiles(f, st.rec.files) ||
-            !heldAs(st.revision, f) ||
-            st.rec.by === 'outside'
+          const edited = !sameFiles(f, st.rec.files) || !heldAs(st.revision, f)
+          const hand = edited || st.rec.by === 'outside'
           // a caller that never read this edit must not write over it, even when a later try names the edit again
           if (c.blind && hand) return end<Refusal>(unreadEdit)
-          if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
+          if (edited) {
             named = outside?.over === st.revision ? outside : undefined
             outside = undefined
             head =

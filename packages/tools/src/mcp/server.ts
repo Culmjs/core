@@ -2354,7 +2354,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (!run || (profile && !profile.includes(name)))
         return fail([bad(`There is no tool "${name}".`)])
       try {
-        // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile
+        // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile. Two reads of one revision keep the first finisher's stamp; a stale stamp only makes a later write ask for a read
         const call: { before: typeof lastRead; head?: Head } = {
           before: lastRead,
         }

@@ -154,7 +154,7 @@ export const staleRead: Located = {
   code: 'REVISION_CONFLICT',
   message: 'The folder changed while it was read; run it again.',
 }
-/** A commit journal that is not JSON: not a commit in flight, so running the request again changes nothing. */
+/** A commit journal that is not JSON or does not list its paths: not a commit in flight, so running the request again changes nothing. */
 export const damagedJournal: Located = {
   code: 'INVALID_DOCUMENT',
   file: '.culm/journal.json',
@@ -185,12 +185,20 @@ export function usedPackages(
   const comps = new Map(doc.components.map(c => [c.id, c]))
   const seen = new Set<string>()
   const used = new Set<string>()
+  // an island is named by a node, an instance's overrides, or a component's variant patches (the same three as `buildIdentity`)
+  const named = (o: { props?: Record<string, unknown> } | undefined) => {
+    const owner =
+      typeof o?.props?.island === 'string'
+        ? registry.island(o.props.island)?.plugin
+        : undefined
+    if (owner !== undefined && held.has(owner)) used.add(owner)
+  }
   const visit = (root: Node): void =>
     walk(root, n => {
-      if (n.kind === 'island') {
-        const owner = registry.island(String(n.props?.island))?.plugin
-        if (owner !== undefined && held.has(owner)) used.add(owner)
-      }
+      if (n.kind === 'island') named(n)
+      // an override belongs to its instance, so it is read for every use, not once for the component
+      if (n.kind === 'instance')
+        for (const o of Object.values(n.overrides ?? {})) named(o)
       if (n.kind !== 'instance' || !n.component || seen.has(n.component)) return
       seen.add(n.component)
       const at = /^packages\/([^/]+)\//.exec(
@@ -198,7 +206,10 @@ export function usedPackages(
       )
       if (at) used.add(at[1]!)
       const c = comps.get(n.component)
-      if (c) visit(c.root)
+      if (!c) return
+      for (const v of c.variants ?? [])
+        for (const o of Object.values(v.patch ?? {})) named(o)
+      visit(c.root)
     })
   for (const p of doc.pages) visit(p.root)
   visit(doc.header)

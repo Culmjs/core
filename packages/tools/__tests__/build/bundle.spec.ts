@@ -36,7 +36,9 @@ import {
   buildPreflight,
   buildSite,
   MANIFEST_FILE,
+  usedPackages,
 } from '../../src/build/bundle.ts'
+import { withUses } from '../../../core/__tests__/islandKit.ts'
 import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
@@ -615,6 +617,38 @@ test('an out inside a source folder, a parent folder or a symlink is refused and
   assert.ok(await exists(join(dir, 'pieces/visit-card.json')))
   assert.deepEqual(await all(join(dir, 'assets')), ['loaf.svg'])
   assert.deepEqual(await all(join(dir, 'real')), [])
+})
+
+test('a symlinked out folder that leads into a source folder is refused', async () => {
+  const dir = await site()
+  await symlink(join(dir, 'pages'), join(dir, 'dist'))
+  const r = await buildSite(await openProject(dir))
+  assert.equal(r.ok, false)
+  assert.match(
+    r.ok ? '' : r.problems[0]!.message,
+    /holds or lies inside the project folder or one of its source folders/,
+  )
+  assert.ok(await exists(join(dir, 'pages/home.json')))
+})
+
+test('usedPackages counts a package whose island an instance override names, and one a component variant names', () => {
+  const registry = {
+    island: (n: string) => ({ plugin: n === 'stock' ? 'shop' : 'base' }),
+  }
+  const loaded = { map: { pieceFile: () => undefined } }
+  const used = (doc: ReturnType<typeof withUses>) =>
+    usedPackages(
+      doc,
+      loaded as never,
+      registry as never,
+      new Map([['shop', {}]]) as never,
+    )
+  const named = { part: { props: { island: 'stock' } } }
+  assert.deepEqual(used(withUses(1, { overrides: named })), new Set(['shop']))
+  const viaVariant = withUses(1)
+  viaVariant.components[0]!.variants = [{ when: {}, patch: named }] as never
+  assert.deepEqual(used(viaVariant), new Set(['shop']))
+  assert.deepEqual(used(withUses(1)), new Set())
 })
 
 test('culm.json cannot name an out inside assets/ or fonts/', async () => {

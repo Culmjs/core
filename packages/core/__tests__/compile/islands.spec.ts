@@ -343,6 +343,49 @@ test('identity_follows_the_module: an island a component use sets to another isl
   assert.notEqual(await id(base), await id(base.replace('1', '2')))
 })
 
+test('identity_follows_the_module: an island no node, override or variant names does not move the identity of a site that has an island and a component use', async () => {
+  const idle = (module: string) => counter({ name: 'idle', module })
+  const reg = (module: string) => {
+    const r = registryWith(counter())
+    r.use({
+      name: 'more',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'in-page',
+      islands: [idle(module)],
+    })
+    return r
+  }
+  const doc = withUses(1)
+  const base = 'export default function mount(el){el.textContent="1"}'
+  const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
+  assert.equal(await id(base), await id(base.replace('1', '2')))
+})
+
+test('identity_follows_the_module: an island a component variant patch names moves the identity when that module changes', async () => {
+  const other = (module: string) => counter({ name: 'other', module })
+  const reg = (module: string) => {
+    const r = registryWith(counter())
+    r.use({
+      name: 'more',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'in-page',
+      islands: [other(module)],
+    })
+    return r
+  }
+  const doc = withUses(1)
+  doc.components[0]!.variants = [
+    { when: {}, patch: { part: { props: { island: 'other' } } } },
+  ] as never
+  const base = 'export default function mount(el){el.textContent="1"}'
+  const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
+  assert.notEqual(await id(base), await id(base.replace('1', '2')))
+})
+
 test('a persistent island is refused where the page would write its id twice: two uses of a component, or a use in a repeat', () => {
   const reg = registryWith(counter({ persistent: true }))
   const problems = (doc: SiteDocument, r = reg, rows: unknown[] = []) => {

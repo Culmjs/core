@@ -239,7 +239,7 @@ test('reflow retains fixed effect order and retimes its onset after changing lin
     }
     await fixture([box], async p => {
       await p.evaluate(`(async()=>{await tick();window.fixed=h().getAnimations()[0];
-      tracks().forEach(a=>${settled ? 'a.finish()' : 'a.currentTime=650'});window.box=h().parentElement;box.dataset.sMode='on';await tick()})()`)
+      tracks().forEach(a=>${settled ? 'a.finish()' : '{a.currentTime=650;a.pause()}'});window.box=h().parentElement;box.dataset.sMode='on';await tick()})()`)
       const read = () =>
         p.evaluate<
           number[]
@@ -247,8 +247,13 @@ test('reflow retains fixed effect order and retimes its onset after changing lin
       fixed.effect.getTiming().delay,Number(fixed.currentTime),tracks().filter(a=>a.effect.target!==h()).length]`)
       const before = await read()
       await p.setViewport(settled ? 300 : 220, 900)
-      await p.evaluate('tick()')
-      const during = await read()
+      // the observer-driven rebuild lands some frames after the resize, so wait for it (a bounded wait) instead of a fixed count of frames
+      let during = before
+      for (let n = 0; n < 40; n++) {
+        await p.evaluate('tick()')
+        during = await read()
+        if (settled || (during[2] > before[2] && during[4] > before[4])) break
+      }
       await p.evaluate(`box.dataset.sMode='off';tick()`)
       const after = await read()
       t.diagnostic(JSON.stringify({ before, during, after }))

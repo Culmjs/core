@@ -164,6 +164,15 @@ async function counting() {
   return { url, count: () => connections, close: () => srv.close() }
 }
 const settle = () => new Promise(r => setTimeout(r, 600))
+/** Waits, for up to 5 s, until the page has listed an address `listed` accepts, then settles, so that "never connects" is read after the browser has had its say and not just 600 ms after the load. */
+async function listedThenSettle(
+  page: { blocked: string[] },
+  listed: (b: string) => boolean,
+) {
+  for (let n = 0; n < 100 && !page.blocked.some(listed); n++)
+    await new Promise(r => setTimeout(r, 50))
+  await settle()
+}
 
 test('a popup to an outside address is closed, listed, and never connects', async () => {
   const out = await counting()
@@ -175,7 +184,7 @@ test('a popup to an outside address is closed, listed, and never connects', asyn
         : undefined,
     )
     await page.goto('https://site.culm.invalid/p', 5000)
-    await settle()
+    await listedThenSettle(page, b => b.includes(out.url))
     assert.equal(out.count(), 0)
     assert.ok(
       page.blocked.some(b => b.includes(out.url)),
@@ -363,7 +372,7 @@ test('a shared worker that fetches an outside address is answered by the page, l
         : undefined,
     )
     await page.goto('https://site.culm.invalid/w', 5000)
-    await settle()
+    await listedThenSettle(page, b => b === out.url)
     assert.equal(out.count(), 0)
     assert.ok(page.blocked.includes(out.url), JSON.stringify(page.blocked))
   } finally {

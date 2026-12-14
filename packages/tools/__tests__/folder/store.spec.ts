@@ -1,4 +1,4 @@
-import test, { after } from 'node:test'
+import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
@@ -12,7 +12,8 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fsp, { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { apply, restore } from '@culmjs/core/ops'
@@ -1703,6 +1704,7 @@ test('three holders of the folder lock in a folder without .culm run one after t
       seen.push(`${n} out`)
     })
   await Promise.all([hold('a'), hold('b'), hold('c')])
+  assert.equal(seen.length, 6, seen.join())
   // each holder's "in" is followed at once by its own "out"
   for (let i = 0; i < seen.length; i += 2)
     assert.equal(
@@ -1836,17 +1838,83 @@ test('limitsAt rebuilds the limits each revision was committed with, and is unde
   assert.equal(await limitsAt(r1), undefined)
 })
 
-test('journalDamaged is true only for a journal that is there and is not JSON', async () => {
+test('journalDamaged is true for a journal that is there and is not JSON or has no list of paths', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-journal-'))
   made.push(dir)
   assert.equal(await journalDamaged(dir), false, 'no file')
   await mkdir(join(dir, '.culm'))
   for (const [text, damaged] of [
     ['{"paths":[]}', false],
+    ['{"paths":["a"],"sums":{"a":null}}', false],
     ['{not json', true],
     ['', true],
+    ['null', true],
+    ['[]', true],
+    ['"paths"', true],
+    ['{}', true],
+    ['{"sums":{}}', true],
+    ['{"paths":"a","sums":{}}', true],
   ] as const) {
     await writeFile(journalFile(dir), text)
     assert.equal(await journalDamaged(dir), damaged, JSON.stringify(text))
   }
+})
+
+/** Fails the lock file's `open` with `c` for its first `times` calls (all of them for Infinity), counting every call into `n.calls`. */
+async function lockOpenFails(
+  c: string,
+  times: number,
+  n: { calls: number },
+  run: () => Promise<unknown>,
+) {
+  const real = fsp.open
+  const fault = mock.method(
+    fsp,
+    'open',
+    async (...a: Parameters<typeof real>) => {
+      if (String(a[0]).endsWith(join('.culm', 'lock')) && ++n.calls <= times)
+        throw Object.assign(new Error('injected'), { code: c })
+      return real(...a)
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    await run()
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+}
+
+test('a lock open that fails with EINVAL or ENOENT a few times is retried, and the holder then runs and leaves no .culm', async () => {
+  for (const c of ['EINVAL', 'ENOENT']) {
+    const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+    made.push(dir)
+    const n = { calls: 0 }
+    let ran = 0
+    await lockOpenFails(c, 3, n, () =>
+      withFolderLock(dir, async () => void ran++),
+    )
+    assert.equal(ran, 1, c)
+    assert.equal(n.calls, 4, c)
+    assert.equal(existsSync(join(dir, '.culm')), false, c)
+  }
+})
+
+test('an open that always fails with EINVAL is thrown on the 51st failure, not retried for ever', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const n = { calls: 0 }
+  let ran = false
+  const t0 = Date.now()
+  await assert.rejects(
+    lockOpenFails('EINVAL', Infinity, n, () =>
+      withFolderLock(dir, async () => void (ran = true)),
+    ),
+    { code: 'EINVAL' },
+  )
+  assert.equal(ran, false)
+  assert.equal(n.calls, 51)
+  // the wait between the misses is what makes 50 of them mean a holder is not going: about half a second
+  assert.ok(Date.now() - t0 >= 300, `${Date.now() - t0} ms`)
 })
