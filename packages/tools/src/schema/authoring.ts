@@ -16,6 +16,8 @@ const ref = (name: string): Schema => ({
   $ref: `#/$defs/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`,
 })
 const str: Schema = { type: 'string' }
+/** A language's label: the validator's text of 1 to 60 characters. */
+const label: Schema = { type: 'string', minLength: 1, maxLength: 60 }
 const num: Schema = { type: 'number' }
 const bool: Schema = { type: 'boolean' }
 const scalar: Schema = { anyOf: [str, num, bool] }
@@ -579,12 +581,12 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               labels: {
                 type: 'object',
                 properties: {
-                  siteMenu: str,
-                  footerMenu: str,
-                  menu: str,
-                  languages: str,
-                  breadcrumb: str,
-                  skip: str,
+                  siteMenu: label,
+                  footerMenu: label,
+                  menu: label,
+                  languages: label,
+                  breadcrumb: label,
+                  skip: label,
                 },
                 additionalProperties: false,
               },

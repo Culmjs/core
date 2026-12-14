@@ -73,7 +73,7 @@ test('every valid document fixture of core tests, written out as a page file, pa
   }
 })
 
-test("a language's labels are in the schema: the six known words pass, an unknown or non-text one fails", () => {
+test("a language's labels are in the schema: the six known words pass, an unknown, non-text, empty or over-long one fails", () => {
   const ok = check(createRegistry())
   const site = (labels: unknown) => ({
     name: 'S',
@@ -93,6 +93,9 @@ test("a language's labels are in the schema: the six known words pass, an unknow
   )
   assert.equal(ok(site({ x: 'y' })).ok, false)
   assert.equal(ok(site({ siteMenu: 3 })).ok, false)
+  assert.equal(ok(site({ siteMenu: '' })).ok, false)
+  assert.equal(ok(site({ siteMenu: 'x'.repeat(61) })).ok, false)
+  assert.equal(ok(site({ siteMenu: 'x'.repeat(60) })).ok, true)
 })
 
 test('a misspelt kind fails and the error lists the kinds', async () => {
