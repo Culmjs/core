@@ -193,6 +193,22 @@ export function sharedPostNames(
   return out
 }
 
+/** Each field of a page, as composed (component uses unrolled, with their overrides, variants and set values), that has a `post` name. */
+export function postedFields(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): Node[] {
+  const page = compose(doc, registry, pageId)
+  return page
+    ? page.spots
+        .filter(
+          s => s.node.kind === 'field' && s.node.props?.post !== undefined,
+        )
+        .map(s => s.node)
+    : []
+}
+
 /** Each field of a page, as composed, that has a `post` name but is in a live form or in no form: only a static form posts to an address, so the name would do nothing. */
 export function strayPosts(
   doc: SiteDocument,

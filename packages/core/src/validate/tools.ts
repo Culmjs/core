@@ -16,6 +16,7 @@ import {
 import type { Registry } from '../registry/index.ts'
 import {
   originsOf,
+  postedFields,
   sharedPostNames,
   strayPosts,
   type Found,
@@ -227,23 +228,19 @@ export function postNameProblems(
         (w.kind === 'instance' && tick([w.overrides, w.set]))
     })
   if (!any) return
-  for (const root of [
-    doc.header,
-    doc.footer,
-    ...doc.pages.map(p => p.root),
-    ...doc.components.map(c => c.root),
-  ])
-    walk(root, w => {
-      if (w.kind === 'field' && FORM_OWN.has(w.props?.post as string))
+  const told = new Set<string>()
+  const strayTold = new Set<string>()
+  const ownTold = new Set<string>()
+  for (const { doc: d, pageId } of pagesOf(doc)) {
+    for (const w of postedFields(d, registry, pageId))
+      if (FORM_OWN.has(w.props?.post as string) && !ownTold.has(w.id)) {
+        ownTold.add(w.id)
         say(
           w,
           `A field cannot post under "${w.props?.post}": the form uses that name itself (its id, its spam trap, or a property its scripts read). Choose another post name.`,
           'props.post',
         )
-    })
-  const told = new Set<string>()
-  const strayTold = new Set<string>()
-  for (const { doc: d, pageId } of pagesOf(doc)) {
+      }
     for (const w of strayPosts(d, registry, pageId))
       if (!strayTold.has(w.id)) {
         strayTold.add(w.id)

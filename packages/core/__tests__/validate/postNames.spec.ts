@@ -138,3 +138,21 @@ test('a post name the form uses itself, or one that shadows a member of the form
     assert.deepEqual(refused(post), ['a'], post)
   assert.deepEqual(refused('phone'), [])
 })
+
+test('a post name the form uses itself is refused when a component use sets it by an override too', () => {
+  const part = comp('card', field('f', { label: 'F' }), { props: [] })
+  const use = n({
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'card',
+    overrides: { f: { props: { post: 'website' } } },
+  })
+  const problems = validateSite(
+    { ...put(form(use)), components: [part] } as never,
+    reg,
+  ).filter(p => p.path === 'props.post')
+  assert.equal(problems.length, 1)
+  assert.match(problems[0]!.message, /cannot post under "website"/)
+})
