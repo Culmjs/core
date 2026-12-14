@@ -9,7 +9,7 @@ import type {
 import type { Problem } from '../document/problems.ts'
 import { isRequired } from '../document/required.ts'
 import { orderedChildren, walk } from '../document/tree.ts'
-import { nodeCanShow } from '../document/visibility.ts'
+import { shownAtLayout } from '../document/visibility.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
@@ -20,7 +20,7 @@ import { rendersButton } from '../compile/elementsText.ts'
 import { tabInfo } from '../document/tabs.ts'
 import { heldFont, type SiteFonts } from '../style/fonts.ts'
 import { withTextStyle } from '../compile/stylesRules.ts'
-import { stylesOf } from '../style/siteStyles.ts'
+import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
 import { unrolledTrees } from './unrolled.ts'
@@ -451,7 +451,17 @@ export function runChecks(input: Input): Finding[] {
     const { headingFont, bodyFont, labelFont } = doc.look
     const said = new Map<string, string[]>()
     // the styles the stylesheet is written from: a site with none has the defaults, whose title and heading set the heading font
-    const styled = { styles: stylesOf(doc) }
+    const pluginColors = input.registry.styles().colors
+    const cleanStyles =
+      doc.styles === undefined
+        ? undefined
+        : checkSiteStyles(
+            doc.styles,
+            pluginColors.length
+              ? new Set(pluginColors.map(c => c.id))
+              : undefined,
+          ).styles
+    const styled = { styles: stylesOf({ styles: cleanStyles, look: doc.look }) }
     const targets = triggerTargets(...trees)
     const read = (
       n: Node,
@@ -1322,7 +1332,7 @@ export function runChecks(input: Input): Finding[] {
   if (layouts.some(x => x.layout === 'desktop')) {
     const read: Node[] = []
     const collect = (w: Node) => {
-      if (!nodeCanShow(w) || w.props?.layer !== undefined) return
+      if (!shownAtLayout(w, 'desktop') || w.props?.layer !== undefined) return
       if (w.kind === 'text' && /^h[1-6]$/.test(String(w.props?.level)))
         read.push(w)
       orderedChildren(w).forEach(collect)
@@ -1387,7 +1397,10 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
       .some(
         a =>
           a.rule === check &&
-          (a.part === undefined || id === `${root.id}.${a.part}`),
+          (a.part === undefined ||
+            (a.part === '$root'
+              ? id === root.id
+              : id === `${root.id}.${a.part}`)),
       )
     if (!hit) return undefined
     if (!asIs.has(root)) asIs.set(root, isAsInserted(registry, root))

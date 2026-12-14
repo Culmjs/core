@@ -7,7 +7,10 @@ import type {
   PluginStyles,
   SiteStyles,
 } from '../document/index.ts'
-import { checkLook, checkSiteStyles } from '../style/index.ts'
+import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
+import { missingRefs, STYLE_ID_RE } from '../style/decl.ts'
+import { isFontRef } from '../style/fonts.ts'
+import { LOOK_KEYS } from '../style/look.ts'
 import type { BlockDef, SettingFn } from './block.ts'
 import { checkDeclaration } from './declaration.ts'
 import type { Declaration } from './declaration.ts'
@@ -248,11 +251,13 @@ export function createRegistry({
     }
   }
 
-  // A plug-in's looks: each passes checkLook, its id starts with the namespace, and the style ids it sets belong to that namespace.
+  // A plug-in's looks: each passes the full Look schema, its id starts with the namespace, and the style ids and shadow colours it names belong to this plug-in's styles.
   function stageLooks(
     p: Plugin,
     plugin: string,
-    namespace: string | undefined,
+    stagedStyles:
+      | { namespace: string; styles: Pick<SiteStyles, 'colors' | 'shadows'> }
+      | undefined,
   ): Map<string, Look> {
     const field: unknown = p.looks
     const add = new Map<string, Look>()
@@ -261,38 +266,96 @@ export function createRegistry({
       throw new Error(`Plug-in "${plugin}": ${why}`)
     }
     if (!Array.isArray(field)) return refuse('its looks must be a list.')
-    if (field.length && namespace === undefined)
+    if (field.length && !stagedStyles)
       return refuse('looks need styles with a namespace.')
-    const prefix = `${namespace}-`
+    const prefix = `${stagedStyles?.namespace}-`
+    const fontOk = (f: unknown) =>
+      isFontRef(f) &&
+      !(f.startsWith('cat:') && !Object.hasOwn(FONTS, f.slice(4)))
     for (const x of structuredClone(field) as unknown[]) {
       if (!isObj(x)) return refuse('a look must be an object.')
       const id = typeof x.id === 'string' ? x.id : ''
       if (!id.startsWith(prefix))
         return refuse(`the look id "${id}" must start with "${prefix}".`)
+      if (id.length <= prefix.length || !STYLE_ID_RE.test(id))
+        return refuse(
+          `the look id "${id}" needs 1 to 32 lowercase letters, digits or hyphens.`,
+        )
       if (looks.has(id) || add.has(id))
         throw new Error(`Duplicate look "${id}".`)
-      const problems = checkLook(x as Look)
-      if (problems.length) return refuse(`look "${id}": ${problems.join(' ')}`)
-      const set = (x as Look).styles
-      for (const s of [...(set?.colors ?? []), ...(set?.shadows ?? [])])
-        if (!s.id.startsWith(prefix))
-          return refuse(
-            `look "${id}" sets "${s.id}", which is outside the namespace "${prefix}".`,
+      const badLook = (why: string) => refuse(`look "${id}": ${why}`)
+      for (const k of Object.keys(x))
+        if (!LOOK_KEYS.has(k))
+          return badLook(
+            `The look has a field this version does not know: ${k.slice(0, 40)}.`,
           )
+      if (
+        typeof x.name !== 'string' ||
+        !x.name.trim() ||
+        x.name.length > 60 ||
+        /[\x00-\x1f\x7f]/.test(x.name)
+      )
+        return badLook('needs a name of up to 60 characters.')
+      if (!fontOk(x.headingFont) || !fontOk(x.bodyFont))
+        return badLook('The look is missing a colour, a font or its corners.')
+      if (x.labelFont !== undefined && !fontOk(x.labelFont))
+        return badLook('The look labelFont uses a font that is invalid.')
+      if (
+        typeof x.corners !== 'number' ||
+        !Number.isFinite(x.corners) ||
+        x.corners < 0 ||
+        x.corners > 200
+      )
+        return badLook('The look corners must be a number from 0 to 200.')
+      if (x.dark !== 'light' && x.dark !== 'dark' && x.dark !== 'auto')
+        return badLook('The look dark scheme must be light, dark or auto.')
+      if (x.custom !== undefined && x.custom !== true)
+        return badLook('The look custom flag must be true.')
+      const problems = checkLook(x as Look)
+      if (problems.length) return badLook(problems.join(' '))
+      const set = (x as Look).styles
+      if (set) {
+        const own = stagedStyles!.styles
+        for (const [list, have] of [
+          [set.colors, own.colors],
+          [set.shadows, own.shadows],
+        ] as const)
+          for (const s of list ?? []) {
+            if (!s.id.startsWith(prefix))
+              return refuse(
+                `look "${id}" sets "${s.id}", which is outside the namespace "${prefix}".`,
+              )
+            if (!have.some(h => h.id === s.id))
+              return refuse(
+                `look "${id}" sets "${s.id}", which it does not declare.`,
+              )
+          }
+        for (const s of set.shadows ?? [])
+          for (const m of missingRefs(
+            { shadow: s.value },
+            { colors: own.colors, shadows: [] },
+          ))
+            return badLook(
+              `The look shadow "${s.id}" uses a ${m} it does not declare.`,
+            )
+      }
       add.set(id, x as Look)
     }
     return add
   }
 
   // A plug-in's check exceptions: known rules that are not class 1, on blocks the plug-in declares.
-  function stageAllow(p: Plugin, plugin: string): PluginAllow[] {
+  function stageAllow(
+    p: Plugin,
+    plugin: string,
+    declared: ReadonlyMap<string, BlockDef>,
+  ): PluginAllow[] {
     const field: unknown = p.allow
     if (field === undefined) return []
     const refuse = (why: string): never => {
       throw new Error(`Plug-in "${plugin}": ${why}`)
     }
     if (!Array.isArray(field)) return refuse('its allow must be a list.')
-    const declared = new Set((p.blocks ?? []).map(x => x.id))
     return field.map(x => {
       if (!isObj(x)) return refuse('an allow entry must be an object.')
       if (Object.keys(x).some(k => !['rule', 'block', 'part'].includes(k)))
@@ -314,10 +377,12 @@ export function createRegistry({
         return refuse(
           `allow names the block "${block}", which it does not declare.`,
         )
-      if (rule === 'contrast' && (block === undefined || part === undefined))
+      if (rule === 'contrast' && (block === undefined || !part?.trim()))
         return refuse('allow "contrast" must name a block and a part.')
       if (part !== undefined && block === undefined)
         return refuse(`allow "${rule}" names a part, which needs a block.`)
+      if (part !== undefined && !part.trim())
+        return refuse(`allow "${rule}" part must not be empty.`)
       return {
         rule: rule as PluginAllow['rule'],
         ...(block !== undefined && { block }),
@@ -347,10 +412,12 @@ export function createRegistry({
         )
       const { name, version } = d
       if (plugins.has(name)) throw new Error(`Duplicate plug-in "${name}".`)
-      // Stage everything first so a refused plug-in registers nothing.
+      // Stage everything first so a refused plug-in registers nothing; read blocks and sources once so getters cannot change between check and hold.
+      const rawBlocks = [...(p.blocks ?? [])]
+      const rawSources = [...(p.sources ?? [])]
       for (const [what, name, guide] of [
-        ...(p.blocks ?? []).map(x => ['Block', x.id, x.guide] as const),
-        ...(p.sources ?? []).map(x => ['Source', x.name, x.guide] as const),
+        ...rawBlocks.map(x => ['Block', x.id, x.guide] as const),
+        ...rawSources.map(x => ['Source', x.name, x.guide] as const),
       ])
         if (
           guide !== undefined &&
@@ -359,7 +426,7 @@ export function createRegistry({
           throw new Error(
             `${what} "${name}" has a guide that is not a string of at most ${GUIDE_MAX} characters.`,
           )
-      for (const { name, fields, key } of p.sources ?? []) {
+      for (const { name, fields, key } of rawSources) {
         if (key === undefined) continue
         const type =
           typeof key === 'string' && isObj(fields) && Object.hasOwn(fields, key)
@@ -373,12 +440,12 @@ export function createRegistry({
       const b = stage(
         'block',
         blocks,
-        (p.blocks ?? []).map(x => [x.id, x]),
+        rawBlocks.map(x => [x.id, x]),
       )
       const s = stage(
         'source',
         sources,
-        (p.sources ?? []).map(x => [x.name, x]),
+        rawSources.map(x => [x.name, x]),
       )
       const r = stage(
         'rule',
@@ -419,8 +486,8 @@ export function createRegistry({
       )
       const script = stageToolScript(p, d)
       const look = stageStyles(p, name)
-      const shipped = stageLooks(p, name, look?.namespace)
-      const allow = stageAllow(p, name)
+      const shipped = stageLooks(p, name, look)
+      const allow = stageAllow(p, name, b)
       plugins.set(name, version)
       allows.set(name, allow)
       for (const id of b.keys()) owners.set(id, name)
@@ -455,7 +522,8 @@ export function createRegistry({
     kinds: () => new Map(kinds),
     settingFn: name => fns.get(name),
     toolScript: () => toolScript,
-    styles: () => ({ colors: [...styleColors], shadows: [...styleShadows] }),
+    styles: () =>
+      structuredClone({ colors: styleColors, shadows: styleShadows }),
     looks: () => structuredClone([...looks.values()]),
     pluginOf: id => owners.get(id),
     allowed: id =>

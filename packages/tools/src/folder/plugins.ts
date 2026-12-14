@@ -68,10 +68,28 @@ const SETTING_TYPES = [
 ]
 const optional = (v: unknown, type: string) =>
   v === undefined || typeof v === type
-const strings = (v: unknown) =>
-  Array.isArray(v) && v.every(x => typeof x === 'string')
+const UNSAFE_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype'])
+const UNSAFE_PATH_FIELDS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'id',
+  'kind',
+  'origin',
+  'component',
+])
+const safeNode = (v: unknown): boolean =>
+  typeof v === 'string' && v !== '' && !UNSAFE_SEGMENTS.has(v)
+const safePath = (v: unknown): boolean => {
+  if (typeof v !== 'string' || v === '') return false
+  const parts = v.split('.')
+  return (
+    !UNSAFE_SEGMENTS.has(parts[0]!) &&
+    parts.slice(1).every(k => !UNSAFE_PATH_FIELDS.has(k))
+  )
+}
 const pathOk = (v: unknown) =>
-  typeof v === 'string' || (strings(v) && (v as unknown[]).length > 0)
+  safePath(v) || (Array.isArray(v) && v.length > 0 && v.every(safePath))
 /** What an action lacks, by the shape core's `Action` and its readers expect; undefined when it is fine. */
 function actionProblem(a: unknown): string | undefined {
   if (!isObj(a)) return 'is an object'
@@ -83,23 +101,32 @@ function actionProblem(a: unknown): string | undefined {
           (isObj(a.as) &&
             ['px', '%', 'ch', 'vh', 'vw'].includes(a.as.unit as string))) &&
         (a.readWhen === undefined ||
-          (isObj(a.readWhen) && typeof a.readWhen.path === 'string'))
+          (isObj(a.readWhen) &&
+            typeof a.readWhen.path === 'string' &&
+            a.readWhen.path !== '' &&
+            !a.readWhen.path.split('.').some(k => UNSAFE_SEGMENTS.has(k))))
         ? undefined
         : 'is a "set" with a "path" (text or a list of text), and "as" and "readWhen" in their shapes'
     case 'choose':
       return isObj(a.options) &&
         typeof a.default === 'string' &&
+        !UNSAFE_SEGMENTS.has(a.default) &&
+        Object.keys(a.options).every(k => !UNSAFE_SEGMENTS.has(k)) &&
         Object.values(a.options).every(
           o =>
             isObj(o) &&
-            (o.write === undefined || isObj(o.write)) &&
-            (o.remove === undefined || strings(o.remove)),
+            (o.write === undefined ||
+              (isObj(o.write) && Object.keys(o.write).every(safePath))) &&
+            (o.remove === undefined ||
+              (Array.isArray(o.remove) && o.remove.every(safePath))),
         )
         ? undefined
         : 'is a "choose" with "options" (each with "write" an object, "remove" a list of text) and a "default"'
     case 'show':
-      return strings(a.nodes) &&
-        (a.when === undefined || strings(a.when)) &&
+      return Array.isArray(a.nodes) &&
+        a.nodes.every(safeNode) &&
+        (a.when === undefined ||
+          (Array.isArray(a.when) && a.when.every(safeNode))) &&
         (a.emptyIs === undefined ||
           a.emptyIs === 'hidden' ||
           a.emptyIs === 'shown')
@@ -124,7 +151,11 @@ function settingProblems(s: Record<string, unknown>): [string, JsonPath][] {
   const need = (ok: boolean, what: string, path: JsonPath) => {
     if (!ok) out.push([what, path])
   }
-  need(typeof s.key === 'string' && s.key !== '', 'a "key"', ['key'])
+  need(
+    typeof s.key === 'string' && s.key !== '' && !UNSAFE_SEGMENTS.has(s.key),
+    'a "key"',
+    ['key'],
+  )
   need(typeof s.label === 'string', 'a "label"', ['label'])
   need(
     SETTING_TYPES.includes(s.type as string),

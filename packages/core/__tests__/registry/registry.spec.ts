@@ -574,4 +574,151 @@ test('an unknown rule, a block the plug-in does not have, a contrast allow witho
     /an allow entry may hold only rule, block and part/,
   )
   refused([{ rule: 'tap-target', block: 3 }], /block and part must be text/)
+  refused(
+    [{ rule: 'contrast', block: 'kit.btn', part: '' }],
+    /allow "contrast" must name a block and a part/,
+  )
+  refused(
+    [{ rule: 'contrast', block: 'kit.btn', part: '   ' }],
+    /allow "contrast" must name a block and a part/,
+  )
+  refused(
+    [{ rule: 'tap-target', block: 'kit.btn', part: '' }],
+    /part must not be empty/,
+  )
+})
+
+test('allow accepts $root as the part for contrast on a block root', () => {
+  const r = createRegistry()
+  r.use(allowing([{ rule: 'contrast', block: 'kit.btn', part: '$root' }]))
+  assert.deepEqual(r.allowed('kit.btn'), [
+    { rule: 'contrast', block: 'kit.btn', part: '$root' },
+  ])
+})
+
+test('stageLooks enforces the full Look schema, declared plug-in style ids, and shadow colour refs', () => {
+  const refused = (looks: unknown[], re: RegExp) => {
+    const r = createRegistry()
+    assert.throws(
+      () =>
+        r.use(
+          plug({
+            name: 'k',
+            styles: {
+              namespace: 'kit',
+              colors: [...kitColors],
+              shadows: [{ id: 'kit-sm', name: 'Sm', value: 'soft' }],
+            },
+            looks: looks as never,
+          }),
+        ),
+      re,
+    )
+    assert.deepEqual(r.plugins(), [])
+    assert.deepEqual(r.looks(), [])
+    assert.deepEqual(r.styles(), { colors: [], shadows: [] })
+  }
+  refused([slate({ id: 'kit-' })], /look id "kit-"/)
+  refused([slate({ id: 'kit-Bad' })], /look id "kit-Bad"/)
+  refused([slate({ id: `kit-${'a'.repeat(30)}` })], /look id/)
+  refused([slate({ name: '' })], /name/)
+  refused([slate({ name: '   ' })], /name/)
+  refused([slate({ name: 'a'.repeat(61) })], /name/)
+  refused([slate({ name: 'Bad\nName' })], /name/)
+  refused([slate({ headingFont: 'bad:font' })], /font/)
+  refused([slate({ bodyFont: 'cat:nonexistent' })], /font/)
+  refused([slate({ labelFont: 'cat:nonexistent' })], /labelFont/)
+  refused([slate({ corners: -1 })], /corners/)
+  refused([slate({ corners: 201 })], /corners/)
+  refused([slate({ corners: NaN })], /corners/)
+  refused([slate({ dark: 'dim' })], /dark scheme/)
+  refused([slate({ custom: false })], /custom flag/)
+  refused([slate({ extraField: 1 })], /field this version does not know/)
+  refused(
+    [
+      slate({
+        styles: { colors: [{ id: 'kit-undeclared', value: '#111111' }] },
+      }),
+    ],
+    /kit-undeclared.*does not declare/,
+  )
+  refused(
+    [slate({ styles: { shadows: [{ id: 'kit-undeclared', value: 'soft' }] } })],
+    /kit-undeclared.*does not declare/,
+  )
+  refused(
+    [
+      slate({
+        styles: {
+          shadows: [
+            {
+              id: 'kit-sm',
+              value: {
+                x: 0,
+                y: 1,
+                blur: 2,
+                spread: 0,
+                color: { style: 'kit-missing' },
+              },
+            },
+          ],
+        },
+      }),
+    ],
+    /colour style "kit-missing"/,
+  )
+})
+
+test('registry.styles() returns a deep copy so mutating entries does not corrupt registry state', () => {
+  const r = createRegistry()
+  r.use(
+    plug({
+      name: 'k',
+      styles: {
+        namespace: 'kit',
+        colors: [...kitColors],
+        shadows: [
+          {
+            id: 'kit-sm',
+            name: 'Small',
+            value: { x: 0, y: 1, blur: 2, spread: 0, color: '#000000' },
+          },
+        ],
+      },
+    }),
+  )
+  const got = r.styles()
+  got.colors[0]!.value = '#ffffff'
+  ;(got.shadows[0]!.value as { blur: number }).blur = 99
+  assert.equal(r.styles().colors[0]!.value, '#e5e5e5')
+  assert.equal((r.styles().shadows[0]!.value as { blur: number }).blur, 2)
+})
+
+test('use reads p.blocks and p.sources once so changing getters cannot bypass validation or desync allow', () => {
+  const reads = { blocks: 0, sources: 0 }
+  const p = plug({
+    name: 'k',
+    allow: [{ rule: 'tap-target', block: 'b1' }],
+  })
+  Object.defineProperty(p, 'blocks', {
+    get: () =>
+      ++reads.blocks === 1
+        ? [blk('b1')]
+        : [{ ...blk('b2'), guide: 'x'.repeat(600) }],
+  })
+  Object.defineProperty(p, 'sources', {
+    get: () =>
+      ++reads.sources === 1 ? [src] : [{ ...src, name: 'bad', key: 'missing' }],
+  })
+  const r = createRegistry()
+  r.use(p)
+  assert.deepEqual(reads, { blocks: 1, sources: 1 })
+  assert.deepEqual(
+    r.blocks().map(x => x.id),
+    ['b1'],
+  )
+  assert.deepEqual(
+    r.sources().map(x => x.name),
+    ['projects'],
+  )
 })

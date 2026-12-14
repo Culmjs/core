@@ -3264,11 +3264,176 @@ test('an observed value that does not read as a number never meets a floor', () 
     true,
   )
   assert.equal(meetsFloor({ check: 'contrast', observed: 3.1 } as never), true)
-  for (const observed of [Infinity, 'Infinity', '0x10', '1e3', [4], NaN])
+  for (const observed of [
+    Infinity,
+    -Infinity,
+    'Infinity',
+    '0x10',
+    '1e3',
+    ' 4 ',
+    '',
+    null,
+    true,
+    false,
+    [4],
+    { valueOf: () => 5 },
+    NaN,
+  ])
     assert.equal(
       meetsFloor({ check: 'contrast', observed } as never),
       false,
       String(observed),
     )
+  for (const observed of [
+    '',
+    null,
+    true,
+    false,
+    'Infinity x Infinity',
+    '23.9 x 30',
+    { toString: () => '36 x 36' },
+  ])
+    assert.equal(
+      meetsFloor({ check: 'tap-target', observed } as never),
+      false,
+      String(observed),
+    )
+  assert.equal(
+    meetsFloor({ check: 'tap-target', observed: '24.5 x 24' } as never),
+    true,
+  )
   assert.equal(meetsFloor({ check: 'overlap', observed: 'x' } as never), true)
+})
+
+test('contrast exception with part "$root" covers the block root itself (and not its children)', () => {
+  const r = pluginsWith([
+    { rule: 'contrast', block: 'kit.btn', part: '$root' },
+    { rule: 'contrast', block: 'kit.card', part: '$root' },
+  ])
+  const btn = inserted(r, 'kit.btn', 'b1')
+  const card = inserted(r, 'kit.card', 'c1')
+  const root = page(btn, card)
+  const f = runWith(r, root, [], {
+    contrast: [
+      contrastRaw('b1'),
+      { ...contrastRaw('b1'), ratio: 2.5 },
+      contrastRaw('c1'),
+      contrastRaw('c1.desc'),
+    ],
+  })
+  const hits = f.filter(x => x.check === 'contrast')
+  assert.deepEqual(
+    hits.map(x => [x.nodes[0], x.observed, x.allowedBy]),
+    [
+      ['b1', 4.3, 'k'],
+      ['b1', 2.5, undefined],
+      ['c1', 4.3, 'k'],
+      ['c1.desc', 4.3, undefined],
+    ],
+  )
+})
+
+test('desktop heading-order ignores phone-only headings hidden on desktop', () => {
+  const phoneOnlyHide: Node = {
+    ...heading('ph1', 'Mobile only', 'h3'),
+    hide: { desktop: true },
+  }
+  const phoneOnlyStyle: Node = {
+    ...heading('ph2', 'Mobile styled', 'h3'),
+    style: { base: { hidden: true }, phone: { hidden: false } },
+  }
+  const root = page(
+    heading('a', 'Title', 'h1'),
+    phoneOnlyHide,
+    phoneOnlyStyle,
+    heading('b', 'Section', 'h2'),
+  )
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 100, 400, 40), { tag: 'h2' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [])
+})
+
+test('runChecks does not throw on malformed doc.styles even when a plug-in ships styles and the site uses a held font', () => {
+  const r = createRegistry()
+  r.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-accent', name: 'Accent', value: '#2244aa' }],
+      shadows: [{ id: 'kit-sm', name: 'Small', value: 'soft' }],
+    },
+  })
+  const compRoot = w('box', 'cr', [heading('t', 'Hi', 'h2')])
+  const root = page(
+    w('instance', 'inst', [], {
+      component: 'c1',
+      overrides: { t: { style: { base: { color: { style: 'kit-accent' } } } } },
+    }),
+  )
+  for (const badStyles of [
+    { colors: [null], text: [null], shadows: [null], space: null },
+    { colors: 'not-array', text: 'bad', shadows: 5 },
+    'invalid',
+  ]) {
+    const doc = {
+      ...docOf(root),
+      fonts: ['cat:inter'],
+      components: [
+        { id: 'c1', name: 'Card', root: compRoot, props: [], variants: [] },
+      ],
+      styles: badStyles,
+    } as unknown as SiteDocument
+    assert.doesNotThrow(() =>
+      run([layout('desktop', 1280, [])], root, { doc, registry: r }),
+    )
+  }
+  // Valid doc.styles referencing a plug-in colour is kept during runChecks/docDesign/unrollEnv
+  const validWithPluginRef = {
+    ...docOf(root),
+    fonts: ['cat:inter'],
+    components: [
+      { id: 'c1', name: 'Card', root: compRoot, props: [], variants: [] },
+    ],
+    styles: {
+      colors: [],
+      text: [
+        {
+          id: 'accent',
+          name: 'Accent',
+          decl: { color: { style: 'kit-accent' } },
+        },
+      ],
+      space: { xs: 4, s: 8, m: 12, l: 20, xl: 32, '2xl': 48 },
+      shadows: [
+        {
+          id: 'ring',
+          name: 'Ring',
+          value: {
+            x: 0,
+            y: 1,
+            blur: 2,
+            spread: 0,
+            color: { style: 'kit-accent' },
+          },
+        },
+      ],
+    },
+  } as unknown as SiteDocument
+  assert.doesNotThrow(() =>
+    run([layout('desktop', 1280, [])], root, {
+      doc: validWithPluginRef,
+      registry: r,
+    }),
+  )
 })
