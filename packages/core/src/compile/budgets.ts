@@ -24,7 +24,7 @@ export const BUDGETS = {
   baseScript: 10_000,
   statesScript: 6_193,
   /** The vendor loader (`_culm/vendors.js`), on every page of a site that names GA4, Tag Manager, Meta Pixel, Fathom or Cloudflare. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
-  vendorsScript: 1_902,
+  vendorsScript: 2_053,
   timelineScript: 8_192,
   gpuHostScript: 9_513,
   /** Inline shader source per page. WASM sizes are enforced at registration. */

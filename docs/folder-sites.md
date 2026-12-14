@@ -88,7 +88,7 @@ A site that names `analytics.vendors` chooses what its visitors see first with `
 
 Plausible and Umami are never asked: their beacon sets no cookie and reads no storage. That is the site's claim, not Culm's.
 
-To let a visitor change their mind, put a button or a text link anywhere on the site (the footer is usual) whose link is `{ "url": "#culm-consent" }`, and call it "Change cookie choice" or the like. Pressing it opens the prompt again. The prompt's words (`consent`, `consentText`, `accept`, `decline`) are English unless a language's `labels` give others. Culm's prompt is a mechanism, not legal advice: what your visitors' law requires is for you to judge. The whole of it, with the policy it sits in, is in [app/policy.md](app/policy.md#consent).
+To let a visitor change their mind, put a button or a text link anywhere on the site (the footer is usual) whose link is `{ "url": "#culm-consent" }`, and call it "Change cookie choice" or the like. Pressing it opens the prompt again. On a site with `consent: "none"` or with no vendor, such a link does nothing. The prompt's words (`consent`, `consentText`, `accept`, `decline`) are English unless a language's `labels` give others. Culm's prompt is a mechanism, not legal advice: what your visitors' law requires is for you to judge. The whole of it, with the policy it sits in, is in [app/policy.md](app/policy.md#consent).
 
 ### `site.json`
 

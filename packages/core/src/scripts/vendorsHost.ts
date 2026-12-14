@@ -105,12 +105,20 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
       go()
     }
   }
+  // while the bar shows, the root keeps its height free below the page and scrolls a focused element in above the bar, not under it (WCAG 2.4.11)
+  const pad = () => {
+    const b = d.querySelector('.s-consent') as HTMLElement | null,
+      v = b && !b.hidden ? b.offsetHeight + 'px' : '',
+      r = d.documentElement.style
+    r.paddingBottom = r.scrollPaddingBottom = v
+  }
   const paint = () => {
     const b = d.querySelector('.s-consent') as HTMLElement | null,
       m = d.querySelector('main') as HTMLElement | null
     if (!b) return
     const f = b.contains(d.activeElement)
     b.hidden = !!c
+    pad()
     // a closed prompt must not leave focus on nothing: it goes to the page, as after a swap
     if (f && c && m) {
       m.setAttribute('tabindex', '-1')
@@ -133,6 +141,7 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
   if (c == 'granted') run()
   paint()
   d.addEventListener('culm:nav', paint)
+  w.addEventListener('resize', pad)
   // the prompt's own buttons, and a link to #culm-consent anywhere on the site: the visitor's way to change their mind
   d.addEventListener('click', (e: J) => {
     const t =

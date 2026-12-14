@@ -549,3 +549,38 @@ test('consent ask never gates Plausible: its page view goes out before any choic
     'only the beacon went out',
   )
 })
+
+test('consent ask: the bar never covers the focused element, its buttons show a focus ring, and the padding goes with the bar', async t => {
+  const { p } = await open(t, GA)
+  await sleep(300)
+  await p.tab()
+  assert.equal(await p.evaluate(`document.activeElement.textContent`), 'Accept')
+  assert.deepEqual(
+    await p.evaluate(
+      `(s=>[s.outlineStyle,s.outlineWidth])(getComputedStyle(document.activeElement))`,
+    ),
+    ['solid', '2px'],
+    'a visible ring, from the base rule',
+  )
+  // a link at the foot of a long page: Tab brings it into view, and it must come to rest above the bar
+  await p.evaluate(
+    `document.querySelector('main').style.minHeight='3000px';const a=document.createElement('a');a.href='#end';a.id='end';a.textContent='End';a.style.cssText='position:absolute;left:0;bottom:0';document.querySelector('.s-site').append(a);window.scrollTo(0,0)`,
+  )
+  for (let i = 0; i < 12; i++) {
+    if (await p.evaluate(`document.activeElement.id==='end'`)) break
+    await p.tab()
+  }
+  assert.equal(await p.evaluate(`document.activeElement.id`), 'end')
+  const [link, bar] = await p.evaluate<number[]>(
+    `[document.activeElement.getBoundingClientRect().bottom,document.querySelector('.s-consent').getBoundingClientRect().top]`,
+  )
+  assert.ok(link <= bar, `the link ends at ${link}, the bar starts at ${bar}`)
+  await accept(p)
+  assert.equal(
+    await p.evaluate(
+      `document.documentElement.style.paddingBottom+document.documentElement.style.scrollPaddingBottom`,
+    ),
+    '',
+    'no padding without the bar',
+  )
+})
