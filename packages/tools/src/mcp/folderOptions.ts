@@ -327,13 +327,15 @@ export async function folderMcpOptionsWith(
         ? {
             identity: idempotency.identity,
             text: JSON.stringify({
+              cut: false,
               revision: h.revision + 1,
               limits: { css },
             }),
           }
         : undefined
       const receiptFor = idempotency
-        ? (revision: number) => JSON.stringify({ revision, limits: { css } })
+        ? (revision: number) =>
+            JSON.stringify({ cut: false, revision, limits: { css } })
         : undefined
       const c = await store.commit('', {
         expected: h.revision,

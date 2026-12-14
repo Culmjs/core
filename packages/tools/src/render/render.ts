@@ -529,13 +529,17 @@ export async function renderImage(
     const seedDoc = emptySite('Frame', baseLook)
     if (env.doc?.styles) seedDoc.styles = env.doc.styles
     if (env.doc?.fonts?.length) seedDoc.fonts = [...env.doc.fonts]
-    if (shipped)
-      for (const f of [
-        shipped.headingFont,
-        shipped.bodyFont,
-        shipped.labelFont,
-      ])
-        if (f && !seedDoc.fonts.includes(f)) seedDoc.fonts.push(f)
+    for (const f of [
+      baseLook.headingFont,
+      baseLook.bodyFont,
+      baseLook.labelFont,
+    ])
+      if (
+        typeof f === 'string' &&
+        /^(?:sys|cat|up):/.test(f) &&
+        !seedDoc.fonts.includes(f as FontRef)
+      )
+        seedDoc.fonts.push(f as FontRef)
 
     // a layout node cannot go out as svg: refuse before anything is fetched
     if (

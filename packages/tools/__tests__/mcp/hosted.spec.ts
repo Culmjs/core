@@ -241,6 +241,16 @@ test('a remote caller is refused every person-only change, each with its rule', 
       { op: 'setAgents', agents: { tools: true } },
     ],
     [
+      'setSite changes consent prompt words',
+      'consent',
+      {
+        op: 'setSite',
+        languages: [
+          { code: 'en', labels: { accept: 'Always allow', decline: 'No' } },
+        ],
+      },
+    ],
+    [
       'setText in a package piece',
       'package',
       { op: 'setText', tree: { component: piece }, id: 'plan', text: 'Free' },
@@ -283,6 +293,7 @@ test('a remote caller is refused every person-only change, each with its rule', 
   assert.deepEqual([...seen].sort(), [
     'agents',
     'backends',
+    'consent',
     'grants',
     'package',
     'protected',

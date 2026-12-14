@@ -30,7 +30,7 @@ import {
 import type { SiteStore } from '@culmjs/core/ops'
 import { openBrowser, type Answer, type Browser, type Page } from './browser.ts'
 import { contrastOf } from './contrast.ts'
-import type { TrackerOptions } from '../folder/trackers.ts'
+import { trackerOptions, type TrackerOptions } from '../folder/trackers.ts'
 import {
   assetUrl,
   decodePathSegments,
@@ -368,7 +368,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       input.files,
       undefined,
       {
-        ...input.trackers,
+        ...trackerOptions(input.trackers ?? {}),
         ...(input.favicon ? { favicon: input.favicon } : {}),
       },
     )
