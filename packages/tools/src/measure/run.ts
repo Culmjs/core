@@ -30,6 +30,7 @@ import {
 import type { SiteStore } from '@culmjs/core/ops'
 import { openBrowser, type Answer, type Browser, type Page } from './browser.ts'
 import { contrastOf } from './contrast.ts'
+import type { TrackerOptions } from '../folder/trackers.ts'
 import {
   assetUrl,
   deploymentPolicy,
@@ -50,6 +51,8 @@ export type MeasureInput = {
   limits?: Limits
   /** The favicon from culm.json, as a file id under assets/. */
   favicon?: string
+  /** The `head` and `analytics` of culm.json, made by `trackerOptions`. */
+  trackers?: TrackerOptions
   revision: number
   /** Page ids; default: every page that is on. */
   pages?: string[]
@@ -390,6 +393,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       icons: input.icons,
       ...(input.limits ? { limits: input.limits } : {}),
       ...(input.favicon ? { favicon: input.favicon } : {}),
+      ...input.trackers,
     }
     const policy = browser
       ? deploymentPolicy(compileSite(doc, compileOptions))

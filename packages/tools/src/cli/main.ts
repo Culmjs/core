@@ -11,6 +11,7 @@ import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { loadFolder } from '../folder/load.ts'
+import { trackerOptions } from '../folder/trackers.ts'
 import { sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
@@ -548,6 +549,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           ...(project?.config.favicon
             ? { favicon: project.config.favicon }
             : {}),
+          ...(project ? { trackers: trackerOptions(project.config) } : {}),
           assets: p => readAsset(cwd, p),
           executable: values.chrome,
           ...(io.browser ? { browser: io.browser } : {}),
@@ -769,6 +771,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           ...(project.config.favicon
             ? { favicon: project.config.favicon }
             : {}),
+          trackers: trackerOptions(project.config),
           assets: p => readAsset(cwd, p),
         }),
       )

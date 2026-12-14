@@ -14,6 +14,7 @@ import {
 import { media, readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
+import { trackerOptions } from '../folder/trackers.ts'
 import { editFile, parseFile } from '../folder/jsonc.ts'
 import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
 import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
@@ -77,6 +78,35 @@ const packageDrift = (
     }
   }
   return undefined
+}
+
+const TRACKER_KEYS = ['analytics', 'head'] as const
+
+/** What a culm.json text says under one key, as a comparable text: comments and layout are not part of it. */
+const saidOf = (
+  text: string | undefined,
+  key: (typeof TRACKER_KEYS)[number],
+) => {
+  const v = text === undefined ? undefined : parseFile(text, 1).value
+  const said = isObj(v) ? v[key] : undefined
+  return said === undefined ? '' : canonicalJson(said)
+}
+
+/**
+ * The first of `analytics` and `head` that a hand edit of culm.json changed since the session began. The compile options were made
+ * from them when it began (`trackerOptions`), so no read or write goes on as if they were still what is served. Like `packageDrift`,
+ * it says to start the server again.
+ */
+const trackerDrift = (began: string | undefined, now: string | undefined) => {
+  const key = TRACKER_KEYS.find(k => saidOf(began, k) !== saidOf(now, k))
+  return key === undefined
+    ? undefined
+    : ({
+        code: 'POLICY_VIOLATION',
+        file: 'culm.json',
+        path: key,
+        message: `The ${key} in culm.json changed after this session began. Nothing was read or written; start the MCP server again (a host builds its options again) to use it.`,
+      } as Problem)
 }
 
 /** The folder's text files and packages as one fingerprint. */
@@ -152,6 +182,11 @@ export async function folderMcpOptionsWith(
   const reads = new WeakMap<SiteDocument, Loaded>()
   const store = await fileStore(cwd, project.registry, {
     onHead(now) {
+      const drift = trackerDrift(
+        loaded.files.find(f => f.path === 'culm.json')?.text,
+        now.files.find(f => f.path === 'culm.json')?.text,
+      )
+      if (drift) return drift
       map = now.map
       data = now.data
       if (now.doc) reads.set(now.doc, now)
@@ -245,6 +280,7 @@ export async function folderMcpOptionsWith(
         data: (read ?? now.loaded).data,
         ...(ceilings ? { limits: ceilings } : {}),
         ...(now.config.favicon ? { favicon: now.config.favicon } : {}),
+        trackers: trackerOptions(now.config),
         held: now.held,
         hashes,
         project: now,

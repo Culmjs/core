@@ -366,7 +366,7 @@ test("the schema holds a tool name to core's grammar", () => {
     assert.equal(named(name), false, JSON.stringify(name))
 })
 
-test('culm.json with only limits, host, images, packages or favicon is validated as culm.json, not rejected or masked by site', () => {
+test('culm.json with only limits, host, images, packages, favicon, analytics or head is validated as culm.json, not rejected or masked by site', () => {
   const ok = check(createRegistry())
   for (const valid of [
     { limits: { css: 32000 } },
@@ -377,6 +377,16 @@ test('culm.json with only limits, host, images, packages or favicon is validated
     { packages: { shop: { trusted: true, sources: { items: 'catalog' } } } },
     { favicon: 'assets/favicon.ico' },
     { favicon: 'assets/brand/mark.svg' },
+    { analytics: { plausible: { domain: 'example.com' } } },
+    {
+      analytics: {
+        umami: { website: '123e4567-e89b-42d3-a456-426614174000', path: '/a' },
+        vendors: { ga4: 'G-ABCD1234', metaPixel: '123456' },
+        widenPolicy: true,
+        consent: 'none',
+      },
+    },
+    { head: [{ meta: { name: 'google-site-verification', content: 'abc' } }] },
   ])
     assert.ok(ok(valid).ok, JSON.stringify(valid))
   for (const invalid of [
@@ -395,6 +405,15 @@ test('culm.json with only limits, host, images, packages or favicon is validated
     { favicon: 'https://example.com/favicon.ico' },
     { favicon: 'assets/favicon.gif' },
     { favicon: 5 },
+    { analytics: { gtag: {} } },
+    { analytics: { plausible: {} } },
+    { analytics: { plausible: { domain: 'a.com', site: 'x' } } },
+    { analytics: { vendors: { ga4: 'UA-1-1' } } },
+    { analytics: { vendors: { hotjar: 'x' } } },
+    { analytics: { consent: 'yes' } },
+    { head: [{ link: { rel: 'canonical' } }] },
+    { head: [{ meta: { name: 'a' } }] },
+    { head: {} },
   ])
     assert.equal(ok(invalid).ok, false, JSON.stringify(invalid))
 })

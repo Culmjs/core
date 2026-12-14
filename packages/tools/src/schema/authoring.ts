@@ -9,6 +9,7 @@ import {
 } from '@culmjs/core'
 import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
+import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
 type Schema = Record<string, unknown>
 
@@ -686,6 +687,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           'features',
           'limits',
           'favicon',
+          'analytics',
+          'head',
           'packages',
           'sourceFile',
           'settings',
@@ -749,6 +752,65 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           type: 'string',
           pattern: '^assets/[^?#%]+\\.(?:ico|svg|png)$',
         },
+        // the trackers a person names: written by hand, never by an operation; `widenPolicy` is the opt-in `vendors` needs
+        analytics: {
+          type: 'object',
+          properties: {
+            plausible: {
+              type: 'object',
+              properties: {
+                domain: { type: 'string' },
+                api: { type: 'string' },
+              },
+              required: ['domain'],
+              additionalProperties: false,
+            },
+            umami: {
+              type: 'object',
+              properties: {
+                website: { type: 'string', pattern: UMAMI_WEBSITE.source },
+                api: { type: 'string' },
+                path: { type: 'string', pattern: UMAMI_PATH.source },
+              },
+              required: ['website'],
+              additionalProperties: false,
+            },
+            vendors: {
+              type: 'object',
+              properties: Object.fromEntries(
+                Object.entries(VENDOR_IDS).map(([k, v]) => [
+                  k,
+                  { type: 'string', pattern: v.pattern.source },
+                ]),
+              ),
+              additionalProperties: false,
+            },
+            widenPolicy: { type: 'boolean' },
+            consent: { enum: ['ask', 'none'] },
+          },
+          additionalProperties: false,
+        },
+        // verification tags for every page's head
+        head: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              meta: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  content: { type: 'string' },
+                },
+                required: ['name', 'content'],
+                additionalProperties: false,
+              },
+            },
+            required: ['meta'],
+            additionalProperties: false,
+          },
+        },
         // a person's word on agents; `tools` is the key of the same name in site.json, never here
         agents: {
           type: 'object',
@@ -782,6 +844,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         { required: ['features'] },
         { required: ['limits'] },
         { required: ['favicon'] },
+        { required: ['analytics'] },
+        { required: ['head'] },
         { required: ['packages'] },
         // site.json has `agents` too: here it tells culm.json only where no key of a site is
         {

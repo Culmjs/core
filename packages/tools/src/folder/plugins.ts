@@ -30,6 +30,7 @@ import { short } from '../packages/facts.ts'
 import { packagePlugin, readPackages, type Packages } from '../packages/read.ts'
 import { setPackages, type PackageState } from '../packages/view.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
+import { readAnalytics, readHead, type TrackerOptions } from './trackers.ts'
 
 /** The files loadPlugins reads, and so owns the problems of: culm.json, the top-level blocks/ and data/ files and the files of islands/. */
 export const readByPlugins = (file: string): boolean =>
@@ -274,7 +275,7 @@ export type ProjectConfig = {
   hostLimits?: HostLimits
   /** The favicon, as the file id under assets/ that compile options take: culm.json's `assets/favicon.ico` is `favicon.ico`. */
   favicon?: string
-}
+} & TrackerOptions // `head` and `analytics`, as read: every caller takes them through `trackerOptions`
 
 /**
  * The one reader of that setting, given the text of culm.json: true only when the whole text parses and holds the literal `true`.
@@ -387,8 +388,18 @@ export async function loadPlugins(
     } else if (!isObj(value))
       bad('INVALID_DOCUMENT', 'culm.json must be an object.')
     else {
-      const { plugins, out, images, features, host, agents, limits, favicon } =
-        value
+      const {
+        plugins,
+        out,
+        images,
+        features,
+        host,
+        agents,
+        limits,
+        favicon,
+        analytics,
+        head,
+      } = value
       if (agents !== undefined) {
         if (
           isObj(agents) &&
@@ -491,6 +502,17 @@ export async function loadPlugins(
             '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".',
             ['favicon'],
           )
+      }
+      // every key of these two is judged, none is dropped; the compile step judges the head tags again
+      if (analytics !== undefined) {
+        const read = readAnalytics(analytics, (m, p) =>
+          bad('INVALID_DOCUMENT', m, p),
+        )
+        if (read) config.analytics = read
+      }
+      if (head !== undefined) {
+        const read = readHead(head, (m, p) => bad('INVALID_DOCUMENT', m, p))
+        if (read) config.head = read
       }
       if (images !== undefined) {
         if (!isObj(images))

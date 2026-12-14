@@ -1103,3 +1103,253 @@ test("a code plug-in's allow, styles and looks reach the registry through the lo
     rmSync(dir, { recursive: true })
   }
 })
+
+// culm.json `analytics` and `head` (beta.9 Task 9.15): every key and value is judged, none is dropped
+const readTrackers = async (json: unknown) => {
+  const dir = project()
+  try {
+    const r = await loadPlugins(
+      dir,
+      files({
+        'culm.json': JSON.stringify({ plugins: [], ...(json as object) }),
+      }),
+    )
+    return { config: r.config, problems: r.problems }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+}
+
+test('analytics is read whole, with the documented defaults, and head becomes meta tags', async () => {
+  const uuid = '123e4567-e89b-42d3-a456-426614174000'
+  const r = await readTrackers({
+    analytics: {
+      plausible: { domain: 'example.com' },
+      umami: { website: uuid },
+      vendors: {
+        ga4: 'G-ABC1234567',
+        gtm: 'GTM-ABCD123',
+        metaPixel: '123456789012345',
+        fathom: 'ABCDEFGH',
+        cloudflare: 'a'.repeat(32),
+      },
+      widenPolicy: true,
+    },
+    head: [
+      { meta: { name: 'google-site-verification', content: 'abc123' } },
+      { meta: { name: 'p:domain_verify', content: 'zz' } },
+    ],
+  })
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.config.analytics, {
+    plausible: { domain: 'example.com', api: 'https://plausible.io' },
+    umami: {
+      website: uuid,
+      api: 'https://gateway.umami.is',
+      path: '/api/send',
+    },
+    vendors: {
+      ga4: 'G-ABC1234567',
+      gtm: 'GTM-ABCD123',
+      metaPixel: '123456789012345',
+      fathom: 'ABCDEFGH',
+      cloudflare: 'a'.repeat(32),
+    },
+    widenPolicy: true,
+    consent: 'ask',
+  })
+  assert.deepEqual(r.config.head, [
+    {
+      tag: 'meta',
+      attrs: { name: 'google-site-verification', content: 'abc123' },
+    },
+    { tag: 'meta', attrs: { name: 'p:domain_verify', content: 'zz' } },
+  ])
+  const own = await readTrackers({
+    analytics: {
+      plausible: { domain: 'example.com', api: 'http://localhost:8000' },
+      umami: { website: uuid, api: 'https://u.example.com', path: '/a/b-c' },
+      consent: 'none',
+    },
+  })
+  assert.deepEqual(own.problems, [])
+  assert.deepEqual(own.config.analytics, {
+    plausible: { domain: 'example.com', api: 'http://localhost:8000' },
+    umami: { website: uuid, api: 'https://u.example.com', path: '/a/b-c' },
+    consent: 'none',
+  })
+  // nothing set: nothing carried
+  const none = await readTrackers({ analytics: {}, head: [] })
+  assert.deepEqual(none.problems, [])
+  assert.equal(none.config.analytics, undefined)
+  assert.equal(none.config.head, undefined)
+})
+
+test('every ID pattern is held, and each refusal is a sentence at the located key', async () => {
+  const bad: [string[], unknown, string][] = [
+    [['vendors', 'ga4'], 'UA-12345-1', 'analytics.vendors.ga4'],
+    [['vendors', 'ga4'], 'g-abcd1234', 'analytics.vendors.ga4'],
+    [['vendors', 'ga4'], 'G-AB', 'analytics.vendors.ga4'],
+    [['vendors', 'gtm'], 'GTM-', 'analytics.vendors.gtm'],
+    [['vendors', 'gtm'], 'G-ABCD1234', 'analytics.vendors.gtm'],
+    [['vendors', 'metaPixel'], '12345', 'analytics.vendors.metaPixel'],
+    [['vendors', 'metaPixel'], 1234567890, 'analytics.vendors.metaPixel'],
+    [['vendors', 'metaPixel'], '12ab56', 'analytics.vendors.metaPixel'],
+    [['vendors', 'fathom'], 'abcdefgh', 'analytics.vendors.fathom'],
+    [['vendors', 'fathom'], 'ABC', 'analytics.vendors.fathom'],
+    [['vendors', 'cloudflare'], 'a'.repeat(31), 'analytics.vendors.cloudflare'],
+    [['vendors', 'cloudflare'], 'A'.repeat(32), 'analytics.vendors.cloudflare'],
+    [['umami', 'website'], 'not-a-uuid', 'analytics.umami.website'],
+    [
+      ['plausible', 'domain'],
+      'https://example.com',
+      'analytics.plausible.domain',
+    ],
+    [['plausible', 'domain'], 'Example.com/path', 'analytics.plausible.domain'],
+    [['plausible', 'domain'], '', 'analytics.plausible.domain'],
+    [['plausible', 'api'], 'http://example.com', 'analytics.plausible.api'],
+    [
+      ['plausible', 'api'],
+      'https://stats.example.com/',
+      'analytics.plausible.api',
+    ],
+    [
+      ['plausible', 'api'],
+      'https://stats.example.com/x',
+      'analytics.plausible.api',
+    ],
+    [['plausible', 'api'], 'https://*.example.com', 'analytics.plausible.api'],
+    [['umami', 'api'], 'ftp://u.example.com', 'analytics.umami.api'],
+    [['umami', 'path'], 'api/send', 'analytics.umami.path'],
+    [['umami', 'path'], '/api//send', 'analytics.umami.path'],
+    [['umami', 'path'], '/api/send?x=1', 'analytics.umami.path'],
+    [['umami', 'path'], '/' + 'a'.repeat(64), 'analytics.umami.path'],
+    [['consent'], 'yes', 'analytics.consent'],
+    [['consent'], true, 'analytics.consent'],
+    [['widenPolicy'], 'yes', 'analytics.widenPolicy'],
+  ]
+  const uuid = '123e4567-e89b-42d3-a456-426614174000'
+  for (const [path, value, key] of bad) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const analytics: Record<string, any> = {
+      umami: { website: uuid },
+      plausible: { domain: 'example.com' },
+      widenPolicy: true,
+    }
+    let at = analytics
+    for (const k of path.slice(0, -1)) at = at[k] ??= {}
+    at[path.at(-1)!] = value
+    const r = await readTrackers({ analytics })
+    assert.equal(r.problems.length, 1, `${key}=${JSON.stringify(value)}`)
+    const p = r.problems[0]!
+    assert.equal(p.file, 'culm.json')
+    assert.ok(p.line, `${key} is located`)
+    assert.ok(p.message.includes(key), p.message)
+    assert.match(p.message, /^["A-Z].*[.]$/s, p.message)
+    assert.equal(r.config.analytics, undefined, key)
+  }
+  // the edges that are accepted
+  for (const analytics of [
+    { vendors: { ga4: 'G-ABCD' }, widenPolicy: true },
+    { vendors: { gtm: 'GTM-ABCDEFGHIJKL' }, widenPolicy: true },
+    { vendors: { metaPixel: '123456' }, widenPolicy: true },
+    { vendors: { fathom: 'ABCD' }, widenPolicy: true },
+    { plausible: { domain: 'localhost' } },
+    { plausible: { domain: 'a.b-c.example.co.uk', api: 'http://localhost' } },
+  ])
+    assert.deepEqual(
+      (await readTrackers({ analytics })).problems,
+      [],
+      JSON.stringify(analytics),
+    )
+})
+
+test('analytics judges every key: an unknown key, a wrong shape and a vendors list without widenPolicy are located problems', async () => {
+  const cases: [unknown, string][] = [
+    [{ analytics: [] }, 'analytics'],
+    [{ analytics: { gtag: {} } }, 'analytics.gtag'],
+    [
+      { analytics: { plausible: { domain: 'a.com', site: 'x' } } },
+      'analytics.plausible.site',
+    ],
+    [{ analytics: { plausible: {} } }, 'analytics.plausible.domain'],
+    [{ analytics: { plausible: 'a.com' } }, 'analytics.plausible'],
+    [
+      { analytics: { umami: { api: 'https://u.example.com' } } },
+      'analytics.umami.website',
+    ],
+    [
+      {
+        analytics: {
+          umami: { website: '123e4567-e89b-42d3-a456-426614174000', extra: 1 },
+        },
+      },
+      'analytics.umami.extra',
+    ],
+    [
+      { analytics: { vendors: { hotjar: 'x' }, widenPolicy: true } },
+      'analytics.vendors.hotjar',
+    ],
+    [{ analytics: { vendors: [] } }, 'analytics.vendors'],
+    [{ analytics: { vendors: { ga4: 'G-ABCD1234' } } }, 'analytics.vendors'],
+    [
+      { analytics: { vendors: { ga4: 'G-ABCD1234' }, widenPolicy: false } },
+      'analytics.vendors',
+    ],
+  ]
+  for (const [json, key] of cases) {
+    const r = await readTrackers(json)
+    assert.equal(r.problems.length, 1, JSON.stringify(json))
+    assert.ok(r.problems[0]!.line, key)
+    assert.ok(r.problems[0]!.message.includes(key), r.problems[0]!.message)
+    assert.equal(r.problems[0]!.file, 'culm.json')
+  }
+  // the opt-in says what it does and what to write
+  const open = await readTrackers({
+    analytics: { vendors: { ga4: 'G-ABCD1234' } },
+  })
+  assert.match(open.problems[0]!.message, /widenPolicy/)
+  assert.match(open.problems[0]!.message, /remove/i)
+})
+
+test('head takes meta tags only: a link, a script, an unknown key or a wrong shape is refused with a sentence at its place', async () => {
+  const cases: [unknown, string][] = [
+    [{ head: {} }, 'head'],
+    [{ head: ['x'] }, 'head[0]'],
+    [
+      { head: [{ link: { rel: 'canonical', href: 'https://a.com/' } }] },
+      'head[0].link',
+    ],
+    [{ head: [{ script: { src: 'https://a.com/x.js' } }] }, 'head[0].script'],
+    [
+      { head: [{ meta: { name: 'a', content: 'b' }, link: {} }] },
+      'head[0].link',
+    ],
+    [{ head: [{}] }, 'head[0].meta'],
+    [{ head: [{ meta: 'x' }] }, 'head[0].meta'],
+    [{ head: [{ meta: { name: 'a' } }] }, 'head[0].meta.content'],
+    [{ head: [{ meta: { content: 'a' } }] }, 'head[0].meta.name'],
+    [
+      {
+        head: [{ meta: { name: 'a', content: 'b', 'http-equiv': 'refresh' } }],
+      },
+      'head[0].meta.http-equiv',
+    ],
+    [{ head: [{ meta: { name: 'a', content: 5 } }] }, 'head[0].meta.content'],
+    [{ head: [{ meta: { name: 'a b', content: 'x' } }] }, 'head[0].meta.name'],
+    [
+      { head: [{ meta: { name: 'a', content: 'x\ny' } }] },
+      'head[0].meta.content',
+    ],
+  ]
+  for (const [json, key] of cases) {
+    const r = await readTrackers(json)
+    assert.equal(r.problems.length, 1, JSON.stringify(json))
+    assert.ok(r.problems[0]!.line, key)
+    assert.ok(r.problems[0]!.message.includes(key), r.problems[0]!.message)
+    assert.match(r.problems[0]!.message, /^["A-Z].*[.]$/s)
+    assert.equal(r.config.head, undefined)
+  }
+  const link = await readTrackers({ head: [{ link: { rel: 'canonical' } }] })
+  assert.match(link.problems[0]!.message, /only a "meta"/)
+})

@@ -18,6 +18,7 @@ import { fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
+import { trackerOptions } from '../folder/trackers.ts'
 import { packagesOf } from '../packages/view.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { MIME, mediaAddresses, NO_SCRIPTS } from '../shared.ts'
@@ -138,6 +139,7 @@ export async function startDev(
           ...(project.config.favicon
             ? { favicon: project.config.favicon }
             : {}),
+          ...trackerOptions(project.config),
         })
         found = [
           ...slugProblems(loaded.doc, loaded),

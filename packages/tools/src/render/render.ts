@@ -43,6 +43,7 @@ import { plan } from '@culmjs/core/ops'
 import { inside, readAsset } from '../folder/files.ts'
 import { fetchFor } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
+import type { TrackerOptions } from '../folder/trackers.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { buildRequest } from '../jsx/batch.ts'
 import { previewOps } from '../jsx/write.ts'
@@ -109,6 +110,8 @@ export type RenderEnv = {
   limits?: Limits
   /** The favicon from culm.json, as a file id under assets/. */
   favicon?: string
+  /** The `head` and `analytics` of culm.json, made by `trackerOptions`. */
+  trackers?: TrackerOptions
   assets?(path: string): Promise<Uint8Array | undefined>
   browser?: Browser
   executable?: string
@@ -610,6 +613,7 @@ export async function renderImage(
         ...(icons ? { icons } : {}),
         ...(env.limits ? { limits: env.limits } : {}),
         ...(env.favicon ? { favicon: env.favicon } : {}),
+        ...env.trackers,
       },
     )
     if (!frame.ok) return { ok: false, problems: frame.problems }
@@ -719,6 +723,7 @@ export async function renderImage(
           ...(icons ? { icons } : {}),
           ...(env.limits ? { limits: env.limits } : {}),
           ...(env.favicon ? { favicon: env.favicon } : {}),
+          ...env.trackers,
         },
       )
       if (!frame.ok)
@@ -766,6 +771,7 @@ export async function renderImage(
       ...(icons ? { icons } : {}),
       ...(env.limits ? { limits: env.limits } : {}),
       ...(env.favicon ? { favicon: env.favicon } : {}),
+      ...env.trackers,
     })
     if (!compiled.ok) return { ok: false, problems: compiled.problems }
     html = compiled.html

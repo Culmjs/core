@@ -1,5 +1,6 @@
 import type { Data, Limits, SiteDocument } from '@culmjs/core'
 import type { Project } from '../folder/project.ts'
+import type { TrackerOptions } from '../folder/trackers.ts'
 
 /**
  * One read of a folder for one request: the head's document and rows, the ceilings that revision was judged with, and the files,
@@ -11,6 +12,8 @@ export type FolderSnapshot = {
   data: Data
   limits?: Limits
   favicon?: string
+  /** The `head` and `analytics` of culm.json as the project reads them now. */
+  trackers?: TrackerOptions
   held: Project['held']
   /** `assets/` and `fonts/` with the SHA-256 of each, as `culm build` hashes them. */
   hashes: { path: string; sha256: string }[]

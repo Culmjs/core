@@ -33,6 +33,7 @@ import { withFolderLock } from '../folder/store.ts'
 import type { Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
+import { trackerOptions } from '../folder/trackers.ts'
 import { LOCK_FILE } from '../packages/lock.ts'
 import { fileHashes as packageHashes } from '../packages/facts.ts'
 import { readPackages } from '../packages/read.ts'
@@ -118,6 +119,7 @@ const siteOptions = (
   icons: project.held.icons,
   ...(project.config.limits ? { limits: project.config.limits } : {}),
   ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
+  ...trackerOptions(project.config),
 })
 
 // Reserve the same source directory names on all platforms, including when

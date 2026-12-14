@@ -74,6 +74,7 @@ import {
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
 import type { readHeld } from '../folder/held.ts'
+import type { TrackerOptions } from '../folder/trackers.ts'
 import { checkSpec, forAgent, type Added } from '../packages/add.ts'
 import { agentFacts } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
@@ -134,6 +135,8 @@ export type McpOptions = {
   >
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
+  /** Folder sites: the `head` and `analytics` of culm.json, made by `trackerOptions`. */
+  trackers?: TrackerOptions
   /** Absent: `build` returns UNSUPPORTED_CAPABILITY. Given the request's snapshot, it builds that. */
   build?(
     s?: FolderSnapshot,
@@ -1747,6 +1750,7 @@ export function createMcpServer(o: McpOptions): Server {
         if (unheld?.length) return fail(unheld)
         const limits = s ? s.limits : await limitsOf(h.revision)
         const favicon = s ? s.favicon : o.favicon
+        const trackers = s ? s.trackers : o.trackers
         const input = {
           registry,
           data: s ? s.data : o.data,
@@ -1764,6 +1768,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(held ? held : {}),
           ...(limits ? { limits } : {}),
           ...(favicon ? { favicon } : {}),
+          ...(trackers ? { trackers } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
         }
         const m =
@@ -1945,6 +1950,7 @@ export function createMcpServer(o: McpOptions): Server {
           ? await limitsOf(h.revision)
           : o.limits
       const favicon = s ? s.favicon : o.favicon
+      const trackers = s ? s.trackers : o.trackers
       const res = await renderImage(
         {
           ...(a.out !== undefined ? { out: a.out as string } : {}),
@@ -1975,6 +1981,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
           ...(limits ? { limits } : {}),
           ...(favicon ? { favicon } : {}),
+          ...(trackers ? { trackers } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
