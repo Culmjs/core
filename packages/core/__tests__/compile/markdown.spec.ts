@@ -339,6 +339,20 @@ test('writeMarkdown skips an element with the hidden attribute', () => {
   )
 })
 
+test('writeMarkdown leaves out the skip link, which points at an anchor Markdown does not have', () => {
+  assert.equal(
+    write(
+      el(
+        'div',
+        null,
+        el('a', { class: 's-skip', href: '#main' }, 'Skip to main content'),
+        el('p', null, 'shown'),
+      ),
+    ),
+    '# T\n\nshown\n',
+  )
+})
+
 test('writeMarkdown leaves out a hidden list row', () => {
   assert.equal(
     write(

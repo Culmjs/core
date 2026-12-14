@@ -6,6 +6,7 @@ import {
   compileSubtree,
 } from '../../src/compile/index.ts'
 import { byteLength } from '../../src/compile/budgets.ts'
+import { SKIP_CSS } from '../../src/style/baseCss.ts'
 import type { CompileOptions } from '../../src/compile/index.ts'
 import type { KindSpec, Node, SiteDocument } from '../../src/document/index.ts'
 import {
@@ -147,6 +148,24 @@ test('a header menu hidden at every width, or inside a hidden block, gives no sk
     style: { base: { hidden: true }, phone: { hidden: false } },
   }
   assert.ok(page(asHeader(phone)).html.includes('s-skip'), 'shown on a phone')
+})
+
+test('the skip rule does not count against the css limit; a page over it without the rule is still refused', () => {
+  const doc = headed('menu')
+  const withRule = page(doc).stats!.styleBytes
+  const rule = byteLength(SKIP_CSS)
+  const refused = (css: number) =>
+    page(doc, { limits: { css } }).problems.filter(p => p.path === 'css')
+  // over the limit with the rule, under it without
+  assert.deepEqual(refused(withRule - 1), [])
+  assert.deepEqual(refused(withRule - rule), [])
+  assert.equal(
+    page(doc, { limits: { css: withRule - 1 } }).stats!.styleBytes,
+    withRule,
+    'the size reported still holds the rule',
+  )
+  // over the limit without the rule
+  assert.equal(refused(withRule - rule - 1).length, 1)
 })
 
 test('the skip link is absent in the editor mode', () => {

@@ -12,7 +12,7 @@ import { isListTool } from '../document/listTools.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { BASE_GROUPS, baseCss } from '../style/baseCss.ts'
+import { BASE_GROUPS, SKIP_CSS, baseCss } from '../style/baseCss.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
@@ -1078,6 +1078,7 @@ export function build(
   const stats: PageStats = {
     bytes: byteLength(html),
     styleBytes: byteLength(css),
+    ...(css.includes(SKIP_CSS) && { styleExempt: byteLength(SKIP_CSS) }),
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
@@ -1121,6 +1122,7 @@ export function build(
   if (twin)
     Object.assign(stats, {
       styleBytes: twin.stats.styleBytes,
+      styleExempt: twin.stats.styleExempt,
       scriptBytes: twin.stats.scriptBytes,
       elements: twin.stats.elements,
     })

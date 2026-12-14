@@ -37,6 +37,8 @@ export type Limits = { css?: number | false }
 export type PageStats = {
   bytes: number
   styleBytes: number
+  /** Bytes of `styleBytes` the `css` limit does not count: the skip link's rule, which Culm adds for accessibility. */
+  styleExempt?: number
   scriptBytes: {
     base: number
     states: number
@@ -126,7 +128,10 @@ export function checkBudgets(
         ? registry.limits[key]
         : BUDGETS[key]
   return measured
-    .filter(([key, n]) => n > ceiling(key))
+    .filter(
+      ([key, n]) =>
+        n - (key === 'css' ? (stats.styleExempt ?? 0) : 0) > ceiling(key),
+    )
     .map(([key, n]) => ({
       code: 'RESOURCE_LIMIT_EXCEEDED',
       path: key,
