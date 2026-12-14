@@ -1200,12 +1200,12 @@ test('a date is an input of type date; a number and a date take their bounds, an
   assert.ok(!html(n('f', 'field', { input: 'text', min: 3 })).includes('min='))
 })
 
-test('a live form keeps a radio group together under its key, and every other control loses its name', () => {
+test('a live form keeps a radio group together under r-<key> (never clobbering form members), and every other control loses its name', () => {
   const radio = n('r', 'field', {
     name: 'subject',
     input: 'radio',
     options: opts,
-    key: 'size',
+    key: 'querySelector',
   })
   const text = n('t', 'field', { name: 'name', key: 'who' })
   const out = html(
@@ -1213,11 +1213,12 @@ test('a live form keeps a radio group together under its key, and every other co
   )
   assert.equal(
     out.match(
-      /<input[^>]*type="radio"[^>]*name="size"|name="size"[^>]*type="radio"/g,
+      /<input[^>]*type="radio"[^>]*name="r-querySelector"|name="r-querySelector"[^>]*type="radio"/g,
     )?.length,
     2,
   )
-  assert.ok(!/name="subject"|name="who"/.test(out))
+  assert.equal(out.match(/data-key="querySelector"/g)?.length, 2)
+  assert.ok(!/name="querySelector"|name="subject"|name="who"/.test(out))
 })
 
 test('a live form gives each radio group with no key a name of its own, so two groups stay apart', () => {
