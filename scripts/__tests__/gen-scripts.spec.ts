@@ -38,6 +38,11 @@ import {
   NAV_INTEGRITY,
   ISLANDS_SCRIPT,
   ISLANDS_INTEGRITY,
+  BEACON_SCRIPT,
+  VENDORS_SCRIPT,
+  SCHEME_SCRIPT,
+  TOOLS_SCRIPT,
+  POINTER_SCRIPT,
   FRAME_SCRIPT,
   INLINE_HASHES,
 } from '../../packages/core/src/scripts/scriptsMin.ts'
@@ -175,6 +180,8 @@ test('each script is within its ceiling, all appendices included', () => {
   assert.ok(byteLength(TIMELINE_SCRIPT) <= 8_192)
   assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 21_097)
   assert.ok(byteLength(GPU_HOST_SCRIPT) <= BUDGETS.gpuHostScript)
+  assert.ok(byteLength(BEACON_SCRIPT) <= BUDGETS.beaconScript)
+  assert.ok(byteLength(VENDORS_SCRIPT) <= BUDGETS.vendorsScript)
 })
 
 test('the production GPU executable is already ES2017', () => {
@@ -385,6 +392,11 @@ test('the premises of the nav script hold: no other shipped script has the email
     PLAYBACK_TIMELINE_SCRIPT,
     GPU_LOADER_SCRIPT,
     LIVE_SCRIPT,
+    SCHEME_SCRIPT,
+    BEACON_SCRIPT,
+    VENDORS_SCRIPT,
+    TOOLS_SCRIPT,
+    POINTER_SCRIPT,
   }))
     assert.ok(!text.includes(mark), name)
   // the harness sees a listener on the page, and one on an element
@@ -421,7 +433,7 @@ test('probeMin.ts is current', () => {
 test('PROBE_SCRIPT is one function expression', () =>
   assert.equal(typeof new Function(`return (${PROBE_SCRIPT})`)(), 'function'))
 
-test('mount.js is up to date, self-contained, parses no markup and is at most 10,665 bytes', t => {
+test('mount.js is up to date, self-contained, parses no markup and is at most 11,704 bytes', t => {
   const text = readFileSync(
     new URL('../../packages/surface/src/mount.js', import.meta.url),
     'utf8',
@@ -429,8 +441,8 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 10
   assert.equal(text, renderMount(), 'run `npm run gen:scripts`')
   const bytes = Buffer.byteLength(text)
   t.diagnostic(`mount.js: ${bytes} bytes`)
-  // 0.0.1-beta.9: 10,000 to 10,665 (R03 one state write, tab keys, roving tabindex, modified keys left to the browser; owner ruling 2026-12-13): the states script it carries grew by 670 and the mount allows `tabindex`, lets the script ask for `[role=tablist]` and passes `getComputedStyle`
-  assert.ok(bytes <= 10_665, `${bytes} bytes`)
+  // 0.0.1-beta.9: 10,000 to 10,665 (R03) then to 11,704 (audit fixes S4, S5, S21, B17, B27): prototype-safe form calls, patch.fonts CSSFontFaceRule & src URL validation before outer adoption, file: goTo guard, visible/enabled tablist stop + Shift + Escape targeting, and focusout containment
+  assert.ok(bytes <= 11_704, `${bytes} bytes`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
   assert.match(text, /export\s*\{[^}]*\bmountSurface\s*\}/)
   assert.match(text, /scrollIntoView/) // the states script is in the bundle
@@ -440,7 +452,7 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 10
   )
 })
 
-test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 11,942 bytes', async t => {
+test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 12,985 bytes', async t => {
   assert.equal(
     readFileSync(
       new URL('../../packages/surface/src/frameSource.ts', import.meta.url),
@@ -457,8 +469,8 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
   const { MCP_APPS_ACTION_TOOL } =
     await import('../../packages/surface/src/mcpApps.ts')
   assert.ok(FRAME_SOURCE.includes(`"${MCP_APPS_ACTION_TOOL}"`))
-  // 0.0.1-beta.9: 11,200 to 11,942 (R03 one state write, tab keys, roving tabindex, modified keys left to the browser; owner ruling 2026-12-13): the states script it carries grew by 670 and the mount it carries gained `tabindex`, the tab list selector and `getComputedStyle`
-  assert.ok(bytes <= 11_942, `${bytes} bytes`)
+  // 0.0.1-beta.9: 11,200 to 11,942 (R03) then to 12,985 (audit fixes S4, S5, S21, B17, B27): carries the hardened mountSurface and statesHost bundle
+  assert.ok(bytes <= 12_985, `${bytes} bytes`)
   assert.match(FRAME_SOURCE, /^<!doctype html><meta charset=utf-8><title>/)
   // one inline module, no other script, nothing fetched
   assert.equal(FRAME_SOURCE.match(/<script/gi)?.length, 1)

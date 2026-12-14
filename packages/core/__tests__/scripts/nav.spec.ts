@@ -45,6 +45,15 @@ class El {
   get type() {
     return this.attrs.get('type') ?? ''
   }
+  get dataset(): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const [k, v] of this.attrs)
+      if (k.startsWith('data-'))
+        out[
+          k.slice(5).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
+        ] = v
+    return out
+  }
   get textContent() {
     return this.text
   }
@@ -176,6 +185,14 @@ type Spec = {
   code?: string
   /** `<script src>` files under `_culm/`. */
   files?: string[]
+  /** Extra `<script>` tags with arbitrary attributes (e.g. tracker `data-*`). */
+  scripts?: Record<string, string>[]
+  /** Omit `.s-site` from the document body. */
+  noSite?: boolean
+  /** Omit `<style>` from the document head. */
+  noStyle?: boolean
+  /** Vendor/island `<style>` prepended before Culm's `<style>`. */
+  prependStyle?: string
   /** The policy `<meta>` content. */
   policy?: string
   /** `#culm-live`'s config text. */
@@ -197,7 +214,10 @@ const SITE = (s: Spec, tag = 'main') =>
   ])
 function page(s: Spec): Doc {
   const head = new El('head', {}, [
-    new El('style', {}, [], s.style ?? ''),
+    ...(s.prependStyle === undefined
+      ? []
+      : [new El('style', {}, [], s.prependStyle)]),
+    ...(s.noStyle ? [] : [new El('style', {}, [], s.style ?? '')]),
     ...(s.policy === undefined
       ? []
       : [
@@ -208,7 +228,7 @@ function page(s: Spec): Doc {
         ]),
   ])
   const body = new El('body', {}, [
-    SITE(s),
+    ...(s.noSite ? [] : [SITE(s)]),
     ...(s.code === undefined ? [] : [new El('script', {}, [], s.code)]),
     ...(s.live === undefined
       ? []
@@ -221,6 +241,7 @@ function page(s: Spec): Doc {
           ),
         ]),
     ...(s.files ?? []).map(f => new El('script', { src: '/_culm/' + f })),
+    ...(s.scripts ?? []).map(a => new El('script', a)),
   ])
   const html = new El(
     'html',
@@ -249,6 +270,7 @@ function rig(
   o: {
     exec?: (text: string, d: Doc) => void
     vt?: boolean
+    vtReject?: boolean
     reduced?: boolean
   } = {},
 ) {
@@ -256,6 +278,7 @@ function rig(
   const parsed = new Map<string, Doc>()
   const log: string[] = []
   const assigned: string[] = []
+  const replacedLoc: string[] = []
   const pushed: string[] = []
   // the title the document held when each push happened, and what each culm:nav found when it was dispatched
   const titleAtPush: string[] = []
@@ -287,6 +310,7 @@ function rig(
       return at.origin
     },
     assign: (u: string) => assigned.push(u),
+    replace: (u: string) => replacedLoc.push(u),
   }
   exec = text => {
     ran.push(text)
@@ -348,8 +372,22 @@ function rig(
       f: () => void,
     ) => {
       d.vt++
-      f()
-      return { updateCallbackDone: Promise.resolve() }
+      let updateCallbackDone: Promise<void>
+      try {
+        f()
+        updateCallbackDone = Promise.resolve()
+      } catch (err) {
+        updateCallbackDone = Promise.reject(err)
+      }
+      return {
+        ready: o.vtReject
+          ? Promise.reject(new Error('skipped'))
+          : Promise.resolve(),
+        finished: o.vtReject
+          ? Promise.reject(new Error('skipped'))
+          : Promise.resolve(),
+        updateCallbackDone,
+      }
     }
   ;(d as unknown as Record<string, unknown>).dispatchEvent = (e: Event) => {
     if (e.type === 'culm:nav')
@@ -367,6 +405,7 @@ function rig(
     w,
     log,
     assigned,
+    replacedLoc,
     pushed,
     titleAtPush,
     textAtPush,
@@ -563,7 +602,9 @@ test('uses a view transition where the browser has one', async () => {
   await flush()
   assert.equal(r.d.vt, 1)
   assert.equal(text(r.d), 'about text')
-  assert.deepEqual(r.pushed.length, 1)
+  assert.equal(r.pushed.length, 1)
+  assert.deepEqual(r.assigned, [])
+  assert.deepEqual(r.replacedLoc, [])
 })
 
 test('no view transition for a visitor who asks for less motion', async () => {
@@ -1026,4 +1067,201 @@ test('a throwing inline script still restores document.addEventListener', async 
   r.click(r.link('/b/'))
   await flush()
   assert.equal(Object.hasOwn(r.d, 'addEventListener'), false)
+  // pushState already ran before the inline script threw, so recovery uses location.replace (no duplicate history entry)
+  assert.deepEqual(r.pushed, ['https://x.test/b/'])
+  assert.deepEqual(r.assigned, [])
+  assert.deepEqual(r.replacedLoc, ['https://x.test/b/'])
+})
+
+test('missing .s-site or <style> falls back before detaching data-n-keep, changing title, or pushing history', async () => {
+  const r = rig(
+    { ...A, keep: ['player'] },
+    {
+      '/no-site/': { at: { ...B, noSite: true } },
+      '/no-style/': { at: { ...B, noStyle: true } },
+    },
+  )
+  const player = r.d.getElementById('player')!
+  for (const p of ['/no-site/', '/no-style/']) {
+    r.click(r.link(p))
+    await flush()
+    assert.equal(r.d.title, 'Home', p)
+    assert.deepEqual(r.pushed, [], p)
+    assert.equal(r.d.getElementById('player'), player, p)
+    assert.equal(player.isConnected, true, p)
+    assert.equal(text(r.d), 'home text', p)
+  }
+  assert.deepEqual(r.assigned, [
+    'https://x.test/no-site/',
+    'https://x.test/no-style/',
+  ])
+  assert.deepEqual(r.replacedLoc, [])
+})
+
+test('popstate failure falls back with location.replace rather than location.assign', async () => {
+  const r = rig(A, {
+    '/b/': { at: B },
+    '/gone/': { status: 404 },
+    '/zero/': { at: { ...B, n: '0' } },
+  })
+  r.pop('/gone/', null)
+  await flush()
+  r.pop('/zero/', null)
+  await flush()
+  assert.deepEqual(r.assigned, [])
+  assert.deepEqual(r.replacedLoc, [
+    'https://x.test/gone/',
+    'https://x.test/zero/',
+  ])
+})
+
+test('a skipped view transition whose ready and finished reject leaves no unhandled rejection', async () => {
+  const unhandled: unknown[] = []
+  const onReject = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onReject)
+  try {
+    const r = rig(A, { '/b/': { at: B } }, { vt: true, vtReject: true })
+    r.click(r.link('/b/'))
+    await flush()
+    assert.equal(r.d.vt, 1)
+    assert.equal(text(r.d), 'about text')
+    assert.deepEqual(r.assigned, [])
+    assert.deepEqual(r.replacedLoc, [])
+    assert.deepEqual(unhandled, [])
+  } finally {
+    process.off('unhandledRejection', onReject)
+  }
+})
+
+test('prepended vendor or island <style> tags are not clobbered on swap', async () => {
+  // Case 1: vendor <style> was already prepended before navHost booted
+  const r = rig(
+    {
+      ...A,
+      prependStyle: '.vendor{color:red}',
+      style: '.s-site{color:blue}',
+    },
+    { '/b/': { at: { ...B, style: '.s-site{color:green}' } } },
+  )
+  r.click(r.link('/b/'))
+  await flush()
+  const styles = r.d.querySelectorAll('style')
+  assert.equal(styles.length, 2)
+  assert.equal(styles[0]!.text, '.vendor{color:red}')
+  assert.equal(styles[1]!.text, '.s-site{color:green}')
+
+  // Case 2: vendor/island <style> is prepended after navHost booted
+  const q = rig(
+    { ...A, style: '.s-site{color:blue}' },
+    { '/b/': { at: { ...B, style: '.s-site{color:green}' } } },
+  )
+  const head = q.d.querySelector('head')!
+  const late = new El('style', {}, [], '.island{display:block}')
+  late.parent = head
+  head.kids.unshift(late)
+  q.click(q.link('/b/'))
+  await flush()
+  const qStyles = q.d.querySelectorAll('style')
+  assert.equal(qStyles.length, 2)
+  assert.equal(qStyles[0]!.text, '.island{display:block}')
+  assert.equal(qStyles[1]!.text, '.s-site{color:green}')
+})
+
+test('redeploy changing tracker data-* attributes on beacon.js or vendors.js triggers a full reload', async () => {
+  const P = "default-src 'none'; script-src 'sha256-same'"
+  const baseScripts: Record<string, string>[] = [
+    {
+      src: '/_culm/beacon.js',
+      'data-plausible': 'a.example',
+      'data-plausible-api': 'https://plausible.io/api/event',
+    },
+    {
+      src: '/_culm/vendors.js',
+      'data-ga4': 'G-OLD1234',
+      'data-consent': 'ask',
+    },
+  ]
+  const r = rig(
+    { ...A, policy: P, scripts: baseScripts },
+    {
+      '/reordered/': {
+        at: {
+          ...B,
+          policy: P,
+          scripts: [
+            {
+              src: '/_culm/beacon.js',
+              'data-plausible-api': 'https://plausible.io/api/event',
+              'data-plausible': 'a.example',
+            },
+            {
+              src: '/_culm/vendors.js',
+              'data-consent': 'ask',
+              'data-ga4': 'G-OLD1234',
+            },
+          ],
+        },
+      },
+      '/ga-changed/': {
+        at: {
+          ...B,
+          policy: P,
+          scripts: [
+            baseScripts[0]!,
+            {
+              src: '/_culm/vendors.js',
+              'data-ga4': 'G-NEW5678',
+              'data-consent': 'ask',
+            },
+          ],
+        },
+      },
+      '/consent-changed/': {
+        at: {
+          ...B,
+          policy: P,
+          scripts: [
+            baseScripts[0]!,
+            {
+              src: '/_culm/vendors.js',
+              'data-ga4': 'G-OLD1234',
+            },
+          ],
+        },
+      },
+      '/plausible-changed/': {
+        at: {
+          ...B,
+          policy: P,
+          scripts: [
+            {
+              src: '/_culm/beacon.js',
+              'data-plausible': 'b.example',
+              'data-plausible-api': 'https://plausible.io/api/event',
+            },
+            baseScripts[1]!,
+          ],
+        },
+      },
+    },
+  )
+  // identical data-* attributes in different attribute order still swap
+  r.click(r.link('/reordered/'))
+  await flush()
+  assert.equal(text(r.d), 'about text')
+  assert.deepEqual(r.assigned, [])
+  // any change to tracker IDs, paths, or consent reloads in full even with unchanged CSP
+  for (const p of [
+    '/ga-changed/',
+    '/consent-changed/',
+    '/plausible-changed/',
+  ]) {
+    r.click(r.link(p))
+    await flush()
+  }
+  assert.deepEqual(r.assigned, [
+    'https://x.test/ga-changed/',
+    'https://x.test/consent-changed/',
+    'https://x.test/plausible-changed/',
+  ])
 })

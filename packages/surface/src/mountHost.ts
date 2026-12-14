@@ -217,11 +217,26 @@ export function mountSurface(
       const v = verdict(p, shown)
       if (v !== 'apply') return v === 'ignore'
       const next = mergeEntries(p, held)
+      const f = p.fonts ?? (p.from === 0 ? '' : fontText)
+      if (f !== fontText) {
+        setFontSheet(false)
+        fontSheet.replaceSync(f)
+        // verify every parsed rule is CSSFontFaceRule (type 5) with safe src URLs before adopting onto the outer document
+        for (const r of fontSheet.cssRules ?? [])
+          if (
+            r.type !== 5 ||
+            !fontUrlsOk(
+              (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
+            )
+          ) {
+            fontSheet.replaceSync((fontText = ''))
+            badFont()
+          }
+        fontText = f
+      }
+      setFontSheet(!!fontText)
       const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
-      const f = p.fonts ?? (p.from === 0 ? '' : fontText)
-      if (f !== fontText) fontSheet.replaceSync((fontText = f))
-      setFontSheet(!!fontText)
       draw(next)
       held = next
       shown = { surface: p.surface, v: p.v }
@@ -424,6 +439,20 @@ function checkElement(e: unknown): void {
   }
 }
 
+/** Every `url(...)` inside a font rule must carry an http(s) or root-relative address, with no escapes or unsafe schemes. */
+const fontUrlsOk = (s: string) =>
+  [
+    ...s.matchAll(
+      /url\s*\(\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^)"'\s\\]+))\s*\)|url\s*\(/gi,
+    ),
+  ].every(m => {
+    const u = m[1] ?? m[2] ?? m[3]
+    return !!u && urlOk(u) && /^(https?:|\/)/i.test(u)
+  })
+
+/** `patch.fonts` is adopted on the outer host document, so only `@font-face` rules with safe `src` URLs are allowed. */
+const badFont = () => no('a font rule', 'fonts')
+
 /** Throws an Error whose message starts "The patch " when `p` is not a patch or holds a tag, attribute name or address outside the lists. */
 export function checkPatch(p: unknown): asserts p is Patch {
   const int = Number.isSafeInteger
@@ -439,6 +468,12 @@ export function checkPatch(p: unknown): asserts p is Patch {
     !plain(p.nodes)
   )
     bad('is malformed')
+  const f = (p as Patch).fonts
+  if (
+    f &&
+    (!/^\s*(?:@font-face\s*\{[^{}\\]*\}\s*)*$/i.test(f) || !fontUrlsOk(f))
+  )
+    badFont()
   try {
     for (const e of Object.values((p as Patch).nodes)) checkElement(e)
   } catch (e) {

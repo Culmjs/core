@@ -12,8 +12,9 @@ export type StatesDoc = {
 }
 export type StatesWin = {
   matchMedia?(q: string): { matches: boolean }
-  location: { href: string }
+  location: { href: string; protocol?: string }
   getComputedStyle?(e: Element): { direction: string }
+  HTMLFormElement?: unknown
   IntersectionObserver?: new (
     cb: (es: { target: Element; isIntersecting: boolean }[]) => void,
   ) => { observe(e: Element): void; unobserve(e: Element): void }
@@ -23,7 +24,7 @@ export type StatesWin = {
  * The shared script for declared states and triggers. It ships as `(hostStates)(document, window)` minified by `npm run gen:scripts`;
  * a test calls it with a stand-in document and an AbortSignal: every listener is added with `{ signal }`, so aborting removes them all.
  * Reads `data-s-on="<event>:<verb>:<arg>[:<value>]"` (entries split by spaces) and sets `data-s-<name>` on the nearest holder.
- * Verbs are a fixed list; nothing is evaluated or written as HTML. goTo re-checks the scheme (http, https, mailto) before navigating.
+ * Verbs are a fixed list; nothing is evaluated or written as HTML. goTo re-checks the scheme (http, https, mailto; file only on file:) before navigating.
  * Without a signal (the page) a second run does nothing: it marks the document. Keep it plain: the minified text must stay within the 6,193 byte budget.
  */
 export function hostStates(
@@ -38,42 +39,70 @@ export function hostStates(
     pause(): void
     scrollIntoView: (o: { behavior: string }) => void
   }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- prototype calls bypass HTMLFormElement named-control clobbering
+  type J = any
   let io: { observe(e: Element): void; unobserve(e: Element): void } | undefined
   let r: Promise<void> | void | undefined
   const o = { signal },
     O = 'data-s-',
     A = O + 'on',
-    IO = w.IntersectionObserver
-  const ga = (e: Element, k: string) => e.getAttribute(k),
+    TL = '[role=tablist]',
+    TI = 'tabindex',
+    IO = w.IntersectionObserver,
+    F = w.HTMLFormElement as J,
+    esc = new Map<Element, Record<string, Element[]>>(),
+    bootTabs = new Map<Element | null, [Element | null, boolean]>(),
+    // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods
+    cm = (e: J, k: string, ...a: unknown[]): J =>
+      (F && e instanceof F ? F.prototype[k] : e[k]).apply(e, a),
+    ga = (e: Element, k: string): string | null => cm(e, 'getAttribute', k),
     sa = (e: Element, k: string, v: string | boolean | number) =>
-      e.setAttribute(k, '' + v)
-  const on = (e: Element, t: string, f: (e: Event) => unknown) =>
-    t.split(' ').forEach(n => e.addEventListener(n, f, o))
+      cm(e, 'setAttribute', k, '' + v),
+    cl = (e: Element, s: string): Element | null => cm(e, 'closest', s),
+    on = (e: Element, t: string, f: (e: Event) => unknown) =>
+      t.split(' ').forEach(n => cm(e, 'addEventListener', n, f, o)),
+    vis = (e: Element) =>
+      !(e as HTMLButtonElement).disabled &&
+      ga(e, 'aria-disabled') != 'true' &&
+      !(e.getClientRects && !e.getClientRects().length),
+    track = (
+      m: Map<Element | null, [Element | null, boolean]>,
+      l: Element | null,
+      t: Element,
+      sel: boolean,
+    ) => {
+      let c = m.get(l)
+      if (!c) m.set(l, (c = [null, false]))
+      if (vis(t)) {
+        if (!c[0]) c[0] = t
+        if (sel) c[1] = true
+      }
+    },
+    stop = (m: Map<Element | null, [Element | null, boolean]>) =>
+      m.forEach(([t, x]) => !x && t && sa(t, TI, 0))
   // The one state write. It sets the holder's attribute, then makes every control of that holder (not of a nested holder of the same name)
-  // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first one when none is selected).
+  // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected).
   const put = (d._P = (h, k, v) => {
-    // the first tab of each list, and whether the list has a selected one: with none, the first is the tab stop
-    const lists = new Map<Element | null, [Element, boolean]>(),
+    // the first visible enabled tab of each list, and whether the list has a visible selected one: with none, the first is the tab stop
+    const lists = new Map<Element | null, [Element | null, boolean]>(),
       n = k.slice(O.length),
       sync = (t: Element) => {
         const e = ' ' + ga(t, A) + ' ',
           z = ' click:set:' + n + ':'
-        if (t.closest('[' + k + ']') != h) return
+        if (cl(t, '[' + k + ']') != h) return
         if (e.includes(' click:toggle:' + n + ' '))
           sa(t, 'aria-expanded', v == 'on')
         if (ga(t, 'role') == 'tab' && e.includes(z)) {
           const x = e.includes(z + v + ' ')
-          const l = t.closest('[role=tablist]'),
-            c = lists.get(l) || (lists.set(l, [t, false]), lists.get(l)!)
-          c[1] ||= x
+          track(lists, cl(t, TL), t, x)
           sa(t, 'aria-selected', x)
-          sa(t, 'tabindex', x ? 0 : -1)
+          sa(t, TI, vis(t) && x ? 0 : -1)
         }
       }
     sa(h, k, v)
     sync(h)
-    h.querySelectorAll('[' + A + ']').forEach(sync)
-    lists.forEach(([t, x]) => x || sa(t, 'tabindex', 0))
+    cm(h, 'querySelectorAll', '[' + A + ']').forEach(sync)
+    stop(lists)
   })
   d.querySelectorAll('[' + A + ']').forEach(el =>
     ga(el, A)!
@@ -81,8 +110,8 @@ export function hostStates(
       .forEach(s => {
         const [ev, v, a, x] = s.split(':'),
           k = O + a,
-          h = /^[\w-]+$/.test(a) ? el.closest('[' + k + ']') : null
-        let u: (() => void) | undefined | 0
+          h = /^[\w-]+$/.test(a) ? cl(el, '[' + k + ']') : null
+        let u: (() => void) | undefined | 0, g: Element[] | undefined
         const f = (): (() => void) | undefined => {
           if (v == 'set' || v == 'toggle' || v == 'step') {
             if (!h) return
@@ -102,8 +131,13 @@ export function hostStates(
           if (v == 'goTo')
             try {
               const L = w.location,
-                p = new URL(decodeURIComponent(a), L.href)
-              if (/^(https?|file|mailto):$/.test(p.protocol)) L.href = p.href
+                p = new URL(decodeURIComponent(a), L.href),
+                q = p.protocol
+              if (
+                /^(https?|mailto):$/.test(q) ||
+                (q == 'file:' && /^file:/i.test(L.href))
+              )
+                L.href = p.href
             } catch {
               /* invalid URL */
             }
@@ -111,7 +145,7 @@ export function hostStates(
             const t = d.getElementById(a) as Media | null
             if (t)
               void (v == 'scrollTo'
-                ? t.scrollIntoView({
+                ? cm(t, 'scrollIntoView', {
                     behavior:
                       w.matchMedia &&
                       w.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -126,42 +160,57 @@ export function hostStates(
         }
         if (h && v == 'toggle' && ev == 'click') {
           sa(el, 'aria-expanded', ga(h, k) == 'on')
-          on(
-            h,
-            'keydown',
-            e =>
-              (e as KeyboardEvent).key == 'Escape' &&
-              ga(h, k) == 'on' &&
-              (f(), (el as HTMLElement).focus()),
-          )
+          let m = esc.get(h)
+          if (!m) esc.set(h, (m = {}))
+          if ((g = m[k])) g.push(el)
+          else {
+            g = m[k] = [el, el]
+            on(h, 'keydown', e => {
+              if (
+                (e as KeyboardEvent).key != 'Escape' ||
+                e.defaultPrevented ||
+                ga(h, k) != 'on'
+              )
+                return
+              if (e.stopPropagation) e.stopPropagation()
+              put(h, k, 'off')
+              const b = g!.find(vis)
+              if (b) cm(b, 'focus')
+            })
+          }
         }
         // arrow keys move along the tab list (it flips in a right-to-left one), Home and End go to its ends; a nested list is its own
-        if (ev == 'click' && v == 'set' && ga(el, 'role') == 'tab')
+        if (ev == 'click' && v == 'set' && ga(el, 'role') == 'tab') {
+          const tl = cl(el, TL)
+          if (tl) track(bootTabs, tl, el, ga(el, TI) == '0')
           on(el, 'keydown', e => {
             const x = e as KeyboardEvent,
               key = x.key,
-              l = el.closest('[role=tablist]'),
+              l = cl(el, TL),
               ts: HTMLElement[] = []
-            // Alt+ArrowLeft (back), Ctrl or Meta with Home or End (scroll) belong to the browser
+            // Alt+ArrowLeft (back), Ctrl/Meta/Shift with Home/End/Arrows belong to the browser
             if (
               !l ||
               x.altKey ||
               x.ctrlKey ||
               x.metaKey ||
+              x.shiftKey ||
               !/^(Arrow(Left|Right)|Home|End)$/.test(key)
             )
               return
-            l.querySelectorAll('[role=tab]').forEach(
-              t =>
-                t.closest('[role=tablist]') == l && ts.push(t as HTMLElement),
+            cm(l, 'querySelectorAll', '[role=tab]').forEach(
+              (t: Element) =>
+                cl(t, TL) == l && vis(t) && ts.push(t as HTMLElement),
             )
-            const m = ts.length,
+            const m = ts.length
+            if (!m) return
+            const cur = ts.indexOf(el as HTMLElement),
               j =
                 key == 'Home'
                   ? 0
                   : key == 'End'
                     ? m - 1
-                    : (ts.indexOf(el as HTMLElement) +
+                    : ((cur < 0 ? 0 : cur) +
                         (key == 'ArrowLeft' ? -1 : 1) *
                           (w.getComputedStyle &&
                           w.getComputedStyle(l).direction == 'rtl'
@@ -173,14 +222,21 @@ export function hostStates(
             ts[j].focus()
             ts[j].click()
           })
-        if (ev == 'click') on(el, ev, f)
+        }
+        if (ev == 'click')
+          on(el, ev, () => {
+            if (g) g[0] = el
+            f()
+          })
         else if (ev == 'submit')
           on(el, ev, e => (e && e.preventDefault && e.preventDefault(), f()))
         else if (ev == 'hover') {
           on(el, 'mouseenter focusin', () => {
             if (!u) u = f()
           })
-          on(el, 'mouseleave focusout', () => {
+          on(el, 'mouseleave focusout', e => {
+            const rt = e && (e as FocusEvent).relatedTarget
+            if (rt && cm(el, 'contains', rt)) return
             if (u) u()
             u = 0
           })
@@ -204,4 +260,6 @@ export function hostStates(
           ).observe(el)
       }),
   )
+  // ensure every tablist keeps at least one visible tab stop (e.g. after a surface patch removes the selected tab)
+  stop(bootTabs)
 }
