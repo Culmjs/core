@@ -12,7 +12,7 @@ import {
 } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
-import { tagWords } from '../document/listTools.ts'
+import { tagLost, tagWords } from '../document/listTools.ts'
 import { keyHex } from '../registry/dataSource.ts'
 import type { DataSource, Row } from '../registry/index.ts'
 import {
@@ -32,11 +32,13 @@ const scalar = (v: unknown): string | number | boolean =>
     ? v
     : textOf(v)
 
-const empty = (v: unknown) =>
-  v === '' || v == null || (Array.isArray(v) && v.length === 0)
-/** A show condition is false at an empty value; for a value the caller supplies, also at `false` and 0, so a block can hide over a flag or an empty count. */
-const hidden = (r: Ref, v: unknown) =>
-  empty(v) || (r.from === 'site' && (v === false || v === 0))
+/** A show condition is false at a missing value, null, '', false, 0 and []; any other value shows. One rule for item, site and value references. */
+const hidden = (v: unknown) =>
+  v == null ||
+  v === '' ||
+  v === false ||
+  v === 0 ||
+  (Array.isArray(v) && v.length === 0)
 
 function suffix(w: Node, token: string) {
   const inside = new Set<string>()
@@ -66,6 +68,8 @@ type Pass = {
   /** The registry's sources by name: one that declares a key names its copies by it. */
   sources?: ReadonlyMap<string, DataSource>
   seen: Budget
+  /** Bound tags that lost a word, by node id. */
+  lost: Map<string, Set<string>>
 }
 
 function node(w: Node, c: Pass, depth: number): Node | null {
@@ -78,7 +82,7 @@ function node(w: Node, c: Pass, depth: number): Node | null {
     .filter(r => !(c.row && r.from === 'item'))
   if (
     c.seen.over ||
-    (conds.length && conds.every(r => hidden(r, readRef(r, scope))))
+    (conds.length && conds.every(r => hidden(readRef(r, scope))))
   )
     return null
   // Count each node as it is built, so nested repeats cannot grow past the limit before it is noticed.
@@ -98,14 +102,23 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       // a row template keeps the reference: the page's script fills the row
       if (c.row && ref?.from === 'item') {
         ;(out.bind ??= {})[k] = ref
+        // a label or summary that comes from data is never a sample, whatever mark the stored node carries
+        if ((k === 'label' || k === 'summary') && out.props?.sample === true)
+          out.props.sample = false
         continue
       }
       const v = readRef(ref, scope)
       if (k === 'link') {
         const url = textOf(v)
         if (url || !out.props?.link) (out.props ??= {})[k] = { url } as never
-      } else if (k === 'tag') (out.props ??= {}).tag = tagWords(v)
-      else (out.props ??= {})[k] = scalar(v) as never
+      } else if (k === 'tag') {
+        for (const x of tagLost(v)) {
+          const id = w.id.split('~')[0]!
+          if (!c.lost.has(id)) c.lost.set(id, new Set())
+          c.lost.get(id)!.add(x)
+        }
+        ;(out.props ??= {}).tag = tagWords(v)
+      } else (out.props ??= {})[k] = scalar(v) as never
       // a label or summary that comes from data is never a sample, whatever mark the stored node carries
       if ((k === 'label' || k === 'summary') && out.props?.sample === true)
         out.props.sample = false
@@ -154,9 +167,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   out.children = build(kids.slice(0, at))
   if (tpl && c.lower && w.live) {
     // A live list: the script fetches the rows, so the page keeps one template (the last child) and no row.
-    out.repeat = repeat
     const copy = node(tpl, { ...c, row: true }, depth + 1)
-    if (copy) out.children.push(copy)
+    if (copy) {
+      out.repeat = repeat
+      out.children.push(copy)
+    }
     return out
   }
   if (tpl) {
@@ -217,7 +232,14 @@ export function expand(
     /** A surface passes the registry's sources; without them every copy is named by position. */
     sources?: ReadonlyMap<string, DataSource>
   },
-): { tree: Node; count: number; depth: number; over: boolean } {
+): {
+  tree: Node
+  count: number
+  depth: number
+  over: boolean
+  lostTags: { id: string; words: string[] }[]
+} {
+  const lost = new Map<string, Set<string>>()
   const seen: Budget = { n: 0, over: false }
   const unroll: Budget = { n: 0, over: false }
   const unrolled = unrollInstances(
@@ -244,6 +266,7 @@ export function expand(
       items: [],
       sources: ctx.sources,
       seen,
+      lost,
     },
     1,
   )!
@@ -254,5 +277,11 @@ export function expand(
     count++
     depth = Math.max(depth, d + 1)
   })
-  return { tree, count, depth, over: seen.over }
+  return {
+    tree,
+    count,
+    depth,
+    over: seen.over,
+    lostTags: [...lost].map(([id, words]) => ({ id, words: [...words] })),
+  }
 }

@@ -76,21 +76,30 @@ export function dropSamples(
     top: boolean,
     vis: L3,
     inRow = false,
+    isRow = false,
   ): [Node | null, L3, L3] => {
     const here = and(vis, shownOn(w))
     if (w.kind === 'text') {
-      const runs =
-        pending && Array.isArray(w.props?.runs)
-          ? (w.props.runs as Run[])
-          : undefined
-      if (w.props?.sample === true && runs?.some(r => r.bind || r.bindHref))
+      const runs = Array.isArray(w.props?.runs)
+        ? (w.props.runs as Run[])
+        : undefined
+      const boundRun = (r: Run) =>
+        pending
+          ? !!r.bind
+          : r.bind?.from === 'value' || (inRow && r.bind?.from === 'item')
+      const liveHref = (r: Run) =>
+        pending ? !!r.bindHref : inRow && r.bindHref?.from === 'item'
+      if (
+        w.props?.sample === true &&
+        runs?.some(r => boundRun(r) || liveHref(r))
+      )
         return [w, none, here] // expansion clears this mark, including for an empty bound value
       if (w.props?.sample === true) return [null, here, none]
       if (w.props?.sample === false) return [w, none, here]
       return [
         w,
         none,
-        w.props?.chrome !== true && (!blank(w) || runs?.some(r => r.bind))
+        w.props?.chrome !== true && (!blank(w) || runs?.some(boundRun))
           ? here
           : none,
       ]
@@ -100,14 +109,14 @@ export function dropSamples(
     if (
       w.kind === 'button' &&
       w.props?.sample === true &&
-      !(pending && w.bind?.label)
+      !((pending || inRow) && w.bind?.label)
     )
       return [w, none, none]
     if (w.kind === 'image')
       return [
         w,
         none,
-        w.props?.assetId || w.props?.src || (pending && w.bind?.src)
+        w.props?.assetId || w.props?.src || ((pending || inRow) && w.bind?.src)
           ? here
           : none,
       ]
@@ -115,10 +124,22 @@ export function dropSamples(
     let sample = none,
       own = none,
       changed = false
-    const template = pending && w.repeat ? templateIndex(w) : -1
+    const liveList = !!(w.live && w.repeat)
+    const template = (pending || liveList) && w.repeat ? templateIndex(w) : -1
+    let droppedTemplate = false
     const kids = (w.children ?? []).flatMap((k, i) => {
-      const [out, s, o] = go(k, false, here, inRow || i === template)
-      if (!pending || !(i === template || k.showIf || k.showIfAny))
+      const [out, s, o] = go(
+        k,
+        false,
+        here,
+        inRow || i === template,
+        i === template,
+      )
+      if (!out && i === template) droppedTemplate = true
+      if (!(
+        (pending && (i === template || k.showIf || k.showIfAny)) ||
+        (liveList && i === template)
+      ))
         sample = or(sample, s)
       own = or(own, o)
       changed ||= out !== k
@@ -128,20 +149,18 @@ export function dropSamples(
     const sampleSummary =
       w.kind === 'details' &&
       w.props?.sample === true &&
-      !(pending && w.bind?.summary)
+      !((pending || inRow) && w.bind?.summary)
     if (sampleSummary && !any(own)) return [null, or(sample, here), none]
+    const next: Node = changed ? { ...w, children: kids } : w
+    if (changed && liveList && droppedTemplate) delete next.repeat
     if (CONTROLS.has(w.kind))
-      return [
-        changed ? { ...w, children: kids } : w,
-        sample,
-        sampleSummary ? own : or(own, here),
-      ]
+      return [next, sample, sampleSummary ? own : or(own, here)]
     // A copy of a repeated row is data: it counts for its block. It is taken out when it holds nothing but samples (an empty row), and only its samples go otherwise.
-    const copy = inRow || w.id.includes('~')
+    const copy = isRow || (!inRow && w.id.includes('~'))
     if (!top && any(sample) && !any(own))
       return [null, sample, copy ? here : none]
     if (copy) own = or(own, here)
-    return [changed ? { ...w, children: kids } : w, sample, own]
+    return [next, sample, own]
   }
   return go(root, true, [true, true, true])[0] ?? root
 }

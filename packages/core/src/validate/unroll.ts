@@ -23,14 +23,35 @@ import {
 } from '../document/components.ts'
 import { blockIds, resolvePart } from '../document/tree.ts'
 import { touched } from '../document/samples.ts'
-import { stylesOf } from '../style/siteStyles.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
+import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { overrideProblem } from './components.ts'
 
 /** The environment of an unroll for a document: its fonts and styles, and the registry's plug-in kinds (no data). One place builds it for validation and `detach`. */
 export const unrollEnv = (
   doc: Pick<SiteDocument, 'fonts' | 'styles' | 'look'>,
   kinds: ReadonlyMap<string, KindSpec>,
-): Env => ({ fonts: doc.fonts, styles: stylesOf(doc), kinds })
+  plugin: Pick<SiteStyles, 'colors' | 'shadows'> = { colors: [], shadows: [] },
+): Env => ({
+  fonts: doc.fonts,
+  styles: resolveStyles(
+    stylesOf({
+      styles:
+        doc.styles === undefined
+          ? undefined
+          : checkSiteStyles(
+              doc.styles,
+              plugin.colors.length
+                ? new Set(plugin.colors.map(c => c.id))
+                : undefined,
+            ).styles,
+      look: doc.look,
+    }),
+    doc.look,
+    plugin,
+  ),
+  kinds,
+})
 
 type Env = {
   fonts: FontRef[]

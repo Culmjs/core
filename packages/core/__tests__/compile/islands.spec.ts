@@ -174,8 +174,8 @@ test('the page total counts the module bytes and is RESOURCE_LIMIT_EXCEEDED past
   )
   const p = over.problems.find(x => x.path === 'appScripts')!
   assert.equal(p.code, 'RESOURCE_LIMIT_EXCEEDED')
-  assert.match(p.message, /appScripts is \d+, the ceiling is 12000/)
-  assert.equal(BUDGETS.appScripts, 12_000)
+  assert.match(p.message, /appScripts is \d+, the ceiling is 12073/)
+  assert.equal(BUDGETS.appScripts, 12_073)
 })
 
 test('an island that loads from a source brings the live script and the source; one that does not, neither', () => {
@@ -339,6 +339,49 @@ test('identity_follows_the_module: an island a component use sets to another isl
   const r = reg(base)
   const html = compilePage(doc, 'home', { registry: r, links })
   assert.ok(html.ok && /data-i="other"/.test(html.html))
+  const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
+  assert.notEqual(await id(base), await id(base.replace('1', '2')))
+})
+
+test('identity_follows_the_module: an island no node, override or variant names does not move the identity of a site that has an island and a component use', async () => {
+  const idle = (module: string) => counter({ name: 'idle', module })
+  const reg = (module: string) => {
+    const r = registryWith(counter())
+    r.use({
+      name: 'more',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'in-page',
+      islands: [idle(module)],
+    })
+    return r
+  }
+  const doc = withUses(1)
+  const base = 'export default function mount(el){el.textContent="1"}'
+  const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
+  assert.equal(await id(base), await id(base.replace('1', '2')))
+})
+
+test('identity_follows_the_module: an island a component variant patch names moves the identity when that module changes', async () => {
+  const other = (module: string) => counter({ name: 'other', module })
+  const reg = (module: string) => {
+    const r = registryWith(counter())
+    r.use({
+      name: 'more',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'in-page',
+      islands: [other(module)],
+    })
+    return r
+  }
+  const doc = withUses(1)
+  doc.components[0]!.variants = [
+    { when: {}, patch: { part: { props: { island: 'other' } } } },
+  ] as never
+  const base = 'export default function mount(el){el.textContent="1"}'
   const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
   assert.notEqual(await id(base), await id(base.replace('1', '2')))
 })

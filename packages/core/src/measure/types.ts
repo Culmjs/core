@@ -80,6 +80,8 @@ export type Finding = Cell & {
   cause?: string
   /** advice for a class 2 finding */
   fix?: string
+  /** the plug-in whose exception covers this finding: a block it ships, still as inserted, may break this rule. Reported, and not counted toward failure. */
+  allowedBy?: string
   message: string
   key: string
 }

@@ -36,7 +36,9 @@ import {
   buildPreflight,
   buildSite,
   MANIFEST_FILE,
+  usedPackages,
 } from '../../src/build/bundle.ts'
+import { withUses } from '../../../core/__tests__/islandKit.ts'
 import { edit } from '../cuj/kit.ts'
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
@@ -146,6 +148,10 @@ test('buildPreflight reports what buildSite refuses and writes nothing', async (
   const before = readdirSync(dir).sort()
   const pre = await buildPreflight(project)
   assert.ok(pre.problems.length)
+  assert.match(
+    pre.problems[0]!.message,
+    /The slug "\/assets" is a path the build writes \("assets"\)/,
+  )
   const built = await buildSite(project)
   assert.ok(!built.ok)
   assert.deepEqual(
@@ -326,6 +332,10 @@ test('a site with no page at "/" writes nothing', async () => {
   )
   const r = await buildSite(await openProject(dir))
   assert.equal(r.ok, false)
+  assert.equal(
+    r.ok ? '' : r.problems[0]!.message,
+    'No page that is on has the slug "/".',
+  )
   assert.equal(await exists(join(dir, 'dist')), false)
 })
 
@@ -496,6 +506,57 @@ test('an image address in a built page resolves to a file in the output', async 
   assert.ok(await exists(join(r.out, src.slice(1))))
 })
 
+test('ids with #, %, a space and Unicode build to the right bytes', async () => {
+  const dir = await site()
+  const names = [
+    'hero',
+    'hero#1.svg',
+    'my pic.svg',
+    '100%.svg',
+    'café.svg',
+    'السلام.svg',
+    'Привет.svg',
+  ]
+  const img = (id: string, i: number) =>
+    `{ "id": "p${i}", "kind": "image", "name": "P${i}", "props": { "assetId": ${JSON.stringify(id)}, "alt": "P${i}" } },`
+  // the legacy pre-encoded spelling of a file whose name holds a space
+  const ids = [...names, 'a%20b.svg']
+  const bytes = (n: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg"><title>${n}</title></svg>`
+  for (const n of [...names, 'a b.svg'])
+    await writeFile(join(dir, 'assets', n), bytes(n))
+  const about = join(dir, 'pages/about.json')
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"children": [',
+      `"children": [\n${ids.map(img).join('\n')}`,
+    ),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const html = await readFile(join(r.out, 'about/index.html'), 'utf8')
+  const srcs = [...html.matchAll(/<img[^>]*\ssrc="([^"]+)"/g)].map(m => m[1])
+  const want = [
+    'hero',
+    'hero%231.svg',
+    'my%20pic.svg',
+    '100%25.svg',
+    'caf%C3%A9.svg',
+    ...names.slice(5).map(encodeURIComponent),
+    'a%20b.svg',
+  ].map(n => `/assets/${n}`)
+  for (const w of want) assert.ok(srcs.includes(w), `${w} in ${srcs.join(' ')}`)
+  for (const s of srcs.filter(s => s !== '/assets/loaf.svg')) {
+    const file = decodeURIComponent(s.slice('/assets/'.length))
+    assert.equal(
+      await readFile(join(r.out, 'assets', file), 'utf8'),
+      bytes(file),
+      s,
+    )
+  }
+})
+
 test('a catalogue font whose file is missing from fonts/ is a problem', async () => {
   const dir = await site()
   const sj = join(dir, 'site.json')
@@ -556,6 +617,38 @@ test('an out inside a source folder, a parent folder or a symlink is refused and
   assert.ok(await exists(join(dir, 'pieces/visit-card.json')))
   assert.deepEqual(await all(join(dir, 'assets')), ['loaf.svg'])
   assert.deepEqual(await all(join(dir, 'real')), [])
+})
+
+test('a symlinked out folder that leads into a source folder is refused', async () => {
+  const dir = await site()
+  await symlink(join(dir, 'pages'), join(dir, 'dist'))
+  const r = await buildSite(await openProject(dir))
+  assert.equal(r.ok, false)
+  assert.match(
+    r.ok ? '' : r.problems[0]!.message,
+    /holds or lies inside the project folder or one of its source folders/,
+  )
+  assert.ok(await exists(join(dir, 'pages/home.json')))
+})
+
+test('usedPackages counts a package whose island an instance override names, and one a component variant names', () => {
+  const registry = {
+    island: (n: string) => ({ plugin: n === 'stock' ? 'shop' : 'base' }),
+  }
+  const loaded = { map: { pieceFile: () => undefined } }
+  const used = (doc: ReturnType<typeof withUses>) =>
+    usedPackages(
+      doc,
+      loaded as never,
+      registry as never,
+      new Map([['shop', {}]]) as never,
+    )
+  const named = { part: { props: { island: 'stock' } } }
+  assert.deepEqual(used(withUses(1, { overrides: named })), new Set(['shop']))
+  const viaVariant = withUses(1)
+  viaVariant.components[0]!.variants = [{ when: {}, patch: named }] as never
+  assert.deepEqual(used(viaVariant), new Set(['shop']))
+  assert.deepEqual(used(withUses(1)), new Set())
 })
 
 test('culm.json cannot name an out inside assets/ or fonts/', async () => {
@@ -1110,7 +1203,11 @@ test('an output folder whose culm-manifest.json is not a Culm manifest is left a
   writeFileSync(join(out, 'keep.txt'), 'mine')
   const r = await buildSite(await openProject(dir))
   assert.equal(r.ok, false)
-  if (!r.ok) assert.match(r.problems[0]!.message, /was not written by Culm/)
+  if (!r.ok) {
+    assert.match(r.problems[0]!.message, /was not written by Culm/)
+    assert.match(r.problems[0]!.message, /"out" in culm\.json/)
+    assert.doesNotMatch(r.problems[0]!.message, /--out/)
+  }
   assert.equal(readFileSync(join(out, 'keep.txt'), 'utf8'), 'mine')
   assert.equal(readFileSync(join(out, MANIFEST_FILE), 'utf8'), 'my notes')
 })
@@ -1122,4 +1219,56 @@ test('an output folder holding the manifest of a real build is replaced by the n
   writeFileSync(join(out, 'stale.txt'), 'old')
   assert.equal((await buildSite(await openProject(dir))).ok, true)
   assert.equal(existsSync(join(out, 'stale.txt')), false)
+})
+
+test('changing analytics, head or favicon in culm.json changes manifest.build even when assets are unchanged', async () => {
+  const dir = await site()
+  await writeFile(join(dir, 'assets/icon.svg'), SVG)
+  const buildWith = async (extra: Record<string, unknown>) => {
+    await writeFile(
+      join(dir, 'culm.json'),
+      JSON.stringify({ plugins: [], out: 'dist', ...extra }),
+    )
+    const r = await buildSite(await openProject(dir))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.manifest.build
+  }
+  const base = await buildWith({})
+  const withPlausible = await buildWith({
+    analytics: { plausible: { domain: 'example.com' } },
+  })
+  const withHead = await buildWith({
+    head: [{ meta: { name: 'google-site-verification', content: 'abc' } }],
+  })
+  const withFavicon = await buildWith({ favicon: 'assets/icon.svg' })
+  assert.notEqual(withPlausible, base)
+  assert.notEqual(withHead, base)
+  assert.notEqual(withFavicon, base)
+  assert.equal(new Set([base, withPlausible, withHead, withFavicon]).size, 4)
+})
+
+test('buildSite and buildPreflight refuse a damaged .culm/journal.json and write nothing', async () => {
+  for (const content of ['not-json{', '{}']) {
+    const dir = await site()
+    await mkdir(join(dir, '.culm'), { recursive: true })
+    await writeFile(join(dir, '.culm/journal.json'), content)
+    const project = await openProject(dir)
+    const pre = await buildPreflight(project)
+    assert.ok(
+      pre.problems.some(
+        p => p.file === '.culm/journal.json' && /damaged/.test(p.message),
+      ),
+      content,
+    )
+    const built = await buildSite(project)
+    assert.equal(built.ok, false, content)
+    if (!built.ok)
+      assert.ok(
+        built.problems.some(
+          p => p.file === '.culm/journal.json' && /damaged/.test(p.message),
+        ),
+        content,
+      )
+    assert.equal(existsSync(join(dir, 'dist')), false, content)
+  }
 })

@@ -141,7 +141,7 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
     for (const k of node.children ?? []) visit(k, spot, into, uses)
   }
   const env = {
-    ...unrollEnv(doc, registry.kinds()),
+    ...unrollEnv(doc, registry.kinds(), registry.styles()),
     masterRoot: (root: Node) => {
       const id = ids.get(root)!
       // a use written inside a master loses its own declaration the same way; reported once, however often the master is used
@@ -182,11 +182,48 @@ export function sharedPostNames(
         posting.push(s.node)
     }
     const name = (n: Node) => postedName({ ...n.props })
+    // an explicit post name is unique in its form; the four default names may repeat, as they always could
     for (const n of posting)
-      if (tick(n) && posting.filter(f => name(f) === name(n)).length > 1)
+      if (
+        (tick(n) || nameOk(n.props?.post)) &&
+        posting.filter(f => name(f) === name(n)).length > 1
+      )
         out.push(n)
   }
   return out
+}
+
+/** Each field of a page, as composed (component uses unrolled, with their overrides, variants and set values), that has a `post` name. */
+export function postedFields(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): Node[] {
+  const page = compose(doc, registry, pageId)
+  return page
+    ? page.spots
+        .filter(
+          s => s.node.kind === 'field' && s.node.props?.post !== undefined,
+        )
+        .map(s => s.node)
+    : []
+}
+
+/** Each field of a page, as composed, that has a `post` name but is in a live form or in no form: only a static form posts to an address, so the name would do nothing. */
+export function strayPosts(
+  doc: SiteDocument,
+  registry: Registry,
+  pageId: string,
+): Node[] {
+  const page = compose(doc, registry, pageId)
+  if (!page) return []
+  return page.spots
+    .filter(s => s.node.kind === 'field' && s.node.props?.post !== undefined)
+    .filter(s => {
+      const form = chain(s.up).find(a => a.node.kind === 'form')
+      return !form || isObj(form.node.live)
+    })
+    .map(s => s.node)
 }
 
 const found = (s: Spot, uses: number) => ({
@@ -516,8 +553,12 @@ function entries(f: Found): ToolEntry[] {
               ? stepped
               : 0
           // JSON Schema has no date bound
+          // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
+          const days = date && typeof step === 'number' && step > 1 ? step : 0
           const note = [
-            date && typeof min === 'string' && `from ${min}`,
+            days &&
+              `every ${days} days from ${typeof min === 'string' ? min : '1970-01-01'}`,
+            date && !days && typeof min === 'string' && `from ${min}`,
             date && typeof max === 'string' && `to ${max}`,
             stepped &&
               !multiple &&

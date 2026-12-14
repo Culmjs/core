@@ -97,12 +97,14 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at
 | `surface.nestedForm`   | A form inside another form                                                                                                                                                                                                     |
 | `surface.overlay`      | A pinned or fixed block, a layer, a command that opens one, and a trigger that opens or closes one                                                                                                                             |
 | `surface.control`      | A select, checkbox or radio field, or a field with `min`, `max` or `step` (the host draws none of them)                                                                                                                        |
+| `surface.post`         | A field with a `post` name: a surface posts nothing, so the name would do nothing                                                                                                                                              |
 | `surface.password`     | A password field                                                                                                                                                                                                               |
 | `surface.required`     | Two cases, see [Required content](#required-content)                                                                                                                                                                           |
 | `surface.rowKey`       | Rows that can be used outside a top-level, ungrouped repeat over a source with a key; and bad row key values (`INVALID_DOCUMENT`), see [Rows](#rows)                                                                           |
 | `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                              |
 | `surface.submit`       | A form with an action and no button that presses it: a button with no action, trigger or link, outside repeated rows and show conditions                                                                                       |
 | `surface.tool`         | Tools, acts and `agents`                                                                                                                                                                                                       |
+| `surface.toggle`       | A menu with `toggle` that does not fold on phone (`foldOn` is not `"phone"`): the toggle glyph is drawn only on a menu that folds, so `toggle` would do nothing                                                                |
 | `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, a list, clipboard, scheme or progress action, a style that reacts to scrolling, and a `tag`, `bind.tag`, `chunk`, `showFirst`, `done` or `busy` setting |
 | `surface.value`        | Site values                                                                                                                                                                                                                    |
 
@@ -189,8 +191,8 @@ A full state is reconciled with the elements already there, so typed text surviv
 
 - It sets `display: block` and `contain: layout paint` on `el`, inline with `!important`. `destroy` restores what was there.
 - `css` goes to the shadow root through `adoptedStyleSheets`.
-- `fonts` goes to a sheet on the product document, which `destroy` removes. Its face rules are built only from core's font catalogue and the product's `fonts`, with addresses under `fontBase`. A batch chooses which faces are used, never their text or address.
-- It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes.
+- `fonts` goes to a sheet on the product document, which `destroy` removes. Its face rules are built only from core's font catalogue and the product's `fonts`, with addresses under `fontBase`. A batch chooses which faces are used, never their text or address. Before adopting `patch.fonts` onto the outer document, `mountSurface` verifies every parsed rule is a `@font-face` rule whose `src` URLs are `http(s)` or root-relative; any other rule or URL throws before outer adoption and changes nothing.
+- It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes. After a patch re-wires tablists, each tablist with visible enabled tabs keeps a `tabindex="0"` tab stop.
 - An element is kept while its tag, `type`, field key and parent stay the same. The rest lose typed text and focus, and the browser may fire `blur`.
 - The focused element is not moved within its parent, but it can still move across inline wrappers.
 - Every submit is cancelled. A form with an action reports `submit`.

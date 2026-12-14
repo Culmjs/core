@@ -21,6 +21,19 @@ export type PolicyInput = {
   frameOrigins?: string[]
   /** The embed providers the site uses. */
   embeds?: string[]
+  /** Origins a page may connect to and nothing else (`connect-src`): where the page-view beacon sends to. Not `backends`, which also opens `form-action`. */
+  connect?: string[]
+  /**
+   * The origins of the vendor scripts the site opted into, from core's `VENDORS` table (never from a person's text, so wildcards are written as they are):
+   * `script` is added to `script-src` beside the hashes, `connect` to `connect-src`, `img` to `img-src` only when the site declared `origins.img` (it
+   * allows every `https:` image otherwise), `frame` to `frame-src`. Nothing else of the policy moves, and no keyword is added.
+   */
+  vendorOrigins?: {
+    script: string[]
+    connect: string[]
+    img: string[]
+    frame: string[]
+  }
   /** Where a form posts to: an origin, or `'self'`. */
   formAction?: string
   /** True when the pages fetch each other (body swap). */
@@ -33,6 +46,10 @@ const unique = (xs: (string | undefined)[]) => [
   ...new Set(xs.filter((x): x is string => x !== undefined)),
 ]
 /** An origin the policy may carry, or undefined: the text must already be a plain origin. */
+/** A vendor's origin as the vendor table writes it: `https://` and a host, with at most a leading `*.`; anything else (a `;`, a quote, a line break, a keyword) is left out. */
+const VENDOR_ORIGIN = /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/
+const vendorList = (l: readonly string[] | undefined) =>
+  (l ?? []).filter(o => VENDOR_ORIGIN.test(o))
 const plain = (o: string | undefined) =>
   o !== undefined && originOk(o) ? o : undefined
 const list = (sources: string[], none = "'none'") =>
@@ -64,24 +81,25 @@ export function sitePolicy(input: PolicyInput): string {
     .filter(h => /^sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}$/.test(h))
     .map(h => `'${h}'`)
   if (input.wasm) hashes.push("'wasm-unsafe-eval'")
+  const vendor = input.vendorOrigins
   const images = input.origins?.img
   const imageSources =
     images === undefined
       ? ['https:']
-      : unique([...images.map(plain), ...posters])
+      : unique([...images.map(plain), ...posters, ...vendorList(vendor?.img)])
   const formAction = unique([
     input.formAction === "'self'" ? input.formAction : plain(input.formAction),
     ...backends,
   ])
   return [
     "default-src 'none'",
-    `script-src ${list(hashes)}`,
+    `script-src ${list([...hashes, ...unique(vendorList(vendor?.script))])}`,
     "style-src 'unsafe-inline'",
     `img-src ${unique(["'self'", 'data:', ...imageSources, ...assets]).join(' ')}`,
     `font-src ${["'self'", ...assets].join(' ')}`,
     `media-src ${["'self'", ...assets].join(' ')}`,
-    `frame-src ${list(frames)}`,
-    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends]))}`,
+    `frame-src ${list(unique([...frames, ...vendorList(vendor?.frame)]))}`,
+    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends, ...(input.connect ?? []).map(plain), ...vendorList(vendor?.connect)]))}`,
     `form-action ${list(formAction, "'self'")}`,
     `worker-src ${input.worker ? 'blob:' : "'none'"}`,
     "base-uri 'none'",

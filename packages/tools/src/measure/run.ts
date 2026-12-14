@@ -30,7 +30,10 @@ import {
 import type { SiteStore } from '@culmjs/core/ops'
 import { openBrowser, type Answer, type Browser, type Page } from './browser.ts'
 import { contrastOf } from './contrast.ts'
+import { trackerOptions, type TrackerOptions } from '../folder/trackers.ts'
 import {
+  assetUrl,
+  decodePathSegments,
   deploymentPolicy,
   mediaAddresses,
   MIME,
@@ -49,6 +52,8 @@ export type MeasureInput = {
   limits?: Limits
   /** The favicon from culm.json, as a file id under assets/. */
   favicon?: string
+  /** The `head` and `analytics` of culm.json, made by `trackerOptions`. */
+  trackers?: TrackerOptions
   revision: number
   /** Page ids; default: every page that is on. */
   pages?: string[]
@@ -148,13 +153,8 @@ export function measureAnswers(
       return { type: MIME['.js']!, body: js, policy: deployed }
     const m = /^\/(assets|_fonts)\/(.+)$/.exec(u.pathname)
     if (!m || !assets) return undefined
-    let rest: string
-    try {
-      rest = decodeURIComponent(m[2]!)
-    } catch {
-      return undefined
-    }
-    if (/(^|\/)\.\.?(\/|$)|[\\\0]/.test(rest)) return undefined
+    const rest = decodePathSegments(m[2]!)
+    if (rest === undefined || /(^|\/)\.\.?(\/|$)/.test(rest)) return undefined
     const body = await assets(
       `${m[1] === '_fonts' ? 'fonts' : 'assets'}/${rest}`,
     ).catch(() => undefined)
@@ -361,7 +361,17 @@ async function measureAll(input: MeasureInput): Promise<Report> {
   const classes = input.classes ?? [1, 2]
   let build = ''
   try {
-    build = await buildIdentity(doc, input.data, input.registry, input.files)
+    build = await buildIdentity(
+      doc,
+      input.data,
+      input.registry,
+      input.files,
+      undefined,
+      {
+        ...trackerOptions(input.trackers ?? {}),
+        ...(input.favicon ? { favicon: input.favicon } : {}),
+      },
+    )
   } catch {
     // data that cannot be written as JSON: the compile of each page reports it
   }
@@ -383,12 +393,13 @@ async function measureAll(input: MeasureInput): Promise<Report> {
     const compileOptions: CompileOptions = {
       registry: input.registry,
       data: input.data,
-      links: { page: slug => slug, file: id => `/assets/${id}` },
+      links: { page: slug => slug, file: assetUrl },
       availableMedia: input.files && mediaAddresses(input.files),
       fonts: input.fonts,
       icons: input.icons,
       ...(input.limits ? { limits: input.limits } : {}),
       ...(input.favicon ? { favicon: input.favicon } : {}),
+      ...input.trackers,
     }
     const policy = browser
       ? deploymentPolicy(compileSite(doc, compileOptions))
@@ -525,7 +536,7 @@ export async function measureSince(
     return {
       ok: true,
       report,
-      comparison: compareReports(old, report, head.doc),
+      comparison: compareReports(old, report, head.doc, input.registry),
     }
   } finally {
     if (own) await browser!.close()

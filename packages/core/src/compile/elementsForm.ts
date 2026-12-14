@@ -1,8 +1,17 @@
 import { postedName, type Link } from '../document/index.ts'
+import { fieldRole } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
-import { UI, el, glyph, str, type Attrs, type Build } from './elementsBase.ts'
+import {
+  UI,
+  el,
+  glyph,
+  labelOf,
+  str,
+  type Attrs,
+  type Build,
+} from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { href } from './links.ts'
 
@@ -109,7 +118,7 @@ function menu(b: Build): HtmlNode | null {
       doc.languages?.find(l => l.code === code)?.dir === 'rtl' ? 'rtl' : 'ltr'
     const pageDir = dirOf(ctx.lang)
     return wrap(
-      now?.name ?? UI.languages,
+      now?.name ?? labelOf(ctx, 'languages'),
       now?.code,
       alts.map(a =>
         el(
@@ -124,7 +133,7 @@ function menu(b: Build): HtmlNode | null {
           [a.name],
         ),
       ),
-      UI.languages,
+      labelOf(ctx, 'languages'),
     )
   }
   const footer = p.which === 'footer'
@@ -187,10 +196,10 @@ function menu(b: Build): HtmlNode | null {
       ),
     )
   return wrap(
-    UI.menu,
+    labelOf(ctx, 'menu'),
     undefined,
     items,
-    `${footer ? UI.footerMenu : UI.siteMenu}${p.half === 'second' ? ' (2)' : ''}`,
+    `${labelOf(ctx, footer ? 'footerMenu' : 'siteMenu')}${p.half === 'second' ? ' (2)' : ''}`,
   )
 }
 
@@ -238,8 +247,12 @@ function unname(
 ): void {
   for (const n of nodes)
     if (typeof n !== 'string') {
-      // a radio group needs one name to stay a group: its key, or one of its fieldset's own (no key starts with "_"); a native submit never sends it
-      if (n.attrs?.type === 'radio') n.attrs.name = n.attrs['data-key'] ?? group
+      // a radio group needs one name to stay a group: `r-<key>` (no DOM form member has a hyphen), or one of its fieldset's own (no key starts with "_"); a native submit never sends it
+      if (n.attrs?.type === 'radio')
+        n.attrs.name =
+          typeof n.attrs['data-key'] === 'string'
+            ? `r-${n.attrs['data-key']}`
+            : group
       else if (n.attrs && n.tag !== keep) delete n.attrs.name
       if (n.children)
         unname(
@@ -253,6 +266,7 @@ function unname(
 
 function field({ p, attrs, ctx, w }: Build): HtmlNode {
   const name = postedName(p)
+  const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =
     p.input === 'select' || p.input === 'checkbox' || p.input === 'radio'
@@ -269,7 +283,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
-  const label = bare ? '' : str(p.label, UI[name])
+  const label = bare ? '' : str(p.label, UI[role])
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
   if (choice === 'select')
     return el('label', attrs, [
@@ -316,13 +330,13 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   return el('label', attrs, [
     label,
     // a `message` is a textarea unless it names another input, which a textarea cannot be (a password stays masked)
-    name === 'message' && (p.input === undefined || p.input === 'text')
+    role === 'message' && (p.input === undefined || p.input === 'text')
       ? el('textarea', { ...input, rows: 3 })
       : {
           tag: 'input',
           attrs: {
             ...input,
-            type: kind?.type ?? (name === 'email' ? 'email' : undefined),
+            type: kind?.type ?? (role === 'email' ? 'email' : undefined),
             min: bound('min'),
             max: bound('max'),
             step: bound('step'),
@@ -334,7 +348,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
                 : p.name === 'name' || p.name === 'email'
                   ? p.name
                   : undefined,
-            maxlength: name === 'subject' ? 200 : undefined,
+            maxlength: role === 'subject' ? 200 : undefined,
           },
         },
   ])

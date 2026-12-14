@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   checkStyle,
+  colorCss,
   declCss,
   declsOf,
   escapeCss,
   PROPS,
+  shadowText,
 } from '../../src/style/decl.ts'
 
 const ctx = {
@@ -190,6 +192,39 @@ test('per-side borders, more line styles, custom shadows, % radius', () => {
     'border-radius:50%',
   )
   assert.equal(good('box', { radius: 4 }), 'border-radius:4px')
+})
+
+test('a shadow list writes each layer in order, comma separated', () => {
+  const l = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+  assert.equal(
+    good('box', { shadow: [l, { ...l, blur: 2, spread: -1 }] }),
+    'box-shadow:0px 1px 3px 0px #0000001a,0px 1px 2px -1px #0000001a',
+  )
+  assert.equal(
+    good('box', { shadow: [l] }),
+    'box-shadow:0px 1px 3px 0px #0000001a',
+  )
+})
+
+test('a shadow list may name a site shadow as one layer', () => {
+  assert.equal(
+    good('box', {
+      shadow: [
+        { style: 'xs' },
+        { x: 0, y: 0, blur: 0, spread: 3, color: '#a1a1a180' },
+      ],
+    }),
+    'box-shadow:var(--s-sh-xs),0px 0px 0px 3px #a1a1a180',
+  )
+})
+
+test('an empty or five-layer shadow list is refused with the forms text', () => {
+  const layer = { x: 0, y: 0, blur: 0, spread: 0, color: '#000000' }
+  for (const v of [[], Array(5).fill(layer), [layer, 'soft'], [[layer]]]) {
+    const p = checkStyle('box', { base: { shadow: v } }).problems.join()
+    assert.match(p, /a list of 1 to 4 layers/, JSON.stringify(v))
+  }
+  assert.equal(bad('box', { shadow: [{ style: 'a', extra: 1 }] }), 1)
 })
 
 test('border, shadow and radius refuse bad values', () => {
@@ -776,6 +811,14 @@ test('site style references: safe ids only, steps are a closed set, missing ones
     checkStyle('box', { base: { shadow: { style: 'a' } } }, have).problems[0],
     /shadow style "a"/,
   )
+  assert.match(
+    checkStyle(
+      'box',
+      { base: { shadow: [{ style: 'a' }, { style: 'b' }] } },
+      have,
+    ).problems.join(),
+    /shadow style "a".*shadow style "b"/,
+  )
 })
 
 test('checkStyle takes when layers for the kind and refuses a name outside the grammar', () => {
@@ -981,6 +1024,20 @@ test('align on a text is refused with the textAlign hint', () => {
   )
 })
 
+test('a button takes gap, justify and align, but still refuses direction and wrap', () => {
+  assert.deepEqual(
+    checkStyle('button', {
+      base: { gap: 8, justify: 'center', align: 'center' },
+    }).problems,
+    [],
+  )
+  for (const d of [{ direction: 'column' }, { wrap: true }])
+    assert.match(
+      checkStyle('button', { base: d }).problems.join(),
+      /does not apply to button/,
+    )
+})
+
 test('a refused colour names the colours it can take', () => {
   const [p] = checkStyle('text', { base: { color: 'red' } }).problems
   for (const n of ['brand', 'ink', 'bg']) assert.ok(p.includes(n), p)
@@ -1076,5 +1133,19 @@ test('size objects refuse unknown extra fields, and inset/filter/linkHover refus
     checkStyle('grid', {
       base: { columns: [{ min: { n: 10, unit: 'px', extra: 1 }, max: 'fit' }] },
     }).problems.length > 0,
+  )
+})
+
+test('colorCss and shadowText guard prototype lookups, and shadow arrays reject sparse holes', () => {
+  assert.equal(colorCss('toString'), 'var(--s-toString)')
+  assert.equal(colorCss('constructor'), 'var(--s-constructor)')
+  assert.equal(shadowText('toString' as never), '')
+  assert.equal(shadowText('constructor' as never), '')
+  const sparse = new Array(2)
+  sparse[0] = { x: 0, y: 1, blur: 2, spread: 0, color: '#000000' }
+  assert.equal(PROPS.shadow.check(sparse), undefined)
+  assert.equal(
+    checkStyle('box', { base: { shadow: sparse } }).problems.length,
+    1,
   )
 })

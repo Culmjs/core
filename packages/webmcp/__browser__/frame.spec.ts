@@ -34,7 +34,7 @@ const button = (id: string) => ({
 
 /** On `/`: a click tool, a static-form tool and the probe as a framed island. */
 async function prepare(dir: string) {
-  // the price table and the chart go: with either one `/` is over the app script ceiling of 12,000 B
+  // the price table and the chart go: with either one `/` is over the app script ceiling of 12,073 B
   for (const at of [3, 2])
     await edit(dir, 'pages/index.json', ['root', 'children', at], undefined)
   await writeFile(join(dir, 'islands/probe.js'), PROBE)

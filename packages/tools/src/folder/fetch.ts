@@ -372,15 +372,19 @@ export const fontLock = { tries: 500 }
  * waited `fontLock.tries` times is refused, naming the lock and saying whether its process still runs.
  */
 async function locked(at: string, fn: () => Promise<void>) {
+  const token = randomUUID()
+  const payload = `${process.pid}:${token}`
   for (let tries = 0; ; tries++)
     try {
-      await writeFile(at, String(process.pid), { flag: 'wx' })
+      await writeFile(at, payload, { flag: 'wx' })
       break
     } catch (e) {
       if ((e as { code?: string }).code !== 'EEXIST') throw e
       if (tries >= fontLock.tries) {
         const name = `fonts/${basename(at)}`
-        const pid = Number(await readFile(at, 'utf8').catch(() => ''))
+        const raw = await readFile(at, 'utf8').catch(() => '')
+        const head = raw.split(':')[0]?.trim() ?? ''
+        const pid = /^\d+$/.test(head) ? Number(head) : NaN
         if (!Number.isInteger(pid) || pid <= 0)
           refuse(
             `${name} is held, and its process cannot be read: if no write is running, delete the file to go on`,
@@ -402,7 +406,8 @@ async function locked(at: string, fn: () => Promise<void>) {
   try {
     await fn()
   } finally {
-    await rm(at, { force: true })
+    const cur = await readFile(at, 'utf8').catch(() => '')
+    if (cur === payload) await rm(at, { force: true })
   }
 }
 
@@ -412,7 +417,11 @@ async function locked(at: string, fn: () => Promise<void>) {
  * faces a new variable face covers, so a write refused after this, or one that read the family before another stored to it,
  * takes no file away.
  */
-async function store(dir: string, got: Fetched[]): Promise<void> {
+async function store(
+  dir: string,
+  got: Fetched[],
+  onFamily?: (g: Fetched) => void,
+): Promise<void> {
   const root = join(dir, 'fonts')
   if ((await plain(root)) === false) refuse('fonts/ is not a plain folder')
   await mkdir(root, { recursive: true })
@@ -429,6 +438,7 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
   }
   const json = (f: SiteFont) => `${JSON.stringify(f, null, 2)}\n`
   for (const g of got) {
+    onFamily?.(g)
     const to = join(root, g.slug)
     const held = await plain(to)
     if (held === false) refuse(`fonts/${g.slug} is not a plain folder`)
@@ -443,19 +453,25 @@ async function store(dir: string, got: Fetched[]): Promise<void> {
         await rename(tmp, to)
         continue
       } catch (e) {
-        // another write stored this family first: merge into its folder under the lock, below
+        // another write stored this family first: merge into its folder under the lock, below, only if `to` is a plain folder
         const code = (e as { code?: string }).code
-        if (code !== 'ENOTEMPTY' && code !== 'EEXIST') throw e
+        if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'EPERM')
+          throw e
+        const ok = await plain(to)
+        if (ok === false) refuse(`fonts/${g.slug} is not a plain folder`)
+        if (ok !== true) throw e
       } finally {
         await rm(tmp, { recursive: true, force: true })
       }
     }
-    const has = new Set(await readdir(to))
-    if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
-    for (const [name, bytes] of g.woff2)
-      if (!has.has(name)) await put(join(to, name), bytes)
-    // under the family's lock, so two writes to one family keep each other's entries
+    // under the family's lock, so two writes to one family keep each other's files and entries
     await locked(join(root, `.lock-${g.slug}`), async () => {
+      if ((await plain(to)) !== true)
+        refuse(`fonts/${g.slug} is not a plain folder`)
+      const has = new Set(await readdir(to))
+      if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
+      for (const [name, bytes] of g.woff2)
+        if (!has.has(name)) await put(join(to, name), bytes)
       const now = checkSiteFont(
         await readFile(join(to, 'font.json'), 'utf8')
           .then(t => JSON.parse(t) as unknown)
@@ -701,9 +717,15 @@ async function writeLicence(
   await writeAtomic(join(d, 'LICENSE'), text)
 }
 
-async function storeIcons(dir: string, icons: Icon[]): Promise<void> {
-  for (const i of icons)
+async function storeIcons(
+  dir: string,
+  icons: Icon[],
+  onIcon?: (i: Icon) => void,
+): Promise<void> {
+  for (const i of icons) {
+    onIcon?.(i)
     await writeAtomic(join(await iconDir(dir, i.set), `${i.name}.svg`), i.svg)
+  }
 }
 
 type Want = {
@@ -986,15 +1008,41 @@ export async function fetchFor(
         ]
       }
     }
+    let storingFont: Fetched | undefined
+    let storingIcon: Icon | undefined
     try {
-      if (got.length) await store(dir, got)
-      await storeIcons(dir, icons)
+      if (got.length)
+        await store(dir, got, g => {
+          storingFont = g
+        })
+      storingFont = undefined
+      await storeIcons(dir, icons, i => {
+        storingIcon = i
+      })
     } catch (e) {
+      const target = storingFont
+        ? `the font "${storingFont.font.family}"`
+        : storingIcon
+          ? `the icon ${storingIcon.set}:${storingIcon.name}`
+          : got[0]
+            ? `the font "${got[0].font.family}"`
+            : `the icon ${icons[0] ? `${icons[0].set}:${icons[0].name}` : ''}`
+      const op = storingFont
+        ? (wants.find(w => fontSlug(w.family) === storingFont!.slug)?.op ??
+          wants[0]?.op ??
+          0)
+        : storingIcon
+          ? (wantIcons.find(
+              ([n]) => n === `${storingIcon!.set}:${storingIcon!.name}`,
+            )?.[1] ??
+            wantIcons[0]?.[1] ??
+            0)
+          : (wants[0]?.op ?? wantIcons[0]?.[1] ?? 0)
       return [
         {
           code: 'FETCH_FAILED',
-          message: `Could not store ${got[0] ? `the font "${got[0].font.family}"` : `the icon ${icons[0] ? `${icons[0].set}:${icons[0].name}` : ''}`}: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`,
-          op: wants[0]?.op ?? wantIcons[0]?.[1] ?? 0,
+          message: `Could not store ${target}: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`,
+          op,
         },
       ]
     }

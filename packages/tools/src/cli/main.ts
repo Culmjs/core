@@ -11,12 +11,14 @@ import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { loadFolder } from '../folder/load.ts'
+import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
 import { openProject, type Project } from '../folder/project.ts'
 import { agentsMayTurnToolsOn, type Located } from '../folder/plugins.ts'
 import { runMeasure } from '../measure/run.ts'
+import type { Browser } from '../measure/browser.ts'
 import { folderMcpOptions } from '../mcp/folderOptions.ts'
 import { createMcpServer } from '../mcp/server.ts'
 import { listenLocal } from '../mcp/http.ts'
@@ -51,6 +53,8 @@ export interface Io {
   err?: (text: string) => void
   /** Replaces the measuring run (tests). */
   measure?: typeof runMeasure
+  /** Replaces Chrome for `culm render` (tests). */
+  browser?: Browser
   /** The streams `culm approve` asks a person through; default: this process's standard input and output. A pipe is no terminal. */
   terminal?: {
     input: Readable & { isTTY?: boolean }
@@ -545,8 +549,10 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           ...(project?.config.favicon
             ? { favicon: project.config.favicon }
             : {}),
+          ...(project ? { trackers: trackerOptions(project.config) } : {}),
           assets: p => readAsset(cwd, p),
           executable: values.chrome,
+          ...(io.browser ? { browser: io.browser } : {}),
           images: project?.config.images,
         }),
       )
@@ -557,10 +563,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           : 1
       }
       for (const f of res.findings) err(`${formatLocated(f)}\n`)
+      const allowed = res.findings.filter(f => f.allowedBy).length
       out(
-        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings)\n`,
+        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''})\n`,
       )
-      return res.findings.length ? 1 : 0
+      // a finding a plug-in allows is printed and does not fail, as in `culm check`
+      return res.findings.some(f => !f.allowedBy) ? 1 : 0
     } catch (e) {
       err(`${e instanceof Error ? e.message : String(e)}\n`)
       return 1
@@ -597,6 +605,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     }
     if (command === 'dev') {
       const s = await startDev(cwd, port === undefined ? {} : { port })
+      if (s.notice) err(`${s.notice}\n`)
       out(`Serving ${s.url}\n`)
       await untilStopped()
       await s.close()
@@ -675,6 +684,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       if (!r.ok) return (show(r.problems), 1)
       for (const n of r.notices) err(`${formatLocated(n)}\n`)
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      const widened = widenedNotice(
+        project.config.analytics,
+        loaded.doc!.origins?.img !== undefined,
+      )
+      if (widened) err(`${widened}\n`)
       out(`Built ${r.files.length} files to ${r.out}\n`)
       // only a host with a header file of its own is certain to send it; for an unset or other host `_headers` is written for any host that reads it
       const host = project.config.host
@@ -734,6 +748,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
 
     if (command === 'check') {
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      const widened = widenedNotice(
+        project.config.analytics,
+        loaded.doc!.origins?.img !== undefined,
+      )
+      if (widened) err(`${widened}\n`)
       // what `culm build` refuses, before any browser: media, slugs, packages, the site's own problems and fonts
       const { problems } = await buildPreflight(project, { checking: true })
       if (problems.length) {
@@ -763,6 +782,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           ...(project.config.favicon
             ? { favicon: project.config.favicon }
             : {}),
+          trackers: trackerOptions(project.config),
           assets: p => readAsset(cwd, p),
         }),
       )
@@ -778,12 +798,13 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         )
       for (const i of report.incomplete)
         err(`${i.page}: ${formatLocated(i.problem)}\n`)
+      const allowed = report.findings.filter(f => f.allowedBy).length
       out(
-        `Measured ${report.measured.length} cells: ${report.findings.length} findings, ${report.incomplete.length} not measured.\n`,
+        `Measured ${report.measured.length} cells: ${report.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''}, ${report.incomplete.length} not measured.\n`,
       )
       return report.incomplete.length
         ? 2
-        : report.findings.some(f => f.class < 3)
+        : report.findings.some(f => f.class < 3 && !f.allowedBy)
           ? 1
           : 0
     }

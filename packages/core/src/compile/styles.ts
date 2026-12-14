@@ -30,6 +30,7 @@ import {
   orderedBox,
 } from '../layout/display.ts'
 import { checkSiteStyles } from '../style/index.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import {
   checkStyle,
   declCss,
@@ -165,6 +166,8 @@ export function prepareStyles(
     still?: boolean
     style: StyleCtx
     styles?: SiteStyles
+    /** The colours and shadows the registry's plug-ins ship; the site's own styles win. */
+    plugin?: Pick<SiteStyles, 'colors' | 'shadows'>
     dir?: 'rtl'
     prefix?: string
     /** The kinds a registry's plug-ins add; a node of one is styled like any other node. */
@@ -194,10 +197,16 @@ export function prepareStyles(
   }
   const rtl = ctx.dir === 'rtl'
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
-  const siteStyles = stylesOf({
-    styles: checkSiteStyles(stylesOf(ctx)).styles,
-    look: ctx.look,
-  })
+  const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
+  const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
+  const siteStyles = resolveStyles(
+    stylesOf({
+      styles: checkSiteStyles(stylesOf(ctx), pluginColors).styles,
+      look: ctx.look,
+    }),
+    ctx.look,
+    pluginStyles,
+  )
   const textStyles = siteStyles.text
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
@@ -489,9 +498,9 @@ export function prepareStyles(
       // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
       if (w.kind === 'menu' && st[v]?.overflow === 'scroll-x')
         r[v].push('flex-wrap:nowrap')
-      // A button lays its label out as a flex item, so its text alignment moves the label.
+      // A button lays its label out as a flex item, so its text alignment moves the label unless `justify` places it.
       const ta = w.kind === 'button' ? st[v]?.textAlign : undefined
-      if (ta)
+      if (ta && st[v]?.justify === undefined)
         r[v].push(
           `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
         )

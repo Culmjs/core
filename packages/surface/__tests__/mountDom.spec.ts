@@ -26,8 +26,13 @@ class FakeStyle {
 
 class FakeSheet {
   text = ''
+  cssRules: {
+    type: number
+    style?: { getPropertyValue(k: string): string }
+  }[] = []
   replaceSync(s: string) {
     this.text = s
+    if (!s) this.cssRules = []
   }
 }
 
@@ -125,11 +130,11 @@ class FakeElement extends FakeNode {
       return this.localName === 'a' && this.attrs.has('href')
     if (sel === 'button[data-a]')
       return this.localName === 'button' && this.attrs.has('data-a')
-    const attrEq = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(sel)
+    const attrEq = /^\[([\w-]+)(?:=("?)([^"\]]*)\2)?\]$/.exec(sel)
     if (attrEq) {
       const v = this.getAttribute(attrEq[1]!)
       if (v === null) return false
-      return attrEq[2] === undefined ? true : v === attrEq[2]
+      return attrEq[3] === undefined ? true : v === attrEq[3]
     }
     return this.localName === sel
   }
@@ -415,6 +420,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
             'data-id': 'bx',
             'data-s-menu': 'off',
             'aria-selected': 'false',
+            tabindex: '-1',
           }),
         }),
       ),
@@ -424,6 +430,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
     // Simulate runtime toggle
     bx.setAttribute('data-s-menu', 'on')
     bx.setAttribute('aria-selected', 'true')
+    bx.setAttribute('tabindex', '0')
     // Patch that updates both keeps runtime values
     assert.equal(
       view.patch(
@@ -434,6 +441,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
               'data-id': 'bx',
               'data-s-menu': 'other',
               'aria-selected': 'mixed',
+              tabindex: '-1',
             }),
           },
           1,
@@ -443,6 +451,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
     )
     assert.equal(bx.getAttribute('data-s-menu'), 'on')
     assert.equal(bx.getAttribute('aria-selected'), 'true')
+    assert.equal(bx.getAttribute('tabindex'), '0')
 
     // Patch that removes both attributes completely must remove them from DOM
     assert.equal(
@@ -451,6 +460,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
     )
     assert.equal(bx.getAttribute('data-s-menu'), null)
     assert.equal(bx.getAttribute('aria-selected'), null)
+    assert.equal(bx.getAttribute('tabindex'), null)
     view.destroy()
   })
 })
@@ -771,4 +781,160 @@ test('a list that draws its first rows only and tagged rows are refused on a sur
   ])
   assert.equal(r.ok, false)
   if (!r.ok) assert.ok(r.problems.some(p => p.rule === 'surface.trigger'))
+})
+
+test('mountSurface verifies parsed fontSheet cssRules before adopting onto outer document and clears on hostile rules', () => {
+  withFakeDom(({ doc, host }) => {
+    const sheets: FakeSheet[] = []
+    ;(globalThis as any).CSSStyleSheet = class extends FakeSheet {
+      constructor() {
+        super()
+        sheets.push(this)
+      }
+      override replaceSync(s: string) {
+        super.replaceSync(s)
+        // Simulate a CSSOM parse yielding a non-@font-face rule or unsafe src URL
+        if (s.includes('sneaky-style')) this.cssRules = [{ type: 1 }]
+        else if (s.includes('sneaky-src'))
+          this.cssRules = [
+            {
+              type: 5,
+              style: { getPropertyValue: () => 'url("javascript:alert(1)")' },
+            },
+          ]
+        else if (s)
+          this.cssRules = [
+            {
+              type: 5,
+              style: {
+                getPropertyValue: () => 'url("/fonts/a.woff2") format("woff2")',
+              },
+            },
+          ]
+      }
+    }
+    const view = mountSurface(host as any, { onAction: () => {} })
+    const fontSheet = sheets[1]!
+    const goodFonts = '@font-face{font-family:a;src:url(/fonts/a.woff2)}'
+
+    // Initial hostile CSSOM rule (before any valid font was mounted) throws, clears fontSheet, and is never adopted
+    assert.throws(
+      () =>
+        view.patch({
+          ...snap(1, { '': el('div') }),
+          fonts: '@font-face{font-family:sneaky-style;src:url(/fonts/a.woff2)}',
+        }),
+      /font rule that is not allowed: fonts/,
+    )
+    assert.equal(fontSheet.text, '')
+    assert.deepEqual(doc.adoptedStyleSheets, [])
+
+    // Valid @font-face adopts fontSheet onto doc.adoptedStyleSheets
+    assert.equal(
+      view.patch({
+        ...snap(1, { '': el('div') }),
+        fonts: goodFonts,
+      }),
+      true,
+    )
+    assert.equal(fontSheet.text, goodFonts)
+    assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
+
+    // A later non-CSSFontFaceRule (type !== 5) throws and preserves the previously valid fontSheet
+    assert.throws(
+      () =>
+        view.patch({
+          ...snap(2, { '': el('div') }, 1),
+          fonts: '@font-face{font-family:sneaky-style;src:url(/fonts/a.woff2)}',
+        }),
+      /font rule that is not allowed: fonts/,
+    )
+    assert.equal(fontSheet.text, goodFonts)
+    assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
+
+    // A later CSSFontFaceRule with an unsafe src URL throws and preserves the previously valid fontSheet
+    assert.throws(
+      () =>
+        view.patch({
+          ...snap(3, { '': el('div') }, 1),
+          fonts: '@font-face{font-family:sneaky-src;src:url(/fonts/a.woff2)}',
+        }),
+      /font rule that is not allowed: fonts/,
+    )
+    assert.equal(fontSheet.text, goodFonts)
+    assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
+
+    // Hostile non-@font-face CSS in checkPatch throws and preserves the previously valid fontSheet
+    assert.throws(
+      () =>
+        view.patch({
+          ...snap(4, { '': el('div') }, 1),
+          fonts: 'body{display:none}',
+        }),
+      /font rule that is not allowed: fonts/,
+    )
+    assert.equal(fontSheet.text, goodFonts)
+    assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
+    view.destroy()
+  })
+})
+
+test('removing the runtime-selected tab in a patch restores a tabindex="0" stop on the remaining visible tab', () => {
+  withFakeDom(({ host }) => {
+    const view = mountSurface(host as any, { onAction: () => {} })
+    const tab = (id: string, val: string, selected: boolean) =>
+      el('button', {
+        'data-id': id,
+        role: 'tab',
+        'aria-selected': String(selected),
+        tabindex: selected ? '0' : '-1',
+        'data-s-on': `click:set:tab:${val}`,
+      })
+    assert.equal(
+      view.patch(
+        snap(1, {
+          '': el('div', { 'data-s-tab': 'a' }, [{ id: 'tl' }]),
+          tl: el('div', { 'data-id': 'tl', role: 'tablist' }, [
+            { id: 't1' },
+            { id: 't2' },
+          ]),
+          t1: tab('t1', 'a', true),
+          t2: tab('t2', 'b', false),
+        }),
+      ),
+      true,
+    )
+    const root = host.shadowRoot!
+    const t1 = root.querySelector('[data-id="t1"]')!
+    const t2 = root.querySelector('[data-id="t2"]')!
+    // User selects Tab B at runtime -> Tab A becomes tabindex="-1", Tab B becomes tabindex="0"
+    t1.setAttribute('aria-selected', 'false')
+    t1.setAttribute('tabindex', '-1')
+    t2.setAttribute('aria-selected', 'true')
+    t2.setAttribute('tabindex', '0')
+
+    // Patch removes Tab B and adds Tab C (with tabindex="-1"), keeping Tab A (which retains runtime tabindex="-1")
+    assert.equal(
+      view.patch(
+        snap(
+          2,
+          {
+            tl: el('div', { 'data-id': 'tl', role: 'tablist' }, [
+              { id: 't1' },
+              { id: 't3' },
+            ]),
+            t3: tab('t3', 'c', false),
+          },
+          1,
+        ),
+      ),
+      true,
+    )
+    const afterT1 = root.querySelector('[data-id="t1"]')!
+    const afterT3 = root.querySelector('[data-id="t3"]')!
+    assert.equal(afterT1, t1)
+    assert.equal(afterT1.getAttribute('tabindex'), '0')
+    assert.equal(afterT3.getAttribute('tabindex'), '-1')
+    view.destroy()
+  })
 })

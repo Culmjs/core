@@ -1,4 +1,4 @@
-type T = HTMLElement & { _t?: 1 }
+type T = HTMLElement & { _z?: 1 }
 
 /**
  * The pointer script. It ships as `(hostPointer)(document, window)` minified by `npm run gen:scripts`, as a file of its own
@@ -18,8 +18,8 @@ export function hostPointer(d: Document, w: Window & typeof globalThis): void {
   const q = w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)')
   if (q && q.matches) return
   d.querySelectorAll<T>('[data-track]').forEach(el => {
-    if (el._t) return
-    el._t = 1
+    if (el._z) return
+    el._z = 1
     let x = 0,
       y = 0,
       frame = 0,

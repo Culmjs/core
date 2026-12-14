@@ -97,6 +97,9 @@ const present = (v: unknown) =>
   !(typeof v === 'object' && v !== null && !Object.keys(v).length)
 const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
 /** A declaration that takes its block out of the surface and fixes it to the window. */
+/** The refusal of `toggle` on a menu that does not fold on phone: a site (`rows.ts`) and a surface give it in these words. */
+export const TOGGLE =
+  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
 const pinned = (decl: unknown) =>
   isObj(decl) && (decl.pin !== undefined || decl.position === 'fixed')
 
@@ -351,6 +354,16 @@ export function surfaceProblems(
         'control',
         'a select, checkbox or radio field, or a field with a bound',
       )
+    // a surface posts nothing, so a post name has nowhere to go (its own rule: `surface.control` keeps its frozen message)
+    if (kind === 'field' && p.post !== undefined)
+      refuse(
+        'post',
+        "A surface does not post its fields, so a field's post name does nothing here. Remove post.",
+        id,
+      )
+    // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
+    if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+      refuse('toggle', TOGGLE, id)
     if (runs.some(r => r.math !== undefined)) no('math', 'math')
     if (
       p.src !== undefined ||
@@ -405,7 +418,7 @@ export function surfaceProblems(
   eachNode(doc, depth, check)
   // an instance's overrides and settings are not stored nodes: check what it draws
   if (doc.components.length) {
-    const env = unrollEnv(doc, registry.kinds())
+    const env = unrollEnv(doc, registry.kinds(), registry.styles())
     for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
       visit(unrollInstances(root, doc.components, env), depth, check)
   }

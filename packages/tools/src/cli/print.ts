@@ -19,6 +19,7 @@ export function formatLocated(p: (Problem | Finding) & Where): string {
   const allowed = 'allowed' in p && p.allowed?.length ? p.allowed : undefined
   return (
     `${[at, what, p.message].filter(Boolean).join(' ')}` +
+    ('allowedBy' in p && p.allowedBy ? ` (allowed by ${p.allowedBy})` : '') +
     (allowed ? `\n  allowed: ${allowed.join(', ')}` : '')
   )
 }

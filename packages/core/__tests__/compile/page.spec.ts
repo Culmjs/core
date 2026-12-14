@@ -6,6 +6,7 @@ import {
   compileSubtree,
 } from '../../src/compile/index.ts'
 import { byteLength } from '../../src/compile/budgets.ts'
+import { SKIP_CSS } from '../../src/style/baseCss.ts'
 import type { CompileOptions } from '../../src/compile/index.ts'
 import type { KindSpec, Node, SiteDocument } from '../../src/document/index.ts'
 import {
@@ -30,6 +31,7 @@ import {
   text,
 } from '../kit.ts'
 import { FIXTURES, mail, mailButton, openPopover } from './fixtures.ts'
+import { styleOf } from './cssSize.fixtures.ts'
 
 const registry = sampleRegistry()
 const compile = (
@@ -93,6 +95,83 @@ test('a menu entry shows the page navLabel while the title stays the page title'
   assert.match(r.html, /<a[^>]*>Writing<\/a>/)
   assert.ok(!/<a[^>]*>Selected writing/.test(r.html))
   assert.ok(r.html.includes('<title>Selected writing 2010–2026 · Ada</title>'))
+})
+
+const headed = (
+  which: string | undefined,
+  more: Partial<SiteDocument> = {},
+) => {
+  const doc = siteWith([text('t', 'Hi')], more)
+  const mn = {
+    ...node('mn', 'menu'),
+    ...(which ? { props: { which } } : {}),
+  }
+  return { ...doc, header: { ...doc.header, children: [mn] } }
+}
+
+test('a page with a header menu starts with a skip link to #main and main carries the id', () => {
+  for (const which of [undefined, 'menu', 'footer']) {
+    const r = page(headed(which))
+    assert.match(
+      r.html,
+      /<div class="s-site [^"]*"><a class="s-skip" href="#main">Skip to main content<\/a><header/,
+      String(which),
+    )
+    assert.ok(r.html.includes('<main id="main">'))
+    assert.ok(styleOf(r.html).includes(':where(.s-skip)'))
+  }
+})
+
+test('a page with no header menu, or a languages-only header, has neither skip link nor main id', () => {
+  const none = page(siteWith([text('t', 'Hi')])).html
+  const langs = page(headed('languages')).html
+  for (const h of [none, langs]) {
+    assert.ok(!h.includes('s-skip') && !h.includes('Skip to main'), h)
+    assert.ok(h.includes('<main>') && !h.includes('id="main"'))
+  }
+})
+
+test('a header menu hidden at every width, or inside a hidden block, gives no skip link', () => {
+  const hidden = { style: { base: { hidden: true } } }
+  const mn = { ...node('mn', 'menu'), props: { which: 'menu' } }
+  const asHeader = (kid: Node) => {
+    const doc = siteWith([text('t', 'Hi')])
+    return { ...doc, header: { ...doc.header, children: [kid] } }
+  }
+  for (const kid of [
+    { ...mn, ...hidden },
+    { ...node('wrap', 'row', [mn]), ...hidden },
+  ])
+    assert.ok(!page(asHeader(kid)).html.includes('s-skip'), kid.id)
+  const phone = {
+    ...mn,
+    style: { base: { hidden: true }, phone: { hidden: false } },
+  }
+  assert.ok(page(asHeader(phone)).html.includes('s-skip'), 'shown on a phone')
+})
+
+test('the skip rule does not count against the css limit; a page over it without the rule is still refused', () => {
+  const doc = headed('menu')
+  const withRule = page(doc).stats!.styleBytes
+  const rule = byteLength(SKIP_CSS)
+  const refused = (css: number) =>
+    page(doc, { limits: { css } }).problems.filter(p => p.path === 'css')
+  // over the limit with the rule, under it without
+  assert.deepEqual(refused(withRule - 1), [])
+  assert.deepEqual(refused(withRule - rule), [])
+  assert.equal(
+    page(doc, { limits: { css: withRule - 1 } }).stats!.styleBytes,
+    withRule,
+    'the size reported still holds the rule',
+  )
+  // over the limit without the rule
+  assert.equal(refused(withRule - rule - 1).length, 1)
+})
+
+test('the skip link is absent in the editor mode', () => {
+  const h = page(headed('menu'), { mode: 'edit' }).html
+  assert.ok(!h.includes('s-skip'))
+  assert.ok(h.includes('<main>'))
 })
 
 test('a favicon is one icon link in the head at the file address; without one the page is the same bytes', () => {
@@ -311,7 +390,8 @@ test('a page with no states has no states script, nor does one that only opens a
     !scriptOf(page(siteWith([text('t', 'x')])).html)!.includes(STATES_SCRIPT),
   )
   const dlg = node('dlg', 'box')
-  dlg.props = { layer: 'dialog' }
+  dlg.props = { layer: 'dialog', labelledBy: 'dlgname' }
+  dlg.children = [text('dlgname', 'Hi')]
   const open = node('op', 'button')
   open.props = { label: 'Open' }
   open.on = [{ on: 'click', do: { open: 'dlg' } }]
@@ -484,7 +564,8 @@ test('triggers write data-s-on as event:verb:arg[:value]', () => {
 
 test("a click that opens a dialog uses the browser's own command attributes", () => {
   const dlg = node('dlg', 'box')
-  dlg.props = { layer: 'dialog' }
+  dlg.props = { layer: 'dialog', labelledBy: 'dlgname' }
+  dlg.children = [text('dlgname', 'Hi')]
   const open = node('op', 'button')
   open.props = { label: 'Open' }
   open.on = [{ on: 'click', do: { open: 'dlg' } }]
@@ -597,6 +678,31 @@ test('tabs are announced as tabs: roles, selection and the ids that tie tab and 
   )
   const loose = compile(siteWith([stateRoot([tabBtn('b1', 'talks')])]))
   assert.equal(loose.ok, false, 'a tab with no list around it is refused')
+})
+
+test('only the selected tab is a tab stop', () => {
+  const html = page(
+    siteWith([
+      stateRoot([tabList(), tabPanel('p1', 'talks'), tabPanel('p2', 'papers')]),
+    ]),
+  ).html
+  assert.match(html, /<button(?=[^>]*id="w-b1")(?=[^>]*tabindex="0")/)
+  assert.match(html, /<button(?=[^>]*id="w-b2")(?=[^>]*tabindex="-1")/)
+})
+
+test('a tab list whose state starts on no tab still has one tab stop', () => {
+  const root = stateRoot([
+    tabList(),
+    tabPanel('p1', 'talks'),
+    tabPanel('p2', 'papers'),
+  ])
+  root.state = [
+    { name: 'tab', values: ['talks', 'papers', 'none'], initial: 'none' },
+  ]
+  const html = page(siteWith([root])).html
+  assert.match(html, /<button(?=[^>]*id="w-b1")(?=[^>]*tabindex="0")/)
+  assert.match(html, /<button(?=[^>]*id="w-b2")(?=[^>]*tabindex="-1")/)
+  assert.doesNotMatch(html, /aria-selected="true"/)
 })
 
 const tabBlock = (id: string): Node => ({
@@ -1077,4 +1183,23 @@ test('measure mode writes data-id on every node element, and a repeated node car
 test('mode "print" is refused', () => {
   const r = compile(siteWith([text('t', 'x')]), { mode: 'print' as never })
   assert.ok(!r.ok && r.problems.some(p => p.path === 'mode'))
+})
+
+test('a labelled tab list keeps role tablist, and a labelled panel keeps role tabpanel', () => {
+  const list = { ...tabList(), props: { tabs: 'list', labelledBy: 'cap' } }
+  const panel = {
+    ...tabPanel('p1', 'talks'),
+    props: { tabs: 'panel', labelledBy: 'cap' },
+  }
+  const h = page(
+    siteWith([
+      text('cap', 'Years'),
+      stateRoot([list, panel, tabPanel('p2', 'papers')]),
+    ]),
+  ).html
+  assert.match(h, /<div(?=[^>]*role="tablist")(?=[^>]*aria-labelledby="w-cap")/)
+  assert.match(
+    h,
+    /<div(?=[^>]*role="tabpanel")(?=[^>]*id="w-p1")(?=[^>]*aria-labelledby="w-cap")/,
+  )
 })

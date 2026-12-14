@@ -18,9 +18,15 @@ import { fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
+import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { packagesOf } from '../packages/view.ts'
 import { authoringSchema } from '../schema/authoring.ts'
-import { MIME, mediaAddresses, NO_SCRIPTS } from '../shared.ts'
+import {
+  decodePathSegments,
+  MIME,
+  mediaAddresses,
+  NO_SCRIPTS,
+} from '../shared.ts'
 import { CLIENT_SCRIPT } from './client.ts'
 
 const PAUSE_MS = 50
@@ -52,6 +58,8 @@ export async function startDev(
   port: number
   address: string
   close(): Promise<void>
+  /** Set when the site loads a vendor script: the notice `culm dev` prints at its start (it follows the project as it is edited). */
+  readonly notice?: string
 }> {
   const root = resolve(dir)
   let pages = new Map<string, string>() // `/` or `/slug` -> html
@@ -107,6 +115,7 @@ export async function startDev(
     ])
   }
   let last = ''
+  let notice: string | undefined
 
   async function reload(): Promise<void> {
     try {
@@ -123,22 +132,31 @@ export async function startDev(
       if ((await readFile(schemaFile, 'utf8').catch(() => '')) !== schema)
         await writeFile(schemaFile, schema)
       const { loaded } = project
+      notice = widenedNotice(
+        project.config.analytics,
+        loaded.doc?.origins?.img !== undefined,
+      )
       let next: Map<string, string> | undefined
       let found: Located[] = [...loaded.problems]
       if (loaded.doc && !found.length) {
         const files = await media(root)
-        const site = compileSite(loaded.doc, {
-          registry: project.registry,
-          data: loaded.data,
-          links: project.links,
-          availableMedia: mediaAddresses(files.hashes),
-          fonts: project.held.fonts,
-          icons: project.held.icons,
-          ...(project.config.limits ? { limits: project.config.limits } : {}),
-          ...(project.config.favicon
-            ? { favicon: project.config.favicon }
-            : {}),
-        })
+        const site = compileSite(
+          loaded.doc,
+          {
+            registry: project.registry,
+            data: loaded.data,
+            links: project.links,
+            availableMedia: mediaAddresses(files.hashes),
+            fonts: project.held.fonts,
+            icons: project.held.icons,
+            ...(project.config.limits ? { limits: project.config.limits } : {}),
+            ...(project.config.favicon
+              ? { favicon: project.config.favicon }
+              : {}),
+            ...trackerOptions(project.config),
+          },
+          project.config.features?.llms === true ? { llms: true } : undefined,
+        )
         found = [
           ...slugProblems(loaded.doc, loaded),
           ...site.problems.map(p => loaded.map.locateProblem(p)),
@@ -147,10 +165,10 @@ export async function startDev(
         ]
         if (!found.length) {
           const content = new Map(site.files.map(f => [f.path, f.content]))
-          const production = policyHeader(site)
+          // a dev page or asset never sends violation reports to the site's backend
+          const basePolicy = policyHeader({ policy: site.policy })
           const devMeta = forDev(site.policy)
-          // a dev page never sends violation reports to the site's backend
-          const devPolicy = forDev(policyHeader({ policy: site.policy }))
+          const devPolicy = forDev(basePolicy)
           content.delete('_headers')
           next = new Map(
             site.manifest.pages.map(({ path }) => {
@@ -167,7 +185,7 @@ export async function startDev(
             }),
           )
           policy = devPolicy
-          assetPolicy = production
+          assetPolicy = basePolicy
           assets = content
         }
       }
@@ -228,7 +246,10 @@ export async function startDev(
   }
   const end = (res: ServerResponse, status: number, body = '') =>
     res
-      .writeHead(status, { 'content-type': 'text/plain; charset=utf-8' })
+      .writeHead(status, {
+        'content-type': 'text/plain; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+      })
       .end(body || (status === 404 ? 'Not found' : 'Refused'))
 
   async function file(res: ServerResponse, base: string, rest: string) {
@@ -247,7 +268,7 @@ export async function startDev(
         ...(ext === '.svg'
           ? {
               'content-security-policy':
-                "default-src 'none'; style-src 'unsafe-inline'",
+                "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
             }
           : {}),
       })
@@ -284,13 +305,8 @@ export async function startDev(
       if (problems.length) send(res, 'problems', problems)
       return
     }
-    let path: string
-    try {
-      path = decodeURIComponent(raw)
-    } catch {
-      return end(res, 404)
-    }
-    if (path.includes('\0')) return end(res, 404)
+    const path = decodePathSegments(raw)
+    if (path === undefined) return end(res, 404)
     if (path === '/_headers') return end(res, 404)
     if (path.startsWith('/_culm/')) {
       const js = assets.get(path.slice(1))
@@ -303,6 +319,20 @@ export async function startDev(
           'x-content-type-options': 'nosniff',
         })
         .end(js)
+    }
+    if (path === '/llms.txt' || path.endsWith('.md')) {
+      const text = assets.get(path.slice(1))
+      if (text !== undefined)
+        return void res
+          .writeHead(200, {
+            'content-type': path.endsWith('.md')
+              ? 'text/markdown; charset=utf-8'
+              : MIME['.txt']!,
+            'content-security-policy': assetPolicy,
+            'cache-control': 'no-cache',
+            'x-content-type-options': 'nosniff',
+          })
+          .end(text)
     }
     for (const [prefix, base] of [
       ['/assets/', 'assets'],
@@ -317,6 +347,7 @@ export async function startDev(
         .writeHead(200, {
           'content-type': MIME['.html']!,
           'content-security-policy': policy,
+          'x-content-type-options': 'nosniff',
           'cache-control': 'no-cache',
         })
         .end(page(html))
@@ -325,6 +356,7 @@ export async function startDev(
         .writeHead(problems.length ? 503 : 200, {
           'content-type': MIME['.html']!,
           'content-security-policy': policy,
+          'x-content-type-options': 'nosniff',
           'cache-control': 'no-cache',
         })
         .end(
@@ -353,6 +385,9 @@ export async function startDev(
     url: `http://127.0.0.1:${port}`,
     port,
     address,
+    get notice() {
+      return notice
+    },
     async close() {
       clearTimeout(timer)
       watcher?.close()

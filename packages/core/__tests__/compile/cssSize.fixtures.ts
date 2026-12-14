@@ -25,10 +25,20 @@ export function styleOf(html: string): string {
 
 const BETA3_LIVE = 'sha256-XrEQzId7s0wirxXPf3YSl+hUAfX3QWOFHxV9k+VatkE='
 
+/** A button with no link is a `<button type="button">` now, where beta.3 wrote an `a` with no `href`: beta.3's page as the compiler writes that button. */
+export const linklessAsButton = (html: string): string =>
+  html.replace(
+    /<a class="([^"]*)">([^<]*)<\/a>/g,
+    '<button class="$1" type="button">$2</button>',
+  )
+
 /** Asserts two pages hold the same element tree: equal once the `<style>` is removed and every class value is blanked, since class numbering may shift when rules change. */
 export function sameTree(a: string, b: string): void {
   const bare = (h: string) =>
-    h
+    linklessAsButton(h)
+      // beta.9: a dialog has a name, so the features page's dialog points at the button that opens it, which gets an id
+      .replace(' aria-labelledby="w-open1"', '')
+      .replace(' id="w-open1"', '')
       .replace(/<style>[\s\S]*?<\/style>/, '')
       // A16 (R15 exception): the live script now reads a checkbox, radio and select, so its hash moved from beta.3's
       .replaceAll(BETA3_LIVE, LIVE_INTEGRITY)
@@ -196,7 +206,11 @@ export function featuresDoc(): SiteDocument {
         ...button('open1', {}),
         props: { label: 'Open', command: 'show-modal', opens: 'dlg' },
       },
-      { ...node('dlg', 'box'), props: { layer: 'dialog' } },
+      // named by the button that opens it: a name adds attributes only, so the page keeps beta.3's elements
+      {
+        ...node('dlg', 'box'),
+        props: { layer: 'dialog', labelledBy: 'open1' },
+      },
       {
         ...button('open2', {}),
         props: { label: 'Pop', command: 'toggle-popover', opens: 'pop' },

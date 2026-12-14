@@ -79,7 +79,7 @@ const place = (l: Loc, rel?: string) => {
  * with the enclosing form and `explicitOnly`, or the instance's own `required: true` (an unrolled root keeps the instance's id but not its mark).
  */
 function* views(doc: SiteDocument, registry: Registry, explicitOnly: boolean) {
-  const env = unrollEnv(doc, registry.kinds())
+  const env = unrollEnv(doc, registry.kinds(), registry.styles())
   const byId = new Map<string, Component>(doc.components.map(c => [c.id, c]))
   const roots: [string, Node, boolean][] = [
     ...doc.pages.map(

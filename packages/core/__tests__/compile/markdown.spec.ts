@@ -339,6 +339,20 @@ test('writeMarkdown skips an element with the hidden attribute', () => {
   )
 })
 
+test('writeMarkdown leaves out the skip link, which points at an anchor Markdown does not have', () => {
+  assert.equal(
+    write(
+      el(
+        'div',
+        null,
+        el('a', { class: 's-skip', href: '#main' }, 'Skip to main content'),
+        el('p', null, 'shown'),
+      ),
+    ),
+    '# T\n\nshown\n',
+  )
+})
+
 test('writeMarkdown leaves out a hidden list row', () => {
   assert.equal(
     write(
@@ -429,7 +443,11 @@ test('showFirst rows beyond the first chunk are in the twin', () => {
 
 test('a closed dialog is not in the twin', () => {
   const dlg = {
-    ...node('d', 'box', [text('dt', 'Secret dialog words')]),
+    ...node('d', 'box', [
+      text('dt', 'Secret dialog words', {
+        props: { level: 'h2', runs: [{ text: 'Secret dialog words' }] },
+      }),
+    ]),
     props: { layer: 'dialog' },
   }
   const md = twinOf([text('t', 'Shown words'), dlg])

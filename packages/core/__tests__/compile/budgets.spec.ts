@@ -52,15 +52,15 @@ test('one over each ceiling is one problem naming that ceiling', () => {
 test('the shared total is checked on its own', () => {
   const ps = checkBudgets({
     ...ok,
-    scriptBytes: { base: 10_000, states: 10_428 },
+    scriptBytes: { base: 10_000, states: 11_854 },
   })
   assert.deepEqual(
     ps.map(p => p.path),
     ['statesScript', 'sharedScripts'],
   )
-  assert.match(ps[1].message, /20428/)
-  assert.match(ps[1].message, /20427/)
-  assert.equal(BUDGETS.sharedScripts, 20_427)
+  assert.match(ps[1].message, /21854/)
+  assert.match(ps[1].message, /21853/)
+  assert.equal(BUDGETS.sharedScripts, 21_853)
 })
 
 test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5))
@@ -68,8 +68,8 @@ test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5)
 test('the shared finding counts all three scripts independently of individual findings', () => {
   assert.equal(BUDGETS.timelineScript, 8192)
   for (const [base, paths] of [
-    [6042, []], // exactly 8192 timeline and 20427 combined
-    [6043, ['sharedScripts']],
+    [7468, []], // exactly 8192 timeline and 21853 combined
+    [7469, ['sharedScripts']],
     [10000, ['sharedScripts']], // individual maxima cannot all coexist
     [10001, ['baseScript', 'sharedScripts']],
   ] as const) {
@@ -193,6 +193,19 @@ test('a site can raise the CSS ceiling, and only that ceiling', () => {
   // with no setting the default stands
   assert.equal(checkBudgets({ ...ok, styleBytes: 16_001 }, {}).length, 1)
   assert.equal(checkBudgets({ ...ok, styleBytes: 16_001 }, undefined).length, 1)
+})
+
+test('styleExempt is excluded from both the CSS comparison and the reported measured bytes', () => {
+  assert.deepEqual(
+    checkBudgets({ ...ok, styleBytes: 16_624, styleExempt: 624 }),
+    [],
+  )
+  const over = checkBudgets({ ...ok, styleBytes: 16_625, styleExempt: 624 })
+  assert.equal(over.length, 1)
+  assert.equal(over[0]!.path, 'css')
+  assert.equal(over[0]!.measured, 16_001)
+  assert.equal(over[0]!.limit, 16_000)
+  assert.equal(over[0]!.message, 'css is 16001, the ceiling is 16000')
 })
 
 test('css: false removes the CSS ceiling and no other', () => {

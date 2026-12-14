@@ -30,6 +30,7 @@ import { short } from '../packages/facts.ts'
 import { packagePlugin, readPackages, type Packages } from '../packages/read.ts'
 import { setPackages, type PackageState } from '../packages/view.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
+import { readAnalytics, readHead, type TrackerOptions } from './trackers.ts'
 
 /** The files loadPlugins reads, and so owns the problems of: culm.json, the top-level blocks/ and data/ files and the files of islands/. */
 export const readByPlugins = (file: string): boolean =>
@@ -67,10 +68,28 @@ const SETTING_TYPES = [
 ]
 const optional = (v: unknown, type: string) =>
   v === undefined || typeof v === type
-const strings = (v: unknown) =>
-  Array.isArray(v) && v.every(x => typeof x === 'string')
+const UNSAFE_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype'])
+const UNSAFE_PATH_FIELDS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'id',
+  'kind',
+  'origin',
+  'component',
+])
+const safeNode = (v: unknown): boolean =>
+  typeof v === 'string' && v !== '' && !UNSAFE_SEGMENTS.has(v)
+const safePath = (v: unknown): boolean => {
+  if (typeof v !== 'string' || v === '') return false
+  const parts = v.split('.')
+  return (
+    !UNSAFE_SEGMENTS.has(parts[0]!) &&
+    parts.slice(1).every(k => !UNSAFE_PATH_FIELDS.has(k))
+  )
+}
 const pathOk = (v: unknown) =>
-  typeof v === 'string' || (strings(v) && (v as unknown[]).length > 0)
+  safePath(v) || (Array.isArray(v) && v.length > 0 && v.every(safePath))
 /** What an action lacks, by the shape core's `Action` and its readers expect; undefined when it is fine. */
 function actionProblem(a: unknown): string | undefined {
   if (!isObj(a)) return 'is an object'
@@ -82,23 +101,32 @@ function actionProblem(a: unknown): string | undefined {
           (isObj(a.as) &&
             ['px', '%', 'ch', 'vh', 'vw'].includes(a.as.unit as string))) &&
         (a.readWhen === undefined ||
-          (isObj(a.readWhen) && typeof a.readWhen.path === 'string'))
+          (isObj(a.readWhen) &&
+            typeof a.readWhen.path === 'string' &&
+            a.readWhen.path !== '' &&
+            !a.readWhen.path.split('.').some(k => UNSAFE_SEGMENTS.has(k))))
         ? undefined
         : 'is a "set" with a "path" (text or a list of text), and "as" and "readWhen" in their shapes'
     case 'choose':
       return isObj(a.options) &&
         typeof a.default === 'string' &&
+        !UNSAFE_SEGMENTS.has(a.default) &&
+        Object.keys(a.options).every(k => !UNSAFE_SEGMENTS.has(k)) &&
         Object.values(a.options).every(
           o =>
             isObj(o) &&
-            (o.write === undefined || isObj(o.write)) &&
-            (o.remove === undefined || strings(o.remove)),
+            (o.write === undefined ||
+              (isObj(o.write) && Object.keys(o.write).every(safePath))) &&
+            (o.remove === undefined ||
+              (Array.isArray(o.remove) && o.remove.every(safePath))),
         )
         ? undefined
         : 'is a "choose" with "options" (each with "write" an object, "remove" a list of text) and a "default"'
     case 'show':
-      return strings(a.nodes) &&
-        (a.when === undefined || strings(a.when)) &&
+      return Array.isArray(a.nodes) &&
+        a.nodes.every(safeNode) &&
+        (a.when === undefined ||
+          (Array.isArray(a.when) && a.when.every(safeNode))) &&
         (a.emptyIs === undefined ||
           a.emptyIs === 'hidden' ||
           a.emptyIs === 'shown')
@@ -123,7 +151,11 @@ function settingProblems(s: Record<string, unknown>): [string, JsonPath][] {
   const need = (ok: boolean, what: string, path: JsonPath) => {
     if (!ok) out.push([what, path])
   }
-  need(typeof s.key === 'string' && s.key !== '', 'a "key"', ['key'])
+  need(
+    typeof s.key === 'string' && s.key !== '' && !UNSAFE_SEGMENTS.has(s.key),
+    'a "key"',
+    ['key'],
+  )
   need(typeof s.label === 'string', 'a "label"', ['label'])
   need(
     SETTING_TYPES.includes(s.type as string),
@@ -274,7 +306,7 @@ export type ProjectConfig = {
   hostLimits?: HostLimits
   /** The favicon, as the file id under assets/ that compile options take: culm.json's `assets/favicon.ico` is `favicon.ico`. */
   favicon?: string
-}
+} & TrackerOptions // `head` and `analytics`, as read: every caller takes them through `trackerOptions`
 
 /**
  * The one reader of that setting, given the text of culm.json: true only when the whole text parses and holds the literal `true`.
@@ -387,8 +419,18 @@ export async function loadPlugins(
     } else if (!isObj(value))
       bad('INVALID_DOCUMENT', 'culm.json must be an object.')
     else {
-      const { plugins, out, images, features, host, agents, limits, favicon } =
-        value
+      const {
+        plugins,
+        out,
+        images,
+        features,
+        host,
+        agents,
+        limits,
+        favicon,
+        analytics,
+        head,
+      } = value
       if (agents !== undefined) {
         if (
           isObj(agents) &&
@@ -459,7 +501,11 @@ export async function loadPlugins(
             else if (v !== undefined)
               bad(
                 'INVALID_DOCUMENT',
-                `limits.${key} must be a whole number from ${from} to ${to}.`,
+                `limits.${key} must be a whole number from ${from} to ${to}. ${
+                  typeof v == 'number' && v < from
+                    ? `A limit can only be raised: raise it to at least ${from} or remove it.`
+                    : `Use a whole number in that range or remove it.`
+                }`,
                 ['limits', key],
               )
           }
@@ -477,7 +523,7 @@ export async function loadPlugins(
       if (favicon !== undefined) {
         if (
           typeof favicon === 'string' &&
-          /^assets\/[^?#%\\\0-\x1f]+\.(?:ico|svg|png)$/.test(favicon) &&
+          /^assets\/[^?#%\\\x00-\x1f\x7f]+\.(?:ico|svg|png)$/.test(favicon) &&
           favicon.split('/').every(s => s !== '' && s !== '.' && s !== '..')
         )
           config.favicon = favicon.slice('assets/'.length)
@@ -487,6 +533,17 @@ export async function loadPlugins(
             '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".',
             ['favicon'],
           )
+      }
+      // every key of these two is judged, none is dropped; the compile step judges the head tags again
+      if (analytics !== undefined) {
+        const read = readAnalytics(analytics, (m, p) =>
+          bad('INVALID_DOCUMENT', m, p),
+        )
+        if (read) config.analytics = read
+      }
+      if (head !== undefined) {
+        const read = readHead(head, (m, p) => bad('INVALID_DOCUMENT', m, p))
+        if (read) config.head = read
       }
       if (images !== undefined) {
         if (!isObj(images))

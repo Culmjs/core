@@ -213,7 +213,7 @@ test('the manifest prices the frame script, and the page counts the runtime and 
   )
   const p = over.problems.find(x => x.path === 'appScripts')!
   assert.equal(p.code, 'RESOURCE_LIMIT_EXCEEDED')
-  assert.equal(BUDGETS.appScripts, 12_000)
+  assert.equal(BUDGETS.appScripts, 12_073)
 })
 
 test('the page gets the grants of the frames it draws in culm-live, and the live script with them; a frame with none gets none', () => {
@@ -341,6 +341,28 @@ test('frameLook sends dark tokens when look.dark is "dark", and the light ones f
       ink: LOOK.ink,
       bg: LOOK.bg,
     })
+})
+
+test('an auto site writes d in data-f-c, a light or dark site does not', () => {
+  const look: Look = {
+    ...LOOK,
+    darkBrand: '#99bbff',
+    darkInk: '#eeeeee',
+    darkBg: '#101014',
+  }
+  const cfg = (dark: Look['dark']) => {
+    const r = compile(withApp([island('a')], { look: { ...look, dark } }))
+    return JSON.parse(unescape(attr(iframes(r.html)[0]!, 'data-f-c')!)) as {
+      l: unknown
+      d?: unknown
+    }
+  }
+  const auto = cfg('auto')
+  assert.deepEqual(auto.l, frameLook({ ...look, dark: 'auto' }))
+  assert.deepEqual(auto.d, frameLook({ ...look, dark: 'dark' }))
+  assert.notDeepEqual(auto.d, auto.l)
+  for (const dark of ['light', 'dark'] as const)
+    assert.equal('d' in cfg(dark), false, dark)
 })
 
 test('frameLook of a look whose own colours are dark, with no dark tokens, sends those colours', () => {

@@ -10,6 +10,12 @@ import {
 import { LAYERS } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
+import {
+  dialogName,
+  droppedSampleText,
+  firstHeading,
+  hiddenEverywhere,
+} from '../document/names.ts'
 import { isInt, isObj, urlOk } from '../document/rules.ts'
 import {
   LIST_TOOLS,
@@ -27,7 +33,7 @@ import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
   SAFE_ID,
   TAGS,
-  UI,
+  labelOf,
   domId,
   el,
   nativeCommand,
@@ -81,8 +87,26 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
         for (const r of w.props.runs)
           if (isObj(r) && 'link' in r) anchor(r.link)
     })
+  const visitDrawn = (w: Node, fn: (n: Node) => void) => {
+    if (hiddenEverywhere(w)) return
+    fn(w)
+    for (const k of w.children ?? []) visitDrawn(k, fn)
+  }
   for (const t of trees)
-    walk(t, w => void (ids.has(w.id) && found.set(w.id, w)))
+    visitDrawn(
+      t,
+      w => void (ids.has(w.id) && !droppedSampleText(w) && found.set(w.id, w)),
+    )
+  // a dialog whose `labelledBy` finds nothing is named by its first heading, which then gets a DOM id for `aria-labelledby`
+  for (const t of trees)
+    visitDrawn(t, w => {
+      const name =
+        w.props?.layer === 'dialog'
+          ? dialogName(w, i => found.has(i))
+          : undefined
+      const head = name && !found.has(name) ? firstHeading(w) : undefined
+      if (head) found.set(head.id, head)
+    })
   return found
 }
 
@@ -425,10 +449,14 @@ function draw(
     inActionForm:
       (w.kind === 'form' && w.action !== undefined) || ctx.inActionForm,
   }
-  // A live list keeps its row as a template (the last child); the live script copies it for each row of the answer.
+  // A live list keeps its row as a template (the last child, never a table's header row); the live script copies it for each row of the answer.
+  const last = w.children?.at(-1)
   const rowTemplate =
-    mode === 'live' && w.live !== undefined && w.repeat !== undefined
-      ? w.children?.at(-1)
+    mode === 'live' &&
+    w.live !== undefined &&
+    w.repeat !== undefined &&
+    !(w.kind === 'table' && !!p.header && last === children[0])
+      ? last
       : undefined
   const kids = () =>
     children
@@ -574,13 +602,16 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       }
     : {}
   // A container named by a text on the page: a div becomes a group.
+  const by =
+    layer === 'dialog'
+      ? dialogName(w, id => !!ctx.targets?.has(id))
+      : p.labelledBy
   const named: Attrs =
-    typeof p.labelledBy === 'string' &&
-    SAFE_ID.test(p.labelledBy) &&
-    ctx.targets?.has(p.labelledBy)
+    typeof by === 'string' && SAFE_ID.test(by) && ctx.targets?.has(by)
       ? {
-          'aria-labelledby': domId(p.labelledBy),
-          role: tag === 'div' ? 'group' : undefined,
+          'aria-labelledby': domId(by),
+          // a tab list or a tab panel keeps the role the tabs gave it
+          role: attrs.role ?? (tag === 'div' ? 'group' : undefined),
         }
       : {}
   return el(
@@ -593,7 +624,9 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           ? p.span
           : undefined,
       'aria-label':
-        w.kind === 'row' && p.as === 'breadcrumb' ? UI.breadcrumb : undefined,
+        w.kind === 'row' && p.as === 'breadcrumb'
+          ? labelOf(ctx, 'breadcrumb')
+          : undefined,
       ...named,
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
       'data-track': ctx.surface

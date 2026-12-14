@@ -43,7 +43,7 @@ export function textOf(n: Node): string {
   return ''
 }
 
-/** Walks the children of each root; `up` is the chain of ancestors, each with its place among its siblings. */
+/** Walks each root and its descendants; `up` is the chain of ancestors from the root down (a root has none). */
 function walk(
   doc: SiteDocument,
   only: string | undefined,
@@ -63,7 +63,7 @@ function walk(
     }
     f(root, [], `${label(root.kind)}[root]`, tree)
     ;(root.children ?? []).forEach((c, i) =>
-      go(c, [], `${label(c.kind)}[${i}]`),
+      go(c, [root], `${label(c.kind)}[${i}]`),
     )
   }
 }
@@ -82,6 +82,9 @@ type Compound = {
 }
 type Step = { comb: '>' | ' '; c: Compound }
 
+export const MAX_SELECTOR_LEN = 512
+export const MAX_SELECTOR_STEPS = 16
+
 /** `Row > Text[level=1]`, `Column Button`, `#hero`, `Text[text*=Order]`: names of elements, `>` and spaces, `#id`, `[name=value]`, `[name*=part]`. */
 export function parseSelector(sel: string): Step[] | string {
   const steps: Step[] = []
@@ -90,6 +93,8 @@ export function parseSelector(sel: string): Step[] | string {
   let comb: '>' | ' ' = ' '
   const s = sel.trim()
   if (!s) return 'The selector is empty.'
+  if (s.length > MAX_SELECTOR_LEN)
+    return `The selector is too long (at most ${MAX_SELECTOR_LEN} characters).`
   while (i < s.length) {
     const m =
       /^(\*|[A-Za-z][A-Za-z0-9-]*)?(#[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)?((?:\[[^\]]*\])*)/.exec(
@@ -109,6 +114,8 @@ export function parseSelector(sel: string): Step[] | string {
       c.attrs.push([p[1]!, p[2]!, (p[3] ?? p[4] ?? p[5])!])
     }
     steps.push({ comb, c })
+    if (steps.length > MAX_SELECTOR_STEPS)
+      return `The selector has too many steps (at most ${MAX_SELECTOR_STEPS}).`
     i += m[0].length
     if (i >= s.length) break
     re.lastIndex = i
@@ -116,6 +123,8 @@ export function parseSelector(sel: string): Step[] | string {
     if (!sep) return `Cannot read the selector at "${s.slice(i, i + 12)}".`
     comb = sep[1] ? '>' : ' '
     i = re.lastIndex
+    if (i >= s.length)
+      return 'The selector ends with a combinator; add the element it selects.'
   }
   return steps
 }
@@ -145,18 +154,29 @@ const matches = (n: Node, c: Compound) =>
       ? a === b || (k === 'level' && a === `h${b}`)
       : a.includes(b)
   })
-/** The node `up` leads to matches the steps (right to left). */
-function selects(steps: Step[], at: number, n: Node, up: Node[]): boolean {
-  if (!matches(n, steps[at]!.c)) return false
-  if (at === 0) return true
-  const left = at - 1
-  if (steps[at]!.comb === '>') {
-    const p = up[up.length - 1]
-    return !!p && selects(steps, left, p, up.slice(0, -1))
+/** The node `up` leads to matches the steps (right to left), memoized on `(at, upLen)` in O(|steps| * |up|) time. */
+function selects(steps: Step[], n: Node, up: Node[]): boolean {
+  const last = steps.length - 1
+  if (!matches(n, steps[last]!.c)) return false
+  if (last === 0) return true
+  const stride = up.length + 1
+  // 0 = unknown, 1 = false, 2 = true
+  const memo = new Int8Array(steps.length * stride)
+  const go = (at: number, upLen: number): boolean => {
+    if (at === 0) return true
+    if (upLen === 0) return false
+    const idx = at * stride + upLen
+    const cached = memo[idx]!
+    if (cached) return cached === 2
+    const left = at - 1
+    const k = upLen - 1
+    const ok =
+      (matches(up[k]!, steps[left]!.c) && go(left, k)) ||
+      (steps[at]!.comb === ' ' && go(at, k))
+    memo[idx] = ok ? 2 : 1
+    return ok
   }
-  for (let k = up.length - 1; k >= 0; k--)
-    if (selects(steps, left, up[k]!, up.slice(0, k))) return true
-  return false
+  return go(last, up.length)
 }
 
 export type Query = {
@@ -173,8 +193,12 @@ export type Query = {
   offset?: number
 }
 
-const clip = (s: string, n: number) =>
-  s.length > n ? `${s.slice(0, n - 1)}…` : s
+/** At most `n` units, ending in `…`; never between the halves of a surrogate pair. */
+const clip = (s: string, n: number) => {
+  if (s.length <= n) return s
+  const end = /[\uD800-\uDBFF]/.test(s[n - 2]!) ? n - 2 : n - 1
+  return `${s.slice(0, end)}…`
+}
 
 /** `doc` is the document as the agent reads it (package components opaque): the entry is derived from it and nothing else. */
 export function findNodes(
@@ -207,7 +231,7 @@ export function findNodes(
     if (q.id !== undefined && n.id !== q.id) return
     if (kind !== undefined && n.kind !== kind) return
     if (text !== undefined && !textOf(n).toLowerCase().includes(text)) return
-    if (steps && !selects(steps, steps.length - 1, n, up)) return
+    if (steps && !selects(steps, n, up)) return
     total++
     if (total <= offset || hits.length >= limit) return
     let jsx: string
@@ -227,7 +251,7 @@ export function findNodes(
       kind: label(n.kind),
       ...(t ? { text: clip(t, 80) } : {}),
       children: (n.children ?? []).length,
-      jsx: clip(jsx, q.full ? 3000 : 400),
+      jsx, // whole: the reply cap decides, and a hit too large for it is returned without jsx
       ...(tool ? { tool } : {}),
     })
   })

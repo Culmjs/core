@@ -337,6 +337,83 @@ test('save_shows_result: the form posts JSON and the then state shows', async t 
   )
 })
 
+test('an enter-view trigger and a site-value query on one element keep both working', async t => {
+  const spacer: Node = {
+    ...node('gap', 'box'),
+    style: { base: { height: { n: 1800, unit: 'px' } } },
+  }
+  const r = await open(t, [
+    spacer,
+    feed('items', 'items', {
+      state: [{ name: 'seen', values: 'on-off', initial: 'off' }],
+      on: [{ on: 'enter-view', do: { set: 'seen', to: 'on' } }],
+      live: {
+        source: 'items',
+        load: 'view',
+        rows: 'rows',
+        send: { q: { value: 'q' } },
+      },
+    }),
+  ])
+  const seen = `${live('items')}.getAttribute('data-s-seen')`
+  const scrollTo = (y: number) => r.p.evaluate(`window.scrollTo(0,${y})`)
+  // in view, out, and in again: the observer of the states script has marked the element each time
+  await scrollTo(1700)
+  await until(r.p, `${seen}==='on'`)
+  await until(r.p, `${state('items')}!=='loading'`)
+  await r.p.evaluate(`__culm.set('token','t-1')`)
+  await scrollTo(0)
+  await sleep(100)
+  await scrollTo(1700)
+  await sleep(100)
+  const before = r.calls('/items').length
+  await r.p.evaluate(`__culm.set('q','abc')`)
+  await sleep(500)
+  const after = r.calls('/items')
+  assert.equal(after.length, before + 1, 'the value change ran the query')
+  assert.equal(after.at(-1)!.path, '/items?q=abc')
+  assert.equal(await r.p.evaluate(seen), 'on')
+  // the first request has no token, so the service says 401: that is its answer, not a failure of the script
+  assert.deepEqual(
+    r.p.errors.filter(e => !/status of 401/.test(e)),
+    [],
+  )
+})
+
+test('a live show reply moves aria-expanded of both controls', async t => {
+  const toggle = (id: string, label: string): Node =>
+    button(id, label, [{ on: 'click', do: { toggle: 'saved' } }])
+  const r = await open(t, [
+    {
+      id: 'saveform',
+      kind: 'form',
+      name: 'saveform',
+      slot: {},
+      state: [{ name: 'saved', values: 'on-off', initial: 'off' }],
+      live: {
+        source: 'save',
+        load: 'submit',
+        send: { title: { field: 'title' } },
+        then: [{ show: 'saved', is: 'on' }],
+      },
+      children: [
+        field('tf', 'title'),
+        toggle('t1', 'One'),
+        toggle('t2', 'Two'),
+      ],
+    },
+  ])
+  const aria = `[...document.querySelectorAll('button')].map(b=>b.getAttribute('aria-expanded'))`
+  assert.deepEqual(await r.p.evaluate(aria), ['false', 'false'])
+  await r.p.evaluate(`${fill('title', 'hello')};${submit('title')}`)
+  await until(r.p, `${live('save')}.getAttribute('data-s-saved')==='on'`)
+  assert.deepEqual(await r.p.evaluate(aria), ['true', 'true'])
+  // a control turns it back off, and the other follows
+  await r.p.evaluate(click('Two'))
+  assert.deepEqual(await r.p.evaluate(aria), ['false', 'false'])
+  assert.deepEqual(r.p.errors, [])
+})
+
 test('html_reply_is_error: an HTML answer is an error and none of it enters the page', async t => {
   const r = await open(t, [feed('items', 'html')])
   await until(r.p, `${state('html')}==='error'`)

@@ -36,7 +36,7 @@ The module's default export is `mount(el, settings, ctx)`. A function it returns
 
 Under a hash-only `script-src`, `import()` of a same-origin module is refused (measured, even with `'strict-dynamic'`). So the compiler writes a `<script type="module" src="/_culm/islands/<name>.<8 hex>.js" integrity="sha256-…">` tag for every island a page draws and lists each hash in the site policy; before them it writes one inline `<script type="importmap">` whose `integrity` maps each module's address to its hash, and lists that map's own hash too. The islands script then `import()`s the same address. Chrome 158 checks that `import()` against the policy even though the tag already loaded the module, and a hash-only `script-src` allows the request only by the integrity it carries: the import map gives it that integrity. A module the page did not load as a tag is not in the map, and is refused. Safari and Firefox have not been run on this; treat it as a Chromium result.
 
-Module bytes count toward the page's `appScripts` ceiling of 12,000, with the live, navigation, islands, pointer and tools scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 270 bytes and the chart is 651.
+Module bytes count toward the page's `appScripts` ceiling of 12,073, with the live, navigation, islands, pointer and tools scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 175 bytes (as framed and minified) and the chart is 409, counted after they are minified, as the ceiling counts them.
 
 ### Keeping the fallback
 
@@ -91,13 +91,13 @@ So an in-page island is as safe as the person who wrote it. The files in the pro
 
 A framed island's module runs in `<iframe sandbox="allow-scripts" srcdoc="…">`. The sandbox has no `allow-same-origin`, so the frame has an opaque origin and cannot reach the page, its storage, its cookies or its form fields. The frame document carries its own policy first (`default-src 'none'`, its own script hash, no network), and the page's policy applies to it as well.
 
-What it can do: receive its settings, the three colours of the look (the dark ones when the look's `dark` is `"dark"`, otherwise the light ones: with `"auto"` the frame's own page follows the visitor's scheme but `ctx.look` stays light), and its size, and ask the page for rows of the sources it is **granted**. What it never gets: a site value, the key, the password, a cookie. A frame does not ask for rows with the key; the page's broker does, and hands over only the rows.
+What it can do: receive its settings, the three colours of the look (the dark ones when the look's `dark` is `"dark"`, the light ones when it is `"light"`; with `"auto"` the `.s-site` scheme override class if set, else the dark ones when the visitor's system prefers dark as the frame starts, and the light ones otherwise. They are read once, at start: a later change of the system's scheme, or the visitor's scheme button, is not followed by `ctx.look`, though the frame's own page still follows the system), and its size, and ask the page for rows of the sources it is **granted**. What it never gets: a site value, the key, the password, a cookie. A frame does not ask for rows with the key; the page's broker does, and hands over only the rows.
 
 ### Grants
 
 `site.json` `grants` is a list of `{ island, source }`. A framed island may read exactly the sources granted to its own name, and only `GET` sources (a `POST` source cannot be granted). A grant is a person's decision: the default MCP guard refuses `setGrants`, a `restore` that changes the grants, and a `setLiveSources` that changes or removes a source that is granted ([mcp.md](../mcp.md)). Declaring `sources` in an island's descriptor is not a grant.
 
-The broker accepts only the two message shapes it knows, from a frame the compiler wrote, and answers a `get` for a granted source only if none for that source from that frame is in flight and the last answer was over a second ago. The rest get an error. A frame may therefore make one request a second for each source it is granted, and a module that asks 300 times in a burst makes one call.
+The broker accepts only the two message shapes it knows, from a frame the compiler wrote with an opaque origin (`e.origin === 'null'`, so a frame navigated to an allowed external origin cannot spoof a broker call), and answers a `get` for a granted source only if none for that source from that frame is in flight and the last answer was over a second ago. The rest get an error. A frame may therefore make one request a second for each source it is granted, and a module that asks 300 times in a burst makes one call.
 
 ### What a framed island can still do
 
@@ -122,7 +122,7 @@ These are limits, stated plainly.
 
 ### Bytes
 
-The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,045 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
+The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 952 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
 
 ## What is not measured
 

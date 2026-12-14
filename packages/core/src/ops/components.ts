@@ -177,6 +177,9 @@ export const makeComponent: OpFn<'makeComponent'> = (doc, registry, op) => {
   // The top of a tree has no position, so the instance takes the slot and placement and the component's root gives them up.
   const top: Fields = { ...n, slot: {} }
   delete top.placement
+  // the condition moved to the instance: a component's own top block cannot hold one
+  delete top.showIf
+  delete top.showIfAny
   const made: Component = {
     id: cid,
     name: o.name,
@@ -318,7 +321,7 @@ export const detach: OpFn<'detach'> = (doc, registry, op) => {
   const unrolled = unrollInstances(
     bare as Node,
     doc.components,
-    { ...unrollEnv(doc, registry.kinds()), masterRoot },
+    { ...unrollEnv(doc, registry.kinds(), registry.styles()), masterRoot },
     budget,
   )
   if (budget.over)

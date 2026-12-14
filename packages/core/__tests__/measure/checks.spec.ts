@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Layout, Node, SiteDocument } from '../../src/document/index.ts'
 import type { Problem } from '../../src/document/problems.ts'
+import { CLASS_1_CHECKS } from '../../src/document/checkIds.ts'
 import {
+  CLASS,
   FIX,
   findingKey,
   runChecks,
   THRESHOLDS,
+  meetsFloor,
 } from '../../src/measure/checks.ts'
 import { isAccent, resolveColour } from '../../src/measure/designDoc.ts'
 import { RECIPES } from '../../src/ops/recipes.ts'
@@ -18,6 +21,13 @@ import type {
   NodeRaw,
 } from '../../src/measure/types.ts'
 import { search } from '../../src/ops/read.ts'
+import {
+  API_VERSION,
+  createRegistry,
+  insertBlock,
+} from '../../src/registry/index.ts'
+import type { PluginAllow } from '../../src/document/index.ts'
+import type { BlockDef, Registry } from '../../src/registry/index.ts'
 import { checkSiteFont, type SiteFonts } from '../../src/style/fonts.ts'
 import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
 
@@ -72,6 +82,7 @@ type Extra = {
   held?: SiteFonts
   problems?: Problem[]
   doc?: SiteDocument
+  registry?: Registry
   dir?: 'ltr' | 'rtl'
 }
 const docOf = (root: Node, more: Partial<SiteDocument> = {}): SiteDocument => {
@@ -92,7 +103,7 @@ const run = (layouts: LayoutRaw[], root: Node, x: Extra = {}) =>
     layouts,
     contrast: x.contrast ?? [],
     doc: x.doc ?? docOf(root),
-    registry: sampleRegistry(),
+    registry: x.registry ?? sampleRegistry(),
     loaded: { fonts: x.fonts ?? true, assets: true },
     ...(x.held ? { fonts: x.held } : {}),
     ...(x.problems ? { problems: x.problems } : {}),
@@ -524,9 +535,91 @@ test('h1 then h3 is a heading-order finding; two h1 on a page is one too', () =>
         nr('b', b(80, 100, 400, 40), { tag: 'h2' }),
       ]),
     ],
-    root,
+    page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h2')),
   )
   assert.deepEqual(only(fine, 'heading-order'), [])
+})
+
+test('heading order is judged in document order, not by position', () => {
+  // the h3 sits above the h1 on the screen, so the visual pass sees h3 then h1; a screen reader reads h1 then h3
+  const root = page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h3'))
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 100, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 0, 400, 40), { tag: 'h3' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [[3, 1280, ['a', 'b']]])
+  assert.equal(one(f, 'heading-order').observed, 'h1 then h3 in page order')
+  // the header is read before the page, the footer after it
+  const doc = docOf(page(heading('p', 'Page', 'h2')))
+  doc.header = { ...doc.header, children: [heading('hd', 'Top', 'h1')] }
+  doc.footer = { ...doc.footer, children: [heading('ft', 'End', 'h4')] }
+  const g = run(
+    [
+      layout('desktop', 1280, [
+        nr('hd', b(0, 0, 400, 40), { tag: 'h1' }),
+        nr('p', b(0, 100, 400, 40), { tag: 'h2' }),
+        nr('ft', b(0, 200, 400, 40), { tag: 'h4' }),
+      ]),
+    ],
+    doc.pages[0]!.root,
+    { doc },
+  )
+  assert.deepEqual(only(g, 'heading-order'), [[3, 1280, ['p', 'ft']]])
+  // with no header the page is still read before the footer: an h4 on the page then an h2 in the footer is no skip (read the other way it would be)
+  const bare = docOf(page(heading('p', 'Page', 'h4')))
+  delete (bare as { header?: unknown }).header
+  bare.footer = { ...bare.footer, children: [heading('ft', 'End', 'h2')] }
+  const h = run(
+    [
+      layout('desktop', 1280, [
+        nr('p', b(0, 0, 400, 40), { tag: 'h4' }),
+        nr('ft', b(0, 200, 400, 40), { tag: 'h2' }),
+      ]),
+    ],
+    bare.pages[0]!.root,
+    { doc: bare },
+  )
+  assert.deepEqual(only(h, 'heading-order'), [])
+})
+
+test('a heading in a dialog or popover is not part of the page outline', () => {
+  const root = page(
+    heading('a', 'Name', 'h1'),
+    w('box', 'dlg', [heading('d', 'Deep', 'h5')], {
+      props: { layer: 'dialog' },
+    }),
+    heading('b', 'Bio', 'h2'),
+  )
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 100, 400, 40), { tag: 'h2' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [])
+})
+
+test('a pair the visual pass reports is not reported twice', () => {
+  const root = page(heading('a', 'Name', 'h1'), heading('b', 'Bio', 'h3'))
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 100, 400, 40), { tag: 'h3' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [[3, 1280, ['a', 'b']]])
+  assert.equal(one(f, 'heading-order').observed, 'h1 then h3')
 })
 
 test('two headings with the same words one after another are a duplicate', () => {
@@ -1574,6 +1667,98 @@ test('glow fires on look.shadow glow (nodes []) and on a zero-offset blurred bra
   )
 })
 
+test('glow reads every layer of a shadow list, and of the site shadow a layer names', () => {
+  const warm = { x: 0, y: 1, blur: 3, spread: 0, color: '#00000033' }
+  const glow = { x: 0, y: 0, blur: 24, spread: 0, color: 'brand' }
+  const sh = (s: unknown, more: Partial<SiteDocument> = {}) =>
+    only(designOf(card({ shadow: s }), more), 'glow').map(x => x[2])
+  assert.deepEqual(sh([warm, glow]), [['card']], 'second layer is found')
+  assert.deepEqual(sh([warm, { ...glow, y: 4 }]), [])
+  const styles = {
+    ...docOf(plain()).styles,
+    colors: [],
+    text: [],
+    space: { xs: 4, s: 8, m: 12, l: 20, xl: 32, '2xl': 48 },
+    shadows: [{ id: 'ring', name: 'Ring', value: [warm, glow] }],
+  } as unknown as SiteDocument['styles']
+  assert.deepEqual(sh({ style: 'ring' }, { styles }), [['card']])
+  assert.deepEqual(sh([{ style: 'ring' }], { styles }), [['card']])
+})
+
+// A plug-in's colours and shadows are the site's own for the design findings, with the compiler's precedence.
+const kitRegistry = () => {
+  const r = sampleRegistry()
+  r.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-brand', name: 'Brand', value: LOOK.brand as never }],
+      shadows: [
+        {
+          id: 'kit-glow',
+          name: 'Glow',
+          value: {
+            x: 0,
+            y: 0,
+            blur: 24,
+            spread: 0,
+            color: { style: 'kit-brand' },
+          },
+        },
+      ],
+    },
+  })
+  return r
+}
+const designWith = (root: Node, registry: Registry) =>
+  run([], root, { doc: docOf(root), registry }).filter(f =>
+    DOC_FIND.includes(f.check),
+  )
+
+test('a plug-in colour counts for no-accent and side-stripe, and a plug-in glow shadow for glow', () => {
+  const kit = kitRegistry()
+  const plain0 = sampleRegistry()
+  const accent = page(
+    sect('s1'),
+    sect('s2', { bg: { style: 'kit-brand' } }),
+    sect('s3'),
+  )
+  assert.deepEqual(kinds(designWith(accent, kit)), [])
+  assert.deepEqual(kinds(designWith(accent, plain0)), ['no-accent'])
+  const stripe = card(BORDER(3, { style: 'kit-brand' } as never, 'left'))
+  assert.equal(kinds(designWith(stripe, kit)).includes('side-stripe'), true)
+  assert.equal(kinds(designWith(stripe, plain0)).includes('side-stripe'), false)
+  const glow = card({ shadow: { style: 'kit-glow' } })
+  assert.deepEqual(
+    only(designWith(glow, kit), 'glow').map(x => x[2]),
+    [['card']],
+  )
+  assert.deepEqual(only(designWith(glow, plain0), 'glow'), [])
+})
+
+test('a site with no plug-in style gets the same design findings with and without a plug-in registered', () => {
+  const r = page(
+    sect('s1'),
+    sect('s2', { bg: 'brand' }, [
+      w('box', 'c', [], {
+        style: {
+          base: { shadow: { x: 0, y: 0, blur: 24, spread: 0, color: 'brand' } },
+        },
+      } as Partial<Node>),
+    ]),
+    sect('s3'),
+  )
+  assert.deepEqual(
+    designWith(r, kitRegistry()),
+    designWith(r, sampleRegistry()),
+  )
+  assert.equal(designWith(r, sampleRegistry()).length > 0, true)
+})
+
 test('emoji-icon fires on a text whose words are only emoji and on each text of a page with 3 emoji; two emoji in a sentence do not', () => {
   const t = (id: string, words: string) => text(id, words)
   const on = (...ts: Node[]) =>
@@ -2603,7 +2788,7 @@ const thaiHeld = (): SiteFonts => {
   }
 }
 
-test('fonts finding: labelFont goes to a button drawn as a <button> (a state change, a form submit), not to a link-button, which inherits', () => {
+test('fonts finding: labelFont goes to a button drawn as a <button> (one with no link, a state change, a form submit), not to a link-button, which inherits', () => {
   const words = 'สวัสดี'
   const set = [{ on: 'click', do: { set: 's', to: 'b' } }]
   const state = [{ name: 's', values: ['a', 'b'], initial: 'a' }]
@@ -2623,8 +2808,8 @@ test('fonts finding: labelFont goes to a button drawn as a <button> (a state cha
     run([], root, { doc: thaiLabelDoc(root), held: thaiHeld() }),
     'fonts',
   )
-  // a link is an <a>, and a button with nothing to do is one too: both read the body font
-  assert.deepEqual([...hit.nodes].sort(), ['linked', 'plain', 'sub-link'])
+  // a link is an <a> and reads the body font; a button with no link is a <button> and reads the label font
+  assert.deepEqual([...hit.nodes].sort(), ['linked', 'sub-link'])
 })
 
 test('fonts finding: a site with no styles has the default title and heading text styles, which set the heading font', () => {
@@ -2772,5 +2957,505 @@ test('fonts finding: adjacent runs in the same font are read together, so a mark
   assert.deepEqual(
     got([{ text: 'a' }, { text: '̣', style: { font: 'up:thai' } }]),
     [],
+  )
+})
+
+// Plug-in check exceptions: plug-in `k` has a 36 px button block and a card block; plug-in `j` has a button block too.
+const kitBtn: BlockDef = {
+  id: 'kit.btn',
+  version: 1,
+  name: 'Btn',
+  category: 'utility',
+  looks: [
+    {
+      id: 'default',
+      name: 'Default',
+      tree: w('button', 'btn', [], { props: { label: 'Go' } }),
+    },
+  ],
+  settings: [
+    {
+      key: 'label',
+      label: 'Label',
+      type: 'text',
+      actions: [{ do: 'set', path: '$root.props.label' }],
+    },
+  ],
+}
+const kitCard: BlockDef = {
+  ...kitBtn,
+  id: 'kit.card',
+  looks: [
+    {
+      id: 'default',
+      name: 'Default',
+      tree: w('column', 'card', [
+        text('title', 'Title'),
+        text('desc', 'Muted words'),
+      ]),
+    },
+  ],
+  settings: [],
+}
+const jetBtn: BlockDef = { ...kitBtn, id: 'jet.btn' }
+const pluginsWith = (allow: PluginAllow[]): Registry => {
+  const r = createRegistry()
+  const base = {
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build' as const],
+    trust: 'declarative' as const,
+  }
+  r.use({ name: 'k', ...base, blocks: [kitBtn, kitCard], allow })
+  r.use({ name: 'j', ...base, blocks: [jetBtn] })
+  return r
+}
+const inserted = (r: Registry, block: string, id: string): Node => {
+  const x = insertBlock(r, block, 'default', id)
+  assert.ok(x.ok)
+  // placing a block in a column gives its root the column's slot, as `insert` and the folder loader do
+  return { ...x.root, slot: { grow: 0, align: 'stretch' } }
+}
+const tap36 = (id: string) =>
+  nr(id, b(0, 0, 36, 36), { tag: 'a', tap: { w: 36, h: 36 } })
+const phone = (id: string) => layout('phone', 390, [tap36(id)])
+const runWith = (
+  r: Registry,
+  root: Node,
+  layouts: LayoutRaw[],
+  x: Extra = {},
+) => run(layouts, root, { ...x, registry: r, doc: docOf(root) })
+
+test('a tap-target finding on an as-inserted block of a plug-in that allows it is marked allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const root = page(inserted(r, 'kit.btn', 'b1'))
+  const f = runWith(r, root, [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, 'k')
+  // class and key are those of the same finding without the exception, so baselines still match
+  const plain = runWith(pluginsWith([]), root, [phone('b1')])
+  assert.equal(one(plain, 'tap-target').allowedBy, undefined)
+  assert.equal(one(f, 'tap-target').key, one(plain, 'tap-target').key)
+  assert.equal(one(f, 'tap-target').class, 2)
+  // only the named rule: another finding on the same node stays a finding
+  const wide = runWith(r, root, [
+    layout(
+      'phone',
+      390,
+      [nr('b1', b(380, 0, 100, 36))],
+      [{ id: 'b1', by: 90 }],
+    ),
+  ])
+  assert.equal(one(wide, 'off-screen').allowedBy, undefined)
+})
+
+test('a site that uses no plug-in exception marks nothing', () => {
+  const root = page(w('button', 'l1'))
+  const f = run([phone('l1')], root)
+  assert.ok(f.every(x => !('allowedBy' in x)))
+})
+
+test('after a style edit the same finding is not allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const block = inserted(r, 'kit.btn', 'b1')
+  block.style = { base: { gap: 3 } }
+  const f = runWith(r, page(block), [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, undefined)
+})
+
+test('a node added to the block ends the exception', () => {
+  const r = pluginsWith([{ rule: 'contrast', block: 'kit.card', part: 'desc' }])
+  const block = inserted(r, 'kit.card', 'c1')
+  block.children!.push(text('extra', 'More'))
+  const f = runWith(r, page(block), [], {
+    contrast: [contrastRaw('c1.desc')],
+  })
+  assert.equal(one(f, 'contrast').allowedBy, undefined)
+})
+
+test('a text edit keeps the exception', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const block = inserted(r, 'kit.btn', 'b1')
+  block.props!.label = 'Changed'
+  const f = runWith(r, page(block), [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, 'k')
+})
+
+const contrastRaw = (id: string): ContrastRaw => ({
+  id,
+  scheme: 'light',
+  width: 390,
+  ratio: 4.3,
+  large: false,
+  sampled: false,
+})
+
+test('part limits the exception to one node of the block; block limits it to one block', () => {
+  const r = pluginsWith([{ rule: 'contrast', block: 'kit.card', part: 'desc' }])
+  const root = page(inserted(r, 'kit.card', 'c1'))
+  const f = runWith(r, root, [], {
+    contrast: [contrastRaw('c1.desc'), contrastRaw('c1.title')],
+  })
+  const by = Object.fromEntries(
+    f.filter(x => x.check === 'contrast').map(x => [x.nodes[0], x.allowedBy]),
+  )
+  assert.deepEqual(by, { 'c1.desc': 'k', 'c1.title': undefined })
+  // the block root itself is not the part
+  const rootHit = runWith(r, root, [], { contrast: [contrastRaw('c1')] })
+  assert.equal(one(rootHit, 'contrast').allowedBy, undefined)
+  // a block entry names one block: kit.btn is not covered by an entry for kit.card
+  const other = runWith(
+    pluginsWith([{ rule: 'tap-target', block: 'kit.card' }]),
+    page(inserted(pluginsWith([]), 'kit.btn', 'b1')),
+    [phone('b1')],
+  )
+  assert.equal(one(other, 'tap-target').allowedBy, undefined)
+})
+
+test("another plug-in's blocks and plain nodes are not covered", () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const root = page(inserted(r, 'jet.btn', 'b1'), w('button', 'b2'))
+  const f = runWith(r, root, [layout('phone', 390, [tap36('b1'), tap36('b2')])])
+  assert.deepEqual(
+    f.filter(x => x.check === 'tap-target').map(x => [x.nodes[0], x.allowedBy]),
+    [
+      ['b1', undefined],
+      ['b2', undefined],
+    ],
+  )
+})
+
+test('a block whose version is not the registered one is not as inserted, so nothing is allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const block = inserted(r, 'kit.btn', 'b1')
+  block.origin!.version = 0
+  const f = runWith(r, page(block), [phone('b1')])
+  assert.equal(one(f, 'tap-target').allowedBy, undefined)
+})
+
+test('class 1 findings are never marked allowed', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const f = runWith(r, page(inserted(r, 'kit.btn', 'b1')), [], {
+    problems: [{ code: 'INVALID_OPERATION', message: 'bad', nodeId: 'b1' }],
+  })
+  assert.ok(f.some(x => x.class === 1))
+  assert.ok(f.every(x => x.class !== 1 || x.allowedBy === undefined))
+})
+
+test('every class 1 rule the registry refuses to allow is class 1 here, and no other', () => {
+  assert.deepEqual(
+    Object.entries(CLASS)
+      .filter(([, c]) => c === 1)
+      .map(([id]) => id),
+    [...CLASS_1_CHECKS],
+  )
+})
+
+test("an exception covers a finding only when every node it names is the plug-in's own as-inserted block", () => {
+  const r = pluginsWith([{ rule: 'overlap' }])
+  const L = (a: string, c: string) =>
+    layout('desktop', 1280, [
+      nr(a, b(80, 0, 600, 300)),
+      nr(c, b(400, 100, 600, 300)),
+    ])
+  // the plug-in's button over the site's own text: the site's node is not covered
+  const mixed = runWith(
+    r,
+    page(inserted(r, 'kit.btn', 'b1'), text('t1', 'Site words')),
+    [L('b1', 't1')],
+  )
+  assert.equal(one(mixed, 'overlap').allowedBy, undefined)
+  // the site's node first: nothing is covered either
+  const first = runWith(
+    r,
+    page(text('t1', 'Site words'), inserted(r, 'kit.btn', 'b1')),
+    [L('t1', 'b1')],
+  )
+  assert.equal(one(first, 'overlap').allowedBy, undefined)
+  // two blocks of the same plug-in: covered
+  const both = runWith(
+    r,
+    page(inserted(r, 'kit.btn', 'b1'), inserted(r, 'kit.btn', 'b2')),
+    [L('b1', 'b2')],
+  )
+  assert.equal(one(both, 'overlap').allowedBy, 'k')
+  // a block of another plug-in is not the allowing plug-in's
+  const other = runWith(
+    r,
+    page(inserted(r, 'kit.btn', 'b1'), inserted(r, 'jet.btn', 'j1')),
+    [L('b1', 'j1')],
+  )
+  assert.equal(one(other, 'overlap').allowedBy, undefined)
+})
+
+test('a part entry has to fit every node of a multi-node finding', () => {
+  const r = pluginsWith([{ rule: 'overlap', block: 'kit.card', part: 'title' }])
+  const L = (a: string, c: string) =>
+    layout('desktop', 1280, [
+      nr(a, b(80, 0, 600, 300)),
+      nr(c, b(400, 100, 600, 300)),
+    ])
+  const root = page(inserted(r, 'kit.card', 'c1'))
+  assert.equal(
+    one(runWith(r, root, [L('c1.title', 'c1.desc')]), 'overlap').allowedBy,
+    undefined,
+  )
+})
+
+test('a contrast exception stops at 3:1: a site colour that drops the text lower is a finding', () => {
+  const r = pluginsWith([{ rule: 'contrast', block: 'kit.card', part: 'desc' }])
+  const root = page(inserted(r, 'kit.card', 'c1'))
+  const at = (ratio: number) =>
+    one(
+      runWith(r, root, [], {
+        contrast: [{ ...contrastRaw('c1.desc'), ratio }],
+      }),
+      'contrast',
+    ).allowedBy
+  assert.equal(at(4.3), 'k')
+  assert.equal(at(3.1), 'k')
+  assert.equal(at(2.9), undefined)
+  assert.equal(at(1.4), undefined)
+})
+
+test('a tap-target exception stops at 24 px on the smaller side', () => {
+  const r = pluginsWith([{ rule: 'tap-target' }])
+  const root = page(inserted(r, 'kit.btn', 'b1'))
+  const at = (w: number, h: number) =>
+    one(
+      runWith(r, root, [
+        layout('phone', 390, [
+          nr('b1', b(0, 0, w, h), { tag: 'a', tap: { w, h } }),
+        ]),
+      ]),
+      'tap-target',
+    ).allowedBy
+  assert.equal(at(36, 36), 'k')
+  assert.equal(at(120, 24), 'k')
+  assert.equal(at(120, 20), undefined)
+  assert.equal(at(20, 20), undefined)
+})
+
+test('an observed value that does not read as a number never meets a floor', () => {
+  for (const observed of [
+    '20x20',
+    '20×20',
+    '20px x 30px',
+    '36 x 36 x 36',
+    '4.3:1',
+    undefined,
+    'Infinity x 24',
+    '0x20 x 0x20',
+    '1e2 x 1e2',
+    ['24 x 24'],
+  ])
+    assert.equal(
+      meetsFloor({
+        check:
+          observed === '4.3:1' || observed === undefined
+            ? 'contrast'
+            : 'tap-target',
+        observed,
+      } as never),
+      false,
+      String(observed),
+    )
+  assert.equal(
+    meetsFloor({ check: 'tap-target', observed: '36 x 36' } as never),
+    true,
+  )
+  assert.equal(meetsFloor({ check: 'contrast', observed: 3.1 } as never), true)
+  for (const observed of [
+    Infinity,
+    -Infinity,
+    'Infinity',
+    '0x10',
+    '1e3',
+    ' 4 ',
+    '',
+    null,
+    true,
+    false,
+    [4],
+    { valueOf: () => 5 },
+    NaN,
+  ])
+    assert.equal(
+      meetsFloor({ check: 'contrast', observed } as never),
+      false,
+      String(observed),
+    )
+  for (const observed of [
+    '',
+    null,
+    true,
+    false,
+    'Infinity x Infinity',
+    `${'9'.repeat(310)} x ${'9'.repeat(310)}`,
+    `${'9'.repeat(310)} x 24`,
+    '23.9 x 30',
+    { toString: () => '36 x 36' },
+  ])
+    assert.equal(
+      meetsFloor({ check: 'tap-target', observed } as never),
+      false,
+      String(observed),
+    )
+  assert.equal(
+    meetsFloor({ check: 'tap-target', observed: '24.5 x 24' } as never),
+    true,
+  )
+  assert.equal(meetsFloor({ check: 'overlap', observed: 'x' } as never), true)
+})
+
+test('contrast exception with part "$root" covers the block root itself (and not its children)', () => {
+  const r = pluginsWith([
+    { rule: 'contrast', block: 'kit.btn', part: '$root' },
+    { rule: 'contrast', block: 'kit.card', part: '$root' },
+  ])
+  const btn = inserted(r, 'kit.btn', 'b1')
+  const card = inserted(r, 'kit.card', 'c1')
+  const root = page(btn, card)
+  const f = runWith(r, root, [], {
+    contrast: [
+      contrastRaw('b1'),
+      { ...contrastRaw('b1'), ratio: 2.5 },
+      contrastRaw('c1'),
+      contrastRaw('c1.desc'),
+    ],
+  })
+  const hits = f.filter(x => x.check === 'contrast')
+  assert.deepEqual(
+    hits.map(x => [x.nodes[0], x.observed, x.allowedBy]),
+    [
+      ['b1', 4.3, 'k'],
+      ['b1', 2.5, undefined],
+      ['c1', 4.3, 'k'],
+      ['c1.desc', 4.3, undefined],
+    ],
+  )
+})
+
+test('desktop heading-order ignores phone-only headings hidden on desktop', () => {
+  const phoneOnlyHide: Node = {
+    ...heading('ph1', 'Mobile only', 'h3'),
+    hide: { desktop: true },
+  }
+  const phoneOnlyStyle: Node = {
+    ...heading('ph2', 'Mobile styled', 'h3'),
+    style: { base: { hidden: true }, phone: { hidden: false } },
+  }
+  const untouchedSample: Node = {
+    ...heading('sm1', 'Sample heading', 'h3'),
+    props: { level: 'h3', sample: true, runs: [{ text: 'Sample heading' }] },
+  }
+  const root = page(
+    heading('a', 'Title', 'h1'),
+    phoneOnlyHide,
+    phoneOnlyStyle,
+    untouchedSample,
+    heading('b', 'Section', 'h2'),
+  )
+  const f = run(
+    [
+      layout('desktop', 1280, [
+        nr('a', b(80, 0, 400, 40), { tag: 'h1' }),
+        nr('b', b(80, 100, 400, 40), { tag: 'h2' }),
+      ]),
+    ],
+    root,
+  )
+  assert.deepEqual(only(f, 'heading-order'), [])
+  // A sample heading that carries a run binding is drawn on live pages and still checked
+  const boundSample: Node = {
+    ...heading('sm2', 'Bound heading', 'h3'),
+    props: {
+      level: 'h3',
+      sample: true,
+      runs: [{ text: '', bind: { from: 'site', field: 'name' } }],
+    },
+  }
+  const boundRoot = page(heading('a', 'Title', 'h1'), boundSample)
+  const g = run(
+    [layout('desktop', 1280, [nr('a', b(80, 0, 400, 40), { tag: 'h1' })])],
+    boundRoot,
+  )
+  assert.deepEqual(only(g, 'heading-order'), [[3, 1280, ['a', 'sm2']]])
+})
+
+test('runChecks does not throw on malformed doc.styles even when a plug-in ships styles and the site uses a held font', () => {
+  const r = createRegistry()
+  r.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-accent', name: 'Accent', value: '#2244aa' }],
+      shadows: [{ id: 'kit-sm', name: 'Small', value: 'soft' }],
+    },
+  })
+  const compRoot = w('box', 'cr', [heading('t', 'Hi', 'h2')])
+  const root = page(
+    w('instance', 'inst', [], {
+      component: 'c1',
+      overrides: { t: { style: { base: { color: { style: 'kit-accent' } } } } },
+    }),
+  )
+  for (const badStyles of [
+    { colors: [null], text: [null], shadows: [null], space: null },
+    { colors: 'not-array', text: 'bad', shadows: 5 },
+    'invalid',
+  ]) {
+    const doc = {
+      ...docOf(root),
+      fonts: ['cat:inter'],
+      components: [
+        { id: 'c1', name: 'Card', root: compRoot, props: [], variants: [] },
+      ],
+      styles: badStyles,
+    } as unknown as SiteDocument
+    assert.doesNotThrow(() =>
+      run([layout('desktop', 1280, [])], root, { doc, registry: r }),
+    )
+  }
+  // Valid doc.styles referencing a plug-in colour is kept during runChecks/docDesign/unrollEnv
+  const validWithPluginRef = {
+    ...docOf(root),
+    fonts: ['cat:inter'],
+    components: [
+      { id: 'c1', name: 'Card', root: compRoot, props: [], variants: [] },
+    ],
+    styles: {
+      colors: [],
+      text: [
+        {
+          id: 'accent',
+          name: 'Accent',
+          decl: { color: { style: 'kit-accent' } },
+        },
+      ],
+      space: { xs: 4, s: 8, m: 12, l: 20, xl: 32, '2xl': 48 },
+      shadows: [
+        {
+          id: 'ring',
+          name: 'Ring',
+          value: {
+            x: 0,
+            y: 1,
+            blur: 2,
+            spread: 0,
+            color: { style: 'kit-accent' },
+          },
+        },
+      ],
+    },
+  } as unknown as SiteDocument
+  assert.doesNotThrow(() =>
+    run([layout('desktop', 1280, [])], root, {
+      doc: validWithPluginRef,
+      registry: r,
+    }),
   )
 })

@@ -4,17 +4,24 @@ import { join } from 'node:path'
 import type { Problem, Registry, SiteDocument } from '@culmjs/core'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import type { Allow } from '@culmjs/core/ops'
-import { buildSite, staleRead, usedPackages } from '../build/bundle.ts'
+import {
+  buildSite,
+  damagedJournal,
+  sameMedia,
+  staleRead,
+  usedPackages,
+} from '../build/bundle.ts'
 import { media, readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
+import { trackerOptions } from '../folder/trackers.ts'
 import { editFile, parseFile } from '../folder/jsonc.ts'
 import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
 import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
 import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import { packagesOf } from '../packages/view.ts'
-import { commitMark, fileStore } from '../folder/store.ts'
+import { commitMark, fileStore, journalDamaged } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
   opaquePackages,
@@ -24,14 +31,6 @@ import {
 import { isObj } from '../shared.ts'
 import { lockPackages, protect, toolsOnGuard } from './protect.ts'
 import type { FolderSnapshot } from './snapshot.ts'
-
-/** Whether two reads list the same files, in the same order, with the same bytes. */
-const same = (
-  a: { path: string; sha256: string }[],
-  b: { path: string; sha256: string }[],
-) =>
-  a.length === b.length &&
-  a.every((f, i) => f.path === b[i]!.path && f.sha256 === b[i]!.sha256)
 
 /** The sources culm.json binds a package to, as one comparable text; none, and an empty object, are the same. */
 const boundTo = (c: Project, name: string) => {
@@ -74,11 +73,40 @@ const packageDrift = (
       code: 'POLICY_VIOLATION',
       message:
         b && b.status !== 'approved'
-          ? `The package "${name}" is no longer as approved. Nothing was done; run culm approve ${name}, then start the MCP server again (a host builds its options again).`
-          : `The package "${name}" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.`,
+          ? `The package "${name}" is no longer as approved. The folder was not read; run culm approve ${name}, then start the MCP server again (a host builds its options again).`
+          : `The package "${name}" changed after this session began. The folder was not read; start the MCP server again (a host builds its options again) to use it.`,
     }
   }
   return undefined
+}
+
+const TRACKER_KEYS = ['analytics', 'head'] as const
+
+/** What a culm.json text says under one key, as a comparable text: comments and layout are not part of it. */
+const saidOf = (
+  text: string | undefined,
+  key: (typeof TRACKER_KEYS)[number],
+) => {
+  const v = text === undefined ? undefined : parseFile(text, 1).value
+  const said = isObj(v) ? v[key] : undefined
+  return said === undefined ? '' : canonicalJson(said)
+}
+
+/**
+ * The first of `analytics` and `head` that a hand edit of culm.json changed since the session began. The compile options were made
+ * from them when it began (`trackerOptions`), so no read or write goes on as if they were still what is served. Like `packageDrift`,
+ * it says to start the server again.
+ */
+const trackerDrift = (began: string | undefined, now: string | undefined) => {
+  const key = TRACKER_KEYS.find(k => saidOf(began, k) !== saidOf(now, k))
+  return key === undefined
+    ? undefined
+    : ({
+        code: 'POLICY_VIOLATION',
+        file: 'culm.json',
+        path: key,
+        message: `The ${key} in culm.json changed after this session began. Nothing was read or written; start the MCP server again (a host builds its options again) to use it.`,
+      } as Problem)
 }
 
 /** The folder's text files and packages as one fingerprint. */
@@ -154,6 +182,11 @@ export async function folderMcpOptionsWith(
   const reads = new WeakMap<SiteDocument, Loaded>()
   const store = await fileStore(cwd, project.registry, {
     onHead(now) {
+      const drift = trackerDrift(
+        loaded.files.find(f => f.path === 'culm.json')?.text,
+        now.files.find(f => f.path === 'culm.json')?.text,
+      )
+      if (drift) return drift
       map = now.map
       data = now.data
       if (now.doc) reads.set(now.doc, now)
@@ -222,25 +255,32 @@ export async function folderMcpOptionsWith(
       // was not read by this one, so it has no read to compare and the project as just read stands for it
       // shortcut: a save that puts every byte back is not seen, and neither is a commit that failed after some renames and was rolled back wholly between the marks
       if (
-        (read && !same(read.files, now.loaded.files)) ||
-        !same(first, hashes) ||
+        (read && !sameMedia(read.files, now.loaded.files)) ||
+        !sameMedia(first, hashes) ||
         text !== (await textOf(cwd)) ||
         // a commit that wrote its journal, or finished (the head moved), while the reads ran
         marked === undefined ||
         marked !== (await commitMark(cwd))
       )
-        return { problems: [staleRead] }
+        return {
+          problems: [
+            marked === undefined && (await journalDamaged(cwd))
+              ? damagedJournal
+              : staleRead,
+          ],
+        }
       // the registry and the head's document were built from the packages as they were when this session began: a package changed
       // (or approved) since would be measured with its old pieces and named by its new files
       const drift = packageDrift(h.doc, project, now)
       if (drift) return { problems: [drift] }
-      const css = limits ?? now.config.limits
+      const ceilings = limits ?? now.config.limits
       return {
         revision: h.revision,
         doc: h.doc,
         data: (read ?? now.loaded).data,
-        ...(css ? { limits: css } : {}),
+        ...(ceilings ? { limits: ceilings } : {}),
         ...(now.config.favicon ? { favicon: now.config.favicon } : {}),
+        trackers: trackerOptions(now.config),
         held: now.held,
         hashes,
         project: now,
@@ -278,9 +318,25 @@ export async function folderMcpOptionsWith(
         saw?: string
       },
       blind?: true,
+      idempotency?: { key: string; request: string; identity: string },
     ) {
       let bad = false
-      const key = `limits-${randomUUID()}`
+      const key = idempotency?.key ?? `limits-${randomUUID()}`
+      const request = idempotency?.request ?? key
+      const receipt = idempotency
+        ? {
+            identity: idempotency.identity,
+            text: JSON.stringify({
+              cut: false,
+              revision: h.revision + 1,
+              limits: { css },
+            }),
+          }
+        : undefined
+      const receiptFor = idempotency
+        ? (revision: number) =>
+            JSON.stringify({ cut: false, revision, limits: { css } })
+        : undefined
       const c = await store.commit('', {
         expected: h.revision,
         ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
@@ -288,7 +344,8 @@ export async function folderMcpOptionsWith(
         ...(blind ? { blind } : {}),
         doc: h.doc,
         key,
-        request: key,
+        request,
+        ...(receipt ? { receipt, receiptFor } : {}),
         result: {
           ok: true,
           revision: h.revision + 1,
@@ -324,9 +381,9 @@ export async function folderMcpOptionsWith(
                 code: c.code,
                 message:
                   c.code === 'KEY_CONFLICT'
-                    ? 'The store refused the change.'
+                    ? 'This key was used for other content; use another key.'
                     : 'The folder changed after it was read; nothing was written. Read it again and send the op from its revision.',
-                path: 'baseRevision',
+                path: c.code === 'KEY_CONFLICT' ? 'key' : 'baseRevision',
               } as Problem,
             ]),
       }

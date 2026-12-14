@@ -12,7 +12,8 @@ import { isListTool } from '../document/listTools.ts'
 import { expand, type Data } from '../data/index.ts'
 import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { BASE_GROUPS, baseCss } from '../style/baseCss.ts'
+import { BASE_GROUPS, SKIP_CSS, baseCss } from '../style/baseCss.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
 import {
@@ -43,6 +44,9 @@ import {
   type PageStats,
 } from './budgets.ts'
 import {
+  BEACON_INTEGRITY,
+  BEACON_PATH,
+  BEACON_SCRIPT,
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
@@ -59,10 +63,16 @@ import {
   TOOLS_INTEGRITY,
   TOOLS_PATH,
   TOOLS_SCRIPT,
+  VENDORS_INTEGRITY,
+  VENDORS_PATH,
+  VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
+import { analyticsProblems } from '../validate/analytics.ts'
+import { beaconOf, type Analytics } from './beacon.ts'
+import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { baseGroups } from './baseGroups.ts'
-import { el } from './elementsBase.ts'
+import { el, labelOf } from './elementsBase.ts'
 import {
   stateAttrs,
   toElements,
@@ -135,6 +145,12 @@ export type CompileOptions = {
   /** The page in each of the site's languages: written as `<link rel="alternate" hreflang>` in <head>, and listed by a
    * `languages` menu. The current one is not passed: it is the alternate whose `code` is the page's `lang`. */
   alternates?: Alternate[]
+  /** The services whose page views the page-view beacon counts (Plausible, Umami). With any, every live page loads `_culm/beacon.js`
+   * (its hash in `script-src`) and `connect-src` opens to the origin of each service, and nothing else changes in the policy. Without,
+   * or `{}`, no page changes. The editing canvas and a measured page load no script, so they send nothing.
+   * `vendors` (GA4, Tag Manager, Meta Pixel, Fathom, Cloudflare), with `widenPolicy: true`, make every live page load `_culm/vendors.js`
+   * (its hash in `script-src`), and the policy lists each vendor's origins from `VENDORS`: `script-src` is then no longer hashes only. */
+  analytics?: Analytics
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -178,7 +194,12 @@ export function checkedInput(
   options: CompileOptions,
   surface?: SurfaceProfile,
 ) {
-  return checkedInputWith(doc, options, surface, SITE)
+  // site-only, like `SITE`: a surface never reaches this function, so the sentences stay out of its client
+  const analytics = analyticsProblems(options.analytics)
+  const checked = checkedInputWith(doc, options, surface, SITE)
+  return analytics.length
+    ? { doc, problems: [...analytics, ...checked.problems] }
+    : checked
 }
 
 /** `checkedInput` with the site's checks given: `compileSurface` passes none. */
@@ -224,6 +245,22 @@ export const cutProblems = (over: boolean, depth: number): Problem[] =>
         },
       ]
     : []
+
+/** One INVALID_NODE problem for each node whose bound tag loses words, so a Cyrillic or accented tag is not silently the untagged one. */
+export const lostTagProblems = (
+  lost: { id: string; words: string[] }[],
+): Problem[] =>
+  lost.map(({ id, words }) => ({
+    code: 'INVALID_NODE',
+    nodeId: id,
+    path: 'bind.tag',
+    message: `Its bound tag loses "${words
+      .slice(0, 3)
+      .map(x => x.slice(0, 20))
+      .join(
+        '", "',
+      )}": a tag word is 1 to 32 of a-z, 0-9 and "-", at most 12 words. Change the field's words to plain ones, or bind another field.`,
+  }))
 
 /** A font address is written bare into `url(...)`: it must be a plain path or address. */
 export function optionProblems(o: CompileOptions): Problem[] {
@@ -470,7 +507,8 @@ export function prepare(
   surface?: { sources: ReadonlyMap<string, DataSource> },
 ) {
   const r = resolve(doc, o)
-  const styles = stylesOf(doc)
+  const plugin = o.registry.styles()
+  const styles = resolveStyles(stylesOf(doc), doc.look, plugin)
   const done = roots.map(root =>
     expand(root, {
       kinds: r.kinds,
@@ -499,6 +537,7 @@ export function prepare(
     mode: r.mode,
     still: r.ids && !surface,
     styles: doc.styles,
+    plugin,
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
     prefix,
@@ -516,6 +555,7 @@ export function prepare(
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
     over: done.some(d => d.over),
+    lostTags: done.flatMap(d => d.lostTags),
   }
 }
 
@@ -590,6 +630,14 @@ export function siteElement(
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
     el(tag, { class: cls }, [toElements(tree, holds ? { ...ctx, holds } : ctx)])
+  // A published page whose header has a menu (not only a language switch) opens with a link past it, to the page's own content.
+  const menu = (w: Node): boolean =>
+    nodeCanShow(w) &&
+    (w.kind === 'menu'
+      ? w.props?.which !== 'languages'
+      : (w.children ?? []).some(menu))
+  const skip =
+    mode === 'live' && !p.surface && shows(header, mode) && menu(header)
   return el(
     'div',
     {
@@ -598,8 +646,10 @@ export function siteElement(
       ...stateAttrs(header),
     },
     [
+      skip &&
+        el('a', { class: 's-skip', href: '#main' }, [labelOf(ctx, 'skip')]),
       shows(header, mode) && strip('header', 's-header', header, true),
-      el('main', {}, [toElements(root, ctx)]),
+      el('main', skip ? { id: 'main' } : {}, [toElements(root, ctx)]),
       shows(footer, mode) && strip('footer', 's-footer', footer),
     ],
   )
@@ -687,6 +737,27 @@ export function build(
     plans && toolMarks(plans),
     missingMedia,
   )
+  // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of
+  // those pages holds Culm's cookie prompt, just after the skip link (hidden until the loader finds no choice), so a swap never meets a page without one.
+  const vended = vendorsOf(options.analytics)
+  const vendors = mode === 'live' && !p.ids && vended.names.length > 0
+  const asks = vendors && options.analytics?.consent !== 'none'
+  if (asks) {
+    // the skip link stays the first thing a keyboard visitor reaches (WCAG 2.4.1); the bar is fixed at the foot, so its place in the tree is not its place on the screen
+    const kids = site.children ?? []
+    const at =
+      kids.findIndex(
+        c => typeof c !== 'string' && c.attrs?.class === 's-skip',
+      ) + 1
+    site.children = [
+      ...kids.slice(0, at),
+      consentPrompt(
+        vended.names,
+        doc.languages?.find(l => l.code === p.lang)?.labels,
+      ),
+      ...kids.slice(at),
+    ]
+  }
   const motion =
     hasSteps && rendered
       ? motionCss(p.trees, site, rendered, options.registry, p)
@@ -769,6 +840,9 @@ export function build(
     mode === 'live' &&
     !p.ids &&
     anyElement(site, e => e.attrs?.['data-track'] !== undefined)
+  // The page-view beacon: a file every live page of a site with analytics loads, so a swap never meets a page that needs one this page lacks.
+  const counted = beaconOf(options.analytics)
+  const beacon = mode === 'live' && !p.ids && counted.connect.length > 0
   // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
   const hasToolEntry = anyElement(site, e => {
     const on = e.attrs?.['data-s-on']
@@ -817,6 +891,7 @@ export function build(
     ...islands.flatMap(u => u.def.sources ?? []),
     ...[...grants.values()].flat(),
   ]
+  const favicon = faviconHref(options)
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -824,12 +899,15 @@ export function build(
           doc,
           // the document as sent: html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
           8 +
+            Number(!!favicon) +
             siteCount +
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
             Number(swaps) +
             Number(pointer) +
+            Number(beacon) +
+            Number(vendors) +
             Number(listTools) +
             Number(scheme) +
             // the tool table and the tool script tag
@@ -864,6 +942,18 @@ export function build(
       src: `/${POINTER_PATH}`,
       integrity: POINTER_INTEGRITY,
     })
+  if (beacon)
+    scripts.push({
+      name: 'beacon',
+      src: `/${BEACON_PATH}`,
+      integrity: BEACON_INTEGRITY,
+    })
+  if (vendors)
+    scripts.push({
+      name: 'vendors',
+      src: `/${VENDORS_PATH}`,
+      integrity: VENDORS_INTEGRITY,
+    })
   if (listTools)
     scripts.push({
       name: 'tools',
@@ -879,12 +969,20 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
+  // (not `skip`: only a page that writes the link needs its rule)
   const base = (every: boolean) =>
-    baseCss(every ? new Set(BASE_GROUPS) : baseGroups(site))
+    baseCss(
+      new Set([
+        ...(every ? BASE_GROUPS.filter(g => g !== 'skip') : []),
+        ...baseGroups(site),
+      ]),
+    )
   const every = !!(hasIslands || hostScripts.length || (tools && agent))
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     base(every) +
+    // the cookie prompt's rule, on a page that has the prompt (not in the base rules, so the surface client carries none of it)
+    (asks ? CONSENT_CSS : '') +
     // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
     (p.mode === 'live' && shows(p.trees[1], p.mode)
       ? 'html{scroll-padding-top:6em}'
@@ -936,6 +1034,29 @@ export function build(
       },
       raw: { kind: 'script', content: '' },
     })
+  if (beacon)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${BEACON_PATH}`,
+        integrity: BEACON_INTEGRITY,
+        ...counted.attrs,
+      },
+      raw: { kind: 'script', content: '' },
+    })
+  if (vendors)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${VENDORS_PATH}`,
+        integrity: VENDORS_INTEGRITY,
+        ...vended.attrs,
+        ...(asks ? { 'data-consent': 'ask' } : {}),
+      },
+      raw: { kind: 'script', content: '' },
+    })
   if (listTools)
     body.push({
       tag: 'script',
@@ -951,7 +1072,6 @@ export function build(
   if (hasIslands) body.push(...islandTags(islands))
   for (const content of hostScripts)
     body.push({ tag: 'script', raw: { kind: 'script', content } })
-  const favicon = faviconHref(options)
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {
@@ -1021,6 +1141,8 @@ export function build(
           embeds: [...embeds],
           // a form with no `links.form` posts to its own page
           formAction: formSource(p.links.form?.()) ?? "'self'",
+          connect: counted.connect,
+          vendorOrigins: vended.origins,
         }),
       )
   }
@@ -1039,9 +1161,15 @@ export function build(
     : undefined
   // the live build failed where the measured one did not: its problems (the live page's) are what culm build would refuse
   if (twin && !twin.ok) return twin
+  // what Culm adds for the visitor (the skip link, the cookie prompt) and the page's `css` limit does not count
+  const exempt = [SKIP_CSS, CONSENT_CSS].reduce(
+    (n, r) => n + (css.includes(r) ? byteLength(r) : 0),
+    0,
+  )
   const stats: PageStats = {
     bytes: byteLength(html),
     styleBytes: byteLength(css),
+    ...(exempt && { styleExempt: exempt }),
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
@@ -1056,6 +1184,8 @@ export function build(
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
       ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
+      ...(beacon && { beacon: byteLength(BEACON_SCRIPT) }),
+      ...(vendors && { vendors: byteLength(VENDORS_SCRIPT) }),
       // the scheme restore is the tools' own, so it is priced with them
       ...(listTools && {
         tools:
@@ -1085,6 +1215,7 @@ export function build(
   if (twin)
     Object.assign(stats, {
       styleBytes: twin.stats.styleBytes,
+      styleExempt: twin.stats.styleExempt,
       scriptBytes: twin.stats.scriptBytes,
       elements: twin.stats.elements,
     })
@@ -1101,6 +1232,8 @@ export function build(
       live?.used ||
       swaps ||
       pointer ||
+      beacon ||
+      vendors ||
       listTools ||
       tools ||
       hasIslands) && {
@@ -1109,6 +1242,8 @@ export function build(
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
+        ...(beacon ? [{ path: BEACON_PATH, content: BEACON_SCRIPT }] : []),
+        ...(vendors ? [{ path: VENDORS_PATH, content: VENDORS_SCRIPT }] : []),
         ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
@@ -1118,6 +1253,7 @@ export function build(
     problems: [
       ...cutProblems(p.over, options.registry.limits.depth),
       ...missingMedia.values(),
+      ...lostTagProblems(p.lostTags),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
       ...checkBudgets(stats, options.limits, options.registry).filter(

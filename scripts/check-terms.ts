@@ -18,7 +18,6 @@ export const TERMS = [
   'lab',
   'marketplace',
   'booking',
-  'analytics',
 ]
 
 const COMPOUND_SUFFIX =

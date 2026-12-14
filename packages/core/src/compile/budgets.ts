@@ -4,8 +4,8 @@ import { HOST_LIMITS } from '../registry/limits.ts'
 import type { Registry } from '../registry/registry.ts'
 
 export const BUDGETS = {
-  /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, 20,112 then (the loop), and 20,427 in 0.0.1-beta.4 (a split keeps its kerning: the timeline grew by 320, 7,335 to 7,655), so the largest page is 20,427 bytes, at the ceiling. */
-  sharedScripts: 20_427,
+  /** Base, states, timeline and the GPU loader and host. 20,000 until 0.0.1-beta.3, 20,112 then (the loop), and 20,427 in 0.0.1-beta.4 (a split keeps its kerning: the timeline grew by 320, 7,335 to 7,655), so the largest page was 20,427 bytes, at the ceiling. 0.0.1-beta.9: 20,427 to 21,097 (R03 one state write, tab keys, roving tabindex with a tab stop always, modified keys left to the browser; owner ruling 2026-12-13), then 21,097 to 21,760 (audit hardening of statesHost: prototype form calls, file: goTo guard, visible/enabled tab stops, Shift modifier, Escape stopPropagation and invoking-toggle focus, focusout containment): the states script grew from 2,348 to 3,011, so the largest page is 21,760 bytes, at the ceiling; then 21,760 to 21,853 (owner ruling 2026-12-14: a selected tab in a hidden tab list keeps the tab stop, and a hidden tab stop at load hands it to a visible tab): the states script grew from 2,991 to 3,104, so the largest page is 21,853 bytes, at the ceiling. */
+  sharedScripts: 21_853,
   /** Live, nav, islands, pointer and tools together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
   appScripts: HOST_LIMITS.appScripts.from,
   liveScript: 6_000,
@@ -13,6 +13,8 @@ export const BUDGETS = {
   islandsScript: 3_500,
   /** The pointer script (`track`), on a page with a tracked container. */
   pointerScript: 1_500,
+  /** The page-view beacon (`_culm/beacon.js`), on every page of a site that names Plausible or Umami. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
+  beaconScript: 746,
   /** The list tools script (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`), on a page that uses one. */
   toolsScript: 4_500,
   /** One island module, unless it declares less. */
@@ -21,6 +23,8 @@ export const BUDGETS = {
   toolScript: TOOL_SCRIPT_MAX,
   baseScript: 10_000,
   statesScript: 6_193,
+  /** The vendor loader (`_culm/vendors.js`), on every page of a site that names GA4, Tag Manager, Meta Pixel, Fathom or Cloudflare. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
+  vendorsScript: 2_230,
   timelineScript: 8_192,
   gpuHostScript: 9_513,
   /** Inline shader source per page. WASM sizes are enforced at registration. */
@@ -37,6 +41,8 @@ export type Limits = { css?: number | false }
 export type PageStats = {
   bytes: number
   styleBytes: number
+  /** Bytes of `styleBytes` the `css` limit does not count: the skip link's rule and the cookie prompt's, which Culm adds for the visitor. */
+  styleExempt?: number
   scriptBytes: {
     base: number
     states: number
@@ -50,6 +56,10 @@ export type PageStats = {
     pointer?: number
     /** The list tools script, on a page with a list, clipboard, scheme or progress action. */
     tools?: number
+    /** The page-view beacon, on every page of a site that names Plausible or Umami. Reported with its own ceiling, and not part of `appScripts`: a site that counts page views pays for it on every page. */
+    beacon?: number
+    /** The vendor loader, on every page of a site that names a vendor script. Reported with its own ceiling, and not part of `appScripts`. */
+    vendors?: number
     /** The runtime of the frame documents, once for each frame the page draws: every iframe carries its own copy. */
     frame?: number
     /** The bytes of the island modules the page loads, together. */
@@ -95,11 +105,13 @@ export function checkBudgets(
     islands = 0,
     pointer = 0,
     tools = 0,
+    beacon = 0,
+    vendors = 0,
     frame = 0,
     modules = 0,
   } = stats.scriptBytes
   const measured: [keyof typeof BUDGETS, number][] = [
-    ['css', stats.styleBytes],
+    ['css', stats.styleBytes - (stats.styleExempt ?? 0)],
     ['baseScript', base],
     ['statesScript', states],
     ['timelineScript', timeline],
@@ -109,6 +121,8 @@ export function checkBudgets(
     ['islandsScript', islands],
     ['pointerScript', pointer],
     ['toolsScript', tools],
+    ['beaconScript', beacon],
+    ['vendorsScript', vendors],
     ['sharedScripts', base + states + timeline + gpuLoader + gpuHost],
     ['appScripts', live + nav + islands + pointer + tools + frame + modules],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],

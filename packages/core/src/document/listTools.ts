@@ -39,11 +39,31 @@ export const toolWord = (verb: string, v: unknown) =>
   TOOL_WORD[verb as ListTool] === v
 
 const TAG_WORD = /^[a-z0-9-]{1,32}$/
+/** Every word of a tag value, lower-cased: a text split on spaces and commas, a finite number, or each text or finite number of a list as it is. */
+const tagParts = (v: unknown): string[] =>
+  (Array.isArray(v)
+    ? v
+    : typeof v === 'string'
+      ? v.split(/[\s,]+/)
+      : typeof v === 'number'
+        ? [v]
+        : []
+  )
+    .filter(
+      x =>
+        typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x)),
+    )
+    .map(x => String(x).toLowerCase().trim())
+    .filter(Boolean)
 /** A tag as the words `filter` matches by: a text or a list of texts, lower-cased, anything that is not a plain word dropped, at most 12. */
 export const tagWords = (v: unknown): string =>
-  (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : [])
-    .filter(x => typeof x === 'string' || typeof x === 'number')
-    .map(x => String(x).toLowerCase().trim())
+  tagParts(v)
     .filter(x => TAG_WORD.test(x))
     .slice(0, 12)
     .join(' ')
+/** The words `tagWords` leaves out: not a plain word, or past the twelfth. */
+export const tagLost = (v: unknown): string[] => {
+  const all = tagParts(v)
+  const ok = all.filter(x => TAG_WORD.test(x))
+  return [...all.filter(x => !TAG_WORD.test(x)), ...ok.slice(12)]
+}

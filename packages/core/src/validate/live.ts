@@ -1,6 +1,7 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
 import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
 import { UNSAFE_FIELDS, isNum, isObj } from '../document/rules.ts'
+import { templateIndex } from '../document/tree.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
   add,
@@ -125,6 +126,11 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
     say(
       'Its key is a lower-case letter and then up to 31 letters or digits.',
       'props.key',
+    )
+  if (w.kind === 'field' && pr.post !== undefined && !nameOk(pr.post))
+    say(
+      "A field's post name is a lower-case letter then up to 31 letters or digits, the name the form sends it under.",
+      'props.post',
     )
   // a use's overrides are a second way to author a `when` layer
   if (w.kind === 'instance' && isObj(w.overrides))
@@ -413,6 +419,7 @@ export function checkComposedLive(
   }
   for (const t of trees) {
     if (!needs(t)) continue
+    const before = c.out.length
     let tree = t.root
     if (t.entries.some(e => e.w.kind === 'instance')) {
       const x = composed(t)
@@ -522,15 +529,17 @@ export function checkComposedLive(
               )
           }
         })
+      const tpl = list ? w.children?.[templateIndex(w)] : undefined
       for (const k of w.children ?? [])
         go(k, {
           repeat: around.repeat || w.repeat !== undefined,
           list: around.list || list,
-          // the last child of a live list is the row it copies
-          row: around.row || (list && k === w.children!.at(-1)),
+          // the repeated child of a live list is the row it copies
+          row: around.row || k === tpl,
           form,
         })
     }
     go(tree, { repeat: false, list: false })
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
 }

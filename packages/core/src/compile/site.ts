@@ -5,6 +5,8 @@ import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
 import { SCHEME_SCRIPT } from '../scripts/scriptsMin.ts'
 import { byteLength, type PageStats } from './budgets.ts'
+import { beaconOf } from './beacon.ts'
+import { vendorsOf } from './vendors.ts'
 import { withPolicy } from './gpuPolicy.ts'
 import { formSource, policyHeader, sitePolicy } from './policy.ts'
 import {
@@ -33,6 +35,8 @@ export type Manifest = {
     transportBytes: number
     pages: string[]
   }[]
+  /** Present only when the site opted into vendor scripts: the vendors whose origins widen the policy (`script-src` lists their hosts beside the hashes). */
+  policy?: { widened: string[] }
   /** The build identity; the caller that writes a bundle sets it. `compileSite` leaves it unset. */
   build?: string
 }
@@ -178,6 +182,9 @@ export function compileSite(
     }
   }
   if (wasmModules.size) manifest.wasmModules = [...wasmModules.values()]
+  const vended = vendorsOf(options.analytics)
+  // a site that opted into a vendor script says so in its manifest: its policy is no longer hashes only
+  if (vended.names.length) manifest.policy = { widened: vended.names }
   const policy = sitePolicy({
     scriptHashes: hashes,
     // only a page that loaded nav can swap, and only then does a page fetch its neighbours
@@ -192,6 +199,8 @@ export function compileSite(
     embeds: [...embeds],
     // a form with no `links.form` posts to its own page
     formAction: formSource(options.links?.form?.()) ?? "'self'",
+    connect: beaconOf(options.analytics).connect,
+    vendorOrigins: vended.origins,
   })
   const reporter = doc.backends?.find(b => b.reports)
   const reportUri = reporter && `${reporter.url}/csp-report`

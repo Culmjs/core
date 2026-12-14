@@ -54,6 +54,22 @@ export const commitMark = async (dir: string) =>
     ? undefined
     : await readFile(join(dir, '.culm', 'head'), 'utf8').catch(() => '')
 
+/** Whether `.culm/journal.json` is there and is not a journal: not JSON, or not an object that lists `paths`. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
+export const journalDamaged = async (dir: string) => {
+  let text: string
+  try {
+    text = await readFile(journalFile(dir), 'utf8')
+  } catch (e) {
+    return code(e) !== 'ENOENT' && code(e) !== 'ENOTDIR'
+  }
+  try {
+    const raw: unknown = JSON.parse(text)
+    return !isObj(raw) || !Array.isArray(raw.paths)
+  } catch {
+    return true
+  }
+}
+
 /** The format of a revision record. A record with no `v` was written before the number, and is 1. */
 const REC_VERSION = 1
 type Rec = {
@@ -174,46 +190,152 @@ async function putAtomic(culm: string, path: string, body: string) {
   }
 }
 
+/** Whether a lock file's written time, modification time, and pid mark it as stale. */
+const lockStale = (cur: string, touched: number, now: () => number) => {
+  let info: { pid?: unknown; time?: number }
+  try {
+    info = JSON.parse(cur)
+  } catch {
+    info = {}
+  }
+  const time = Math.max(info.time ?? 0, touched)
+  return now() - time > LOCK_STALE_MS || !alive(info.pid)
+}
+
+/** Writes `payload` into an exclusively opened lock file, closing and removing `path` if the write or close fails. */
+async function finishLockFile(
+  fh: Awaited<ReturnType<typeof open>>,
+  path: string,
+  payload: string,
+) {
+  try {
+    await fh.writeFile(payload)
+    await fh.close()
+  } catch (e) {
+    const mine = await fh.stat({ bigint: true }).catch(() => undefined)
+    await fh.close().catch(() => {})
+    const onDisk = await lstat(path, { bigint: true }).catch(() => undefined)
+    if (
+      mine && onDisk
+        ? mine.dev === onDisk.dev && mine.ino === onDisk.ino
+        : payload.startsWith(await readFile(path, 'utf8').catch(() => 'x'))
+    )
+      await rm(path, { force: true }).catch(() => {})
+    throw e
+  }
+}
+
+/** Serializes stale lock takeovers and lock releases under `.culm/lock.takeover` so an active successor lock is never transiently absent. */
+async function withTakeoverLock<T>(
+  culm: string,
+  now: () => number,
+  fn: () => Promise<T>,
+  options: { missingOk?: boolean } = {},
+): Promise<T | undefined> {
+  const path = join(culm, 'lock.takeover')
+  let missed = 0
+  for (;;) {
+    const token = randomUUID()
+    let fh: Awaited<ReturnType<typeof open>> | undefined
+    try {
+      fh = await open(path, 'wx')
+    } catch (e) {
+      if (code(e) !== 'EEXIST') {
+        const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
+        if (options.missingOk && going) return undefined
+        if (going && !options.missingOk && ++missed <= 50) {
+          await sleep(10)
+          continue
+        }
+        throw e
+      }
+    }
+    if (fh) {
+      await finishLockFile(
+        fh,
+        path,
+        JSON.stringify({ pid: process.pid, time: now(), token }),
+      )
+      try {
+        return await fn()
+      } finally {
+        const cur = await readFile(path, 'utf8').catch(() => '')
+        if (cur.includes(token)) await rm(path, { force: true }).catch(() => {})
+      }
+    }
+    missed = 0
+    const cur = await readFile(path, 'utf8').catch(() => undefined)
+    if (cur === undefined) continue
+    const touched = await stat(path).then(
+      s => s.mtimeMs,
+      () => undefined,
+    )
+    if (touched === undefined) continue
+    if (!lockStale(cur, touched, now)) {
+      await sleep(10)
+      continue
+    }
+    const gone = join(culm, `lock.${randomUUID()}`)
+    try {
+      await rename(path, gone)
+    } catch {
+      continue
+    }
+    if ((await readFile(gone, 'utf8').catch(() => '')) !== cur)
+      await link(gone, path).catch(() => undefined)
+    await rm(gone, { force: true })
+  }
+}
+
 async function acquireLock(
   culm: string,
   now: () => number,
 ): Promise<() => Promise<void>> {
   const lockPath = join(culm, 'lock')
   await mkdir(culm, { recursive: true })
+  const hold = (token: string) => {
+    // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale. It only touches the
+    // file's time, never replaces it: a holder that stalled and was taken over then keeps its successor's lock fresh, which is
+    // harmless, and can never put its own lock in the successor's place
+    let beat = Promise.resolve()
+    const refresh = () =>
+      utimes(lockPath, new Date(now()), new Date(now())).catch(() => {})
+    const fresh = setInterval(
+      () => void (beat = beat.then(refresh)),
+      LOCK_STALE_MS / 3,
+    )
+    fresh.unref()
+    return async () => {
+      clearInterval(fresh)
+      // a refresh under way would write the lock back after it is removed
+      await beat
+      const cur = await readFile(lockPath, 'utf8').catch(() => '')
+      if (!cur.includes(token)) return
+      await withTakeoverLock(
+        culm,
+        now,
+        async () => {
+          const latest = await readFile(lockPath, 'utf8').catch(() => '')
+          if (latest.includes(token)) await rm(lockPath, { force: true })
+        },
+        { missingOk: true },
+      )
+    }
+  }
   let missed = 0
   for (;;) {
     const token = randomUUID()
+    let fh: Awaited<ReturnType<typeof open>> | undefined
     try {
-      const fh = await open(lockPath, 'wx')
-      await fh.writeFile(
-        JSON.stringify({ pid: process.pid, time: now(), token }),
-      )
-      await fh.close()
-      // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale. It only touches the
-      // file's time, never replaces it: a holder that stalled and was taken over then keeps its successor's lock fresh, which is
-      // harmless, and can never put its own lock in the successor's place
-      let beat = Promise.resolve()
-      const refresh = () =>
-        utimes(lockPath, new Date(now()), new Date(now())).catch(() => {})
-      const fresh = setInterval(
-        () => void (beat = beat.then(refresh)),
-        LOCK_STALE_MS / 3,
-      )
-      fresh.unref()
-      return async () => {
-        clearInterval(fresh)
-        // a refresh under way would write the lock back after it is removed
-        await beat
-        const cur = await readFile(lockPath, 'utf8').catch(() => '')
-        if (cur.includes(token)) await rm(lockPath, { force: true })
-      }
+      fh = await open(lockPath, 'wx')
     } catch (e) {
       if (code(e) !== 'EEXIST') {
         // a holder that made `.culm` removes it on release; a waiter's open fails while it goes (ENOENT, or EINVAL on macOS).
-        // Both are retried even when `.culm` is back: a third holder may have made it again in between. A run of 50 in a row is
-        // not a holder going: it is thrown
+        // Both are retried, after 10 ms, even when `.culm` is back: a third holder may have made it again in between. A run of 50
+        // in a row (about half a second) is not a holder going: it is thrown
         const going = code(e) === 'ENOENT' || code(e) === 'EINVAL'
         if (going && ++missed > 50) throw e
+        if (going) await sleep(10)
         if (
           !going &&
           (await access(culm).then(
@@ -226,36 +348,61 @@ async function acquireLock(
         continue
       }
     }
+    if (fh) {
+      await finishLockFile(
+        fh,
+        lockPath,
+        JSON.stringify({ pid: process.pid, time: now(), token }),
+      )
+      return hold(token)
+    }
     missed = 0
     const cur = await readFile(lockPath, 'utf8').catch(() => undefined)
     if (cur === undefined) continue
-    let info: { pid?: unknown; time?: number }
-    try {
-      info = JSON.parse(cur)
-    } catch {
-      info = {}
-    }
     // the later of the time the holder wrote and the file's time, which a live holder's refresh moves on
     const touched = await stat(lockPath).then(
       s => s.mtimeMs,
       () => undefined,
     )
     if (touched === undefined) continue
-    const time = Math.max(info.time ?? 0, touched)
-    const stale = now() - time > LOCK_STALE_MS || !alive(info.pid)
-    if (!stale) {
+    if (!lockStale(cur, touched, now)) {
       await sleep(20)
       continue
     }
-    const gone = join(culm, `lock.${randomUUID()}`)
-    try {
-      await rename(lockPath, gone)
-    } catch {
-      continue
-    }
-    if ((await readFile(gone, 'utf8').catch(() => '')) !== cur)
-      await link(gone, lockPath).catch(() => undefined)
-    await rm(gone, { force: true })
+    // Atomically replace the stale lock under the takeover gate so a fresh successor lock is never moved aside or left absent.
+    const taken = await withTakeoverLock(
+      culm,
+      now,
+      async () => {
+        const latest = await readFile(lockPath, 'utf8').catch(() => undefined)
+        if (latest === undefined || latest !== cur) return false
+        const mtime = await stat(lockPath).then(
+          s => s.mtimeMs,
+          () => undefined,
+        )
+        if (mtime === undefined || !lockStale(latest, mtime, now)) return false
+        const tmp = join(culm, `lock.${randomUUID()}`)
+        try {
+          await writeFile(
+            tmp,
+            JSON.stringify({ pid: process.pid, time: now(), token }),
+          )
+          await rename(tmp, lockPath)
+          return true
+        } catch (e) {
+          await rm(tmp, { force: true }).catch(() => {})
+          if (
+            code(e) === 'EPERM' ||
+            code(e) === 'EACCES' ||
+            code(e) === 'ENOENT'
+          )
+            return false
+          throw e
+        }
+      },
+      { missingOk: true },
+    )
+    if (taken) return hold(token)
   }
 }
 
@@ -310,6 +457,8 @@ type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   /** The caller has not read revision `expected`: refused (`REVISION_CONFLICT`) when that head is a hand edit. Absent: as before. */
   blind?: true
   own?: { path: string; edit(text: string): string | undefined }
+  /** Builds the stored replay receipt text for the revision `commit` actually assigns (which may exceed `expected + 1` after an undone hand edit). */
+  receiptFor?: (revision: number) => string
 }
 export type FileStore = SiteStore & {
   commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
@@ -585,24 +734,22 @@ export async function fileStore(
     for (const n of await numbers())
       if (n > now2.revision) await rm(recPath(n), { force: true })
     if (await exists(journalPath)) {
-      let paths: unknown, sums: unknown
+      let raw: unknown
       try {
-        ;({ paths, sums } = JSON.parse(await readFile(journalPath, 'utf8')) as {
-          paths: unknown
-          sums?: unknown
-        })
+        raw = JSON.parse(await readFile(journalPath, 'utf8'))
       } catch {
         return // a journal that does not parse is not guessed at
       }
+      if (!isObj(raw) || !Array.isArray(raw.paths)) return
+      const { paths, sums } = raw
       if (
-        Array.isArray(paths) &&
         paths.some(p => typeof p === 'string' && shaderPath(p)) &&
         !(await shaderParentOk(dir))
       )
         throw new Error(
           'Cannot recover shader files through an unsafe effects/ folder.',
         )
-      for (const p of Array.isArray(paths) ? paths : []) {
+      for (const p of paths) {
         if (typeof p !== 'string' || !safe(p) || (only && !only.has(p)))
           continue
         const h = now2.rec.files[p]
@@ -872,13 +1019,11 @@ export async function fileStore(
           if (stored) return end(stored)
           const f = hashes(mine)
           let named: typeof outside
-          const hand =
-            !sameFiles(f, st.rec.files) ||
-            !heldAs(st.revision, f) ||
-            st.rec.by === 'outside'
+          const edited = !sameFiles(f, st.rec.files) || !heldAs(st.revision, f)
+          const hand = edited || st.rec.by === 'outside'
           // a caller that never read this edit must not write over it, even when a later try names the edit again
           if (c.blind && hand) return end<Refusal>(unreadEdit)
-          if (!sameFiles(f, st.rec.files) || !heldAs(st.revision, f)) {
+          if (edited) {
             named = outside?.over === st.revision ? outside : undefined
             outside = undefined
             head =
@@ -1094,13 +1239,17 @@ export async function fileStore(
           }
           if (!hooked) hook(6)
           // 7. the revision record
+          const receipt =
+            c.receipt && c.receiptFor
+              ? { ...c.receipt, text: c.receiptFor(revision) }
+              : c.receipt
           const rec: Rec = {
             v: REC_VERSION,
             files: hashes(next),
             by: 'culm',
             key: c.key,
             request: c.request,
-            ...(c.receipt ? { receipt: c.receipt } : {}),
+            ...(receipt ? { receipt } : {}),
             result,
             time: now(),
           }

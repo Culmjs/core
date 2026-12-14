@@ -86,7 +86,9 @@ const formDoc = siteWith([
       opens: 'dlg',
     }),
   ]),
-  withProps('dlg', 'box', { layer: 'dialog' }, [text('dt', 'Hi')]),
+  withProps('dlg', 'box', { layer: 'dialog' }, [
+    text('dt', 'Hi', { props: { level: 'h2', runs: [{ text: 'Hi' }] } }),
+  ]),
 ])
 const rows = { rows: { projects: [{ title: 'Alpha' }, { title: 'Beta' }] } }
 

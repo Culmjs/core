@@ -541,6 +541,11 @@ test('a modal dialog hides the tools behind it', async t => {
             tool: { name: 'insideDialog', description: 'Press inside.' },
             on: [{ on: 'click', do: { toggle: 'menu' } }],
           },
+          {
+            id: 'sheethead',
+            kind: 'text',
+            props: { level: 'h2', runs: [{ text: 'Dialog' }] },
+          },
         ],
       }),
   })
@@ -577,6 +582,11 @@ test('removing an open modal dialog restores the page tools', async t => {
             tool: { name: 'insideDialog', description: 'Press inside.' },
             on: [{ on: 'click', do: { toggle: 'menu' } }],
           },
+          {
+            id: 'sheethead',
+            kind: 'text',
+            props: { level: 'h2', runs: [{ text: 'Dialog' }] },
+          },
         ],
       }),
   })
@@ -609,6 +619,11 @@ const stacked = (dir: string) =>
         on: [{ on: 'click', do: { toggle: 'menu' } }],
       },
       {
+        id: 'outerhead',
+        kind: 'text',
+        props: { level: 'h2', runs: [{ text: 'Dialog' }] },
+      },
+      {
         id: 'inner',
         kind: 'column',
         props: { layer: 'dialog' },
@@ -622,6 +637,11 @@ const stacked = (dir: string) =>
               description: 'Press in the inner dialog.',
             },
             on: [{ on: 'click', do: { toggle: 'menu' } }],
+          },
+          {
+            id: 'innerhead',
+            kind: 'text',
+            props: { level: 'h2', runs: [{ text: 'Dialog' }] },
           },
         ],
       },

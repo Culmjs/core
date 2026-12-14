@@ -74,6 +74,8 @@ class El {
       return this.tag === 'iframe' && this.attrs.has('data-f')
     if (sel === '[data-i]') return this.attrs.has('data-i')
     if (sel === '#culm-live') return this.attrs.get('id') === 'culm-live'
+    if (sel === '.s-site')
+      return (this.attrs.get('class') ?? '').split(' ').includes('s-site')
     throw new Error('stand-in selector: ' + sel)
   }
   querySelectorAll(sel: string): El[] {
@@ -88,6 +90,7 @@ class El {
 function rig(o: {
   nodes: El[]
   liveJson?: unknown
+  matchDark?: boolean
   culm?: {
     get?: (n: string) => unknown
     set?: (n: string, v: unknown) => void
@@ -104,6 +107,8 @@ function rig(o: {
   let ioCb: ((es: { target: El; isIntersecting: boolean }[]) => void) | null =
     null
   const observedIo = new Set<El>()
+  const observedRo = new Set<El>()
+  let ioObserveCalls = 0
   let moCb: (() => void) | null = null
   const doc = {
     body,
@@ -111,14 +116,21 @@ function rig(o: {
       html
         .querySelectorAll('#culm-live')
         .find(e => e.getAttribute('id') === id) ?? null,
+    querySelector: (sel: string) => html.querySelectorAll(sel)[0] ?? null,
     querySelectorAll: (sel: string) => html.querySelectorAll(sel),
   }
   const win = {
+    ...(o.matchDark !== undefined && {
+      matchMedia: (q: string) => ({
+        matches: q.includes('dark') && o.matchDark,
+      }),
+    }),
     IntersectionObserver: class {
       constructor(cb: typeof ioCb) {
         ioCb = cb
       }
       observe(e: El) {
+        ioObserveCalls++
         observedIo.add(e)
       }
       unobserve(e: El) {
@@ -126,8 +138,12 @@ function rig(o: {
       }
     },
     ResizeObserver: class {
-      observe() {}
-      unobserve() {}
+      observe(e: El) {
+        observedRo.add(e)
+      }
+      unobserve(e: El) {
+        observedRo.delete(e)
+      }
     },
     MutationObserver: class {
       constructor(cb: () => void) {
@@ -142,11 +158,16 @@ function rig(o: {
   }
   hostIslands(doc as never, win as never)
   return {
+    observedIo,
+    observedRo,
+    ioObserveCalls: () => ioObserveCalls,
     intersect: (target: El, isIntersecting = true) =>
       ioCb?.([{ target, isIntersecting }]),
     mutate: () => moCb?.(),
-    message: (source: unknown, data: unknown) =>
-      (wl.get('message') ?? []).forEach(f => f({ source, data })),
+    message: (source: unknown, data: unknown, ...rest: unknown[]) => {
+      const origin = rest.length ? rest[0] : 'null'
+      ;(wl.get('message') ?? []).forEach(f => f({ source, data, origin }))
+    },
   }
 }
 
@@ -249,4 +270,123 @@ test('ISLANDS_SCRIPT and FRAME_SCRIPT stay within budget and use plain ES2017 wi
   assert.ok(byteLength(FRAME_SCRIPT) > 0)
   for (const s of [ISLANDS_SCRIPT, FRAME_SCRIPT])
     assert.doesNotMatch(s, /\?\.|\?\?|\|\|=|innerHTML|eval\(/)
+})
+
+test('framed island ignores messages whose e.origin is not the opaque "null" origin', async () => {
+  const posted: unknown[] = []
+  const frameWin = { postMessage: (msg: unknown) => posted.push(msg) }
+  const frame = new El('iframe', {
+    'data-f': 'counter',
+    'data-f-x': '400',
+    'data-f-c': JSON.stringify({ s: {}, l: { bg: '#fff' } }),
+  })
+  frame.contentWindow = frameWin
+  const loaded: string[] = []
+  const r = rig({
+    nodes: [frame],
+    liveJson: { g: { counter: ['items'] } },
+    culm: {
+      load: async n => {
+        loaded.push(n)
+        return [{ id: 1 }]
+      },
+    },
+  })
+  // Spoofed origin cannot resize or initialize the frame
+  for (const badOrigin of ['https://evil.test', '', undefined, null]) {
+    r.message(frameWin, { culm: 1, t: 'height', h: 350 }, badOrigin)
+  }
+  assert.equal(frame.height, 120)
+  // Valid opaque origin initializes the frame
+  r.message(frameWin, { culm: 1, t: 'height', h: 250 }, 'null')
+  r.intersect(frame, true)
+  assert.equal(posted.length, 1)
+  // After navigation to an external origin, spoofed `get` is rejected
+  r.message(
+    frameWin,
+    { culm: 1, t: 'get', id: 1, source: 'items' },
+    'https://embed.example',
+  )
+  await flush()
+  assert.deepEqual(loaded, [])
+  assert.equal(posted.length, 1)
+})
+
+test('framed island auto dark mode guards missing matchMedia and respects .s-site scheme override before OS matchMedia', () => {
+  const light = { bg: '#fff' }
+  const dark = { bg: '#111' }
+  const boot = (o: {
+    siteClass?: string
+    matchDark?: boolean
+    hasDark?: boolean
+  }) => {
+    const posted: { t: string; look?: unknown }[] = []
+    const frameWin = {
+      postMessage: (msg: unknown) =>
+        posted.push(msg as { t: string; look?: unknown }),
+    }
+    const frame = new El('iframe', {
+      'data-f': 'card',
+      'data-f-x': '400',
+      'data-f-c': JSON.stringify({
+        s: {},
+        l: light,
+        ...(o.hasDark !== false && { d: dark }),
+      }),
+    })
+    frame.contentWindow = frameWin
+    const nodes = o.siteClass
+      ? [new El('div', { class: o.siteClass }, [frame])]
+      : [frame]
+    const r = rig({ nodes, matchDark: o.matchDark })
+    r.message(frameWin, { culm: 1, t: 'height', h: 150 })
+    r.intersect(frame, true)
+    return posted[0]
+  }
+
+  // Missing matchMedia does not throw and falls back to light look
+  assert.deepEqual(boot({ siteClass: 's-site s-scheme-auto' })?.look, light)
+  // Auto follows OS matchMedia
+  assert.deepEqual(
+    boot({ siteClass: 's-site s-scheme-auto', matchDark: true })?.look,
+    dark,
+  )
+  assert.deepEqual(
+    boot({ siteClass: 's-site s-scheme-auto', matchDark: false })?.look,
+    light,
+  )
+  // Explicit .s-site scheme override wins over OS matchMedia
+  assert.deepEqual(
+    boot({ siteClass: 's-site s-scheme-dark', matchDark: false })?.look,
+    dark,
+  )
+  assert.deepEqual(
+    boot({ siteClass: 's-site s-scheme-light', matchDark: true })?.look,
+    light,
+  )
+  // Non-auto site (no c.d) keeps c.l even with dark override / OS dark
+  assert.deepEqual(
+    boot({
+      siteClass: 's-site s-scheme-dark',
+      matchDark: true,
+      hasDark: false,
+    })?.look,
+    light,
+  )
+})
+
+test('removed iframe[data-f] elements are unobserved from IntersectionObserver and ResizeObserver', () => {
+  const frame = new El('iframe', { 'data-f': 'card', 'data-f-x': '400' })
+  const r = rig({ nodes: [frame] })
+  assert.equal(r.observedIo.has(frame), true)
+  assert.equal(r.observedRo.has(frame), true)
+  const callsAfterBoot = r.ioObserveCalls()
+  // Subsequent unrelated mutations do not re-observe an already-observed frame
+  r.mutate()
+  assert.equal(r.ioObserveCalls(), callsAfterBoot)
+  // Removing the iframe unobserves it from both observers
+  frame.remove()
+  r.mutate()
+  assert.equal(r.observedIo.has(frame), false)
+  assert.equal(r.observedRo.has(frame), false)
 })

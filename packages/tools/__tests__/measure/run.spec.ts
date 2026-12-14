@@ -316,3 +316,98 @@ test('measureSince with a head whose limits it cannot rebuild compares nothing, 
   assert.deepEqual(r.comparison, { was: [], added: [] })
   assert.equal(r.report.revision, 1)
 })
+
+test('runMeasure decodes asset URLs per segment (rejecting %2F/%5C) and includes favicon in build identity', async () => {
+  const p = await openProject(await copyFixture('site-basic'))
+  const doc = p.loaded.doc!
+  let capturedAnswer:
+    | ((
+        url: string,
+      ) => Promise<{ type: string; body: string | Uint8Array } | undefined>)
+    | undefined
+  const fakeBrowser: Browser = {
+    version: 'Fake/1',
+    close: async () => {},
+    newPage: async () =>
+      ({
+        close: async () => {},
+        blocked: [],
+        errors: [],
+        setViewport: async () => {},
+        setScheme: async () => {},
+        setReducedMotion: async () => {},
+        setTouch: async () => {},
+        pointer: async () => {},
+        tab: async () => {},
+        setScripts: async () => {},
+        unblock: async () => {},
+        answer: async (fn: typeof capturedAnswer) => {
+          capturedAnswer = fn
+        },
+        goto: async () => ({ ok: true }),
+        capture: async () => new Uint8Array(),
+        evaluate: async (expr: string) =>
+          expr.includes('fonts.ready')
+            ? true
+            : /\)\(document, window, (\d+)\)$/.test(expr)
+              ? { width: 1280, docWidth: 1280, wide: [], nodes: [] }
+              : [],
+      }) as unknown as Page,
+  }
+  const r1 = await runMeasure({
+    doc,
+    registry: p.registry,
+    data: p.loaded.data,
+    revision: 0,
+    pages: ['home'],
+    widths: [1280],
+    themes: ['light'],
+    directions: ['ltr'],
+    browser: fakeBrowser,
+    assets: async path =>
+      path === 'assets/sub/a.png' ? new Uint8Array([1]) : undefined,
+  })
+  assert.ok(capturedAnswer)
+  assert.ok(await capturedAnswer!('https://site.culm.invalid/assets/sub/a.png'))
+  assert.equal(
+    await capturedAnswer!('https://site.culm.invalid/assets/sub%2Fa.png'),
+    undefined,
+  )
+  assert.equal(
+    await capturedAnswer!('https://site.culm.invalid/assets/sub%5Ca.png'),
+    undefined,
+  )
+
+  const r2 = await runMeasure({
+    doc,
+    registry: p.registry,
+    data: p.loaded.data,
+    revision: 0,
+    pages: ['home'],
+    widths: [1280],
+    themes: ['light'],
+    directions: ['ltr'],
+    favicon: 'favicon.ico',
+    browser: fakeBrowser,
+  })
+  assert.notEqual(r1.build, r2.build, 'favicon changes measure build identity')
+
+  // explicit undefined tracker fields normalize away and hash identically to omitted trackers
+  const r3 = await runMeasure({
+    doc,
+    registry: p.registry,
+    data: p.loaded.data,
+    revision: 0,
+    pages: ['home'],
+    widths: [1280],
+    themes: ['light'],
+    directions: ['ltr'],
+    trackers: { analytics: undefined, head: undefined },
+    browser: fakeBrowser,
+  })
+  assert.equal(
+    r3.build,
+    r1.build,
+    'explicit undefined tracker keys do not alter build identity',
+  )
+})

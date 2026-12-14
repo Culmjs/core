@@ -7,10 +7,22 @@ import {
   siteColors,
   type Colors,
 } from './colors.ts'
-import type { FontRef, Look, SiteStyles } from '../document/index.ts'
+import type {
+  FontRef,
+  Look,
+  SiteShadowValue,
+  SiteStyles,
+} from '../document/index.ts'
 import { fontFamily, isFontRef, SYSTEM_STACKS } from './fonts.ts'
 import { stylesOf } from './siteStyles.ts'
-import { dropShadowText, escapeCss, shadowText } from './decl.ts'
+import {
+  dropShadowText,
+  escapeCss,
+  PROPS,
+  shadowText,
+  STYLE_ID_RE,
+} from './decl.ts'
+import { isObj } from '../document/rules.ts'
 
 const MIN = 4.5
 
@@ -110,31 +122,57 @@ function siteVars(
   const light: string[] = [],
     dark: string[] = []
   const steps = ids(body, /var\(--s-space-([a-z0-9]+)\)/g)
-  for (const k of Object.keys(s.space) as (keyof SiteStyles['space'])[])
-    if (steps.has(k)) light.push(`--s-space-${k}:${s.space[k]}px`)
+  if (isObj(s.space))
+    for (const k of Object.keys(s.space) as (keyof SiteStyles['space'])[]) {
+      const n = s.space[k]
+      if (
+        steps.has(k) &&
+        STYLE_ID_RE.test(k) &&
+        typeof n === 'number' &&
+        Number.isFinite(n)
+      )
+        light.push(`--s-space-${k}:${n}px`)
+    }
+  const safeShadows: { id: string; value: SiteShadowValue }[] = []
+  if (Array.isArray(s.shadows))
+    for (const x of s.shadows as unknown[]) {
+      if (!isObj(x) || typeof x.id !== 'string' || !STYLE_ID_RE.test(x.id))
+        continue
+      const ok = PROPS.shadow.check(x.value)
+      if (ok === undefined || [ok].flat().some(l => isObj(l) && 'style' in l))
+        continue
+      safeShadows.push({ id: x.id, value: ok as SiteShadowValue })
+    }
   const shadowIds = ids(body, /var\(--s-sh-([a-z0-9-]+)\)/g)
-  const shadows = s.shadows.filter(x => shadowIds.has(x.id))
+  const shadows = safeShadows.filter(x => shadowIds.has(x.id))
   for (const x of shadows) light.push(`--s-sh-${x.id}:${shadowText(x.value)}`)
   // a shape's filter points at `--s-shd-<id>`: the same shadow with no spread
   const dropIds = ids(body, /var\(--s-shd-([a-z0-9-]+)\)/g)
-  const drops = s.shadows.filter(x => dropIds.has(x.id))
+  const drops = safeShadows.filter(x => dropIds.has(x.id))
   for (const x of drops)
     light.push(`--s-shd-${x.id}:${dropShadowText(x.value)}`)
   const colorIds = ids(
     body + [...shadows, ...drops].map(x => shadowText(x.value)).join(''),
     /var\(--s-c-([a-z0-9-]+)\)/g,
   )
-  for (const c of s.colors.filter(
-    x =>
-      colorIds.has(x.id) &&
-      SITE_HEX.test(x.value) &&
-      (x.darkValue === undefined || SITE_HEX.test(x.darkValue)),
-  )) {
-    light.push(`--s-c-${c.id}:${c.value}`)
-    const d = c.darkValue ?? darkOf(look, c.value)
-    if (d.toLowerCase() !== c.value.toLowerCase())
-      dark.push(`--s-c-${c.id}:${d}`)
-  }
+  if (Array.isArray(s.colors))
+    for (const c of s.colors as unknown[]) {
+      if (
+        !isObj(c) ||
+        typeof c.id !== 'string' ||
+        !STYLE_ID_RE.test(c.id) ||
+        !colorIds.has(c.id) ||
+        typeof c.value !== 'string' ||
+        !SITE_HEX.test(c.value) ||
+        (c.darkValue !== undefined &&
+          (typeof c.darkValue !== 'string' || !SITE_HEX.test(c.darkValue)))
+      )
+        continue
+      light.push(`--s-c-${c.id}:${c.value}`)
+      const d = (c.darkValue as string | undefined) ?? darkOf(look, c.value)
+      if (d.toLowerCase() !== c.value.toLowerCase())
+        dark.push(`--s-c-${c.id}:${d}`)
+    }
   // deep and on-deep (a dark panel): written only when the page uses them, in light and dark like the site colours
   if (/--s-(on-)?deep/.test(body)) {
     const deep = (c: Colors) =>
@@ -474,7 +512,24 @@ export const LOOK_TOKENS = [
   'headingCase',
   'headingWeight',
   'headingTracking',
+  'styles',
 ] as const
+
+/** Every field a Look may hold. */
+export const LOOK_KEYS: ReadonlySet<string> = new Set([
+  'id',
+  'name',
+  'family',
+  'brand',
+  'ink',
+  'bg',
+  'headingFont',
+  'bodyFont',
+  'corners',
+  'dark',
+  'custom',
+  ...LOOK_TOKENS,
+])
 
 /** Whether two looks differ in what a person can change: the three colours, both fonts, corners, dark mode and every optional token. Name, family and id are not compared. */
 export function looksDiffer(a: Look, b: Look): boolean {
@@ -513,6 +568,48 @@ export const LOOK_VOCAB: Record<
 const whole = (v: unknown, lo: number, hi: number, step: number) =>
   typeof v === 'number' && Number.isInteger(v / step) && v >= lo && v <= hi
 
+/** Whether a look's plug-in style values have the shape: lists of at most 32 unique ids, a hex pair per colour, one allowed shadow of layers (no named shadow) per shadow. Which ids exist is for the registry. */
+export function lookStylesOk(v: unknown): v is NonNullable<Look['styles']> {
+  const list = (
+    items: unknown,
+    keys: string[],
+    ok: (x: unknown[]) => boolean,
+  ) => {
+    if (items === undefined) return true
+    if (!Array.isArray(items) || items.length > 32) return false
+    const seen = new Set<string>()
+    for (const x of items as unknown[]) {
+      if (
+        !isObj(x) ||
+        typeof x.id !== 'string' ||
+        !STYLE_ID_RE.test(x.id) ||
+        seen.has(x.id) ||
+        !Object.keys(x).every(k => keys.includes(k)) ||
+        !ok([x.value, x.darkValue])
+      )
+        return false
+      seen.add(x.id)
+    }
+    return true
+  }
+  const hex = (x: unknown) => typeof x === 'string' && SITE_HEX.test(x)
+  return (
+    isObj(v) &&
+    Object.keys(v).every(k => k === 'colors' || k === 'shadows') &&
+    list(
+      v.colors,
+      ['id', 'value', 'darkValue'],
+      ([a, b]) => hex(a) && (b === undefined || hex(b)),
+    ) &&
+    list(v.shadows, ['id', 'value'], ([a]) => {
+      const ok = PROPS.shadow.check(a)
+      return (
+        ok !== undefined && [ok].flat().every(l => !(isObj(l) && 'style' in l))
+      )
+    })
+  )
+}
+
 /** The tokens whose value is outside the vocabulary. The accent is hex-checked by checkLook and the save check; the edge colour here. */
 export function badTokens(look: Record<string, unknown>): string[] {
   const edge = look.edge as
@@ -535,6 +632,7 @@ export function badTokens(look: Record<string, unknown>): string[] {
         (edge.color === undefined ||
           (typeof edge.color === 'string' && HEX.test(edge.color)))
       )
+    if (k === 'styles') return !lookStylesOk(v)
     if (k === 'textureStrength') return !whole(v, 2, 30, 1)
     if (k === 'headingWeight') return !whole(v, 100, 900, 100)
     if (k === 'headingTracking')

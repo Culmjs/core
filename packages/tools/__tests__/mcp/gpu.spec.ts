@@ -464,3 +464,28 @@ test('gpu_off_site_with_effect: describe succeeds and a text insert is refused',
   assert.equal(r.json.problems[0].code, 'UNSUPPORTED_CAPABILITY')
   assert.equal((await call('describe')).json.revision, 0)
 })
+
+test('disabling features.gpu in culm.json mid-session stops build and standalone node render', async () => {
+  const dir = await copyFixture('site-basic')
+  await gpuFolder(dir)
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  assert.equal((await call('describe')).error, false)
+  // human turns features.gpu off in culm.json
+  writeFileSync(
+    join(dir, 'culm.json'),
+    JSON.stringify({ plugins: [], out: 'dist', features: { gpu: false } }),
+  )
+  for (const [tool, args] of [
+    ['build', {}],
+    ['render', { node: { kind: 'text', id: 't', text: 't' }, format: 'svg' }],
+  ] as const) {
+    const res = await call(tool, args)
+    assert.equal(res.error, true, `${tool}: ${JSON.stringify(res.json)}`)
+    assert.equal(res.json.problems[0].code, 'UNSUPPORTED_CAPABILITY', tool)
+  }
+})

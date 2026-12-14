@@ -1,11 +1,11 @@
 type E = HTMLElement & {
   _u?: 1
-  _p?: number
+  _C?: number
   _l?: E
   _f?: number
-  _n?: number
-  _s?: E[]
-  _q?: string
+  _m?: number
+  _E?: E[]
+  _D?: string
   _k?: number
   _b?: [E, string][]
   _e?: () => void
@@ -25,7 +25,7 @@ type E = HTMLElement & {
  *   them and the visitor has not asked for less motion); at the end the button says its `data-s-done` words and rests (`aria-disabled`).
  * - turn: with a `data-s-chunk` the list shows that many rows from one place and the button moves the place one row, wrapping round; without,
  *   the list is scrolled by one row and the arrow at an end of the strip is `aria-disabled`.
- * Filter, more and turn of one list share its state (`_q` the tag, `_k` the chunks shown, `_f` the place): `draw` is the only writer of which
+ * Filter, more and turn of one list share its state (`_D` the tag, `_k` the chunks shown, `_f` the place): `draw` is the only writer of which
  * rows show, so a filter keeps the chunk and the place of the rows it keeps, and a new filter starts again at the first chunk.
  * - scheme: a click makes the site light, dark or automatic (`s-scheme-<which>` on `.s-site`, and `color-scheme` on the root), or flips it, and
  *   remembers the choice in `localStorage` under `culm-scheme`, which the inline script of `schemeHost.ts` applies again before a page that has a scheme button paints.
@@ -33,7 +33,7 @@ type E = HTMLElement & {
  * Keep it plain: the minified text must stay within the 4,500 byte budget.
  */
 export function hostTools(
-  d: Document & { _h?: 1 },
+  d: Document & { _B?: 1 },
   w: Window & typeof globalThis,
 ): void {
   const KEY = 'culm-scheme',
@@ -85,26 +85,26 @@ export function hostTools(
     // the one writer of which rows of a list show: the rows with the filter's tag, from the place, as many as the chunks shown allow
     draw = (t: E) => {
       const all = rows(t),
-        q = t._q || '',
+        q = t._D || '',
         m = all.filter(r => !q || tags(r).includes(' ' + q + ' ')),
         n = +ga(t, 'data-s-chunk'),
         b = t._b!,
         k = b.some(x => x[1] != 'filter'),
         size = Math.min(m.length, n && k ? n * (t._k || 1) : m.length)
       // how many rows the filter keeps, for a turn to wrap round
-      t._n = m.length
+      t._m = m.length
       // the rows that show, in the order they show: from the place, round the end of the matches when the window wraps
       const f = t._f || 0
-      t._s = m.concat(m).slice(f, f + size)
+      t._E = m.concat(m).slice(f, f + size)
       all.forEach(r => sh(r, true))
-      t._s.forEach((r, i) => {
+      t._E.forEach((r, i) => {
         sh(r, false)
         // the window that wraps round shows its rows in its own order
         r.style.order = t._f ? '' + i : ''
       })
       b.forEach(([e, v]) => {
-        const l = label(e) as E & { _w?: string | null }
-        if (l._w === undefined) l._w = l.textContent
+        const l = label(e) as E & { _F?: string | null }
+        if (l._F === undefined) l._F = l.textContent
         if (v == 'filter')
           e.setAttribute('aria-pressed', '' + (ga(e, 'data-s-tag') == q))
         if (v == 'more') {
@@ -114,7 +114,7 @@ export function hostTools(
           // only a button with words has a label span to write into, and a busy one keeps its busy words
           if (l != e && !ga(e, 'aria-busy'))
             l.textContent =
-              !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._w
+              !rest && ga(e, 'data-s-done') ? ga(e, 'data-s-done') : l._F
         }
         // a strip's arrows follow the rows that show; the end check is this list's only for its own turn entry (the button may page another)
         if (v == 'turn' && e._e) e._e()
@@ -122,7 +122,7 @@ export function hostTools(
     },
     // a filter starts the list again (a strip at its start edge, 0 right to left too), and a page `more` still has on its way is dropped
     pick = (t: E, g: string) => {
-      t._q = g
+      t._D = g
       t.scrollLeft = 0
       t._k = 1
       t._f = 0
@@ -130,7 +130,7 @@ export function hostTools(
         const e = b[0] as E
         // a button can page one list and filter another
         if (e._l == t) {
-          w.clearTimeout(e._p)
+          w.clearTimeout(e._C)
           e.removeAttribute('aria-busy')
         }
       })
@@ -146,7 +146,7 @@ export function hostTools(
       lists.forEach(t => {
         if (
           t._b!.some(x => x[1] == 'filter' && ga(x[0], 'data-s-tag') == g) &&
-          t._q != g
+          t._D != g
         )
           pick(t, g)
       })
@@ -237,14 +237,14 @@ export function hostTools(
             el.addEventListener('click', () => {
               if (ga(el, 'aria-disabled') || ga(el, 'aria-busy')) return
               const go = () => {
-                const was = t._s!
+                const was = t._E!
                 t._k = (t._k || 1) + 1
                 // the busy words end here, so that draw writes the label back
                 el.removeAttribute('aria-busy')
                 draw(t)
                 // the keyboard follows the first new row as it shows (a window that wraps round shows its rows in its own order), and the
                 // button stays where it is so focus is never lost when it rests
-                const next = t._s!.find(r => !was.includes(r))
+                const next = t._E!.find(r => !was.includes(r))
                 if (next) {
                   next.tabIndex = -1
                   next.focus()
@@ -255,14 +255,14 @@ export function hostTools(
                 el.setAttribute('aria-busy', 'true')
                 l.textContent = busy
                 el._l = t
-                el._p = w.setTimeout(go, 400)
+                el._C = w.setTimeout(go, 400)
               } else go()
             })
           } else {
             // a list with a chunk shows that many rows from one place and the button moves the place; any other list is scrolled by one row
             el.addEventListener('click', () => {
               if (+ga(t, 'data-s-chunk')) {
-                const k = t._n!
+                const k = t._m!
                 // no row matches: there is no place to move
                 if (!k) return
                 t._f = ((((t._f || 0) + by) % k) + k) % k
@@ -304,8 +304,8 @@ export function hostTools(
   fromHash()
   lists.forEach(draw)
   // once per document, however often the script runs
-  if (!d._h) {
-    d._h = 1
+  if (!d._B) {
+    d._B = 1
     w.addEventListener('hashchange', fromHash)
   }
 }

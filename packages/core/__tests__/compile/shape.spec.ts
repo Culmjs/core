@@ -593,11 +593,11 @@ test('a button with a shape behind writes the svg first, then the label, inside 
   )
 })
 
-test('a button with no children compiles byte for byte as before', () => {
+test('a button with no children compiles byte for byte as before (a button with no link is a <button>)', () => {
   const plain = html(btn())
   assert.equal(plain, html(btn([])))
   assert.doesNotMatch(plain, /<svg/)
-  assert.ok(plain.endsWith('>Go</a>'))
+  assert.ok(plain.endsWith('>Go</button>'))
 })
 
 test('a shape placed behind in a column compiles with z-index -20000 and fills the column', () => {

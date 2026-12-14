@@ -119,7 +119,7 @@ const plain = (h: string | undefined) =>
   (h ?? '').replace(/ data-id="[^"]*"/g, '')
 const SENTENCE = 'The folder changed while it was read; run it again.'
 
-// site-basic's home page is 2,945 B of CSS: 2944 puts it, and only it, over
+// site-basic's home page is 2,945 B of CSS counted against the limit (3,145 B with the skip link rule, which the limit does not count): 2944 puts it, and only it, over
 const LOW = 2944
 
 for (const jsonOps of [true, false]) {
@@ -332,6 +332,33 @@ for (const jsonOps of [true, false]) {
       arm = false
       await rm(journal, { force: true })
     }
+    const m = await call('measure', { pages: ['menu'] })
+    assert.equal(m.error, false, JSON.stringify(m.json))
+  })
+
+  test(`a damaged commit journal is refused with a sentence that names it, not "run it again" (${profile})`, async () => {
+    const { dir, call, html } = await open(jsonOps)
+    const journal = join(dir, '.culm/journal.json')
+    await mkdir(join(dir, '.culm'), { recursive: true })
+    // a commit writes its journal whole, so a file that is not JSON is damage, not a commit under way
+    await writeFile(journal, '{not json')
+    for (const [name, args] of [
+      ['measure', { pages: ['menu'] }],
+      ['render', { page: 'menu', out: 'shots/menu.png' }],
+      ['describe', {}],
+      ['build', {}],
+    ] as const) {
+      const r = await call(name, args)
+      assert.equal(r.error, true, `${name}: ${JSON.stringify(r.json)}`)
+      assert.equal(r.json.problems[0].code, 'INVALID_DOCUMENT')
+      assert.equal(
+        r.json.problems[0].message,
+        'The commit journal .culm/journal.json is damaged and cannot be read, so the folder was not read. Check that your files are as you want them, delete that file, then run it again.',
+      )
+      assert.notEqual(r.json.problems[0].message, SENTENCE)
+      assert.deepEqual(html, {}, `${name} served nothing`)
+    }
+    await rm(journal)
     const m = await call('measure', { pages: ['menu'] })
     assert.equal(m.error, false, JSON.stringify(m.json))
   })
@@ -620,7 +647,7 @@ test('a package the site uses that is changed and approved again after the sessi
   assert.equal(changed.error, true, JSON.stringify(changed.json))
   assert.match(
     changed.json.problems[0].message,
-    /^The package "shop" is no longer as approved\. Nothing was done; run culm approve shop, then start the MCP server again \(a host builds its options again\)\.$/,
+    /^The package "shop" is no longer as approved\. The folder was not read; run culm approve shop, then start the MCP server again \(a host builds its options again\)\.$/,
   )
   const again = await approvePackage(dir, 'shop', yes)
   assert.ok(again.ok, JSON.stringify(again))
@@ -635,7 +662,7 @@ test('a package the site uses that is changed and approved again after the sessi
     assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
     assert.equal(
       r.json.problems[0].message,
-      'The package "shop" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.',
+      'The package "shop" changed after this session began. The folder was not read; start the MCP server again (a host builds its options again) to use it.',
     )
     assert.ok(r.json.problems[0].message.length < 160)
   }
@@ -644,6 +671,29 @@ test('a package the site uses that is changed and approved again after the sessi
   const m = await fresh.call('measure', { pages: ['about'] })
   assert.equal(m.error, false, JSON.stringify(m.json))
   assert.equal((await fresh.call('build')).json.build, m.json.build)
+})
+
+test('a write whose measure is refused for a changed package says what was not read, next to its committed revision', async () => {
+  const dir = await approvedShop()
+  const { call } = await open(true, dir)
+  const n = (await call('describe')).json.revision as number
+  const file = join(dir, 'packages/shop/price-table.json')
+  await writeFile(file, (await readFile(file, 'utf8')) + '\n')
+  const again = await approvePackage(dir, 'shop', yes)
+  assert.ok(again.ok, JSON.stringify(again))
+  const w = await call('write', {
+    baseRevision: n,
+    page: 'home',
+    ops: [{ op: 'insert', node: { kind: 'text', id: 'one', text: 'one' } }],
+    measure: true,
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.equal(w.json.revision, n + 1)
+  assert.equal(
+    w.json.measure.error,
+    'The package "shop" changed after this session began. The folder was not read; start the MCP server again (a host builds its options again) to use it.',
+  )
+  assert.ok(!/Nothing was done/.test(JSON.stringify(w.json)))
 })
 
 test('a package the site does not use that is changed and approved again during the session is no refusal', async () => {
@@ -695,7 +745,7 @@ test("the sources culm.json binds a used package to change during the session: r
     assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION')
     assert.equal(
       r.json.problems[0].message,
-      'The package "shop" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.',
+      'The package "shop" changed after this session began. The folder was not read; start the MCP server again (a host builds its options again) to use it.',
     )
   }
   // not used: nothing in the session was built from it

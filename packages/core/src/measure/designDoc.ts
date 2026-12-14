@@ -2,6 +2,8 @@ import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
+import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { THRESHOLDS } from './checks.ts'
 
 export type DocCheck =
@@ -236,11 +238,20 @@ function tells(
   const out: DocHit[] = []
   const T = THRESHOLDS
   const rootIds = new Set(roots.map(r => r.id))
-  const shadowOf = (s: unknown) =>
-    s && typeof s === 'object' && 'style' in s
-      ? doc.styles?.shadows.find(x => x.id === (s as { style: string }).style)
-          ?.value
-      : s
+  // Every written-out layer of a shadow: a list's layers, and the site shadow a layer names (one level, so a bad document cannot loop).
+  const shadowLayers = (s: unknown, site = true): unknown[] =>
+    Array.isArray(s)
+      ? s.flatMap(x => shadowLayers(x, site))
+      : s && typeof s === 'object' && 'style' in s
+        ? site
+          ? shadowLayers(
+              doc.styles?.shadows.find(
+                x => x.id === (s as { style: string }).style,
+              )?.value,
+              false,
+            )
+          : []
+        : [s]
   const seen = new Set<string>()
   const hit = (h: DocHit) => {
     const k = `${h.check}|${h.nodes.join()}`
@@ -290,7 +301,7 @@ function tells(
             })
         }
         // glow
-        for (const s of [shadowOf(d.shadow), d.textShadow] as (
+        for (const s of [...shadowLayers(d.shadow), d.textShadow] as (
           | { x: number; y: number; blur: number; color?: Color }
           | string
           | undefined
@@ -356,11 +367,33 @@ function tells(
  * (`trees` as `unrolledTrees` returns them; a tree is told apart by its id). Nothing here reads a layout.
  */
 export function docDesign(
-  doc: SiteDocument,
+  site: SiteDocument,
   page: string,
   trees: Node[],
   registry: Registry,
 ): DocHit[] {
+  // A plug-in's colours and shadows count as the site's own, with the compiler's precedence; a site with none reads its document as written.
+  const plugin = registry.styles()
+  const extra = plugin.colors.length
+    ? new Set(plugin.colors.map(c => c.id))
+    : undefined
+  const clean =
+    site.styles === undefined
+      ? undefined
+      : checkSiteStyles(site.styles, extra).styles
+  const doc =
+    plugin.colors.length || plugin.shadows.length
+      ? {
+          ...site,
+          styles: resolveStyles(
+            stylesOf({ styles: clean, look: site.look }),
+            site.look,
+            plugin,
+          ),
+        }
+      : site.styles === undefined
+        ? site
+        : { ...site, styles: clean }
   const pageRoot = doc.pages.find(p => p.id === page)?.root.id
   const root = trees.find(t => t.id === pageRoot)
   const footer = trees.find(t => t.id === doc.footer?.id && t !== root)

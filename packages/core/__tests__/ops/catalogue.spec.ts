@@ -506,6 +506,7 @@ test('an unknown what and an unknown id are refused with allowed', () => {
     'blocks',
     'sources',
     'effects',
+    'looks',
   ])
   const k = refused(catalogue(r, { what: 'kinds', id: 'zzz' }))
   assert.equal(k.code, 'UNKNOWN_KIND')
@@ -1034,4 +1035,40 @@ test("an island's detail view lists its acts with class and description; the lis
     }),
   )
   assert.equal('acts' in bare, false)
+})
+
+test('catalogue looks lists a plug-in look by id and name, and id gives the whole look; an unknown id is refused', () => {
+  const registry = kitRegistry()
+  const slate = {
+    ...LOOK,
+    id: 'kit-slate',
+    name: 'Slate',
+    styles: { colors: [{ id: 'kit-border', value: '#e4e4e7' as const }] },
+  }
+  assert.deepEqual(ok(catalogue(registry, { what: 'looks' })).rows, [])
+  registry.use({
+    name: 'themes',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-border', name: 'Border', value: '#e5e5e5' }],
+    },
+    looks: [slate],
+  })
+  assert.deepEqual(ok(catalogue(registry, { what: 'looks' })).rows, [
+    { look: 'kit-slate', name: 'Slate' },
+  ])
+  assert.deepEqual(
+    ok(catalogue(registry, { what: 'looks', id: 'kit-slate' })).look,
+    slate,
+  )
+  const r = catalogue(registry, { what: 'looks', id: 'nope' }) as {
+    ok: false
+    problems: { message: string; allowed?: string[] }[]
+  }
+  assert.equal(r.ok, false)
+  assert.match(r.problems[0]!.message, /No look "nope"/)
 })

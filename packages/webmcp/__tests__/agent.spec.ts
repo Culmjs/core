@@ -68,25 +68,31 @@ class El extends EventTarget {
       for (const w of a.watches) if (!w.filter) w.o.queue()
   }
   matches(sel: string) {
+    if (sel[0] === '.')
+      return (this.attrs.class ?? '').split(' ').includes(sel.slice(1))
     if (!sel.startsWith('[')) return this.tag === sel
     const m = /^\[([\w-]+)(?:(~?=)("?)([^"\]]*)\3)?\]$/.exec(sel)
     if (!m) throw Error(`stand-in: selector ${sel}`)
     const [, name, op, , want] = m
-    const have = this.getAttribute(name!)
+    const have = Object.hasOwn(this.attrs, name!) ? this.attrs[name!]! : null
     if (have === null) return false
     return !op || (op === '=' ? have === want : have.split(' ').includes(want!))
   }
   closest(sel: string): El | null {
-    return this.matches(sel) ? this : (this.parent?.closest(sel) ?? null)
+    return this.matches(sel)
+      ? this
+      : this.parent
+        ? El.prototype.closest.call(this.parent, sel)
+        : null
   }
   querySelectorAll(sel: string): El[] {
     return this.kids.flatMap(k => [
       ...(k.matches(sel) ? [k] : []),
-      ...k.querySelectorAll(sel),
+      ...El.prototype.querySelectorAll.call(k, sel),
     ])
   }
   querySelector(sel: string) {
-    return this.querySelectorAll(sel)[0] ?? null
+    return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
   }
   checkVisibility() {
     checks++
@@ -178,7 +184,12 @@ type Tool = {
   execute: (input: unknown) => Promise<any>
 }
 
-function boot(table: unknown, elements: El[], mc?: unknown) {
+function boot(
+  table: unknown,
+  elements: El[],
+  mc?: unknown,
+  winExtra?: Record<string, unknown>,
+) {
   const tools: Tool[] = []
   const signals: AbortSignal[] = []
   const log: string[] = []
@@ -209,7 +220,7 @@ function boot(table: unknown, elements: El[], mc?: unknown) {
           }
         : mc,
   }
-  const w = new EventTarget()
+  const w = Object.assign(new EventTarget(), winExtra)
   hostAgent(d as any, w as any)
   return {
     tools,
@@ -417,6 +428,19 @@ test('static form: fields set by name, one requestSubmit, no result', async () =
   assert.equal(f.hidden.value, '')
   assert.equal(f.count.value, '')
   assert.deepEqual(page.log, ['requestSubmit form'])
+})
+
+test('static form: a field is found by the post name it carries', async () => {
+  const field = h('input', { name: 'phone' })
+  const other = h('input', { name: 'name' })
+  const form = h('form', { 'data-t': 'save' }, other, field)
+  const page = boot(
+    [save({ i: input({ phone: 'string' }), p: { phone: 'phone' } })],
+    [form],
+  )
+  await page.call('save', { phone: '555' })
+  assert.equal(field.value, '555')
+  assert.equal(other.value, '')
 })
 
 test('two parameters fill two separate controls, each with its own value', async () => {
@@ -1111,4 +1135,172 @@ test('malformed null or non-object entries in #culm-tools are ignored without br
     page.tools.map(t => t.name),
     ['ok'],
   )
+})
+
+test('static form skips off-screen .s-trap honeypot controls even when checkVisibility is true', async () => {
+  const trap = h('input', { name: 'website' })
+  const real = h('input', { name: 'website' })
+  const form = h(
+    'form',
+    { id: 'f', 'data-t': 'send' },
+    h('label', { class: 's-trap' }, trap),
+    real,
+  )
+  const spec = entry('send', 'f', {
+    c: 's',
+    i: input({ website: 'string' }, ['website']),
+    p: { website: 'website' },
+  })
+  const page = boot([spec], [form])
+  await page.call('send', { website: 'https://a.test' })
+  assert.equal(trap.value, '')
+  assert.equal(real.value, 'https://a.test')
+  assert.deepEqual(page.log, ['requestSubmit f'])
+
+  // A form with only the honeypot input refuses rather than filling the trap
+  const onlyTrap = h('input', { name: 'website' })
+  const trapOnlyForm = h(
+    'form',
+    { id: 'f2', 'data-t': 'send' },
+    h('label', { class: 's-trap' }, onlyTrap),
+  )
+  const page2 = boot([spec], [trapOnlyForm])
+  assert.deepEqual(await page2.call('send', { website: 'https://a.test' }), {
+    ok: false,
+    reason: 'invalid',
+  })
+  assert.equal(onlyTrap.value, '')
+  assert.deepEqual(page2.log, [])
+})
+
+test('named controls clobbering HTMLFormElement methods and getters do not break registration, fill, submit or text read', async () => {
+  class FormEl extends El {}
+  const clobber = (form: FormEl) => {
+    const decoy = h('input', { name: 'decoy' })
+    for (const k of [
+      'checkVisibility',
+      'closest',
+      'getAttribute',
+      'querySelectorAll',
+      'querySelector',
+      'checkValidity',
+      'requestSubmit',
+      'tagName',
+      'innerText',
+    ])
+      Object.defineProperty(form, k, { value: decoy, configurable: true })
+  }
+  const field = h('input', { 'data-key': 'title' })
+  const submit = h('button', { type: 'submit' })
+  const textNode = h('p')
+  textNode.textContent = 'Saved ok'
+  const form = new FormEl(
+    'form',
+    {
+      id: 'clob',
+      'data-t': 'save',
+      'data-s-live': 'loading',
+      'data-s-open': 'on',
+    },
+    [field, submit, textNode],
+  )
+  const btn = h('button', { 'data-t': 'peek' })
+  form.kids.push(btn)
+  btn.parent = form
+  clobber(form)
+  const settle = live(form)
+  const page = boot(
+    [
+      save({
+        l: 1,
+        x: 1,
+        i: input({ title: 'string' }, ['title']),
+        p: { title: 'title' },
+      }),
+      save({
+        n: 'confirm',
+        w: 1,
+        i: input({ title: 'string' }),
+        p: { title: 'title' },
+      }),
+      entry('peek', 'c', { s: 'open' }),
+    ],
+    [form],
+    undefined,
+    { HTMLFormElement: FormEl },
+  )
+  assert.deepEqual(
+    page.tools.map(t => t.name),
+    ['save', 'peek'],
+  )
+  // Live form with returns text: fills, validates, requestSubmits, settles and reads innerText via prototype
+  const got = page.call('save', { title: 'Hello' })
+  await flush()
+  assert.equal(field.value, 'Hello')
+  assert.deepEqual(page.log, ['requestSubmit clob'])
+  settle('ready')
+  assert.deepEqual(await got, { state: 'ready', text: 'Saved ok' })
+  // Click tool inside a clobbered <form> state holder still reads data-s-*
+  assert.deepEqual(await page.call('peek'), { state: 'on' })
+
+  // Confirm form with clobbered querySelector still focuses submit button
+  const confirmForm = new FormEl('form', { id: 'cf', 'data-t': 'confirm' }, [
+    h('input', { name: 'title' }),
+    h('button', { type: 'submit' }),
+  ])
+  clobber(confirmForm)
+  const page2 = boot(
+    [
+      save({
+        n: 'confirm',
+        w: 1,
+        i: input({ title: 'string' }),
+        p: { title: 'title' },
+      }),
+    ],
+    [confirmForm],
+    undefined,
+    { HTMLFormElement: FormEl },
+  )
+  assert.deepEqual(await page2.call('confirm', { title: 'Hi' }), {
+    pending: 'visitor',
+  })
+  assert.equal(confirmForm.kids[1]!.focused, true)
+})
+
+test('click tool clears its 2s timeout when end() resolves synchronously or asynchronously', async () => {
+  const realSet = globalThis.setTimeout
+  const realClear = globalThis.clearTimeout
+  const active = new Set<unknown>()
+  ;(globalThis as any).setTimeout = (fn: any, ms: number) => {
+    const id = realSet(fn, ms)
+    if (ms === 2000) active.add(id)
+    return id
+  }
+  ;(globalThis as any).clearTimeout = (id: unknown) => {
+    active.delete(id)
+    return realClear(id as any)
+  }
+  try {
+    const plain = h('button', { 'data-t': 'plain' })
+    const busyBtn = h('button', { 'data-t': 'more' })
+    busyBtn.addEventListener('click', () =>
+      busyBtn.setAttribute('aria-busy', 'true'),
+    )
+    const page = boot(
+      [entry('plain', 'c'), entry('more', 'c')],
+      [plain, busyBtn],
+    )
+    assert.deepEqual(await page.call('plain'), {})
+    assert.equal(active.size, 0, 'sync click tool must not leak 2s timer')
+
+    const pending = page.call('more')
+    await flush()
+    busyBtn.removeAttribute('aria-busy')
+    assert.deepEqual(await pending, {})
+    assert.equal(active.size, 0, 'async busy click tool must clear 2s timer')
+  } finally {
+    globalThis.setTimeout = realSet
+    globalThis.clearTimeout = realClear
+  }
 })

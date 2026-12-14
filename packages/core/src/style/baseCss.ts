@@ -10,10 +10,15 @@ export const BASE_GROUPS = [
   'placeholder',
   'marker',
   'form',
+  'skip',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
 /** The rules in the order they are written, each tagged with its group, or with none when every page writes it. */
+/** The skip link's rule: written only on a page that has the link, and not counted against the page's `css` limit. */
+export const SKIP_CSS =
+  ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}'
+
 const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [':where(*,*::before,*::after){box-sizing:border-box}'],
   [':where(html,body){margin:0}'],
@@ -141,6 +146,8 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [
     ':where(.s-sent){margin:0;padding:12px 16px;text-align:center;background:#e8f5e9;color:#14532d;font:500 14px/1.4 system-ui,sans-serif}',
   ],
+  // Off the top of the page until it has focus; above the header (z-index 40), whose own background would hide it.
+  [SKIP_CSS, 'skip'],
 ]
 
 /** The base rules for a page whose markup uses the groups in `used`: the rules of no group, and those of each group used. */

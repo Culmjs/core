@@ -16,7 +16,13 @@ import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
+import type {
+  checkComposedDialogs,
+  checkDialogName,
+  checkRawDialog,
+} from './dialogs.ts'
 import type { checkComposedMotions, checkMotion } from './motion.ts'
+import type { checkComposedRows, own, ownerOf } from './rows.ts'
 import type { postNameProblems, toolProblems } from './tools.ts'
 
 export type Obj = Record<string, unknown>
@@ -54,6 +60,8 @@ export type Entry = {
 export type Tree = {
   which: Which
   root: Node
+  /** The caller's original un-projected root reference, preserved when `effects` projects `root`. */
+  origRoot?: Node
   entries: Entry[]
   comp?: Component
 }
@@ -61,10 +69,16 @@ export type Tree = {
 export type SiteChecks = {
   checkMotion?: typeof checkMotion
   checkComposedMotions?: typeof checkComposedMotions
+  checkComposedRows?: typeof checkComposedRows
+  own?: typeof own
+  ownerOf?: typeof ownerOf
   toolProblems?: typeof toolProblems
   postNameProblems?: typeof postNameProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
+  checkDialogName?: typeof checkDialogName
+  checkRawDialog?: typeof checkRawDialog
+  checkComposedDialogs?: typeof checkComposedDialogs
 }
 export type Ctx = {
   reg: Registry

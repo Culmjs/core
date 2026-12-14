@@ -30,6 +30,7 @@ import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
 import { checkSiteStyles } from '../style/index.ts'
+import { resolveStyles } from '../style/resolveStyles.ts'
 import {
   checkColor,
   checkSize,
@@ -62,7 +63,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkIsland, islandBad } from './islands.ts'
-import { checkStates, checkTabs, stateIn } from './states.ts'
+import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
   appScope,
@@ -76,6 +77,7 @@ import {
   componentBad,
   cyclicComponents,
   instanceBad,
+  partsOf,
   slotPart,
 } from './components.ts'
 
@@ -261,7 +263,13 @@ export function collect(
       })
     }
   }
-  return { which, root: root as unknown as Node, entries, comp }
+  return {
+    which,
+    root: root as unknown as Node,
+    origRoot: root as unknown as Node,
+    entries,
+    comp,
+  }
 }
 
 export function checkTrees(
@@ -272,9 +280,18 @@ export function checkTrees(
   site: Ctx['site'],
 ) {
   const look = doc.look
+  const pluginStyles = reg.styles()
+  const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
   let styles: SiteStyles
   try {
-    styles = stylesOf({ styles: checkSiteStyles(doc.styles).styles, look })
+    styles = resolveStyles(
+      stylesOf({
+        styles: checkSiteStyles(doc.styles, pluginColors).styles,
+        look,
+      }),
+      look,
+      pluginStyles,
+    )
   } catch {
     styles = {
       colors: [],
@@ -376,29 +393,92 @@ export function checkTrees(
     }
     return hit
   }
-  checkComposedTrees(c, trees, composed)
+  checkComposedTrees(c, trees, composed, components)
+  c.site?.checkComposedDialogs?.(c, trees, composed, components, env)
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
-  // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
-  const authored = new Map(
-    trees.flatMap(t =>
-      t.comp ? [] : t.entries.map(e => [e.w.id, e.w] as const),
-    ),
-  )
-  c.site?.toolProblems?.(doc, reg, (w, message, path, code) =>
-    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
-  )
-  c.site?.postNameProblems?.(doc, reg, (w, message, path, code) =>
-    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code),
-  )
+  c.site?.checkComposedRows?.(c, trees, composed)
+  if (c.site?.toolProblems || c.site?.postNameProblems) {
+    // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
+    const authored = new Map<string, Node>()
+    const treeOf = new Map<string, Tree>()
+    for (const t of trees)
+      if (!t.comp)
+        for (const e of t.entries) {
+          authored.set(e.w.id, e.w)
+          treeOf.set(e.w.id, t)
+        }
+    const saySite = (w: Node, message: string, path?: string, code?: Code) => {
+      const before = c.out.length
+      addComposed(
+        c,
+        c.header!,
+        authored,
+        c.header!.root,
+        w,
+        message,
+        path,
+        code,
+      )
+      const ot = treeOf.get(c.out[before]?.nodeId ?? '')
+      if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
+    }
+    c.site.toolProblems?.(doc, reg, saySite)
+    c.site.postNameProblems?.(doc, reg, saySite)
+  }
   return doc
+}
+
+/** A shape's shadow names a site shadow; it feeds `drop-shadow()`, which takes one layer. */
+function shapeShadowProblem(
+  c: Ctx,
+  pr: Record<string, unknown>,
+): string | undefined {
+  if (typeof pr.shadow !== 'string') return undefined
+  const sh = c.styles.shadows.find(x => x.id === pr.shadow)
+  if (!sh) return 'Its shadow is not one this site has.'
+  return Array.isArray(sh.value) && sh.value.length > 1
+    ? `Its shadow has ${sh.value.length} layers; a shape takes a one-layer shadow.`
+    : undefined
 }
 
 function checkComposedTrees(
   c: Ctx,
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
+  components: Component[],
 ) {
+  const badVariantTags = new Set<string>()
+  for (const comp of components) {
+    const ct = c.compTrees.get(comp.id)
+    if (!ct || !comp.variants.length) continue
+    const before = c.out.length
+    let parts: Map<string, Node> | undefined
+    comp.variants.forEach((v, vi) => {
+      if (!isObj(v) || !isObj(v.patch)) return
+      for (const [partId, o] of Object.entries(v.patch)) {
+        if (!isObj(o) || !isObj(o.props) || o.props.tag === undefined) continue
+        const part = (parts ??= partsOf(c, comp)).get(partId)
+        if (!part) continue
+        tagProblems(
+          {
+            ...part,
+            props: { ...(isObj(part.props) ? part.props : {}), ...o.props },
+          },
+          (msg, path) => {
+            badVariantTags.add(`${comp.id}|${partId}`)
+            add(
+              c,
+              ct.root,
+              msg,
+              `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
+            )
+          },
+        )
+      }
+    })
+    c.site?.own?.(c.out, before, ct.origRoot ?? ct.root)
+  }
   if (!trees.some(t => t.entries.some(e => e.w.kind === 'instance'))) return
   const hdr = c.header ? composed(c.header).tree : undefined
   const ftr = c.footer ? composed(c.footer).tree : undefined
@@ -412,6 +492,10 @@ function checkComposedTrees(
           w.kind === 'free' ||
           w.kind === 'embed' ||
           w.kind === 'island' ||
+          pr.tag !== undefined ||
+          (w.kind === 'button' &&
+            Array.isArray(w.on) &&
+            w.on.some(x => isObj(x) && isObj(x.do) && 'filter' in x.do)) ||
           (w.kind === 'shape' &&
             (pr.shadow !== undefined ||
               (isObj(pr.geometry) &&
@@ -435,12 +519,32 @@ function checkComposedTrees(
     const { tree, over } = composed(t)
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
     if (over) continue
+    const before = c.out.length
     const targets = new Map<string, Node>()
     for (const r of t.which === 'component'
       ? [tree]
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
+    const variantKey = (w: Node): string | undefined => {
+      const localId =
+        t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
+      let ownerId = localId
+      while (!authored.has(ownerId) && ownerId.includes('.'))
+        ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
+      const owner = authored.get(ownerId)
+      if (owner?.kind === 'instance' && typeof owner.component === 'string') {
+        const comp = c.comps.get(owner.component)
+        if (comp) {
+          const partId =
+            localId === ownerId
+              ? comp.root.id
+              : localId.slice(ownerId.length + 1)
+          return `${comp.id}|${partId}`
+        }
+      }
+      return t.comp ? `${t.comp.id}|${localId}` : undefined
+    }
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
@@ -475,12 +579,10 @@ function checkComposedTrees(
             )
             break
           }
-      if (
-        w.kind === 'shape' &&
-        typeof pr.shadow === 'string' &&
-        !c.styles.shadows.some(x => x.id === pr.shadow)
-      )
-        say('Its shadow is not one this site has.', 'props.shadow')
+      if (w.kind === 'shape') {
+        const m = shapeShadowProblem(c, pr)
+        if (m) say(m, 'props.shadow')
+      }
       if (
         w.kind === 'text' &&
         pr.textStyle !== undefined &&
@@ -557,8 +659,12 @@ function checkComposedTrees(
           )
       }
       const from = authored.get(w.id)
-      // a use, a set value or a look can bring a second of the effects that share the ::after
-      if (!from || from.kind === 'instance') checkAfterEffects(w, say)
+      // a use, a set value or a look can bring a second of the effects that share the ::after, or a bad/multi-word tag
+      if (!from || from.kind === 'instance') {
+        checkAfterEffects(w, say)
+        const vk = variantKey(w)
+        if (!(vk && badVariantTags.has(vk))) tagProblems(w, say)
+      }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
         if (
@@ -579,6 +685,7 @@ function checkComposedTrees(
           say("Side belongs on the header's top blocks only.", 'style')
       }
     })
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
 }
 
@@ -625,6 +732,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
             })
             break
           }
+  c.site?.own?.(c.out, before, t0.root)
 }
 
 export function checkId(c: Ctx, e: Entry, seen: Set<string>) {
@@ -1674,12 +1782,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     for (const [k, f] of Object.entries(spec.props))
       if (f.required && pr[k] === undefined)
         say(`Its ${k} is missing.`, `props.${k}`)
-    if (
-      w.kind === 'shape' &&
-      typeof pr.shadow === 'string' &&
-      !c.styles.shadows.some(x => x.id === pr.shadow)
-    )
-      say('Its shadow is not one this site has.', 'props.shadow')
+    if (w.kind === 'shape') {
+      const m = shapeShadowProblem(c, pr)
+      if (m) say(m, 'props.shadow')
+    }
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
@@ -1849,7 +1955,7 @@ const beats = (st: Style) => declsOf(st).some(d => d?.pulse?.kind === 'beat')
 
 /** Rules that tie settings together: layers, details, buttons. */
 export function checkSettings(
-  _c: Ctx,
+  c: Ctx,
   t: TCtx,
   e: Entry,
   pr: Obj,
@@ -1878,6 +1984,7 @@ export function checkSettings(
         say("A layer can't sit inside a repeating list.", 'props.layer')
         break
       }
+  if (pr.layer === 'dialog') c.site?.checkRawDialog?.(c, t, w, say)
   if (pr.layer === 'dialog' && parent?.kind === 'list')
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',

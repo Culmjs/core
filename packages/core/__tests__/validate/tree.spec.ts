@@ -963,6 +963,43 @@ test('rich text: maths, dark colours, code runs, tiles, a body from an item, ima
     assert.deepEqual(hook(base), ['INVALID_NODE'], JSON.stringify(base))
 })
 
+test('a shape refuses a site shadow of more than one layer', () => {
+  const layer = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+  const withShadow = (value: unknown) => ({
+    ...put({
+      id: 's',
+      kind: 'shape',
+      name: 'S',
+      slot: fs(),
+      props: { geometry: { type: 'ellipse' }, shadow: 'sm' },
+    }),
+    styles: {
+      ...own(),
+      shadows: [{ id: 'sm', name: 'Sm', value }],
+    } as SiteStyles,
+  })
+  assert.deepEqual(messages(withShadow([layer, { ...layer, blur: 2 }])), [
+    'Its shadow has 2 layers; a shape takes a one-layer shadow.',
+  ])
+  assert.deepEqual(messages(withShadow([layer])), [])
+  assert.deepEqual(messages(withShadow(layer)), [])
+  // a box takes the same list
+  const box = tx('a', { style: { base: { shadow: { style: 'sm' } } } })
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(box),
+        styles: {
+          ...own(),
+          shadows: [{ id: 'sm', name: 'Sm', value: [layer, layer] }],
+        },
+      },
+      reg,
+    ),
+    [],
+  )
+})
+
 test('a missing colour, shadow or text style is refused; a present one passes', () => {
   const save = (kid: object, styles?: SiteStyles) =>
     validateSite({ ...put(kid), ...(styles ? { styles } : {}) }, reg)
@@ -1285,6 +1322,40 @@ test('a menu lists the pages of the menu or the footer, or the languages', () =>
   assert.deepEqual(codes(menu('footer')), [])
   assert.deepEqual(codes(menu('languages')), [])
   assert.notDeepEqual(codes(menu('pages')), [])
+})
+
+const TOGGLE =
+  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
+const toggleMenu = (props: object) =>
+  put({
+    id: 'mn',
+    kind: 'menu',
+    name: 'M',
+    slot: fs(),
+    props: { which: 'menu', ...props },
+  })
+
+test('toggle on a menu without foldOn "phone" is refused with the message', () => {
+  for (const props of [
+    { as: 'dropdown', toggle: 'box' },
+    { toggle: 'icon' },
+    { as: 'dropdown', which: 'footer', toggle: 'outline' },
+  ]) {
+    const ps = validateSite(toggleMenu(props), reg)
+    assert.deepEqual(
+      ps.map(p => [p.code, p.message, p.path]),
+      [['UNSUPPORTED_CAPABILITY', TOGGLE, 'props.toggle']],
+      JSON.stringify(props),
+    )
+  }
+})
+
+test('toggle with foldOn "phone" passes', () => {
+  assert.deepEqual(
+    codes(toggleMenu({ as: 'dropdown', foldOn: 'phone', toggle: 'box' })),
+    [],
+  )
+  assert.deepEqual(codes(toggleMenu({ as: 'dropdown' })), [])
 })
 
 test('required: "yes" is INVALID_NODE', () => {

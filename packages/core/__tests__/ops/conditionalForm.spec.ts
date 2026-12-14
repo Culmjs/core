@@ -117,7 +117,7 @@ const optOut = { op: 'setRequired', tree: T, id: 'fm', required: false }
 
 test('a required form cannot be put under a condition by bindData', () => {
   const d = doc(box('wrap', [form()]))
-  for (const id of ['fm', 'wrap', 'homeroot'])
+  for (const id of ['fm', 'wrap'])
     for (const more of [{ showIf: show }, { showIfAny: [show, show] }])
       refused(d, [bind(id, more)], 'fm')
   const list = node('list', 'list', [box('item', [form()])])

@@ -341,6 +341,29 @@ test('a failed init leaves a file it created that someone else then edited, and 
   assert.equal(await readFile(join(dir, 'site.json'), 'utf8'), 'edited')
 })
 
+test('a failed init leaves a file another writer saved in the folder, whether init made the folder or it was there', async () => {
+  for (const existing of [false, true]) {
+    const dir = join(await tmp(), 'site')
+    if (existing) await mkdir(dir)
+    await assert.rejects(
+      init(dir, {
+        afterWrite: async file => {
+          if (file !== 'site.json') return
+          await writeFile(join(dir, 'other-editor.txt'), 'preserve')
+          throw new Error('injected')
+        },
+      }),
+      /injected/,
+    )
+    assert.equal(
+      await readFile(join(dir, 'other-editor.txt'), 'utf8'),
+      'preserve',
+      String(existing),
+    )
+    assert.deepEqual(await list(dir), ['other-editor.txt'], String(existing))
+  }
+})
+
 test('two inits started together on one empty folder: one writes the site, the other is refused and removes nothing', async () => {
   const dir = await tmp()
   const aloneDir = await tmp()

@@ -118,6 +118,7 @@ test('the sample application loads, validates and builds, and each page lists ex
 
 test('the items page with a `more` list button still fits the default appScripts', async t => {
   // the list script grew past this page's room once (12,069 of 12,000): the default limit is the contract, so it is not raised here
+  // 0.0.1-beta.9: 12,000 to 12,073 (R03 one state write through d._P, ruling 12 dark island tokens; owner ceiling ruling 2026-12-13)
   const dir = await sampleApp(t, { tools: true })
   await writeFile(
     join(dir, 'data/pg.json'),

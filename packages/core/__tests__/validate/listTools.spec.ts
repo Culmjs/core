@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Node, SiteDocument } from '../../src/document/index.ts'
+import { tagLost, tagWords } from '../../src/document/listTools.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
 import { found, n as sn, surfaceDoc } from '../surfaceKit.ts'
@@ -499,5 +500,172 @@ test("a use's states collide with an action only when its top part holds them", 
     ]),
     'f',
     'on.0.do',
+  )
+})
+
+test('a tag word the filter would drop is refused at props.tag', () => {
+  const tagged = (tag: string, kind: Node['kind'] = 'box') =>
+    siteWith([{ ...node('t', kind), props: { tag } }])
+  for (const tag of [
+    'Кофе',
+    'قائمة',
+    'Café',
+    'a_b',
+    'x'.repeat(33),
+    Array.from({ length: 13 }, (_, i) => `w${i}`).join(' '),
+  ])
+    refusedAt(tagged(tag), 't', 'props.tag')
+  for (const tag of ['ai ml', 'Menu', '']) passes(tagged(tag), tag)
+  passes(siteWith([text('tx', 'x')]), 'a text with no tag')
+})
+
+test('tagLost lists what tagWords drops', () => {
+  assert.deepEqual(tagLost('Кофе tea'), ['кофе'])
+  assert.deepEqual(tagLost(['Coffee beans', 'ai']), ['coffee beans'])
+  assert.deepEqual(
+    tagLost(Array.from({ length: 13 }, (_, i) => `w${i + 1}`).join(' ')),
+    ['w13'],
+  )
+  assert.deepEqual(tagLost(null), [])
+  assert.deepEqual(tagLost('a,b'), [])
+  assert.deepEqual(tagLost(['x', 5]), [])
+  // bare scalar numbers work like numeric array items; non-word decimals are reported in tagLost
+  assert.equal(tagWords(2024), '2024')
+  assert.deepEqual(tagLost(2024), [])
+  assert.equal(tagWords(3.14), '')
+  assert.deepEqual(tagLost(3.14), ['3.14'])
+  assert.equal(tagWords(Number.NaN), '')
+  assert.deepEqual(tagLost(Number.NaN), [])
+})
+
+test('props.tag word-loss and single-word filter checks apply through overrides, variants, and composed instances', () => {
+  const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }
+  const makeComp = (
+    part: Node,
+    variants: object[] = [],
+  ): SiteDocument['components'][number] =>
+    ({
+      id: 'c1',
+      name: 'C1',
+      props: variants.length ? [look] : [],
+      variants,
+      root: node('croot', 'column', [part]),
+    }) as unknown as SiteDocument['components'][number]
+  const use = (more: object = {}): Node =>
+    ({
+      id: 'u',
+      kind: 'instance',
+      name: 'u',
+      slot: {},
+      component: 'c1',
+      ...more,
+    }) as unknown as Node
+
+  // override sets invalid tag -> refused
+  refusedAt(
+    siteWith([use({ overrides: { b: { props: { tag: 'Кофе' } } } })], {
+      components: [makeComp(node('b', 'box'))],
+    }),
+    'u',
+    'parts.b.props.tag',
+  )
+  // override sets >12 words -> refused
+  refusedAt(
+    siteWith(
+      [
+        use({
+          overrides: {
+            b: {
+              props: {
+                tag: Array.from({ length: 13 }, (_, i) => `w${i}`).join(' '),
+              },
+            },
+          },
+        }),
+      ],
+      { components: [makeComp(node('b', 'box'))] },
+    ),
+    'u',
+    'parts.b.props.tag',
+  )
+  // non-default variant (unused) sets invalid tag -> refused
+  refusedAt(
+    siteWith([], {
+      components: [
+        makeComp(node('b', 'box'), [
+          { when: { look: 'b' }, patch: { b: { props: { tag: 'Кофе' } } } },
+        ]),
+      ],
+    }),
+    'croot',
+    'variants.0.patch.b.props.tag',
+  )
+  // override puts multi-word tag on a component filter button -> refused
+  const filterComp = (variants: object[] = []) =>
+    ({
+      id: 'c1',
+      name: 'C1',
+      props: variants.length ? [look] : [],
+      variants,
+      root: node('croot', 'column', [
+        rows('l'),
+        btn('fb', [click({ filter: 'l' })], { tag: 'ai' }),
+      ]),
+    }) as unknown as SiteDocument['components'][number]
+  refusedAt(
+    siteWith([use({ overrides: { fb: { props: { tag: 'ai ml' } } } })], {
+      components: [filterComp()],
+    }),
+    'u',
+    'parts.fb.props.tag',
+  )
+  // non-default variant puts multi-word tag on a component filter button -> refused
+  refusedAt(
+    siteWith([], {
+      components: [
+        filterComp([
+          { when: { look: 'b' }, patch: { fb: { props: { tag: 'ai ml' } } } },
+        ]),
+      ],
+    }),
+    'croot',
+    'variants.0.patch.fb.props.tag',
+  )
+  // valid single-word tag via override passes
+  passes(
+    siteWith([use({ overrides: { fb: { props: { tag: 'ml' } } } })], {
+      components: [filterComp()],
+    }),
+    'single-word tag override on filter button',
+  )
+  // default variant setting an invalid tag on a component with a nested instance reports once, not twice
+  const innerComp = {
+    id: 'inner',
+    name: 'Inner',
+    props: [],
+    variants: [],
+    root: text('it', 'hi'),
+  } as unknown as SiteDocument['components'][number]
+  const outerComp = {
+    id: 'c1',
+    name: 'C1',
+    props: [look],
+    variants: [
+      { when: { look: 'a' }, patch: { b: { props: { tag: 'Кофе' } } } },
+    ],
+    root: node('croot', 'column', [
+      node('b', 'box'),
+      {
+        id: 'ni',
+        kind: 'instance',
+        name: 'ni',
+        slot: {},
+        component: 'inner',
+      } as unknown as Node,
+    ]),
+  } as unknown as SiteDocument['components'][number]
+  assert.deepEqual(
+    problems(siteWith([use()], { components: [innerComp, outerComp] })),
+    [['INVALID_NODE', 'croot', 'variants.0.patch.b.props.tag']],
   )
 })

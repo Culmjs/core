@@ -8,6 +8,7 @@ import { SYSTEM_STACKS } from '../../src/style/fonts.ts'
 import {
   agentRegistry,
   LOOK,
+  node,
   pressTool,
   siteWith,
   text,
@@ -39,6 +40,9 @@ const FORM_LINK =
   ':where(.s-embed-form){background:var(--s-ink);color:var(--s-bg)}' +
   ':where(.s-embed-form) :where(span){background:none}'
 
+const SKIP =
+  ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}'
+
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))
   assert.ok(!css.includes('flex:0 1 auto'))
@@ -57,12 +61,11 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
   // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
+  // the skip rule (beta.9) is a group of its own; beta.3 had no skip link
+  const everyRule = baseCss(all).replace(SKIP, '')
+  assert.equal(everyRule, BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)))
   assert.equal(
-    baseCss(all),
-    BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)),
-  )
-  assert.equal(
-    baseCss(all).length,
+    everyRule.length,
     was.length + FORM_LINK.length + 2 * 'color-scheme:dark;'.length + 16,
   )
 })
@@ -124,6 +127,35 @@ test('a page that draws an island, or carries a host script, keeps every base gr
     page(siteWith([text('t', 'x')]), ['window.a=1']),
   ])
     for (const g of grouped) assert.ok(css.includes(g), g)
+})
+
+test('the skip rule is in the CSS only when the link is', () => {
+  assert.ok(baseCss(all).includes(SKIP))
+  assert.ok(!baseCss(new Set()).includes('s-skip'))
+  const withLink = baseCss(new Set(['skip'] as const))
+  assert.equal(withLink, baseCss(new Set()) + SKIP.replace(/^/, ''))
+  assert.equal(Buffer.byteLength(SKIP), 200)
+})
+
+test('a page that writes every group because of an island or a host script pays for the skip rule only with a skip link', () => {
+  const page = (doc: ReturnType<typeof siteWith>) => {
+    const r = compilePage(doc, 'home', {
+      registry: registryWith(counter()),
+      mode: 'live',
+      hostScripts: ['window.a=1'],
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return styleOf(r.html)
+  }
+  const plain = siteWith([text('t', 'x')])
+  assert.ok(page(plain).includes(':where(.s-trap)'), 'every other group')
+  assert.ok(!page(plain).includes('s-skip'))
+  const doc = siteWith([text('t', 'x')])
+  doc.header = {
+    ...doc.header,
+    children: [{ ...node('mn', 'menu'), props: { which: 'menu' } }],
+  }
+  assert.ok(page(doc).includes(SKIP))
 })
 
 test('a page with no group writes the core only', () => {

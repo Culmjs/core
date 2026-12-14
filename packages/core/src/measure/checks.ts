@@ -1,4 +1,5 @@
 import type {
+  CheckId,
   FontRef,
   Layout,
   Node,
@@ -6,9 +7,12 @@ import type {
   SiteDocument,
 } from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
+import { droppedSampleText } from '../document/names.ts'
 import { isRequired } from '../document/required.ts'
-import { walk } from '../document/tree.ts'
+import { orderedChildren, walk } from '../document/tree.ts'
+import { shownAtLayout } from '../document/visibility.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
+import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
 import { docDesign } from './designDoc.ts'
 import { SAFE_ID, domId } from '../compile/elementsBase.ts'
@@ -17,7 +21,7 @@ import { rendersButton } from '../compile/elementsText.ts'
 import { tabInfo } from '../document/tabs.ts'
 import { heldFont, type SiteFonts } from '../style/fonts.ts'
 import { withTextStyle } from '../compile/stylesRules.ts'
-import { stylesOf } from '../style/siteStyles.ts'
+import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
 import { unrolledTrees } from './unrolled.ts'
@@ -71,6 +75,29 @@ export const THRESHOLDS = {
   longForm: 0.7,
 } as const
 const T = THRESHOLDS
+/** What no plug-in exception lowers: contrast ratio, and the smaller side of a tap target in px (WCAG 2.2 AA). */
+const FLOOR = { contrast: 3, tapSide: 24 } as const
+
+/** Whether a finding clears the floor an exception can't go below; an observed value that doesn't read as a number never does. */
+export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
+  // only the forms the checks write: a finite ratio, and "<w> x <h>" in whole or decimal px
+  if (f.check === 'contrast')
+    return (
+      typeof f.observed === 'number' &&
+      Number.isFinite(f.observed) &&
+      f.observed >= FLOOR.contrast
+    )
+  if (f.check !== 'tap-target') return true
+  const m =
+    typeof f.observed === 'string' &&
+    /^(\d+(?:\.\d+)?) x (\d+(?:\.\d+)?)$/.exec(f.observed)
+  if (!m) return false
+  const w = Number(m[1]),
+    h = Number(m[2])
+  return (
+    Number.isFinite(w) && Number.isFinite(h) && Math.min(w, h) >= FLOOR.tapSide
+  )
+}
 
 /** The window width each layout is measured at. */
 export const WIDTH_OF: Record<Layout, number> = {
@@ -79,44 +106,7 @@ export const WIDTH_OF: Record<Layout, number> = {
   phone: 390,
 }
 
-type CheckId =
-  | 'invalid'
-  | 'off-screen'
-  | 'overflow'
-  | 'broken-word'
-  | 'h-scroll'
-  | 'overlap'
-  | 'contrast'
-  | 'tap-target'
-  | 'column'
-  | 'alignment'
-  | 'symmetry'
-  | 'rhythm'
-  | 'empty-band'
-  | 'line-length'
-  | 'heading-order'
-  | 'duplicate-heading'
-  | 'stacked-row'
-  | 'phone-order'
-  | 'shape-covers'
-  | 'shape-complex'
-  | 'raw-colour'
-  | 'unnamed-link'
-  | 'stretched-button'
-  | 'crowded-phone-row'
-  | 'header-edge'
-  | 'hero-bare'
-  | 'orphan-heading'
-  | 'bleed-gutter'
-  | 'all-stacked'
-  | 'no-accent'
-  | 'chrome-as-inserted'
-  | 'side-stripe'
-  | 'gradient-text'
-  | 'glow'
-  | 'emoji-icon'
-  | 'fonts'
-const CLASS: Record<CheckId, 1 | 2 | 3> = {
+export const CLASS: Record<CheckId, 1 | 2 | 3> = {
   invalid: 1,
   'off-screen': 2,
   overflow: 2,
@@ -257,7 +247,7 @@ type Input = {
 export function runChecks(input: Input): Finding[] {
   const { layouts, contrast, doc, revision, page, dir, loaded } = input
   const out: Finding[] = []
-  const trees = unrolledTrees(doc, page)
+  const trees = unrolledTrees(doc, page, input.registry)
   // A page that is not in the document has no tree of its own: an empty one stands in, so the header and footer are still read.
   const known = doc.pages.some(p => p.id === page)
   const root: Node = known
@@ -467,7 +457,17 @@ export function runChecks(input: Input): Finding[] {
     const { headingFont, bodyFont, labelFont } = doc.look
     const said = new Map<string, string[]>()
     // the styles the stylesheet is written from: a site with none has the defaults, whose title and heading set the heading font
-    const styled = { styles: stylesOf(doc) }
+    const pluginColors = input.registry.styles().colors
+    const cleanStyles =
+      doc.styles === undefined
+        ? undefined
+        : checkSiteStyles(
+            doc.styles,
+            pluginColors.length
+              ? new Set(pluginColors.map(c => c.id))
+              : undefined,
+          ).styles
+    const styled = { styles: stylesOf({ styles: cleanStyles, look: doc.look }) }
     const targets = triggerTargets(...trees)
     const read = (
       n: Node,
@@ -486,7 +486,7 @@ export function runChecks(input: Input): Finding[] {
         ? headingFont
         : n.kind === 'button' &&
             labelFont &&
-            rendersButton(n, { ...ctx, targets }, parent?.kind ?? null)
+            rendersButton(n, { ...ctx, targets })
           ? labelFont
           : inherited
       // code text with no font of its own is set in the system monospace, which is not the site's to cover; its runs' styles are not drawn
@@ -561,6 +561,8 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
+  // the heading pairs the visual pass reported on desktop
+  const byPosition = new Set<string>()
   for (const L of layouts) {
     const on = `on ${L.layout}`
     const cell = { width: WIDTH_OF[L.layout], theme: 'light' as const }
@@ -1271,7 +1273,8 @@ export function runChecks(input: Input): Finding[] {
       )
     heads.forEach((h, i) => {
       const prev = heads[i - 1]
-      if (prev && Number(h.tag[1]) > Number(prev.tag[1]) + 1)
+      if (prev && Number(h.tag[1]) > Number(prev.tag[1]) + 1) {
+        if (L.layout === 'desktop') byPosition.add(`${prev.id},${h.id}`)
         add(
           'heading-order',
           [prev.id, h.id],
@@ -1279,6 +1282,7 @@ export function runChecks(input: Input): Finding[] {
           'a heading is at most one level below the one before it',
           `${label(h.id)} is an ${h.tag} right after the ${prev.tag} ${label(prev.id)}; a level is skipped.`,
         )
+      }
     })
     const h1 = heads.filter(h => h.tag === 'h1')
     if (h1.length > 1)
@@ -1330,6 +1334,43 @@ export function runChecks(input: Input): Finding[] {
           )
       }
   }
+  // Headings in document order (the order a screen reader reads: header, page, footer; a dialog or popover is its own outline), once, on desktop.
+  if (layouts.some(x => x.layout === 'desktop')) {
+    const read: Node[] = []
+    const collect = (w: Node) => {
+      if (!shownAtLayout(w, 'desktop') || w.props?.layer !== undefined) return
+      if (
+        w.kind === 'text' &&
+        /^h[1-6]$/.test(String(w.props?.level)) &&
+        !droppedSampleText(w)
+      )
+        read.push(w)
+      orderedChildren(w).forEach(collect)
+    }
+    // header, page, footer in document order; with no header the list is [page, footer] and needs no reordering
+    for (const t of known && doc.header
+      ? [trees[1], trees[0], trees[2]]
+      : trees)
+      if (t) collect(t)
+    read.forEach((h, i) => {
+      const prev = read[i - 1]
+      const [a, b] = [prev, h].map(x => String(x?.props?.level))
+      if (
+        prev &&
+        Number(b[1]) > Number(a[1]) + 1 &&
+        !byPosition.has(`${prev.id},${h.id}`)
+      )
+        push(
+          'heading-order',
+          CLASS['heading-order'],
+          { width: WIDTH_OF.desktop, theme: 'light' },
+          [prev.id, h.id],
+          `${a} then ${b} in page order`,
+          'a heading is at most one level below the one before it',
+          `${label(h.id)} is an ${b} right after the ${a} ${label(prev.id)} in page order; a level is skipped.`,
+        )
+    })
+  }
   // The overlap rule: a header or footer that fails header-edge is told about that, not also that it is as inserted.
   for (const h of design)
     if (
@@ -1337,5 +1378,48 @@ export function runChecks(input: Input): Finding[] {
       !out.some(f => f.check === 'header-edge' && f.nodes[0] === h.nodes[0])
     )
       pushDoc(h)
+  allowByPlugin(out, trees, input.registry)
   return out
+}
+
+/**
+ * Marks the findings a plug-in allows: every node the finding names lies in a block of the same plug-in (below the nearest node with an
+ * origin), its `rule` and `part` match an entry of `registry.allowed` for that node's block, and each block's root is still as inserted.
+ * Class 1 never. Two floors no exception lowers: a `contrast` finding is allowed only at 3:1 or more, a `tap-target` one only when its
+ * smaller side is 24 px or more (WCAG 2.2 AA), so a site edit that makes the text or the target worse than the plug-in drew it is a finding.
+ */
+function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
+  const rootOf = new Map<string, Node>()
+  const mark = (n: Node, r?: Node) => {
+    const root = n.origin ? n : r
+    if (root) rootOf.set(n.id, root)
+    for (const c of n.children ?? []) mark(c, root)
+  }
+  for (const t of trees) mark(t)
+  const asIs = new Map<Node, boolean>()
+  const covered = (id: string, check: string) => {
+    const root = rootOf.get(id)
+    const block = root?.origin?.block
+    const by = block && registry.pluginOf(block)
+    if (!root || !by) return undefined
+    const hit = registry
+      .allowed(block)
+      .some(
+        a =>
+          a.rule === check &&
+          (a.part === undefined ||
+            (a.part === '$root'
+              ? id === root.id
+              : id === `${root.id}.${a.part}`)),
+      )
+    if (!hit) return undefined
+    if (!asIs.has(root)) asIs.set(root, isAsInserted(registry, root))
+    return asIs.get(root) ? by : undefined
+  }
+  for (const f of out) {
+    if (f.class === 1 || !f.nodes.length) continue
+    if (!meetsFloor(f)) continue
+    const by = f.nodes.map(id => covered(id, f.check))
+    if (by[0] && by.every(x => x === by[0])) f.allowedBy = by[0]
+  }
 }

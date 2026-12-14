@@ -26,6 +26,7 @@ import {
   twoPages,
 } from '../kit.ts'
 import { examplesFixture } from '../islandKit.ts'
+import { card } from '../validate/helpers.ts'
 import { API_VERSION } from '../../src/registry/index.ts'
 import {
   mark,
@@ -118,6 +119,23 @@ test('a batch that ends invalid returns no document, and the problem carries the
   const hit = ps.find(p => p.nodeId === 't1')
   assert.ok(hit, JSON.stringify(ps))
   assert.equal(hit.op, 2)
+})
+
+test('bindData of showIf on homeroot is refused with op 0', () => {
+  const ps = refused(
+    run([
+      {
+        op: 'bindData',
+        tree: T,
+        id: 'homeroot',
+        showIf: { from: 'site', field: 'open' },
+      },
+    ]),
+  )
+  assert.deepEqual(
+    ps.map(p => [p.code, p.nodeId, p.path, p.op]),
+    [['UNSUPPORTED_CAPABILITY', 'homeroot', 'showIf', 0]],
+  )
 })
 
 test('a problem that names no node carries no index', () => {
@@ -326,6 +344,213 @@ test('a link that now leads to no page is reported once, by node id', () => {
     linked(),
   )
   assert.equal(textOf(both).length, 0)
+})
+
+const level = (tree: object, l: string) => ({
+  op: 'setProps',
+  tree,
+  id: 'title',
+  props: { level: l },
+})
+const shared = (...ids: string[]): SiteDocument => {
+  const doc = base()
+  doc.pages[0].root.children!.push(text('title', 'Title'))
+  for (const id of ids) doc.components.push(card(id))
+  return doc
+}
+test('a refusal names the operation that broke the node when a page and a component share a local id', () => {
+  const C = { component: 'c1' }
+  const opOf = (ops: unknown[]) =>
+    refused(run(ops, shared('c1'))).filter(p => p.nodeId === 'title')
+  assert.deepEqual(
+    opOf([level(T, 'h2'), level(C, 'h9')]).map(p => p.op),
+    [1],
+  )
+  assert.deepEqual(
+    opOf([level(C, 'h9'), level(T, 'h2')]).map(p => p.op),
+    [0],
+  )
+})
+test('a refusal names the operation that broke the node when two components share a local id', () => {
+  const c1 = { component: 'c1' }
+  const c2 = { component: 'c2' }
+  const opOf = (ops: unknown[]) =>
+    refused(run(ops, shared('c1', 'c2'))).filter(p => p.nodeId === 'title')
+  assert.deepEqual(
+    opOf([level(c1, 'h2'), level(c2, 'h9')]).map(p => p.op),
+    [1],
+  )
+  assert.deepEqual(
+    opOf([level(c2, 'h9'), level(c1, 'h2')]).map(p => p.op),
+    [0],
+  )
+})
+test('a composed-check refusal names the operation on the right tree when a page and a component share a local id (even with effects projected)', () => {
+  const doc = base()
+  // put a motion effect on the page so `project(t.root)` replaces `t.root` before composed checks
+  const pageMenu: Node = {
+    ...node('m1', 'menu'),
+    props: { which: 'menu', foldOn: 'phone' },
+    motion: { trigger: 'load', effect: 'rise' } as never,
+  }
+  doc.pages[0].root.children!.push(pageMenu)
+  const compMenu: Node = {
+    ...node('m1', 'menu'),
+    props: { which: 'menu' },
+  }
+  doc.components.push({
+    id: 'c1',
+    name: 'C1',
+    props: [],
+    variants: [],
+    root: node('c1root', 'column', [compMenu]),
+  })
+  const C = { component: 'c1' }
+  const opOf = (ops: unknown[]) =>
+    refused(run(ops, doc)).filter(p => p.nodeId === 'm1')
+  const validPage = {
+    op: 'setProps',
+    tree: T,
+    id: 'm1',
+    props: { toggle: 'icon' },
+  }
+  const badComp = {
+    op: 'setProps',
+    tree: C,
+    id: 'm1',
+    props: { toggle: 'icon' },
+  }
+  assert.deepEqual(
+    opOf([validPage, badComp]).map(p => p.op),
+    [1],
+  )
+  assert.deepEqual(
+    opOf([badComp, validPage]).map(p => p.op),
+    [0],
+  )
+})
+
+const menuLinked = (): SiteDocument => {
+  const doc = base()
+  doc.pages[0].root.children!.push({
+    ...node('mn', 'menu'),
+    props: { which: 'menu', viewAll: { page: '/about' } },
+  })
+  return doc
+}
+const dead = (r: PlanResult) =>
+  ok(r).notes.filter(x => x.text.startsWith('These links now lead to no page'))
+test("a menu's view-all link that now leads to no page is reported by node id", () => {
+  for (const op of [
+    { op: 'removePage', page: 'about' },
+    { op: 'setPage', page: 'about', slug: '/other' },
+    { op: 'setPage', page: 'about', on: false },
+  ]) {
+    const n = dead(run([op], menuLinked()))
+    assert.equal(n.length, 1, JSON.stringify(op))
+    assert.deepEqual(n[0].ids, ['mn'])
+  }
+  assert.equal(dead(run([setText('t1', 'x')], menuLinked())).length, 0)
+})
+test('page links in instance set, instance overrides, component prop defaults and variant patches are reported when a page goes away', () => {
+  const doc = base()
+  doc.components.push({
+    id: 'cta',
+    name: 'CTA',
+    props: [
+      {
+        key: 'go',
+        label: 'Go',
+        type: 'link',
+        part: 'btn',
+        field: 'link',
+        default: { page: '/about' },
+      },
+      {
+        key: 'copy',
+        label: 'Copy',
+        type: 'text',
+        part: 'txt',
+        field: 'text',
+      },
+      {
+        key: 'look',
+        label: 'Look',
+        type: 'choice',
+        options: ['a', 'b'],
+      },
+    ],
+    variants: [
+      {
+        when: { look: 'b' },
+        patch: {
+          altbtn: { props: { link: { page: '/about' } } },
+        },
+      },
+    ],
+    root: node('ctaroot', 'column', [
+      { ...node('btn', 'button'), props: { label: 'Go' } },
+      { ...node('altbtn', 'button'), props: { label: 'Alt' } },
+      text('txt', 'Hi'),
+    ]),
+  })
+  doc.pages[0].root.children!.push(
+    {
+      id: 'uset',
+      kind: 'instance',
+      name: 'uset',
+      slot: {},
+      component: 'cta',
+      set: {
+        go: { page: '/about' },
+        copy: [{ text: 'Read', link: { page: '/about' } }],
+      },
+    } as Node,
+    {
+      id: 'uov',
+      kind: 'instance',
+      name: 'uov',
+      slot: {},
+      component: 'cta',
+      overrides: {
+        btn: { props: { link: { page: '/about' } } },
+      },
+    } as Node,
+  )
+  for (const op of [
+    { op: 'removePage', page: 'about' },
+    { op: 'setPage', page: 'about', slug: '/other' },
+    { op: 'setPage', page: 'about', on: false },
+  ]) {
+    const n = dead(run([op], doc))
+    assert.equal(n.length, 1, JSON.stringify(op))
+    assert.deepEqual(n[0].ids, ['uset', 'uov', 'btn', 'altbtn'])
+  }
+})
+test("a menu's view-all link retargeted in the same batch is not reported", () => {
+  const r = run(
+    [
+      { op: 'setPage', page: 'about', slug: '/other' },
+      {
+        op: 'setProps',
+        tree: T,
+        id: 'mn',
+        props: { viewAll: { page: '/other' } },
+      },
+    ],
+    menuLinked(),
+  )
+  assert.equal(dead(r).length, 0)
+})
+test('a run link and a view-all link to the missing page are reported together, once each', () => {
+  const doc = linked()
+  doc.pages[0].root.children!.push({
+    ...node('mn', 'menu'),
+    props: { which: 'menu', viewAll: { page: '/about' } },
+  })
+  const n = dead(run([{ op: 'removePage', page: 'about' }], doc))
+  assert.equal(n.length, 1)
+  assert.deepEqual(n[0].ids, ['lt', 'mn'])
 })
 
 test('a valid document stays valid after every accepted batch', () => {
@@ -1136,6 +1361,11 @@ const SURFACE_OPS = [
   'insertBlock',
   'setBlockSetting',
 ]
+
+test('a renamed site lists every page in the receipt', () => {
+  const r = ok(run([{ op: 'setSite', name: 'X' }]))
+  assert.deepEqual(r.pages, ['home', 'about'])
+})
 
 test('with a profile only the surface operations exist', () => {
   const doc = surfaceDoc(surfaceNode('fm', 'form', { required: true }))

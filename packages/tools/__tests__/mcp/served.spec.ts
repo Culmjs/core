@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3731
+const DESCRIBE_REPLY = 3771
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -270,8 +270,8 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 // Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '30ee79938839433d5bb12cd15699698e48568bba07e2b09012110312378c7544',
-  sections: '42d522ef10f959f5057993d068af94be35884a6d19c7dcce1c61ccf281d480ea',
+  full: '16d181c2e8ed91f69a531d643dd7b678928368cabab1486bf4a460b51d3b54ac',
+  sections: 'ecc6804dbef377adc896814b84940c0b182dabcd7abde890c701d0d20eb2087f',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -307,7 +307,7 @@ test('served_budget: the characters served to an agent match the pinned numbers;
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
-      describe: { description: 185, schema: 156 },
+      describe: { description: 185, schema: 181 },
       write: { description: 978, schema: 2851 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
@@ -315,7 +315,7 @@ test('served_budget: the characters served to an agent match the pinned numbers;
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6861,
+    codexListing: 6886,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -396,7 +396,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
   default: {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
-    'describe.schema': [156, 156, 147, 156],
+    'describe.schema': [181, 181, 172, 181],
     'write.description': [978, 972, 881, 978],
     'write.schema': [2851, 2773, 2769, 2851],
     'find.description': [140, 140, 140, 140],
@@ -409,20 +409,20 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3731, 3391, 3105, 3688],
+    'describe reply': [3771, 3431, 3145, 3728],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
     'describe.description': [133, 133, 133, 133],
-    'describe.schema': [156, 156, 147, 156],
+    'describe.schema': [181, 181, 172, 181],
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
     'write.schema': [3499, 3421, 3417, 3499],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
-    'catalogue.description': [242, 242, 242, 242],
-    'catalogue.schema': [216, 216, 216, 216],
+    'catalogue.description': [281, 281, 281, 281],
+    'catalogue.schema': [224, 224, 224, 224],
     'plan.description': [69, 69, 69, 69],
     'plan.schema': [299, 299, 299, 299],
     'apply.description': [72, 72, 72, 72],
@@ -439,13 +439,13 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [693, 675, 671, 650],
-    'guide reply': [4553, 4553, 4553, 4553],
+    'describe reply': [733, 715, 711, 690],
+    'guide reply': [4737, 4737, 4737, 4737],
   },
   sections: {
     instructions: [6473, 6473, 6473, 6473],
     'describe.description': [133, 133, 133, 133],
-    'describe.schema': [156, 156, 147, 156],
+    'describe.schema': [181, 181, 172, 181],
     'write.description': [655, 655, 655, 655],
     'write.schema': [674, 674, 674, 674],
     'find.description': [430, 430, 430, 430],
@@ -454,7 +454,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [693, 675, 671, 650],
+    'describe reply': [733, 715, 711, 690],
   },
 }
 // the same with the GPU capability: only these differ
@@ -463,15 +463,16 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1086, 1080, 989, 978],
     'write.schema': [3635, 3557, 3553, 2851],
-    'describe reply': [3755, 3415, 3129, 3712],
+    'describe reply': [3795, 3455, 3169, 3752],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
     'write.schema': [4283, 4205, 4201, 3499],
-    'guide reply': [4920, 4920, 4920, 4556],
+    'guide reply': [5104, 5104, 5104, 4740],
   },
   'sections gpu': FEATURE_SIZES.sections,
 })
+// 0.0.1-beta.9 Task 9.16: the describe reply lists every ceiling of BUDGETS, so the new beaconScript row adds 19 characters to it in every profile, and (Task 9.17) the vendorsScript row 21 more
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the two ceilings of the describe reply (every profile reports them)

@@ -1,6 +1,12 @@
-/** The name a field posts under. */
-export const postedName = ({ name }: Record<string, unknown>) =>
+import { nameOk } from './app.ts'
+
+/** What a field is: one of its four names (its label default, textarea, email type, length limit); never its `post` or `key`. */
+export const fieldRole = ({ name }: Record<string, unknown>) =>
   name === 'email' || name === 'message' || name === 'subject' ? name : 'name'
+
+/** The name a field posts under: its `post` name when it has a valid one, else its role. Its `key` does not count (it names the field for a live form's `send`). */
+export const postedName = (p: Record<string, unknown>): string =>
+  nameOk(p.post) ? p.post : fieldRole(p)
 
 /** A field row matches on `name` and `input` (absent: any); a setting row on `setting`, the type of an island setting. */
 export type InputRow = {
@@ -31,7 +37,7 @@ export const fieldType = (props: Record<string, unknown>) =>
   INPUT_TABLE.find(
     r =>
       !r.setting &&
-      (r.name === undefined || r.name === postedName(props)) &&
+      (r.name === undefined || r.name === fieldRole(props)) &&
       (r.input === undefined || r.input === props.input),
   )!.type
 

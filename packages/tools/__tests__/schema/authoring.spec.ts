@@ -73,6 +73,38 @@ test('every valid document fixture of core tests, written out as a page file, pa
   }
 })
 
+test("a language's labels are in the schema: the ten known words pass, an unknown, non-text, empty or over-long one fails", () => {
+  const ok = check(createRegistry())
+  const site = (labels: unknown) => ({
+    name: 'S',
+    languages: [{ code: 'ar', dir: 'rtl', labels }],
+  })
+  assert.ok(
+    ok(
+      site({
+        siteMenu: 'قائمة الموقع',
+        footerMenu: 'قائمة التذييل',
+        menu: 'القائمة',
+        languages: 'اللغات',
+        breadcrumb: 'مسار التنقل',
+        skip: 'انتقل إلى المحتوى',
+        consent: 'ملفات تعريف الارتباط',
+        consentText: 'يستخدم هذا الموقع ملفات من:',
+        accept: 'أقبل',
+        decline: 'أرفض',
+      }),
+    ).ok,
+  )
+  assert.equal(ok(site({ x: 'y' })).ok, false)
+  assert.equal(ok(site({ siteMenu: 3 })).ok, false)
+  assert.equal(ok(site({ siteMenu: '' })).ok, false)
+  assert.equal(ok(site({ siteMenu: 'x'.repeat(61) })).ok, false)
+  assert.equal(ok(site({ siteMenu: 'x'.repeat(60) })).ok, true)
+  assert.equal(ok(site({ consentText: 'x'.repeat(200) })).ok, true)
+  assert.equal(ok(site({ consentText: 'x'.repeat(201) })).ok, false)
+  assert.equal(ok(site({ accept: 'x'.repeat(61) })).ok, false)
+})
+
 test('a misspelt kind fails and the error lists the kinds', async () => {
   const { project } = await sample()
   const r = check(project.registry)({
@@ -341,7 +373,7 @@ test("the schema holds a tool name to core's grammar", () => {
     assert.equal(named(name), false, JSON.stringify(name))
 })
 
-test('culm.json with only limits, host, images, packages or favicon is validated as culm.json, not rejected or masked by site', () => {
+test('culm.json with only limits, host, images, packages, favicon, analytics or head is validated as culm.json, not rejected or masked by site', () => {
   const ok = check(createRegistry())
   for (const valid of [
     { limits: { css: 32000 } },
@@ -352,6 +384,16 @@ test('culm.json with only limits, host, images, packages or favicon is validated
     { packages: { shop: { trusted: true, sources: { items: 'catalog' } } } },
     { favicon: 'assets/favicon.ico' },
     { favicon: 'assets/brand/mark.svg' },
+    { analytics: { plausible: { domain: 'example.com' } } },
+    {
+      analytics: {
+        umami: { website: '123e4567-e89b-42d3-a456-426614174000', path: '/a' },
+        vendors: { ga4: 'G-ABCD1234', metaPixel: '123456' },
+        widenPolicy: true,
+        consent: 'none',
+      },
+    },
+    { head: [{ meta: { name: 'google-site-verification', content: 'abc' } }] },
   ])
     assert.ok(ok(valid).ok, JSON.stringify(valid))
   for (const invalid of [
@@ -369,7 +411,47 @@ test('culm.json with only limits, host, images, packages or favicon is validated
     { favicon: '/assets/favicon.ico' },
     { favicon: 'https://example.com/favicon.ico' },
     { favicon: 'assets/favicon.gif' },
+    { favicon: 'assets/../favicon.ico' },
+    { favicon: 'assets/./favicon.ico' },
+    { favicon: 'assets//favicon.ico' },
+    { favicon: 'assets/sub\\favicon.ico' },
+    { favicon: 'assets/bad\n.ico' },
     { favicon: 5 },
+    { analytics: { gtag: {} } },
+    { analytics: { plausible: {} } },
+    { analytics: { plausible: { domain: 'a.com', site: 'x' } } },
+    {
+      analytics: {
+        umami: {
+          website: '123e4567-e89b-42d3-a456-426614174000',
+          path: '/' + 'a'.repeat(64),
+        },
+      },
+    },
+    { analytics: { vendors: { ga4: 'UA-1-1' } } },
+    { analytics: { vendors: { hotjar: 'x' } } },
+    { analytics: { consent: 'yes' } },
+    { head: [{ link: { rel: 'canonical' } }] },
+    { head: [{ meta: { name: 'a' } }] },
+    { head: [{ meta: { name: 'viewport', content: 'width=device-width' } }] },
+    { head: [{ meta: { name: 'VIEWPORT', content: 'width=device-width' } }] },
+    { head: [{ meta: { name: '', content: 'abc' } }] },
+    { head: [{ meta: { name: 'bad name', content: 'abc' } }] },
+    { head: [{ meta: { name: 'a'.repeat(101), content: 'abc' } }] },
+    { head: [{ meta: { name: 'google-site-verification', content: '' } }] },
+    {
+      head: [
+        {
+          meta: { name: 'google-site-verification', content: 'a'.repeat(501) },
+        },
+      ],
+    },
+    {
+      head: [
+        { meta: { name: 'google-site-verification', content: 'line1\nline2' } },
+      ],
+    },
+    { head: {} },
   ])
     assert.equal(ok(invalid).ok, false, JSON.stringify(invalid))
 })
@@ -540,6 +622,11 @@ test('every action, repeat setting and look word that core holds passes', () => 
   } as never)
   passes({ name: 'S', styles: { text, shadows, space, colors, motion: 'off' } })
   passes({ name: 'S', styles: { textRange: { min: 11, max: 96 } } })
+  const layer = { x: 0, y: 1, blur: 3, spread: 0, color: '#0000001a' }
+  passes({
+    name: 'S',
+    styles: { shadows: [{ id: 'sm', name: 'Sm', value: [layer, layer] }] },
+  })
 })
 
 test('the authoring schema types options and bound fields, and has an islands/*.json definition', () => {

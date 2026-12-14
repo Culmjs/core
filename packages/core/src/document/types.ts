@@ -1,3 +1,4 @@
+import type { CheckId } from './checkIds.ts'
 import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
@@ -71,6 +72,15 @@ export type Look = {
   typeScale?: 'compact' | 'large' | 'poster'
   /** Absent: follow the corners. */
   buttonShape?: 'pill'
+  /** Values for the colours and shadows of plug-ins, by their ids (a plug-in's look sets its own, `<namespace>-…`). A site style with the same id still wins; a plug-in's own value is the fallback. */
+  styles?: {
+    colors?: {
+      id: string
+      value: `#${string}`
+      darkValue?: `#${string}`
+    }[]
+    shadows?: { id: string; value: SiteShadowValue }[]
+  }
   /** Set when the person made this look or reworked a library look's colours, fonts or tokens (the Look screen compares them on save). Blocks then take their first look. */
   custom?: true
 }
@@ -110,6 +120,20 @@ export type SideBorder = {
   style?: 'solid' | 'dashed' | 'dotted' | 'double'
 }
 export type Box4 = number | [number, number, number, number]
+/** One box-shadow layer, written out. */
+export type ShadowLayerValue = {
+  x: number
+  y: number
+  blur: number
+  spread: number
+  color: Color
+}
+/** A layer of a shadow list: written out, or naming a site shadow. A list holds 1 to 4. */
+export type ShadowLayer = ShadowLayerValue | { style: string }
+/** What a site shadow holds: a named shadow, one layer, or a list of 1 to 4 layers (none naming a site shadow). */
+export type SiteShadowValue =
+  'soft' | 'strong' | ShadowLayerValue | ShadowLayerValue[]
+
 export type Color =
   | `#${string}`
   | 'brand'
@@ -164,7 +188,7 @@ export type SiteStyles = {
   shadows: {
     id: string
     name: string
-    value: Exclude<Decl['shadow'], { style: string } | undefined>
+    value: SiteShadowValue
   }[]
   /** Site styles › Motion: absent is Smooth; "off" leaves the default motion out. A block's own motion stays either way. */
   motion?: 'off'
@@ -175,6 +199,17 @@ export type SiteStyles = {
     /** Opt-in H1/H2 display scale, with tighter default leading and tracking. */ displayMax?: number
   }
 }
+/** The colours and shadows a plug-in ships. Every id starts with `<namespace>-`; a site may use them like its own, and a site style with the same id wins. */
+export type PluginStyles = {
+  namespace: string
+  colors?: SiteStyles['colors']
+  shadows?: SiteStyles['shadows']
+}
+/**
+ * A check rule a plug-in's own blocks may break. `block` names one block of the plug-in (absent: every block of it); `part` names one node
+ * below the block's root, the id after `<root id>.` (absent: every node of the block). `contrast` names both.
+ */
+export type PluginAllow = { rule: CheckId; block?: string; part?: string }
 /** a FileRef id */
 export type AssetId = string
 export type FontRef =
@@ -240,10 +275,7 @@ export type Decl = Partial<{
   borderColor: Color
   radius: Box4 | { n: Box4; unit: '%' }
   shadow:
-    | 'soft'
-    | 'strong'
-    | { x: number; y: number; blur: number; spread: number; color: Color }
-    | { style: string }
+    'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
   // `shape` absent: linear. A radial gradient ignores `angle` and sits at `at` (absent: centre). A stop's `alpha` (0 to 1, absent: 1) fades its colour to transparent, so a token colour can melt away.
   gradient: {
     angle: number
@@ -790,8 +822,9 @@ export type Node = {
   children?: Node[]
   repeat?: Repeat
   bind?: Record<string, Ref>
+  /** The block shows when this field has a value. A missing value, null, '', false, 0 and [] are not a value; any other, `{}` and '0' included, is. Item, site and value references follow the same rule. */
   showIf?: Ref
-  /** More fields besides `showIf`: the block shows when `showIf` or ANY of these has a value (2 to 8 fields). With none set, it is always shown. */
+  /** More fields besides `showIf`: the block shows when `showIf` or ANY of these has a value, by the same rule (2 to 8 fields). With none set, it is always shown. */
   showIfAny?: Ref[]
   hide?: { desktop?: true; tablet?: true; phone?: true }
   /** Editor only: can't be picked or dragged on the canvas. The compiler ignores it. */
@@ -864,7 +897,24 @@ export type Page = {
   root: Node
 }
 
-export type Language = { code: string; dir?: 'rtl' }
+export type Language = {
+  code: string
+  dir?: 'rtl'
+  /** The words a page in this language shows for its menus and links; a word left out stays English. */
+  labels?: {
+    siteMenu?: string
+    footerMenu?: string
+    menu?: string
+    languages?: string
+    breadcrumb?: string
+    skip?: string
+    /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
+    consent?: string
+    consentText?: string
+    accept?: string
+    decline?: string
+  }
+}
 
 /** Site-owned fragment data. Execution and review permissions belong to the host. */
 export type CustomEffect = {

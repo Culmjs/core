@@ -5,6 +5,7 @@ import {
   type Node,
   type SiteDocument,
 } from '../document/index.ts'
+import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import {
   isToolName,
@@ -15,7 +16,9 @@ import {
 import type { Registry } from '../registry/index.ts'
 import {
   originsOf,
+  postedFields,
   sharedPostNames,
+  strayPosts,
   type Found,
   type Reason,
 } from './origins.ts'
@@ -185,6 +188,20 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
   }
 }
 
+/**
+ * Names a static form's own inputs post under (`form`, `website`), its submit members, and the members of an element that Culm's page
+ * scripts and the agent tools host read on a `<form>`: a control named one of them shadows it there (HTML forms let a named control override their own members).
+ * shortcut: a fixed list of what the scripts in core/src/scripts and the agent tools host read today; extend it when a script reads another form member.
+ */
+const FORM_OWN: ReadonlySet<string> = new Set(
+  (
+    'form website action method elements submit reset requestSubmit checkValidity reportValidity addEventListener removeEventListener ' +
+    'dispatchEvent click focus closest contains matches checkVisibility getAttribute setAttribute hasAttribute removeAttribute querySelector ' +
+    'querySelectorAll tagName textContent innerText isConnected parentNode firstElementChild children className hidden cloneNode remove ' +
+    'replaceWith append insertBefore scrollIntoView getBoundingClientRect toString valueOf hasOwnProperty'
+  ).split(' '),
+)
+
 /** A checkbox or radio in a static form posts under a name no other field there uses, on every page, with component uses unrolled. */
 export function postNameProblems(
   doc: SiteDocument,
@@ -193,7 +210,7 @@ export function postNameProblems(
 ) {
   // a cheap gate before every page is composed: a tick box can come from a node, a component's variant, or a use's override or the values it sets
   const tick = (v: unknown) =>
-    /"(checkbox|radio)"/.test(JSON.stringify(v) ?? '')
+    /"(checkbox|radio|post)"/.test(JSON.stringify(v) ?? '')
   let any = doc.components.some(c => tick(c.variants))
   for (const root of [
     doc.header,
@@ -205,18 +222,40 @@ export function postNameProblems(
       any ||=
         w.props?.input === 'checkbox' ||
         w.props?.input === 'radio' ||
+        w.props?.post !== undefined ||
         (w.kind === 'instance' && tick([w.overrides, w.set]))
     })
   if (!any) return
   const told = new Set<string>()
-  for (const { doc: d, pageId } of pagesOf(doc))
+  const strayTold = new Set<string>()
+  const ownTold = new Set<string>()
+  for (const { doc: d, pageId } of pagesOf(doc)) {
+    for (const w of postedFields(d, registry, pageId))
+      if (FORM_OWN.has(w.props?.post as string) && !ownTold.has(w.id)) {
+        ownTold.add(w.id)
+        say(
+          w,
+          `A field cannot post under "${w.props?.post}": the form uses that name itself (its id, its spam trap, or a property its scripts read). Choose another post name.`,
+          'props.post',
+        )
+      }
+    for (const w of strayPosts(d, registry, pageId))
+      if (!strayTold.has(w.id)) {
+        strayTold.add(w.id)
+        say(
+          w,
+          "A field's post name only applies in a static form, which posts it to an address; in a live form or outside a form it would do nothing. Remove post.",
+          'props.post',
+        )
+      }
     for (const w of sharedPostNames(d, registry, pageId))
       if (!told.has(w.id)) {
         told.add(w.id)
         say(
           w,
-          `Another field of its form also posts as "${postedName({ ...w.props })}"; a field posts under the name email, message or subject when it has it, and as "name" otherwise.`,
-          'props.name',
+          `Another field of its form also posts as "${postedName({ ...w.props })}"; a field posts under its post name, else under email, message or subject when it has that name, and as "name" otherwise, so give this field a post name of its own.`,
+          nameOk(w.props?.post) ? 'props.post' : 'props.name',
         )
       }
+  }
 }

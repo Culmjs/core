@@ -7,6 +7,7 @@ import {
   type FontRef,
   type Kind,
   type KindSpec,
+  type SiteShadowValue,
   type SiteStyles,
   type Style,
   type When,
@@ -76,7 +77,7 @@ export const COLOR_NAMES = [
   'line',
   ...Object.keys(LOOK_COLORS),
 ]
-const COLOR_FORMS = `one of ${COLOR_NAMES.join(', ')}, a "#rrggbb" or {"style":"<site colour id>"}`
+const COLOR_FORMS = `one of ${COLOR_NAMES.join(', ')}, a "#rrggbb" or "#rrggbbaa", or {"style":"<site colour id>"}`
 /** Site style ids: nothing but these characters can reach a CSS identifier. */
 export const STYLE_ID_RE = /^[a-z0-9-]{1,32}$/
 const ref = (v: unknown): { style: string } | undefined =>
@@ -100,7 +101,9 @@ export const colorCss = (c: C) =>
     ? `var(--s-c-${c.style})`
     : c.startsWith('#')
       ? c
-      : (LOOK_COLORS[c] ?? `var(--s-${c})`)
+      : Object.hasOwn(LOOK_COLORS, c)
+        ? LOOK_COLORS[c]!
+        : `var(--s-${c})`
 /** A colour at a share of its strength (0 to 1), the rest transparent; absent or 1 is the colour itself, so nothing written before changes. */
 const alphaCss = (c: C, a?: number) =>
   a === undefined || a === 1
@@ -345,18 +348,43 @@ export const SHADOWS = {
   soft: '0 2px 8px rgb(0 0 0 / 0.12)',
   strong: '0 8px 24px rgb(0 0 0 / 0.28)',
 }
-type ShadowV =
-  string | { x: number; y: number; blur: number; spread: number; color: C }
-/** The box-shadow value of a named or custom shadow; site shadows are written as variables holding this. */
-export const shadowText = (v: ShadowV) =>
+/** The box-shadow value of a named, custom or listed shadow (a list joins its layers with a comma); site shadows are written as variables holding this. */
+export const shadowText = (v: NonNullable<Decl['shadow']>): string =>
   typeof v === 'string'
-    ? SHADOWS[v as keyof typeof SHADOWS]
-    : `${pxs(v.x, v.y, v.blur, v.spread)} ${colorCss(v.color)}`
-/** The same shadow without its spread, the form `drop-shadow()` takes (a shape's filter). */
-export const dropShadowText = (v: ShadowV) =>
-  typeof v === 'string'
-    ? shadowText(v)
-    : `${pxs(v.x, v.y, v.blur)} ${colorCss(v.color)}`
+    ? Object.hasOwn(SHADOWS, v)
+      ? SHADOWS[v as keyof typeof SHADOWS]
+      : ''
+    : Array.isArray(v)
+      ? v.map(shadowText).join(',')
+      : 'style' in v
+        ? `var(--s-sh-${v.style})`
+        : `${pxs(v.x, v.y, v.blur, v.spread)} ${colorCss(v.color)}`
+/** The same shadow without its spread, the form `drop-shadow()` takes (a shape's filter). It is one layer: a list gives its first, and validation refuses a shape that names a longer one. */
+export const dropShadowText = (v: SiteShadowValue): string => {
+  const o = Array.isArray(v) ? v[0]! : v
+  return typeof o === 'string'
+    ? shadowText(o)
+    : `${pxs(o.x, o.y, o.blur)} ${colorCss(o.color)}`
+}
+/** One written-out layer, or undefined. */
+const shadowLayer = (v: unknown) => {
+  if (!isObj(v) || !only(v, ['x', 'y', 'blur', 'spread', 'color']))
+    return undefined
+  const [x, y, blur, spread, c] = [
+    num(v.x, -100, 100),
+    num(v.y, -100, 100),
+    num(v.blur, 0, 200),
+    num(v.spread, -100, 100),
+    color(v.color),
+  ]
+  return x === undefined ||
+    y === undefined ||
+    blur === undefined ||
+    spread === undefined ||
+    c === undefined
+    ? undefined
+    : { x, y, blur, spread, color: c }
+}
 export const FONT_RE = /^(sys:(sans|serif|mono)|(cat|up):[A-Za-z0-9_-]{1,64})$/
 export const ASSET_RE =
   /^(?:[A-Za-z0-9_-]{1,64}|gen\/[A-Za-z0-9_-]{1,64}\.(?:png|webp|jpg))$/
@@ -659,31 +687,26 @@ export const PROPS = {
   },
   shadow: {
     forms:
-      'soft, strong, {"style":"<site shadow id>"} or {"x","y","blur","spread","color"}',
+      'soft, strong, {"style":"<site shadow id>"}, {"x","y","blur","spread","color"} or a list of 1 to 4 layers, each {"x",…} or {"style":…}',
     example: 'soft',
     check: (v: unknown) => {
       if (typeof v === 'string')
         return Object.hasOwn(SHADOWS, v) ? v : undefined
-      if (isObj(v) && 'style' in v) return ref(v)
-      if (!isObj(v) || !only(v, ['x', 'y', 'blur', 'spread', 'color']))
-        return undefined
-      const [x, y, blur, spread, c] = [
-        num(v.x, -100, 100),
-        num(v.y, -100, 100),
-        num(v.blur, 0, 200),
-        num(v.spread, -100, 100),
-        color(v.color),
-      ]
-      return x === undefined ||
-        y === undefined ||
-        blur === undefined ||
-        spread === undefined ||
-        c === undefined
-        ? undefined
-        : { x, y, blur, spread, color: c }
+      const one = (x: unknown) =>
+        isObj(x) && 'style' in x ? ref(x) : shadowLayer(x)
+      if (Array.isArray(v)) {
+        if (v.length < 1 || v.length > 4) return undefined
+        const out = []
+        for (const el of v as unknown[]) {
+          const item = one(el)
+          if (item === undefined) return undefined
+          out.push(item)
+        }
+        return out
+      }
+      return one(v)
     },
-    css: (v: ShadowV | { style: string }) =>
-      `box-shadow:${typeof v === 'object' && 'style' in v ? `var(--s-sh-${(v as { style: string }).style})` : shadowText(v as ShadowV)}`,
+    css: (v: NonNullable<Decl['shadow']>) => `box-shadow:${shadowText(v)}`,
   },
   opacity: {
     forms: '0 to 1 in steps of 0.05',
@@ -1533,7 +1556,7 @@ export function missingRefs(
 ): string[] {
   const out: string[] = []
   const walk = (v: unknown, top?: string) => {
-    if (Array.isArray(v)) return v.forEach(x => walk(x))
+    if (Array.isArray(v)) return v.forEach(x => walk(x, top))
     if (!isObj(v)) return
     if (typeof v.style === 'string' && Object.keys(v).length === 1) {
       const list = top === 'shadow' ? styles.shadows : styles.colors

@@ -148,31 +148,61 @@ const fail = (
 const bad = (message: string, more: Partial<Problem> = {}) =>
   fail(refuse('INVALID_OPERATION', message, more).problems)
 
-/** Every `{ page: slug }` link of a node, as slugs: a `link` prop, a run's `link`, a trigger's `goTo`. */
+/** Every `{ page: slug }` link inside a props object (`link`, `viewAll`, `runs[].link`). */
+function propLinks(props: unknown, take: (l: unknown) => void): void {
+  if (!isObj(props)) return
+  take(props.link)
+  take(props.viewAll)
+  if (Array.isArray(props.runs))
+    for (const r of props.runs) if (isObj(r)) take(r.link)
+}
+/** Every `{ page: slug }` link in a component property value (`{ page }` or `Run[]`). */
+function valueLinks(v: unknown, take: (l: unknown) => void): void {
+  take(v)
+  if (Array.isArray(v)) for (const r of v) if (isObj(r)) take(r.link)
+}
+/** Every `{ page: slug }` link of a node, as slugs: props, run links, trigger `goTo`, and an instance's `set` and `overrides`. */
 function pageLinks(n: unknown): string[] {
   const out: string[] = []
   const take = (l: unknown) => {
     if (isObj(l) && typeof l.page === 'string') out.push(l.page)
   }
   if (!isObj(n)) return out
-  if (isObj(n.props)) {
-    take(n.props.link)
-    if (Array.isArray(n.props.runs))
-      for (const r of n.props.runs) if (isObj(r)) take(r.link)
-  }
+  propLinks(n.props, take)
   if (Array.isArray(n.on))
     for (const t of n.on) if (isObj(t) && isObj(t.do)) take(t.do.goTo)
+  if (n.kind === 'instance') {
+    if (isObj(n.set)) for (const v of Object.values(n.set)) valueLinks(v, take)
+    if (isObj(n.overrides))
+      for (const o of Object.values(n.overrides))
+        if (isObj(o)) propLinks(o.props, take)
+  }
   return out
 }
 /** `id slug` of every page link in the document, in document order, with whether a page that is on has the slug (the rule of `href`). */
 function linkRows(doc: SiteDocument) {
   const live = new Set(doc.pages.filter(p => p.on).map(p => p.slug))
   const rows: { id: string; slug: string; live: boolean }[] = []
+  const addLink = (id: string, l: unknown) => {
+    if (isObj(l) && typeof l.page === 'string')
+      rows.push({ id, slug: l.page, live: live.has(l.page) })
+  }
   for (const { root } of trees(doc))
     walk(root, n => {
       for (const slug of pageLinks(n))
         rows.push({ id: n.id, slug, live: live.has(slug) })
     })
+  for (const comp of doc.components) {
+    for (const p of Array.isArray(comp.props) ? comp.props : [])
+      if (isObj(p) && p.default !== undefined)
+        valueLinks(p.default, l =>
+          addLink(typeof p.part === 'string' ? p.part : comp.root.id, l),
+        )
+    for (const v of Array.isArray(comp.variants) ? comp.variants : [])
+      if (isObj(v) && isObj(v.patch))
+        for (const [partId, o] of Object.entries(v.patch))
+          if (isObj(o)) propLinks(o.props, l => addLink(partId, l))
+  }
   return rows
 }
 function brokenLinks(before: SiteDocument, after: SiteDocument): Note[] {
@@ -397,6 +427,7 @@ export function plan(
     surface ? SURFACE_TABLE : TABLE,
     SITE,
     site.droppedValue,
+    brokenLinks,
     doc,
     registry,
     request,
@@ -417,6 +448,7 @@ export function planSurface(
     SURFACE_TABLE,
     undefined,
     undefined,
+    undefined,
     doc,
     registry,
     request,
@@ -429,6 +461,7 @@ function planWith(
   table: Partial<typeof TABLE>,
   checks: SiteChecks | undefined,
   droppedValue: typeof site.droppedValue | undefined,
+  findBroken: typeof brokenLinks | undefined,
   doc: SiteDocument,
   registry: Registry,
   request: ChangeRequest | SurfaceRequest,
@@ -443,9 +476,14 @@ function planWith(
     const workTrees = trees(work)
     const blameOp = (p: Problem): number | undefined => {
       if (p.nodeId === undefined) return undefined
+      const root = checks?.ownerOf?.(p)
       const match = workTrees
-        .map(t => ({ tree: t.tree, node: find(t.root, p.nodeId!) }))
-        .find(x => x.node)
+        .map(t => ({
+          tree: t.tree,
+          root: t.root,
+          node: find(t.root, p.nodeId!),
+        }))
+        .find(x => x.node && (!root || x.root === root))
       const ownerKey = match ? refKey(match.tree, p.nodeId) : undefined
       const baseOp =
         (ownerKey !== undefined ? last.get(ownerKey) : undefined) ??
@@ -500,7 +538,7 @@ function planWith(
       doc: work,
       ...affected(d),
       pages: d.pages,
-      notes: [...notes, ...brokenLinks(doc, work)],
+      notes: [...notes, ...(findBroken?.(doc, work) ?? [])],
     }
   } catch (e) {
     return fail(refuse('INVALID_OPERATION', why(e)).problems)

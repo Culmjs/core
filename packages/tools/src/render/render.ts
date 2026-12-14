@@ -43,6 +43,7 @@ import { plan } from '@culmjs/core/ops'
 import { inside, readAsset } from '../folder/files.ts'
 import { fetchFor } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
+import type { TrackerOptions } from '../folder/trackers.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { buildRequest } from '../jsx/batch.ts'
 import { previewOps } from '../jsx/write.ts'
@@ -53,7 +54,7 @@ import {
   type Page,
 } from '../measure/browser.ts'
 import { contrastOf } from '../measure/contrast.ts'
-import { isObj, MIME } from '../shared.ts'
+import { assetUrl, decodePathSegments, isObj, MIME } from '../shared.ts'
 
 export const SIZE_PRESETS: Record<string, [number, number]> = {
   square: [1080, 1080],
@@ -109,6 +110,8 @@ export type RenderEnv = {
   limits?: Limits
   /** The favicon from culm.json, as a file id under assets/. */
   favicon?: string
+  /** The `head` and `analytics` of culm.json, made by `trackerOptions`. */
+  trackers?: TrackerOptions
   assets?(path: string): Promise<Uint8Array | undefined>
   browser?: Browser
   executable?: string
@@ -313,13 +316,8 @@ function frameAnswers(html: string, slug: string, assets: RenderEnv['assets']) {
       return { type: 'text/html; charset=utf-8', body: html }
     const m = /^\/(assets|_fonts)\/(.+)$/.exec(u.pathname)
     if (!m || !assets) return undefined
-    let rest: string
-    try {
-      rest = decodeURIComponent(m[2]!)
-    } catch {
-      return undefined
-    }
-    if (/(^|\/)\.\.?(\/|$)|[\\\0]/.test(rest)) return undefined
+    const rest = decodePathSegments(m[2]!)
+    if (rest === undefined || /(^|\/)\.\.?(\/|$)/.test(rest)) return undefined
     const body = await assets(
       `${m[1] === '_fonts' ? 'fonts' : 'assets'}/${rest}`,
     ).catch(() => undefined)
@@ -387,14 +385,38 @@ function pickNode(
  * or under any instance inside it. The measurements name a repeated row's nodes by their template's id, so a row is held as its template
  * too; `renderImage` leaves the template's other rows out of the measurements, so those findings are the row's own.
  */
+/** Merges plugin colours and shadows into `site` styles for unrolling, without mutating `site`. */
+function withPluginStyles(
+  site: SiteStyles,
+  plugin: ReturnType<Registry['styles']>,
+): SiteStyles {
+  const merge = <T extends { id: string }>(own: T[], more: T[]): T[] => {
+    if (!Array.isArray(own) || !more.length) return own
+    const have = new Set(own.map(x => (x as Partial<T> | null)?.id))
+    const extra = more.filter(x => !have.has(x.id))
+    return extra.length ? [...own, ...extra] : own
+  }
+  const colors = merge(site.colors, plugin.colors)
+  const shadows = merge(site.shadows, plugin.shadows)
+  return colors === site.colors && shadows === site.shadows
+    ? site
+    : { ...site, colors, shadows }
+}
+
 export function nodesWithin(
   doc: SiteDocument,
   pageId: string,
   id: string,
   data: Data = { rows: {} },
+  registry?: Registry,
 ): Set<string> | undefined {
   const within = new Set([id])
   let held = false
+  const baseStyles = doc.styles ?? defaultSiteStyles(doc.look)
+  const styles = registry
+    ? withPluginStyles(baseStyles, registry.styles())
+    : baseStyles
+  const kinds = registry?.kinds()
   for (const t of [
     doc.pages.find(p => p.id === pageId)?.root,
     doc.header,
@@ -403,10 +425,11 @@ export function nodesWithin(
     if (!t) continue
     if (find(t, id.split(/[.~]/)[0]!)) held = true
     const { tree } = expand(t, {
+      ...(kinds ? { kinds } : {}),
       data,
       components: doc.components ?? [],
       fonts: doc.fonts,
-      styles: doc.styles ?? defaultSiteStyles(doc.look),
+      styles,
       values: doc.values,
     })
     for (const x of [t, tree]) {
@@ -494,14 +517,29 @@ export async function renderImage(
         ok: false,
         problems: [bad('INVALID_OPERATION', 'node must be an object.', 'node')],
       }
+    const shipped =
+      isObj(input.look) && typeof input.look.id === 'string'
+        ? registry.looks().find(l => l.id === input.look!.id)
+        : undefined
     const baseLook: Look = {
-      ...(env.doc?.look ?? DEFAULT_LOOK),
+      ...(shipped ?? env.doc?.look ?? DEFAULT_LOOK),
       ...(isObj(input.look) ? (input.look as Partial<Look>) : {}),
       dark: input.dark ? 'dark' : 'light',
     }
     const seedDoc = emptySite('Frame', baseLook)
     if (env.doc?.styles) seedDoc.styles = env.doc.styles
     if (env.doc?.fonts?.length) seedDoc.fonts = [...env.doc.fonts]
+    for (const f of [
+      baseLook.headingFont,
+      baseLook.bodyFont,
+      baseLook.labelFont,
+    ])
+      if (
+        typeof f === 'string' &&
+        /^(?:sys|cat|up):/.test(f) &&
+        !seedDoc.fonts.includes(f as FontRef)
+      )
+        seedDoc.fonts.push(f as FontRef)
 
     // a layout node cannot go out as svg: refuse before anything is fetched
     if (
@@ -605,11 +643,12 @@ export async function renderImage(
         registry,
         data: env.data,
         mode: 'measure',
-        links: { page: slug => slug, file: id => `/assets/${id}` },
+        links: { page: slug => slug, file: assetUrl },
         ...(fonts ? { fonts } : {}),
         ...(icons ? { icons } : {}),
         ...(env.limits ? { limits: env.limits } : {}),
         ...(env.favicon ? { favicon: env.favicon } : {}),
+        ...env.trackers,
       },
     )
     if (!frame.ok) return { ok: false, problems: frame.problems }
@@ -714,11 +753,12 @@ export async function renderImage(
         {
           registry,
           data: env.data,
-          links: { page: slug => slug, file: id => `/assets/${id}` },
+          links: { page: slug => slug, file: assetUrl },
           ...(fonts ? { fonts } : {}),
           ...(icons ? { icons } : {}),
           ...(env.limits ? { limits: env.limits } : {}),
           ...(env.favicon ? { favicon: env.favicon } : {}),
+          ...env.trackers,
         },
       )
       if (!frame.ok)
@@ -761,11 +801,12 @@ export async function renderImage(
       registry,
       data: env.data,
       mode: 'measure',
-      links: { page: slug => slug, file: id => `/assets/${id}` },
+      links: { page: slug => slug, file: assetUrl },
       ...(fonts ? { fonts } : {}),
       ...(icons ? { icons } : {}),
       ...(env.limits ? { limits: env.limits } : {}),
       ...(env.favicon ? { favicon: env.favicon } : {}),
+      ...env.trackers,
     })
     if (!compiled.ok) return { ok: false, problems: compiled.problems }
     html = compiled.html
@@ -861,7 +902,7 @@ export async function renderImage(
     ])
     let within: Set<string> | undefined
     if (input.id) {
-      within = nodesWithin(doc, pageId, input.id, env.data)
+      within = nodesWithin(doc, pageId, input.id, env.data, registry)
       // in the page but in none of its trees: no finding could be kept, so say so rather than report none
       if (!within)
         return {

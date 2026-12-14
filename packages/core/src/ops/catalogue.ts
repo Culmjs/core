@@ -41,6 +41,7 @@ type What =
   | 'blocks'
   | 'sources'
   | 'effects'
+  | 'looks'
 /** Composition first: the guide, then what to compose with, then finished examples. */
 const WHATS: readonly What[] = [
   'guide',
@@ -50,6 +51,7 @@ const WHATS: readonly What[] = [
   'blocks',
   'sources',
   'effects',
+  'looks',
 ]
 
 // ---- limits. Every bound is a serialised length (`JSON.stringify(v).length`), never a count of characters.
@@ -1237,6 +1239,13 @@ export function catalogue(
         for (const d of custom.values())
           views.push(effectView({ ...d, tier: 3 }, site))
       }
+    } else if (query.what === 'looks') {
+      // the whole object is what `setLook` takes (or the compact write's `theme`)
+      views = registry.looks().map(l => ({
+        name: l.id,
+        list: () => ({ look: l.id, name: l.name }),
+        detail: () => ({ header: { look: l }, rows: [] }),
+      }))
     } else if (query.what === 'guide') {
       if (query.id !== undefined)
         return bad('The guide has no entries by id.', { path: 'id' })
@@ -1293,6 +1302,11 @@ export function catalogue(
         const allowed = views.slice(0, ALLOWED).map(v => cut(v.name, TEXT))
         if (query.what === 'effects')
           return bad(`No effect "${cut(query.id, TEXT)}".`, {
+            path: 'id',
+            allowed,
+          })
+        if (query.what === 'looks')
+          return bad(`No look "${cut(query.id, TEXT)}".`, {
             path: 'id',
             allowed,
           })

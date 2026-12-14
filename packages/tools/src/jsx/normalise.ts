@@ -385,7 +385,7 @@ const tokens = (s: string): string[] => {
   ]
 }
 
-function shadowParse(s: string, x: Ctx): unknown {
+function shadowParse(s: string, x: Ctx, max: number): unknown {
   const raw = s.trim()
   const named = own(SHADOW_NAMES, raw.toLowerCase())
   if (named !== undefined) return named ?? DROP
@@ -402,35 +402,51 @@ function shadowParse(s: string, x: Ctx): unknown {
     } else cur += ch
   }
   items.push(cur)
-  if (items.length > 1)
-    x.note(`${items.length} shadows; Culm takes one, the first was kept`)
-  const first = items[0]!.trim()
-  const toks = tokens(first)
+  if (items.length > max)
+    x.note(
+      max === 1
+        ? `${items.length} shadows; Culm takes one, the first was kept`
+        : `${items.length} shadows; Culm takes up to ${max}, the first ${max} were kept`,
+    )
   let inset = false
-  const nums: number[] = []
-  let c: string | undefined
-  for (const t of toks) {
-    if (t.toLowerCase() === 'inset') inset = true
-    else if (/^[+-]?(\d|\.\d)/.test(t)) {
-      const p = pxOf(t)
-      if (p === undefined) return DROP
-      nums.push(p)
-    } else {
-      c = colour(t)
-      if (c === undefined) return DROP
+  const layers: Obj[] = []
+  // one layer, or undefined when Culm cannot read it
+  const read = (item: string): Obj | undefined => {
+    const nums: number[] = []
+    let c: string | undefined
+    let ins = false
+    for (const t of tokens(item)) {
+      if (t.toLowerCase() === 'inset') ins = true
+      else if (/^[+-]?(\d|\.\d)/.test(t)) {
+        const p = pxOf(t)
+        if (p === undefined) return undefined
+        nums.push(p)
+      } else if ((c = colour(t)) === undefined) return undefined
+    }
+    if (nums.length < 2 || nums.length > 4) return undefined
+    inset ||= ins
+    const [sx, sy, blur = 0, spread = 0] = nums
+    return {
+      x: clampN(sx!, -100, 100),
+      y: clampN(sy!, -100, 100),
+      blur: clampN(blur, 0, 200),
+      spread: clampN(spread, -100, 100),
+      color: c ?? 'ink',
     }
   }
-  if (nums.length < 2 || nums.length > 4) return DROP
+  // an unreadable first layer drops the shadow, as when Culm took one; a later one is left out with a note
+  for (const [i, item] of items.slice(0, max).entries()) {
+    const layer = read(item.trim())
+    if (layer) layers.push(layer)
+    else if (!i) return DROP
+    else
+      x.note(
+        `shadow layer ${i + 1} ${quote(item.trim())} is not one Culm can read; left out`,
+      )
+  }
   if (inset)
     x.note('an inset shadow is not available; written as an outer shadow')
-  const [sx, sy, blur = 0, spread = 0] = nums
-  return {
-    x: clampN(sx!, -100, 100),
-    y: clampN(sy!, -100, 100),
-    blur: clampN(blur, 0, 200),
-    spread: clampN(spread, -100, 100),
-    color: c ?? 'ink',
-  }
+  return layers.length === 1 ? layers[0] : layers
 }
 
 const sizeOfDecl = (d: Obj): number => {
@@ -818,7 +834,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
     case 'shadow':
     case 'textShadow': {
       if (typeof v === 'string') {
-        const r = shadowParse(v, x)
+        const r = shadowParse(v, x, k === 'shadow' ? 4 : 1)
         if (r === DROP) {
           if (own(SHADOW_NAMES, v.trim().toLowerCase()) !== null)
             x.note(
@@ -829,6 +845,20 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         if (k === 'shadow' || typeof r === 'string') return r
         const o = r as Obj
         return { x: o.x, y: o.y, blur: o.blur, color: o.color }
+      }
+      if (k === 'shadow' && Array.isArray(v)) {
+        let changed = false
+        const out = v.map(el => {
+          if (isObj(el) && 'color' in el) {
+            const c = colour(el.color)
+            if (c !== undefined && c !== el.color) {
+              changed = true
+              return { ...el, color: c }
+            }
+          }
+          return el
+        })
+        return changed ? out : undefined
       }
       if (isObj(v) && 'color' in v) {
         const c = colour(v.color)

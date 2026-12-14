@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validateSite } from '../../src/validate/index.ts'
+import { strayPosts } from '../../src/validate/origins.ts'
 import type { Node } from '../../src/document/index.ts'
 import { comp, fs, n, put, reg } from './helpers.ts'
 
@@ -50,4 +51,108 @@ test('a field inside a component use counts in its form, and a checkbox in one i
   assert.deepEqual(named(one(field('t', text), field('b', tick))), ['b'])
   assert.deepEqual(named(one(field('c', tick), field('a', text))), ['u'])
   assert.deepEqual(named(one(field('c', tick))), [])
+})
+
+test('a post name a component use overrides counts in its form: the same name on two uses is refused', () => {
+  const part = comp('card', field('f', { label: 'F' }), { props: [] })
+  const use = (id: string, post: string) =>
+    n({
+      id,
+      kind: 'instance',
+      name: id,
+      slot: {},
+      component: 'card',
+      overrides: { f: { props: { post } } },
+    })
+  const doc = (a: string, b: string) => ({
+    ...put(form(use('u1', a), use('u2', b))),
+    components: [part],
+  })
+  const problems = (d: object) =>
+    validateSite(d as never, reg).map(p => [p.nodeId, p.path])
+  assert.deepEqual(problems(doc('a', 'b')), [])
+  assert.deepEqual(problems(doc('a', 'a')), [
+    ['u1', 'props.post'],
+    ['u2', 'props.post'],
+  ])
+})
+
+const STRAY = /only applies in a static form/
+const stray = (d: object) =>
+  validateSite(d as never, reg)
+    .filter(p => STRAY.test(p.message))
+    .map(p => [p.nodeId, p.path])
+
+test('a post name on a field in a live form, or in no form, is refused; in a static form it is accepted', () => {
+  const posted = field('a', { label: 'A', post: 'phone' })
+  assert.deepEqual(stray(put(form(posted))), [])
+  const live = {
+    ...form(posted),
+    live: { source: 'read', load: 'submit' },
+  } as Node
+  assert.deepEqual(
+    stray({
+      ...put(live),
+      backends: [{ name: 'api', url: 'https://api.example.com' }],
+      liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+    }),
+    [['a', 'props.post']],
+  )
+  // outside any form is refused already ("A field has to be inside a form"); the composed check agrees
+  const part = {
+    ...comp('card', field('f', { label: 'F', post: 'p' })),
+    props: [],
+  }
+  const use = n({
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'card',
+  })
+  const bare = { ...put(use), components: [part] }
+  assert.ok(
+    validateSite(bare as never, reg).some(p =>
+      /has to be inside a form/.test(p.message),
+    ),
+  )
+  assert.deepEqual(
+    strayPosts(bare as never, reg, 'home').map(w => w.id),
+    ['u'],
+  )
+  assert.deepEqual(stray({ ...put(form(use)), components: [part] }), [])
+})
+
+test('a post name the form uses itself, or one that shadows a member of the form element, is refused', () => {
+  const refused = (post: string) =>
+    validateSite(put(form(field('a', { label: 'A', post }))) as never, reg)
+      .filter(p => p.path === 'props.post')
+      .map(p => p.nodeId)
+  for (const post of [
+    'form',
+    'website',
+    'querySelector',
+    'tagName',
+    'checkVisibility',
+  ])
+    assert.deepEqual(refused(post), ['a'], post)
+  assert.deepEqual(refused('phone'), [])
+})
+
+test('a post name the form uses itself is refused when a component use sets it by an override too', () => {
+  const part = comp('card', field('f', { label: 'F' }), { props: [] })
+  const use = n({
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'card',
+    overrides: { f: { props: { post: 'website' } } },
+  })
+  const problems = validateSite(
+    { ...put(form(use)), components: [part] } as never,
+    reg,
+  ).filter(p => p.path === 'props.post')
+  assert.equal(problems.length, 1)
+  assert.match(problems[0]!.message, /cannot post under "website"/)
 })

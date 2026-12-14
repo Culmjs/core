@@ -292,6 +292,7 @@ export function checkComposedMotions(
   }
   for (const t of trees) {
     if (!hasMotion(t)) continue
+    const before = c.out.length
     const { tree, over } = composed(t)
     if (over) {
       add(
@@ -301,6 +302,7 @@ export function checkComposedMotions(
         'motion',
         'RESOURCE_LIMIT_EXCEEDED',
       )
+      c.site?.own?.(c.out, before, t.origRoot ?? t.root)
       continue
     }
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
@@ -382,5 +384,6 @@ export function checkComposedMotions(
         checkFollowMotion(w, m.steps, once)
       }
     })
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
 }

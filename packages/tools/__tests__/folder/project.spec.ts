@@ -35,6 +35,22 @@ test('links.file("loaf.svg") is "/assets/loaf.svg"', async () => {
   assert.equal(p.links.file('loaf.svg'), '/assets/loaf.svg')
 })
 
+test('links.file encodes each segment once and keeps pre-encoded ids', async () => {
+  const { file } = (await openProject(await copyFixture('site-basic'))).links
+  for (const [id, url] of [
+    ['hero#1.svg', '/assets/hero%231.svg'],
+    ['my pic.svg', '/assets/my%20pic.svg'],
+    ['café.svg', '/assets/caf%C3%A9.svg'],
+    ['100%.svg', '/assets/100%25.svg'],
+    ['my%20pic.svg', '/assets/my%20pic.svg'],
+    ['a%2520b.svg', '/assets/a%2520b.svg'],
+    ['a%3fb', '/assets/a%3Fb'],
+    ['gen/x.webp', '/assets/gen/x.webp'],
+    ['\ud800.svg', undefined],
+  ] as const)
+    assert.equal(file(id), url, id)
+})
+
 test('a piece linked outside the project is a located refusal through openProject', async () => {
   const dir = await copyFixture('site-basic')
   const outside = await mkdtemp(join(tmpdir(), 'culm-outside-'))
@@ -94,4 +110,63 @@ test('a caller that changes config.out, config.packages or loaded.files does not
   assert.equal(third.config.out, 'dist')
   assert.equal(third.config.packages, undefined)
   assert.deepEqual(third.loaded.files, files)
+})
+
+test('an asset address never leaves assets/: an empty, dot or dot-dot segment, plain or escaped, has no address', async () => {
+  const { assetUrl } = await import('../../src/shared.ts')
+  for (const id of [
+    '../culm-manifest.json',
+    '%2e%2e/culm-manifest.json',
+    'a/./b.svg',
+    'a//b.svg',
+    '',
+    'a%2fb.svg',
+    'a%5cb.svg',
+    'a%00.svg',
+  ])
+    assert.equal(assetUrl(id), undefined, id)
+  assert.equal(assetUrl('img/a b.svg'), '/assets/img/a%20b.svg')
+  assert.equal(assetUrl('a%2520b.svg'), '/assets/a%2520b.svg')
+  // mixed literal `%` and `%HH` falls back to encoding the raw segment; lone surrogates still return undefined
+  assert.equal(assetUrl('50%_off_%20.png'), '/assets/50%25_off_%2520.png')
+  assert.equal(assetUrl('\ud800%_off_%20.png'), undefined)
+
+  const { decodePathSegments } = await import('../../src/shared.ts')
+  assert.equal(
+    decodePathSegments('/assets/sub/a%20b.png'),
+    '/assets/sub/a b.png',
+  )
+  assert.equal(
+    decodePathSegments('/assets/50%25_off_%2520.png'),
+    '/assets/50%_off_%20.png',
+  )
+  for (const bad of [
+    '/assets/sub%2Fpic.png',
+    '/assets/sub%2fpic.png',
+    '/assets/sub%5Cpic.png',
+    '/assets/sub%5cpic.png',
+    '/assets/a%00b.png',
+    '/assets/%ZZ.png',
+  ])
+    assert.equal(decodePathSegments(bad), undefined, bad)
+})
+
+test('openProject bounds projectCache with LRU eviction and honours cache: false', async () => {
+  const firstDir = await copyFixture('site-basic')
+  const a1 = await openProject(firstDir)
+  const a2 = await openProject(firstDir)
+  assert.equal(a1.registry, a2.registry, 'second open is a cache hit')
+
+  const uncachedDir = await copyFixture('site-basic')
+  const u1 = await openProject(uncachedDir, { cache: false })
+  const u2 = await openProject(uncachedDir, { cache: false })
+  assert.notEqual(u1.registry, u2.registry, 'cache: false does not store entry')
+
+  // Opening 33 other folders evicts the oldest cached project (firstDir)
+  for (let i = 0; i < 33; i++) {
+    const d = await copyFixture('site-basic')
+    await openProject(d)
+  }
+  const a3 = await openProject(firstDir)
+  assert.notEqual(a1.registry, a3.registry, 'oldest entry evicted from cache')
 })

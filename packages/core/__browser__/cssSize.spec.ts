@@ -51,6 +51,26 @@ async function computedAll(
   }
 }
 
+/** A button with no link was beta.3's `a` with no `href` (a link colour, the text cursor, the body font, text left to right); it is a `<button>` now, with the text colour, a hand, the look's label font and centred lines. Its tag, colours, cursor, font family and text alignment are left out of both, and every other property must match. */
+const unpainted = (
+  now: Record<string, string>[],
+  was: Record<string, string>[],
+) =>
+  [now, was].map(page =>
+    page.map((el, i) =>
+      now[i][''].startsWith('BUTTON') && was[i][''].startsWith('A#')
+        ? Object.fromEntries(
+            Object.entries(el).filter(
+              ([k]) =>
+                !/^$|color|cursor|font-family|text-align|appearance|-webkit-text-fill|text-emphasis/.test(
+                  k,
+                ),
+            ),
+          )
+        : el,
+    ),
+  )
+
 test('every page draws as in beta.3', async () => {
   for (const [name, page] of Object.entries(PAGES)) {
     const open = 'open' in page ? page.open : undefined
@@ -64,7 +84,8 @@ test('every page draws as in beta.3', async () => {
           open,
         )
         assert.ok(was.length > 10, `${name}: the page holds elements`)
-        assert.deepEqual(now, was, `${name} at ${width} in ${scheme}`)
+        const [a, b] = unpainted(now, was)
+        assert.deepEqual(a, b, `${name} at ${width} in ${scheme}`)
       }
     }
   }

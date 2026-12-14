@@ -196,7 +196,7 @@ test('data-tf is on the firing node', () => {
     drawn(root, [plan('t', { node: 'out', fire: 'go', kind: 'trigger' })]),
   )
   assert.match(html, /<div data-t="t">/)
-  assert.match(html, /<a data-tf="t">Go<\/a>/)
+  assert.match(html, /<button data-tf="t" type="button">Go<\/button>/)
 })
 
 test('a plan whose element was not written is left out; none written gives undefined', () => {
@@ -305,7 +305,7 @@ test('with no marks given, an element is drawn as before', () => {
   const html = (extra: Partial<ElementCtx>) =>
     writeHtml(toElements(root, ctx({ islands, ...extra }))!)
   const before = html({})
-  for (const tag of ['<a>', '<form', 'data-i="counter"', '<ul', '<table'])
+  for (const tag of ['<button', '<form', 'data-i="counter"', '<ul', '<table'])
     assert.ok(before.includes(tag), `${tag} in ${before}`)
   assert.ok(!/data-tf?=/.test(before))
   assert.equal(html(toolMarks([])), before)

@@ -244,6 +244,12 @@ const container = (
   ...o,
 })
 
+/** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest; the compiler's `ROW_ATTR` marks these, and a test holds the two together. */
+export const ROW_FILLED: Readonly<Record<string, readonly string[]>> = {
+  image: ['src'],
+  button: ['label', 'link'],
+}
+
 /** Every other module reads what a kind allows from this one table. */
 export const KINDS: Record<CoreKind, KindSpec> = {
   free: container({
@@ -545,7 +551,17 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     },
     // Up to 4 shapes drawn behind the label (each `behind` at every layout).
     children: { min: 0, max: 4, kinds: ['shape'] },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, ...TEXT_FX],
+    styles: [
+      ...BOX,
+      'justify',
+      'align',
+      'gap',
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      ...TEXT_FX,
+    ],
     states: ['pressed', 'focus', 'current'],
     bindable: ['label', 'link', 'tag'],
     label: 'Button',
@@ -627,7 +643,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       drop: sel(['down', 'up']),
       // `foldOn: phone` folds the links behind a menu button on phone (it always renders the dropdown markup); from the tablet width up they show in a row
       foldOn: sel(['phone']),
-      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn`; a plain `as: dropdown` draws no glyph, so it keeps its label visible and ignores `toggle`
+      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn: 'phone'`; a plain `as: dropdown` draws no glyph, so a site that sets `toggle` there is refused (`validate/rows.ts`)
       toggle: sel(['icon', 'box', 'outline']),
     },
     styles: [...LAYOUT, ...BOX, ...TYPE, ...FX, ...TYPE_MORE, 'linkHover'],
@@ -677,6 +693,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       required: { type: 'switch' },
       // `key` names the field for a live node's `send` (a lower-case letter, then up to 31 letters or digits); `input` is the kind of input
       key: { type: 'text', maxLength: 32 },
+      // `post` is the name a static form sends the field under (same grammar); with none it sends `email`, `message`, `subject` or `name`
+      post: { type: 'text', maxLength: 32 },
       input: sel([
         'text',
         'email',

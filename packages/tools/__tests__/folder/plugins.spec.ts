@@ -17,6 +17,7 @@ import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { pluginLines } from '../../src/cli/print.ts'
 import { API_VERSION } from '@culmjs/core'
+import { LOOK } from '../../src/cli/blank.ts'
 
 const fixtureEsm = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -465,6 +466,35 @@ for (const [name, action] of [
   ['a choose with no options', '{ "do": "choose" }'],
   ['a show with no nodes', '{ "do": "show" }'],
   ['an unknown do', '{ "do": "fly" }'],
+  [
+    'a set path through __proto__',
+    '{ "do": "set", "path": "$root.__proto__.toString" }',
+  ],
+  [
+    'a set path through constructor.prototype',
+    '{ "do": "set", "path": "title.constructor.prototype.valueOf" }',
+  ],
+  [
+    'a set path writing identity field origin',
+    '{ "do": "set", "path": "$root.origin" }',
+  ],
+  [
+    'a set readWhen path through __proto__',
+    '{ "do": "set", "path": "title.props.runs.0.text", "readWhen": { "path": "title.__proto__.x", "is": 1 } }',
+  ],
+  [
+    'a choose write path through __proto__',
+    '{ "do": "choose", "default": "a", "options": { "a": { "write": { "$root.__proto__.x": 1 } } } }',
+  ],
+  [
+    'a choose remove path through constructor',
+    '{ "do": "choose", "default": "a", "options": { "a": { "remove": ["$root.constructor.prototype.toString"] } } }',
+  ],
+  ['a show node named __proto__', '{ "do": "show", "nodes": ["__proto__"] }'],
+  [
+    'a filter list through prototype',
+    '{ "do": "filter", "list": "list.prototype", "field": "k" }',
+  ],
 ] as const)
   test(`a setting action that is ${name} is a located problem and the file is skipped alone`, async () => {
     const r = await loadPlugins(
@@ -480,6 +510,25 @@ for (const [name, action] of [
     assert.equal(mine[0]!.code, 'INVALID_DOCUMENT')
     assert.equal(mine[0]!.line, 5)
     assert.match(mine[0]!.message, /action/)
+    assert.equal(r.registry.block('bad'), undefined)
+    assert.ok(r.registry.block('note'))
+  })
+
+for (const badKey of ['__proto__', 'constructor', 'prototype'])
+  test(`a block setting with reserved key "${badKey}" is refused and the file is skipped alone`, async () => {
+    const r = await loadPlugins(
+      '/nowhere',
+      files({
+        'culm.json': '{}',
+        'blocks/note.json': JSON.stringify(block),
+        'blocks/bad.json': `{\n"id": "bad", "version": 1, "name": "B", "category": "c",\n"looks": ${JSON.stringify(block.looks)},\n"settings": [\n{ "key": "${badKey}", "label": "L", "type": "text", "actions": [] }\n]\n}`,
+      }),
+    )
+    const mine = r.problems.filter(p => p.file === 'blocks/bad.json')
+    assert.equal(mine.length, 1, JSON.stringify(r.problems))
+    assert.equal(mine[0]!.code, 'INVALID_DOCUMENT')
+    assert.equal(mine[0]!.line, 5)
+    assert.match(mine[0]!.message, /key/)
     assert.equal(r.registry.block('bad'), undefined)
     assert.ok(r.registry.block('note'))
   })
@@ -953,20 +1002,24 @@ test('limits.depth and limits.appScripts reach the registry; a value out of rang
     const mixed = await read('{ "css": 20000, "depth": 12 }')
     assert.deepEqual(mixed.problems, [])
     assert.deepEqual(mixed.config.limits, { css: 20000 })
-    assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12000 })
-    for (const [text, key, from, to] of [
-      ['{ "depth": 33 }', 'depth', 12, 32],
-      ['{ "depth": 11 }', 'depth', 12, 32],
-      ['{ "depth": 12.5 }', 'depth', 12, 32],
-      ['{ "depth": "18" }', 'depth', 12, 32],
-      ['{ "appScripts": 50000 }', 'appScripts', 12000, 48000],
-      ['{ "appScripts": 11999 }', 'appScripts', 12000, 48000],
+    assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12073 })
+    const raise = (from: number) =>
+      `A limit can only be raised: raise it to at least ${from} or remove it.`
+    const inRange = 'Use a whole number in that range or remove it.'
+    for (const [text, key, from, to, then] of [
+      ['{ "depth": 33 }', 'depth', 12, 32, inRange],
+      ['{ "depth": 11 }', 'depth', 12, 32, raise(12)],
+      ['{ "depth": 12.5 }', 'depth', 12, 32, inRange],
+      ['{ "depth": "18" }', 'depth', 12, 32, inRange],
+      ['{ "appScripts": 50000 }', 'appScripts', 12073, 48000, inRange],
+      ['{ "appScripts": 12072 }', 'appScripts', 12073, 48000, raise(12073)],
+      ['{ "appScripts": 12000 }', 'appScripts', 12073, 48000, raise(12073)],
     ] as const) {
       const r = await read(text)
       assert.equal(r.problems.length, 1, text)
       assert.equal(
         r.problems[0]!.message,
-        `limits.${key} must be a whole number from ${from} to ${to}.`,
+        `limits.${key} must be a whole number from ${from} to ${to}. ${then}`,
       )
       assert.equal(r.problems[0]!.code, 'INVALID_DOCUMENT')
       assert.equal(r.problems[0]!.line, 1, text)
@@ -1016,6 +1069,7 @@ test('favicon is a file under assets/ ending in .ico, .svg or .png; anything els
       '"//example.com/assets/favicon.ico"',
       '"assets/favicon.gif"',
       '"assets/favicon.ico?v=2"',
+      '"assets/fav\\u007ficon.ico"',
       '"assets/"',
       '5',
       'true',
@@ -1031,4 +1085,340 @@ test('favicon is a file under assets/ ending in .ico, .svg or .png; anything els
   } finally {
     rmSync(dir, { recursive: true })
   }
+})
+
+test("a code plug-in's allow, styles and looks reach the registry through the loader", async () => {
+  const kitLook = {
+    ...LOOK,
+    id: 'kit-slate',
+    name: 'Slate',
+    styles: {
+      colors: [{ id: 'kit-border', value: '#e4e4e7', darkValue: '#27272a' }],
+    },
+  }
+  const plugin = {
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [{ ...block, id: 'kit.note' }],
+    styles: {
+      namespace: 'kit',
+      colors: [
+        {
+          id: 'kit-border',
+          name: 'Border',
+          value: '#e5e5e5',
+          darkValue: '#262626',
+        },
+      ],
+    },
+    looks: [kitLook],
+    allow: [{ rule: 'tap-target' }, { rule: 'overflow', block: 'kit.note' }],
+  }
+  const dir = project({ kit: `export default ${JSON.stringify(plugin)}` })
+  try {
+    const r = await loadPlugins(
+      dir,
+      files({ 'culm.json': '{ "plugins": ["kit"] }' }),
+    )
+    assert.deepEqual(r.problems, [])
+    assert.deepEqual(
+      r.registry.styles().colors.map(c => c.id),
+      ['kit-border'],
+    )
+    assert.deepEqual(
+      r.registry.looks().map(l => l.id),
+      ['kit-slate'],
+    )
+    assert.equal(r.registry.pluginOf('kit.note'), 'kit')
+    assert.deepEqual(r.registry.allowed('kit.note'), plugin.allow)
+    // a refused allow refuses the plug-in whole, with the registry's words
+    const bad = project({
+      kit: `export default ${JSON.stringify({ ...plugin, allow: [{ rule: 'invalid' }] })}`,
+    })
+    try {
+      const b = await loadPlugins(
+        bad,
+        files({ 'culm.json': '{ "plugins": ["kit"] }' }),
+      )
+      assert.match(b.problems[0]!.message, /class 1 rule/)
+      assert.deepEqual(b.registry.plugins(), [{ name: 'local', version: 1 }])
+    } finally {
+      rmSync(bad, { recursive: true })
+    }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+// culm.json `analytics` and `head` (beta.9 Task 9.15): every key and value is judged, none is dropped
+const readTrackers = async (json: unknown) => {
+  const dir = project()
+  try {
+    const r = await loadPlugins(
+      dir,
+      files({
+        'culm.json': JSON.stringify({ plugins: [], ...(json as object) }),
+      }),
+    )
+    return { config: r.config, problems: r.problems }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+}
+
+test('analytics is read whole, with the documented defaults, and head becomes meta tags', async () => {
+  const uuid = '123e4567-e89b-42d3-a456-426614174000'
+  const r = await readTrackers({
+    analytics: {
+      plausible: { domain: 'example.com' },
+      umami: { website: uuid },
+      vendors: {
+        ga4: 'G-ABC1234567',
+        gtm: 'GTM-ABCD123',
+        metaPixel: '123456789012345',
+        fathom: 'ABCDEFGH',
+        cloudflare: 'a'.repeat(32),
+      },
+      widenPolicy: true,
+    },
+    head: [
+      { meta: { name: 'google-site-verification', content: 'abc123' } },
+      { meta: { name: 'p:domain_verify', content: 'zz' } },
+    ],
+  })
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.config.analytics, {
+    plausible: { domain: 'example.com', api: 'https://plausible.io' },
+    umami: {
+      website: uuid,
+      api: 'https://gateway.umami.is',
+      path: '/api/send',
+    },
+    vendors: {
+      ga4: 'G-ABC1234567',
+      gtm: 'GTM-ABCD123',
+      metaPixel: '123456789012345',
+      fathom: 'ABCDEFGH',
+      cloudflare: 'a'.repeat(32),
+    },
+    widenPolicy: true,
+    consent: 'ask',
+  })
+  assert.deepEqual(r.config.head, [
+    {
+      tag: 'meta',
+      attrs: { name: 'google-site-verification', content: 'abc123' },
+    },
+    { tag: 'meta', attrs: { name: 'p:domain_verify', content: 'zz' } },
+  ])
+  const own = await readTrackers({
+    analytics: {
+      plausible: { domain: 'example.com', api: 'http://localhost:8000' },
+      umami: { website: uuid, api: 'https://u.example.com', path: '/a/b-c' },
+      consent: 'none',
+    },
+  })
+  assert.deepEqual(own.problems, [])
+  assert.deepEqual(own.config.analytics, {
+    plausible: { domain: 'example.com', api: 'http://localhost:8000' },
+    umami: { website: uuid, api: 'https://u.example.com', path: '/a/b-c' },
+    consent: 'none',
+  })
+  // nothing set: nothing carried
+  const none = await readTrackers({ analytics: {}, head: [] })
+  assert.deepEqual(none.problems, [])
+  assert.equal(none.config.analytics, undefined)
+  assert.equal(none.config.head, undefined)
+})
+
+test('every ID pattern is held, and each refusal is a sentence at the located key', async () => {
+  const bad: [string[], unknown, string][] = [
+    [['vendors', 'ga4'], 'UA-12345-1', 'analytics.vendors.ga4'],
+    [['vendors', 'ga4'], 'g-abcd1234', 'analytics.vendors.ga4'],
+    [['vendors', 'ga4'], 'G-AB', 'analytics.vendors.ga4'],
+    [['vendors', 'gtm'], 'GTM-', 'analytics.vendors.gtm'],
+    [['vendors', 'gtm'], 'G-ABCD1234', 'analytics.vendors.gtm'],
+    [['vendors', 'metaPixel'], '12345', 'analytics.vendors.metaPixel'],
+    [['vendors', 'metaPixel'], 1234567890, 'analytics.vendors.metaPixel'],
+    [['vendors', 'metaPixel'], '12ab56', 'analytics.vendors.metaPixel'],
+    [['vendors', 'fathom'], 'abcdefgh', 'analytics.vendors.fathom'],
+    [['vendors', 'fathom'], 'ABC', 'analytics.vendors.fathom'],
+    [['vendors', 'cloudflare'], 'a'.repeat(31), 'analytics.vendors.cloudflare'],
+    [['vendors', 'cloudflare'], 'A'.repeat(32), 'analytics.vendors.cloudflare'],
+    [['umami', 'website'], 'not-a-uuid', 'analytics.umami.website'],
+    [
+      ['plausible', 'domain'],
+      'https://example.com',
+      'analytics.plausible.domain',
+    ],
+    [['plausible', 'domain'], 'Example.com/path', 'analytics.plausible.domain'],
+    [['plausible', 'domain'], '', 'analytics.plausible.domain'],
+    [['plausible', 'api'], 'http://example.com', 'analytics.plausible.api'],
+    [
+      ['plausible', 'api'],
+      'https://stats.example.com/',
+      'analytics.plausible.api',
+    ],
+    [
+      ['plausible', 'api'],
+      'https://stats.example.com/x',
+      'analytics.plausible.api',
+    ],
+    [['plausible', 'api'], 'https://*.example.com', 'analytics.plausible.api'],
+    // beta.9 Task 9.15 review: the one http host is exactly "localhost"; the URL parser must give the text back as written,
+    // so a look-alike, a user-info form and a default port are all refused
+    [
+      ['plausible', 'api'],
+      'http://localhost.evil.com',
+      'analytics.plausible.api',
+    ],
+    [['plausible', 'api'], 'http://localhost@x', 'analytics.plausible.api'],
+    [['plausible', 'api'], 'https://host:443', 'analytics.plausible.api'],
+    [['umami', 'api'], 'http://localhost.evil.com', 'analytics.umami.api'],
+    [['umami', 'api'], 'http://localhost@x', 'analytics.umami.api'],
+    [['umami', 'api'], 'https://host:443', 'analytics.umami.api'],
+    [['umami', 'api'], 'ftp://u.example.com', 'analytics.umami.api'],
+    [['umami', 'path'], 'api/send', 'analytics.umami.path'],
+    [['umami', 'path'], '/api//send', 'analytics.umami.path'],
+    [['umami', 'path'], '/api/send?x=1', 'analytics.umami.path'],
+    [['umami', 'path'], '/' + 'a'.repeat(64), 'analytics.umami.path'],
+    [['consent'], 'yes', 'analytics.consent'],
+    [['consent'], true, 'analytics.consent'],
+    [['widenPolicy'], 'yes', 'analytics.widenPolicy'],
+  ]
+  const uuid = '123e4567-e89b-42d3-a456-426614174000'
+  for (const [path, value, key] of bad) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const analytics: Record<string, any> = {
+      umami: { website: uuid },
+      plausible: { domain: 'example.com' },
+      widenPolicy: true,
+    }
+    let at = analytics
+    for (const k of path.slice(0, -1)) at = at[k] ??= {}
+    at[path.at(-1)!] = value
+    const r = await readTrackers({ analytics })
+    assert.equal(r.problems.length, 1, `${key}=${JSON.stringify(value)}`)
+    const p = r.problems[0]!
+    assert.equal(p.file, 'culm.json')
+    assert.ok(p.line, `${key} is located`)
+    assert.ok(p.message.includes(key), p.message)
+    assert.match(p.message, /^["A-Z].*[.]$/s, p.message)
+    assert.equal(r.config.analytics, undefined, key)
+  }
+  // the edges that are accepted
+  for (const analytics of [
+    { vendors: { ga4: 'G-ABCD' }, widenPolicy: true },
+    { vendors: { gtm: 'GTM-ABCDEFGHIJKL' }, widenPolicy: true },
+    { vendors: { metaPixel: '123456' }, widenPolicy: true },
+    { vendors: { fathom: 'ABCD' }, widenPolicy: true },
+    { plausible: { domain: 'localhost' } },
+    { plausible: { domain: 'a.b-c.example.co.uk', api: 'http://localhost' } },
+  ])
+    assert.deepEqual(
+      (await readTrackers({ analytics })).problems,
+      [],
+      JSON.stringify(analytics),
+    )
+})
+
+test('analytics judges every key: an unknown key, a wrong shape and a vendors list without widenPolicy are located problems', async () => {
+  const cases: [unknown, string][] = [
+    [{ analytics: [] }, 'analytics'],
+    [{ analytics: { gtag: {} } }, 'analytics.gtag'],
+    [
+      { analytics: { plausible: { domain: 'a.com', site: 'x' } } },
+      'analytics.plausible.site',
+    ],
+    [{ analytics: { plausible: {} } }, 'analytics.plausible.domain'],
+    [{ analytics: { plausible: 'a.com' } }, 'analytics.plausible'],
+    [
+      { analytics: { umami: { api: 'https://u.example.com' } } },
+      'analytics.umami.website',
+    ],
+    [
+      {
+        analytics: {
+          umami: { website: '123e4567-e89b-42d3-a456-426614174000', extra: 1 },
+        },
+      },
+      'analytics.umami.extra',
+    ],
+    [
+      { analytics: { vendors: { hotjar: 'x' }, widenPolicy: true } },
+      'analytics.vendors.hotjar',
+    ],
+    [{ analytics: { vendors: [] } }, 'analytics.vendors'],
+    [{ analytics: { vendors: { ga4: 'G-ABCD1234' } } }, 'analytics.vendors'],
+    [
+      { analytics: { vendors: { ga4: 'G-ABCD1234' }, widenPolicy: false } },
+      'analytics.vendors',
+    ],
+  ]
+  for (const [json, key] of cases) {
+    const r = await readTrackers(json)
+    assert.equal(r.problems.length, 1, JSON.stringify(json))
+    assert.ok(r.problems[0]!.line, key)
+    assert.ok(r.problems[0]!.message.includes(key), r.problems[0]!.message)
+    assert.equal(r.problems[0]!.file, 'culm.json')
+  }
+  // the opt-in says what it does and what to write
+  const open = await readTrackers({
+    analytics: { vendors: { ga4: 'G-ABCD1234' } },
+  })
+  assert.match(open.problems[0]!.message, /widenPolicy/)
+  assert.match(open.problems[0]!.message, /remove/i)
+})
+
+test('head takes meta tags only: a link, a script, an unknown key or a wrong shape is refused with a sentence at its place', async () => {
+  const cases: [unknown, string][] = [
+    [{ head: {} }, 'head'],
+    [{ head: ['x'] }, 'head[0]'],
+    [
+      { head: [{ link: { rel: 'canonical', href: 'https://a.com/' } }] },
+      'head[0].link',
+    ],
+    [{ head: [{ script: { src: 'https://a.com/x.js' } }] }, 'head[0].script'],
+    [
+      { head: [{ meta: { name: 'a', content: 'b' }, link: {} }] },
+      'head[0].link',
+    ],
+    [{ head: [{}] }, 'head[0].meta'],
+    [{ head: [{ meta: 'x' }] }, 'head[0].meta'],
+    [{ head: [{ meta: { name: 'a' } }] }, 'head[0].meta.content'],
+    [{ head: [{ meta: { content: 'a' } }] }, 'head[0].meta.name'],
+    [
+      {
+        head: [{ meta: { name: 'a', content: 'b', 'http-equiv': 'refresh' } }],
+      },
+      'head[0].meta.http-equiv',
+    ],
+    [
+      { head: [{ meta: { name: 'Viewport', content: 'width=1' } }] },
+      'head[0].meta.name',
+    ],
+    [
+      { head: [{ meta: { name: 'viewport', content: 'x' } }] },
+      'head[0].meta.name',
+    ],
+    [{ head: [{ meta: { name: 'a', content: 5 } }] }, 'head[0].meta.content'],
+    [{ head: [{ meta: { name: 'a b', content: 'x' } }] }, 'head[0].meta.name'],
+    [
+      { head: [{ meta: { name: 'a', content: 'x\ny' } }] },
+      'head[0].meta.content',
+    ],
+  ]
+  for (const [json, key] of cases) {
+    const r = await readTrackers(json)
+    assert.equal(r.problems.length, 1, JSON.stringify(json))
+    assert.ok(r.problems[0]!.line, key)
+    assert.ok(r.problems[0]!.message.includes(key), r.problems[0]!.message)
+    assert.match(r.problems[0]!.message, /^["A-Z].*[.]$/s)
+    assert.equal(r.config.head, undefined)
+  }
+  const link = await readTrackers({ head: [{ link: { rel: 'canonical' } }] })
+  assert.match(link.problems[0]!.message, /only a "meta"/)
 })

@@ -57,37 +57,39 @@ function gpuIdentity(doc: SiteDocument, registry: Registry) {
 
 /**
  * Every island the document draws, whole (its module text included), by name: a changed module is another build. Undefined when the site draws none.
- * A component use can set a part to another island (`overrides`, `set`), which the nodes alone do not name, so when the document holds an island and
- * a component use, every registered island counts: an unused one moving the identity of such a site is the price of never missing a used one.
+ * An island is named by a node, by an instance's `overrides`, or by a component's variant patches; those are all the ways a document can name one.
  */
 function islandIdentity(doc: SiteDocument, registry: Registry) {
   const names = new Set<string>()
   const seen = new Set<unknown>()
-  let uses = false
-  let hasIsland = false
+  const named = (o: { props?: Record<string, unknown> } | undefined) => {
+    if (typeof o?.props?.island === 'string') names.add(o.props.island)
+  }
   function walk(node: Node | undefined) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
-    if (node.kind === 'instance') uses = true
-    if (node.kind === 'island') {
-      hasIsland = true
-      if (typeof node.props?.island === 'string') names.add(node.props.island)
-    }
+    if (node.kind === 'island') named(node)
+    if (node.kind === 'instance')
+      for (const o of Object.values(node.overrides ?? {})) named(o)
     if (Array.isArray(node.children)) for (const c of node.children) walk(c)
   }
   for (const p of doc.pages ?? []) walk(p?.root)
   walk(doc.header)
   walk(doc.footer)
-  for (const c of Object.values(doc.components ?? {})) walk(c?.root)
+  for (const c of Object.values(doc.components ?? {})) {
+    walk(c?.root)
+    for (const v of c?.variants ?? [])
+      for (const o of Object.values(v?.patch ?? {})) named(o)
+  }
   const used = registry
     .islands()
-    .filter(i => (hasIsland && uses) || names.has(i.name))
+    .filter(i => names.has(i.name))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   return used.length ? used : undefined
 }
 
 /** The framework version; a test holds it equal to the version in package.json. */
-export const FRAMEWORK_VERSION = '0.0.1-beta.8'
+export const FRAMEWORK_VERSION = '0.0.1-beta.9'
 
 /**
  * One SHA-256 (lower-case hex) over the document, the rows and values, the framework version, the digest of the shipped scripts, every plug-in's name and version in name order, and the
@@ -105,6 +107,8 @@ export async function buildIdentity(
   registry: Registry,
   files?: readonly { path: string; sha256: string }[],
   scriptsDigest: string = SCRIPTS_DIGEST,
+  /** compile options from outside the document that change what is served (a folder's `analytics` and `head`); none or empty keeps the identity */
+  options?: object,
 ): Promise<string> {
   const plugins = registry.plugins().map(p => [p.name, p.version])
   const sorted = files
@@ -118,6 +122,8 @@ export async function buildIdentity(
   const tool = doc.agents?.tools === true ? registry.toolScript() : undefined
   let text: string
   try {
+    const opts =
+      options && canonicalJson(options) !== '{}' ? options : undefined
     text = canonicalJson([
       doc,
       data.rows,
@@ -129,6 +135,7 @@ export async function buildIdentity(
       ...(gpu ? [gpu] : []),
       ...(islands ? [['islands', islands]] : []),
       ...(tool ? [['toolScript', tool.plugin, tool.integrity]] : []),
+      ...(opts ? [['options', opts]] : []),
     ])
   } catch {
     throw new Error(

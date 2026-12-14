@@ -215,6 +215,117 @@ test('the compact write lists the site op; --full does not', async () => {
   assert.ok(!(await ops(false)).includes('site'))
 })
 
+test('describe also lists plug-in looks by id and name, in both profiles; with none it says nothing of looks', async () => {
+  const registry = kitRegistry()
+  registry.use({
+    name: 'themes',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-border', name: 'Border', value: '#e5e5e5' }],
+    },
+    looks: [
+      {
+        ...LOOK,
+        id: 'kit-slate',
+        name: 'Slate',
+        styles: { colors: [{ id: 'kit-border', value: '#e4e4e7' }] },
+      },
+    ],
+  })
+  for (const jsonOps of [false, true]) {
+    const { call } = await connect(base(), { registry, jsonOps })
+    const d = await call('describe')
+    assert.deepEqual(d.json.looks, [{ id: 'kit-slate', name: 'Slate' }])
+    const none = await (await connect(base(), { jsonOps })).call('describe')
+    assert.ok(!('looks' in none.json))
+  }
+})
+
+test('on the default compact profile an agent lists a plug-in look, reads it, and switches looks end to end with theme', async () => {
+  const kit = (id: string, name: string, more: object, v: string) => ({
+    ...LOOK,
+    id,
+    name,
+    ...more,
+    styles: {
+      colors: [{ id: 'kit-border', value: `#${v.repeat(6)}` as `#${string}` }],
+    },
+  })
+  const slate = kit(
+    'kit-slate',
+    'Slate',
+    { accent: '#cc3300', texture: 'dots' },
+    'e',
+  )
+  const rose = kit('kit-rose', 'Rose', { corners: 12 }, 'd')
+  const registry = kitRegistry()
+  registry.use({
+    name: 'themes',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-border', name: 'Border', value: '#aaaaaa' }],
+    },
+    looks: [slate, rose],
+  })
+  const { call, store } = await connect(base(), { registry, jsonOps: true })
+  const d = await call('describe')
+  assert.deepEqual(d.json.looks, [
+    { id: 'kit-slate', name: 'Slate' },
+    { id: 'kit-rose', name: 'Rose' },
+  ])
+  const one = await call('describe', { look: 'kit-slate' })
+  assert.deepEqual(one.json.look, slate)
+  const bad = await call('describe', { look: 'nope' })
+  assert.equal(bad.error, true)
+  assert.match(bad.json.problems[0].message, /Choose kit-slate, kit-rose/)
+  const look = async () => {
+    const h = await store.head('s')
+    if (!('doc' in h)) throw new Error('no site')
+    return h.doc.look
+  }
+  let revision = d.json.revision
+  for (const picked of [slate, rose]) {
+    const got = (await call('describe', { look: picked.id })).json.look
+    const w = await call('write', {
+      baseRevision: revision,
+      ops: [{ op: 'theme', value: got }],
+    })
+    assert.equal(w.error, false, JSON.stringify(w.json))
+    revision = w.json.revision
+    // the whole look: nothing of the one before (accent, texture, its colours) stays
+    assert.deepEqual(await look(), picked)
+  }
+})
+
+test('a full look that no plug-in ships, sent as theme, still merges: the optional tokens it leaves out stay', async () => {
+  const doc = base()
+  doc.look = { ...LOOK, accent: '#cc3300', texture: 'dots' }
+  const { call, store } = await connect(doc, { jsonOps: true })
+  const { revision } = (await call('describe')).json
+  const w = await call('write', {
+    baseRevision: revision,
+    ops: [{ op: 'theme', value: { ...LOOK, id: 'mine', brand: '#224488' } }],
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  const h = await store.head('s')
+  if (!('doc' in h)) throw new Error('no site')
+  assert.deepEqual(h.doc.look, {
+    ...LOOK,
+    id: 'mine',
+    brand: '#224488',
+    accent: '#cc3300',
+    texture: 'dots',
+  })
+})
+
 test('describe states the registry depth and appScripts ceilings', async () => {
   const at = async (limits?: { depth: number; appScripts: number }) => {
     const { call } = await connect(base(), {
@@ -229,7 +340,7 @@ test('describe states the registry depth and appScripts ceilings', async () => {
   const plain = await at()
   assert.deepEqual(
     [plain.page.depth, plain.page.appScripts, plain.treeDepth],
-    [12, 12000, 12],
+    [12, 12073, 12],
   )
 })
 
@@ -401,6 +512,10 @@ test('a refused batch is a result with isError, not a protocol error', async () 
   const stale = await call('plan', { baseRevision: 5, ops: [] })
   assert.equal(stale.error, true)
   assert.equal(stale.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.equal(
+    stale.json.problems[0].message,
+    'The site is at revision 0, not 5. Nothing was checked; read it again (describe or find), then send the plan from revision 0.',
+  )
   const unknown = await call('nonesuch')
   assert.equal(unknown.error, true)
 })
@@ -919,7 +1034,7 @@ test('the catalogue description lists guide first', async () => {
   const t = (await client.listTools()).tools.find(x => x.name === 'catalogue')!
   assert.match(
     t.description!,
-    /what: guide \| kinds \| operations \| recipes \| blocks \| sources \| effects/,
+    /what: guide \| kinds \| operations \| recipes \| blocks \| sources \| effects \| looks/,
   )
   const what = (t.inputSchema.properties as { what: { enum: string[] } }).what
   assert.deepEqual(what.enum, [
@@ -930,6 +1045,7 @@ test('the catalogue description lists guide first', async () => {
     'blocks',
     'sources',
     'effects',
+    'looks',
   ])
 })
 
@@ -1181,7 +1297,7 @@ const calmBrowser = () => {
   } as never
 }
 
-// site-basic's home page is 2,945 B of CSS, its menu page 2,842 B and its about page less: 2944 puts one page over, and only that one
+// site-basic's home page is 2,945 B of CSS counted against the limit (3,145 B with the 200 B skip link rule, which the limit does not count), its menu page 2,842 B and its about page less: 2944 puts one page over, and only that one
 test('lowering the CSS limit marks one finding new and raising it back marks it fixed', async () => {
   const dir = await copyFixture('site-basic')
   const open = async () =>
@@ -1543,6 +1659,7 @@ test("a hand edit recorded by another session's commit still needs a read in thi
   const blind = await a('write', edit2(n + 1, 'A'))
   assert.equal(blind.error, true, JSON.stringify(blind.json))
   assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(blind.json.problems[0].message, /changed outside this session/)
   assert.match(readFileSync(file, 'utf8'), /By hand/)
   assert.equal((await a('describe')).json.revision, n + 1)
   const ok = await a('write', edit2(n + 1, 'A'))
@@ -1689,4 +1806,148 @@ test('measure hashes the build files of the document the session holds, not one 
   await call('measure', {})
   assert.equal(seen.length, 1)
   assert.match(JSON.stringify(seen[0]), /"Measured"/)
+})
+
+test('compact ordered write stores the actual committed revision in its replay receipt after an undone hand edit', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const r0 = (await call('describe')).json.revision as number
+  // first commit creates .culm/head at rev = r0 + 1
+  const w1 = await call('write', {
+    baseRevision: r0,
+    page: 'home',
+    key: 'init',
+    ops: [{ op: 'insert', node: { kind: 'text', id: 'seed', text: 'Seed' } }],
+  })
+  assert.equal(w1.error, false, JSON.stringify(w1.json))
+  const headRev = w1.json.revision as number
+  // observe a hand edit (head names headRev + 1 and advances store.last), then revert the hand edit back to headRev
+  const homePath = join(dir, 'pages/home.json')
+  const savedHome = readFileSync(homePath, 'utf8')
+  writeFileSync(homePath, savedHome.replace('Seed', 'HandEdited'))
+  const edited = await call('describe')
+  assert.equal(edited.error, false)
+  assert.equal(edited.json.revision, headRev + 1)
+  writeFileSync(homePath, savedHome)
+  const reverted = await call('describe')
+  assert.equal(reverted.error, false)
+  assert.equal(reverted.json.revision, headRev)
+  // commit assigns Math.max(headRev, headRev + 1) + 1 = headRev + 2; receipt and replay must report headRev + 2
+  const w2 = await call('write', {
+    baseRevision: headRev,
+    page: 'home',
+    key: 'after-revert',
+    read: true,
+    ops: [{ op: 'update', id: 'seed', text: 'After' }],
+  })
+  assert.equal(w2.error, false, JSON.stringify(w2.json))
+  assert.equal(w2.json.revision, headRev + 2)
+  assert.ok(w2.json.read && !w2.json.read.error, JSON.stringify(w2.json))
+  // replaying the same key returns the exact same actual revision
+  const replay = await call('write', {
+    baseRevision: headRev,
+    page: 'home',
+    key: 'after-revert',
+    ops: [{ op: 'update', id: 'seed', text: 'After' }],
+  })
+  assert.equal(replay.error, false, JSON.stringify(replay.json))
+  assert.equal(replay.json.revision, headRev + 2)
+  // a follow-up write from the reported revision succeeds
+  const w3 = await call('write', {
+    baseRevision: headRev + 2,
+    page: 'home',
+    key: 'next-ok',
+    ops: [{ op: 'update', id: 'seed', text: 'Final' }],
+  })
+  assert.equal(w3.error, false, JSON.stringify(w3.json))
+  assert.equal(w3.json.revision, headRev + 3)
+})
+
+test('compact limits write rejects unknown extra keys and honours key for idempotent replay and conflict detection', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const r0 = (await call('describe')).json.revision as number
+  const before = readFileSync(join(dir, 'culm.json'), 'utf8')
+  // unknown extra keys on a limits write are rejected
+  const extra = await call('write', {
+    baseRevision: r0,
+    ops: [{ op: 'limits', css: 24000 }],
+    jsx: '<Text>Ignored</Text>',
+    bogus: 1,
+  })
+  assert.equal(extra.error, true, JSON.stringify(extra.json))
+  assert.equal(extra.json.problems[0].code, 'INVALID_OPERATION')
+  assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), before)
+
+  // limits write with key commits once
+  const first = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const r1 = first.json.revision as number
+  assert.equal(first.json.cut, false)
+  assert.deepEqual(first.json.limits, { css: 24000 })
+
+  // repeating the exact same key and payload replays r1 with the exact same shape (including cut: false) without advancing the revision
+  const replayed = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(replayed.error, false, JSON.stringify(replayed.json))
+  assert.deepEqual(replayed.json, first.json)
+  assert.equal(replayed.json.cut, false)
+  assert.equal(replayed.json.revision, r1)
+  assert.deepEqual(replayed.json.limits, { css: 24000 })
+  assert.equal((await call('describe')).json.revision, r1)
+
+  // a damaged stored limits receipt missing `cut` is refused by replayReceipt
+  const recFile = join(dir, '.culm', 'revisions', `${r1}.json`)
+  const rec = JSON.parse(readFileSync(recFile, 'utf8')) as {
+    receipt?: { identity: string; text: string }
+  }
+  assert.ok(rec.receipt)
+  const savedText = rec.receipt.text
+  rec.receipt.text = JSON.stringify({ revision: r1, limits: { css: 24000 } })
+  writeFileSync(recFile, JSON.stringify(rec))
+  const damaged = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(damaged.error, true)
+  assert.equal(damaged.json.problems[0].code, 'INVALID_DOCUMENT')
+  rec.receipt.text = savedText
+  writeFileSync(recFile, JSON.stringify(rec))
+
+  // reusing the same key with a different css ceiling is KEY_CONFLICT
+  const conflict = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 30000 }],
+  })
+  assert.equal(conflict.error, true)
+  assert.equal(conflict.json.problems[0].code, 'KEY_CONFLICT')
+
+  // reusing the same key on a regular write is also KEY_CONFLICT
+  const crossConflict = await call('write', {
+    baseRevision: r1,
+    key: 'lim-key',
+    page: 'home',
+    ops: [{ op: 'insert', node: { kind: 'text', id: 'x', text: 'X' } }],
+  })
+  assert.equal(crossConflict.error, true)
+  assert.equal(crossConflict.json.problems[0].code, 'KEY_CONFLICT')
 })

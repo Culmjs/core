@@ -1,5 +1,10 @@
 import { hint, PROPS, SPACE_STEPS, STYLE_ID_RE } from './decl.ts'
-import { type Decl, type Look, type SiteStyles } from '../document/index.ts'
+import {
+  type Decl,
+  type Look,
+  type SiteShadowValue,
+  type SiteStyles,
+} from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 
 /** The paragraph text styles the Studio offered before site styles; Lead, Body, Eyebrow and Muted keep these values. */
@@ -79,8 +84,11 @@ const TEXT_KEYS = [
 ] as const
 const MAX_EACH = 32
 
-/** Save check for a site's own styles: ids match the safe grammar and are unique, and every value passes the same checks a style field does. */
-export function checkSiteStyles(v: unknown): {
+/** Save check for a site's own styles: ids match the safe grammar and are unique, and every value passes the same checks a style field does. `extraColors` are additional colour ids (e.g. a registry's plug-in colours) that site shadows and text styles may reference. */
+export function checkSiteStyles(
+  v: unknown,
+  extraColors?: ReadonlySet<string>,
+): {
   styles?: SiteStyles
   problems: string[]
 } {
@@ -134,34 +142,28 @@ export function checkSiteStyles(v: unknown): {
       return []
     }
     const seen = new Set<string>()
-    return items.flatMap(
-      (
-        x: unknown,
-        i,
-      ): ({ id: string; name: string } & Record<string, unknown>)[] => {
-        const at = `styles.${key}[${i}]`
-        if (!isObj(x) || typeof x.id !== 'string' || !STYLE_ID_RE.test(x.id)) {
-          problems.push(
-            `${at} needs an id of 1 to 32 lowercase letters, digits or hyphens`,
-          )
-          return []
-        }
-        if (seen.has(x.id)) {
-          problems.push(`${at} repeats the id "${x.id}"`)
-          return []
-        }
-        seen.add(x.id)
-        if (
-          typeof x.name !== 'string' ||
-          !x.name.trim() ||
-          x.name.length > 40
-        ) {
-          problems.push(`${at} needs a name of up to 40 characters`)
-          return []
-        }
-        return [{ ...x, id: x.id, name: x.name }]
-      },
-    )
+    const out: ({ id: string; name: string } & Record<string, unknown>)[] = []
+    for (let i = 0; i < items.length; i++) {
+      const x: unknown = items[i]
+      const at = `styles.${key}[${i}]`
+      if (!isObj(x) || typeof x.id !== 'string' || !STYLE_ID_RE.test(x.id)) {
+        problems.push(
+          `${at} needs an id of 1 to 32 lowercase letters, digits or hyphens`,
+        )
+        continue
+      }
+      if (seen.has(x.id)) {
+        problems.push(`${at} repeats the id "${x.id}"`)
+        continue
+      }
+      seen.add(x.id)
+      if (typeof x.name !== 'string' || !x.name.trim() || x.name.length > 40) {
+        problems.push(`${at} needs a name of up to 40 characters`)
+        continue
+      }
+      out.push({ ...x, id: x.id, name: x.name })
+    }
+    return out
   }
   const hex = (x: unknown) =>
     typeof x === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(x)
@@ -188,24 +190,24 @@ export function checkSiteStyles(v: unknown): {
       },
     ]
   })
-  const have = new Set(colors.map(c => c.id))
+  const have = new Set([...colors.map(c => c.id), ...(extraColors ?? [])])
   const shadows = list('shadows').flatMap(s => {
     const ok = PROPS.shadow.check(s.value)
-    if (ok !== undefined && !(isObj(ok) && 'style' in ok)) {
-      // A site shadow may use a site colour, never another shadow.
-      const bad =
-        isObj(ok) &&
-        isObj(ok.color) &&
-        !have.has((ok.color as { style: string }).style)
-      if (!bad)
-        return [
-          {
-            id: s.id,
-            name: s.name,
-            value: ok as SiteStyles['shadows'][number]['value'],
-          },
-        ]
-    }
+    // A site shadow may use a site colour, never another shadow (a list holds none either).
+    const layers = (Array.isArray(ok) ? ok : [ok]) as unknown[]
+    if (
+      ok !== undefined &&
+      layers.every(
+        l =>
+          !(isObj(l) && 'style' in l) &&
+          !(
+            isObj(l) &&
+            isObj(l.color) &&
+            !have.has((l.color as { style: string }).style)
+          ),
+      )
+    )
+      return [{ id: s.id, name: s.name, value: ok as SiteShadowValue }]
     problems.push(`styles.shadows "${s.id}" has a value that is not allowed`)
     return []
   })

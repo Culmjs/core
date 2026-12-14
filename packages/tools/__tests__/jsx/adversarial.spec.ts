@@ -176,6 +176,55 @@ test('find: prototype attribute selectors never match and quoted attribute value
   assert.equal(typeof parseSelector('Text[text="mismatched\']'), 'string')
 })
 
+const textNode = (id: string, text: string): Node =>
+  ({
+    id,
+    kind: 'text',
+    name: 'Text',
+    slot: {},
+    props: { level: 'p', runs: [{ text }] },
+  }) as Node
+
+test('find: a child and a descendant selector start at the tree root, in a page, the header and the footer', () => {
+  const d = doc()
+  d.pages[0]!.root.children = [textNode('pt', 'page')]
+  d.header.children = [textNode('ht', 'head')]
+  d.footer.children = [textNode('ft', 'foot')]
+  for (const [root, id] of [
+    [d.pages[0]!.root, 'pt'],
+    [d.header, 'ht'],
+    [d.footer, 'ft'],
+  ] as const) {
+    for (const sel of [
+      `#${root.id} > *`,
+      `#${root.id} *`,
+      `#${root.id} Text`,
+    ]) {
+      const r = findNodes(d, reg(), { selector: sel })
+      assert.ok('hits' in r, sel)
+      assert.deepEqual(
+        r.hits.map(h => h.id),
+        [id],
+        sel,
+      )
+    }
+  }
+})
+
+test('find: the jsx of a hit is whole or absent, never cut, at 3,001 and 5,000 characters', () => {
+  for (const n of [3001, 5000]) {
+    const d = doc()
+    d.pages[0]!.root.children = [textNode('long', 'x'.repeat(n))]
+    for (const full of [false, true]) {
+      const r = findNodes(d, reg(), { id: 'long', full })
+      assert.ok('hits' in r)
+      const { jsx } = r.hits[0]!
+      assert.ok(jsx.endsWith('</Text>'), `${n} ${full}: ${jsx.slice(-20)}`)
+      assert.ok(jsx.includes('x'.repeat(n)) && !jsx.includes('…'))
+    }
+  }
+})
+
 test('tree: emit forwards registry to child plugin kinds, blocks prototype lookups, and preserves link round-trip', () => {
   const r = reg()
   r.use(customKindPlugin)
@@ -415,5 +464,70 @@ test('write: an italic the writer inferred does not make an author’s own itali
     const f = set.fonts.find(x => x.google === 'Lora')!
     assert.equal(f.italic, true)
     assert.equal(f.autoItalic, undefined, JSON.stringify(set.fonts))
+  }
+})
+
+test('find: memoized selector matching avoids exponential backtracking and caps length and steps', () => {
+  // Build a chain of depth 32 (HOST_LIMITS.depth.to)
+  let leaf: Node = textNode('leaf', 'deep')
+  for (let i = 31; i >= 1; i--) {
+    leaf = {
+      id: `c${i}`,
+      kind: 'column',
+      name: 'Column',
+      slot: {},
+      children: [leaf],
+    } as Node
+  }
+  const d = doc()
+  d.pages[0]!.root.children = [leaf]
+  const t0 = performance.now()
+  const miss = findNodes(d, reg(), {
+    selector: '#missing ' + Array(15).fill('*').join(' '),
+  })
+  const elapsed = performance.now() - t0
+  assert.ok('hits' in miss && miss.total === 0)
+  assert.ok(elapsed < 500, `selector took ${elapsed.toFixed(1)} ms`)
+
+  const hit = findNodes(d, reg(), {
+    selector: `#c1 > #c2 * #c20 > #c21 * #leaf`,
+  })
+  assert.ok('hits' in hit && hit.total === 1 && hit.hits[0]!.id === 'leaf')
+
+  const badChild = findNodes(d, reg(), {
+    selector: `#c1 > #c3 * #leaf`,
+  })
+  assert.ok('hits' in badChild && badChild.total === 0)
+
+  assert.equal(
+    typeof parseSelector(Array(17).fill('Column').join(' ')),
+    'string',
+    'more than 16 steps refused',
+  )
+  assert.equal(
+    typeof parseSelector(`Text[text="${'a'.repeat(520)}"]`),
+    'string',
+    'over 512 chars refused',
+  )
+})
+
+test('find & write: trailing combinator is refused and targeting a tree root suggests page', () => {
+  for (const bad of ['Row >', 'Column > ', 'Row > Column >']) {
+    assert.equal(typeof parseSelector(bad), 'string', bad)
+    const r = findNodes(doc(), reg(), { selector: bad })
+    assert.ok('error' in r, bad)
+  }
+  const d = doc()
+  for (const [tree, root] of [
+    ['home', d.pages[0]!.root],
+    ['header', d.header],
+    ['footer', d.footer],
+  ] as const) {
+    const w = buildWrite(d, reg(), {
+      target: root.id,
+      jsx: '<Text>Hi</Text>',
+    })
+    assert.equal(w.ok, false, tree)
+    assert.match(w.problems[0]!.message, new RegExp(`use page: "${tree}"`))
   }
 })

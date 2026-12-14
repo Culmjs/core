@@ -1,4 +1,5 @@
 export { emptySite } from './empty.ts'
+export type { CheckId } from './checkIds.ts'
 export {
   EMBEDS,
   EMBED_ORIGINS,
@@ -7,6 +8,8 @@ export {
   embedUrl,
 } from './embed.ts'
 export type { EmbedSpec } from './embed.ts'
+export { VENDORS } from './vendors.ts'
+export type { VendorName, VendorSpec } from './vendors.ts'
 export { hasSignIn } from './app.ts'
 export {
   ACT_EVENT,
@@ -111,7 +114,12 @@ export type {
   Ref,
   Repeat,
   Run,
+  ShadowLayer,
+  ShadowLayerValue,
   SiteDocument,
+  PluginAllow,
+  PluginStyles,
+  SiteShadowValue,
   SiteStyles,
   Size,
   Slot,

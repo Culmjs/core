@@ -239,7 +239,13 @@ test('with no host option, every fixture page is byte for byte what it was', () 
   }).join('\n')
   assert.equal(
     createHash('sha256').update(all).digest('hex'),
-    'bf820dd85d41758525480819bab3dd9d89216630f85bab8cc250f3b7335689fe',
+    // beta.9: the form fixture's dialog holds an h2 its aria-labelledby names (a dialog needs a name); was bf820dd85d41758525480819bab3dd9d89216630f85bab8cc250f3b7335689fe
+    // beta.9: the states script is the one state write with tab keys and a roving tabindex (R03, 3.8): its text is in every fixture page that has states, and a tab list keeps one tab stop when no tab is selected; was bb16d57b8f5096952b32ecccf1dec4d4759ce17509dd8d968d55a3109341232b
+    // beta.9 fix round 1: a tab key held with Alt, Ctrl or Meta is left to the browser, so the states script text changed again (2,312 to 2,348 bytes); was 61eea529d249990bb42c27e153325329f9fbe820d1def79ffd29c4cbb00c6288
+    // beta.9 audit hardening: statesHost hardened (prototype form calls, file: goTo guard, visible/enabled tab stops, Shift modifier, Escape stopPropagation and invoking-toggle focus, focusout containment; 2,348 to 3,011 bytes); markup and CSS outside scripts/CSP hashes unchanged; was 1b380cd7b10c789c925ec72012afbb79349c3374d8d2f57425eb72f35d80ff30
+    // beta.9 audit hardening round 2: statesHost keeps hover active while pointer or focus remains inside the trigger and compacts track/stop/hover (3,011 to 2,991 bytes); markup and CSS outside scripts/CSP hashes unchanged; was a0c93da269eae98a23ed75cb83565de0fa80ecc700656d0908233b0595c23b14
+    // beta.9 hidden-tab-list stop fix (owner ruling 2026-12-14): a selected tab in a hidden tab list keeps the stop (2,991 to 3,104 bytes); was 22bd9012c0e859e90e70cef6549795f78cdae5cd30887ab720b5fcf63c2c8274
+    '6f44aa3e7fc96738f626164e8b50e32532b3d141f51d8d3cf958011558eec9a3',
   )
 })
 
@@ -415,6 +421,104 @@ test('a language link whose direction differs from the page carries its own dir,
       mode,
     )
   }
+})
+
+test("a language's labels name the menus, links and skip link; other languages keep the English words", () => {
+  const AR = {
+    siteMenu: 'قائمة الموقع',
+    footerMenu: 'قائمة التذييل',
+    menu: 'القائمة',
+    languages: 'اللغات',
+    breadcrumb: 'مسار التنقل',
+    skip: 'انتقل إلى المحتوى',
+  }
+  const RU = { siteMenu: 'Меню сайта', footerMenu: 'Меню в подвале' }
+  const m = (id: string, props: Node['props']): Node => ({
+    id,
+    kind: 'menu',
+    name: id,
+    slot: {},
+    props,
+  })
+  const base = siteWith(
+    [
+      m('s1', { which: 'menu' }),
+      m('s2', { which: 'menu', half: 'second' }),
+      m('f1', { which: 'footer' }),
+      m('d1', { which: 'menu', as: 'dropdown' }),
+      m('l1', { which: 'languages', as: 'dropdown' }),
+      m('l2', { which: 'languages' }),
+      {
+        id: 'bc',
+        kind: 'row',
+        name: 'bc',
+        slot: {},
+        props: { as: 'breadcrumb' },
+      },
+    ],
+    {
+      languages: [
+        { code: 'en' },
+        { code: 'ar', dir: 'rtl', labels: AR },
+        { code: 'ru', labels: RU },
+        { code: 'ja' },
+      ],
+    },
+  )
+  const doc = {
+    ...base,
+    header: { ...base.header, children: [m('hm', { which: 'menu' })] },
+  }
+  const alts = [{ code: 'ar', href: '/ar/', name: 'العربية' }]
+  for (const mode of ['live', 'edit'] as const) {
+    const ar = compilePage(doc, 'home', {
+      registry,
+      mode,
+      lang: 'ar',
+      alternates: alts,
+    })
+    assert.ok(ar.ok, JSON.stringify(ar.problems))
+    assert.match(ar.html, /<html lang="ar" dir="rtl">/, mode)
+    assert.ok(ar.html.includes('aria-label="قائمة الموقع"'), mode)
+    assert.ok(ar.html.includes('aria-label="قائمة الموقع (2)"'), mode)
+    assert.ok(ar.html.includes('aria-label="قائمة التذييل"'), mode)
+    assert.ok(ar.html.includes('aria-label="مسار التنقل"'), mode)
+    assert.ok(ar.html.includes('<summary>القائمة</summary>'), mode)
+    assert.ok(ar.html.includes('aria-label="اللغات"'), mode)
+    assert.ok(!/Site menu|Footer menu|Breadcrumb|>Menu</.test(ar.html), mode)
+    if (mode === 'live')
+      assert.ok(
+        ar.html.includes(
+          '<a class="s-skip" href="#main">انتقل إلى المحتوى</a>',
+        ),
+      )
+    else assert.ok(!ar.html.includes('s-skip'))
+  }
+  // Cyrillic, with no dir: the words not given stay English
+  const ru = compilePage(doc, 'home', { registry, lang: 'ru' })
+  assert.ok(ru.ok, JSON.stringify(ru.problems))
+  assert.ok(!ru.html.includes(' dir='), 'ru has no dir')
+  assert.ok(ru.html.includes('aria-label="Меню сайта"'))
+  assert.ok(ru.html.includes('aria-label="Меню сайта (2)"'))
+  assert.ok(ru.html.includes('aria-label="Меню в подвале"'))
+  assert.ok(ru.html.includes('<summary>Menu</summary>'))
+  assert.ok(ru.html.includes('Skip to main content'))
+  assert.ok(ru.html.includes('aria-label="Breadcrumb"'))
+  // a language without labels, and one that is not listed, keep the English words
+  for (const lang of ['ja', 'en', 'xx']) {
+    const r = compilePage(doc, 'home', { registry, lang })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    assert.ok(r.html.includes('aria-label="Site menu"'), lang)
+    assert.ok(r.html.includes('aria-label="Site menu (2)"'), lang)
+    assert.ok(r.html.includes('aria-label="Footer menu"'), lang)
+    assert.ok(r.html.includes('Skip to main content'), lang)
+  }
+  // a site with no labels at all is byte-identical to one whose language lists none
+  const bare = { ...doc, languages: [{ code: 'en' }] }
+  const same = { ...doc, languages: [{ code: 'en', labels: {} }] }
+  const [a, b] = [same, bare].map(d => compilePage(d, 'home', { registry }))
+  assert.ok(a!.ok && b!.ok)
+  assert.equal(a!.html, b!.html)
 })
 
 test('in edit mode the languages menu still draws its links, without addresses', () => {

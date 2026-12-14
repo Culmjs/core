@@ -138,6 +138,7 @@ const FONT_ROLES = [
 function siteOps(
   el: El,
   doc: SiteDocument,
+  registry: Registry,
   weights: (
     refs: Record<string, 'heading' | 'body'>,
     moved: (t: { id: string }) => unknown,
@@ -168,6 +169,8 @@ function siteOps(
     return x ? (x.value as Obj) : undefined
   }
   const look: Obj = { ...objOf('look') }
+  // a look a plug-in ships replaces the site's: merging would leave the old look's accent, texture and styles behind. Any other look merges.
+  const shipped = registry.looks().find(l => l.id === look.id)
   const fonts: Obj = { ...objOf('fonts') }
   /** The font role a theme change moves a text preset to, by the preset's id: the heading levels, title and heading follow the heading font, every other preset the body font. */
   const presetRole = (t: { id: string }) => {
@@ -183,6 +186,12 @@ function siteOps(
     if (look[field] !== undefined) {
       fonts[role] = look[field]
       delete look[field]
+    } else if (
+      shipped &&
+      fonts[role] === undefined &&
+      shipped[field] !== undefined
+    ) {
+      fonts[role] = shipped[field]
     }
     const value = fonts[role]
     if (typeof value === 'string' && !/^(?:sys|up|cat|google):/.test(value)) {
@@ -274,7 +283,7 @@ function siteOps(
           a('fonts')!.at,
         )
     // an up: font the look no longer names and nothing else in the site uses leaves the list (its files stay, for a restore)
-    const named = Object.values({ ...doc.look, ...refs })
+    const named = Object.values({ ...(shipped ?? doc.look), ...refs })
     // the text presets a theme font rewrites below no longer name the old one
     const presets = (doc.styles?.text ?? []).filter(t => !presetRole(t))
     const used =
@@ -298,7 +307,7 @@ function siteOps(
     Object.assign(look, refs)
   }
   if (Object.keys(look).length)
-    ops.push({ op: 'setLook', look: { ...doc.look, ...look } })
+    ops.push({ op: 'setLook', look: { ...(shipped ?? doc.look), ...look } })
   const colors = objOf('colors')
   if (colors) {
     const have = (doc.styles ?? defaultSiteStyles(doc.look)).colors
@@ -717,12 +726,25 @@ export function buildWrite(
       })
       break
     }
-    if (!raws.length)
+    if (!raws.length) {
+      const rootHit = trees.find(
+        ([, root]) => root.id === a.target || root.id === target,
+      )
+      if (rootHit) {
+        const treeName =
+          typeof rootHit[0] === 'string' ? rootHit[0] : rootHit[0].page
+        return refuse(
+          `"${a.target}" is the root of "${treeName}" and cannot be targeted directly; use page: "${treeName}" instead of target.`,
+          undefined,
+          'target',
+        )
+      }
       return refuse(
         `There is no node with id "${a.target}". Use find to get the id.`,
         undefined,
         'target',
       )
+    }
   } else if (!first || els.length) {
     const page =
       a.page ??
@@ -754,6 +776,15 @@ export function buildWrite(
     for (const v of Object.values(fa))
       if (typeof v === 'string')
         siteRefs.add(v.startsWith('google:') ? `up:${fontSlug(v.slice(7))}` : v)
+  const la = first?.attrs.get('look')?.value
+  if (isObj(la)) {
+    const shippedLook = registry.looks().find(l => l.id === la.id)
+    for (const [, field] of FONT_ROLES) {
+      const v = la[field] ?? shippedLook?.[field]
+      if (typeof v === 'string')
+        siteRefs.add(v.startsWith('google:') ? `up:${fontSlug(v.slice(7))}` : v)
+    }
+  }
   const needs = new Map<string, FontNeed | 'cat'>()
   const aliases = new Map<string, { count: number; first: Warning }>()
   normalise(all, {
@@ -786,7 +817,7 @@ export function buildWrite(
   if (first) {
     siteAt = first.at
     try {
-      site = siteOps(first, base, weightsByRole(all, doc), theme, {
+      site = siteOps(first, base, registry, weightsByRole(all, doc), theme, {
         convert: opts.convert,
         fetchFonts: opts.fetchFonts,
         incoming: JSON.stringify(all) + (opts.batch ?? ''),

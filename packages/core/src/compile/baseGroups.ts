@@ -9,6 +9,7 @@ const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-mk-none': 'marker',
   's-mk-end': 'marker',
   's-trap': 'form',
+  's-skip': 'skip',
 }
 
 /** The base rule groups the markup uses: a page writes the rules of these and no others. A `template` is walked as the elements it holds, since a script copies them into the page. */

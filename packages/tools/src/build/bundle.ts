@@ -29,10 +29,11 @@ import type {
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
-import { withFolderLock } from '../folder/store.ts'
+import { journalDamaged, withFolderLock } from '../folder/store.ts'
 import type { Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
+import { trackerOptions } from '../folder/trackers.ts'
 import { LOCK_FILE } from '../packages/lock.ts'
 import { fileHashes as packageHashes } from '../packages/facts.ts'
 import { readPackages } from '../packages/read.ts'
@@ -118,6 +119,7 @@ const siteOptions = (
   icons: project.held.icons,
   ...(project.config.limits ? { limits: project.config.limits } : {}),
   ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
+  ...trackerOptions(project.config),
 })
 
 // Reserve the same source directory names on all platforms, including when
@@ -154,7 +156,15 @@ export const staleRead: Located = {
   code: 'REVISION_CONFLICT',
   message: 'The folder changed while it was read; run it again.',
 }
-const sameMedia = (
+/** A commit journal that is not JSON or does not list its paths: not a commit in flight, so running the request again changes nothing. */
+export const damagedJournal: Located = {
+  code: 'INVALID_DOCUMENT',
+  file: '.culm/journal.json',
+  message:
+    'The commit journal .culm/journal.json is damaged and cannot be read, so the folder was not read. Check that your files are as you want them, delete that file, then run it again.',
+}
+/** Whether two reads list the same files, in the same order, with the same bytes. */
+export const sameMedia = (
   a: { path: string; sha256: string }[],
   b: { path: string; sha256: string }[],
 ) =>
@@ -177,12 +187,20 @@ export function usedPackages(
   const comps = new Map(doc.components.map(c => [c.id, c]))
   const seen = new Set<string>()
   const used = new Set<string>()
+  // an island is named by a node, an instance's overrides, or a component's variant patches (the same three as `buildIdentity`)
+  const named = (o: { props?: Record<string, unknown> } | undefined) => {
+    const owner =
+      typeof o?.props?.island === 'string'
+        ? registry.island(o.props.island)?.plugin
+        : undefined
+    if (owner !== undefined && held.has(owner)) used.add(owner)
+  }
   const visit = (root: Node): void =>
     walk(root, n => {
-      if (n.kind === 'island') {
-        const owner = registry.island(String(n.props?.island))?.plugin
-        if (owner !== undefined && held.has(owner)) used.add(owner)
-      }
+      if (n.kind === 'island') named(n)
+      // an override belongs to its instance, so it is read for every use, not once for the component
+      if (n.kind === 'instance')
+        for (const o of Object.values(n.overrides ?? {})) named(o)
       if (n.kind !== 'instance' || !n.component || seen.has(n.component)) return
       seen.add(n.component)
       const at = /^packages\/([^/]+)\//.exec(
@@ -190,7 +208,10 @@ export function usedPackages(
       )
       if (at) used.add(at[1]!)
       const c = comps.get(n.component)
-      if (c) visit(c.root)
+      if (!c) return
+      for (const v of c.variants ?? [])
+        for (const o of Object.values(v.patch ?? {})) named(o)
+      visit(c.root)
     })
   for (const p of doc.pages) visit(p.root)
   visit(doc.header)
@@ -435,7 +456,7 @@ async function foreign(target: string): Promise<boolean> {
 }
 const foreignProblem = (target: string) =>
   bad(
-    `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Choose an empty folder with --out.`,
+    `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Set "out" in culm.json to an empty folder.`,
   )
 
 /** What the package files say now against what was loaded: any that differs from its approval, or is gone, is a problem. */
@@ -485,6 +506,7 @@ export async function buildPreflight(
   const doc = loaded.doc!
   const target = resolve(dir, opts?.out ?? project.config.out)
   const problems: Located[] = []
+  if (await journalDamaged(dir)) problems.push(damagedJournal)
 
   // the folder build may clear is never the project folder or one that holds it
   if (await outRefused(dir, target))
@@ -539,6 +561,8 @@ export async function buildSite(
   | { ok: false; problems: Located[] }
 > {
   const { dir, loaded, registry } = project
+  if (await journalDamaged(dir))
+    return { ok: false, problems: [damagedJournal] }
   const target = resolve(dir, out ?? project.config.out)
   const doc = loaded.doc
   if (!doc || loaded.problems.length)
@@ -565,11 +589,22 @@ export async function buildSite(
   const manifest: Manifest = {
     ...site.manifest,
     // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
-    build: await buildIdentity(doc, loaded.data, registry, [
-      ...hashed(site.files, hashes, project.held.fonts),
-      ...(await islandHashes(dir)),
-      ...packageInputs(doc, loaded, registry),
-    ]),
+    // the trackers, head tags and favicon change every page, the policy or _culm/, so they are inputs of the build too
+    build: await buildIdentity(
+      doc,
+      loaded.data,
+      registry,
+      [
+        ...hashed(site.files, hashes, project.held.fonts),
+        ...(await islandHashes(dir)),
+        ...packageInputs(doc, loaded, registry),
+      ],
+      undefined,
+      {
+        ...trackerOptions(project.config),
+        ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
+      },
+    ),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]
   // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was
@@ -585,7 +620,9 @@ export async function buildSite(
     let staging: string | undefined
     let backup: string | undefined
     try {
-      // run again under the folder lock: a `culm add` can finish while the build waits for it
+      // run again under the folder lock: a `culm add` or an interrupted commit can land while the build waits for it
+      if (await journalDamaged(dir))
+        return { ok: false, problems: [damagedJournal] }
       const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })

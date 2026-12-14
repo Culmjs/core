@@ -9,6 +9,7 @@ import {
 } from '@culmjs/core'
 import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
+import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
 type Schema = Record<string, unknown>
 
@@ -16,6 +17,8 @@ const ref = (name: string): Schema => ({
   $ref: `#/$defs/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`,
 })
 const str: Schema = { type: 'string' }
+/** A language's label: the validator's text of 1 to 60 characters. */
+const label: Schema = { type: 'string', minLength: 1, maxLength: 60 }
 const num: Schema = { type: 'number' }
 const bool: Schema = { type: 'boolean' }
 const scalar: Schema = { anyOf: [str, num, bool] }
@@ -161,6 +164,10 @@ const whole = (minimum: number, maximum: number): Schema => ({
   minimum,
   maximum,
 })
+const siteHex: Schema = {
+  type: 'string',
+  pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$',
+}
 const look: Schema = {
   type: 'object',
   properties: {
@@ -224,6 +231,40 @@ const look: Schema = {
     headingCase: words('caps'),
     headingWeight: { ...whole(100, 900), multipleOf: 100 },
     headingTracking: { type: 'number', minimum: -0.1, maximum: 0.3 },
+    // values for a plug-in's colours and shadows, by its ids (no names)
+    styles: {
+      type: 'object',
+      properties: {
+        colors: {
+          type: 'array',
+          maxItems: 32,
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', pattern: '^[a-z0-9-]{1,32}$' },
+              value: siteHex,
+              darkValue: siteHex,
+            },
+            required: ['id', 'value'],
+            additionalProperties: false,
+          },
+        },
+        shadows: {
+          type: 'array',
+          maxItems: 32,
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', pattern: '^[a-z0-9-]{1,32}$' },
+              value: ref('style.shadow'),
+            },
+            required: ['id', 'value'],
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
   },
 }
 
@@ -239,10 +280,6 @@ const named = (properties: Schema): Schema => ({
     },
   },
 })
-const siteHex: Schema = {
-  type: 'string',
-  pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$',
-}
 const styles: Schema = {
   type: 'object',
   properties: {
@@ -539,7 +576,26 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           type: 'array',
           items: {
             type: 'object',
-            properties: { code: str, dir: { const: 'rtl' } },
+            properties: {
+              code: str,
+              dir: { const: 'rtl' },
+              labels: {
+                type: 'object',
+                properties: {
+                  siteMenu: label,
+                  footerMenu: label,
+                  menu: label,
+                  languages: label,
+                  breadcrumb: label,
+                  skip: label,
+                  consent: label,
+                  consentText: { ...label, maxLength: 200 },
+                  accept: label,
+                  decline: label,
+                },
+                additionalProperties: false,
+              },
+            },
             required: ['code'],
           },
         },
@@ -635,6 +691,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           'features',
           'limits',
           'favicon',
+          'analytics',
+          'head',
           'packages',
           'sourceFile',
           'settings',
@@ -693,10 +751,85 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           },
           additionalProperties: false,
         },
-        // the icon every page names: a file under assets/
+        // the icon every page names: a file under assets/ (no backslash, control chars, or dot/empty segments)
         favicon: {
           type: 'string',
-          pattern: '^assets/[^?#%]+\\.(?:ico|svg|png)$',
+          pattern: '^assets/[^?#%\\\\\\x00-\\x1f\\x7f]+\\.(?:ico|svg|png)$',
+          not: { pattern: '(?:^|/)\\.{1,2}(?:/|$)|//' },
+        },
+        // the trackers a person names: written by hand, never by an operation; `widenPolicy` is the opt-in `vendors` needs
+        analytics: {
+          type: 'object',
+          properties: {
+            plausible: {
+              type: 'object',
+              properties: {
+                domain: { type: 'string' },
+                api: { type: 'string' },
+              },
+              required: ['domain'],
+              additionalProperties: false,
+            },
+            umami: {
+              type: 'object',
+              properties: {
+                website: { type: 'string', pattern: UMAMI_WEBSITE.source },
+                api: { type: 'string' },
+                path: {
+                  type: 'string',
+                  maxLength: 64,
+                  pattern: UMAMI_PATH.source,
+                },
+              },
+              required: ['website'],
+              additionalProperties: false,
+            },
+            vendors: {
+              type: 'object',
+              properties: Object.fromEntries(
+                Object.entries(VENDOR_IDS).map(([k, v]) => [
+                  k,
+                  { type: 'string', pattern: v.pattern.source },
+                ]),
+              ),
+              additionalProperties: false,
+            },
+            widenPolicy: { type: 'boolean' },
+            consent: { enum: ['ask', 'none'] },
+          },
+          additionalProperties: false,
+        },
+        // verification tags for every page's head (name: 1–100 safe chars, never "viewport"; content: 1–500 single-line chars)
+        head: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              meta: {
+                type: 'object',
+                properties: {
+                  name: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 100,
+                    pattern: '^[A-Za-z0-9._:-]{1,100}$',
+                    not: { pattern: '^[Vv][Ii][Ee][Ww][Pp][Oo][Rr][Tt]$' },
+                  },
+                  content: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 500,
+                    pattern: '^[^\\x00-\\x1f\\x7f]+$',
+                  },
+                },
+                required: ['name', 'content'],
+                additionalProperties: false,
+              },
+            },
+            required: ['meta'],
+            additionalProperties: false,
+          },
         },
         // a person's word on agents; `tools` is the key of the same name in site.json, never here
         agents: {
@@ -731,6 +864,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         { required: ['features'] },
         { required: ['limits'] },
         { required: ['favicon'] },
+        { required: ['analytics'] },
+        { required: ['head'] },
         { required: ['packages'] },
         // site.json has `agents` too: here it tells culm.json only where no key of a site is
         {

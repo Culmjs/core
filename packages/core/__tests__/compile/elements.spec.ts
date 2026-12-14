@@ -80,6 +80,23 @@ test('a header table puts th in its first row', () => {
     },
   )
   assert.equal(html(table), '<table><tbody><tr><th></th></tr></tbody></table>')
+  // a live header table with only its header row left never wraps <th> inside <template>
+  const lone = html(
+    n(
+      'tb',
+      'table',
+      { header: true },
+      {
+        children: [
+          n('r', 'table-row', undefined, { children: [n('c', 'table-cell')] }),
+        ],
+        live: { source: 'items', load: 'view' } as never,
+        repeat: { source: 'items' } as never,
+      },
+    ),
+  )
+  assert.match(lone, /<tbody><tr><th><\/th><\/tr><\/tbody>/)
+  assert.doesNotMatch(lone, /<template>/)
 })
 
 test('an empty List renders nothing live and a placeholder in edit; inside a repeated row it renders nothing', () => {
@@ -292,6 +309,71 @@ test('tabs: a list, its tabs and panels get role and aria attributes that pair u
     assert.ok(tag('tb').includes(a), a)
   for (const a of ['role="tabpanel"', 'aria-labelledby="w-tb"'])
     assert.ok(tag('pb').includes(a), a)
+})
+
+test('a dialog takes aria-labelledby from its first heading, and the heading gets the id; labelledBy wins', () => {
+  const h = (id: string, level = 'h2') =>
+    n(id, 'text', { level, runs: [{ text: id }] })
+  const dlg = (props: Node['props'], ...kids: Node[]) =>
+    n('dlg', 'box', { layer: 'dialog', ...props }, { children: kids })
+  const out = html(dlg({}, h('p', 'p'), h('t1'), h('t2')))
+  assert.match(out, /<dialog[^>]* aria-labelledby="w-t1"/)
+  assert.match(out, /<h2[^>]* id="w-t1"/)
+  assert.ok(!out.includes('id="w-t2"') && !out.includes('id="w-p"'), out)
+  // a boxed dialog (not a div) takes the attribute without a group role
+  assert.ok(!out.includes('role="group"'))
+  const by = html(
+    n('r', 'column', undefined, {
+      children: [h('cap'), dlg({ labelledBy: 'cap' }, h('t1'))],
+    }),
+  )
+  assert.match(by, /<dialog[^>]* aria-labelledby="w-cap"/)
+  assert.ok(!by.includes('id="w-t1"'), by)
+})
+
+test('a dialog whose labelledBy names nothing on the page is named by its heading', () => {
+  const h = n('t1', 'text', { level: 'h2', runs: [{ text: 'T' }] })
+  const out = html(
+    n(
+      'dlg',
+      'box',
+      { layer: 'dialog', labelledBy: 'ghost' },
+      { children: [h] },
+    ),
+  )
+  assert.match(out, /<dialog[^>]* aria-labelledby="w-t1"/)
+  assert.match(out, /<h2[^>]* id="w-t1"/)
+})
+
+test('a dialog skips all-layout-hidden and untouched sample headings when assigning aria-labelledby', () => {
+  const hiddenH = n(
+    'hh',
+    'text',
+    { level: 'h2', runs: [{ text: 'Hidden' }] },
+    { hide: { desktop: true, tablet: true, phone: true } },
+  )
+  const sampleH = n('sh', 'text', {
+    level: 'h2',
+    runs: [{ text: 'Sample' }],
+    sample: true,
+  })
+  const realH = n('ok', 'text', { level: 'h3', runs: [{ text: 'Real' }] })
+  const out = html(
+    n(
+      'dlg',
+      'box',
+      { layer: 'dialog' },
+      { children: [hiddenH, sampleH, realH] },
+    ),
+  )
+  assert.match(out, /<dialog[^>]* aria-labelledby="w-ok"/)
+  assert.match(out, /<h3[^>]* id="w-ok"/)
+  assert.ok(!out.includes('w-hh') && !out.includes('w-sh'), out)
+  // when only an all-layout-hidden heading exists, no dangling aria-labelledby is emitted
+  const none = html(
+    n('dlg', 'box', { layer: 'dialog' }, { children: [hiddenH] }),
+  )
+  assert.doesNotMatch(none, /aria-labelledby/)
 })
 
 test('a plug-in kind is written as its tag with its class and children', () => {
@@ -731,6 +813,82 @@ test('a button that sets a state is a real button; one that goes to a page is a 
   )
 })
 
+test('a button with no link is a focusable <button type="button">; with a link it is an <a>; in a form it submits', () => {
+  const plain = btn({ label: 'Save' })
+  assert.match(html(plain), /^<button[^>]* type="button">Save<\/button>$/)
+  assert.equal(rendersButton(plain, {}), true)
+  assert.match(
+    html(btn({ label: 'Save', link: { url: '/a' } })),
+    /^<a href="\/a">Save<\/a>$/,
+  )
+  const form = n('fm', 'form', undefined, { children: [btn({ label: 'Go' })] })
+  assert.match(html(form), /<button[^>]* type="submit">Go<\/button>/)
+  // a button that changes a state does not submit the form it sits in
+  const sets = btn(
+    { label: 'Next' },
+    {
+      on: [{ on: 'click', do: { set: 's', to: 'b' } }],
+      state: [{ name: 's', values: ['a', 'b'], initial: 'a' }],
+    },
+  )
+  assert.match(
+    html(n('fm', 'form', undefined, { children: [sets] })),
+    /<button[^>]* type="button">Next<\/button>/,
+  )
+})
+
+test('a button that sets a gap writes its icon without a margin of its own; one without a gap keeps it', () => {
+  const props = { label: 'Go', icon: 'home', link: { url: '/a' } }
+  assert.match(
+    html(btn(props)),
+    /<svg[^>]*style="margin-inline-end:0\.5em;flex:none"/,
+  )
+  const gapped = html(
+    btn(props, { style: { base: { gap: 8 } } } as Partial<Node>),
+  )
+  assert.match(gapped, /<svg[^>]*style="flex:none"/)
+  assert.ok(!gapped.includes('margin-inline'))
+  // a gap set only in another layer leaves the margin, so the icon and label never touch at the base layout
+  const other = html(
+    btn({ ...props, iconAfter: true }, {
+      style: { phone: { gap: 4 } },
+    } as Partial<Node>),
+  )
+  assert.match(other, /<svg[^>]*style="margin-inline-start:0\.5em;flex:none"/)
+})
+
+test('a goTo-only button is a button type="button", alone and inside a form, and one with a link stays an <a>', () => {
+  const go = (more: Partial<Node> = {}, props: Node['props'] = {}) =>
+    btn(
+      { label: 'Go', ...props },
+      {
+        on: [{ on: 'click', do: { goTo: { url: 'https://x.org/t' } } }],
+        ...more,
+      },
+    )
+  assert.match(html(go()), /^<button[^>]* type="button">Go<\/button>$/)
+  const form = html(n('fm', 'form', undefined, { children: [go()] }))
+  assert.match(form, /<button[^>]* type="button">Go<\/button>/)
+  assert.ok(!form.includes('type="submit"'), form)
+  // nested under a form, inside a box
+  const nested = html(
+    n('fm', 'form', undefined, {
+      children: [n('bx', 'box', undefined, { children: [go()] })],
+    }),
+  )
+  assert.ok(!nested.includes('type="submit"'), nested)
+  // a button with a link is still an <a href>
+  assert.match(html(go({}, { link: { url: '/a' } })), /^<a [^>]*href="\/a"/)
+  // a plain button in the same form still submits it
+  const both = html(
+    n('fm', 'form', undefined, {
+      children: [go({ id: 'g' }), btn({ label: 'Send' }, { id: 's' })],
+    }),
+  )
+  assert.match(both, /type="button">Go</)
+  assert.match(both, /type="submit">Send</)
+})
+
 test('a link whose address fails urlOk is written without href', () => {
   assert.equal(
     html(btn({ label: 'x', link: { url: 'javascript:x' } })),
@@ -971,6 +1129,28 @@ test('input and textarea receive their own compiled control class', () => {
   )
 })
 
+test('a field posts under its post name, else under the four old names; its key does not change what it posts', () => {
+  assert.match(html(n('f', 'field', { name: 'email' })), /<input name="email"/)
+  // a key is for a live form's send, not a posted name
+  const keyed = html(n('f', 'field', { name: 'email', key: 'ordemail' }))
+  assert.match(keyed, /<input name="email"[^>]*data-key="ordemail"/)
+  // the label default, type and autocomplete follow the role, not the post name
+  const phone = html(n('f', 'field', { name: 'email', post: 'phone' }))
+  assert.match(phone, /Email<input name="phone"[^>]*type="email"/)
+  assert.ok(!phone.includes('data-key'))
+  const notes = html(n('f', 'field', { name: 'message', post: 'notes' }))
+  assert.match(notes, /Message<textarea[^>]*name="notes"/)
+  assert.match(
+    html(n('f', 'field', { name: 'subject', post: 'topic' })),
+    /Subject<input name="topic"[^>]*maxlength="200"/,
+  )
+  // a post name that is a property of the label table takes no wrong label
+  for (const post of ['play', 'trap']) {
+    const out = html(n('f', 'field', { post }))
+    assert.match(out, new RegExp(`<label[^>]*>Name<input name="${post}"`))
+  }
+})
+
 test('a field the author named name or email says so to the browser; a field with no name, a subject and a number do not', () => {
   const auto = (props: Record<string, string>) =>
     /autocomplete="([^"]*)"/.exec(html(n('f', 'field', props)))?.[1]
@@ -1068,12 +1248,12 @@ test('a date is an input of type date; a number and a date take their bounds, an
   assert.ok(!html(n('f', 'field', { input: 'text', min: 3 })).includes('min='))
 })
 
-test('a live form keeps a radio group together under its key, and every other control loses its name', () => {
+test('a live form keeps a radio group together under r-<key> (never clobbering form members), and every other control loses its name', () => {
   const radio = n('r', 'field', {
     name: 'subject',
     input: 'radio',
     options: opts,
-    key: 'size',
+    key: 'querySelector',
   })
   const text = n('t', 'field', { name: 'name', key: 'who' })
   const out = html(
@@ -1081,11 +1261,12 @@ test('a live form keeps a radio group together under its key, and every other co
   )
   assert.equal(
     out.match(
-      /<input[^>]*type="radio"[^>]*name="size"|name="size"[^>]*type="radio"/g,
+      /<input[^>]*type="radio"[^>]*name="r-querySelector"|name="r-querySelector"[^>]*type="radio"/g,
     )?.length,
     2,
   )
-  assert.ok(!/name="subject"|name="who"/.test(out))
+  assert.equal(out.match(/data-key="querySelector"/g)?.length, 2)
+  assert.ok(!/name="querySelector"|name="subject"|name="who"/.test(out))
 })
 
 test('a live form gives each radio group with no key a name of its own, so two groups stay apart', () => {
@@ -1347,8 +1528,7 @@ test('rendersButton says what the compiler writes: a <button> or an <a>, link or
     }
     let said = false
     const go = (w: Node, parent: Node | null, inForm: boolean) => {
-      if (w.kind === 'button')
-        said = rendersButton(w, { ...ctx, inForm }, parent?.kind ?? null)
+      if (w.kind === 'button') said = rendersButton(w, ctx)
       for (const c of w.children ?? []) go(c, w, inForm || w.kind === 'form')
     }
     go(top, null, false)

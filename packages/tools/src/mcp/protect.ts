@@ -22,9 +22,9 @@ const stable = (v: unknown): string =>
   )
 
 const SECRET_MESSAGE =
-  "Marking a value as a secret, or changing where it is sent, is a person's change to the project."
+  "Marking a value as a secret, or changing where it is sent or how long it is kept, is a person's change to the project."
 
-/** The secret bindings of a list of values, as `name -> backend`, in a fixed order: the part of a value only a person decides. */
+/** The secret bindings of a list of values, as `name -> backend, keep`, in a fixed order: the part of a value only a person decides (a secret kept longer is exposed longer). */
 const secrets = (values: unknown): string =>
   stable(
     (Array.isArray(values) ? values : [])
@@ -32,7 +32,7 @@ const secrets = (values: unknown): string =>
         (v): v is { name: unknown; secret: unknown } =>
           typeof v === 'object' && v !== null && 'secret' in v && !!v.secret,
       )
-      .map(v => [v.name, v.secret])
+      .map(v => [v.name, v.secret, (v as { keep?: unknown }).keep])
       .sort((a, b) => cmp(String(a[0]), String(b[0]))),
   )
 
@@ -54,6 +54,27 @@ const grantsOf = (doc: { grants?: unknown; liveSources?: unknown }): string => {
       ])
       .sort((a, b) => cmp(stable(a), stable(b))),
   )
+}
+
+const CONSENT_MESSAGE =
+  "The words of the cookie prompt are set by a person: edit the language's labels in site.json by hand, outside the agent, then read the site again."
+
+/** The four labels of the cookie prompt a language sets, as `[label, words]` pairs. */
+const wordsOf = (l: { labels?: Record<string, unknown> } | undefined) =>
+  ['consent', 'consentText', 'accept', 'decline']
+    .filter(k => l?.labels?.[k] !== undefined)
+    .map(k => [k, l!.labels![k]])
+
+/** The cookie prompt's words in each language that sets any of them, as `code -> labels`, and the first language's: the words a visitor's choice rests on. A folder build prompts in the first language, so putting one without labels first changes the prompt too. */
+const promptWords = (languages: unknown): string => {
+  const all = Array.isArray(languages) ? languages : []
+  return stable([
+    wordsOf(all[0]),
+    all.flatMap(l => {
+      const words = wordsOf(l)
+      return words.length ? [[l?.code, words]] : []
+    }),
+  ])
 }
 
 /** The root of a tree of `doc`, or undefined. */
@@ -78,10 +99,73 @@ function required(root: Node, id: string): boolean {
   return out
 }
 
+/** Every tree root of `doc` by a stable key (`header`, `footer`, `page:<id>`, `component:<id>`). */
+const docRoots = (doc: SiteDocument): [string, Node][] => [
+  ...(doc.header ? [['header', doc.header] as [string, Node]] : []),
+  ...(doc.footer ? [['footer', doc.footer] as [string, Node]] : []),
+  ...(Array.isArray(doc.pages)
+    ? doc.pages.map(p => [`page:${p.id}`, p.root] as [string, Node])
+    : []),
+  ...(Array.isArray(doc.components)
+    ? doc.components.map(c => [`component:${c.id}`, c.root] as [string, Node])
+    : []),
+]
+
+/** First node required in `head` that still exists in `doc` without its required mark, or undefined. */
+function lostRequired(
+  head: SiteDocument,
+  doc: SiteDocument,
+): string | undefined {
+  const targets = new Map(docRoots(doc))
+  for (const [k, headRoot] of docRoots(head)) {
+    const targetRoot = targets.get(k)
+    if (!targetRoot) continue
+    let lost: string | undefined
+    const go = (n: Node, form?: Node): void => {
+      if (lost !== undefined) return
+      if (
+        isRequired(n, form) &&
+        find(targetRoot, n.id) &&
+        !required(targetRoot, n.id)
+      ) {
+        lost = n.id
+        return
+      }
+      for (const c of n.children ?? []) go(c, n.kind === 'form' ? n : form)
+    }
+    go(headRoot)
+    if (lost !== undefined) return lost
+  }
+  return undefined
+}
+
+/** Refusal when `now` removes or widens `was` (the site's text size range), or undefined. */
+const textRangeProblem = (
+  was: { min: number; max: number; displayMax?: number } | undefined,
+  now: unknown,
+  path: string,
+): Problem | undefined => {
+  if (!was) return undefined
+  if (now === null || now === undefined || typeof now !== 'object')
+    return veto('The text size range cannot be removed.', 'textRange', { path })
+  const r = now as { min?: number; max?: number; displayMax?: number }
+  if (
+    (r.min ?? was.min) < was.min ||
+    (r.max ?? was.max) > was.max ||
+    (r.displayMax ?? r.max ?? was.max) > (was.displayMax ?? was.max)
+  )
+    return veto(
+      `The text size range ${was.min} to ${was.max} cannot be widened.`,
+      'textRange',
+      { path },
+    )
+  return undefined
+}
+
 /**
  * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, the site's text size range cannot be
- * removed or widened, no backend or allowed origin can be declared or changed, no value can be marked a secret, unmarked or sent elsewhere,
- * and no grant (what a framed island may read) can be set, nor a source it is granted redefined. Everything else, `restore` included, is allowed. Core refuses hiding a required node; in a batch it also refuses removing one or putting it under a condition, and a restore is refused only for the condition.
+ * removed or widened, no backend or allowed origin can be declared or changed, no value can be marked a secret, unmarked, sent elsewhere or kept differently,
+ * no grant (what a framed island may read) can be set, nor a source it is granted redefined, and no language's cookie prompt labels (`consent`, `consentText`, `accept`, `decline`) can be changed — including through `restore`. Everything else is allowed. Core refuses hiding a required node; in a batch it also refuses removing one or putting it under a condition, and a restore is refused for the condition.
  */
 export const protect: Allow = (op, doc, head) => {
   // The addresses a page may call and the origins it may load from are a person's change to the project.
@@ -103,6 +187,19 @@ export const protect: Allow = (op, doc, head) => {
       'backends',
       { path: 'to' },
     )
+  // The words of the cookie prompt are what a visitor's choice rests on: swapping Accept and Decline would turn a refusal into consent.
+  if (
+    op.op === 'setSite' &&
+    op.languages !== undefined &&
+    promptWords(doc.languages) !== promptWords(op.languages)
+  )
+    return veto(CONSENT_MESSAGE, 'consent', { path: 'languages' })
+  if (
+    op.op === 'restore' &&
+    head &&
+    promptWords(doc.languages) !== promptWords(head.languages)
+  )
+    return veto(CONSENT_MESSAGE, 'consent', { path: 'to' })
   // What a framed island may read is a person's decision, and so is the definition of a source it is granted.
   if (op.op === 'setGrants')
     return veto(GRANT_MESSAGE, 'grants', { path: 'grants' })
@@ -122,6 +219,21 @@ export const protect: Allow = (op, doc, head) => {
     secrets(doc.values) !== secrets(head.values)
   )
     return veto(SECRET_MESSAGE, 'secret', { path: 'to' })
+  if (op.op === 'restore' && head) {
+    const lost = lostRequired(head, doc)
+    if (lost !== undefined)
+      return veto(
+        `"${lost}" is required; its mark cannot be taken off.`,
+        'protected',
+        { nodeId: lost, path: 'to' },
+      )
+    const range = textRangeProblem(
+      head.styles?.textRange,
+      doc.styles?.textRange,
+      'to',
+    )
+    if (range) return range
+  }
   if (op.op === 'setRequired' && op.required !== true) {
     const root = rootOf(doc, op.tree)
     if (root && find(root, op.id) && required(root, op.id))
@@ -136,25 +248,12 @@ export const protect: Allow = (op, doc, head) => {
     typeof op.styles === 'object' &&
     op.styles !== null &&
     'textRange' in op.styles
-  ) {
-    const was = doc.styles?.textRange
-    const now = op.styles.textRange
-    if (was && (now === null || now === undefined || typeof now !== 'object'))
-      return veto('The text size range cannot be removed.', 'textRange', {
-        path: 'styles.textRange',
-      })
-    if (
-      was &&
-      ((now?.min ?? was.min) < was.min ||
-        (now?.max ?? was.max) > was.max ||
-        (now?.displayMax ?? now?.max ?? was.max) > (was.displayMax ?? was.max))
+  )
+    return textRangeProblem(
+      doc.styles?.textRange,
+      op.styles.textRange,
+      'styles.textRange',
     )
-      return veto(
-        `The text size range ${was.min} to ${was.max} cannot be widened.`,
-        'textRange',
-        { path: 'styles.textRange' },
-      )
-  }
   return undefined
 }
 

@@ -11,9 +11,12 @@ import {
   type SurfaceProfile,
 } from '../document/index.ts'
 import { ID_RE } from '../document/kinds.ts'
+import { textBad } from '../document/tools.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
+import { missingRefs } from '../style/decl.ts'
+import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'
 import {
   diagnosticId,
@@ -90,6 +93,7 @@ export const LOOK_KEYS = fieldsOf<Look>({
   headingTracking: true,
   typeScale: true,
   buttonShape: true,
+  styles: true,
   custom: true,
 })
 export const SPACE_KEYS = fieldsOf<SiteStyles['space']>({
@@ -120,7 +124,23 @@ export const STYLE_ENTRY_KEYS = {
   }),
 }
 
-export const LANGUAGE_KEYS = fieldsOf<Language>({ code: true, dir: true })
+export const LANGUAGE_KEYS = fieldsOf<Language>({
+  code: true,
+  dir: true,
+  labels: true,
+})
+export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
+  siteMenu: true,
+  footerMenu: true,
+  menu: true,
+  languages: true,
+  breadcrumb: true,
+  skip: true,
+  consent: true,
+  consentText: true,
+  accept: true,
+  decline: true,
+})
 export const COMPONENT_KEYS = fieldsOf<Component>({
   id: true,
   name: true,
@@ -342,10 +362,45 @@ export function checkDocument(
         )
     }
     for (const m of checkLook(look as Look)) bad(m, 'look')
+    // the shape holds (checkLook said so): each id it sets must be one a plug-in of this site declares
+    const set = (look as Look).styles
+    if (set && lookStylesOk(set)) {
+      const known = registry.styles()
+      // the site's own colours are unchecked here (styles are judged below), so only entries with an id count
+      const colors = [
+        ...known.colors,
+        ...(isObj(doc.styles) && Array.isArray(doc.styles.colors)
+          ? doc.styles.colors.filter(
+              (c): c is { id: string } => isObj(c) && typeof c.id === 'string',
+            )
+          : []),
+      ] as SiteStyles['colors']
+      for (const [list, have] of [
+        [set.colors, known.colors],
+        [set.shadows, known.shadows],
+      ] as const)
+        for (const s of list ?? [])
+          if (!have.some(h => h.id === s.id))
+            bad(
+              `The look sets "${s.id}", which no plug-in of this site declares.`,
+              `look.styles.${s.id}`,
+            )
+      for (const s of set.shadows ?? [])
+        for (const m of missingRefs(
+          { shadow: s.value },
+          { colors, shadows: [] },
+        ))
+          bad(
+            `The look shadow "${s.id}" uses a ${m} the site does not have.`,
+            `look.styles.${s.id}`,
+          )
+    }
   }
   if (doc.styles !== undefined) {
     unknownStyleFields(doc.styles, bad)
-    for (const m of checkSiteStyles(doc.styles).problems) bad(m, 'styles')
+    const pluginColors = new Set(registry.styles().colors.map(c => c.id))
+    for (const m of checkSiteStyles(doc.styles, pluginColors).problems)
+      bad(m, 'styles')
   }
   if (
     doc.centreMaxWidth !== undefined &&
@@ -380,7 +435,24 @@ export function checkDocument(
         )
           bad('A language is a code, and may read right to left.', at)
         else if (codes.has(l.code)) bad('A language is listed twice.', at)
-        else codes.add(l.code)
+        else {
+          codes.add(l.code)
+          const { labels } = l
+          if (
+            labels !== undefined &&
+            (!isObj(labels) ||
+              Object.entries(labels).some(
+                ([k, w]) =>
+                  !LABEL_KEYS.has(k) ||
+                  textBad(w) ||
+                  (w as string).length > (k === 'consentText' ? 200 : 60),
+              ))
+          )
+            bad(
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, consent, consentText, accept and decline are known.",
+              `${at}.labels`,
+            )
+        }
       })
     }
   }

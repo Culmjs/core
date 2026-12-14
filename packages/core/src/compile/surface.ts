@@ -15,6 +15,7 @@ import { countElements } from './live.ts'
 import {
   checkedInputWith,
   cutProblems,
+  lostTagProblems,
   failed,
   fontsOf,
   prepare,
@@ -136,6 +137,7 @@ export function compileSurface(
       { sources: new Map(registry.sources().map(s => [s.name, s])) },
     )
     if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
+    if (p.lostTags.length) return refused(lostTagProblems(p.lostTags))
     const tree = siteElement(site, page, p, { used: false })
     const width = LAYOUT_WIDTH[profile.layout]
     const styles = new Map<string, string>()

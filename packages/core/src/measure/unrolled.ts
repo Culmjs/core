@@ -8,7 +8,7 @@ export function unrolledTrees(
   pageId: string,
   registry?: Registry,
 ): Node[] {
-  const env = unrollEnv(doc, registry?.kinds() ?? new Map())
+  const env = unrollEnv(doc, registry?.kinds() ?? new Map(), registry?.styles())
   const page = doc.pages.find(p => p.id === pageId)?.root
   return [page, doc.header, doc.footer]
     .filter((r): r is Node => !!r)

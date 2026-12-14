@@ -35,6 +35,8 @@ const isEl = (c: unknown): c is HtmlNode =>
 const hidden = (e: HtmlNode) =>
   e.raw !== undefined ||
   SKIP.has(e.tag) ||
+  // the skip link points at an anchor Markdown does not have
+  (e.tag === 'a' && attr(e, 'class') === 's-skip') ||
   (e.tag === 'dialog' && attr(e, 'open') === undefined) ||
   attr(e, 'data-tw-hidden') !== undefined ||
   attr(e, 'aria-hidden') === 'true' ||

@@ -12,6 +12,7 @@ import {
   LOOK_VOCAB,
   lookCss,
   lookTexture,
+  looksDiffer,
   lookVars,
   onAccent,
 } from '../../src/style/look.ts'
@@ -713,4 +714,110 @@ for (const bad of [
 
 test('defaultSiteStyles sets no textRange', () => {
   assert.equal('textRange' in defaultSiteStyles(look), false)
+})
+
+test('a look may carry values for plug-in colours and shadows; the shape is checked and a change counts', () => {
+  const styles = {
+    colors: [{ id: 'kit-border', value: '#e4e4e7', darkValue: '#27272a' }],
+    shadows: [
+      {
+        id: 'kit-sm',
+        value: { x: 0, y: 1, blur: 2, spread: 0, color: '#00000010' },
+      },
+    ],
+  }
+  const good: Look = { ...plain, styles } as Look
+  assert.deepEqual(badTokens(good), [])
+  assert.deepEqual(checkLook(good), [])
+  const bad: unknown[] = [
+    'x',
+    [],
+    { other: [] },
+    { colors: {} },
+    { colors: [{ id: 'Kit', value: '#e4e4e7' }] },
+    { colors: [{ id: 'kit-a', value: 'red' }] },
+    { colors: [{ id: 'kit-a', value: '#e4e4e7', darkValue: 'x' }] },
+    { colors: [{ id: 'kit-a', name: 'A', value: '#e4e4e7' }] },
+    {
+      colors: [
+        { id: 'kit-a', value: '#e4e4e7' },
+        { id: 'kit-a', value: '#e4e4e7' },
+      ],
+    },
+    { shadows: [{ id: 'kit-s', value: { style: 'soft' } }] },
+    {
+      shadows: [
+        {
+          id: 'kit-s',
+          value: [{ x: 0, y: 0, blur: 0, spread: 0, color: 'red' }],
+        },
+      ],
+    },
+    { shadows: [{ id: 'kit-s', value: 'huge' }] },
+  ]
+  for (const v of bad) {
+    assert.deepEqual(
+      badTokens({ ...plain, styles: v }),
+      ['styles'],
+      JSON.stringify(v),
+    )
+    assert.match(
+      checkLook({ ...plain, styles: v } as Look).join(),
+      /The styles setting/,
+    )
+  }
+  assert.equal(looksDiffer(plain, good), true)
+  assert.equal(
+    looksDiffer(good, {
+      ...good,
+      styles: { ...styles, colors: [{ id: 'kit-border', value: '#000000' }] },
+    } as Look),
+    true,
+  )
+  assert.equal(looksDiffer(good, structuredClone(good)), false)
+})
+
+test('siteVars skips non-finite space values, invalid shadows, and malformed colours; lookStylesOk rejects sparse arrays', () => {
+  const badStyles = {
+    ...defaultSiteStyles(plain),
+    space: {
+      xs: NaN,
+      s: Infinity,
+      m: '10px;color:red',
+      l: 20,
+      xl: 32,
+      '2xl': 48,
+    },
+    shadows: [
+      { id: 'bad', name: 'Bad', value: 'toString' },
+      { id: 'ref', name: 'Ref', value: { style: 'soft' } },
+      { id: 'good', name: 'Good', value: 'soft' },
+    ],
+    colors: [
+      null,
+      { id: 'bad', name: 'Bad', value: 'red;color:blue' },
+      { id: 'ok', name: 'Ok', value: '#123456' },
+    ],
+  } as unknown as SiteStyles
+  const body =
+    '.a{gap:var(--s-space-xs);padding:var(--s-space-s) var(--s-space-m) var(--s-space-l);box-shadow:var(--s-sh-bad) var(--s-sh-ref) var(--s-sh-good);filter:drop-shadow(var(--s-shd-bad));color:var(--s-c-bad);background:var(--s-c-ok)}'
+  const css = lookCss(plain, badStyles, body)
+  assert.doesNotMatch(css, /--s-space-xs|--s-space-s|--s-space-m/)
+  assert.match(css, /--s-space-l:20px/)
+  assert.doesNotMatch(css, /--s-sh-bad|--s-sh-ref|--s-shd-bad|native code/)
+  assert.match(css, /--s-sh-good:0 2px 8px/)
+  assert.doesNotMatch(css, /--s-c-bad/)
+  assert.match(css, /--s-c-ok:#123456/)
+
+  const sparseColors = new Array(2)
+  sparseColors[0] = { id: 'kit-a', value: '#111111' }
+  const sparseShadows = new Array(2)
+  sparseShadows[0] = { id: 'kit-s', value: 'soft' }
+  assert.deepEqual(badTokens({ ...plain, styles: { colors: sparseColors } }), [
+    'styles',
+  ])
+  assert.deepEqual(
+    badTokens({ ...plain, styles: { shadows: sparseShadows } }),
+    ['styles'],
+  )
 })

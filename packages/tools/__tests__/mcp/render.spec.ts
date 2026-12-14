@@ -10,7 +10,15 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
-import { createRegistry, emptySite, type SiteDocument } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  emptySite,
+  insertBlock,
+  type Plugin,
+  type Registry,
+  type SiteDocument,
+} from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -18,6 +26,7 @@ import { main } from '../../src/cli/main.ts'
 import { nodesWithin, renderImage } from '../../src/render/render.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { LOOK, node, siteWith } from '../../../core/__tests__/kit.ts'
+import { siteWithPlugins } from '../fixtures.ts'
 
 const dirs: string[] = []
 after(async () => {
@@ -391,5 +400,396 @@ test('render --id: a repeated row is held as its template too, since the measure
   assert.deepEqual(
     [...nodesWithin(doc, 'home', 'plisttitle~0', data)!].sort(),
     ['plisttitle', 'plisttitle~0'],
+  )
+})
+
+// A fake Chrome whose probe finds one 36 x 36 button, `b1`, at any width.
+function fakeBrowser() {
+  const page = {
+    close: async () => {},
+    blocked: [] as string[],
+    errors: [] as string[],
+    setViewport: async () => {},
+    setScheme: async () => {},
+    setReducedMotion: async () => {},
+    setTouch: async () => {},
+    pointer: async () => {},
+    tab: async () => {},
+    setScripts: async () => {},
+    unblock: async () => {},
+    answer: async () => {},
+    goto: async () => ({ ok: true }),
+    capture: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    evaluate: async (expr: string) => {
+      const m = /\)\(document, window, (\d+)\)$/.exec(expr)
+      if (m)
+        return {
+          width: +m[1]!,
+          docWidth: +m[1]!,
+          wide: [],
+          nodes: [
+            {
+              id: 'b1',
+              tag: 'a',
+              box: { x: 0, y: 0, w: 36, h: 36 },
+              visible: true,
+              bg: null,
+              clip: false,
+              fixedOrSticky: false,
+              tap: { w: 36, h: 36 },
+            },
+          ],
+        }
+      return expr.includes('fonts.ready') ? true : []
+    },
+  }
+  return {
+    version: 'Fake/1',
+    newPage: async () => page,
+    close: async () => {},
+  }
+}
+const kitPlugin = (allow: Plugin['allow']): Plugin => ({
+  name: 'kit',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  allow,
+  blocks: [
+    {
+      id: 'kit.btn',
+      version: 1,
+      name: 'Btn',
+      category: 'utility',
+      looks: [
+        {
+          id: 'default',
+          name: 'Default',
+          tree: {
+            ...node('btn', 'button'),
+            props: { label: 'Go' },
+          },
+        },
+      ],
+      settings: [],
+    },
+  ],
+})
+const kitSite = (allow: Plugin['allow']) => {
+  const registry = createRegistry()
+  registry.use(kitPlugin(allow))
+  const doc = emptySite('R', LOOK)
+  const b = insertBlock(registry, 'kit.btn', 'default', 'b1')
+  assert.ok(b.ok)
+  doc.pages[0]!.root.children = [b.root]
+  return { registry, doc }
+}
+
+test('MCP render marks a finding a plug-in allows and counts it apart; with no exception the reply has neither', async () => {
+  const dir = await makeDir()
+  const cases: [Plugin['allow'], boolean][] = [
+    [[{ rule: 'tap-target' }], true],
+    [undefined, false],
+  ]
+  for (const [allow, marked] of cases) {
+    const { registry, doc } = kitSite(allow)
+    const server = createMcpServer({
+      store: memoryStore({ s: doc }),
+      registry,
+      site: 's',
+      data: { rows: {} },
+      cwd: dir,
+      jsonOps: true,
+      browser: fakeBrowser() as never,
+    })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '0' })
+    await Promise.all([server.connect(b), client.connect(a)])
+    try {
+      const res = await client.callTool({
+        name: 'render',
+        arguments: { page: 'home', size: '390x600' },
+      })
+      const json = JSON.parse((res.content as { text: string }[])[0]!.text)
+      assert.equal(res.isError, undefined, JSON.stringify(json))
+      const tap = json.findings.filter(
+        (f: { check: string }) => f.check === 'tap-target',
+      )
+      assert.equal(tap.length, 1, JSON.stringify(json.findings))
+      assert.equal('allowedBy' in tap[0], marked)
+      if (marked) {
+        assert.equal(tap[0].allowedBy, 'kit')
+        assert.equal(json.allowed, 1)
+      } else assert.equal('allowed' in json, false)
+    } finally {
+      await client.close()
+    }
+  }
+})
+
+test('CLI render prints an allowed finding and exits 0 when it is the only one; any other finding exits 1', async () => {
+  for (const [allow, code] of [
+    [[{ rule: 'tap-target' }], 0],
+    [undefined, 1],
+  ] as const) {
+    const dir = await siteWithPlugins({
+      kit: `export default ${JSON.stringify(kitPlugin(allow as never))}`,
+    })
+    // the fixture's header is a block still as inserted, which is a finding of its own
+    const site = join(dir, 'site.json')
+    await writeFile(
+      site,
+      (await readFile(site, 'utf8')).replace(
+        '"header": { "block": "top" },',
+        '',
+      ),
+    )
+    await writeFile(
+      join(dir, 'pages/home.json'),
+      JSON.stringify({
+        id: 'home',
+        title: 'Home',
+        slug: '/',
+        on: true,
+        root: {
+          id: 'homeroot',
+          kind: 'column',
+          name: 'Page',
+          children: [{ block: 'kit.btn', id: 'b1' }],
+        },
+      }),
+    )
+    let out = ''
+    let err = ''
+    const got = await main(
+      ['render', 'home', '--out', 'shots/h.png', '--size', '390x600'],
+      {
+        cwd: dir,
+        out: s => void (out += s),
+        err: s => void (err += s),
+        browser: fakeBrowser() as never,
+      },
+    )
+    assert.equal(got, code, err)
+    assert.match(err, /tap-target/)
+    assert.equal(/\(allowed by kit\)/.test(err), code === 0)
+    assert.equal(/\(1 allowed\)/.test(out), code === 0, out)
+  }
+})
+
+test('nodesWithin forwards registry plugin kinds and styles when unrolling component overrides', () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-mint', name: 'Mint', value: '#22aa88' }],
+      shadows: [
+        {
+          id: 'kit-soft',
+          name: 'Soft',
+          value: { x: 0, y: 4, blur: 12, spread: 0, color: '#000000' },
+        },
+      ],
+    },
+    kinds: {
+      badge: {
+        role: 'leaf',
+        parents: 'any',
+        tag: () => 'span',
+        display: () => 'inline',
+        props: { label: { type: 'text' } },
+        styles: ['color', 'shadow'],
+        states: [],
+        bindable: [],
+        repeatable: false,
+        label: 'Badge',
+        icon: 'star',
+      },
+    },
+  })
+  const doc: SiteDocument = {
+    ...siteWith([
+      {
+        id: 'i1',
+        kind: 'instance',
+        name: 'i1',
+        slot: {},
+        component: 'card',
+        props: {},
+        overrides: {
+          tag: {
+            props: { label: 'Sale' },
+            style: { base: { color: 'kit-mint', shadow: 'kit-soft' } },
+          },
+        },
+      } as never,
+    ]),
+    components: [
+      {
+        id: 'card',
+        name: 'Card',
+        props: [],
+        variants: [],
+        root: node('root', 'box', [
+          {
+            id: 'tag',
+            kind: 'badge',
+            name: 'Badge',
+            slot: {},
+            props: { label: 'New' },
+          } as never,
+          {
+            ...node('rows', 'list', [node('item', 'text')]),
+            repeat: { source: 'items' },
+          } as never,
+        ]),
+      } as never,
+    ],
+  }
+  const data = { rows: { items: [{ t: 'a' }, { t: 'b' }] } }
+  let kindsReads = 0
+  let stylesReads = 0
+  const tracked: Registry = {
+    ...reg,
+    kinds: () => (kindsReads++, reg.kinds()),
+    styles: () => (stylesReads++, reg.styles()),
+  }
+  const withReg = nodesWithin(doc, 'home', 'i1', data, tracked)
+  assert.ok(withReg)
+  assert.ok(kindsReads >= 1, 'nodesWithin reads registry.kinds()')
+  assert.ok(stylesReads >= 1, 'nodesWithin reads registry.styles()')
+  assert.equal(withReg.has('i1.tag'), true)
+  assert.equal(withReg.has('i1.item~0'), true)
+  assert.equal(withReg.has('i1.item~1'), true)
+})
+
+test('renderImage replaces env.doc.look cleanly for shipped plugin looks and rejects encoded separators in frameAnswers', async () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: { namespace: 'kit' },
+    looks: [
+      {
+        id: 'kit-paper',
+        name: 'Paper',
+        family: 'Editorial',
+        brand: '#224488',
+        ink: '#111111',
+        bg: '#faf8f4',
+        headingFont: 'cat:lora',
+        bodyFont: 'cat:inter',
+        corners: 6,
+        dark: 'auto',
+      },
+    ],
+  })
+  let capturedAnswer:
+    | ((
+        url: string,
+      ) => Promise<{ type: string; body: string | Uint8Array } | undefined>)
+    | undefined
+  const browser = {
+    version: 'Fake/1',
+    close: async () => {},
+    newPage: async () => ({
+      close: async () => {},
+      blocked: [] as string[],
+      errors: [] as string[],
+      setViewport: async () => {},
+      setScheme: async () => {},
+      setReducedMotion: async () => {},
+      setTouch: async () => {},
+      pointer: async () => {},
+      tab: async () => {},
+      setScripts: async () => {},
+      unblock: async () => {},
+      answer: async (fn: typeof capturedAnswer) => {
+        capturedAnswer = fn
+      },
+      goto: async () => ({ ok: true }),
+      capture: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      evaluate: async (expr: string) =>
+        expr.includes('fonts.ready')
+          ? true
+          : expr.includes('PROBE') ||
+              /\)\(document, window, (\d+)\)$/.test(expr)
+            ? { width: 800, docWidth: 800, wide: [], nodes: [] }
+            : [],
+    }),
+  }
+  const envDoc = siteWith([])
+  envDoc.look = {
+    ...envDoc.look,
+    bg: '#123456',
+    accent: '#ff0099',
+    texture: 'grain',
+  }
+  const r = await renderImage(
+    {
+      node: { kind: 'text', id: 't1', text: 'Hello' },
+      look: { id: 'kit-paper' },
+      size: '800x600',
+    },
+    {
+      doc: envDoc,
+      registry: reg,
+      lenient: true,
+      browser: browser as never,
+      assets: async p =>
+        p === 'assets/sub/a.png' ? new Uint8Array([1, 2, 3]) : undefined,
+    },
+  )
+  assert.equal(r.ok, true, JSON.stringify(!r.ok && r.problems))
+  assert.ok(capturedAnswer)
+  const pageAns = await capturedAnswer!('https://frame.culm.invalid/')
+  assert.ok(pageAns && typeof pageAns.body === 'string')
+  // Shipped plugin look bg is applied and old env.doc.look accent/texture do not leak
+  assert.match(pageAns.body, /#faf8f4/i)
+  assert.doesNotMatch(pageAns.body, /#ff0099/i)
+  assert.doesNotMatch(pageAns.body, /feTurbulence/)
+
+  // frameAnswers decodes per segment and rejects %2F and %5C
+  assert.ok(
+    await capturedAnswer!('https://frame.culm.invalid/assets/sub/a.png'),
+  )
+  assert.equal(
+    await capturedAnswer!('https://frame.culm.invalid/assets/sub%2Fa.png'),
+    undefined,
+  )
+  assert.equal(
+    await capturedAnswer!('https://frame.culm.invalid/assets/sub%5Ca.png'),
+    undefined,
+  )
+
+  // non-shipped input.look font overrides work on folder sites even when env.doc.fonts lacks that font
+  const fontDoc = siteWith([])
+  fontDoc.fonts = ['sys:sans']
+  const overridden = await renderImage(
+    {
+      node: { kind: 'text', id: 't2', text: 'Font Override' },
+      look: { headingFont: 'cat:lora', bodyFont: 'cat:inter' },
+      size: '800x600',
+    },
+    {
+      doc: fontDoc,
+      registry: reg,
+      lenient: true,
+      browser: browser as never,
+    },
+  )
+  assert.equal(
+    overridden.ok,
+    true,
+    JSON.stringify(!overridden.ok && overridden.problems),
   )
 })

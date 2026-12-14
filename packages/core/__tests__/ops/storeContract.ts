@@ -153,7 +153,7 @@ export function storeContract(
 
     for (const at of ['replay', 'head'] as const) {
       describe(`a rival commit between the ${at} read and the rest`, () => {
-        test('an identical retry whose first copy commits between replay and head returns the first receipt', async () => {
+        test(`an identical retry whose first copy commits after the ${at} read returns the first receipt`, async () => {
           const { store, site, registry } = await make(doc())
           const r0 = (await headOf(store, site)).revision
           const request = req(site, r0, 'k', [set('t1', 'A')])
@@ -166,7 +166,7 @@ export function storeContract(
           assert.equal((await headOf(store, site)).revision, r0 + 1)
         })
 
-        test('other content under the same key, committed between replay and head, is KEY_CONFLICT', async () => {
+        test(`other content under the same key, committed after the ${at} read, is KEY_CONFLICT`, async () => {
           const { store, site, registry } = await make(doc())
           const r0 = (await headOf(store, site)).revision
           const { wrapped } = interleave(store, at, () =>
@@ -183,7 +183,7 @@ export function storeContract(
           assert.equal((await headOf(store, site)).revision, r0 + 1)
         })
 
-        test('another key committed between replay and head is REVISION_CONFLICT', async () => {
+        test(`another key committed after the ${at} read is REVISION_CONFLICT`, async () => {
           const { store, site, registry } = await make(doc())
           const r0 = (await headOf(store, site)).revision
           const { wrapped } = interleave(store, at, () =>
@@ -204,7 +204,7 @@ export function storeContract(
           assert.equal((await headOf(store, site)).revision, r0 + 1)
         })
 
-        test('an identical restore retried across a commit between replay and head returns the first receipt', async () => {
+        test(`an identical restore retried across a commit after the ${at} read returns the first receipt`, async () => {
           const { store, site, registry } = await make(doc())
           const r0 = (await headOf(store, site)).revision
           ok(await apply(store, registry, req(site, r0, 'a', [set('t1', 'A')])))

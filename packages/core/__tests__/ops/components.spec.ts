@@ -93,7 +93,7 @@ const card = (): Component => ({
     button('go', { on: [{ on: 'click', do: { open: 'panel' } }] }),
     {
       ...node('panel', 'box', [text('msg', 'Hello')]),
-      props: { layer: 'dialog' },
+      props: { layer: 'dialog', labelledBy: 'msg' },
     },
   ]),
   props: [],
@@ -203,7 +203,10 @@ test('makeComponent refuses a subtree with a dotted id, and a reference across t
     nodeId: 'b.k',
   })
   // a trigger inside points out; a trigger outside points in
-  const dlg = { ...node('dlg', 'box'), props: { layer: 'dialog' } }
+  const dlg = {
+    ...node('dlg', 'box', [text('dh', 'D')]),
+    props: { layer: 'dialog', labelledBy: 'dh' },
+  }
   const out = siteWith([
     dlg,
     node('b', 'box', [
@@ -652,7 +655,7 @@ test('detach leaves the page HTML as it was, with a text property on the use and
   doc.components = [c]
   assert.deepEqual(problems(doc), [])
   const r = ok(run('detach', doc, { id: 'i' }))
-  same(doc, r.doc, { n3: 'i.panel' })
+  same(doc, r.doc, { n3: 'i.panel', n4: 'i.msg' })
 })
 
 test("detach keeps the use's slot content as it was: same nodes, same ids, an instance still an instance", () => {
@@ -690,7 +693,7 @@ test("detach keeps the use's slot content as it was: same nodes, same ids, an in
     ['n1', 'n2', 'n3', 'n4'],
   )
   assert.deepEqual(problems(r.doc), [])
-  same(doc, r.doc, { n3: 'i.panel' })
+  same(doc, r.doc, { n3: 'i.panel', n4: 'i.msg' })
 })
 
 test('detach of a component whose root has an origin gives a copy with no origin, no dotted id, and every new id in created', () => {

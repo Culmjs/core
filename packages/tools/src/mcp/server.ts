@@ -74,6 +74,11 @@ import {
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
 import type { readHeld } from '../folder/held.ts'
+import {
+  widenedNotice,
+  widenedVendors,
+  type TrackerOptions,
+} from '../folder/trackers.ts'
 import { checkSpec, forAgent, type Added } from '../packages/add.ts'
 import { agentFacts } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
@@ -129,11 +134,15 @@ export type McpOptions = {
     },
     /** The session has not read `head.revision`: refused when that revision is a hand edit. */
     blind?: true,
+    /** Caller-supplied idempotency metadata when `key` was passed on a compact `limits` write. */
+    idempotency?: { key: string; request: string; identity: string },
   ): Promise<
     { ok: true; revision: number } | { ok: false; problems: Problem[] }
   >
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
+  /** Folder sites: the `head` and `analytics` of culm.json, made by `trackerOptions`. */
+  trackers?: TrackerOptions
   /** Absent: `build` returns UNSUPPORTED_CAPABILITY. Given the request's snapshot, it builds that. */
   build?(
     s?: FolderSnapshot,
@@ -277,7 +286,7 @@ const TOOLS = [
   [
     'describe',
     'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied.',
-    schema({ example: { enum: Object.keys(examples) } }),
+    schema({ example: { enum: Object.keys(examples) }, look: str }),
   ],
   [
     'read',
@@ -348,7 +357,7 @@ const TOOLS = [
   ],
   [
     'catalogue',
-    "What can be built. what: guide | kinds | operations | recipes | blocks | sources | effects; id for one entry (an operation's example, a block's settings and insert, a recipe's batch, or an effect's tier, numeric settings and example); cursor.",
+    "What can be built. what: guide | kinds | operations | recipes | blocks | sources | effects | looks; id for one entry (an operation's example, a block's settings and insert, a recipe's batch, an effect's tier, numeric settings and example, or a plug-in look's whole object); cursor.",
     schema(
       {
         what: {
@@ -360,6 +369,7 @@ const TOOLS = [
             'blocks',
             'sources',
             'effects',
+            'looks',
           ],
         },
         id: str,
@@ -809,6 +819,14 @@ export function createMcpServer(o: McpOptions): Server {
     before: typeof lastRead
     head?: Head
   }>()
+  /** A head the folder options refused because this session's trackers or GPU grant no longer match culm.json: only a restart reads them again. */
+  const mustRestart = (h: unknown): h is { problems: Problem[] } =>
+    isObj(h) &&
+    Array.isArray(h.problems) &&
+    h.problems.some(
+      (p: Problem) =>
+        p.code === 'POLICY_VIOLATION' || p.code === 'UNSUPPORTED_CAPABILITY',
+    )
   const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
     const call = calls.getStore()
@@ -855,6 +873,7 @@ export function createMcpServer(o: McpOptions): Server {
   const replayReceipt = (
     receipt: { identity: string; text: string },
     identity: string,
+    shape: 'sections' | 'limits' = 'sections',
   ): Result => {
     if (receipt.identity !== identity)
       return fail([
@@ -869,8 +888,11 @@ export function createMcpServer(o: McpOptions): Server {
         const body: unknown = JSON.parse(receipt.text)
         if (
           isObj(body) &&
+          typeof body.cut === 'boolean' &&
           Number.isSafeInteger(body.revision) &&
-          Array.isArray(body.sections)
+          (shape === 'limits'
+            ? isObj(body.limits) && Number.isInteger(body.limits.css)
+            : Array.isArray(body.sections))
         )
           return { content: [{ type: 'text', text: receipt.text }] }
       }
@@ -906,15 +928,42 @@ export function createMcpServer(o: McpOptions): Server {
           node: examples[a.example as keyof typeof examples],
         })
       }
+      if (a.look !== undefined) {
+        const l = registry.looks().find(x => x.id === a.look)
+        return l
+          ? reply({ revision: h.revision, look: l })
+          : fail([
+              bad(
+                `Choose ${registry
+                  .looks()
+                  .map(x => x.id)
+                  .join(', ')}.`,
+                'look',
+              ),
+            ])
+      }
       // picked field by field: a path or a refusal reason is never served
       const plugins = (o.plugins ?? []).map(({ name, npmVersion }) => ({
         name,
         npmVersion,
       }))
+      // a plug-in's looks, named here; `look` gives one whole, to pass as `setLook` (--full) or as the compact `theme`
+      const looks = registry.looks().map(({ id, name }) => ({ id, name }))
       // the raw head, never the redacted one: the snapshot is of the document that was read
       const snap = await snapshotOf(h)
       if (snap && 'content' in snap) return snap
       const css = (snap ? snap.limits : o.limits)?.css
+      // read-only: a site that loads a vendor script says so here, so an agent does not mistake its wider policy for a fault to fix
+      const analytics = (snap ? snap.trackers : o.trackers)?.analytics
+      const notice = widenedNotice(analytics, h.doc.origins?.img !== undefined)
+      const widened = notice
+        ? {
+            policy: {
+              widened: widenedVendors(analytics).map(w => w.vendor),
+              notice,
+            },
+          }
+        : {}
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
         page: {
@@ -944,6 +993,14 @@ export function createMcpServer(o: McpOptions): Server {
               // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
               ceilings: { ...ceilings(), operations: MAX_OPS },
               plugins,
+              ...widened,
+              ...(looks.length
+                ? {
+                    looks,
+                    lookHint:
+                      'describe {look: id} returns the whole look; pass it as the value of a theme op.',
+                  }
+                : {}),
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               outline: indexOf(doc),
               guide: JSON_GUIDE,
@@ -963,7 +1020,7 @@ export function createMcpServer(o: McpOptions): Server {
                   }
                 : {}),
             },
-            ['outline', 'pages', 'blocks'],
+            ['outline', 'pages', 'blocks', 'looks'],
             true,
           ),
         )
@@ -987,10 +1044,12 @@ export function createMcpServer(o: McpOptions): Server {
             textRange: s.textRange ?? null,
             folder: o.folder === true,
             plugins,
+            ...widened,
+            ...(looks.length ? { looks } : {}),
             ...(o.out ? { out: o.out } : {}),
             pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
           },
-          ['pages'],
+          ['pages', 'looks'],
         ),
       )
     },
@@ -1084,7 +1143,7 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([
           {
             code: 'REVISION_CONFLICT',
-            message: `The site is at revision ${h.revision}, not ${a.baseRevision}.`,
+            message: `The site is at revision ${h.revision}, not ${a.baseRevision}. Nothing was checked; read it again (describe or find), then send the plan from revision ${h.revision}.`,
             path: 'baseRevision',
           },
         ])
@@ -1171,7 +1230,18 @@ export function createMcpServer(o: McpOptions): Server {
                   text: ordered.response(c.doc, c.expected + 1).content[0]!
                     .text,
                 }
-                return store.commit(s, receipt ? { ...c, receipt } : c)
+                const receiptFor = ordered
+                  ? (revision: number) =>
+                      ordered.response(c.doc, revision).content[0]!.text
+                  : undefined
+                return store.commit(
+                  s,
+                  receipt
+                    ? ({ ...c, receipt, receiptFor } as Parameters<
+                        SiteStore['commit']
+                      >[1])
+                    : c,
+                )
               },
             }
       const r = await apply(
@@ -1449,7 +1519,8 @@ export function createMcpServer(o: McpOptions): Server {
           classes: [1, 2],
         })
         const m = JSON.parse(mr.content[0]!.text) as Obj
-        const findings = (m.findings ?? []) as Obj[]
+        // a finding a plug-in allows is not an issue to repair: the receipt counts it apart
+        const findings = ((m.findings ?? []) as Obj[]).filter(f => !f.allowedBy)
         const issues: Obj[] = []
         for (const f of findings) {
           if (issues.some(i => i.check === f.check)) continue
@@ -1470,6 +1541,7 @@ export function createMcpServer(o: McpOptions): Server {
             : {}),
           roots: sum.roots ?? [],
           issues,
+          ...(m.allowed ? { allowed: m.allowed } : {}),
           ...(findings.length > issues.length || m.cut
             ? { moreIssues: true }
             : {}),
@@ -1527,6 +1599,7 @@ export function createMcpServer(o: McpOptions): Server {
               )
               return jsx.length ? { ...f, jsx } : f
             }),
+            ...(m.allowed ? { allowed: m.allowed } : {}),
             incomplete: m.incomplete,
             blocked: m.blocked,
             ...(m.cursor ? { cursor: m.cursor } : {}),
@@ -1719,6 +1792,7 @@ export function createMcpServer(o: McpOptions): Server {
         if (unheld?.length) return fail(unheld)
         const limits = s ? s.limits : await limitsOf(h.revision)
         const favicon = s ? s.favicon : o.favicon
+        const trackers = s ? s.trackers : o.trackers
         const input = {
           registry,
           data: s ? s.data : o.data,
@@ -1736,6 +1810,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(held ? held : {}),
           ...(limits ? { limits } : {}),
           ...(favicon ? { favicon } : {}),
+          ...(trackers ? { trackers } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
         }
         const m =
@@ -1776,6 +1851,7 @@ export function createMcpServer(o: McpOptions): Server {
           'notCompared' in m ? m.notCompared : undefined,
         ) as Obj & {
           findings: Obj[]
+          allowed?: number
           fixed?: Obj[]
           notCompared?: 'limits'
           incomplete: Obj[]
@@ -1790,6 +1866,7 @@ export function createMcpServer(o: McpOptions): Server {
             measured: x.measured,
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
+            ...(x.allowed ? { allowed: x.allowed } : {}),
             ...(x.notCompared ? { notCompared: x.notCompared } : {}),
           },
           rows: [
@@ -1823,8 +1900,9 @@ export function createMcpServer(o: McpOptions): Server {
               'This site has no output folder, so it cannot be built here.',
           },
         ])
-      // a folder whose head cannot be read is built as before: the build says why
+      // a folder whose head cannot be read is built as before: the build says why; a session that must start again (its trackers or GPU grant changed by hand) is not
       const h = await store.head(site).catch(() => undefined)
+      if (mustRestart(h)) return fail(h.problems)
       const s = h && 'doc' in h ? await snapshotOf(h) : undefined
       if (s && 'content' in s) return s
       const r = await o.build(s)
@@ -1904,6 +1982,7 @@ export function createMcpServer(o: McpOptions): Server {
         a.node === undefined || a.page !== undefined || a.id !== undefined
           ? await headOf()
           : await store.head(site).catch(() => undefined)
+      if (mustRestart(h)) return fail(h.problems)
       if (h && 'content' in h) return h
       const doc = h && 'doc' in h ? h.doc : undefined
       const s = h && 'doc' in h ? await snapshotOf(h) : undefined
@@ -1915,6 +1994,7 @@ export function createMcpServer(o: McpOptions): Server {
           ? await limitsOf(h.revision)
           : o.limits
       const favicon = s ? s.favicon : o.favicon
+      const trackers = s ? s.trackers : o.trackers
       const res = await renderImage(
         {
           ...(a.out !== undefined ? { out: a.out as string } : {}),
@@ -1945,6 +2025,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(held ? { fonts: held.fonts, icons: held.icons } : {}),
           ...(limits ? { limits } : {}),
           ...(favicon ? { favicon } : {}),
+          ...(trackers ? { trackers } : {}),
           ...(o.assets ? { assets: o.assets } : {}),
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
@@ -1973,8 +2054,13 @@ export function createMcpServer(o: McpOptions): Server {
                 nodes: g.nodes,
                 message: g.message,
                 ...(g.fix ? { fix: g.fix } : {}),
+                ...(g.allowedBy ? { allowedBy: g.allowedBy } : {}),
               }
             }),
+            // counted apart, and only when a plug-in allows some, as `measure` does
+            ...(res.findings.some(f => f.allowedBy)
+              ? { allowed: res.findings.filter(f => f.allowedBy).length }
+              : {}),
           },
           ['findings'],
         ),
@@ -2213,10 +2299,36 @@ export function createMcpServer(o: McpOptions): Server {
         })
   }
 
+  /** Refuses unknown extra arguments on a compact `write` (for both normal ops and the `limits` op). */
+  const badCompactExtra = (a: Obj): Result | undefined => {
+    const extra = Object.keys(a).filter(
+      k => !['baseRevision', 'page', 'key', 'ops'].includes(k),
+    )
+    if (!extra.length) return undefined
+    return fail([
+      bad(
+        `write does not take ${extra
+          .slice(0, 5)
+          .map(k => `"${k.slice(0, 40)}"`)
+          .join(
+            ', ',
+          )}. It takes baseRevision, ops, page, key, measure and read.`,
+        extra[0]!.slice(0, 40),
+      ),
+    ])
+  }
+
   /** The compact `limits` op: it changes culm.json, so it is the only op of its write, and only `css` may be raised. */
   const writeLimits = async (a: Obj): Promise<Result> => {
     const badRev = badBase(a)
     if (badRev) return badRev
+    if (
+      a.key !== undefined &&
+      (typeof a.key !== 'string' || a.key.length < 1 || a.key.length > 200)
+    )
+      return fail([bad('key must be a text of 1 to 200 characters.', 'key')])
+    if (a.page !== undefined && typeof a.page !== 'string')
+      return fail([bad('page must be a text.', 'page')])
     const ops = a.ops as unknown[]
     if (ops.length !== 1)
       return fail([
@@ -2254,6 +2366,27 @@ export function createMcpServer(o: McpOptions): Server {
       ])
     const h = await headOf()
     if ('content' in h) return h
+    const key = typeof a.key === 'string' ? a.key : undefined
+    const identity =
+      key !== undefined
+        ? createHash('sha256')
+            .update(canonicalJson({ ...a, key: undefined }))
+            .digest('hex')
+        : undefined
+    if (key !== undefined && identity !== undefined) {
+      const seen = await store.replay(site, key)
+      if (seen)
+        return seen.receipt
+          ? replayReceipt(seen.receipt, identity, 'limits')
+          : fail([
+              {
+                code: 'KEY_CONFLICT',
+                message:
+                  'This key was used for other content; use another key.',
+                path: 'key',
+              },
+            ])
+    }
     if (h.revision !== a.baseRevision)
       return fail([
         {
@@ -2264,10 +2397,22 @@ export function createMcpServer(o: McpOptions): Server {
         } as Problem,
       ])
     const saw = sawOf(h.revision)
+    const idempotency =
+      key !== undefined && identity !== undefined
+        ? {
+            key,
+            request: canonicalJson({
+              baseRevision: a.baseRevision,
+              limits: { css },
+            }),
+            identity,
+          }
+        : undefined
     const done = await o.setLimits(
       { css },
       saw === undefined ? h : { ...h, saw },
       blindAt(h.revision) ? true : undefined,
+      idempotency,
     )
     if (!done.ok) return fail(done.problems)
     // culm.json holds the ceiling now: the next snapshot reads it from there; a host with no snapshot has only these options to say it
@@ -2291,6 +2436,8 @@ export function createMcpServer(o: McpOptions): Server {
         ? bad('read must be true or false.', 'read')
         : undefined)
     if (refused) return fail([refused])
+    const badExtra = badCompactExtra(rest)
+    if (badExtra) return badExtra
     const limits =
       Array.isArray(rest.ops) &&
       rest.ops.some(op => isObj(op) && op.op === 'limits')
@@ -2319,7 +2466,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (!run || (profile && !profile.includes(name)))
         return fail([bad(`There is no tool "${name}".`)])
       try {
-        // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile
+        // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile. Two reads of one revision keep the first finisher's stamp; a stale stamp only makes a later write ask for a read
         const call: { before: typeof lastRead; head?: Head } = {
           before: lastRead,
         }
