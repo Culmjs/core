@@ -107,11 +107,9 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
           const back = () => s.u && e.replaceChildren(...kids)
           if (s.u) e.replaceChildren()
           try {
-            const r = m.default(e, s.k, ctx)
-            s.c = r
             // an async mount: a rejection puts the fallback back (a kept island's is left as it is), and the function it resolves to is the cleanup
-            if (r && r.then)
-              r.then((f: J) => (all.has(e) ? (s.c = f) : call(f)), back)
+            if ((s.c = m.default(e, s.k, ctx)) && s.c.then)
+              s.c.then((f: J) => (all.has(e) ? (s.c = f) : call(f)), back)
           } catch {
             back()
           }
@@ -179,7 +177,7 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       typeof m.id == 'number' &&
       typeof m.source == 'string'
     ) {
-      const g = json(((d.getElementById('culm-live') || 0) as J).textContent),
+      const g = json(((q('#culm-live')[0] || 0) as J).textContent),
         id0 = f.getAttribute('data-f'),
         l = g && g.g && Object.hasOwn(g.g, id0) && g.g[id0],
         c = (w as J).__culm,
@@ -188,13 +186,13 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
         n = m.source,
         now = Date.now,
         err = () => post(f, { t: 'err', id: m.id })
-      if (!(
-        f._i &&
-        c &&
-        Array.isArray(l) &&
-        l.includes(n) &&
-        now() - (q0[n] || 0) >= 1e3
-      ))
+      if (
+        !f._i ||
+        !c ||
+        !Array.isArray(l) ||
+        !l.includes(n) ||
+        now() - q0[n] < 1e3
+      )
         return err()
       q0[n] = 1 / 0
       c.load(n).then(
