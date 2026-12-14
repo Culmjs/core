@@ -141,6 +141,7 @@ test('it does nothing on localhost, 127.0.0.1 and *.localhost, not even a listen
   for (const host of [
     'localhost',
     '127.0.0.1',
+    '[::1]',
     'site.localhost',
     'a.b.localhost',
   ]) {

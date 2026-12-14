@@ -8,7 +8,7 @@ type J = any
  * `data-plausible-api` (the full address of Plausible's event endpoint), `data-umami` (the website ID) and `data-umami-api` (the
  * full address of Umami's collect endpoint). It sends one page view when it loads and one on each `culm:nav` that the navigation
  * script dispatches on `document` after a swap (a click, back or forward), when the new page's address and title are in place.
- * Each is one `fetch` with `keepalive`; no cookie, storage or identifier is read or written. On `localhost`, `127.0.0.1` and
+ * Each is one `fetch` with `keepalive`; no cookie, storage or identifier is read or written. On `localhost`, `127.0.0.1`, `[::1]` and
  * `*.localhost` it does nothing, unless a test has set `window.__culmBeaconLocal`: that property is the one seam, and no page sets it.
  * A refused or failed request is dropped. Keep it plain: the minified text must stay at its `beaconScript` ceiling.
  */
@@ -27,7 +27,7 @@ export function hostBeacon(d: Document, w: Window & typeof globalThis): void {
         })
         .catch(() => 0)
   if (
-    /^(127\.0\.0\.1|(.+\.)?localhost)$/.test(L.hostname) &&
+    /^(127\.0\.0\.1|\[::1\]|(.+\.)?localhost)$/.test(L.hostname) &&
     !(w as J).__culmBeaconLocal
   )
     return

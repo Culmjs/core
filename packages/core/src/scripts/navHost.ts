@@ -12,7 +12,7 @@ type J = any
  * The inline text is one string the compiler hashed, so it cannot be cut: the email listeners on `document` that it adds (which cannot be
  * deduped) are kept out by hiding `addEventListener` while it runs, once this page has them. Keep it plain: the minified text must
  * stay within the 2,500 byte budget. After the swap (a click, back or forward) it dispatches `culm:nav` on `document`, once, with
- * the new title and address in place; `pushState` runs after the title is replaced, so a listener on the history reads the new title.
+ * the new title and address in place; `pushState` runs after the title is replaced and before the new page goes in, so a listener on the history reads the new title and a relative address in the new page resolves against its own address.
  */
 export function hostNav(d: Document, w: Window & typeof globalThis): void {
   const L = w.location,
@@ -69,10 +69,11 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
             h.scrollRestoration = 'manual'
             h.replaceState({ y: w.scrollY }, '')
           }
-          s.replaceWith(n)
+          // the title, then the address, then the new page: a listener on the history reads the new title, and what the new page
+          // names by a relative address (an image, a link) resolves against the new address
           d.title = x.title
-          // after the title, so whatever listens to the history reads the new page's
           if (push) h.pushState({ y: 0 }, '', at)
+          s.replaceWith(n)
           d.querySelector('style')!.textContent =
             x.querySelector('style')!.textContent
           ;['lang', 'dir'].forEach(a => {

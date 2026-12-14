@@ -14,7 +14,7 @@ export const BUDGETS = {
   /** The pointer script (`track`), on a page with a tracked container. */
   pointerScript: 1_500,
   /** The page-view beacon (`_culm/beacon.js`), on every page of a site that names Plausible or Umami. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
-  beaconScript: 706,
+  beaconScript: 714,
   /** The list tools script (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`), on a page that uses one. */
   toolsScript: 4_500,
   /** One island module, unless it declares less. */

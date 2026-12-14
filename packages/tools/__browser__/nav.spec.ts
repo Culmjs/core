@@ -130,6 +130,8 @@ async function open(
   doc: SiteDocument,
   start = '/',
   reg = registry,
+  /** What a host that rewrites the pages it serves does to one. */
+  rewrite: (path: string, body: string) => string = (_p, b) => b,
 ): Promise<Rig & { built: ReturnType<typeof compileSite> }> {
   const built = compileSite(doc, { registry: reg, links })
   assert.deepEqual(built.problems, [])
@@ -146,7 +148,7 @@ async function open(
     res
       .setHeader('content-type', MIME[extname(path)] ?? 'text/html')
       .setHeader('content-security-policy', header)
-      .end(body)
+      .end(rewrite(path, body))
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   t.after(
@@ -455,6 +457,27 @@ test('focus_and_scroll: a swap puts focus on the new main and the scroll at the 
   )
   assert.equal(await p.evaluate(`scrollY`), 0)
   assert.deepEqual(p.errors, [])
+})
+
+test('relative_addresses: a swap to a page two levels deeper loads what the page names by a relative address from its own address', async t => {
+  const doc = site()
+  doc.pages.push(page('deep', '/a/b', 'Deep', [text('deeptext', 'Deep page')]))
+  doc.header.children!.push(go('ldeep', 'Deep', '/a/b'))
+  // Culm writes root addresses; a host that rewrites the pages it serves may write one that is relative to the page
+  const { p, hits } = await open(t, doc, '/', registry, (path, body) =>
+    path === '/a/b/index.html'
+      ? body.replace('</main>', '<img src="pics/a1.png" alt=""></main>')
+      : body,
+  )
+  await visit(p, '/a/b/', 'Deep page')
+  for (let i = 0; i < 100 && !hits.some(h => h.endsWith('.png')); i++)
+    await sleep(20)
+  assert.deepEqual(
+    hits.filter(h => h.endsWith('.png')),
+    ['/a/b/pics/a1.png'],
+    'the image is asked for from the address of the page that names it, not the one the visitor left',
+  )
+  assert.equal(await p.evaluate(`location.pathname`), '/a/b/')
 })
 
 test('swap_during_transition: a swap that starts while the last one is still animating skips it without a page error', async t => {

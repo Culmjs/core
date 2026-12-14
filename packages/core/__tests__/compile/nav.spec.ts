@@ -34,7 +34,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 // beta.9 Task 9.16: the nav script changed (culm:nav), so its integrity did; with the new integrity put back to the old one this
 // page's HTML is still e9809966ba783d6575adc1bcd7696070405dddb8a55b3ce39312e29b1d978607, the parent commit's
 const PLAIN_SWAP_SHA =
-  '6f2bc74e01815169364f18b816e30f9f9db43f008f5cdbf1d7177de88ac85c43'
+  'a71eb6f66b827cf0960e6fb1f850b67d45672c28a53c4aae57978390344f81f2'
 
 test('a page that loads in full (a scheme button) loads no nav.js', () => {
   const r = page(swap([btn('b', { scheme: 'toggle' })]))

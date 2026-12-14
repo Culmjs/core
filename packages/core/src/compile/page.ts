@@ -65,7 +65,8 @@ import {
   TOOLS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
-import { analyticsProblems, beaconOf, type Analytics } from './beacon.ts'
+import { analyticsProblems } from '../validate/analytics.ts'
+import { beaconOf, type Analytics } from './beacon.ts'
 import { baseGroups } from './baseGroups.ts'
 import { el, labelOf } from './elementsBase.ts'
 import {
@@ -187,7 +188,12 @@ export function checkedInput(
   options: CompileOptions,
   surface?: SurfaceProfile,
 ) {
-  return checkedInputWith(doc, options, surface, SITE)
+  // site-only, like `SITE`: a surface never reaches this function, so the sentences stay out of its client
+  const analytics = analyticsProblems(options.analytics)
+  const checked = checkedInputWith(doc, options, surface, SITE)
+  return analytics.length
+    ? { doc, problems: [...analytics, ...checked.problems] }
+    : checked
 }
 
 /** `checkedInput` with the site's checks given: `compileSurface` passes none. */
@@ -314,7 +320,6 @@ export function optionProblems(o: CompileOptions): Problem[] {
       s => typeof s === 'string' && !/<\/script|<!--|[\r\0]/i.test(s),
       'hostScripts must be a list of script texts, none containing </script, <!--, a carriage return or a NUL.',
     ),
-    ...analyticsProblems(o.analytics),
     ...listProblems(
       o.frameOrigins,
       'frameOrigins',

@@ -161,20 +161,24 @@ test('build, dev, check, the MCP tools and render all write the same head and th
     assert.ok(headOf(html).includes(META), `${who} writes the verification tag`)
     assert.equal(headOf(html).split(META).length, 2, `${who} writes it once`)
   }
-  // The dev page adds its own client to script-src and connect-src, and a rendered or measured page loads no script, so the
-  // beacon's hash is not in its script-src (its connect-src is the build's: the policy opens to the provider for every caller).
+  // The dev page adds its own client to script-src and connect-src. A rendered or measured page loads no script, so the beacon's hash
+  // is the one thing its script-src lacks: it is taken out of the others before the lists are compared.
+  const beaconHash =
+    /<script [^>]*src="\/_culm\/beacon\.js"[^>]*integrity="([^"]+)"/.exec(
+      seen.build ?? '',
+    )?.[1]
+  assert.ok(beaconHash, 'the build lists the beacon with its hash')
   const clean = (who: string, skip: RegExp) =>
     policyOf(seen[who])!
       .replaceAll('&#39;', "'")
+      .replaceAll(`'${beaconHash}'`, '')
+      .replace(/ {2,}/g, ' ')
+      .replace(/ ;/g, ';')
       .split(';')
       .map(d => d.trim())
       .filter(d => !skip.test(d))
       .join('; ')
-  const SKIP: Record<string, RegExp> = {
-    dev: /^(script-src|connect-src) /,
-    render: /^script-src /,
-    mcpRender: /^script-src /,
-  }
+  const SKIP: Record<string, RegExp> = { dev: /^(script-src|connect-src) / }
   for (const who of Object.keys(seen)) {
     const skip = SKIP[who] ?? /^$/
     assert.equal(

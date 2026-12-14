@@ -259,6 +259,7 @@ function rig(
   const pushed: string[] = []
   // the title the document held when each push happened, and what each culm:nav found when it was dispatched
   const titleAtPush: string[] = []
+  const textAtPush: string[] = []
   const navs: { title: string; copy: string; href: string; pushed: number }[] =
     []
   const replaced: unknown[] = []
@@ -298,6 +299,7 @@ function rig(
       pushState: (_s: unknown, _t: string, u: string) => {
         pushed.push(u)
         titleAtPush.push(d.title)
+        textAtPush.push(text(d))
         at = new URL(u, at)
       },
       replaceState: (s: unknown) => replaced.push(s),
@@ -367,6 +369,7 @@ function rig(
     assigned,
     pushed,
     titleAtPush,
+    textAtPush,
     navs,
     replaced,
     scrolled,
@@ -502,7 +505,7 @@ test('swaps_site_title_style', async () => {
   assert.equal(r.d.querySelectorAll('script').length, 2)
 })
 
-test('culm:nav: one event on document after each swap, click or back and forward, with the new title, text and address already in place; the push comes after the title', async () => {
+test('culm:nav: one event on document after each swap, click or back and forward, with the new title, text and address already in place; the push comes after the title and before the new page', async () => {
   const r = rig(A, { '/b/': { at: B }, '/': { at: A } })
   assert.equal(
     r.navs.length,
@@ -521,6 +524,8 @@ test('culm:nav: one event on document after each swap, click or back and forward
   ])
   // the entry is pushed once the new title is in the document, so a listener on history reads the new page's
   assert.deepEqual(r.titleAtPush, ['About'])
+  // and before the new page goes in, so what it names by a relative address resolves against its own address
+  assert.deepEqual(r.textAtPush, ['home text'])
   r.pop('/', { y: 5 })
   await flush()
   r.pop('/b/', null)
