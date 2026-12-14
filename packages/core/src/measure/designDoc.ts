@@ -3,7 +3,7 @@ import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
-import { stylesOf } from '../style/siteStyles.ts'
+import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { THRESHOLDS } from './checks.ts'
 
 export type DocCheck =
@@ -374,13 +374,26 @@ export function docDesign(
 ): DocHit[] {
   // A plug-in's colours and shadows count as the site's own, with the compiler's precedence; a site with none reads its document as written.
   const plugin = registry.styles()
+  const extra = plugin.colors.length
+    ? new Set(plugin.colors.map(c => c.id))
+    : undefined
+  const clean =
+    site.styles === undefined
+      ? undefined
+      : checkSiteStyles(site.styles, extra).styles
   const doc =
     plugin.colors.length || plugin.shadows.length
       ? {
           ...site,
-          styles: resolveStyles(stylesOf(site), site.look, plugin),
+          styles: resolveStyles(
+            stylesOf({ styles: clean, look: site.look }),
+            site.look,
+            plugin,
+          ),
         }
-      : site
+      : site.styles === undefined
+        ? site
+        : { ...site, styles: clean }
   const pageRoot = doc.pages.find(p => p.id === page)?.root.id
   const root = trees.find(t => t.id === pageRoot)
   const footer = trees.find(t => t.id === doc.footer?.id && t !== root)
