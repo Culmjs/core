@@ -175,10 +175,11 @@ export function checkComposedDialogs(
       drawn ??= drawnTargets(
         ...(t.which === 'component' ? [tree] : [tree, hdr, ftr]),
       )
+      const localId =
+        t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
+      if (t.comp && badVariantDialogs.has(`${t.comp.id}|${localId}`)) return
       const from = authored.get(w.id)
       if (!from || from.kind === 'instance') {
-        const localId =
-          t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
         let ownerId = localId
         while (!authored.has(ownerId) && ownerId.includes('.'))
           ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))

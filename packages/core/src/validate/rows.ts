@@ -21,6 +21,8 @@ const fromItem = (r: unknown) => isObj(r) && r.from === 'item'
 const fromValue = (r: unknown) => isObj(r) && r.from === 'value'
 const runsHave = (runs: unknown, fn: (r: Record<string, unknown>) => boolean) =>
   Array.isArray(runs) && runs.some(r => isObj(r) && fn(r))
+const hasRunValue = (v: unknown) =>
+  runsHave(v, r => fromValue(r.bind) || fromValue(r.bindHref))
 const hasPatchInterest = (patch: unknown): boolean =>
   isObj(patch) &&
   Object.values(patch).some(
@@ -29,19 +31,19 @@ const hasPatchInterest = (patch: unknown): boolean =>
       isObj(o.props) &&
       (o.props.toggle !== undefined ||
         o.props.level === 'code' ||
-        runsHave(
-          o.props.runs,
-          r => fromValue(r.bind) || fromValue(r.bindHref),
-        )),
+        hasRunValue(o.props.runs)),
   )
 const hasNodeInterest = (w: Node): boolean => {
   if (w.live !== undefined && w.repeat !== undefined) return true
   const p = isObj(w.props) ? w.props : {}
   if (w.kind === 'menu' && p.toggle !== undefined) return true
-  if (runsHave(p.runs, r => fromValue(r.bind) || fromValue(r.bindHref)))
-    return true
+  if (hasRunValue(p.runs)) return true
   if (isObj(w.bind) && Object.values(w.bind).some(fromValue)) return true
-  return w.kind === 'instance' && hasPatchInterest(w.overrides)
+  return (
+    w.kind === 'instance' &&
+    (hasPatchInterest(w.overrides) ||
+      (isObj(w.set) && Object.values(w.set).some(hasRunValue)))
+  )
 }
 const defaultValues = (comp: Component): Record<string, unknown> => {
   const values: Record<string, unknown> = {}
@@ -128,6 +130,8 @@ export function checkComposedRows(
         t,
         (t.comp?.variants.some(v => isObj(v) && hasPatchInterest(v.patch)) ??
           false) ||
+          (Array.isArray(t.comp?.props) &&
+            t.comp.props.some(p => isObj(p) && hasRunValue(p.default))) ||
           t.entries.some(({ w }) => {
             if (hasNodeInterest(w)) return true
             const used =
@@ -207,6 +211,19 @@ export function checkComposedRows(
         const vals = defaultValues(comp)
         const parts = partsOf(c, comp)
         const inRow = liveRowParts(t.root)
+        const defRuns = new Map<string, unknown>()
+        for (const p of Array.isArray(comp.props) ? comp.props : [])
+          if (
+            isObj(p) &&
+            typeof p.part === 'string' &&
+            p.field === 'text' &&
+            p.run === undefined &&
+            (Array.isArray(p.default) || typeof p.default === 'string')
+          )
+            defRuns.set(
+              p.part,
+              Array.isArray(p.default) ? p.default : [{ text: p.default }],
+            )
         comp.variants.forEach((v, vi) => {
           if (!isObj(v) || !isObj(v.patch)) return
           const active =
@@ -216,9 +233,12 @@ export function checkComposedRows(
           for (const [partId, o] of Object.entries(v.patch)) {
             const part = parts.get(partId)
             if (!part || !isObj(o) || !isObj(o.props)) continue
-            const bp = isObj(part.props) ? part.props : {}
+            const rawProps = isObj(part.props) ? part.props : {}
+            const bp: Record<string, unknown> = defRuns.has(partId)
+              ? { ...rawProps, runs: defRuns.get(partId) }
+              : rawProps
             const op = o.props
-            const mp = { ...bp, ...op }
+            const mp: Record<string, unknown> = { ...bp, ...op }
             const at = `variants.${vi}.patch.${partId.slice(0, 40)}`
             if (
               part.kind === 'menu' &&

@@ -1669,3 +1669,110 @@ test('repeatable plug-in containers validate their first child (templateIndex) a
     [],
   )
 })
+
+test('instance.set and component.props[].default value-bound runs are refused without bypassing the rows gate', () => {
+  const val = { from: 'value', field: 'theme' }
+  const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }
+  const makeComp = (
+    level: 'p' | 'code',
+    def?: unknown,
+    variants: object[] = [],
+  ) =>
+    ({
+      id: 'txtc',
+      name: 'Txtc',
+      props: [
+        ...(variants.length ? [look] : []),
+        {
+          key: 'words',
+          label: 'W',
+          type: 'text',
+          part: 't',
+          field: 'text',
+          ...(def !== undefined ? { default: def } : {}),
+        },
+      ],
+      variants,
+      root: node('croot', 'column', [
+        { ...node('t', 'text'), props: { level, runs: [{ text: 'x' }] } },
+      ]),
+    }) as unknown as SiteDocument['components'][number]
+  const use = (set?: object) =>
+    ({
+      id: 'u',
+      kind: 'instance',
+      name: 'u',
+      slot: {},
+      component: 'txtc',
+      ...(set ? { set } : {}),
+    }) as unknown as Node
+
+  // instance.set supplying a value-bound bindHref on a paragraph prop -> refused
+  assert.deepEqual(
+    found(
+      site([use({ words: [{ text: 'go', bindHref: val }] })], {
+        values: [TOKEN, THEME],
+        components: [makeComp('p')],
+      }),
+    ),
+    [[UNSUPPORTED, 'u', 'parts.t.props.runs']],
+  )
+  // instance.set supplying a value-bound run on a code prop -> refused; on a paragraph prop -> accepted
+  assert.deepEqual(
+    found(
+      site([use({ words: [{ text: '', bind: val }] })], {
+        values: [TOKEN, THEME],
+        components: [makeComp('code')],
+      }),
+    ),
+    [[UNSUPPORTED, 'u', 'parts.t.props.runs']],
+  )
+  assert.deepEqual(
+    found(
+      site([use({ words: [{ text: '', bind: val }] })], {
+        values: [TOKEN, THEME],
+        components: [makeComp('p')],
+      }),
+    ),
+    [],
+  )
+  // component.props[].default supplying a value-bound bindHref -> refused once (not duplicated on use)
+  assert.deepEqual(
+    found(
+      site([use()], {
+        values: [TOKEN, THEME],
+        components: [makeComp('p', [{ text: 'go', bindHref: val }])],
+      }),
+    ),
+    [[UNSUPPORTED, 't', 'props.runs']],
+  )
+  // component.props[].default supplying a value-bound run on a code part -> refused
+  assert.deepEqual(
+    found(
+      site([], {
+        values: [TOKEN, THEME],
+        components: [makeComp('code', [{ text: '', bind: val }])],
+      }),
+    ),
+    [[UNSUPPORTED, 't', 'props.runs']],
+  )
+  // component.props[].default supplying a value-bound run on a paragraph part + non-default variant setting level: 'code' -> refused once
+  const varComp = makeComp(
+    'p',
+    [{ text: '', bind: val }],
+    [{ when: { look: 'b' }, patch: { t: { props: { level: 'code' } } } }],
+  )
+  assert.deepEqual(
+    found(site([], { values: [TOKEN, THEME], components: [varComp] })),
+    [[UNSUPPORTED, 'croot', 'variants.0.patch.t.props.runs']],
+  )
+  assert.deepEqual(
+    found(
+      site([use({ look: 'b' })], {
+        values: [TOKEN, THEME],
+        components: [varComp],
+      }),
+    ),
+    [[UNSUPPORTED, 'croot', 'variants.0.patch.t.props.runs']],
+  )
+})

@@ -287,6 +287,46 @@ test('instance overrides and component variants that create unnamed dialogs, dem
     ).map(p => [p.nodeId, p.path]),
     [['croot', 'variants.0.patch.b.props.labelledBy']],
   )
+  // default variant breaking a dialog (child part or root part) reports once, not twice
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put(use()),
+        components: [
+          makeComp(
+            { layer: 'dialog' },
+            [txt('h', 'h2')],
+            [{ when: { look: 'a' }, patch: { h: { props: { level: 'p' } } } }],
+          ),
+        ],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['croot', 'variants.0.patch.b.props.labelledBy']],
+  )
+  const rootDlgComp = {
+    id: 'c1',
+    name: 'C1',
+    props: [look],
+    variants: [
+      { when: { look: 'a' }, patch: { h: { props: { level: 'p' } } } },
+    ],
+    root: n({
+      id: 'croot',
+      kind: 'box',
+      name: 'croot',
+      slot: {},
+      props: { layer: 'dialog' },
+      children: [txt('h', 'h2')],
+    }),
+  }
+  assert.deepEqual(
+    validateSite({ ...put(use()), components: [rootDlgComp] }, reg).map(p => [
+      p.nodeId,
+      p.path,
+    ]),
+    [['croot', 'variants.0.patch.croot.props.labelledBy']],
+  )
 })
 
 test('all-layout-hidden and untouched sample headings do not name a dialog; a second visible heading saves it', () => {
