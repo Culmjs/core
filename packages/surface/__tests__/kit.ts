@@ -682,6 +682,32 @@ export const HOSTILE_PATCHES: {
     }),
     reason: /circular/,
   },
+  ...(
+    [
+      ['fonts style rule', 'body{display:none}'],
+      ['fonts @import', '@import url(https://evil.test/x.css);'],
+      [
+        'fonts trailing rule',
+        '@font-face{font-family:a;src:url(/a.woff2)}body{color:red}',
+      ],
+      [
+        'fonts javascript url',
+        '@font-face{font-family:a;src:url(javascript:alert(1))}',
+      ],
+      [
+        'fonts data url',
+        '@font-face{font-family:a;src:url(data:font/woff2;base64,AA)}',
+      ],
+      [
+        'fonts escaped url',
+        '@font-face{font-family:a;src:u\\72l(javascript:alert(1))}',
+      ],
+    ] as const
+  ).map(([name, fonts]) => ({
+    name,
+    patch: holding({ a: el('p') }, { fonts }),
+    reason: /font rule that is not allowed: fonts/,
+  })),
 ]
 
 /** The hand-written streams under `streams/`: one op per line, in the order a model would write them. */

@@ -217,11 +217,29 @@ export function mountSurface(
       const v = verdict(p, shown)
       if (v !== 'apply') return v === 'ignore'
       const next = mergeEntries(p, held)
+      const f = p.fonts ?? (p.from === 0 ? '' : fontText)
+      if (f !== fontText) {
+        setFontSheet(false)
+        fontSheet.replaceSync(f)
+        // verify every parsed rule is CSSFontFaceRule (type 5) with safe src URLs before adopting onto the outer document
+        if (
+          [...(fontSheet.cssRules ?? [])].some(
+            r =>
+              r.type !== 5 ||
+              !fontUrlsOk(
+                (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
+              ),
+          )
+        ) {
+          fontSheet.replaceSync('')
+          fontText = ''
+          no('a font rule', 'fonts')
+        }
+        fontText = f
+      }
+      setFontSheet(!!fontText)
       const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
-      const f = p.fonts ?? (p.from === 0 ? '' : fontText)
-      if (f !== fontText) fontSheet.replaceSync((fontText = f))
-      setFontSheet(!!fontText)
       draw(next)
       held = next
       shown = { surface: p.surface, v: p.v }
@@ -263,6 +281,19 @@ export function mountSurface(
       )
       // the script asks `closest` only while it sets up; no override stays on an element the page can see
       for (const e of hooked) delete (e as { closest?: unknown }).closest
+      // a patch may remove the runtime-selected tab while kept siblings retain tabindex="-1": ensure each tablist keeps a tab stop
+      const tl = '[role="tablist"]'
+      for (const l of root.querySelectorAll(tl)) {
+        const ts = [...l.querySelectorAll('[role="tab"]')].filter(
+          t =>
+            t.closest(tl) === l &&
+            !(t as HTMLButtonElement).disabled &&
+            attr(t, 'aria-disabled') !== 'true' &&
+            t.getClientRects?.().length !== 0,
+        )
+        if (ts.length && !ts.some(t => attr(t, 'tabindex') === '0'))
+          ts[0]!.setAttribute('tabindex', '0')
+      }
       return true
     },
     destroy() {
@@ -424,6 +455,28 @@ function checkElement(e: unknown): void {
   }
 }
 
+/** Every `url(...)` inside a font rule must carry an http(s) or root-relative address, with no escapes or unsafe schemes. */
+const fontUrlsOk = (s: string) =>
+  [
+    ...s.matchAll(
+      /url\s*\(\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^)"'\s\\]+))\s*\)|url\s*\(/gi,
+    ),
+  ].every(m => {
+    const u = m[1] ?? m[2] ?? m[3]
+    return !!u && urlOk(u) && /^(https?:|\/)/i.test(u)
+  })
+
+/** `patch.fonts` is adopted on the outer host document, so only `@font-face` rules with safe `src` URLs are allowed. */
+const checkFonts = (f: string) => {
+  if (
+    f &&
+    (!/^\s*(?:@font-face\s*\{[^{}]*\}\s*)*$/i.test(f) ||
+      f.includes('\\') ||
+      !fontUrlsOk(f))
+  )
+    no('a font rule', 'fonts')
+}
+
 /** Throws an Error whose message starts "The patch " when `p` is not a patch or holds a tag, attribute name or address outside the lists. */
 export function checkPatch(p: unknown): asserts p is Patch {
   const int = Number.isSafeInteger
@@ -439,6 +492,7 @@ export function checkPatch(p: unknown): asserts p is Patch {
     !plain(p.nodes)
   )
     bad('is malformed')
+  if ((p as Patch).fonts) checkFonts((p as Patch).fonts!)
   try {
     for (const e of Object.values((p as Patch).nodes)) checkElement(e)
   } catch (e) {
