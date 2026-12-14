@@ -345,6 +345,32 @@ test('a dialog whose labelledBy names nothing on the page is named by its headin
   assert.match(out, /<h2[^>]* id="w-t1"/)
 })
 
+test('a dialog skips all-layout-hidden and untouched sample headings when assigning aria-labelledby', () => {
+  const hiddenH = n(
+    'hh',
+    'text',
+    { level: 'h2', runs: [{ text: 'Hidden' }] },
+    { hide: { desktop: true, tablet: true, phone: true } },
+  )
+  const sampleH = n('sh', 'text', {
+    level: 'h2',
+    runs: [{ text: 'Sample' }],
+    sample: true,
+  })
+  const realH = n('ok', 'text', { level: 'h3', runs: [{ text: 'Real' }] })
+  const out = html(
+    n('dlg', 'box', { layer: 'dialog' }, { children: [hiddenH, sampleH, realH] }),
+  )
+  assert.match(out, /<dialog[^>]* aria-labelledby="w-ok"/)
+  assert.match(out, /<h3[^>]* id="w-ok"/)
+  assert.ok(!out.includes('w-hh') && !out.includes('w-sh'), out)
+  // when only an all-layout-hidden heading exists, no dangling aria-labelledby is emitted
+  const none = html(
+    n('dlg', 'box', { layer: 'dialog' }, { children: [hiddenH] }),
+  )
+  assert.doesNotMatch(none, /aria-labelledby/)
+})
+
 test('a plug-in kind is written as its tag with its class and children', () => {
   const kinds = new Map<string, KindSpec>([
     [

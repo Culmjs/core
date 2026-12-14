@@ -1,12 +1,34 @@
-import type { Node } from './types.ts'
+import type { Node, Run } from './types.ts'
+import { isObj } from './rules.ts'
 import { orderedChildren } from './tree.ts'
+import { shownOn } from './visibility.ts'
 
 const HEADING = /^h[1-6]$/
+const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 
-/** The first heading below `w`, in reading order. */
+/** Whether `w` is hidden on every layout via `hide` (never drawn on a live page). */
+export const hiddenEverywhere = (w: Node): boolean =>
+  LAYOUTS.every(l => !shownOn(w, l))
+
+/** Whether `w` is an untouched sample text with no run binding (dropped on a live page by `dropSamples`). */
+export const droppedSampleText = (w: Node): boolean =>
+  w.kind === 'text' &&
+  w.props?.sample === true &&
+  !(
+    Array.isArray(w.props.runs) &&
+    (w.props.runs as Run[]).some(r => isObj(r) && (r.bind || r.bindHref))
+  )
+
+/** The first heading below `w`, in reading order, that a live page draws (skipping all-layout-hidden subtrees and untouched sample headings). */
 export function firstHeading(w: Node): Node | undefined {
   for (const c of orderedChildren(w)) {
-    if (c.kind === 'text' && HEADING.test(String(c.props?.level))) return c
+    if (hiddenEverywhere(c)) continue
+    if (
+      c.kind === 'text' &&
+      HEADING.test(String(c.props?.level)) &&
+      !droppedSampleText(c)
+    )
+      return c
     const deeper = firstHeading(c)
     if (deeper) return deeper
   }

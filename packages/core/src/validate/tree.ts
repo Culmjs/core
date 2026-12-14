@@ -15,6 +15,7 @@ import {
 import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
+import { droppedSampleText, hiddenEverywhere } from '../document/names.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
@@ -381,7 +382,7 @@ export function checkTrees(
     }
     return hit
   }
-  checkComposedTrees(c, trees, composed)
+  checkComposedTrees(c, trees, composed, components, env)
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
   c.site?.checkComposedRows?.(c, trees, composed)
@@ -413,11 +414,82 @@ function shapeShadowProblem(
     : undefined
 }
 
+const hasInstanceDescendant = (w: Node): boolean =>
+  (w.children ?? []).some(
+    k => k.kind === 'instance' || hasInstanceDescendant(k),
+  )
+
+const drawnTargets = (...roots: (Node | undefined)[]): Set<string> => {
+  const out = new Set<string>()
+  const visit = (w: Node) => {
+    if (hiddenEverywhere(w)) return
+    if (!droppedSampleText(w)) out.add(w.id)
+    for (const k of w.children ?? []) visit(k)
+  }
+  for (const r of roots) if (r) visit(r)
+  return out
+}
+
+const variantTouchesDialog = (v: unknown): boolean =>
+  isObj(v) &&
+  isObj(v.patch) &&
+  Object.values(v.patch).some(
+    o =>
+      isObj(o) &&
+      ((isObj(o.props) &&
+        ('layer' in o.props ||
+          'level' in o.props ||
+          'labelledBy' in o.props ||
+          'sample' in o.props)) ||
+        o.hide !== undefined),
+  )
+
 function checkComposedTrees(
   c: Ctx,
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
+  components: Component[],
+  env: { fonts: SiteDocument['fonts']; styles: SiteStyles; kinds: Ctx['kinds'] },
 ) {
+  const badVariantDialogs = new Set<string>()
+  if (c.site?.checkDialogName)
+    for (const comp of components) {
+      const ct = c.compTrees.get(comp.id)
+      if (!ct || !comp.variants.some(variantTouchesDialog)) continue
+      comp.variants.forEach((v, vi) => {
+        if (!variantTouchesDialog(v)) return
+        const budget = { n: 0, over: false }
+        const vTree = unrollInstances(
+          {
+            kind: 'instance',
+            component: comp.id,
+            id: comp.root.id,
+            name: comp.root.name,
+            slot: {},
+            set: isObj(v.when) ? (v.when as Record<string, string>) : undefined,
+          },
+          components,
+          env,
+          budget,
+        )
+        if (budget.over) return
+        const drawn = drawnTargets(vTree)
+        walk(vTree, w => {
+          if (w.props?.layer !== 'dialog') return
+          const partId =
+            w === vTree ? comp.root.id : w.id.slice(vTree.id.length + 1)
+          c.site!.checkDialogName!(w, id => drawn.has(id), (msg, path) => {
+            badVariantDialogs.add(`${comp.id}|${partId}`)
+            add(
+              c,
+              ct.root,
+              msg,
+              `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
+            )
+          })
+        })
+      })
+    }
   if (!trees.some(t => t.entries.some(e => e.w.kind === 'instance'))) return
   const hdr = c.header ? composed(c.header).tree : undefined
   const ftr = c.footer ? composed(c.footer).tree : undefined
@@ -431,6 +503,7 @@ function checkComposedTrees(
           w.kind === 'free' ||
           w.kind === 'embed' ||
           w.kind === 'island' ||
+          pr.layer === 'dialog' ||
           (w.kind === 'shape' &&
             (pr.shadow !== undefined ||
               (isObj(pr.geometry) &&
@@ -444,13 +517,17 @@ function checkComposedTrees(
       }),
   )
   for (const t of trees) {
-    if (!t.entries.some(e => e.w.kind === 'instance')) continue
+    const hasInst = t.entries.some(e => e.w.kind === 'instance')
+    const hasDialog =
+      !!c.site?.checkDialogName &&
+      t.entries.some(({ w }) => w.props?.layer === 'dialog')
+    if (!hasInst && !hasDialog) continue
     const hasOverrides = t.entries.some(
       ({ w }) =>
         w.kind === 'instance' &&
         (w.set !== undefined || w.overrides !== undefined),
     )
-    if (!hasDynamicComp && !hasOverrides) continue
+    if (!hasDynamicComp && !hasOverrides && !hasDialog) continue
     const { tree, over } = composed(t)
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
     if (over) continue
@@ -459,6 +536,7 @@ function checkComposedTrees(
       ? [tree]
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
+    let drawn: Set<string> | undefined
     const parentMap = new Map<Node, Node | null>()
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
@@ -550,6 +628,32 @@ function checkComposedTrees(
             say("An island cannot sit inside another island's fallback.")
             break
           }
+      }
+      if (pr.layer === 'dialog' && c.site?.checkDialogName) {
+        drawn ??= drawnTargets(
+          ...(t.which === 'component' ? [tree] : [tree, hdr, ftr]),
+        )
+        const from = authored.get(w.id)
+        let skip = false
+        if (!from || from.kind === 'instance') {
+          const localId =
+            t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
+          let ownerId = localId
+          while (!authored.has(ownerId) && ownerId.includes('.'))
+            ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
+          const owner = authored.get(ownerId)
+          if (owner?.kind === 'instance' && typeof owner.component === 'string') {
+            const comp = c.comps.get(owner.component)
+            const partId = comp
+              ? localId === ownerId
+                ? comp.root.id
+                : localId.slice(ownerId.length + 1)
+              : undefined
+            if (comp && partId && badVariantDialogs.has(`${comp.id}|${partId}`))
+              skip = true
+          }
+        }
+        if (!skip) c.site.checkDialogName(w, id => drawn!.has(id), say)
       }
       if (
         w.kind === 'button' &&
@@ -1894,8 +1998,22 @@ export function checkSettings(
         say("A layer can't sit inside a repeating list.", 'props.layer')
         break
       }
-  if (pr.layer === 'dialog')
-    c.site?.checkDialogName?.(w, id => t.targets.has(id), say)
+  if (pr.layer === 'dialog' && c.site?.checkDialogName) {
+    const roots =
+      t.which === 'component'
+        ? [t.root]
+        : [t.root, c.header?.root, c.footer?.root]
+    const drawn = drawnTargets(...roots)
+    const defer =
+      hasInstanceDescendant(w) ||
+      (typeof pr.labelledBy === 'string' &&
+        !drawn.has(pr.labelledBy) &&
+        (t.which === 'component'
+          ? t.entries
+          : [t, c.header, c.footer].flatMap(x => x?.entries ?? [])
+        ).some(x => x.w.kind === 'instance'))
+    if (!defer) c.site.checkDialogName(w, id => drawn.has(id), say)
+  }
   if (pr.layer === 'dialog' && parent?.kind === 'list')
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',

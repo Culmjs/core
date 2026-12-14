@@ -11,6 +11,8 @@ export function checkDialogName(
   say: (message: string, path: string) => void,
 ) {
   if (dialogName(w, has)) return
+  if (w.kind === 'free')
+    return say('A dialog needs a name: give it a heading.', 'props.layer')
   const by = w.props?.labelledBy
   say(
     typeof by === 'string'
