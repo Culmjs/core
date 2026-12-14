@@ -522,4 +522,143 @@ test('setValues cannot change how long a secret is kept', () => {
     protect({ op: 'setValues', values: [secretValue(keep)] } as Op, was)
   assert.equal(to('tab')?.rule, 'secret')
   assert.equal(to('view'), undefined)
+  // restore cannot change a secret's keep either
+  const tabDoc = doc()
+  tabDoc.values = [secretValue('tab')] as never
+  assert.equal(protect({ op: 'restore', to: 0 }, tabDoc, was)?.rule, 'secret')
+  assert.equal(protect({ op: 'restore', to: 0 }, was, was), undefined)
+})
+
+test('restore cannot prepend an unlabeled language ahead of custom consent prompt words', () => {
+  const head = withLabels({ accept: 'Accepter', decline: 'Refuser' })
+  const reordered = doc()
+  reordered.languages = [
+    { code: 'de' },
+    { code: 'en', labels: { accept: 'Accepter', decline: 'Refuser' } },
+  ]
+  assert.equal(
+    protect({ op: 'restore', to: 0 }, reordered, head)?.rule,
+    'consent',
+  )
+})
+
+test('restore refuses taking off a required mark or removing a required node relative to head', async () => {
+  const reg = createRegistry()
+  const base = doc()
+  base.pages[0]!.root.children = [text('must', 'Keep'), text('free', 'Go')]
+  const store = memoryStore({ s: base })
+  const go = (
+    baseRevision: number,
+    key: string,
+    ops: Op[],
+    allow?: typeof protect,
+  ) => apply(store, reg, { site: 's', baseRevision, key, ops }, allow)
+  // person marks 'must' required at rev 1, agent edits 'free' at rev 2
+  assert.ok(
+    (await go(0, 'r1', [{ op: 'setRequired', tree: T, id: 'must', required: true }]))
+      .ok,
+  )
+  assert.ok(
+    (
+      await go(
+        1,
+        'r2',
+        [{ op: 'setText', tree: T, id: 'free', text: 'Edited' }],
+        protect,
+      )
+    ).ok,
+  )
+  // restoring to rev 0 would drop the required mark on 'must'
+  const back = await restore(
+    store,
+    reg,
+    { site: 's', to: 0, baseRevision: 2, key: 'back0' },
+    protect,
+  )
+  assert.equal(back.ok, false)
+  assert.equal(!back.ok && back.problems[0]?.rule, 'protected')
+  assert.equal(!back.ok && back.problems[0]?.nodeId, 'must')
+  // restoring to rev 1 preserves the required mark
+  const okBack = await restore(
+    store,
+    reg,
+    { site: 's', to: 1, baseRevision: 2, key: 'back1' },
+    protect,
+  )
+  assert.equal(okBack.ok, true)
+
+  // removing a required node altogether via restore is also refused
+  const withoutMust = doc()
+  withoutMust.pages[0]!.root.children = [text('free', 'Go')]
+  assert.equal(
+    protect({ op: 'restore', to: 0 }, withoutMust, doc())?.rule,
+    'protected',
+  )
+})
+
+test('restore refuses removing or widening textRange relative to head, and allows keeping or narrowing it', async () => {
+  const reg = createRegistry()
+  const wide = doc()
+  wide.styles = { ...defaultSiteStyles(LOOK), textRange: { min: 10, max: 96 } }
+  const store = memoryStore({ s: wide })
+  const go = (
+    baseRevision: number,
+    key: string,
+    ops: Op[],
+    allow?: typeof protect,
+  ) => apply(store, reg, { site: 's', baseRevision, key, ops }, allow)
+  // person narrows textRange at rev 1
+  const r1 = await go(0, 'n1', [
+    { op: 'setSiteStyles', styles: { textRange: { min: 11, max: 80 } } } as Op,
+  ])
+  assert.ok(r1.ok, JSON.stringify(r1))
+  const r2 = await go(
+    1,
+    'n2',
+    [{ op: 'setText', tree: T, id: 'free', text: 'Next' }],
+    protect,
+  )
+  assert.ok(r2.ok, JSON.stringify(r2))
+  // restoring to rev 0 widens min (12->11) and max (80->96)
+  const widened = await restore(
+    store,
+    reg,
+    { site: 's', to: 0, baseRevision: 2, key: 'w0' },
+    protect,
+  )
+  assert.equal(widened.ok, false)
+  assert.equal(!widened.ok && widened.problems[0]?.rule, 'textRange')
+  // restoring to rev 1 keeps textRange unchanged
+  const kept = await restore(
+    store,
+    reg,
+    { site: 's', to: 1, baseRevision: 2, key: 'w1' },
+    protect,
+  )
+  assert.equal(kept.ok, true)
+
+  // removing textRange or widening displayMax on restore is also refused; narrowing is allowed
+  const head = doc()
+  head.styles = { ...defaultSiteStyles(LOOK), textRange: { min: 14, max: 72 } }
+  const noRange = doc()
+  delete noRange.styles!.textRange
+  assert.equal(
+    protect({ op: 'restore', to: 0 }, noRange, head)?.rule,
+    'textRange',
+  )
+  const widerDisplay = doc()
+  widerDisplay.styles = {
+    ...defaultSiteStyles(LOOK),
+    textRange: { min: 14, max: 72, displayMax: 160 },
+  }
+  assert.equal(
+    protect({ op: 'restore', to: 0 }, widerDisplay, head)?.rule,
+    'textRange',
+  )
+  const narrower = doc()
+  narrower.styles = {
+    ...defaultSiteStyles(LOOK),
+    textRange: { min: 16, max: 60 },
+  }
+  assert.equal(protect({ op: 'restore', to: 0 }, narrower, head), undefined)
 })

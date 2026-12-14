@@ -99,10 +99,68 @@ function required(root: Node, id: string): boolean {
   return out
 }
 
+/** Every tree root of `doc` by a stable key (`header`, `footer`, `page:<id>`, `component:<id>`). */
+const docRoots = (doc: SiteDocument): [string, Node][] => [
+  ...(doc.header ? [['header', doc.header] as [string, Node]] : []),
+  ...(doc.footer ? [['footer', doc.footer] as [string, Node]] : []),
+  ...(Array.isArray(doc.pages)
+    ? doc.pages.map(p => [`page:${p.id}`, p.root] as [string, Node])
+    : []),
+  ...(Array.isArray(doc.components)
+    ? doc.components.map(c => [`component:${c.id}`, c.root] as [string, Node])
+    : []),
+]
+
+/** First node required in `head` that is no longer required (or is absent) in `doc`, or undefined. */
+function lostRequired(
+  head: SiteDocument,
+  doc: SiteDocument,
+): string | undefined {
+  const targets = new Map(docRoots(doc))
+  for (const [k, headRoot] of docRoots(head)) {
+    const targetRoot = targets.get(k)
+    let lost: string | undefined
+    const go = (n: Node, form?: Node): void => {
+      if (lost !== undefined) return
+      if (isRequired(n, form) && (!targetRoot || !required(targetRoot, n.id))) {
+        lost = n.id
+        return
+      }
+      for (const c of n.children ?? []) go(c, n.kind === 'form' ? n : form)
+    }
+    go(headRoot)
+    if (lost !== undefined) return lost
+  }
+  return undefined
+}
+
+/** Refusal when `now` removes or widens `was` (the site's text size range), or undefined. */
+const textRangeProblem = (
+  was: { min: number; max: number; displayMax?: number } | undefined,
+  now: unknown,
+  path: string,
+): Problem | undefined => {
+  if (!was) return undefined
+  if (now === null || now === undefined || typeof now !== 'object')
+    return veto('The text size range cannot be removed.', 'textRange', { path })
+  const r = now as { min?: number; max?: number; displayMax?: number }
+  if (
+    (r.min ?? was.min) < was.min ||
+    (r.max ?? was.max) > was.max ||
+    (r.displayMax ?? r.max ?? was.max) > (was.displayMax ?? was.max)
+  )
+    return veto(
+      `The text size range ${was.min} to ${was.max} cannot be widened.`,
+      'textRange',
+      { path },
+    )
+  return undefined
+}
+
 /**
  * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, the site's text size range cannot be
- * removed or widened, no backend or allowed origin can be declared or changed, no value can be marked a secret, unmarked or sent elsewhere,
- * no grant (what a framed island may read) can be set, nor a source it is granted redefined, and no language's cookie prompt labels (`consent`, `consentText`, `accept`, `decline`) can be changed. Everything else, `restore` included, is allowed. Core refuses hiding a required node; in a batch it also refuses removing one or putting it under a condition, and a restore is refused only for the condition.
+ * removed or widened, no backend or allowed origin can be declared or changed, no value can be marked a secret, unmarked, sent elsewhere or kept differently,
+ * no grant (what a framed island may read) can be set, nor a source it is granted redefined, and no language's cookie prompt labels (`consent`, `consentText`, `accept`, `decline`) can be changed — including through `restore`. Everything else is allowed. Core refuses hiding a required node; in a batch it also refuses removing one or putting it under a condition, and a restore is refused for the condition.
  */
 export const protect: Allow = (op, doc, head) => {
   // The addresses a page may call and the origins it may load from are a person's change to the project.
@@ -156,6 +214,21 @@ export const protect: Allow = (op, doc, head) => {
     secrets(doc.values) !== secrets(head.values)
   )
     return veto(SECRET_MESSAGE, 'secret', { path: 'to' })
+  if (op.op === 'restore' && head) {
+    const lost = lostRequired(head, doc)
+    if (lost !== undefined)
+      return veto(
+        `"${lost}" is required; its mark cannot be taken off.`,
+        'protected',
+        { nodeId: lost, path: 'to' },
+      )
+    const range = textRangeProblem(
+      head.styles?.textRange,
+      doc.styles?.textRange,
+      'to',
+    )
+    if (range) return range
+  }
   if (op.op === 'setRequired' && op.required !== true) {
     const root = rootOf(doc, op.tree)
     if (root && find(root, op.id) && required(root, op.id))
@@ -170,25 +243,12 @@ export const protect: Allow = (op, doc, head) => {
     typeof op.styles === 'object' &&
     op.styles !== null &&
     'textRange' in op.styles
-  ) {
-    const was = doc.styles?.textRange
-    const now = op.styles.textRange
-    if (was && (now === null || now === undefined || typeof now !== 'object'))
-      return veto('The text size range cannot be removed.', 'textRange', {
-        path: 'styles.textRange',
-      })
-    if (
-      was &&
-      ((now?.min ?? was.min) < was.min ||
-        (now?.max ?? was.max) > was.max ||
-        (now?.displayMax ?? now?.max ?? was.max) > (was.displayMax ?? was.max))
+  )
+    return textRangeProblem(
+      doc.styles?.textRange,
+      op.styles.textRange,
+      'styles.textRange',
     )
-      return veto(
-        `The text size range ${was.min} to ${was.max} cannot be widened.`,
-        'textRange',
-        { path: 'styles.textRange' },
-      )
-  }
   return undefined
 }
 
