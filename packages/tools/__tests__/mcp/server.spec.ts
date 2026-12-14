@@ -512,6 +512,10 @@ test('a refused batch is a result with isError, not a protocol error', async () 
   const stale = await call('plan', { baseRevision: 5, ops: [] })
   assert.equal(stale.error, true)
   assert.equal(stale.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.equal(
+    stale.json.problems[0].message,
+    'The site is at revision 0, not 5. Nothing was checked; read it again (describe or find), then send the plan from revision 0.',
+  )
   const unknown = await call('nonesuch')
   assert.equal(unknown.error, true)
 })
@@ -1655,6 +1659,7 @@ test("a hand edit recorded by another session's commit still needs a read in thi
   const blind = await a('write', edit2(n + 1, 'A'))
   assert.equal(blind.error, true, JSON.stringify(blind.json))
   assert.equal(blind.json.problems[0].code, 'REVISION_CONFLICT')
+  assert.match(blind.json.problems[0].message, /changed outside this session/)
   assert.match(readFileSync(file, 'utf8'), /By hand/)
   assert.equal((await a('describe')).json.revision, n + 1)
   const ok = await a('write', edit2(n + 1, 'A'))

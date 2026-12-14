@@ -26,6 +26,8 @@ import { loadPlugins } from '../../src/folder/plugins.ts'
 import { fileEdits } from '../../src/folder/write.ts'
 import {
   fileStore,
+  journalDamaged,
+  journalFile,
   KEPT_REVISIONS,
   LOCK_STALE_MS,
   withFolderLock,
@@ -1832,4 +1834,19 @@ test('limitsAt rebuilds the limits each revision was committed with, and is unde
     'not json {',
   )
   assert.equal(await limitsAt(r1), undefined)
+})
+
+test('journalDamaged is true only for a journal that is there and is not JSON', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-journal-'))
+  made.push(dir)
+  assert.equal(await journalDamaged(dir), false, 'no file')
+  await mkdir(join(dir, '.culm'))
+  for (const [text, damaged] of [
+    ['{"paths":[]}', false],
+    ['{not json', true],
+    ['', true],
+  ] as const) {
+    await writeFile(journalFile(dir), text)
+    assert.equal(await journalDamaged(dir), damaged, JSON.stringify(text))
+  }
 })

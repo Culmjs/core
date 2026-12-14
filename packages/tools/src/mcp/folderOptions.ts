@@ -4,7 +4,13 @@ import { join } from 'node:path'
 import type { Problem, Registry, SiteDocument } from '@culmjs/core'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import type { Allow } from '@culmjs/core/ops'
-import { buildSite, staleRead, usedPackages } from '../build/bundle.ts'
+import {
+  buildSite,
+  damagedJournal,
+  sameMedia,
+  staleRead,
+  usedPackages,
+} from '../build/bundle.ts'
 import { media, readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
@@ -14,7 +20,7 @@ import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
 import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import { packagesOf } from '../packages/view.ts'
-import { commitMark, fileStore } from '../folder/store.ts'
+import { commitMark, fileStore, journalDamaged } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
   opaquePackages,
@@ -24,14 +30,6 @@ import {
 import { isObj } from '../shared.ts'
 import { lockPackages, protect, toolsOnGuard } from './protect.ts'
 import type { FolderSnapshot } from './snapshot.ts'
-
-/** Whether two reads list the same files, in the same order, with the same bytes. */
-const same = (
-  a: { path: string; sha256: string }[],
-  b: { path: string; sha256: string }[],
-) =>
-  a.length === b.length &&
-  a.every((f, i) => f.path === b[i]!.path && f.sha256 === b[i]!.sha256)
 
 /** The sources culm.json binds a package to, as one comparable text; none, and an empty object, are the same. */
 const boundTo = (c: Project, name: string) => {
@@ -74,8 +72,8 @@ const packageDrift = (
       code: 'POLICY_VIOLATION',
       message:
         b && b.status !== 'approved'
-          ? `The package "${name}" is no longer as approved. Nothing was done; run culm approve ${name}, then start the MCP server again (a host builds its options again).`
-          : `The package "${name}" changed after this session began. Nothing was done; start the MCP server again (a host builds its options again) to use it.`,
+          ? `The package "${name}" is no longer as approved. The folder was not read; run culm approve ${name}, then start the MCP server again (a host builds its options again).`
+          : `The package "${name}" changed after this session began. The folder was not read; start the MCP server again (a host builds its options again) to use it.`,
     }
   }
   return undefined
@@ -222,24 +220,30 @@ export async function folderMcpOptionsWith(
       // was not read by this one, so it has no read to compare and the project as just read stands for it
       // shortcut: a save that puts every byte back is not seen, and neither is a commit that failed after some renames and was rolled back wholly between the marks
       if (
-        (read && !same(read.files, now.loaded.files)) ||
-        !same(first, hashes) ||
+        (read && !sameMedia(read.files, now.loaded.files)) ||
+        !sameMedia(first, hashes) ||
         text !== (await textOf(cwd)) ||
         // a commit that wrote its journal, or finished (the head moved), while the reads ran
         marked === undefined ||
         marked !== (await commitMark(cwd))
       )
-        return { problems: [staleRead] }
+        return {
+          problems: [
+            marked === undefined && (await journalDamaged(cwd))
+              ? damagedJournal
+              : staleRead,
+          ],
+        }
       // the registry and the head's document were built from the packages as they were when this session began: a package changed
       // (or approved) since would be measured with its old pieces and named by its new files
       const drift = packageDrift(h.doc, project, now)
       if (drift) return { problems: [drift] }
-      const css = limits ?? now.config.limits
+      const ceilings = limits ?? now.config.limits
       return {
         revision: h.revision,
         doc: h.doc,
         data: (read ?? now.loaded).data,
-        ...(css ? { limits: css } : {}),
+        ...(ceilings ? { limits: ceilings } : {}),
         ...(now.config.favicon ? { favicon: now.config.favicon } : {}),
         held: now.held,
         hashes,

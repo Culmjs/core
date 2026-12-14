@@ -54,6 +54,18 @@ export const commitMark = async (dir: string) =>
     ? undefined
     : await readFile(join(dir, '.culm', 'head'), 'utf8').catch(() => '')
 
+/** Whether `.culm/journal.json` is there and is not JSON. A commit writes its journal whole, so this is damage, not a commit under way; recovery does not guess at it and a commit's next journal replaces it. */
+export const journalDamaged = async (dir: string) => {
+  const text = await readFile(journalFile(dir), 'utf8').catch(() => undefined)
+  if (text === undefined) return false
+  try {
+    JSON.parse(text)
+    return false
+  } catch {
+    return true
+  }
+}
+
 /** The format of a revision record. A record with no `v` was written before the number, and is 1. */
 const REC_VERSION = 1
 type Rec = {

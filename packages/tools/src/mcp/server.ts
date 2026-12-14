@@ -1109,7 +1109,7 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([
           {
             code: 'REVISION_CONFLICT',
-            message: `The site is at revision ${h.revision}, not ${a.baseRevision}.`,
+            message: `The site is at revision ${h.revision}, not ${a.baseRevision}. Nothing was checked; read it again (describe or find), then send the plan from revision ${h.revision}.`,
             path: 'baseRevision',
           },
         ])

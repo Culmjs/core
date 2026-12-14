@@ -146,6 +146,10 @@ test('buildPreflight reports what buildSite refuses and writes nothing', async (
   const before = readdirSync(dir).sort()
   const pre = await buildPreflight(project)
   assert.ok(pre.problems.length)
+  assert.match(
+    pre.problems[0]!.message,
+    /The slug "\/assets" is a path the build writes \("assets"\)/,
+  )
   const built = await buildSite(project)
   assert.ok(!built.ok)
   assert.deepEqual(
@@ -326,6 +330,10 @@ test('a site with no page at "/" writes nothing', async () => {
   )
   const r = await buildSite(await openProject(dir))
   assert.equal(r.ok, false)
+  assert.equal(
+    r.ok ? '' : r.problems[0]!.message,
+    'No page that is on has the slug "/".',
+  )
   assert.equal(await exists(join(dir, 'dist')), false)
 })
 

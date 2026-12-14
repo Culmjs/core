@@ -154,7 +154,15 @@ export const staleRead: Located = {
   code: 'REVISION_CONFLICT',
   message: 'The folder changed while it was read; run it again.',
 }
-const sameMedia = (
+/** A commit journal that is not JSON: not a commit in flight, so running the request again changes nothing. */
+export const damagedJournal: Located = {
+  code: 'INVALID_DOCUMENT',
+  file: '.culm/journal.json',
+  message:
+    'The commit journal .culm/journal.json is damaged and cannot be read, so the folder was not read. Check that your files are as you want them, delete that file, then run it again.',
+}
+/** Whether two reads list the same files, in the same order, with the same bytes. */
+export const sameMedia = (
   a: { path: string; sha256: string }[],
   b: { path: string; sha256: string }[],
 ) =>
