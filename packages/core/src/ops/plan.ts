@@ -172,8 +172,7 @@ function pageLinks(n: unknown): string[] {
   if (Array.isArray(n.on))
     for (const t of n.on) if (isObj(t) && isObj(t.do)) take(t.do.goTo)
   if (n.kind === 'instance') {
-    if (isObj(n.set))
-      for (const v of Object.values(n.set)) valueLinks(v, take)
+    if (isObj(n.set)) for (const v of Object.values(n.set)) valueLinks(v, take)
     if (isObj(n.overrides))
       for (const o of Object.values(n.overrides))
         if (isObj(o)) propLinks(o.props, take)
@@ -428,6 +427,7 @@ export function plan(
     surface ? SURFACE_TABLE : TABLE,
     SITE,
     site.droppedValue,
+    brokenLinks,
     doc,
     registry,
     request,
@@ -448,6 +448,7 @@ export function planSurface(
     SURFACE_TABLE,
     undefined,
     undefined,
+    undefined,
     doc,
     registry,
     request,
@@ -460,6 +461,7 @@ function planWith(
   table: Partial<typeof TABLE>,
   checks: SiteChecks | undefined,
   droppedValue: typeof site.droppedValue | undefined,
+  findBroken: typeof brokenLinks | undefined,
   doc: SiteDocument,
   registry: Registry,
   request: ChangeRequest | SurfaceRequest,
@@ -536,7 +538,7 @@ function planWith(
       doc: work,
       ...affected(d),
       pages: d.pages,
-      notes: [...notes, ...brokenLinks(doc, work)],
+      notes: [...notes, ...(findBroken?.(doc, work) ?? [])],
     }
   } catch (e) {
     return fail(refuse('INVALID_OPERATION', why(e)).problems)

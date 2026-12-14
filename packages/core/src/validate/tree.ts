@@ -15,7 +15,6 @@ import {
 import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
-import { droppedSampleText, hiddenEverywhere } from '../document/names.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
@@ -389,35 +388,39 @@ export function checkTrees(
     }
     return hit
   }
-  checkComposedTrees(c, trees, composed, components, env)
+  checkComposedTrees(c, trees, composed, components)
+  c.site?.checkComposedDialogs?.(c, trees, composed, components, env)
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
   c.site?.checkComposedRows?.(c, trees, composed)
-  // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
-  const authored = new Map(
-    trees.flatMap(t =>
-      t.comp ? [] : t.entries.map(e => [e.w.id, e.w] as const),
-    ),
-  )
-  const treeOf = new Map(
-    trees.flatMap(t =>
-      t.comp ? [] : t.entries.map(e => [e.w.id, t] as const),
-    ),
-  )
-  const saySite = (
-    w: Node,
-    message: string,
-    path?: string,
-    code?: Code,
-  ) => {
-    const before = c.out.length
-    addComposed(c, c.header!, authored, c.header!.root, w, message, path, code)
-    const owner = c.out[before]?.nodeId
-    const ot = owner !== undefined ? treeOf.get(owner) : undefined
-    if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
+  if (c.site?.toolProblems || c.site?.postNameProblems) {
+    // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
+    const authored = new Map<string, Node>()
+    const treeOf = new Map<string, Tree>()
+    for (const t of trees)
+      if (!t.comp)
+        for (const e of t.entries) {
+          authored.set(e.w.id, e.w)
+          treeOf.set(e.w.id, t)
+        }
+    const saySite = (w: Node, message: string, path?: string, code?: Code) => {
+      const before = c.out.length
+      addComposed(
+        c,
+        c.header!,
+        authored,
+        c.header!.root,
+        w,
+        message,
+        path,
+        code,
+      )
+      const ot = treeOf.get(c.out[before]?.nodeId ?? '')
+      if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
+    }
+    c.site.toolProblems?.(doc, reg, saySite)
+    c.site.postNameProblems?.(doc, reg, saySite)
   }
-  c.site?.toolProblems?.(doc, reg, saySite)
-  c.site?.postNameProblems?.(doc, reg, saySite)
   return doc
 }
 
@@ -434,103 +437,30 @@ function shapeShadowProblem(
     : undefined
 }
 
-const hasInstanceDescendant = (w: Node): boolean =>
-  (w.children ?? []).some(
-    k => k.kind === 'instance' || hasInstanceDescendant(k),
-  )
-
-const drawnTargets = (...roots: (Node | undefined)[]): Set<string> => {
-  const out = new Set<string>()
-  const visit = (w: Node) => {
-    if (hiddenEverywhere(w)) return
-    if (!droppedSampleText(w)) out.add(w.id)
-    for (const k of w.children ?? []) visit(k)
-  }
-  for (const r of roots) if (r) visit(r)
-  return out
-}
-
-const variantTouchesDialog = (v: unknown): boolean =>
-  isObj(v) &&
-  isObj(v.patch) &&
-  Object.values(v.patch).some(
-    o =>
-      isObj(o) &&
-      ((isObj(o.props) &&
-        ('layer' in o.props ||
-          'level' in o.props ||
-          'labelledBy' in o.props ||
-          'sample' in o.props)) ||
-        o.hide !== undefined),
-  )
-
-const variantTouchesTag = (v: unknown): boolean =>
-  isObj(v) &&
-  isObj(v.patch) &&
-  Object.values(v.patch).some(
-    o => isObj(o) && isObj(o.props) && o.props.tag !== undefined,
-  )
-
 function checkComposedTrees(
   c: Ctx,
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
-  env: { fonts: SiteDocument['fonts']; styles: SiteStyles; kinds: Ctx['kinds'] },
 ) {
-  const badVariantDialogs = new Set<string>()
   const badVariantTags = new Set<string>()
   for (const comp of components) {
     const ct = c.compTrees.get(comp.id)
     if (!ct || !comp.variants.length) continue
     const before = c.out.length
-    if (c.site?.checkDialogName && comp.variants.some(variantTouchesDialog))
-      comp.variants.forEach((v, vi) => {
-        if (!variantTouchesDialog(v)) return
-        const budget = { n: 0, over: false }
-        const vTree = unrollInstances(
+    let parts: Map<string, Node> | undefined
+    comp.variants.forEach((v, vi) => {
+      if (!isObj(v) || !isObj(v.patch)) return
+      for (const [partId, o] of Object.entries(v.patch)) {
+        if (!isObj(o) || !isObj(o.props) || o.props.tag === undefined) continue
+        const part = (parts ??= partsOf(c, comp)).get(partId)
+        if (!part) continue
+        tagProblems(
           {
-            kind: 'instance',
-            component: comp.id,
-            id: comp.root.id,
-            name: comp.root.name,
-            slot: {},
-            set: isObj(v.when) ? (v.when as Record<string, string>) : undefined,
-          },
-          components,
-          env,
-          budget,
-        )
-        if (budget.over) return
-        const drawn = drawnTargets(vTree)
-        walk(vTree, w => {
-          if (w.props?.layer !== 'dialog') return
-          const partId =
-            w === vTree ? comp.root.id : w.id.slice(vTree.id.length + 1)
-          c.site!.checkDialogName!(w, id => drawn.has(id), (msg, path) => {
-            badVariantDialogs.add(`${comp.id}|${partId}`)
-            add(
-              c,
-              ct.root,
-              msg,
-              `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
-            )
-          })
-        })
-      })
-    if (comp.variants.some(variantTouchesTag)) {
-      const parts = partsOf(c, comp)
-      comp.variants.forEach((v, vi) => {
-        if (!variantTouchesTag(v) || !isObj(v.patch)) return
-        for (const [partId, o] of Object.entries(v.patch)) {
-          const part = parts.get(partId)
-          if (!part || !isObj(o) || !isObj(o.props) || o.props.tag === undefined)
-            continue
-          const merged: Node = {
             ...part,
             props: { ...(isObj(part.props) ? part.props : {}), ...o.props },
-          }
-          tagProblems(merged, (msg, path) => {
+          },
+          (msg, path) => {
             badVariantTags.add(`${comp.id}|${partId}`)
             add(
               c,
@@ -538,10 +468,10 @@ function checkComposedTrees(
               msg,
               `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
             )
-          })
-        }
-      })
-    }
+          },
+        )
+      }
+    })
     c.site?.own?.(c.out, before, ct.origRoot ?? ct.root)
   }
   if (!trees.some(t => t.entries.some(e => e.w.kind === 'instance'))) return
@@ -557,7 +487,6 @@ function checkComposedTrees(
           w.kind === 'free' ||
           w.kind === 'embed' ||
           w.kind === 'island' ||
-          pr.layer === 'dialog' ||
           pr.tag !== undefined ||
           (w.kind === 'button' &&
             Array.isArray(w.on) &&
@@ -575,17 +504,13 @@ function checkComposedTrees(
       }),
   )
   for (const t of trees) {
-    const hasInst = t.entries.some(e => e.w.kind === 'instance')
-    const hasDialog =
-      !!c.site?.checkDialogName &&
-      t.entries.some(({ w }) => w.props?.layer === 'dialog')
-    if (!hasInst && !hasDialog) continue
+    if (!t.entries.some(e => e.w.kind === 'instance')) continue
     const hasOverrides = t.entries.some(
       ({ w }) =>
         w.kind === 'instance' &&
         (w.set !== undefined || w.overrides !== undefined),
     )
-    if (!hasDynamicComp && !hasOverrides && !hasDialog) continue
+    if (!hasDynamicComp && !hasOverrides) continue
     const { tree, over } = composed(t)
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
     if (over) continue
@@ -595,7 +520,6 @@ function checkComposedTrees(
       ? [tree]
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
-    let drawn: Set<string> | undefined
     const parentMap = new Map<Node, Node | null>()
     const variantKey = (w: Node): string | undefined => {
       const localId =
@@ -706,15 +630,6 @@ function checkComposedTrees(
             say("An island cannot sit inside another island's fallback.")
             break
           }
-      }
-      if (pr.layer === 'dialog' && c.site?.checkDialogName) {
-        drawn ??= drawnTargets(
-          ...(t.which === 'component' ? [tree] : [tree, hdr, ftr]),
-        )
-        const from = authored.get(w.id)
-        const vk = !from || from.kind === 'instance' ? variantKey(w) : undefined
-        if (!(vk && badVariantDialogs.has(vk)))
-          c.site.checkDialogName(w, id => drawn!.has(id), say)
       }
       if (
         w.kind === 'button' &&
@@ -2064,22 +1979,7 @@ export function checkSettings(
         say("A layer can't sit inside a repeating list.", 'props.layer')
         break
       }
-  if (pr.layer === 'dialog' && c.site?.checkDialogName) {
-    const roots =
-      t.which === 'component'
-        ? [t.root]
-        : [t.root, c.header?.root, c.footer?.root]
-    const drawn = drawnTargets(...roots)
-    const defer =
-      hasInstanceDescendant(w) ||
-      (typeof pr.labelledBy === 'string' &&
-        !drawn.has(pr.labelledBy) &&
-        (t.which === 'component'
-          ? t.entries
-          : [t, c.header, c.footer].flatMap(x => x?.entries ?? [])
-        ).some(x => x.w.kind === 'instance'))
-    if (!defer) c.site.checkDialogName(w, id => drawn.has(id), say)
-  }
+  if (pr.layer === 'dialog') c.site?.checkRawDialog?.(c, t, w, say)
   if (pr.layer === 'dialog' && parent?.kind === 'list')
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',

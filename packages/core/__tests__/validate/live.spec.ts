@@ -1287,7 +1287,13 @@ test('a page or header root instance that binds a hidden prop onto the top block
     id: 'wrap',
     name: 'Wrap',
     props: [
-      { key: 'shown', label: 'S', type: 'toggle', part: 'wroot', field: 'hidden' },
+      {
+        key: 'shown',
+        label: 'S',
+        type: 'toggle',
+        part: 'wroot',
+        field: 'hidden',
+      },
     ],
     variants: [],
     root: node('wroot', 'column', [text('t', 'Hi')]),
@@ -1310,10 +1316,10 @@ test('a page or header root instance that binds a hidden prop onto the top block
 })
 
 test('instance overrides and component variants refuse menu toggle without foldOn, value bindHref, and code value runs', () => {
-  const val = { from: 'value', field: 'theme' }
+  const val = { from: 'value' as const, field: 'theme' }
   const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }
   const menuComp = (
-    menuProps: object,
+    menuProps: Node['props'],
     variants: object[] = [],
   ): SiteDocument['components'][number] =>
     ({
@@ -1365,7 +1371,10 @@ test('instance overrides and component variants refuse menu toggle without foldO
       site([], {
         components: [
           menuComp({ which: 'menu' }, [
-            { when: { look: 'b' }, patch: { m: { props: { toggle: 'icon' } } } },
+            {
+              when: { look: 'b' },
+              patch: { m: { props: { toggle: 'icon' } } },
+            },
           ]),
         ],
       }),
@@ -1374,7 +1383,7 @@ test('instance overrides and component variants refuse menu toggle without foldO
   )
   // text overrides & variants: value bindHref and code value runs
   const textComp = (
-    tProps: object,
+    tProps: Node['props'],
     variants: object[] = [],
   ): SiteDocument['components'][number] =>
     ({
@@ -1419,9 +1428,7 @@ test('instance overrides and component variants refuse menu toggle without foldO
     found(
       site([useCard({ overrides: { t: { props: { level: 'code' } } } })], {
         values: [TOKEN, THEME],
-        components: [
-          textComp({ level: 'p', runs: [{ text: '', bind: val }] }),
-        ],
+        components: [textComp({ level: 'p', runs: [{ text: '', bind: val }] })],
       }),
     ),
     [[UNSUPPORTED, 'u', 'parts.t.props.runs']],
@@ -1465,7 +1472,9 @@ test('a component text prop targeting a code part refuses a site value binding',
   const comp = {
     id: 'codebox',
     name: 'Codebox',
-    props: [{ key: 'words', label: 'W', type: 'text', part: 'p', field: 'text' }],
+    props: [
+      { key: 'words', label: 'W', type: 'text', part: 'p', field: 'text' },
+    ],
     variants: [],
     root: node('croot', 'column', [
       { ...node('p', 'text'), props: { level: 'code', runs: [{ text: 'x' }] } },
@@ -1554,7 +1563,7 @@ test('a component-hosted live list refuses slotted row state/triggers and overri
                 ...node('mt', 'text'),
                 props: {
                   level: 'p',
-                  runs: [{ text: '', bind: item('title') }],
+                  runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
                 },
               },
             ]),
@@ -1634,7 +1643,10 @@ test('repeatable plug-in containers validate their first child (templateIndex) a
   })
   // children[0] is the template row: state and list tool there are refused
   const badFirst = site([
-    deck({ ...node('r0', 'column', [copyBtn('b0')]), state } as Node, node('r1', 'column', [text('ok', 'Static')])),
+    deck(
+      { ...node('r0', 'column', [copyBtn('b0')]), state } as Node,
+      node('r1', 'column', [text('ok', 'Static')]),
+    ),
   ])
   const ps1 = validateSite(badFirst, r).map(p => [p.code, p.nodeId, p.path])
   assert.deepEqual(ps1, [
@@ -1644,7 +1656,11 @@ test('repeatable plug-in containers validate their first child (templateIndex) a
   // children[1] is NOT the template row for a non-table repeatable container: state and list tool there are not treated as row template
   const badSecond = site([
     deck(
-      node('r0', 'column', [text('t0', '', { props: { level: 'p', runs: [{ text: '', bind: item('title') }] } } as never)]),
+      node('r0', 'column', [
+        text('t0', '', {
+          props: { level: 'p', runs: [{ text: '', bind: item('title') }] },
+        } as never),
+      ]),
       { ...node('r1', 'column', [copyBtn('b1')]), state } as Node,
     ),
   ])

@@ -335,9 +335,7 @@ function button(b: Build): HtmlNode {
       ? attrs['data-l-text']
       : undefined
   const outerAttrs =
-    innerText !== undefined
-      ? { ...attrs, 'data-l-text': undefined }
-      : attrs
+    innerText !== undefined ? { ...attrs, 'data-l-text': undefined } : attrs
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
   const words: HtmlNode | string =
     only && svg

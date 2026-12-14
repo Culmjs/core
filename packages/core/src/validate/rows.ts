@@ -29,7 +29,10 @@ const hasPatchInterest = (patch: unknown): boolean =>
       isObj(o.props) &&
       (o.props.toggle !== undefined ||
         o.props.level === 'code' ||
-        runsHave(o.props.runs, r => fromValue(r.bind) || fromValue(r.bindHref))),
+        runsHave(
+          o.props.runs,
+          r => fromValue(r.bind) || fromValue(r.bindHref),
+        )),
   )
 const hasNodeInterest = (w: Node): boolean => {
   if (w.live !== undefined && w.repeat !== undefined) return true
@@ -237,8 +240,7 @@ export function checkComposedRows(
               mp.level === 'code' &&
               runsHave(mp.runs, x => fromValue(x.bind)) &&
               !(
-                bp.level === 'code' &&
-                runsHave(bp.runs, x => fromValue(x.bind))
+                bp.level === 'code' && runsHave(bp.runs, x => fromValue(x.bind))
               )
             ) {
               add(c, t.root, valueBind('text'), `${at}.props.runs`, UC)

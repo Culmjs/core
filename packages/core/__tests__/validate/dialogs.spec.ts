@@ -213,9 +213,12 @@ test('instance overrides and component variants that create unnamed dialogs, dem
       {
         ...put(use({ overrides: { b: { props: { labelledBy: 'ghost' } } } })),
         components: [
-          makeComp({ layer: 'dialog', labelledBy: 'cap' }, [], [], [
-            txt('cap', 'p'),
-          ]),
+          makeComp(
+            { layer: 'dialog', labelledBy: 'cap' },
+            [],
+            [],
+            [txt('cap', 'p')],
+          ),
         ],
       },
       reg,
@@ -228,9 +231,16 @@ test('instance overrides and component variants that create unnamed dialogs, dem
       {
         ...put(),
         components: [
-          makeComp({}, [txt('p', 'p')], [
-            { when: { look: 'b' }, patch: { b: { props: { layer: 'dialog' } } } },
-          ]),
+          makeComp(
+            {},
+            [txt('p', 'p')],
+            [
+              {
+                when: { look: 'b' },
+                patch: { b: { props: { layer: 'dialog' } } },
+              },
+            ],
+          ),
         ],
       },
       reg,
@@ -243,9 +253,11 @@ test('instance overrides and component variants that create unnamed dialogs, dem
       {
         ...put(),
         components: [
-          makeComp({ layer: 'dialog' }, [txt('h', 'h2')], [
-            { when: { look: 'b' }, patch: { h: { props: { level: 'p' } } } },
-          ]),
+          makeComp(
+            { layer: 'dialog' },
+            [txt('h', 'h2')],
+            [{ when: { look: 'b' }, patch: { h: { props: { level: 'p' } } } }],
+          ),
         ],
       },
       reg,
@@ -294,10 +306,22 @@ test('all-layout-hidden and untouched sample headings do not name a dialog; a se
   assert.equal(named(dlg({ labelledBy: 'hh' }), hiddenH).length, 1)
   assert.equal(named(dlg({ labelledBy: 'sh' }), sampleH).length, 1)
   // dialogName skips hidden and untouched sample headings
-  assert.equal(dialogName(dlg({}, hiddenH, head('ok', 'h3')), () => true), 'ok')
-  assert.equal(dialogName(dlg({}, sampleH, head('ok', 'h3')), () => true), 'ok')
-  assert.equal(dialogName(dlg({}, hiddenH), () => true), undefined)
-  assert.equal(dialogName(dlg({}, sampleH), () => true), undefined)
+  assert.equal(
+    dialogName(dlg({}, hiddenH, head('ok', 'h3')), () => true),
+    'ok',
+  )
+  assert.equal(
+    dialogName(dlg({}, sampleH, head('ok', 'h3')), () => true),
+    'ok',
+  )
+  assert.equal(
+    dialogName(dlg({}, hiddenH), () => true),
+    undefined,
+  )
+  assert.equal(
+    dialogName(dlg({}, sampleH), () => true),
+    undefined,
+  )
 })
 
 test('a free dialog without a heading gives a heading-only refusal message (since free has no labelledBy prop)', () => {

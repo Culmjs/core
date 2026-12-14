@@ -83,25 +83,23 @@ export function dropSamples(
       const runs = Array.isArray(w.props?.runs)
         ? (w.props.runs as Run[])
         : undefined
-      const liveRun = (r: Run) =>
+      const boundRun = (r: Run) =>
         pending
-          ? !!(r.bind || r.bindHref)
-          : r.bind?.from === 'value' ||
-            (inRow && (r.bind?.from === 'item' || r.bindHref?.from === 'item'))
-      if (w.props?.sample === true && runs?.some(liveRun))
+          ? !!r.bind
+          : r.bind?.from === 'value' || (inRow && r.bind?.from === 'item')
+      const liveHref = (r: Run) =>
+        pending ? !!r.bindHref : inRow && r.bindHref?.from === 'item'
+      if (
+        w.props?.sample === true &&
+        runs?.some(r => boundRun(r) || liveHref(r))
+      )
         return [w, none, here] // expansion clears this mark, including for an empty bound value
       if (w.props?.sample === true) return [null, here, none]
       if (w.props?.sample === false) return [w, none, here]
       return [
         w,
         none,
-        w.props?.chrome !== true &&
-        (!blank(w) ||
-          runs?.some(r =>
-            pending
-              ? !!r.bind
-              : r.bind?.from === 'value' || (inRow && r.bind?.from === 'item'),
-          ))
+        w.props?.chrome !== true && (!blank(w) || runs?.some(boundRun))
           ? here
           : none,
       ]
@@ -138,12 +136,10 @@ export function dropSamples(
         i === template,
       )
       if (!out && i === template) droppedTemplate = true
-      if (
-        !(
-          (pending && (i === template || k.showIf || k.showIfAny)) ||
-          (liveList && i === template)
-        )
-      )
+      if (!(
+        (pending && (i === template || k.showIf || k.showIfAny)) ||
+        (liveList && i === template)
+      ))
         sample = or(sample, s)
       own = or(own, o)
       changed ||= out !== k
@@ -155,14 +151,8 @@ export function dropSamples(
       w.props?.sample === true &&
       !((pending || inRow) && w.bind?.summary)
     if (sampleSummary && !any(own)) return [null, or(sample, here), none]
-    const next = changed
-      ? liveList && droppedTemplate
-        ? (() => {
-            const { repeat: _drop, ...rest } = w
-            return { ...rest, children: kids }
-          })()
-        : { ...w, children: kids }
-      : w
+    const next: Node = changed ? { ...w, children: kids } : w
+    if (changed && liveList && droppedTemplate) delete next.repeat
     if (CONTROLS.has(w.kind))
       return [next, sample, sampleSummary ? own : or(own, here)]
     // A copy of a repeated row is data: it counts for its block. It is taken out when it holds nothing but samples (an empty row), and only its samples go otherwise.

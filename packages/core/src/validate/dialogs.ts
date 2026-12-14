@@ -1,5 +1,18 @@
-import { dialogName } from '../document/names.ts'
-import type { Node } from '../document/index.ts'
+import {
+  walk,
+  type Component,
+  type Node,
+  type SiteDocument,
+  type SiteStyles,
+} from '../document/index.ts'
+import {
+  dialogName,
+  droppedSampleText,
+  hiddenEverywhere,
+} from '../document/names.ts'
+import { isObj } from '../document/rules.ts'
+import { add, addComposed, type Ctx, type TCtx, type Tree } from './common.ts'
+import { unrollInstances } from './unroll.ts'
 
 /**
  * A dialog with no name for a screen reader: site-only (`SITE`), so the sentences never reach a surface's client, which has no dialogs.
@@ -20,4 +33,173 @@ export function checkDialogName(
       : 'A dialog needs a name: give it a heading, or set labelledBy to the text that names it.',
     'props.labelledBy',
   )
+}
+
+const hasInstanceDescendant = (w: Node): boolean =>
+  (w.children ?? []).some(
+    k => k.kind === 'instance' || hasInstanceDescendant(k),
+  )
+
+const drawnTargets = (...roots: (Node | undefined)[]): Set<string> => {
+  const out = new Set<string>()
+  const visit = (w: Node) => {
+    if (hiddenEverywhere(w)) return
+    if (!droppedSampleText(w)) out.add(w.id)
+    for (const k of w.children ?? []) visit(k)
+  }
+  for (const r of roots) if (r) visit(r)
+  return out
+}
+
+const variantTouchesDialog = (v: unknown): boolean =>
+  isObj(v) &&
+  isObj(v.patch) &&
+  Object.values(v.patch).some(
+    o =>
+      isObj(o) &&
+      ((isObj(o.props) &&
+        ('layer' in o.props ||
+          'level' in o.props ||
+          'labelledBy' in o.props ||
+          'sample' in o.props)) ||
+        o.hide !== undefined),
+  )
+
+/** Raw dialog naming check in `checkSettings`: defers dialogs whose heading or `labelledBy` target may come from an instance. */
+export function checkRawDialog(
+  c: Ctx,
+  t: TCtx,
+  w: Node,
+  say: (message: string, path: string) => void,
+): void {
+  const roots =
+    t.which === 'component'
+      ? [t.root]
+      : [t.root, c.header?.root, c.footer?.root]
+  const drawn = drawnTargets(...roots)
+  const by = isObj(w.props) ? w.props.labelledBy : undefined
+  const defer =
+    hasInstanceDescendant(w) ||
+    (typeof by === 'string' &&
+      !drawn.has(by) &&
+      (t.which === 'component'
+        ? t.entries
+        : [t, c.header, c.footer].flatMap(x => x?.entries ?? [])
+      ).some(x => x.w.kind === 'instance'))
+  if (!defer) checkDialogName(w, id => drawn.has(id), say)
+}
+
+/** Composed dialog naming check across component variants and composed trees (site-only, so never bundled into a surface client). */
+export function checkComposedDialogs(
+  c: Ctx,
+  trees: Tree[],
+  composed: (t: Tree) => { tree: Node; over: boolean },
+  components: Component[],
+  env: {
+    fonts: SiteDocument['fonts']
+    styles: SiteStyles
+    kinds: Ctx['kinds']
+  },
+): void {
+  const badVariantDialogs = new Set<string>()
+  for (const comp of components) {
+    const ct = c.compTrees.get(comp.id)
+    if (!ct || !comp.variants.some(variantTouchesDialog)) continue
+    const before = c.out.length
+    comp.variants.forEach((v, vi) => {
+      if (!variantTouchesDialog(v)) return
+      const budget = { n: 0, over: false }
+      const vTree = unrollInstances(
+        {
+          kind: 'instance',
+          component: comp.id,
+          id: comp.root.id,
+          name: comp.root.name,
+          slot: {},
+          set: isObj(v.when) ? (v.when as Record<string, string>) : undefined,
+        },
+        components,
+        env,
+        budget,
+      )
+      if (budget.over) return
+      const drawn = drawnTargets(vTree)
+      walk(vTree, w => {
+        if (w.props?.layer !== 'dialog') return
+        const partId =
+          w === vTree ? comp.root.id : w.id.slice(vTree.id.length + 1)
+        checkDialogName(
+          w,
+          id => drawn.has(id),
+          (msg, path) => {
+            badVariantDialogs.add(`${comp.id}|${partId}`)
+            add(
+              c,
+              ct.root,
+              msg,
+              `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
+            )
+          },
+        )
+      })
+    })
+    c.site?.own?.(c.out, before, ct.origRoot ?? ct.root)
+  }
+  if (!trees.some(t => t.entries.some(e => e.w.kind === 'instance'))) return
+  const hdr = c.header ? composed(c.header).tree : undefined
+  const ftr = c.footer ? composed(c.footer).tree : undefined
+  const hasCompDialog = [...c.comps.values()].some(
+    comp =>
+      comp.variants.some(variantTouchesDialog) ||
+      (c.compTrees.get(comp.id)?.entries ?? []).some(
+        ({ w }) => w.props?.layer === 'dialog',
+      ),
+  )
+  for (const t of trees) {
+    const hasInst = t.entries.some(e => e.w.kind === 'instance')
+    const hasDialog = t.entries.some(({ w }) => w.props?.layer === 'dialog')
+    if (!hasInst && !hasDialog) continue
+    const hasOver = t.entries.some(
+      ({ w }) =>
+        w.kind === 'instance' &&
+        (w.set !== undefined || w.overrides !== undefined),
+    )
+    if (!hasCompDialog && !hasOver && !hasDialog) continue
+    const { tree, over } = composed(t)
+    if (over) continue
+    const before = c.out.length
+    const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
+    let drawn: Set<string> | undefined
+    walk(tree, w => {
+      if (w.props?.layer !== 'dialog') return
+      drawn ??= drawnTargets(
+        ...(t.which === 'component' ? [tree] : [tree, hdr, ftr]),
+      )
+      const from = authored.get(w.id)
+      if (!from || from.kind === 'instance') {
+        const localId =
+          t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
+        let ownerId = localId
+        while (!authored.has(ownerId) && ownerId.includes('.'))
+          ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
+        const owner = authored.get(ownerId)
+        if (owner?.kind === 'instance' && typeof owner.component === 'string') {
+          const comp = c.comps.get(owner.component)
+          const partId = comp
+            ? localId === ownerId
+              ? comp.root.id
+              : localId.slice(ownerId.length + 1)
+            : undefined
+          if (comp && partId && badVariantDialogs.has(`${comp.id}|${partId}`))
+            return
+        }
+      }
+      checkDialogName(
+        w,
+        id => drawn!.has(id),
+        (msg, path) => addComposed(c, t, authored, tree, w, msg, path),
+      )
+    })
+    c.site?.own?.(c.out, before, t.origRoot ?? t.root)
+  }
 }

@@ -359,7 +359,12 @@ test('a dialog skips all-layout-hidden and untouched sample headings when assign
   })
   const realH = n('ok', 'text', { level: 'h3', runs: [{ text: 'Real' }] })
   const out = html(
-    n('dlg', 'box', { layer: 'dialog' }, { children: [hiddenH, sampleH, realH] }),
+    n(
+      'dlg',
+      'box',
+      { layer: 'dialog' },
+      { children: [hiddenH, sampleH, realH] },
+    ),
   )
   assert.match(out, /<dialog[^>]* aria-labelledby="w-ok"/)
   assert.match(out, /<h3[^>]* id="w-ok"/)

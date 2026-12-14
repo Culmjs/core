@@ -292,10 +292,7 @@ export function checkStates(
         path,
       )
   }
-  const lost = tagKinds.includes(w.kind)
-    ? tagLost(isObj(w.props) ? w.props.tag : undefined)
-    : []
-  if (lost.length) say(tagLostMessage(lost), 'props.tag')
+  tagProblems(w, say)
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
       say(`Its triggers are not a list of at most ${MAX_TRIGGERS}.`, 'on')
@@ -314,10 +311,6 @@ export function checkStates(
             `This action reads data-s-${read} on the list, which the state "${read}" held there also writes; rename the state.`,
             `on.${i}.do`,
           )
-        if (isObj(trig) && isObj(trig.do) && 'filter' in trig.do) {
-          if (tagWords(isObj(w.props) ? w.props.tag : undefined).includes(' '))
-            say('A filter button takes one word as its tag.', 'props.tag')
-        }
         if (typeof m === 'string') say(m, `on.${i}`)
         else if (m)
           say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
