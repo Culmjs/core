@@ -57,3 +57,25 @@ test('a site shadow layer may use a site colour the site has', () => {
   }
   assert.deepEqual(checkSiteStyles(s).problems, [])
 })
+
+test('checkSiteStyles accepts extraColors in site shadows and site text styles, and rejects them without extraColors', () => {
+  const s = {
+    ...withShadow([{ ...l1, color: { style: 'kit-ring' } }, l2]),
+    text: [
+      { id: 'accent', name: 'Accent', decl: { color: { style: 'kit-ring' } } },
+    ],
+  }
+  assert.equal(checkSiteStyles(s).problems.length, 2)
+  const ok = checkSiteStyles(s, new Set(['kit-ring']))
+  assert.deepEqual(ok.problems, [])
+  assert.equal(ok.styles?.shadows.length, 1)
+  assert.equal(ok.styles?.text.length, 1)
+})
+
+test('checkSiteStyles rejects sparse arrays in colors, text, and shadows', () => {
+  const sparse = new Array(2)
+  sparse[0] = { id: 'ring', name: 'Ring', value: '#a1a1a1' }
+  const r = checkSiteStyles({ ...defaultSiteStyles(look), colors: sparse })
+  assert.equal(r.problems.length, 1)
+  assert.equal(r.styles, undefined)
+})

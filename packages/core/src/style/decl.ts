@@ -101,7 +101,9 @@ export const colorCss = (c: C) =>
     ? `var(--s-c-${c.style})`
     : c.startsWith('#')
       ? c
-      : (LOOK_COLORS[c] ?? `var(--s-${c})`)
+      : Object.hasOwn(LOOK_COLORS, c)
+        ? LOOK_COLORS[c]!
+        : `var(--s-${c})`
 /** A colour at a share of its strength (0 to 1), the rest transparent; absent or 1 is the colour itself, so nothing written before changes. */
 const alphaCss = (c: C, a?: number) =>
   a === undefined || a === 1
@@ -349,7 +351,9 @@ export const SHADOWS = {
 /** The box-shadow value of a named, custom or listed shadow (a list joins its layers with a comma); site shadows are written as variables holding this. */
 export const shadowText = (v: NonNullable<Decl['shadow']>): string =>
   typeof v === 'string'
-    ? SHADOWS[v as keyof typeof SHADOWS]
+    ? Object.hasOwn(SHADOWS, v)
+      ? SHADOWS[v as keyof typeof SHADOWS]
+      : ''
     : Array.isArray(v)
       ? v.map(shadowText).join(',')
       : 'style' in v
@@ -692,8 +696,13 @@ export const PROPS = {
         isObj(x) && 'style' in x ? ref(x) : shadowLayer(x)
       if (Array.isArray(v)) {
         if (v.length < 1 || v.length > 4) return undefined
-        const out = v.map(one)
-        return out.every(x => x !== undefined) ? out : undefined
+        const out = []
+        for (const el of v as unknown[]) {
+          const item = one(el)
+          if (item === undefined) return undefined
+          out.push(item)
+        }
+        return out
       }
       return one(v)
     },

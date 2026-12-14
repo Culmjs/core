@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   checkStyle,
+  colorCss,
   declCss,
   declsOf,
   escapeCss,
   PROPS,
+  shadowText,
 } from '../../src/style/decl.ts'
 
 const ctx = {
@@ -1131,5 +1133,19 @@ test('size objects refuse unknown extra fields, and inset/filter/linkHover refus
     checkStyle('grid', {
       base: { columns: [{ min: { n: 10, unit: 'px', extra: 1 }, max: 'fit' }] },
     }).problems.length > 0,
+  )
+})
+
+test('colorCss and shadowText guard prototype lookups, and shadow arrays reject sparse holes', () => {
+  assert.equal(colorCss('toString'), 'var(--s-toString)')
+  assert.equal(colorCss('constructor'), 'var(--s-constructor)')
+  assert.equal(shadowText('toString' as never), '')
+  assert.equal(shadowText('constructor' as never), '')
+  const sparse = new Array(2)
+  sparse[0] = { x: 0, y: 1, blur: 2, spread: 0, color: '#000000' }
+  assert.equal(PROPS.shadow.check(sparse), undefined)
+  assert.equal(
+    checkStyle('box', { base: { shadow: sparse } }).problems.length,
+    1,
   )
 })
