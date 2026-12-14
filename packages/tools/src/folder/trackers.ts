@@ -341,6 +341,11 @@ export function readHead(value: unknown, bad: Bad): HtmlNode[] | undefined {
         `"${named([...here, 'name'])}" must be the tag's name, up to 100 letters, digits, dots, dashes, underscores or colons, like "google-site-verification".`,
         name === undefined ? here : [...here, 'name'],
       )
+    else if (name.toLowerCase() === 'viewport')
+      no(
+        `"${named([...here, 'name'])}" cannot be "viewport": Culm writes the page's own viewport tag, so a second one would fight it. Remove this entry.`,
+        [...here, 'name'],
+      )
     if (
       typeof content !== 'string' ||
       !content.length ||

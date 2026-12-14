@@ -56,6 +56,21 @@ const grantsOf = (doc: { grants?: unknown; liveSources?: unknown }): string => {
   )
 }
 
+const CONSENT_MESSAGE =
+  "The words of the cookie prompt are set by a person: edit the language's labels in site.json by hand, outside the agent, then read the site again."
+
+/** The four labels of the cookie prompt in each language that sets any of them, as `code -> labels`: the words a visitor's choice rests on. */
+const promptWords = (languages: unknown): string =>
+  stable(
+    (Array.isArray(languages) ? languages : []).flatMap(l => {
+      const labels = l?.labels
+      const words = ['consent', 'consentText', 'accept', 'decline']
+        .filter(k => labels?.[k] !== undefined)
+        .map(k => [k, labels[k]])
+      return words.length ? [[l.code, words]] : []
+    }),
+  )
+
 /** The root of a tree of `doc`, or undefined. */
 function rootOf(doc: SiteDocument, tree: unknown): Node | undefined {
   if (tree === 'header' || tree === 'footer') return doc[tree]
@@ -81,7 +96,7 @@ function required(root: Node, id: string): boolean {
 /**
  * The default guard (`allow`): the mark `required` cannot be taken off a node that has it, the site's text size range cannot be
  * removed or widened, no backend or allowed origin can be declared or changed, no value can be marked a secret, unmarked or sent elsewhere,
- * and no grant (what a framed island may read) can be set, nor a source it is granted redefined. Everything else, `restore` included, is allowed. Core refuses hiding a required node; in a batch it also refuses removing one or putting it under a condition, and a restore is refused only for the condition.
+ * no grant (what a framed island may read) can be set, nor a source it is granted redefined, and no language's cookie prompt labels (`consent`, `consentText`, `accept`, `decline`) can be changed. Everything else, `restore` included, is allowed. Core refuses hiding a required node; in a batch it also refuses removing one or putting it under a condition, and a restore is refused only for the condition.
  */
 export const protect: Allow = (op, doc, head) => {
   // The addresses a page may call and the origins it may load from are a person's change to the project.
@@ -103,6 +118,19 @@ export const protect: Allow = (op, doc, head) => {
       'backends',
       { path: 'to' },
     )
+  // The words of the cookie prompt are what a visitor's choice rests on: swapping Accept and Decline would turn a refusal into consent.
+  if (
+    op.op === 'setSite' &&
+    op.languages !== undefined &&
+    promptWords(doc.languages) !== promptWords(op.languages)
+  )
+    return veto(CONSENT_MESSAGE, 'consent', { path: 'languages' })
+  if (
+    op.op === 'restore' &&
+    head &&
+    promptWords(doc.languages) !== promptWords(head.languages)
+  )
+    return veto(CONSENT_MESSAGE, 'consent', { path: 'to' })
   // What a framed island may read is a person's decision, and so is the definition of a source it is granted.
   if (op.op === 'setGrants')
     return veto(GRANT_MESSAGE, 'grants', { path: 'grants' })

@@ -738,18 +738,26 @@ export function build(
     missingMedia,
   )
   // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of
-  // those pages opens with Culm's cookie prompt (hidden until the loader finds no choice), so a swap never meets a page without one.
+  // those pages holds Culm's cookie prompt, just after the skip link (hidden until the loader finds no choice), so a swap never meets a page without one.
   const vended = vendorsOf(options.analytics)
   const vendors = mode === 'live' && !p.ids && vended.names.length > 0
   const asks = vendors && options.analytics?.consent !== 'none'
-  if (asks)
+  if (asks) {
+    // the skip link stays the first thing a keyboard visitor reaches (WCAG 2.4.1); the bar is fixed at the foot, so its place in the tree is not its place on the screen
+    const kids = site.children ?? []
+    const at =
+      kids.findIndex(
+        c => typeof c !== 'string' && c.attrs?.class === 's-skip',
+      ) + 1
     site.children = [
+      ...kids.slice(0, at),
       consentPrompt(
         vended.names,
         doc.languages?.find(l => l.code === p.lang)?.labels,
       ),
-      ...(site.children ?? []),
+      ...kids.slice(at),
     ]
+  }
   const motion =
     hasSteps && rendered
       ? motionCss(p.trees, site, rendered, options.registry, p)

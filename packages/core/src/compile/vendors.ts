@@ -65,8 +65,8 @@ const WORDS = {
 
 /**
  * Culm's cookie prompt, for a site whose `consent` is `"ask"`: a named region, hidden until `_culm/vendors.js` finds the visitor has not chosen, with the
- * words (the page's language's `labels`, else English), the vendors by their names, and two native buttons the loader listens to. It is the first
- * thing in the site, so a keyboard visitor meets it before the page. Without JavaScript it stays hidden and no vendor runs either.
+ * words (the page's language's `labels`, else English), the vendors by their names, and two native buttons the loader listens to. It comes right
+ * after the skip link (the page writes it there), so a keyboard visitor meets it before the page and the skip link stays first. Without JavaScript it stays hidden and no vendor runs either.
  */
 export function consentPrompt(
   names: VendorName[],

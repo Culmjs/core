@@ -13,7 +13,7 @@ import {
 } from '../../src/index.ts'
 import { VENDORS_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { byteLength } from '../../src/compile/budgets.ts'
-import { text, twoPages, sampleRegistry } from '../kit.ts'
+import { node, siteWith, text, twoPages, sampleRegistry } from '../kit.ts'
 
 const registry = sampleRegistry()
 const links = {
@@ -415,7 +415,7 @@ test('consent "ask" (and no word at all) writes the prompt on every page: a hidd
         ),
         box,
       )
-      // the first thing in the site, so a keyboard visitor meets it before the page
+      // the first thing in the site when there is no skip link to come first
       assert.match(
         f.content,
         /<div class="s-site[^"]*">\s*<section class="s-consent"/,
@@ -423,6 +423,19 @@ test('consent "ask" (and no word at all) writes the prompt on every page: a hidd
       assert.ok(vendorsTag(f.content)!.includes(' data-consent="ask"'), f.path)
     }
   }
+})
+
+test('on a site with a header menu the skip link stays the first thing in the site and the prompt follows it', () => {
+  const doc = siteWith([text('t', 'Hi')])
+  doc.header = { ...doc.header, children: [node('mn', 'menu')] }
+  const r = compileSite(doc, { registry, links, analytics: vendors('ga4') })
+  assert.deepEqual(r.problems, [])
+  const html = r.files.find(f => f.path.endsWith('.html'))!.content
+  assert.match(
+    html,
+    /<div class="s-site[^"]*">\s*<a class="s-skip" href="#main">[^<]*<\/a>\s*<section class="s-consent"/,
+  )
+  assert.ok(html.includes('<main id="main">'))
 })
 
 test('consent "none" writes no prompt, no rule and no mark: the loader starts the vendors at once', () => {

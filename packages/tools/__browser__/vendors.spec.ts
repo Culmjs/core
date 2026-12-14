@@ -37,7 +37,7 @@ const pageOf = (id: string, slug: string, title: string, copy: string) => ({
   root: node(`${id}root`, 'column', [text(`${id}text`, copy)]),
 })
 /** Three pages that swap, each with the header's links, so every page loads the same script files. */
-function site(): SiteDocument {
+function site(menu = false): SiteDocument {
   const doc = siteWith([text('home', 'Home page')], {
     title: 'Home',
     navigation: 'swap',
@@ -54,6 +54,8 @@ function site(): SiteDocument {
       props: { label: 'Cookie choice', link: { url: '#culm-consent' } },
     },
   ]
+  // a header menu is what makes the page write a skip link
+  if (menu) doc.header.children.push(node('mn', 'menu'))
   doc.pages.push(
     pageOf('about', '/about', 'About', 'About page'),
     pageOf('team', '/team', 'Team', 'Team page'),
@@ -85,8 +87,9 @@ async function open(
   analytics: Analytics,
   at = ORIGIN + '/',
   breakStorage = false,
+  menu = false,
 ) {
-  const built = compileSite(site(), { registry, links, analytics })
+  const built = compileSite(site(menu), { registry, links, analytics })
   assert.deepEqual(built.problems, [])
   const files = new Map(built.files.map(f => [f.path, f.content]))
   // a browser that refuses a page its storage (cookies off, a sandboxed frame) throws when the page reads `localStorage`: a hashed inline script says so first
@@ -480,6 +483,25 @@ test('consent ask: Tab reaches Accept then Decline, Enter on Accept starts the v
   assert.equal(await shown(p), false)
   assert.equal(await p.evaluate(`document.activeElement.tagName`), 'MAIN')
   assert.equal(await p.evaluate(`window.scrollY`), 400, 'the page did not jump')
+})
+
+test('consent ask: on a site with a skip link, the first Tab stop is the skip link, then Accept and Decline', async t => {
+  const { p } = await open(t, GA, ORIGIN + '/', false, true)
+  await sleep(300)
+  assert.equal(await shown(p), true)
+  await p.tab()
+  assert.equal(
+    await p.evaluate(`document.activeElement.className`),
+    's-skip',
+    'the skip link comes first while the bar shows',
+  )
+  await p.tab()
+  assert.equal(await p.evaluate(`document.activeElement.textContent`), 'Accept')
+  await p.tab()
+  assert.equal(
+    await p.evaluate(`document.activeElement.textContent`),
+    'Decline',
+  )
 })
 
 test('consent ask: Space on Decline closes the prompt, moves focus to the page and loads nothing', async t => {

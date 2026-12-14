@@ -1347,6 +1347,14 @@ test('head takes meta tags only: a link, a script, an unknown key or a wrong sha
       },
       'head[0].meta.http-equiv',
     ],
+    [
+      { head: [{ meta: { name: 'Viewport', content: 'width=1' } }] },
+      'head[0].meta.name',
+    ],
+    [
+      { head: [{ meta: { name: 'viewport', content: 'x' } }] },
+      'head[0].meta.name',
+    ],
     [{ head: [{ meta: { name: 'a', content: 5 } }] }, 'head[0].meta.content'],
     [{ head: [{ meta: { name: 'a b', content: 'x' } }] }, 'head[0].meta.name'],
     [

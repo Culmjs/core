@@ -351,3 +351,136 @@ test('a batch that turns tools off and on again is refused', async () => {
   assert.ok(!r.ok)
   assert.equal(r.problems[0]!.rule, 'agents')
 })
+
+const withLabels = (labels?: Record<string, string>): SiteDocument => {
+  const d = doc()
+  d.languages = [{ code: 'en', ...(labels ? { labels } : {}) }]
+  return d
+}
+const setLanguages = (languages: unknown[]): Op =>
+  ({ op: 'setSite', languages }) as Op
+const CONSENT_MESSAGE =
+  "The words of the cookie prompt are set by a person: edit the language's labels in site.json by hand, outside the agent, then read the site again."
+
+test("setSite cannot change any language's consent, consentText, accept or decline label, and says how a person does it", () => {
+  const was = withLabels({ accept: 'Accept', decline: 'Decline' })
+  for (const labels of [
+    { accept: 'No thanks', decline: 'Accept' },
+    { accept: 'Accept' },
+    { accept: 'Accept', decline: 'Decline', consent: 'Notice' },
+    { accept: 'Accept', decline: 'Decline', consentText: 'Information only.' },
+    undefined,
+  ]) {
+    const p = protect(
+      setLanguages([{ code: 'en', ...(labels ? { labels } : {}) }]),
+      was,
+    )
+    assert.equal(p?.code, 'POLICY_VIOLATION', JSON.stringify(labels))
+    assert.equal(p?.rule, 'consent')
+    assert.equal(p?.message, CONSENT_MESSAGE)
+  }
+  // a language that had no prompt words cannot gain them, and one that had them cannot be dropped
+  assert.equal(
+    protect(
+      setLanguages([{ code: 'en', labels: { accept: 'Yes' } }]),
+      withLabels(),
+    )?.rule,
+    'consent',
+  )
+  assert.equal(protect(setLanguages([]), was)?.rule, 'consent')
+  assert.equal(
+    protect(
+      setLanguages([
+        { code: 'en', labels: { accept: 'Accept', decline: 'Decline' } },
+        { code: 'fr', labels: { accept: 'Oui' } },
+      ]),
+      was,
+    )?.rule,
+    'consent',
+  )
+})
+
+test('setSite may change the other labels, add a language without prompt words, and keep the prompt words as they are', () => {
+  const was = withLabels({ accept: 'Accept', decline: 'Decline', skip: 'Skip' })
+  assert.equal(
+    protect(
+      setLanguages([
+        {
+          code: 'en',
+          labels: {
+            skip: 'Jump to content',
+            decline: 'Decline',
+            accept: 'Accept',
+          },
+        },
+        { code: 'fr', labels: { skip: 'Aller au contenu' } },
+      ]),
+      was,
+    ),
+    undefined,
+  )
+  assert.equal(protect({ op: 'setSite', name: 'New' } as Op, was), undefined)
+  assert.equal(protect(setLanguages([{ code: 'en' }]), withLabels()), undefined)
+  for (const languages of [null, 'x', [null], [{ labels: 7 }]])
+    assert.doesNotThrow(() => protect(setLanguages(languages as never), was))
+})
+
+test('a restore that changes the prompt words is refused, one that does not is allowed', async () => {
+  const reg = createRegistry()
+  const store = memoryStore({
+    s: withLabels({ accept: 'Accept', decline: 'Decline' }),
+  })
+  const go = (
+    baseRevision: number,
+    key: string,
+    ops: Op[],
+    allow?: typeof protect,
+  ) => apply(store, reg, { site: 's', baseRevision, key, ops }, allow)
+  // a person swaps them (no guard), then an agent edits under the guard
+  assert.ok(
+    (
+      await go(0, 'a', [
+        setLanguages([
+          { code: 'en', labels: { accept: 'No', decline: 'Accept' } },
+        ]),
+      ])
+    ).ok,
+  )
+  assert.ok(
+    (
+      await go(
+        1,
+        'b',
+        [{ op: 'setText', tree: T, id: 'free', text: 'x' }],
+        protect,
+      )
+    ).ok,
+  )
+  const back = await restore(
+    store,
+    reg,
+    { site: 's', to: 0, baseRevision: 2, key: 'c' },
+    protect,
+  )
+  assert.ok(!back.ok)
+  assert.equal(!back.ok && back.problems[0].rule, 'consent')
+  const same = await restore(
+    store,
+    reg,
+    { site: 's', to: 1, baseRevision: 2, key: 'd' },
+    protect,
+  )
+  assert.ok(same.ok)
+  // and setSite through apply is refused the same way
+  const swap = await go(
+    2,
+    'e',
+    [
+      setLanguages([
+        { code: 'en', labels: { accept: 'Accept', decline: 'No' } },
+      ]),
+    ],
+    protect,
+  )
+  assert.ok(!swap.ok)
+})
