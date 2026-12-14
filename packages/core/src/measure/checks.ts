@@ -7,6 +7,7 @@ import type {
   SiteDocument,
 } from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
+import { droppedSampleText } from '../document/names.ts'
 import { isRequired } from '../document/required.ts'
 import { orderedChildren, walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
@@ -90,7 +91,12 @@ export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
   const m =
     typeof f.observed === 'string' &&
     /^(\d+(?:\.\d+)?) x (\d+(?:\.\d+)?)$/.exec(f.observed)
-  return !!m && Math.min(Number(m[1]), Number(m[2])) >= FLOOR.tapSide
+  if (!m) return false
+  const w = Number(m[1]),
+    h = Number(m[2])
+  return (
+    Number.isFinite(w) && Number.isFinite(h) && Math.min(w, h) >= FLOOR.tapSide
+  )
 }
 
 /** The window width each layout is measured at. */
@@ -1333,7 +1339,11 @@ export function runChecks(input: Input): Finding[] {
     const read: Node[] = []
     const collect = (w: Node) => {
       if (!shownAtLayout(w, 'desktop') || w.props?.layer !== undefined) return
-      if (w.kind === 'text' && /^h[1-6]$/.test(String(w.props?.level)))
+      if (
+        w.kind === 'text' &&
+        /^h[1-6]$/.test(String(w.props?.level)) &&
+        !droppedSampleText(w)
+      )
         read.push(w)
       orderedChildren(w).forEach(collect)
     }

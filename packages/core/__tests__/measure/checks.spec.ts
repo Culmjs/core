@@ -3290,6 +3290,8 @@ test('an observed value that does not read as a number never meets a floor', () 
     true,
     false,
     'Infinity x Infinity',
+    `${'9'.repeat(310)} x ${'9'.repeat(310)}`,
+    `${'9'.repeat(310)} x 24`,
     '23.9 x 30',
     { toString: () => '36 x 36' },
   ])
@@ -3342,10 +3344,15 @@ test('desktop heading-order ignores phone-only headings hidden on desktop', () =
     ...heading('ph2', 'Mobile styled', 'h3'),
     style: { base: { hidden: true }, phone: { hidden: false } },
   }
+  const untouchedSample: Node = {
+    ...heading('sm1', 'Sample heading', 'h3'),
+    props: { level: 'h3', sample: true, runs: [{ text: 'Sample heading' }] },
+  }
   const root = page(
     heading('a', 'Title', 'h1'),
     phoneOnlyHide,
     phoneOnlyStyle,
+    untouchedSample,
     heading('b', 'Section', 'h2'),
   )
   const f = run(
@@ -3358,6 +3365,21 @@ test('desktop heading-order ignores phone-only headings hidden on desktop', () =
     root,
   )
   assert.deepEqual(only(f, 'heading-order'), [])
+  // A sample heading that carries a run binding is drawn on live pages and still checked
+  const boundSample: Node = {
+    ...heading('sm2', 'Bound heading', 'h3'),
+    props: {
+      level: 'h3',
+      sample: true,
+      runs: [{ text: '', bind: { from: 'site', field: 'name' } }],
+    },
+  }
+  const boundRoot = page(heading('a', 'Title', 'h1'), boundSample)
+  const g = run(
+    [layout('desktop', 1280, [nr('a', b(80, 0, 400, 40), { tag: 'h1' })])],
+    boundRoot,
+  )
+  assert.deepEqual(only(g, 'heading-order'), [[3, 1280, ['a', 'sm2']]])
 })
 
 test('runChecks does not throw on malformed doc.styles even when a plug-in ships styles and the site uses a held font', () => {
