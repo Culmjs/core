@@ -263,7 +263,8 @@ test('find: text, kind, id, a selector, a tree; the reply has the revision and w
   assert.equal(none.json.total, 0)
   assert.match(none.json.hint, /Trees: header, footer, home/)
   const bad = await call('find', { selector: 'Row >' })
-  assert.equal(bad.error, false)
+  assert.equal(bad.error, true)
+  assert.equal(bad.json.problems[0].path, 'selector')
   assert.ok(
     (await call('find', {})).json.outline.some(
       (t: { sections: { id: string }[] }) =>
