@@ -18,6 +18,7 @@ type J = any
  */
 export function hostIslands(d: Document, w: Window & typeof globalThis): void {
   const all = new Map<Element, J>(),
+    frames = new Set<Element>(),
     call = (f: J, ...a: unknown[]) => {
       try {
         return f(...a)
@@ -36,14 +37,20 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       if (!f._h || !f._v || f._i) return
       f._i = 1
       const c = call(JSON.parse, f.getAttribute('data-f-c')) || {},
-        b = box(f)
+        b = box(f),
+        site = d.querySelector && d.querySelector('.s-site'),
+        cls = (site && site.getAttribute('class')) || '',
+        dark =
+          /\bs-scheme-dark\b/.test(cls) ||
+          (!/\bs-scheme-light\b/.test(cls) &&
+            !!(
+              w.matchMedia &&
+              w.matchMedia('(prefers-color-scheme:dark)').matches
+            ))
       call(post, f, {
         t: 'init',
         settings: c.s,
-        look:
-          c.d && w.matchMedia('(prefers-color-scheme:dark)').matches
-            ? c.d
-            : c.l,
+        look: c.d && dark ? c.d : c.l,
         size: { w: b.w, h: b.h },
       })
     },
@@ -117,7 +124,15 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
         ro.unobserve(e)
         if (typeof s.c == 'function') call(s.c)
       })
+      frames.forEach(f => {
+        if (f.isConnected) return
+        frames.delete(f)
+        io.unobserve(f)
+        ro.unobserve(f)
+      })
       d.querySelectorAll('iframe[data-f]').forEach(f => {
+        if (frames.has(f)) return
+        frames.add(f)
         io.observe(f)
         ro.observe(f)
       })
@@ -155,7 +170,8 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
         [...d.querySelectorAll('iframe[data-f]')].find(
           (x: J) => x.contentWindow === e.source,
         )
-    if (!f || !m || m.culm !== 1) return
+    // sandboxed `srcdoc` frames always have the opaque origin `'null'`
+    if (!f || e.origin !== 'null' || !m || m.culm !== 1) return
     const k = Object.keys(m).sort().join()
     if (m.t == 'height' && k == 'culm,h,t' && typeof m.h == 'number') {
       f._h = 1
