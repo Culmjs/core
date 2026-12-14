@@ -318,9 +318,23 @@ export async function folderMcpOptionsWith(
         saw?: string
       },
       blind?: true,
+      idempotency?: { key: string; request: string; identity: string },
     ) {
       let bad = false
-      const key = `limits-${randomUUID()}`
+      const key = idempotency?.key ?? `limits-${randomUUID()}`
+      const request = idempotency?.request ?? key
+      const receipt = idempotency
+        ? {
+            identity: idempotency.identity,
+            text: JSON.stringify({
+              revision: h.revision + 1,
+              limits: { css },
+            }),
+          }
+        : undefined
+      const receiptFor = idempotency
+        ? (revision: number) => JSON.stringify({ revision, limits: { css } })
+        : undefined
       const c = await store.commit('', {
         expected: h.revision,
         ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
@@ -328,7 +342,8 @@ export async function folderMcpOptionsWith(
         ...(blind ? { blind } : {}),
         doc: h.doc,
         key,
-        request: key,
+        request,
+        ...(receipt ? { receipt, receiptFor } : {}),
         result: {
           ok: true,
           revision: h.revision + 1,
@@ -364,9 +379,9 @@ export async function folderMcpOptionsWith(
                 code: c.code,
                 message:
                   c.code === 'KEY_CONFLICT'
-                    ? 'The store refused the change.'
+                    ? 'This key was used for other content; use another key.'
                     : 'The folder changed after it was read; nothing was written. Read it again and send the op from its revision.',
-                path: 'baseRevision',
+                path: c.code === 'KEY_CONFLICT' ? 'key' : 'baseRevision',
               } as Problem,
             ]),
       }

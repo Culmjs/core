@@ -134,6 +134,8 @@ export type McpOptions = {
     },
     /** The session has not read `head.revision`: refused when that revision is a hand edit. */
     blind?: true,
+    /** Caller-supplied idempotency metadata when `key` was passed on a compact `limits` write. */
+    idempotency?: { key: string; request: string; identity: string },
   ): Promise<
     { ok: true; revision: number } | { ok: false; problems: Problem[] }
   >
@@ -871,6 +873,7 @@ export function createMcpServer(o: McpOptions): Server {
   const replayReceipt = (
     receipt: { identity: string; text: string },
     identity: string,
+    shape: 'sections' | 'limits' = 'sections',
   ): Result => {
     if (receipt.identity !== identity)
       return fail([
@@ -886,7 +889,9 @@ export function createMcpServer(o: McpOptions): Server {
         if (
           isObj(body) &&
           Number.isSafeInteger(body.revision) &&
-          Array.isArray(body.sections)
+          (shape === 'limits'
+            ? isObj(body.limits) && Number.isInteger(body.limits.css)
+            : Array.isArray(body.sections))
         )
           return { content: [{ type: 'text', text: receipt.text }] }
       }
@@ -1224,7 +1229,18 @@ export function createMcpServer(o: McpOptions): Server {
                   text: ordered.response(c.doc, c.expected + 1).content[0]!
                     .text,
                 }
-                return store.commit(s, receipt ? { ...c, receipt } : c)
+                const receiptFor = ordered
+                  ? (revision: number) =>
+                      ordered.response(c.doc, revision).content[0]!.text
+                  : undefined
+                return store.commit(
+                  s,
+                  receipt
+                    ? ({ ...c, receipt, receiptFor } as Parameters<
+                        SiteStore['commit']
+                      >[1])
+                    : c,
+                )
               },
             }
       const r = await apply(
@@ -2282,10 +2298,36 @@ export function createMcpServer(o: McpOptions): Server {
         })
   }
 
+  /** Refuses unknown extra arguments on a compact `write` (for both normal ops and the `limits` op). */
+  const badCompactExtra = (a: Obj): Result | undefined => {
+    const extra = Object.keys(a).filter(
+      k => !['baseRevision', 'page', 'key', 'ops'].includes(k),
+    )
+    if (!extra.length) return undefined
+    return fail([
+      bad(
+        `write does not take ${extra
+          .slice(0, 5)
+          .map(k => `"${k.slice(0, 40)}"`)
+          .join(
+            ', ',
+          )}. It takes baseRevision, ops, page, key, measure and read.`,
+        extra[0]!.slice(0, 40),
+      ),
+    ])
+  }
+
   /** The compact `limits` op: it changes culm.json, so it is the only op of its write, and only `css` may be raised. */
   const writeLimits = async (a: Obj): Promise<Result> => {
     const badRev = badBase(a)
     if (badRev) return badRev
+    if (
+      a.key !== undefined &&
+      (typeof a.key !== 'string' || a.key.length < 1 || a.key.length > 200)
+    )
+      return fail([bad('key must be a text of 1 to 200 characters.', 'key')])
+    if (a.page !== undefined && typeof a.page !== 'string')
+      return fail([bad('page must be a text.', 'page')])
     const ops = a.ops as unknown[]
     if (ops.length !== 1)
       return fail([
@@ -2323,6 +2365,27 @@ export function createMcpServer(o: McpOptions): Server {
       ])
     const h = await headOf()
     if ('content' in h) return h
+    const key = typeof a.key === 'string' ? a.key : undefined
+    const identity =
+      key !== undefined
+        ? createHash('sha256')
+            .update(canonicalJson({ ...a, key: undefined }))
+            .digest('hex')
+        : undefined
+    if (key !== undefined && identity !== undefined) {
+      const seen = await store.replay(site, key)
+      if (seen)
+        return seen.receipt
+          ? replayReceipt(seen.receipt, identity, 'limits')
+          : fail([
+              {
+                code: 'KEY_CONFLICT',
+                message:
+                  'This key was used for other content; use another key.',
+                path: 'key',
+              },
+            ])
+    }
     if (h.revision !== a.baseRevision)
       return fail([
         {
@@ -2333,10 +2396,22 @@ export function createMcpServer(o: McpOptions): Server {
         } as Problem,
       ])
     const saw = sawOf(h.revision)
+    const idempotency =
+      key !== undefined && identity !== undefined
+        ? {
+            key,
+            request: canonicalJson({
+              baseRevision: a.baseRevision,
+              limits: { css },
+            }),
+            identity,
+          }
+        : undefined
     const done = await o.setLimits(
       { css },
       saw === undefined ? h : { ...h, saw },
       blindAt(h.revision) ? true : undefined,
+      idempotency,
     )
     if (!done.ok) return fail(done.problems)
     // culm.json holds the ceiling now: the next snapshot reads it from there; a host with no snapshot has only these options to say it
@@ -2360,6 +2435,8 @@ export function createMcpServer(o: McpOptions): Server {
         ? bad('read must be true or false.', 'read')
         : undefined)
     if (refused) return fail([refused])
+    const badExtra = badCompactExtra(rest)
+    if (badExtra) return badExtra
     const limits =
       Array.isArray(rest.ops) &&
       rest.ops.some(op => isObj(op) && op.op === 'limits')

@@ -686,3 +686,85 @@ test('HEAD /__culm/events ends cleanly instead of hanging', async () => {
     assert.match(r.headers.get('content-type')!, /text\/event-stream/)
   })
 })
+
+test('dev strips report-uri from assetPolicy, keeps frame-ancestors on .svg, sets nosniff on HTML/errors, rejects %2F/%5C segments, and honours features.llms', async () => {
+  await withDev(
+    async ({ dev }) => {
+      // HTML and 404 responses carry X-Content-Type-Options: nosniff
+      const htmlRes = await fetch(dev.url + '/')
+      assert.equal(htmlRes.status, 200)
+      assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff')
+      assert.doesNotMatch(
+        htmlRes.headers.get('content-security-policy') ?? '',
+        /report-uri/,
+      )
+      const notFound = await fetch(dev.url + '/does-not-exist')
+      assert.equal(notFound.status, 404)
+      assert.equal(notFound.headers.get('x-content-type-options'), 'nosniff')
+
+      // Assets, fonts, and _culm scripts strip production report-uri
+      const txtRes = await fetch(dev.url + '/assets/sub/pic.txt')
+      assert.equal(txtRes.status, 200)
+      assert.equal(await txtRes.text(), 'PIC')
+      assert.doesNotMatch(
+        txtRes.headers.get('content-security-policy') ?? '',
+        /report-uri/,
+      )
+      const fontRes = await fetch(dev.url + '/_fonts/x.woff2')
+      assert.equal(fontRes.status, 200)
+      assert.doesNotMatch(
+        fontRes.headers.get('content-security-policy') ?? '',
+        /report-uri/,
+      )
+      const jsRes = await fetch(dev.url + '/_culm/beacon.js')
+      assert.equal(jsRes.status, 200)
+      assert.doesNotMatch(
+        jsRes.headers.get('content-security-policy') ?? '',
+        /report-uri/,
+      )
+
+      // SVG responses keep frame-ancestors 'self'
+      const svgRes = await fetch(dev.url + '/assets/mark.svg')
+      assert.equal(svgRes.status, 200)
+      assert.equal(
+        svgRes.headers.get('content-security-policy'),
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+      )
+
+      // Encoded path separators %2F / %5C are rejected per-segment instead of routing to assets/sub/pic.txt
+      for (const p of ['/assets/sub%2Fpic.txt', '/assets/sub%5Cpic.txt']) {
+        const r = await raw(dev.port, p)
+        assert.equal(r.status, 404, p)
+      }
+
+      // features.llms compiles and serves llms.txt and markdown twins
+      const llms = await fetch(dev.url + '/llms.txt')
+      assert.equal(llms.status, 200)
+      assert.equal(llms.headers.get('x-content-type-options'), 'nosniff')
+      assert.match(await llms.text(), /index\.html\.md/)
+      const md = await fetch(dev.url + '/index.html.md')
+      assert.equal(md.status, 200)
+      assert.equal(md.headers.get('x-content-type-options'), 'nosniff')
+    },
+    async dir => {
+      await mkdir(join(dir, 'assets/sub'), { recursive: true })
+      await mkdir(join(dir, 'fonts'), { recursive: true })
+      await writeFile(join(dir, 'assets/sub/pic.txt'), 'PIC')
+      await writeFile(join(dir, 'fonts/x.woff2'), 'wOF2')
+      await writeFile(
+        join(dir, 'assets/mark.svg'),
+        '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      )
+      await edit(
+        dir,
+        'site.json',
+        ['backends'],
+        [{ name: 'api', url: 'https://api.example', reports: true }],
+      )
+      await edit(dir, 'culm.json', ['analytics'], {
+        plausible: { domain: 'example.com' },
+      })
+      await edit(dir, 'culm.json', ['features'], { llms: true })
+    },
+  )
+})

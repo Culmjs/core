@@ -177,3 +177,81 @@ test('eyebrow and meta follow bodyFont when the theme has no labelFont', () => {
   assert.equal(font('body'), 'sys:sans')
   assert.equal(font('h1'), 'sys:serif')
 })
+
+test('applying a shipped plugin look seeds setFonts from the shipped look and drops orphaned up: fonts', () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'kit',
+    version: 1,
+    api: [2],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: { namespace: 'kit' },
+    looks: [
+      {
+        id: 'kit-paper',
+        name: 'Paper',
+        family: 'Editorial',
+        brand: '#224488',
+        ink: '#111111',
+        bg: '#faf8f4',
+        headingFont: 'cat:lora',
+        bodyFont: 'cat:inter',
+        labelFont: 'sys:mono',
+        corners: 6,
+        dark: 'auto',
+      },
+    ],
+  })
+  const doc = {
+    ...emptySite('Ada', {
+      ...LOOK,
+      headingFont: 'up:old-heading' as const,
+      bodyFont: 'up:old-body' as const,
+      labelFont: 'up:old-label' as const,
+    }),
+    styles: {
+      ...STYLES,
+      text: STYLES.text.map(t => ({
+        ...t,
+        decl: { ...t.decl, font: 'sys:sans' as const },
+      })),
+    },
+    fonts: ['up:old-heading', 'up:old-body', 'up:old-label'] as const,
+  }
+  const r = buildWrite(
+    doc as never,
+    reg,
+    { page: 'home', jsx: '<Site look={{ id: "kit-paper" }} /><Text>Hi</Text>' },
+    { fetchFonts: true },
+  )
+  assert.ok(r.ok, JSON.stringify(r))
+  const fonts = setFonts(r)
+  assert.ok(fonts, 'setFonts emitted for shipped look')
+  assert.ok(fonts.fonts.includes('cat:lora'))
+  assert.ok(fonts.fonts.includes('cat:inter'))
+  assert.ok(fonts.fonts.includes('sys:mono'))
+  assert.ok(!fonts.fonts.includes('up:old-heading'))
+  assert.ok(!fonts.fonts.includes('up:old-body'))
+  assert.ok(!fonts.fonts.includes('up:old-label'))
+
+  // Overriding one role still seeds the other shipped fonts and drops orphaned up: fonts
+  const r2 = buildWrite(
+    doc as never,
+    reg,
+    {
+      page: 'home',
+      jsx: '<Site look={{ id: "kit-paper" }} fonts={{ heading: "google:Lato" }} /><Text>Hi</Text>',
+    },
+    { fetchFonts: true },
+  )
+  assert.ok(r2.ok, JSON.stringify(r2))
+  const fonts2 = setFonts(r2)!
+  assert.ok(
+    fonts2.fonts.some(f => (f as { google?: string }).google === 'Lato'),
+  )
+  assert.ok(fonts2.fonts.includes('cat:inter'))
+  assert.ok(fonts2.fonts.includes('sys:mono'))
+  assert.ok(!fonts2.fonts.includes('up:old-body'))
+  assert.ok(!fonts2.fonts.includes('up:old-label'))
+})

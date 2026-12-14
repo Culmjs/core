@@ -466,3 +466,68 @@ test('write: an italic the writer inferred does not make an author’s own itali
     assert.equal(f.autoItalic, undefined, JSON.stringify(set.fonts))
   }
 })
+
+test('find: memoized selector matching avoids exponential backtracking and caps length and steps', () => {
+  // Build a chain of depth 32 (HOST_LIMITS.depth.to)
+  let leaf: Node = textNode('leaf', 'deep')
+  for (let i = 31; i >= 1; i--) {
+    leaf = {
+      id: `c${i}`,
+      kind: 'column',
+      name: 'Column',
+      slot: {},
+      children: [leaf],
+    } as Node
+  }
+  const d = doc()
+  d.pages[0]!.root.children = [leaf]
+  const t0 = performance.now()
+  const miss = findNodes(d, reg(), {
+    selector: '#missing ' + Array(15).fill('*').join(' '),
+  })
+  const elapsed = performance.now() - t0
+  assert.ok('hits' in miss && miss.total === 0)
+  assert.ok(elapsed < 500, `selector took ${elapsed.toFixed(1)} ms`)
+
+  const hit = findNodes(d, reg(), {
+    selector: `#c1 > #c2 * #c20 > #c21 * #leaf`,
+  })
+  assert.ok('hits' in hit && hit.total === 1 && hit.hits[0]!.id === 'leaf')
+
+  const badChild = findNodes(d, reg(), {
+    selector: `#c1 > #c3 * #leaf`,
+  })
+  assert.ok('hits' in badChild && badChild.total === 0)
+
+  assert.equal(
+    typeof parseSelector(Array(17).fill('Column').join(' ')),
+    'string',
+    'more than 16 steps refused',
+  )
+  assert.equal(
+    typeof parseSelector(`Text[text="${'a'.repeat(520)}"]`),
+    'string',
+    'over 512 chars refused',
+  )
+})
+
+test('find & write: trailing combinator is refused and targeting a tree root suggests page', () => {
+  for (const bad of ['Row >', 'Column > ', 'Row > Column >']) {
+    assert.equal(typeof parseSelector(bad), 'string', bad)
+    const r = findNodes(doc(), reg(), { selector: bad })
+    assert.ok('error' in r, bad)
+  }
+  const d = doc()
+  for (const [tree, root] of [
+    ['home', d.pages[0]!.root],
+    ['header', d.header],
+    ['footer', d.footer],
+  ] as const) {
+    const w = buildWrite(d, reg(), {
+      target: root.id,
+      jsx: '<Text>Hi</Text>',
+    })
+    assert.equal(w.ok, false, tree)
+    assert.match(w.problems[0]!.message, new RegExp(`use page: "${tree}"`))
+  }
+})

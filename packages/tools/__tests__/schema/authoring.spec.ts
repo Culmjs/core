@@ -411,15 +411,46 @@ test('culm.json with only limits, host, images, packages, favicon, analytics or 
     { favicon: '/assets/favicon.ico' },
     { favicon: 'https://example.com/favicon.ico' },
     { favicon: 'assets/favicon.gif' },
+    { favicon: 'assets/../favicon.ico' },
+    { favicon: 'assets/./favicon.ico' },
+    { favicon: 'assets//favicon.ico' },
+    { favicon: 'assets/sub\\favicon.ico' },
+    { favicon: 'assets/bad\n.ico' },
     { favicon: 5 },
     { analytics: { gtag: {} } },
     { analytics: { plausible: {} } },
     { analytics: { plausible: { domain: 'a.com', site: 'x' } } },
+    {
+      analytics: {
+        umami: {
+          website: '123e4567-e89b-42d3-a456-426614174000',
+          path: '/' + 'a'.repeat(64),
+        },
+      },
+    },
     { analytics: { vendors: { ga4: 'UA-1-1' } } },
     { analytics: { vendors: { hotjar: 'x' } } },
     { analytics: { consent: 'yes' } },
     { head: [{ link: { rel: 'canonical' } }] },
     { head: [{ meta: { name: 'a' } }] },
+    { head: [{ meta: { name: 'viewport', content: 'width=device-width' } }] },
+    { head: [{ meta: { name: 'VIEWPORT', content: 'width=device-width' } }] },
+    { head: [{ meta: { name: '', content: 'abc' } }] },
+    { head: [{ meta: { name: 'bad name', content: 'abc' } }] },
+    { head: [{ meta: { name: 'a'.repeat(101), content: 'abc' } }] },
+    { head: [{ meta: { name: 'google-site-verification', content: '' } }] },
+    {
+      head: [
+        {
+          meta: { name: 'google-site-verification', content: 'a'.repeat(501) },
+        },
+      ],
+    },
+    {
+      head: [
+        { meta: { name: 'google-site-verification', content: 'line1\nline2' } },
+      ],
+    },
     { head: {} },
   ])
     assert.equal(ok(invalid).ok, false, JSON.stringify(invalid))

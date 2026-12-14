@@ -39,7 +39,18 @@ type CachedProject = {
   loaded: Loaded
 }
 
+const PROJECT_CACHE_MAX = 32
 const projectCache = new Map<string, CachedProject>()
+
+const touchCache = (abs: string, entry: CachedProject) => {
+  projectCache.delete(abs)
+  projectCache.set(abs, entry)
+  while (projectCache.size > PROJECT_CACHE_MAX) {
+    const oldest = projectCache.keys().next().value
+    if (oldest === undefined) break
+    projectCache.delete(oldest)
+  }
+}
 
 const filterBy = (
   m: ReadonlyMap<string, string>,
@@ -50,8 +61,12 @@ const filterBy = (
  * The registry, the loaded document and the links for a build. The disk is read once; the problems of the plug-ins and of loading
  * are together in `loaded.problems`, each once. Writes nothing, and does not open `.culm/`.
  */
-export async function openProject(dir: string): Promise<Project> {
+export async function openProject(
+  dir: string,
+  options?: { cache?: boolean },
+): Promise<Project> {
   const abs = resolve(dir)
+  const useCache = options?.cache !== false
   const { files, refused, unreadable } = await readFolder(dir)
   // the packages are read from disk every time: the lock and every byte of each package are part of what the project is
   const packages = await readPackages(dir)
@@ -61,9 +76,10 @@ export async function openProject(dir: string): Promise<Project> {
       filterBy(files, readByPlugins),
       filterBy(refused, readByPlugins),
     )}:${packages.key}`
-    const cached = projectCache.get(abs)
+    const cached = useCache ? projectCache.get(abs) : undefined
     const hasCustomPlugin = (cached?.config.plugins.length ?? 0) > 0
     if (cached && !hasCustomPlugin && cached.fp === fp) {
+      touchCache(abs, cached)
       return {
         dir,
         registry: cached.registry,
@@ -103,8 +119,8 @@ export async function openProject(dir: string): Promise<Project> {
     )
     loaded.problems.unshift(...plugins.problems)
     loaded.notices.unshift(...plugins.notices)
-    if (!plugins.config.plugins.length) {
-      projectCache.set(abs, {
+    if (useCache && !plugins.config.plugins.length) {
+      touchCache(abs, {
         fp,
         pluginFp,
         registry: plugins.registry,
@@ -122,7 +138,7 @@ export async function openProject(dir: string): Promise<Project> {
           files: loaded.files.map(f => ({ ...f })),
         },
       })
-    } else projectCache.delete(abs)
+    } else if (useCache) projectCache.delete(abs)
     return {
       dir,
       registry: plugins.registry,

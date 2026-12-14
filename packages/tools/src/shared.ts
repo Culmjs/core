@@ -23,13 +23,42 @@ export function mediaAddresses(files: readonly { path: string }[]) {
   return urls
 }
 
+/** Decodes one segment if it holds a valid %HH escape, falling back to the raw segment on URIError (e.g. mixed literal `%` and `%HH`). */
+const decodeSegment = (s: string): string => {
+  if (!/%[0-9A-Fa-f]{2}/.test(s)) return s
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return s
+  }
+}
+
+/** Decodes a `/`-separated URL path per segment, refusing malformed escapes or any segment that decodes to `/`, `\` or NUL. */
+export function decodePathSegments(raw: string): string | undefined {
+  const out: string[] = []
+  for (const seg of raw.split('/')) {
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(seg)
+    } catch {
+      return undefined
+    }
+    if (
+      decoded.includes('/') ||
+      decoded.includes('\\') ||
+      decoded.includes('\0')
+    )
+      return undefined
+    out.push(decoded)
+  }
+  return out.join('/')
+}
+
 /** The address of the file with id `id` (its path under assets/). A segment that already holds a %HH escape is read as written
  * before this scheme: decoded once, then encoded. A file whose own name holds %HH is addressed by its escaped form (`a%2520b.svg`). */
 export const assetUrl = (id: string): string | undefined => {
   try {
-    const parts = id
-      .split('/')
-      .map(s => (/%[0-9A-Fa-f]{2}/.test(s) ? decodeURIComponent(s) : s))
+    const parts = id.split('/').map(decodeSegment)
     // an empty, `.` or `..` segment, or one that decodes to a separator or control character, would leave assets/: no file
     if (
       parts.some(
@@ -40,7 +69,7 @@ export const assetUrl = (id: string): string | undefined => {
       return undefined
     return '/assets/' + parts.map(encodeURIComponent).join('/')
   } catch {
-    return undefined // a lone surrogate or a malformed escape: no file (Links.file may return undefined)
+    return undefined // a lone surrogate: no file (Links.file may return undefined)
   }
 }
 
