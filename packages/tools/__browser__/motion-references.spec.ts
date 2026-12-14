@@ -350,8 +350,8 @@ test('pre-stage control bytes, script-free editor and the shipped feature mixes'
     if (scene === 'native' || scene === 'control')
       assert.deepEqual([timeline, states, actual], [0, 0, 304])
     else assert.ok(timeline > 0 && timeline <= BUDGETS.timelineScript)
-    // 0.0.1-beta.9: the states script is 3,011 (was 2,348, originally 1,678): one state write, tab keys, roving tabindex, and audit hardening
-    if (scene === 'mixed') assert.deepEqual([base, states], [688, 3011])
+    // 0.0.1-beta.9: the states script is 2,991 (was 2,348, originally 1,678): one state write, tab keys, roving tabindex, and audit hardening
+    if (scene === 'mixed') assert.deepEqual([base, states], [688, 2991])
     assert.ok(actual <= BUDGETS.sharedScripts)
     t.diagnostic(
       `${scene}: ${base}+${states}+${timeline}=${actual}; CSS ${stats.styleBytes}; elements ${stats.elements}; depth ${stats.depth}`,
