@@ -78,7 +78,7 @@ async function schemaFor() {
   const tmp = await mkdtemp(join(tmpdir(), 'culm-init-'))
   try {
     await writeBlank(tmp)
-    const p = await openProject(tmp)
+    const p = await openProject(tmp, { cache: false })
     if (p.loaded.problems.length)
       throw new Error(
         `The blank site does not load: ${p.loaded.problems[0]!.message}`,

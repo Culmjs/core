@@ -2,6 +2,7 @@ import test, { after, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   mkdir,
+  mkdtemp,
   readdir,
   readFile,
   rm,
@@ -9,6 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import fsp from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -1242,4 +1244,99 @@ test('re-fetching a held static family as variable adds no overlapping faces', a
     f.files.map(x => x.weight),
     [[300, 700]],
   )
+})
+
+test('ENOTEMPTY or EEXIST when fonts/<slug> became a symlink refuses and writes nothing outside fonts/', async () => {
+  for (const errCode of ['ENOTEMPTY', 'EEXIST'] as const) {
+    const { dir, doc, o } = await site()
+    const outside = await mkdtemp(join(tmpdir(), 'culm-font-link-'))
+    const slug = join(dir, 'fonts/roboto-slab')
+    const real = fsp.rename
+    let seen = false
+    const gate = mock.method(
+      fsp,
+      'rename',
+      async (from: string, to: string) => {
+        if (to === slug && !seen) {
+          seen = true
+          await symlink(outside, slug)
+          throw Object.assign(new Error(errCode), { code: errCode })
+        }
+        return real(from, to)
+      },
+    )
+    syncBuiltinESMExports()
+    try {
+      const r = await fetchFor(dir, doc, set(slab()), o)
+      assert.equal(r.ok, false, errCode)
+      assert.match(JSON.stringify(r), /is not a plain folder/, errCode)
+      assert.deepEqual(await readdir(outside), [], errCode)
+    } finally {
+      gate.mock.restore()
+      syncBuiltinESMExports()
+      await rm(outside, { recursive: true, force: true })
+    }
+  }
+})
+
+test('a font lock holder whose lock file was replaced by a successor does not remove the successor lock', async () => {
+  const { dir, doc, o } = await site()
+  await fetchFor(dir, doc, set({ google: 'Lato', weights: [400] }), o)
+  const held = (await openProject(dir)).loaded.doc!
+  const lockPath = join(dir, 'fonts/.lock-lato')
+  const successor = `${process.pid}:successor-token`
+  const realReaddir = fsp.readdir
+  let swapped = false
+  const hook = mock.method(
+    fsp,
+    'readdir',
+    async (...a: Parameters<typeof realReaddir>) => {
+      const res = await realReaddir(...a)
+      if (!swapped && String(a[0]) === join(dir, 'fonts/lato')) {
+        const heldLock = await readFile(lockPath, 'utf8').catch(() => undefined)
+        if (heldLock !== undefined) {
+          swapped = true
+          // lock is held while merging LICENSE/woff2; simulate an operator clearing it and a successor taking it
+          assert.match(heldLock, new RegExp(`^${process.pid}:`))
+          await writeFile(lockPath, successor)
+        }
+      }
+      return res
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    const r = await fetchFor(dir, held, set({ google: 'Lato', weights: [700] }), o)
+    assert.ok(r.ok, JSON.stringify(r))
+  } finally {
+    hook.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(swapped, true)
+  assert.equal(await readFile(lockPath, 'utf8'), successor)
+})
+
+test('a store failure on the second family in a multi-family batch blames that family and its op', async () => {
+  const { dir, doc, o } = await site()
+  const outside = await mkdtemp(join(tmpdir(), 'culm-font-second-'))
+  try {
+    await mkdir(join(dir, 'fonts'), { recursive: true })
+    await symlink(outside, join(dir, 'fonts/lato'))
+    const r = await fetchFor(
+      dir,
+      doc,
+      [
+        { op: 'setFonts', fonts: [{ google: 'Roboto Slab', weights: [400] }] },
+        { op: 'setFonts', fonts: [{ google: 'Lato', weights: [400] }] },
+      ],
+      o,
+    )
+    assert.equal(r.ok, false)
+    assert.equal(r.problems[0]?.code, 'FETCH_FAILED')
+    assert.match(r.problems[0]!.message, /"Lato"/)
+    assert.doesNotMatch(r.problems[0]!.message, /"Roboto Slab"/)
+    assert.equal(r.problems[0]?.op, 1)
+  } finally {
+    await rm(outside, { recursive: true, force: true })
+  }
 })
