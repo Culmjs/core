@@ -342,7 +342,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
           assert.equal(
             r.headers.get('content-security-policy'),
             path === figure
-              ? "default-src 'none'; style-src 'unsafe-inline'"
+              ? "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'"
               : policy,
             path,
           )
