@@ -60,7 +60,7 @@ export const journalDamaged = async (dir: string) => {
   try {
     text = await readFile(journalFile(dir), 'utf8')
   } catch (e) {
-    return code(e) !== 'ENOENT'
+    return code(e) !== 'ENOENT' && code(e) !== 'ENOTDIR'
   }
   try {
     const raw: unknown = JSON.parse(text)

@@ -314,3 +314,53 @@ test('a look shadow naming a plug-in colour is accepted and reaches the page; a 
   )
   assert.ok(!msgs.includes('The document could not be checked.'))
 })
+
+test('site shadows and text styles may reference a plug-in colour across validate and compile', () => {
+  const reg = withKit()
+  const base = defaultSiteStyles(LOOK)
+  const styles = {
+    ...base,
+    shadows: [
+      {
+        id: 'card',
+        name: 'Card',
+        value: {
+          x: 0,
+          y: 2,
+          blur: 6,
+          spread: 0,
+          color: { style: 'kit-border' },
+        },
+      },
+    ],
+    text: [
+      {
+        id: 'caption',
+        name: 'Caption',
+        decl: {
+          size: 14,
+          lineHeight: 1.4,
+          color: { style: 'kit-border' },
+        },
+      },
+    ],
+  }
+  const doc = siteWith(
+    [
+      boxed({ base: { shadow: { style: 'card' } } }),
+      {
+        id: 't1',
+        kind: 'text',
+        name: 't1',
+        slot: {},
+        props: { level: 'p', runs: [{ text: 'Note' }], textStyle: 'caption' },
+      },
+    ],
+    { styles },
+  )
+  assert.deepEqual(validateSite(doc, reg), [])
+  const out = css(doc, reg)
+  assert.match(out, /--s-c-kit-border:#e5e5e5/)
+  assert.match(out, /--s-sh-card:0px 2px 6px 0px var\(--s-c-kit-border\)/)
+  assert.match(out, /color:var\(--s-c-kit-border\)/)
+})

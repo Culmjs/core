@@ -197,13 +197,15 @@ export function prepareStyles(
   }
   const rtl = ctx.dir === 'rtl'
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
+  const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
+  const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
   const siteStyles = resolveStyles(
     stylesOf({
-      styles: checkSiteStyles(stylesOf(ctx)).styles,
+      styles: checkSiteStyles(stylesOf(ctx), pluginColors).styles,
       look: ctx.look,
     }),
     ctx.look,
-    ctx.plugin ?? { colors: [], shadows: [] },
+    pluginStyles,
   )
   const textStyles = siteStyles.text
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.

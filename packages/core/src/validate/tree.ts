@@ -280,12 +280,17 @@ export function checkTrees(
   site: Ctx['site'],
 ) {
   const look = doc.look
+  const pluginStyles = reg.styles()
+  const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
   let styles: SiteStyles
   try {
     styles = resolveStyles(
-      stylesOf({ styles: checkSiteStyles(doc.styles).styles, look }),
+      stylesOf({
+        styles: checkSiteStyles(doc.styles, pluginColors).styles,
+        look,
+      }),
       look,
-      reg.styles(),
+      pluginStyles,
     )
   } catch {
     styles = {

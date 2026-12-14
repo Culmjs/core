@@ -398,7 +398,9 @@ export function checkDocument(
   }
   if (doc.styles !== undefined) {
     unknownStyleFields(doc.styles, bad)
-    for (const m of checkSiteStyles(doc.styles).problems) bad(m, 'styles')
+    const pluginColors = new Set(registry.styles().colors.map(c => c.id))
+    for (const m of checkSiteStyles(doc.styles, pluginColors).problems)
+      bad(m, 'styles')
   }
   if (
     doc.centreMaxWidth !== undefined &&
