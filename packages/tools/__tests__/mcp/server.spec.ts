@@ -1807,3 +1807,125 @@ test('measure hashes the build files of the document the session holds, not one 
   assert.equal(seen.length, 1)
   assert.match(JSON.stringify(seen[0]), /"Measured"/)
 })
+
+test('compact ordered write stores the actual committed revision in its replay receipt after an undone hand edit', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const r0 = (await call('describe')).json.revision as number
+  // first commit creates .culm/head at rev = r0 + 1
+  const w1 = await call('write', {
+    baseRevision: r0,
+    page: 'home',
+    key: 'init',
+    ops: [{ op: 'insert', node: { kind: 'text', id: 'seed', text: 'Seed' } }],
+  })
+  assert.equal(w1.error, false, JSON.stringify(w1.json))
+  const headRev = w1.json.revision as number
+  // observe a hand edit (head names headRev + 1 and advances store.last), then revert the hand edit back to headRev
+  const homePath = join(dir, 'pages/home.json')
+  const savedHome = readFileSync(homePath, 'utf8')
+  writeFileSync(homePath, savedHome.replace('Seed', 'HandEdited'))
+  const edited = await call('describe')
+  assert.equal(edited.error, false)
+  assert.equal(edited.json.revision, headRev + 1)
+  writeFileSync(homePath, savedHome)
+  const reverted = await call('describe')
+  assert.equal(reverted.error, false)
+  assert.equal(reverted.json.revision, headRev)
+  // commit assigns Math.max(headRev, headRev + 1) + 1 = headRev + 2; receipt and replay must report headRev + 2
+  const w2 = await call('write', {
+    baseRevision: headRev,
+    page: 'home',
+    key: 'after-revert',
+    read: true,
+    ops: [{ op: 'update', id: 'seed', text: 'After' }],
+  })
+  assert.equal(w2.error, false, JSON.stringify(w2.json))
+  assert.equal(w2.json.revision, headRev + 2)
+  assert.ok(w2.json.read && !w2.json.read.error, JSON.stringify(w2.json))
+  // replaying the same key returns the exact same actual revision
+  const replay = await call('write', {
+    baseRevision: headRev,
+    page: 'home',
+    key: 'after-revert',
+    ops: [{ op: 'update', id: 'seed', text: 'After' }],
+  })
+  assert.equal(replay.error, false, JSON.stringify(replay.json))
+  assert.equal(replay.json.revision, headRev + 2)
+  // a follow-up write from the reported revision succeeds
+  const w3 = await call('write', {
+    baseRevision: headRev + 2,
+    page: 'home',
+    key: 'next-ok',
+    ops: [{ op: 'update', id: 'seed', text: 'Final' }],
+  })
+  assert.equal(w3.error, false, JSON.stringify(w3.json))
+  assert.equal(w3.json.revision, headRev + 3)
+})
+
+test('compact limits write rejects unknown extra keys and honours key for idempotent replay and conflict detection', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await connectClient(
+    createMcpServer({
+      ...(await folderMcpOptions(dir, await openProject(dir))),
+      jsonOps: true,
+    }),
+  )
+  const r0 = (await call('describe')).json.revision as number
+  const before = readFileSync(join(dir, 'culm.json'), 'utf8')
+  // unknown extra keys on a limits write are rejected
+  const extra = await call('write', {
+    baseRevision: r0,
+    ops: [{ op: 'limits', css: 24000 }],
+    jsx: '<Text>Ignored</Text>',
+    bogus: 1,
+  })
+  assert.equal(extra.error, true, JSON.stringify(extra.json))
+  assert.equal(extra.json.problems[0].code, 'INVALID_OPERATION')
+  assert.equal(readFileSync(join(dir, 'culm.json'), 'utf8'), before)
+
+  // limits write with key commits once
+  const first = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const r1 = first.json.revision as number
+  assert.deepEqual(first.json.limits, { css: 24000 })
+
+  // repeating the exact same key and payload replays r1 without advancing the revision
+  const replayed = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(replayed.error, false, JSON.stringify(replayed.json))
+  assert.equal(replayed.json.revision, r1)
+  assert.deepEqual(replayed.json.limits, { css: 24000 })
+  assert.equal((await call('describe')).json.revision, r1)
+
+  // reusing the same key with a different css ceiling is KEY_CONFLICT
+  const conflict = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 30000 }],
+  })
+  assert.equal(conflict.error, true)
+  assert.equal(conflict.json.problems[0].code, 'KEY_CONFLICT')
+
+  // reusing the same key on a regular write is also KEY_CONFLICT
+  const crossConflict = await call('write', {
+    baseRevision: r1,
+    key: 'lim-key',
+    page: 'home',
+    ops: [{ op: 'insert', node: { kind: 'text', id: 'x', text: 'X' } }],
+  })
+  assert.equal(crossConflict.error, true)
+  assert.equal(crossConflict.json.problems[0].code, 'KEY_CONFLICT')
+})

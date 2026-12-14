@@ -457,6 +457,8 @@ type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   /** The caller has not read revision `expected`: refused (`REVISION_CONFLICT`) when that head is a hand edit. Absent: as before. */
   blind?: true
   own?: { path: string; edit(text: string): string | undefined }
+  /** Builds the stored replay receipt text for the revision `commit` actually assigns (which may exceed `expected + 1` after an undone hand edit). */
+  receiptFor?: (revision: number) => string
 }
 export type FileStore = SiteStore & {
   commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
@@ -1237,13 +1239,17 @@ export async function fileStore(
           }
           if (!hooked) hook(6)
           // 7. the revision record
+          const receipt =
+            c.receipt && c.receiptFor
+              ? { ...c.receipt, text: c.receiptFor(revision) }
+              : c.receipt
           const rec: Rec = {
             v: REC_VERSION,
             files: hashes(next),
             by: 'culm',
             key: c.key,
             request: c.request,
-            ...(c.receipt ? { receipt: c.receipt } : {}),
+            ...(receipt ? { receipt } : {}),
             result,
             time: now(),
           }
