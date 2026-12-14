@@ -18,7 +18,7 @@ import { fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
-import { trackerOptions } from '../folder/trackers.ts'
+import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { packagesOf } from '../packages/view.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { MIME, mediaAddresses, NO_SCRIPTS } from '../shared.ts'
@@ -53,6 +53,8 @@ export async function startDev(
   port: number
   address: string
   close(): Promise<void>
+  /** Set when the site loads a vendor script: the notice `culm dev` prints at its start (it follows the project as it is edited). */
+  readonly notice?: string
 }> {
   const root = resolve(dir)
   let pages = new Map<string, string>() // `/` or `/slug` -> html
@@ -108,6 +110,7 @@ export async function startDev(
     ])
   }
   let last = ''
+  let notice: string | undefined
 
   async function reload(): Promise<void> {
     try {
@@ -124,6 +127,10 @@ export async function startDev(
       if ((await readFile(schemaFile, 'utf8').catch(() => '')) !== schema)
         await writeFile(schemaFile, schema)
       const { loaded } = project
+      notice = widenedNotice(
+        project.config.analytics,
+        loaded.doc?.origins?.img !== undefined,
+      )
       let next: Map<string, string> | undefined
       let found: Located[] = [...loaded.problems]
       if (loaded.doc && !found.length) {
@@ -355,6 +362,9 @@ export async function startDev(
     url: `http://127.0.0.1:${port}`,
     port,
     address,
+    get notice() {
+      return notice
+    },
     async close() {
       clearTimeout(timer)
       watcher?.close()

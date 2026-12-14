@@ -23,6 +23,8 @@ export const BUDGETS = {
   toolScript: TOOL_SCRIPT_MAX,
   baseScript: 10_000,
   statesScript: 6_193,
+  /** The vendor loader (`_culm/vendors.js`), on every page of a site that names GA4, Tag Manager, Meta Pixel, Fathom or Cloudflare. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
+  vendorsScript: 1_116,
   timelineScript: 8_192,
   gpuHostScript: 9_513,
   /** Inline shader source per page. WASM sizes are enforced at registration. */
@@ -56,6 +58,8 @@ export type PageStats = {
     tools?: number
     /** The page-view beacon, on every page of a site that names Plausible or Umami. Reported with its own ceiling, and not part of `appScripts`: a site that counts page views pays for it on every page. */
     beacon?: number
+    /** The vendor loader, on every page of a site that names a vendor script. Reported with its own ceiling, and not part of `appScripts`. */
+    vendors?: number
     /** The runtime of the frame documents, once for each frame the page draws: every iframe carries its own copy. */
     frame?: number
     /** The bytes of the island modules the page loads, together. */
@@ -102,6 +106,7 @@ export function checkBudgets(
     pointer = 0,
     tools = 0,
     beacon = 0,
+    vendors = 0,
     frame = 0,
     modules = 0,
   } = stats.scriptBytes
@@ -117,6 +122,7 @@ export function checkBudgets(
     ['pointerScript', pointer],
     ['toolsScript', tools],
     ['beaconScript', beacon],
+    ['vendorsScript', vendors],
     ['sharedScripts', base + states + timeline + gpuLoader + gpuHost],
     ['appScripts', live + nav + islands + pointer + tools + frame + modules],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],

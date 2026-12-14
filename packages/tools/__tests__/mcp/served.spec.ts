@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3750
+const DESCRIBE_REPLY = 3771
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -409,7 +409,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3750, 3410, 3124, 3707],
+    'describe reply': [3771, 3431, 3145, 3728],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -439,7 +439,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [712, 694, 690, 669],
+    'describe reply': [733, 715, 711, 690],
     'guide reply': [4737, 4737, 4737, 4737],
   },
   sections: {
@@ -454,7 +454,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [712, 694, 690, 669],
+    'describe reply': [733, 715, 711, 690],
   },
 }
 // the same with the GPU capability: only these differ
@@ -463,7 +463,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1086, 1080, 989, 978],
     'write.schema': [3635, 3557, 3553, 2851],
-    'describe reply': [3774, 3434, 3148, 3731],
+    'describe reply': [3795, 3455, 3169, 3752],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
@@ -472,7 +472,7 @@ Object.assign(FEATURE_SIZES, {
   },
   'sections gpu': FEATURE_SIZES.sections,
 })
-// 0.0.1-beta.9 Task 9.16: the describe reply lists every ceiling of BUDGETS, so the new beaconScript row adds 19 characters to it in every profile
+// 0.0.1-beta.9 Task 9.16: the describe reply lists every ceiling of BUDGETS, so the new beaconScript row adds 19 characters to it in every profile, and (Task 9.17) the vendorsScript row 21 more
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the two ceilings of the describe reply (every profile reports them)

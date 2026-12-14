@@ -1,41 +1,45 @@
-import type { Analytics as PageViews, HtmlNode } from '@culmjs/core'
+import {
+  VENDORS,
+  type Analytics as PageViews,
+  type HtmlNode,
+  type VendorName,
+} from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import type { JsonPath } from './jsonc.ts'
 
-/** The vendors a site can name by ID, and what each ID looks like. A person types the ID only. */
-export const VENDOR_IDS = {
-  ga4: {
-    pattern: /^G-[A-Z0-9]{4,20}$/,
-    what: 'a Google Analytics measurement ID: "G-" and then 4 to 20 capital letters or digits, like "G-ABCD123456"',
-  },
-  gtm: {
-    pattern: /^GTM-[A-Z0-9]{4,12}$/,
-    what: 'a Google Tag Manager container ID: "GTM-" and then 4 to 12 capital letters or digits, like "GTM-ABCD123"',
-  },
-  metaPixel: {
-    pattern: /^[0-9]{6,20}$/,
-    what: 'a Meta Pixel ID: 6 to 20 digits written as text, like "123456789012345"',
-  },
-  fathom: {
-    pattern: /^[A-Z]{4,12}$/,
-    what: 'a Fathom site ID: 4 to 12 capital letters, like "ABCDEFGH"',
-  },
-  cloudflare: {
-    pattern: /^[a-f0-9]{32}$/,
-    what: 'a Cloudflare Web Analytics token: 32 lower-case hexadecimal digits',
-  },
-} as const
-export type VendorName = keyof typeof VENDOR_IDS
+/** The vendors a site can name by ID, and what each ID looks like: the pattern is core's (`VENDORS`), the sentence is for a person. A person types the ID only. */
+export const VENDOR_IDS: Record<VendorName, { pattern: RegExp; what: string }> =
+  {
+    ga4: {
+      pattern: new RegExp(VENDORS.ga4.re),
+      what: 'a Google Analytics measurement ID: "G-" and then 4 to 20 capital letters or digits, like "G-ABCD123456"',
+    },
+    gtm: {
+      pattern: new RegExp(VENDORS.gtm.re),
+      what: 'a Google Tag Manager container ID: "GTM-" and then 4 to 12 capital letters or digits, like "GTM-ABCD123"',
+    },
+    metaPixel: {
+      pattern: new RegExp(VENDORS.metaPixel.re),
+      what: 'a Meta Pixel ID: 6 to 20 digits written as text, like "123456789012345"',
+    },
+    fathom: {
+      pattern: new RegExp(VENDORS.fathom.re),
+      what: 'a Fathom site ID: 4 to 12 capital letters, like "ABCDEFGH"',
+    },
+    cloudflare: {
+      pattern: new RegExp(VENDORS.cloudflare.re),
+      what: 'a Cloudflare Web Analytics token: 32 lower-case hexadecimal digits',
+    },
+  }
+export type { VendorName }
 
 /**
  * What culm.json says of analytics, as read: every default is applied here, once. `plausible.api` and `umami.api` are origins, `umami.path`
  * starts with a slash, `consent` is `"ask"` when `vendors` names any (and is left out when it does not name any and the file says nothing).
- * `plausible` and `umami` are core's `Analytics` (the page-view beacon); the rest is read here and carried to the compile options as read.
+ * `plausible`, `umami`, `vendors` and `widenPolicy` (only a person's `true`: the opt-in that lets `vendors` widen the site's policy) are core's `Analytics`;
+ * `consent` is read here and carried to the compile options as read.
  */
 export type Analytics = PageViews & {
-  vendors?: Partial<Record<VendorName, string>>
-  /** Only a person's `true`: the opt-in that lets `vendors` widen the site's policy. */
-  widenPolicy?: true
   consent?: 'ask' | 'none'
 }
 
@@ -53,6 +57,54 @@ export const trackerOptions = (c: TrackerOptions): TrackerOptions => ({
   ...(c.head ? { head: c.head } : {}),
   ...(c.analytics ? { analytics: c.analytics } : {}),
 })
+
+/** The vendors `analytics` opted into with `widenPolicy`, in table order, and the origins each adds to the policy; empty when none did. */
+export function widenedVendors(a: Analytics | undefined) {
+  if (a?.widenPolicy !== true) return []
+  return (Object.keys(VENDORS) as VendorName[])
+    .filter(n => a.vendors?.[n] !== undefined)
+    .map(n => ({ vendor: n, origins: VENDORS[n] }))
+}
+
+/**
+ * The one notice `culm build`, `culm dev` and `culm check` print, and `describe` carries, when the site loads a vendor script: which vendors widened the
+ * policy, to which origins (`imagesListed`: the site declared `origins.img`, so `img-src` lists origins and the vendors' join it; otherwise it allows every
+ * `https:` image and gains nothing), and that Culm's claim that every script is listed by hash no longer holds. Undefined when nothing widened it.
+ */
+export function widenedNotice(
+  a: Analytics | undefined,
+  imagesListed: boolean,
+): string | undefined {
+  const held = widenedVendors(a)
+  if (!held.length) return undefined
+  const all = (k: 'script' | 'connect' | 'img' | 'frame') => [
+    ...new Set(held.flatMap(h => h.origins[k])),
+  ]
+  const lists = (
+    [
+      ['script-src', all('script')],
+      ['connect-src', all('connect')],
+      ['img-src', imagesListed ? all('img') : []],
+      ['frame-src', all('frame')],
+    ] as const
+  )
+    .filter(([, o]) => o.length)
+    .map(([d, o]) => `${d} lists ${o.join(', ')}`)
+  const names = held.map(h => h.vendor)
+  return [
+    `The site policy is widened for ${names.join(', ')}: ${lists.join('; ')}. Culm's claim that every script is listed by hash no longer holds for this site: those hosts can serve it any script they choose.`,
+    ...(names.includes('gtm')
+      ? [
+          "Google Tag Manager runs only its built-in tag templates: custom HTML tags, custom JavaScript variables and any other vendor's script it loads are blocked by the policy, and Culm adds no 'unsafe-inline', 'unsafe-eval' or 'strict-dynamic' for them, so only the Google Analytics origins are open to it.",
+        ]
+      : []),
+    ...(names.includes('metaPixel')
+      ? [
+          'Meta publishes no list of origins; the ones listed for metaPixel are third-party guidance.',
+        ]
+      : []),
+  ].join(' ')
+}
 
 type Bad = (message: string, path: JsonPath) => void
 

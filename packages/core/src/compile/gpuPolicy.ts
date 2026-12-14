@@ -24,6 +24,7 @@ export type PageScript =
         | 'nav'
         | 'pointer'
         | 'beacon'
+        | 'vendors'
         | 'tools'
         | 'tool'
         | 'islands'

@@ -43,6 +43,7 @@ const PUBLIC_NAMES = [
   'TIMELINE_SCRIPT',
   'TOOL_NAME',
   'TOOL_SCRIPT_MAX',
+  'VENDORS',
   'apply',
   'applySetting',
   'buildIdentity',

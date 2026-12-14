@@ -15,8 +15,10 @@ export type Browser = {
   close(): Promise<void>
 }
 export type Answer = {
-  /** Additional deployment policy; the measurement sandbox always applies independently. */
+  /** Additional deployment policy; the measurement sandbox always applies independently, unless `bare` is set. */
   policy?: string
+  /** Serve the answer as it is, with no measurement sandbox: only `policy` applies. For a test of a site's own policy, whose scripts and hosts the sandbox would refuse. Measure never sets it. */
+  bare?: true
   status?: number
   type: string
   body: Uint8Array | string
@@ -584,7 +586,7 @@ async function hook(cdp: Cdp, owner: Owner, session: string) {
           }))
         }
         const policies = [
-          ...(/^(?:text\/html|image\/svg\+xml)/i.test(r.type)
+          ...(!r.bare && /^(?:text\/html|image\/svg\+xml)/i.test(r.type)
             ? [scriptPolicy(Buffer.from(r.body).toString('utf8'))]
             : []),
           ...(r.policy ? [r.policy] : []),

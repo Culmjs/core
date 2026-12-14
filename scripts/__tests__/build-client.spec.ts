@@ -22,11 +22,12 @@ test('client.js is self-contained, deterministic and at most 132,623 bytes Brotl
   )
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
-  // site-only pieces stay out of a surface's client: the page-view beacon (its file, its settings and its validation) and any
-  // tracker text a later task adds (beta.9 Tasks 9.16 to 9.18); the one trace is the `beaconScript` row of BUDGETS
+  // site-only pieces stay out of a surface's client: the page-view beacon (its file, its settings and its validation), the vendor table
+  // and loader (their hosts, settings and validation) and any tracker text a later task adds (beta.9 Tasks 9.16 to 9.18); the one trace
+  // of each is its `beaconScript` or `vendorsScript` row of BUDGETS
   assert.doesNotMatch(
     text,
-    /data-plausible|data-umami|api\/event|culm:nav|__culmBeaconLocal|analytics\.plausible|analytics\.umami/,
+    /data-plausible|data-umami|api\/event|culm:nav|__culmBeaconLocal|analytics\.plausible|analytics\.umami|googletagmanager|google-analytics|facebook\.net|usefathom|cloudflareinsights|data-ga4|data-gtm|data-meta-pixel|data-fathom|data-cloudflare|analytics\.vendors|widenPolicy|fbevents|gtag/,
   )
   // the final statement only: the bundle's strings contain `export { name as default }`
   const tail = text.match(/export\s*\{([^}]*)\};?\s*$/)

@@ -368,25 +368,26 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 
 ### Budgets
 
-| What                                                                                    | Ceiling                     |
-| --------------------------------------------------------------------------------------- | --------------------------- |
-| All shared scripts on a page                                                            | 21,097 bytes                |
-| Base script                                                                             | 10,000 bytes                |
-| States script                                                                           | 6,193 bytes                 |
-| Timeline script                                                                         | 8,192 bytes                 |
-| GPU host script (`_culm/gpu.js`)                                                        | 9,513 bytes                 |
-| Shader source per page                                                                  | 16,384 bytes                |
-| CSS per page (a site can change it: `limits.css` in `culm.json`)                        | 16,000 bytes                |
-| Elements per page                                                                       | 2,000                       |
-| Nesting depth                                                                           | 12                          |
-| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 12,073 bytes (`appScripts`) |
-| Live script                                                                             | 6,000 bytes                 |
-| Navigation script                                                                       | 2,500 bytes                 |
-| Islands script                                                                          | 3,500 bytes                 |
-| Pointer script (`_culm/pointer.js`)                                                     | 1,500 bytes                 |
-| Tools script (`_culm/tools.js`)                                                         | 4,500 bytes                 |
-| Page-view beacon (`_culm/beacon.js`), on every page of a site with Plausible or Umami   | 714 bytes (`beaconScript`)  |
-| Tool script (`toolScript`), checked when its plug-in registers                          | 3,456 bytes                 |
+| What                                                                                    | Ceiling                       |
+| --------------------------------------------------------------------------------------- | ----------------------------- |
+| All shared scripts on a page                                                            | 21,097 bytes                  |
+| Base script                                                                             | 10,000 bytes                  |
+| States script                                                                           | 6,193 bytes                   |
+| Timeline script                                                                         | 8,192 bytes                   |
+| GPU host script (`_culm/gpu.js`)                                                        | 9,513 bytes                   |
+| Shader source per page                                                                  | 16,384 bytes                  |
+| CSS per page (a site can change it: `limits.css` in `culm.json`)                        | 16,000 bytes                  |
+| Elements per page                                                                       | 2,000                         |
+| Nesting depth                                                                           | 12                            |
+| Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 12,073 bytes (`appScripts`)   |
+| Live script                                                                             | 6,000 bytes                   |
+| Navigation script                                                                       | 2,500 bytes                   |
+| Islands script                                                                          | 3,500 bytes                   |
+| Pointer script (`_culm/pointer.js`)                                                     | 1,500 bytes                   |
+| Tools script (`_culm/tools.js`)                                                         | 4,500 bytes                   |
+| Page-view beacon (`_culm/beacon.js`), on every page of a site with Plausible or Umami   | 714 bytes (`beaconScript`)    |
+| Vendor loader (`_culm/vendors.js`), on every page of a site with a vendor script        | 1,116 bytes (`vendorsScript`) |
+| Tool script (`toolScript`), checked when its plug-in registers                          | 3,456 bytes                   |
 
 A host can raise the nesting depth and `appScripts` for every page it builds ([Plug-ins](#plug-ins)); the table gives the defaults.
 
@@ -395,6 +396,8 @@ Sizes are raw minified bytes. Shader source counts the final text shipped, one t
 The five app scripts are separate files (`_culm/live.js`, `_culm/nav.js`, `_culm/islands.js`, `_culm/pointer.js`, `_culm/tools.js`, each loaded with an integrity hash), loaded only on a page that opts in, and count against `appScripts`, not the shared 21,097. At the time of writing they are 5,125, 2,423, 2,822, 1,036 and 3,717 bytes (tools 275 more on a page with a scheme button), and a frame's runtime is 714 bytes for each frame on a page. Together the five are 15,123 bytes, but no page loads all five: a page loaded in full (a tool table, `track`, a list tool, a timeline, a GPU effect or host scripts) loads no `nav.js`. Live, navigation and islands are 10,370, so a page with them passes the default `appScripts` of 12,073 until its island modules and frames add 1,704 bytes. Live, islands, pointer and tools are 12,700 (12,975 with a scheme button), over 12,073 before any module or frame. A host raises `limits.appScripts` ([Plug-ins](#plug-ins)); a folder site sets it in `culm.json`. See [app/live-data.md](app/live-data.md). The tool script (`_culm/agent.js`) is also a separate file with an integrity hash; its bytes are reported and are not counted against `appScripts`, and it is held to 3,456 bytes when its plug-in registers.
 
 The page-view beacon (`_culm/beacon.js`, 714 bytes) is a sixth file of its own and is not one of the app scripts: a site that names Plausible or Umami in `culm.json` loads it on every page, it is reported as its own `beacon` row, and it counts in neither `appScripts` nor `sharedScripts`. Its ceiling, `beaconScript`, is its measured size with no slack. A site without it has no such file, no such row and a page byte for byte as before.
+
+The vendor loader (`_culm/vendors.js`, 1,116 bytes) is one more file of its own, outside `appScripts` and `sharedScripts`, with its own reported `vendors` row and its ceiling `vendorsScript` at the measured size with no slack. A site that names `analytics.vendors` (Google Analytics 4, Tag Manager, Meta Pixel, Fathom or Cloudflare Web Analytics) with `"widenPolicy": true` loads it on every page. Its settings are `data-` attributes on its own tag, so no inline script is written and swap stays on; it writes each vendor's documented bootstrap and inserts the vendor's own `<script>`, which `script-src` lists by host. The table of vendors is public and frozen, like `EMBEDS`: `VENDORS` comes from `@culmjs/core/document` (and `@culmjs/core`), one row for each vendor with the ID pattern and the `script`, `connect`, `img` and `frame` origins the policy is built from, so a person types an ID and never an origin. That is the one case where Culm's policy is not hashes only, so the build says so: see [app/policy.md](app/policy.md#when-you-add-a-vendor-script). The `hostScripts` option is not how a vendor script is added, because an inline script turns swap off site-wide.
 
 CSS-only motion ships no timeline script. The shared 21,097-byte cap applies independently of the individual script ceilings. It was 20,000 until 0.0.1-beta.3, when the loop added 121 bytes to the timeline script (7,214 to 7,335), and 20,112 then; 0.0.1-beta.4 raised it to 20,427 when the timeline grew by 320 bytes (7,335 to 7,655) so that a split keeps its kerning, so the largest page (base with open and email, states, the full timeline and a GPU region) was 20,427 bytes, at the ceiling. 0.0.1-beta.9 raised it to 21,097 when the states script grew by 670 bytes (1,678 to 2,348: one state write that keeps every control of a holder in step, arrow, Home and End keys on tabs that leave a key held with Alt, Ctrl or Meta to the browser, and one tab stop in a tab list), so the largest page is 21,097 bytes, at the ceiling. The [stage comparison](motion/exit.md) gives measured byte totals and the desktop and phone frames the owner accepted; the Stage 3c blind recreate rerun and the matched [Culm vs. Astro & GSAP comparison](comparison/README.md) are closed.
 

@@ -23,6 +23,17 @@ export type PolicyInput = {
   embeds?: string[]
   /** Origins a page may connect to and nothing else (`connect-src`): where the page-view beacon sends to. Not `backends`, which also opens `form-action`. */
   connect?: string[]
+  /**
+   * The origins of the vendor scripts the site opted into, from core's `VENDORS` table (never from a person's text, so wildcards are written as they are):
+   * `script` is added to `script-src` beside the hashes, `connect` to `connect-src`, `img` to `img-src` only when the site declared `origins.img` (it
+   * allows every `https:` image otherwise), `frame` to `frame-src`. Nothing else of the policy moves, and no keyword is added.
+   */
+  vendorOrigins?: {
+    script: string[]
+    connect: string[]
+    img: string[]
+    frame: string[]
+  }
   /** Where a form posts to: an origin, or `'self'`. */
   formAction?: string
   /** True when the pages fetch each other (body swap). */
@@ -66,24 +77,25 @@ export function sitePolicy(input: PolicyInput): string {
     .filter(h => /^sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}$/.test(h))
     .map(h => `'${h}'`)
   if (input.wasm) hashes.push("'wasm-unsafe-eval'")
+  const vendor = input.vendorOrigins
   const images = input.origins?.img
   const imageSources =
     images === undefined
       ? ['https:']
-      : unique([...images.map(plain), ...posters])
+      : unique([...images.map(plain), ...posters, ...(vendor?.img ?? [])])
   const formAction = unique([
     input.formAction === "'self'" ? input.formAction : plain(input.formAction),
     ...backends,
   ])
   return [
     "default-src 'none'",
-    `script-src ${list(hashes)}`,
+    `script-src ${list([...hashes, ...unique(vendor?.script ?? [])])}`,
     "style-src 'unsafe-inline'",
     `img-src ${unique(["'self'", 'data:', ...imageSources, ...assets]).join(' ')}`,
     `font-src ${["'self'", ...assets].join(' ')}`,
     `media-src ${["'self'", ...assets].join(' ')}`,
-    `frame-src ${list(frames)}`,
-    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends, ...(input.connect ?? []).map(plain)]))}`,
+    `frame-src ${list(unique([...frames, ...(vendor?.frame ?? [])]))}`,
+    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends, ...(input.connect ?? []).map(plain), ...(vendor?.connect ?? [])]))}`,
     `form-action ${list(formAction, "'self'")}`,
     `worker-src ${input.worker ? 'blob:' : "'none'"}`,
     "base-uri 'none'",

@@ -1,6 +1,6 @@
 # The site policy
 
-Every built site carries one Content-Security-Policy. This page says what it holds, how it reaches a visitor on each host, and what it does not do. The claim is limited, and the limits below are part of it.
+Every built site carries one Content-Security-Policy. This page says what it holds, how it reaches a visitor on each host, and what it does not do. The claim is limited, and the limits below are part of it. It also stops holding in one case you choose: a site that adds a vendor script (Google Analytics, Tag Manager, Meta Pixel, Fathom, Cloudflare) widens its own policy, and Culm says so each time it builds ([When you add a vendor script](#when-you-add-a-vendor-script)).
 
 **The claim.** On a host that sends the header, the page's resources, the requests its scripts make and its form posts go only to origins the site declares. Navigation of the page itself (a link, `location.href`) is not restricted by any policy a browser supports, so it is not restricted here. A form post is covered, by `form-action`.
 
@@ -9,12 +9,12 @@ Every built site carries one Content-Security-Policy. This page says what it hol
 One text, written by the compiler for the whole site. It starts from nothing allowed and opens each kind of resource to the site itself and to the origins the site declares:
 
 - `default-src 'none'`.
-- `script-src`: only the hashes of the scripts the site runs, and `'wasm-unsafe-eval'` when a page of the site runs a WebAssembly effect. No `'self'`, no `'unsafe-inline'`, no `'strict-dynamic'`. Every inline script, every `_culm/` file (live, navigation, islands, the GPU host, the tool script `_culm/agent.js`), every island module and every frame document's script is listed by hash, and each `_culm/` tag carries an `integrity` that matches. The tool script is one more hashed file; it adds no directive. `_culm/beacon.js`, the page-view beacon of a site with Plausible or Umami, is one more hashed file of the same kind. A product that compiles pages can add its own scripts (`hostScripts`): they too are listed by hash only, never by origin.
+- `script-src`: only the hashes of the scripts the site runs (until you add a vendor script: see [When you add a vendor script](#when-you-add-a-vendor-script)), and `'wasm-unsafe-eval'` when a page of the site runs a WebAssembly effect. No `'self'`, no `'unsafe-inline'`, no `'strict-dynamic'`. Every inline script, every `_culm/` file (live, navigation, islands, the GPU host, the tool script `_culm/agent.js`), every island module and every frame document's script is listed by hash, and each `_culm/` tag carries an `integrity` that matches. The tool script is one more hashed file; it adds no directive. `_culm/beacon.js`, the page-view beacon of a site with Plausible or Umami, is one more hashed file of the same kind, and so is `_culm/vendors.js`, the loader of a site with a vendor script. A product that compiles pages can add its own scripts (`hostScripts`): they too are listed by hash only, never by origin. Only a vendor script you opt into adds origins to `script-src`.
 - `style-src 'unsafe-inline'`. See "Styles" below.
-- `img-src`: `'self'`, `data:`, either `https:` (see "Images") or the origins in `origins.img`, and the asset origin when a host serves the site's files from elsewhere.
+- `img-src`: `'self'`, `data:`, either `https:` (see "Images") or the origins in `origins.img`, and the asset origin when a host serves the site's files from elsewhere. With `origins.img` declared, a vendor script adds its image origins too.
 - `font-src` and `media-src`: `'self'`, and that asset origin.
 - `frame-src`: the embed providers the site uses and the origins a product declares for its own frames (`frameOrigins`: `https:` origins, or a local `http://localhost` or `http://<name>.localhost` origin for development), otherwise `'none'`.
-- `connect-src`: the declared backends, plus `'self'` when the site has `navigation: "swap"` (the pages fetch each other) or when any page draws an in-page island with `fetch: "self"` (it reads the site's own files, [islands.md](islands.md#reading-the-site)); otherwise `'none'`. Like `worker-src`, it is one text for the whole site, so one such island opens `'self'` on every page. A site that counts page views with Plausible or Umami (`analytics` in `culm.json`) adds the one origin of each provider (`https://plausible.io`, `https://gateway.umami.is`, or the self-hosted `api` origin). It is a separate input to the policy (`connect`) and not a backend: a backend also opens `form-action`, and this opens nothing else. `script-src` gains only the hash of `_culm/beacon.js`.
+- `connect-src`: the declared backends, plus `'self'` when the site has `navigation: "swap"` (the pages fetch each other) or when any page draws an in-page island with `fetch: "self"` (it reads the site's own files, [islands.md](islands.md#reading-the-site)); otherwise `'none'`. Like `worker-src`, it is one text for the whole site, so one such island opens `'self'` on every page. A site that counts page views with Plausible or Umami (`analytics` in `culm.json`) adds the one origin of each provider (`https://plausible.io`, `https://gateway.umami.is`, or the self-hosted `api` origin). It is a separate input to the policy (`connect`) and not a backend: a backend also opens `form-action`, and this opens nothing else. `script-src` gains only the hash of `_culm/beacon.js`. A vendor script adds its own `connect-src` origins as well (see "When you add a vendor script").
 - `form-action`: `'self'` or the origin a form posts to, plus the declared backends.
 - `worker-src`: `blob:` when any page of the site needs the GPU worker (the policy is one text for the whole site, so every page gets it); otherwise `'none'`.
 - `base-uri 'none'` and `object-src 'none'`.
@@ -35,6 +35,43 @@ The host goes in `culm.json` as `"host"`: `netlify`, `cloudflare`, `vercel`, `fi
 Every address the build writes starts at the root (`/about`, `/assets/…`, `/_fonts/…`), and there is no base-path setting. The site must be served at the root of its origin: a GitHub Pages user site or a custom domain works, a project site at `user.github.io/repo/` does not.
 
 `culm build` says which of the two applies when it finishes. A host that sends its own Content-Security-Policy header in addition does not replace this one: the browser applies every policy it is sent, so the result can only be narrower.
+
+## When you add a vendor script
+
+`analytics.vendors` in `culm.json` loads a vendor's own script: Google Analytics 4 (`ga4`), Google Tag Manager (`gtm`), Meta Pixel (`metaPixel`), Fathom (`fathom`) or Cloudflare Web Analytics (`cloudflare`). You type the vendor's ID and nothing else; Culm holds the origins in a frozen table (`VENDORS`, in `@culmjs/core/document`, like `EMBEDS`), so you never type an origin or a wildcard. You must also write `"widenPolicy": true` beside `vendors`: without it the build, and core's compile, refuse `vendors` with a sentence that says so. The opt-in is a deliberate second word, because of what follows.
+
+**Culm's claim no longer holds for such a site.** Everywhere else in this page, `script-src` lists the hashes of the scripts the site runs and never an origin. With a vendor, `script-src` also lists the vendor's host, and a browser runs any script that host serves, now or after the vendor changes it, and any script that script inserts from the same host. A hash cannot pin a vendor's script: Google, Meta, Fathom and Cloudflare serve their files unversioned, and Cloudflare says a hash cannot be applied to its beacon. What stays true: the policy adds no `'unsafe-inline'`, no `'unsafe-eval'` and no `'strict-dynamic'`, no origin outside the table, and an inline script an injected or vendor script writes is still blocked. A site with no vendor builds byte for byte as before.
+
+**Culm says so each time.** `culm build`, the start of `culm dev` and `culm check` each print one notice on standard error that names the vendors that widened the policy, the origins added to each directive, and that the claim no longer holds. `culm-manifest.json` carries `policy: { widened: ["ga4", ...] }` (the key is absent without a vendor), and the MCP `describe` reply carries the same `policy` object with the notice text, read-only: no operation writes `culm.json`, so an agent cannot add or remove a vendor.
+
+**How it loads.** Every page of the site loads one file, `_culm/vendors.js`, with an `integrity` hash like every Culm script, so a swap never meets a page that needs a file this page lacks. Its settings are `data-` attributes on its own tag (`data-ga4`, `data-gtm`, `data-meta-pixel`, `data-fathom`, `data-cloudflare`, each the ID you typed), so no inline script is written and in-place navigation stays on. The file writes each vendor's documented bootstrap (`dataLayer` and `gtag`, `fbq`) and inserts the vendor's own `<script src>`. Its size is reported as its own `vendors` row under the ceiling `vendorsScript`, outside `appScripts`. It starts nothing on `localhost`, `127.0.0.1`, `[::1]` and `*.localhost`, so `culm dev` and local checks send no visit to your account. `analytics.consent` is read and checked and does not yet change a page: the vendors start as the page loads.
+
+**Page views on a swap.** GA4, Meta Pixel, Fathom and Cloudflare count history page views themselves, and Culm adds no swap handling for them. Fathom is given `data-spa="auto"`. GA4 counts them through its Enhanced Measurement setting "Page changes based on browser history events", which Google turns on by default for a web stream: if you turned it off, turn it on. Culm's navigation script replaces the page's title before it pushes the new address, so a vendor that reads `document.title` on a history event reads the new one.
+
+### What each vendor adds
+
+Each row adds exactly these origins and no others. `img-src` gains the image origins only when the site declares `origins.img` (see "Images stay open until you declare them"): otherwise it already allows every `https:` image. No vendor adds a `frame-src` origin.
+
+| Vendor                                  | `script-src` adds                       | `connect-src` adds                                                                           | `img-src` adds (with `origins.img`)                                  |
+| --------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `ga4` (Google Analytics 4)              | `https://www.googletagmanager.com`      | `https://www.googletagmanager.com`, `https://*.google-analytics.com`, `https://*.google.com` | `https://www.googletagmanager.com`, `https://*.google-analytics.com` |
+| `gtm` (Google Tag Manager)              | the same as `ga4`                       | the same as `ga4`                                                                            | the same as `ga4`                                                    |
+| `metaPixel` (Meta Pixel)                | `https://connect.facebook.net`          | `https://www.facebook.com`                                                                   | `https://www.facebook.com`                                           |
+| `fathom` (Fathom)                       | `https://cdn.usefathom.com`             | `https://cdn.usefathom.com`                                                                  | none                                                                 |
+| `cloudflare` (Cloudflare Web Analytics) | `https://static.cloudflareinsights.com` | `https://cloudflareinsights.com`                                                             | none                                                                 |
+
+The Google rows are Google's own list for a site that does not use Google Ads ([Content Security Policy guide](https://developers.google.com/tag-platform/security/guides/csp)): the hosts of the Ads products are not added, and `*.analytics.google.com` is covered by `*.google.com`. **The Meta Pixel origins are third-party guidance, not Meta's documentation**: Meta publishes no list of origins for a content security policy, so these come from the pixel's own base code and from guides that report what it requests. If the pixel does not report with them, the policy blocks it and the browser console names the origin. Fathom and Cloudflare publish no policy page either; their rows are the hosts their scripts load from and report to.
+
+### Google Tag Manager runs only its built-in tag templates
+
+A hash-only policy has no `'unsafe-inline'` that takes effect (once a hash is listed, a browser ignores `'unsafe-inline'`), no `'unsafe-eval'` and no nonce, because a static site has no per-request value. So, with `gtm`:
+
+- Tags built from GTM's own templates (a Google Analytics tag, say) work.
+- **Custom HTML tags are blocked**: they inject inline script.
+- **Custom JavaScript variables are blocked**: they need `'unsafe-eval'`.
+- **Any other vendor GTM loads is blocked**: GTM is a meta-loader, and every tag brings origins Culm cannot know at build time. `gtm` gets the Google Analytics origins in the table above and no more. The browser console and, when a backend takes reports, `report-uri` show what was refused.
+
+A site that needs custom HTML tags, custom JavaScript variables or other vendors through GTM needs a policy Culm does not write, and has to leave Culm's policy to get one.
 
 ## Limits
 
@@ -64,12 +101,13 @@ Every claim above that depends on browser behaviour was measured in Chromium onl
 
 - It does not stop a script that is allowed to run from doing what scripts do within the page: reading the page, its storage and its form fields, and sending what it reads to a declared origin. That is why an island from a package runs in a sandboxed frame by default (see [islands.md](islands.md)).
 - It does not stop WebRTC, which has no directive. It is open from a framed island: measured in Chromium with the test driver's two flags dropped, and not run in Safari or Firefox. The test driver launches Chromium with two flags that hide it (see [islands.md](islands.md) and [limits.md](limits.md)).
-- It does not give an outside tool a place to run a script in the page. A form, a scheduling page or a player from another service is a frame: its provider's origin is in `frame-src`, and what runs in the frame runs on that provider's origin, under that provider's rules. `script-src` lists hashes and never an origin, so there is no trusted script origin, and a vendor's own script tag cannot be added. Culm also writes no script that makes the frame: the page holds a link, and a product that wants the frame passes its own script through `hostScripts` (see [overview.md](../overview.md)).
+- It does not give an outside tool a place to run a script in the page. A form, a scheduling page or a player from another service is a frame: its provider's origin is in `frame-src`, and what runs in the frame runs on that provider's origin, under that provider's rules. `script-src` lists hashes and never an origin (with one exception, below), so there is no trusted script origin, and a vendor's own script tag cannot be added by hand, through `hostScripts` or by an agent: only the five vendors of `analytics.vendors` can, each with `widenPolicy`, and that widens the policy (see "When you add a vendor script"). Culm also writes no script that makes the frame: the page holds a link, and a product that wants the frame passes its own script through `hostScripts` (see [overview.md](../overview.md)).
 - It is not a replacement for a backend that checks the key. The page is public; see [live-data.md](live-data.md).
 
 ## What a person does
 
 - Set `host` in `culm.json`.
 - Declare `origins.img` once the site has sign-in.
+- Add `analytics.vendors` and `widenPolicy` only when you accept that the vendor's host can serve the site any script; read the notice the build prints.
 - Deploy `_headers` (and `vercel.json` or `firebase.json`) with the site, and look at the response header of a deployed page. A `<meta>` in the page is not proof that the header is sent.
 - Redeploy knowing that open tabs will load in full once.

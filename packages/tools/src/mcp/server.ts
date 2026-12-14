@@ -74,7 +74,11 @@ import {
 import { isObj } from '../shared.ts'
 import type { fetchFor } from '../folder/fetch.ts'
 import type { readHeld } from '../folder/held.ts'
-import type { TrackerOptions } from '../folder/trackers.ts'
+import {
+  widenedNotice,
+  widenedVendors,
+  type TrackerOptions,
+} from '../folder/trackers.ts'
 import { checkSpec, forAgent, type Added } from '../packages/add.ts'
 import { agentFacts } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
@@ -935,6 +939,17 @@ export function createMcpServer(o: McpOptions): Server {
       const snap = await snapshotOf(h)
       if (snap && 'content' in snap) return snap
       const css = (snap ? snap.limits : o.limits)?.css
+      // read-only: a site that loads a vendor script says so here, so an agent does not mistake its wider policy for a fault to fix
+      const analytics = (snap ? snap.trackers : o.trackers)?.analytics
+      const notice = widenedNotice(analytics, h.doc.origins?.img !== undefined)
+      const widened = notice
+        ? {
+            policy: {
+              widened: widenedVendors(analytics).map(w => w.vendor),
+              notice,
+            },
+          }
+        : {}
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
         page: {
@@ -964,6 +979,7 @@ export function createMcpServer(o: McpOptions): Server {
               // this profile's only writer, the compact write, takes at most 32 edits, not a batch's 200 operations
               ceilings: { ...ceilings(), operations: MAX_OPS },
               plugins,
+              ...widened,
               ...(looks.length
                 ? {
                     looks,
@@ -1014,6 +1030,7 @@ export function createMcpServer(o: McpOptions): Server {
             textRange: s.textRange ?? null,
             folder: o.folder === true,
             plugins,
+            ...widened,
             ...(looks.length ? { looks } : {}),
             ...(o.out ? { out: o.out } : {}),
             pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),

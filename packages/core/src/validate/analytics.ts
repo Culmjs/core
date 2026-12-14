@@ -1,5 +1,6 @@
 import type { Problem } from '../document/index.ts'
 import { originOk } from '../document/rules.ts'
+import { VENDORS } from '../document/vendors.ts'
 
 /** Site-only (`SITE`): the sentences never reach a surface's client, which has no analytics. */
 const HOST = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/
@@ -15,8 +16,8 @@ const bad = (message: string, path: string): Problem => ({
 })
 
 /**
- * What `analytics` holds that the compiler cannot write into a page; each is a problem at its place. Only `plausible` and `umami` are read
- * here: a key the folder loader judged and this compile step does not act on yet is carried along and left alone.
+ * What `analytics` holds that the compiler cannot write into a page; each is a problem at its place. `plausible`, `umami`, `vendors` and
+ * `widenPolicy` are read here: a key the folder loader judged and this compile step does not act on yet (`consent`) is carried along and left alone.
  */
 export function analyticsProblems(a: unknown): Problem[] {
   if (a === undefined) return []
@@ -37,7 +38,52 @@ export function analyticsProblems(a: unknown): Problem[] {
             path,
           ),
         ]
-  const { plausible: p, umami: u } = a
+  const { plausible: p, umami: u, vendors: v, widenPolicy: w } = a
+  if (w !== undefined && typeof w !== 'boolean')
+    out.push(
+      bad(
+        'analytics.widenPolicy must be true or false.',
+        'analytics.widenPolicy',
+      ),
+    )
+  if (v !== undefined)
+    if (!isObj(v))
+      out.push(
+        bad(
+          'analytics.vendors must be an object of vendor IDs, like { ga4: "G-ABCD123456" }.',
+          'analytics.vendors',
+        ),
+      )
+    else {
+      // the key a person wrote is cut and printed as text, so a long or odd one cannot fill a line
+      const cut = (k: string) => JSON.stringify(k.slice(0, 40)).slice(1, -1)
+      for (const [k, id] of Object.entries(v)) {
+        const row = Object.hasOwn(VENDORS, k)
+          ? VENDORS[k as keyof typeof VENDORS]
+          : undefined
+        if (!row)
+          out.push(
+            bad(
+              `analytics.vendors.${cut(k)} is not a vendor Culm knows; they are ${Object.keys(VENDORS).join(', ')}. Remove it or fix its spelling.`,
+              `analytics.vendors.${cut(k)}`,
+            ),
+          )
+        else if (typeof id !== 'string' || !new RegExp(row.re).test(id))
+          out.push(
+            bad(
+              `analytics.vendors.${k} must be the ID of ${row.name} written as text and matching ${row.re}.`,
+              `analytics.vendors.${k}`,
+            ),
+          )
+      }
+      if (Object.keys(v).length && w !== true)
+        out.push(
+          bad(
+            "analytics.vendors loads scripts from other sites, which widens the site's content policy. Set analytics.widenPolicy to true to accept that, or remove analytics.vendors.",
+            'analytics.vendors',
+          ),
+        )
+    }
   if (p !== undefined)
     if (!isObj(p))
       out.push(

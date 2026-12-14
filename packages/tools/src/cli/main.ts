@@ -11,7 +11,7 @@ import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { loadFolder } from '../folder/load.ts'
-import { trackerOptions } from '../folder/trackers.ts'
+import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
@@ -605,6 +605,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     }
     if (command === 'dev') {
       const s = await startDev(cwd, port === undefined ? {} : { port })
+      if (s.notice) err(`${s.notice}\n`)
       out(`Serving ${s.url}\n`)
       await untilStopped()
       await s.close()
@@ -683,6 +684,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       if (!r.ok) return (show(r.problems), 1)
       for (const n of r.notices) err(`${formatLocated(n)}\n`)
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      const widened = widenedNotice(
+        project.config.analytics,
+        loaded.doc!.origins?.img !== undefined,
+      )
+      if (widened) err(`${widened}\n`)
       out(`Built ${r.files.length} files to ${r.out}\n`)
       // only a host with a header file of its own is certain to send it; for an unset or other host `_headers` is written for any host that reads it
       const host = project.config.host
@@ -742,6 +748,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
 
     if (command === 'check') {
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      const widened = widenedNotice(
+        project.config.analytics,
+        loaded.doc!.origins?.img !== undefined,
+      )
+      if (widened) err(`${widened}\n`)
       // what `culm build` refuses, before any browser: media, slugs, packages, the site's own problems and fonts
       const { problems } = await buildPreflight(project, { checking: true })
       if (problems.length) {

@@ -168,6 +168,8 @@ export function render(checked = RELEASE_CHECKED): string {
   const POINTER_SCRIPT = shipHost('pointerHost', 'hostPointer')
   // a file of its own on every page of a site that names Plausible or Umami: its own reported row (`beaconScript`), outside `appScripts`
   const BEACON_SCRIPT = shipHost('beaconHost', 'hostBeacon')
+  // a file of its own on every page of a site that names a vendor script (GA4, Tag Manager, Meta Pixel, Fathom, Cloudflare): its own reported row (`vendorsScript`), outside `appScripts`
+  const VENDORS_SCRIPT = shipHost('vendorsHost', 'hostVendors')
   const TOOLS_SCRIPT = shipHost('toolsHost', 'hostTools')
   // an inline script of its own, right after the site, so the choice is on the page before it paints: its hash goes in the page policy
   const SCHEME_SCRIPT = shipHost('schemeHost', 'hostScheme', 'document')
@@ -203,6 +205,9 @@ export function render(checked = RELEASE_CHECKED): string {
     BEACON_PATH: '_culm/beacon.js',
     BEACON_SCRIPT,
     BEACON_INTEGRITY: hash(BEACON_SCRIPT),
+    VENDORS_PATH: '_culm/vendors.js',
+    VENDORS_SCRIPT,
+    VENDORS_INTEGRITY: hash(VENDORS_SCRIPT),
     TOOLS_PATH: '_culm/tools.js',
     TOOLS_SCRIPT,
     TOOLS_INTEGRITY: hash(TOOLS_SCRIPT),

@@ -8,6 +8,8 @@ export {
   embedUrl,
 } from './embed.ts'
 export type { EmbedSpec } from './embed.ts'
+export { VENDORS } from './vendors.ts'
+export type { VendorName, VendorSpec } from './vendors.ts'
 export { hasSignIn } from './app.ts'
 export {
   ACT_EVENT,

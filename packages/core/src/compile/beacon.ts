@@ -1,3 +1,5 @@
+import type { VendorName } from '../document/vendors.ts'
+
 /**
  * The services whose page views Culm's own beacon (`_culm/beacon.js`) counts: no script of theirs is loaded, so the site's policy
  * keeps `script-src` to hashes and only `connect-src` opens, to the one origin each names. `api` is an origin (`https:`, or
@@ -6,6 +8,14 @@
 export type Analytics = {
   plausible?: { domain: string; api: string }
   umami?: { website: string; api: string; path: string }
+  /**
+   * The vendor scripts of core's `VENDORS` table, each by the ID its owner gave. Unlike the services above, a vendor's own script is loaded from its
+   * host, so `script-src` lists that host beside the hashes and Culm's claim that every script is listed by hash no longer holds: `widenPolicy` must be
+   * `true`, or the compile is refused.
+   */
+  vendors?: Partial<Record<VendorName, string>>
+  /** The person's explicit opt-in to what `vendors` widens. */
+  widenPolicy?: true
 }
 
 /** The settings on the beacon's script tag, and the origins `connect-src` opens to; both empty when nothing here needs the beacon. */

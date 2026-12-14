@@ -63,10 +63,14 @@ import {
   TOOLS_INTEGRITY,
   TOOLS_PATH,
   TOOLS_SCRIPT,
+  VENDORS_INTEGRITY,
+  VENDORS_PATH,
+  VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
+import { vendorsOf } from './vendors.ts'
 import { baseGroups } from './baseGroups.ts'
 import { el, labelOf } from './elementsBase.ts'
 import {
@@ -143,7 +147,9 @@ export type CompileOptions = {
   alternates?: Alternate[]
   /** The services whose page views the page-view beacon counts (Plausible, Umami). With any, every live page loads `_culm/beacon.js`
    * (its hash in `script-src`) and `connect-src` opens to the origin of each service, and nothing else changes in the policy. Without,
-   * or `{}`, no page changes. The editing canvas and a measured page load no script, so they send nothing. */
+   * or `{}`, no page changes. The editing canvas and a measured page load no script, so they send nothing.
+   * `vendors` (GA4, Tag Manager, Meta Pixel, Fathom, Cloudflare), with `widenPolicy: true`, make every live page load `_culm/vendors.js`
+   * (its hash in `script-src`), and the policy lists each vendor's origins from `VENDORS`: `script-src` is then no longer hashes only. */
   analytics?: Analytics
 }
 
@@ -816,6 +822,9 @@ export function build(
   // The page-view beacon: a file every live page of a site with analytics loads, so a swap never meets a page that needs one this page lacks.
   const counted = beaconOf(options.analytics)
   const beacon = mode === 'live' && !p.ids && counted.connect.length > 0
+  // The vendor loader: the same, for the vendor scripts a site opted into.
+  const vended = vendorsOf(options.analytics)
+  const vendors = mode === 'live' && !p.ids && vended.names.length > 0
   // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
   const hasToolEntry = anyElement(site, e => {
     const on = e.attrs?.['data-s-on']
@@ -878,6 +887,7 @@ export function build(
             Number(swaps) +
             Number(pointer) +
             Number(beacon) +
+            Number(vendors) +
             Number(listTools) +
             Number(scheme) +
             // the tool table and the tool script tag
@@ -917,6 +927,12 @@ export function build(
       name: 'beacon',
       src: `/${BEACON_PATH}`,
       integrity: BEACON_INTEGRITY,
+    })
+  if (vendors)
+    scripts.push({
+      name: 'vendors',
+      src: `/${VENDORS_PATH}`,
+      integrity: VENDORS_INTEGRITY,
     })
   if (listTools)
     scripts.push({
@@ -1007,6 +1023,17 @@ export function build(
       },
       raw: { kind: 'script', content: '' },
     })
+  if (vendors)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${VENDORS_PATH}`,
+        integrity: VENDORS_INTEGRITY,
+        ...vended.attrs,
+      },
+      raw: { kind: 'script', content: '' },
+    })
   if (listTools)
     body.push({
       tag: 'script',
@@ -1093,6 +1120,7 @@ export function build(
           // a form with no `links.form` posts to its own page
           formAction: formSource(p.links.form?.()) ?? "'self'",
           connect: counted.connect,
+          vendorOrigins: vended.origins,
         }),
       )
   }
@@ -1130,6 +1158,7 @@ export function build(
       ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
       ...(beacon && { beacon: byteLength(BEACON_SCRIPT) }),
+      ...(vendors && { vendors: byteLength(VENDORS_SCRIPT) }),
       // the scheme restore is the tools' own, so it is priced with them
       ...(listTools && {
         tools:
@@ -1177,6 +1206,7 @@ export function build(
       swaps ||
       pointer ||
       beacon ||
+      vendors ||
       listTools ||
       tools ||
       hasIslands) && {
@@ -1186,6 +1216,7 @@ export function build(
         ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(beacon ? [{ path: BEACON_PATH, content: BEACON_SCRIPT }] : []),
+        ...(vendors ? [{ path: VENDORS_PATH, content: VENDORS_SCRIPT }] : []),
         ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
