@@ -555,8 +555,11 @@ test('restore refuses taking off a required mark or removing a required node rel
   ) => apply(store, reg, { site: 's', baseRevision, key, ops }, allow)
   // person marks 'must' required at rev 1, agent edits 'free' at rev 2
   assert.ok(
-    (await go(0, 'r1', [{ op: 'setRequired', tree: T, id: 'must', required: true }]))
-      .ok,
+    (
+      await go(0, 'r1', [
+        { op: 'setRequired', tree: T, id: 'must', required: true },
+      ])
+    ).ok,
   )
   assert.ok(
     (

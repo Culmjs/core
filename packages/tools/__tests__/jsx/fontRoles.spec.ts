@@ -184,6 +184,8 @@ test('applying a shipped plugin look seeds setFonts from the shipped look and dr
     name: 'kit',
     version: 1,
     api: [2],
+    runs: ['build'],
+    trust: 'declarative',
     styles: { namespace: 'kit' },
     looks: [
       {
@@ -193,7 +195,7 @@ test('applying a shipped plugin look seeds setFonts from the shipped look and dr
         brand: '#224488',
         ink: '#111111',
         bg: '#faf8f4',
-        headingFont: 'cat:fraunces',
+        headingFont: 'cat:lora',
         bodyFont: 'cat:inter',
         labelFont: 'sys:mono',
         corners: 6,
@@ -226,7 +228,7 @@ test('applying a shipped plugin look seeds setFonts from the shipped look and dr
   assert.ok(r.ok, JSON.stringify(r))
   const fonts = setFonts(r)
   assert.ok(fonts, 'setFonts emitted for shipped look')
-  assert.ok(fonts.fonts.includes('cat:fraunces'))
+  assert.ok(fonts.fonts.includes('cat:lora'))
   assert.ok(fonts.fonts.includes('cat:inter'))
   assert.ok(fonts.fonts.includes('sys:mono'))
   assert.ok(!fonts.fonts.includes('up:old-heading'))

@@ -1306,7 +1306,12 @@ test('a font lock holder whose lock file was replaced by a successor does not re
   )
   syncBuiltinESMExports()
   try {
-    const r = await fetchFor(dir, held, set({ google: 'Lato', weights: [700] }), o)
+    const r = await fetchFor(
+      dir,
+      held,
+      set({ google: 'Lato', weights: [700] }),
+      o,
+    )
     assert.ok(r.ok, JSON.stringify(r))
   } finally {
     hook.mock.restore()

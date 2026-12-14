@@ -2050,11 +2050,7 @@ test('valid-JSON damaged journals are left in place by recovery and head() so jo
     // opening a new store runs recover() -> undo(); head() also runs recover()
     const again = await fileStore(dir, registry)
     await again.head(SITE)
-    assert.equal(
-      existsSync(journalFile(dir)),
-      true,
-      `journal kept for ${text}`,
-    )
+    assert.equal(existsSync(journalFile(dir)), true, `journal kept for ${text}`)
     assert.equal(
       await journalDamaged(dir),
       true,
