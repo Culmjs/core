@@ -542,7 +542,7 @@ test('restore cannot prepend an unlabeled language ahead of custom consent promp
   )
 })
 
-test('restore refuses taking off a required mark or removing a required node relative to head', async () => {
+test('restore refuses taking off a required mark on an existing node, and allows rolling back before an inserted required node', async () => {
   const reg = createRegistry()
   const base = doc()
   base.pages[0]!.root.children = [text('must', 'Keep'), text('free', 'Go')]
@@ -571,7 +571,7 @@ test('restore refuses taking off a required mark or removing a required node rel
       )
     ).ok,
   )
-  // restoring to rev 0 would drop the required mark on 'must'
+  // restoring to rev 0 would drop the required mark on existing node 'must'
   const back = await restore(
     store,
     reg,
@@ -590,13 +590,32 @@ test('restore refuses taking off a required mark or removing a required node rel
   )
   assert.equal(okBack.ok, true)
 
-  // removing a required node altogether via restore is also refused
+  // restoring to a revision before an inserted required node/block existed is allowed
+  const inserted = await go(
+    3,
+    'r4',
+    [
+      {
+        op: 'add',
+        tree: T,
+        parent: base.pages[0]!.root.id,
+        index: 0,
+        node: text('added', 'New', { required: true }),
+      },
+    ],
+    protect,
+  )
+  assert.ok(inserted.ok, JSON.stringify(inserted))
+  const rollbackInserted = await restore(
+    store,
+    reg,
+    { site: 's', to: 3, baseRevision: 4, key: 'back3' },
+    protect,
+  )
+  assert.equal(rollbackInserted.ok, true)
   const withoutMust = doc()
   withoutMust.pages[0]!.root.children = [text('free', 'Go')]
-  assert.equal(
-    protect({ op: 'restore', to: 0 }, withoutMust, doc())?.rule,
-    'protected',
-  )
+  assert.equal(protect({ op: 'restore', to: 0 }, withoutMust, doc()), undefined)
 })
 
 test('restore refuses removing or widening textRange relative to head, and allows keeping or narrowing it', async () => {

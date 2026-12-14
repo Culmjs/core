@@ -111,7 +111,7 @@ const docRoots = (doc: SiteDocument): [string, Node][] => [
     : []),
 ]
 
-/** First node required in `head` that is no longer required (or is absent) in `doc`, or undefined. */
+/** First node required in `head` that still exists in `doc` without its required mark, or undefined. */
 function lostRequired(
   head: SiteDocument,
   doc: SiteDocument,
@@ -119,10 +119,15 @@ function lostRequired(
   const targets = new Map(docRoots(doc))
   for (const [k, headRoot] of docRoots(head)) {
     const targetRoot = targets.get(k)
+    if (!targetRoot) continue
     let lost: string | undefined
     const go = (n: Node, form?: Node): void => {
       if (lost !== undefined) return
-      if (isRequired(n, form) && (!targetRoot || !required(targetRoot, n.id))) {
+      if (
+        isRequired(n, form) &&
+        find(targetRoot, n.id) &&
+        !required(targetRoot, n.id)
+      ) {
         lost = n.id
         return
       }
