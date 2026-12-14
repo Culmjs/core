@@ -101,15 +101,15 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 | Script             | Bytes | Ceiling |
 | ------------------ | ----: | ------: |
-| live               | 5,099 |   6,000 |
+| live               | 5,125 |   6,000 |
 | navigation         | 2,381 |   2,500 |
-| islands (+broker)  | 2,761 |   3,500 |
+| islands (+broker)  | 2,822 |   3,500 |
 | pointer (`track`)  | 1,036 |   1,500 |
 | tools (list tools) | 3,717 |   4,500 |
 | a frame's runtime  |   714 |       - |
 
-The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,000. A page with live, navigation, islands and one frame is 10,955 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,539 by the build's own page figures (5,099 + 2,381 + 2,761 + 584 for the two modules, counted after they are minified, + 714), 461 under the ceiling; the items and account pages are 10,650.
+The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,042 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,626 by the build's own page figures (5,125 + 2,381 + 2,822 + 584 for the two modules, counted after they are minified, + 714), 447 under the ceiling; the items and account pages are 10,737.
 
-The five scripts together are 14,980 bytes, over the 12,000 default before any island module or frame, but no page loads all five: a page with a tool table, a `track` or a list tool is loaded in full and loads no navigation script. Live, navigation and islands are 10,241. Live, islands, pointer and tools are 12,599 (12,874 with a scheme button, whose 275-byte restore the tools figure carries), already over the 12,000 default before any module or frame: such a page is refused until the ceiling is raised. On the default registry a page with swap navigation, a live list and an island is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when its frames and modules add 1,760 bytes or more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+The five scripts together are 15,081 bytes, over the 12,073 default before any island module or frame, but no page loads all five: a page with a tool table, a `track` or a list tool is loaded in full and loads no navigation script. Live, navigation and islands are 10,328. Live, islands, pointer and tools are 12,700 (12,975 with a scheme button, whose 275-byte restore the tools figure carries), already over the 12,073 default before any module or frame: such a page is refused until the ceiling is raised. On the default registry a page with swap navigation, a live list and an island is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when its frames and modules add 1,746 bytes or more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.

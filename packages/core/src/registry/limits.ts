@@ -1,12 +1,12 @@
 import { MAX_DEPTH } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 
-/** The two ceilings a host may raise when it makes its registry. Each defaults to the lowest value of its range, the beta.2 ceiling. */
+/** The two ceilings a host may raise when it makes its registry. Each defaults to the lowest value of its range, the beta.2 ceiling (`appScripts`: 12,000 to 12,073 in 0.0.1-beta.9, R03 one state write through `d._P`, ruling 12 dark island tokens; owner ceiling ruling 2026-12-13). */
 export const HOST_LIMITS = {
   /** Nesting depth of a page, as written and once its components are filled in. */
   depth: { from: MAX_DEPTH, to: 32 },
   /** Live, navigation and islands scripts, island modules and frame runtimes of a page, together, in bytes. */
-  appScripts: { from: 12_000, to: 48_000 },
+  appScripts: { from: 12_073, to: 48_000 },
 } as const
 
 /** What a host passes to `createRegistry` to raise a ceiling. Absent keys keep their default. */

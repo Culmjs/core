@@ -240,7 +240,8 @@ test('with no host option, every fixture page is byte for byte what it was', () 
   assert.equal(
     createHash('sha256').update(all).digest('hex'),
     // beta.9: the form fixture's dialog holds an h2 its aria-labelledby names (a dialog needs a name); was bf820dd85d41758525480819bab3dd9d89216630f85bab8cc250f3b7335689fe
-    'bb16d57b8f5096952b32ecccf1dec4d4759ce17509dd8d968d55a3109341232b',
+    // beta.9: the states script is the one state write with tab keys and a roving tabindex (R03, 3.8): its text is in every fixture page that has states, and a tab list keeps one tab stop when no tab is selected; was bb16d57b8f5096952b32ecccf1dec4d4759ce17509dd8d968d55a3109341232b
+    '61eea529d249990bb42c27e153325329f9fbe820d1def79ffd29c4cbb00c6288',
   )
 })
 

@@ -415,6 +415,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
             'data-id': 'bx',
             'data-s-menu': 'off',
             'aria-selected': 'false',
+            tabindex: '-1',
           }),
         }),
       ),
@@ -424,6 +425,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
     // Simulate runtime toggle
     bx.setAttribute('data-s-menu', 'on')
     bx.setAttribute('aria-selected', 'true')
+    bx.setAttribute('tabindex', '0')
     // Patch that updates both keeps runtime values
     assert.equal(
       view.patch(
@@ -434,6 +436,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
               'data-id': 'bx',
               'data-s-menu': 'other',
               'aria-selected': 'mixed',
+              tabindex: '-1',
             }),
           },
           1,
@@ -443,6 +446,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
     )
     assert.equal(bx.getAttribute('data-s-menu'), 'on')
     assert.equal(bx.getAttribute('aria-selected'), 'true')
+    assert.equal(bx.getAttribute('tabindex'), '0')
 
     // Patch that removes both attributes completely must remove them from DOM
     assert.equal(
@@ -451,6 +455,7 @@ test('removing a runtime-toggled state attribute removes it from the DOM instead
     )
     assert.equal(bx.getAttribute('data-s-menu'), null)
     assert.equal(bx.getAttribute('aria-selected'), null)
+    assert.equal(bx.getAttribute('tabindex'), null)
     view.destroy()
   })
 })

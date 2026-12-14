@@ -40,7 +40,10 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       call(post, f, {
         t: 'init',
         settings: c.s,
-        look: c.l,
+        look:
+          c.d && w.matchMedia('(prefers-color-scheme:dark)').matches
+            ? c.d
+            : c.l,
         size: { w: b.w, h: b.h },
       })
     },

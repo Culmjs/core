@@ -12,7 +12,7 @@ import {
   type Node,
   type SiteDocument,
 } from '@culmjs/core'
-import { node, siteWith, text } from '../../core/__tests__/kit.ts'
+import { LOOK, node, siteWith, text } from '../../core/__tests__/kit.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
 import { minifyModule } from '../src/folder/islands.ts'
 import { MIME } from '../src/shared.ts'
@@ -656,4 +656,37 @@ test('minified modules mount: an in-page island answers an act, and a framed isl
     'the report of the frame',
   )
   assert.deepEqual(p.errors, [])
+})
+
+test('an auto site on a dark system gives its framed island the dark tokens', async t => {
+  // the island tells the page its background through the one channel a frame has: its height is 100 plus the first byte of `look.bg`
+  const module =
+    "export default function mount(el, s, ctx) { parent.postMessage({ culm: 1, t: 'height', h: 100 + parseInt(ctx.look.bg.slice(1, 3), 16) }, '*') }"
+  const LIGHT = 100 + 0xff
+  const DARK = 100 + 0x10
+  const tokens = async (
+    dark: 'auto' | 'light' | 'dark',
+    system: 'light' | 'dark',
+  ) => {
+    const doc = siteWith([place('boxed', 'iboxed', { run: 'framed' })], {
+      look: { ...LOOK, darkBg: '#101014', dark },
+    })
+    const { p, origin } = await open(t, doc, [def('boxed', module)])
+    await p.setScheme(system)
+    assert.ok((await p.goto(origin + '/', 10000)).ok)
+    await until(
+      p,
+      `+document.querySelector('iframe[data-f=boxed]').getAttribute('height') > 0 && +document.querySelector('iframe[data-f=boxed]').getAttribute('height') !== 60`,
+      'the frame reported',
+    )
+    const h = await p.evaluate<number>(
+      `+document.querySelector('iframe[data-f=boxed]').getAttribute('height')`,
+    )
+    assert.deepEqual(p.errors, [])
+    return h
+  }
+  assert.equal(await tokens('auto', 'dark'), DARK, 'auto, dark system')
+  assert.equal(await tokens('auto', 'light'), LIGHT, 'auto, light system')
+  assert.equal(await tokens('dark', 'light'), DARK, 'always dark')
+  assert.equal(await tokens('light', 'dark'), LIGHT, 'always light')
 })

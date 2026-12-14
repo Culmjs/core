@@ -180,7 +180,8 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
     [
       ...(await text(out, 'items/index.html')).matchAll(/ data-l-max="(\d+)"/g),
     ].map(m => Number(m[1]))
-  assert.deepEqual(await maxes(plain.out), [650])
+  // 0.0.1-beta.9: the skip link of a page with a header menu is one element more (3.8), so the plain page's count is one lower (was 650) and the tool page's is as it was (649)
+  assert.deepEqual(await maxes(plain.out), [649])
   assert.deepEqual(await maxes(on.out), [649])
   t.diagnostic(`table bytes: ${JSON.stringify(tables)}`)
   assert.deepEqual(Object.fromEntries(PAGES.map(f => [f, tables[f]?.names])), {

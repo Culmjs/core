@@ -75,7 +75,7 @@ export function mountSurface(
     return (
       (STATE_ATTR.test(n)
         ? !/^data-s-(on|pattern|open)$/.test(n)
-        : /^aria-(expanded|selected)$/.test(n)) &&
+        : /^(aria-(expanded|selected)|tabindex)$/.test(n)) &&
       own(was, n) &&
       v !== null &&
       v !== was[n]
@@ -235,10 +235,10 @@ export function mountSurface(
             querySelectorAll: q => {
               const l = root.querySelectorAll(q)
               hooked.push(...l)
-              // the script asks `closest` for `[data-s-<arg>]`, no selector for a goTo's address: only a state name is let through
+              // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
               l.forEach(e => {
                 e.closest = (c: string) =>
-                  /^\[data-s-[a-z0-9-]+\]$/.test(c)
+                  /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
                     ? Element.prototype.closest.call(e, c)
                     : null
               })
@@ -248,6 +248,7 @@ export function mountSurface(
           },
           {
             matchMedia: q => matchMedia(q),
+            getComputedStyle: e => getComputedStyle(e),
             location: {
               get href() {
                 return doc.baseURI // what links resolve against
@@ -358,7 +359,7 @@ export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-description aria-hidden aria-label aria-labelledby aria-selected class colspan controls cx cy d data-a data-id data-key data-tip download fill height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src stroke stroke-linecap stroke-linejoin stroke-width style text-anchor type values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-description aria-hidden aria-label aria-labelledby aria-selected class colspan controls cx cy d data-a data-id data-key data-tip download fill height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src stroke stroke-linecap stroke-linejoin stroke-width style tabindex text-anchor type values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */

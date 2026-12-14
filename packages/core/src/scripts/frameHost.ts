@@ -8,7 +8,7 @@ type J = any
  * and the broker in the page. It is the convenience of a module: say hello until the page answers with `init` (a frame far from the screen is
  * not told yet), then call `mount(document.body, settings, ctx)`. `ctx` has `look`, `size`, `load(source)` (the rows of a source the island is
  * granted, a promise), `height(px)` (the page lets a frame grow, up to a cap) and `on('size', fn)`. It has no site value and no key.
- * Keep it plain: the minified text counts toward the 12,000 byte budget of the page's scripts.
+ * Keep it plain: the minified text counts toward the 12,073 byte budget of the page's scripts.
  */
 export function hostFrame(m: J, doc: Document): void {
   const q: Record<string, J[]> = Object.create(null),

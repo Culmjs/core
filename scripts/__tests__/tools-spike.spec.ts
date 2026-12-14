@@ -8,10 +8,10 @@ import {
 } from '../tools-spike.ts'
 
 test('a module is priced in UTF-8 bytes against its budget and the appScripts room', () => {
-  assert.deepEqual(priceModule('aé', 2, 12_001), {
+  assert.deepEqual(priceModule('aé', 2, 12_074), {
     bytes: 3,
     budgetFree: -1,
-    appScripts: 12_001,
+    appScripts: 12_074,
     pageFree: -1,
   })
 })

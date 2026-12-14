@@ -954,14 +954,14 @@ test('limits.depth and limits.appScripts reach the registry; a value out of rang
     const mixed = await read('{ "css": 20000, "depth": 12 }')
     assert.deepEqual(mixed.problems, [])
     assert.deepEqual(mixed.config.limits, { css: 20000 })
-    assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12000 })
+    assert.deepEqual(mixed.registry.limits, { depth: 12, appScripts: 12073 })
     for (const [text, key, from, to] of [
       ['{ "depth": 33 }', 'depth', 12, 32],
       ['{ "depth": 11 }', 'depth', 12, 32],
       ['{ "depth": 12.5 }', 'depth', 12, 32],
       ['{ "depth": "18" }', 'depth', 12, 32],
-      ['{ "appScripts": 50000 }', 'appScripts', 12000, 48000],
-      ['{ "appScripts": 11999 }', 'appScripts', 12000, 48000],
+      ['{ "appScripts": 50000 }', 'appScripts', 12073, 48000],
+      ['{ "appScripts": 12072 }', 'appScripts', 12073, 48000],
     ] as const) {
       const r = await read(text)
       assert.equal(r.problems.length, 1, text)

@@ -71,6 +71,9 @@ export function tabInfo(
       if (tabsOf(a) === 'list') return a
   }
   const validLists = new Set<string>()
+  // the lists with a selected tab, and each list's first tab: a list whose state starts on no tab still has one tab stop
+  const selected = new Set<string>()
+  const first = new Map<string, string>()
   const key = (h: { id: string }, state: string, v: string) =>
     `${h.id}\0${state}\0${v}`
   const tabIds = new Map<string, string>()
@@ -88,7 +91,10 @@ export function tabInfo(
     const x = pair(w)
     if (x?.s) {
       tabIds.set(key(x.h, x.s.state, x.s.to), x.id)
-      validLists.add(listOf(w)!.id)
+      const list = listOf(w)!.id
+      validLists.add(list)
+      if (!first.has(list)) first.set(list, x.id)
+      if (x.h.initial === x.s.to) selected.add(list)
     } else if (x?.p) panelIds.set(key(x.h, x.p.state, x.p.is), x.id)
   }
   for (const w of all) {
@@ -101,6 +107,12 @@ export function tabInfo(
         role: 'tab',
         id: x.id,
         'aria-selected': String(x.h.initial === x.s.to),
+        // one tab stop in the list: the arrow keys move along it
+        tabindex:
+          x.h.initial === x.s.to ||
+          (!selected.has(listOf(w)!.id) && first.get(listOf(w)!.id) === x.id)
+            ? 0
+            : -1,
         ...(panel ? { 'aria-controls': panel } : {}),
       })
     } else if (x?.p) {

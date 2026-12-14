@@ -451,19 +451,19 @@ test('over_ceiling', () => {
     at({ islands: 3501 }).map(p => p.path),
     ['islandsScript'],
   )
-  assert.deepEqual(BUDGETS.appScripts, 12_000)
-  // the three together are held to appScripts on their own: the sum of the ceilings is 12,000 so only a lower ceiling could bind
+  assert.deepEqual(BUDGETS.appScripts, 12_073)
+  // the three together are held to appScripts on their own: the sum of the ceilings is 12,000, under the 12,073 of appScripts, so only a lower ceiling could bind
   assert.deepEqual(
     at({ live: 6000, nav: 2500, islands: 3500 }).map(p => p.path),
     [],
   )
   // live, nav and islands never count in the shared total, and the shared scripts never count in appScripts
   assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 4_234, live: 6000 }),
+    at({ base: 10_000, states: 6_193, timeline: 4_868, live: 6000 }),
     [],
   )
   assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 4_235 }).map(p => p.path),
+    at({ base: 10_000, states: 6_193, timeline: 4_869 }).map(p => p.path),
     ['sharedScripts'],
   )
 })

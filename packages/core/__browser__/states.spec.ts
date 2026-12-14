@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
-import { node, sampleRegistry, siteWith, twoPages } from '../__tests__/kit.ts'
+import {
+  node,
+  sampleRegistry,
+  siteWith,
+  text,
+  twoPages,
+} from '../__tests__/kit.ts'
 import {
   openBrowser,
   type Browser,
@@ -108,5 +114,77 @@ test('the first Tab lands on the skip link, Enter moves focus so the next Tab is
     await settle()
     await p.tab()
     assert.match(await active(p), /^BUTTON\|[^|]*\|In main\|true$/)
+  })
+})
+
+const tabs = (): Node => {
+  const tab = (id: string, v: string): Node => ({
+    ...node(id, 'button'),
+    props: { label: v, tabs: 'tab' },
+    on: [{ on: 'click', do: { set: 'tab', to: v } }],
+  })
+  const panel = (id: string, v: string): Node => ({
+    ...node(id, 'box', [text(`${id}t`, v)]),
+    props: { tabs: 'panel' },
+    style: {
+      base: { hidden: true },
+      when: [{ state: 'tab', is: v, decl: { hidden: false } }],
+    },
+  })
+  const vs = ['a', 'b', 'c']
+  return {
+    ...node('tabs', 'column', [
+      {
+        ...node(
+          'tl',
+          'row',
+          vs.map(v => tab(`tab${v}`, v)),
+        ),
+        props: { tabs: 'list' },
+      },
+      ...vs.map(v => panel(`pan${v}`, v)),
+    ]),
+    state: [{ name: 'tab', values: vs, initial: 'a' }],
+  }
+}
+const key = (p: Page, k: string) =>
+  p.evaluate(
+    `document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},bubbles:true,cancelable:true}))`,
+  )
+const picked = (p: Page) =>
+  p.evaluate<string>(
+    `[...document.querySelectorAll('[role=tab]')].map(t=>t.getAttribute('aria-selected')[0]+t.tabIndex).join(' ')`,
+  )
+
+test('tabs: Tab reaches the selected tab only, arrow keys, Home and End select, and a right-to-left list flips', async () => {
+  await open(siteWith([tabs()]), async p => {
+    assert.equal(await picked(p), 't0 f-1 f-1')
+    await p.tab()
+    assert.match(await active(p), /^BUTTON\|[^|]*\|a\|/)
+    await key(p, 'ArrowRight')
+    assert.match(await active(p), /^BUTTON\|[^|]*\|b\|/)
+    assert.equal(await picked(p), 'f-1 t0 f-1')
+    // the panel followed
+    assert.equal(
+      await p.evaluate<string>(
+        `[...document.querySelectorAll('[role=tabpanel]')].filter(e=>getComputedStyle(e).display!=='none').map(e=>e.textContent).join()`,
+      ),
+      'b',
+    )
+    await key(p, 'End')
+    assert.match(await active(p), /^BUTTON\|[^|]*\|c\|/)
+    await key(p, 'ArrowRight')
+    assert.match(await active(p), /^BUTTON\|[^|]*\|a\|/)
+    await key(p, 'ArrowLeft')
+    assert.match(await active(p), /^BUTTON\|[^|]*\|c\|/)
+    await key(p, 'Home')
+    assert.match(await active(p), /^BUTTON\|[^|]*\|a\|/)
+    assert.equal(await picked(p), 't0 f-1 f-1')
+    await p.evaluate(`document.querySelector('[role=tablist]').dir='rtl'`)
+    await key(p, 'ArrowLeft')
+    assert.match(await active(p), /^BUTTON\|[^|]*\|b\|/)
+    await key(p, 'ArrowRight')
+    assert.match(await active(p), /^BUTTON\|[^|]*\|a\|/)
+    assert.deepEqual(p.errors, [])
   })
 })

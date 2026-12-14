@@ -5,14 +5,14 @@ type H = HTMLElement & {
   _c?: J
   _n?: number
   _a?: AbortController
-  _r?: Element[]
+  _d?: Element[]
   _t?: number
   _s?: string[]
   /** Marks: wired as a live node, wired for `data-l-on`; the view handlers and whether it was in view. */
   _w?: 1
   _x?: 1
-  _v?: (() => void)[][]
-  _i?: boolean
+  _y?: (() => void)[][]
+  _j?: boolean
   _p?: 1
 }
 
@@ -156,11 +156,11 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     }
   }
   const draw = (e: H, rs: J[], max: number) => {
-    ;(e._r || []).forEach(x => x.remove())
+    ;(e._d || []).forEach(x => x.remove())
     const t = e.querySelector('template'),
       row = t && t.content.firstElementChild
     if (!row) return
-    e._r = rs.slice(0, max).map(o => {
+    e._d = rs.slice(0, max).map(o => {
       const x = row.cloneNode(true) as Element
       ;[
         x,
@@ -193,7 +193,12 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         else if (r.clear != null) clr(r.clear)
         else if (r.show != null) {
           const h = e.closest('[data-s-' + r.show + ']')
-          if (h) h.setAttribute('data-s-' + r.show, r.is)
+          // the states script's own write, when the page has it, keeps every control of the holder in step
+          if (h)
+            (
+              (d as J)._P ||
+              ((a: H, k: string, v: string) => a.setAttribute(k, v))
+            )(h, 'data-s-' + r.show, r.is)
         } else if (has(C.pages, r.goTo)) {
           // a click on a link, not an address set: the navigation script, where the site has it, changes the page in place and the values stay
           const a = d.createElement('a')
@@ -258,16 +263,16 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
 
   const view = (e: H, enter: boolean, f: () => void) => {
     if (!w.IntersectionObserver) return
-    ;(e._v || (e._v = [[], []]))[enter ? 0 : 1].push(f)
+    ;(e._y || (e._y = [[], []]))[enter ? 0 : 1].push(f)
     ;(io =
       io ||
       new w.IntersectionObserver(es =>
         es.forEach(x => {
           const t = x.target as H,
             i = x.isIntersecting
-          if (i || t._i) {
-            t._v![i ? 0 : 1].forEach(g => g())
-            t._i = i
+          if (i || t._j) {
+            t._y![i ? 0 : 1].forEach(g => g())
+            t._j = i
           }
         }),
       )).observe(e)

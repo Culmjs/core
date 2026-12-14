@@ -661,6 +661,31 @@ test('tabs are announced as tabs: roles, selection and the ids that tie tab and 
   assert.equal(loose.ok, false, 'a tab with no list around it is refused')
 })
 
+test('only the selected tab is a tab stop', () => {
+  const html = page(
+    siteWith([
+      stateRoot([tabList(), tabPanel('p1', 'talks'), tabPanel('p2', 'papers')]),
+    ]),
+  ).html
+  assert.match(html, /<button(?=[^>]*id="w-b1")(?=[^>]*tabindex="0")/)
+  assert.match(html, /<button(?=[^>]*id="w-b2")(?=[^>]*tabindex="-1")/)
+})
+
+test('a tab list whose state starts on no tab still has one tab stop', () => {
+  const root = stateRoot([
+    tabList(),
+    tabPanel('p1', 'talks'),
+    tabPanel('p2', 'papers'),
+  ])
+  root.state = [
+    { name: 'tab', values: ['talks', 'papers', 'none'], initial: 'none' },
+  ]
+  const html = page(siteWith([root])).html
+  assert.match(html, /<button(?=[^>]*id="w-b1")(?=[^>]*tabindex="0")/)
+  assert.match(html, /<button(?=[^>]*id="w-b2")(?=[^>]*tabindex="-1")/)
+  assert.doesNotMatch(html, /aria-selected="true"/)
+})
+
 const tabBlock = (id: string): Node => ({
   ...node(id, 'column', [
     {

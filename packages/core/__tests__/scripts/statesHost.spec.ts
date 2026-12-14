@@ -34,7 +34,7 @@ class El {
   }
   closest(sel: string): El | null {
     // a real browser throws on a selector that is not valid CSS
-    if (!/^\[[\w-]+\]$/.test(sel)) throw new SyntaxError(sel)
+    if (!/^\[[\w-]+(=[\w-]+)?\]$/.test(sel)) throw new SyntaxError(sel)
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- a DOM stub walks its own parent chain
     for (let e: El | undefined = this; e; e = e.parent)
       if (e.matches(sel)) return e
@@ -69,13 +69,24 @@ class El {
   }
 }
 
-function run(els: El[], o: { reduce?: boolean; times?: number } = {}) {
+function run(
+  els: El[],
+  o: {
+    reduce?: boolean
+    times?: number
+    rtl?: boolean
+    noStyle?: boolean
+  } = {},
+) {
   const byId = new Map<string, El>()
 
   let cb: (e: unknown[]) => void = () => {}
   const w: Record<string, unknown> = {
     matchMedia: () => ({ matches: !!o.reduce }),
     location: { href: 'https://x.test/here' },
+    getComputedStyle: o.noStyle
+      ? undefined
+      : () => ({ direction: o.rtl ? 'rtl' : 'ltr' }),
     IntersectionObserver: class {
       constructor(f: typeof cb) {
         cb = f
@@ -85,6 +96,7 @@ function run(els: El[], o: { reduce?: boolean; times?: number } = {}) {
     },
   }
   const d = {
+    _P: undefined as ((h: El, k: string, v: string) => void) | undefined,
     querySelectorAll: (s: string) => els.filter(e => e.matches(s)),
     getElementById: (id: string) => byId.get(id) ?? null,
   }
@@ -93,6 +105,7 @@ function run(els: El[], o: { reduce?: boolean; times?: number } = {}) {
   return {
     byId,
     w,
+    d,
     see: (el: El, isIntersecting: boolean) =>
       cb([{ target: el, isIntersecting }]),
   }
@@ -346,4 +359,225 @@ test('a goTo trigger does not stop the triggers after it', () => {
   run([link, btn])
   btn.fire('click')
   assert.equal(holder.getAttribute('data-s-tab'), 'b')
+})
+
+/** Two controls on the disclosure `menu`: one opens it, one closes it by setting; a third toggle sits in an inner holder of the same name. */
+function disclosure() {
+  const holder = new El(undefined, { 'data-s-menu': 'off' })
+  const a = new El(holder, { 'data-s-on': 'click:toggle:menu' })
+  const b = new El(holder, { 'data-s-on': 'click:toggle:menu' })
+  const close = new El(holder, { 'data-s-on': 'click:set:menu:off' })
+  return { holder, a, b, close }
+}
+const expanded = (...es: El[]) => es.map(e => e.getAttribute('aria-expanded'))
+
+test('two toggle controls on one disclosure agree after either one acts', () => {
+  const { holder, a, b } = disclosure()
+  run([a, b])
+  assert.deepEqual(expanded(a, b), ['false', 'false'])
+  a.fire('click')
+  assert.equal(holder.getAttribute('data-s-menu'), 'on')
+  assert.deepEqual(expanded(a, b), ['true', 'true'])
+  b.fire('click')
+  assert.equal(holder.getAttribute('data-s-menu'), 'off')
+  assert.deepEqual(expanded(a, b), ['false', 'false'])
+})
+
+test('a set control turns a toggle control off', () => {
+  const { holder, a, b, close } = disclosure()
+  run([a, b, close])
+  a.fire('click')
+  assert.deepEqual(expanded(a, b), ['true', 'true'])
+  close.fire('click')
+  assert.equal(holder.getAttribute('data-s-menu'), 'off')
+  assert.deepEqual(expanded(a, b), ['false', 'false'])
+})
+
+test('a nested holder of the same name does not change the outer controls', () => {
+  const outer = new El(undefined, { 'data-s-menu': 'off' })
+  const oc = new El(outer, { 'data-s-on': 'click:toggle:menu' })
+  const inner = new El(outer, { 'data-s-menu': 'off' })
+  const ic = new El(inner, { 'data-s-on': 'click:toggle:menu' })
+  run([oc, ic])
+  ic.fire('click')
+  assert.equal(inner.getAttribute('data-s-menu'), 'on')
+  assert.equal(outer.getAttribute('data-s-menu'), 'off')
+  assert.deepEqual(expanded(oc, ic), ['false', 'true'])
+  oc.fire('click')
+  assert.deepEqual(expanded(oc, ic), ['true', 'true'])
+  assert.equal(inner.getAttribute('data-s-menu'), 'on')
+  // the outer one closing leaves the inner control as the inner holder has it
+  oc.fire('click')
+  assert.equal(outer.getAttribute('data-s-menu'), 'off')
+  assert.deepEqual(expanded(oc, ic), ['false', 'true'])
+})
+
+test("Escape closes every control's aria-expanded", () => {
+  const { holder, a, b } = disclosure()
+  run([a, b])
+  b.fire('click')
+  holder.fire('keydown', { key: 'Escape' })
+  assert.equal(holder.getAttribute('data-s-menu'), 'off')
+  assert.deepEqual(expanded(a, b), ['false', 'false'])
+})
+
+test('hover undo restores the aria of every control', () => {
+  const holder = new El(undefined, { 'data-s-menu': 'off' })
+  const a = new El(holder, { 'data-s-on': 'click:toggle:menu' })
+  const b = new El(holder, {
+    'data-s-on': 'click:toggle:menu hover:set:menu:on',
+  })
+  run([a, b])
+  b.fire('mouseenter')
+  assert.deepEqual(expanded(a, b), ['true', 'true'])
+  b.fire('mouseleave')
+  assert.equal(holder.getAttribute('data-s-menu'), 'off')
+  assert.deepEqual(expanded(a, b), ['false', 'false'])
+})
+
+test('a control on the holder itself still follows', () => {
+  const holder = new El(undefined, {
+    'data-s-menu': 'off',
+    'data-s-on': 'click:toggle:menu',
+  })
+  run([holder])
+  holder.fire('click')
+  assert.equal(holder.getAttribute('aria-expanded'), 'true')
+  holder.fire('click')
+  assert.equal(holder.getAttribute('aria-expanded'), 'false')
+})
+
+test('the script offers its one state write to the live script, which reaches every control', () => {
+  const { holder, a, b } = disclosure()
+  const r = run([a, b])
+  assert.equal(typeof r.d._P, 'function')
+  r.d._P!(holder, 'data-s-menu', 'on')
+  assert.equal(holder.getAttribute('data-s-menu'), 'on')
+  assert.deepEqual(expanded(a, b), ['true', 'true'])
+})
+
+/** A tab list of three tabs on the state `tab`; `inner` adds a second list nested in the first panel's place. */
+function keyTabs(o: { rtl?: boolean; noStyle?: boolean } = {}) {
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const list = new El(holder, { role: 'tablist' })
+  const ts = ['a', 'b', 'c'].map(
+    v =>
+      new El(list, {
+        role: 'tab',
+        'aria-selected': String(v == 'a'),
+        tabindex: v == 'a' ? '0' : '-1',
+        'data-s-on': `click:set:tab:${v}`,
+      }),
+  )
+  const r = run(ts, o)
+  const press = (t: El, key: string) => {
+    let stopped = 0
+    t.fire('keydown', { key, preventDefault: () => stopped++ })
+    return stopped
+  }
+  const stops = () => ts.map(t => t.getAttribute('tabindex'))
+  return { holder, list, ts, r, press, stops }
+}
+
+test('choosing a tab leaves only that tab a tab stop', () => {
+  const p = keyTabs()
+  assert.deepEqual(p.stops(), ['0', '-1', '-1'])
+  p.ts[2].fire('click')
+  assert.deepEqual(p.stops(), ['-1', '-1', '0'])
+})
+
+test('a holder set to a value no tab selects leaves the first tab as the tab stop', () => {
+  const p = keyTabs()
+  p.r.d._P!(p.holder, 'data-s-tab', 'none')
+  assert.deepEqual(
+    p.ts.map(t => t.getAttribute('aria-selected')),
+    ['false', 'false', 'false'],
+  )
+  assert.deepEqual(p.stops(), ['0', '-1', '-1'])
+  // a tab selected again takes the stop back
+  p.ts[2].fire('click')
+  assert.deepEqual(p.stops(), ['-1', '-1', '0'])
+})
+
+test('arrow keys, Home and End move focus and select', () => {
+  const p = keyTabs()
+  assert.equal(p.press(p.ts[0], 'ArrowRight'), 1)
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'b')
+  assert.deepEqual(p.ts[1].calls, ['focus', 'click'])
+  p.press(p.ts[1], 'End')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'c')
+  p.press(p.ts[2], 'ArrowRight')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'a')
+  p.press(p.ts[0], 'ArrowLeft')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'c')
+  p.press(p.ts[2], 'Home')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'a')
+  assert.deepEqual(p.stops(), ['0', '-1', '-1'])
+  assert.equal(p.press(p.ts[0], 'a'), 0, 'another key is left alone')
+  assert.equal(p.press(p.ts[0], 'ArrowDown'), 0)
+})
+
+test('Home on the first tab keeps it', () => {
+  const p = keyTabs()
+  p.press(p.ts[0], 'Home')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'a')
+  assert.deepEqual(p.ts[0].calls, ['focus', 'click'])
+  assert.deepEqual(p.stops(), ['0', '-1', '-1'])
+})
+
+test('arrow keys flip in a right-to-left list', () => {
+  const p = keyTabs({ rtl: true })
+  p.press(p.ts[0], 'ArrowLeft')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'b')
+  p.press(p.ts[1], 'ArrowRight')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'a')
+  p.press(p.ts[0], 'ArrowRight')
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'c')
+})
+
+test('a nested tablist is ignored by the outer one', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'a', 'data-s-sub': 'x' })
+  const list = new El(holder, { role: 'tablist' })
+  const t1 = new El(list, {
+    role: 'tab',
+    'data-s-on': 'click:set:tab:a',
+  })
+  const inner = new El(list, { role: 'tablist' })
+  const i1 = new El(inner, { role: 'tab', 'data-s-on': 'click:set:sub:x' })
+  const i2 = new El(inner, { role: 'tab', 'data-s-on': 'click:set:sub:y' })
+  const t2 = new El(list, { role: 'tab', 'data-s-on': 'click:set:tab:b' })
+  run([t1, i1, i2, t2])
+  t1.fire('keydown', { key: 'ArrowRight', preventDefault() {} })
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
+  assert.deepEqual(i1.calls, [])
+  i1.fire('keydown', { key: 'ArrowRight', preventDefault() {} })
+  assert.equal(holder.getAttribute('data-s-sub'), 'y')
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
+})
+
+test('a tab with no list around it, or a page with no getComputedStyle, takes no key', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const t = new El(holder, { role: 'tab', 'data-s-on': 'click:set:tab:a' })
+  run([t])
+  assert.doesNotThrow(() =>
+    t.fire('keydown', { key: 'ArrowRight', preventDefault() {} }),
+  )
+  assert.deepEqual(t.calls, [])
+  const p = keyTabs({ noStyle: true })
+  assert.doesNotThrow(() => p.press(p.ts[0], 'ArrowRight'))
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'b')
+})
+
+test('a tab that also has a hover entry gets one key handler', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const list = new El(holder, { role: 'tablist' })
+  const t1 = new El(list, {
+    role: 'tab',
+    'data-s-on': 'click:set:tab:a hover:set:tab:a',
+  })
+  const t2 = new El(list, { role: 'tab', 'data-s-on': 'click:set:tab:b' })
+  run([t1, t2])
+  assert.equal(t1.ls.get('keydown')?.length, 1)
+  t1.fire('keydown', { key: 'ArrowRight', preventDefault() {} })
+  assert.deepEqual(t2.calls, ['focus', 'click'])
 })

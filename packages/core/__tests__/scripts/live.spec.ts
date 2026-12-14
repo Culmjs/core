@@ -148,6 +148,8 @@ function rig(
     stored?: Record<string, string>
     /** Indexes of requests whose fetch ignores the abort signal, so their reply can still arrive late. */
     ignoreAbort?: number[]
+    /** The states script's one state write, when the page has that script. */
+    put?: (h: El, k: string, v: string) => void
   } = {},
 ) {
   log = []
@@ -235,6 +237,7 @@ function rig(
     __culm: undefined as undefined | Record<string, (...a: unknown[]) => never>,
   }
   const doc = {
+    _P: o.put,
     documentElement: html,
     body,
     createElement: (tag: string) => new El(tag),
@@ -366,6 +369,41 @@ test('superseded_reply_is_dropped', async () => {
   assert.deepEqual(titles(b), ['B'])
   assert.equal(b.getAttribute('data-s-live'), 'ready')
   assert.equal(b.getAttribute('data-s-oops'), 'off')
+})
+
+test('a show reply goes through the states write when it is there, and sets the attribute itself when it is not', async () => {
+  const mk = () =>
+    new El(
+      'form',
+      {
+        'data-l': JSON.stringify({
+          source: 'save',
+          load: 'submit',
+          then: [{ show: 'done', is: 'on' }],
+        }),
+        'data-s-done': 'off',
+        'data-s-live': 'loading',
+      },
+      [new El('input', { 'data-key': 'a' })],
+    )
+  const wrote: string[] = []
+  const f = mk()
+  const r = rig({
+    config: cfg(),
+    html: [f],
+    put: (h, k, v) => wrote.push(`${h.tag}:${k}=${v}`),
+  })
+  f.fire('submit')
+  r.calls[0]!.ok({})
+  await flush()
+  assert.deepEqual(wrote, ['form:data-s-done=on'])
+  assert.equal(f.getAttribute('data-s-done'), 'off', 'the write is the states')
+  const g = mk()
+  const r2 = rig({ config: cfg(), html: [g] })
+  g.fire('submit')
+  r2.calls[0]!.ok({})
+  await flush()
+  assert.equal(g.getAttribute('data-s-done'), 'on')
 })
 
 test('replies_run_in_order_goTo_last', async () => {

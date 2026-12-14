@@ -413,7 +413,7 @@ const dropChild = (index: number) => (text: string) =>
 test('4. the framed attack module fails on every attempt inside the real site: storage, the page, the key, an ungranted source, and every listed way out', async t => {
   const api = await startBackend()
   t.after(() => api.close())
-  // the site as it is, navigation on, less the chart on this page: the attack module and the chart together do not fit the page (12,560 against 12,000)
+  // the site as it is, navigation on, less the chart on this page: the attack module and the chart together do not fit the page (over the 12,073 ceiling)
   const dir = await approvedApp(api.url, {
     edits: { 'pages/index.json': dropChild(3) },
     change: {

@@ -7,10 +7,13 @@ export type StatesDoc = {
   getElementById(id: string): Element | null
   /** Set by a run without a signal, so a second run on the page does nothing. */
   _r?: 1
+  /** The one state write: the live script calls it for a `show` reply so every control on the holder follows. */
+  _P?: (h: Element, k: string, v: string) => void
 }
 export type StatesWin = {
   matchMedia?(q: string): { matches: boolean }
   location: { href: string }
+  getComputedStyle?(e: Element): { direction: string }
   IntersectionObserver?: new (
     cb: (es: { target: Element; isIntersecting: boolean }[]) => void,
   ) => { observe(e: Element): void; unobserve(e: Element): void }
@@ -29,7 +32,7 @@ export function hostStates(
   signal?: AbortSignal,
 ): void {
   if (!signal && (d._r || !(d._r = 1))) return
-  type Held = Element & { _s?: boolean; _h?: [string, () => unknown][] }
+  type Held = Element & { _o?: boolean; _g?: [string, () => unknown][] }
   type Media = Element & {
     play(): Promise<void> | void
     pause(): void
@@ -42,10 +45,36 @@ export function hostStates(
     A = O + 'on',
     IO = w.IntersectionObserver
   const ga = (e: Element, k: string) => e.getAttribute(k),
-    sa = (e: Element, k: string, v: string | boolean) =>
+    sa = (e: Element, k: string, v: string | boolean | number) =>
       e.setAttribute(k, '' + v)
   const on = (e: Element, t: string, f: (e: Event) => unknown) =>
     t.split(' ').forEach(n => e.addEventListener(n, f, o))
+  // The one state write. It sets the holder's attribute, then makes every control of that holder (not of a nested holder of the same name)
+  // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first one when none is selected).
+  const put = (d._P = (h, k, v) => {
+    // the first tab of each list, and whether the list has a selected one: with none, the first is the tab stop
+    const lists = new Map<Element | null, [Element, boolean]>(),
+      n = k.slice(O.length),
+      sync = (t: Element) => {
+        const e = ' ' + ga(t, A) + ' ',
+          z = ' click:set:' + n + ':'
+        if (t.closest('[' + k + ']') != h) return
+        if (e.includes(' click:toggle:' + n + ' '))
+          sa(t, 'aria-expanded', v == 'on')
+        if (ga(t, 'role') == 'tab' && e.includes(z)) {
+          const x = e.includes(z + v + ' ')
+          const l = t.closest('[role=tablist]'),
+            c = lists.get(l) || (lists.set(l, [t, false]), lists.get(l)!)
+          c[1] ||= x
+          sa(t, 'aria-selected', x)
+          sa(t, 'tabindex', x ? 0 : -1)
+        }
+      }
+    sa(h, k, v)
+    sync(h)
+    h.querySelectorAll('[' + A + ']').forEach(sync)
+    lists.forEach(([t, x]) => x || sa(t, 'tabindex', 0))
+  })
   d.querySelectorAll('[' + A + ']').forEach(el =>
     ga(el, A)!
       .split(' ')
@@ -66,19 +95,9 @@ export function hostStates(
                     ? old == 'on'
                       ? 'off'
                       : 'on'
-                    : l[(l.indexOf(old) + +by + l.length) % l.length],
-              z = ' click:set:' + a + ':',
-              put = (val: string) => {
-                sa(h, k, val)
-                h.querySelectorAll('[role=tab]').forEach(t => {
-                  const e = ' ' + ga(t, A) + ' '
-                  if (e.includes(z))
-                    sa(t, 'aria-selected', e.includes(z + val + ' '))
-                })
-              }
-            put(n)
-            if (v == 'toggle') sa(el, 'aria-expanded', n == 'on')
-            return () => ga(h, k) == n && put(old)
+                    : l[(l.indexOf(old) + +by + l.length) % l.length]
+            put(h, k, n)
+            return () => ga(h, k) == n && put(h, k, old)
           }
           if (v == 'goTo')
             try {
@@ -116,6 +135,35 @@ export function hostStates(
               (f(), (el as HTMLElement).focus()),
           )
         }
+        // arrow keys move along the tab list (it flips in a right-to-left one), Home and End go to its ends; a nested list is its own
+        if (ev == 'click' && v == 'set' && ga(el, 'role') == 'tab')
+          on(el, 'keydown', e => {
+            const key = (e as KeyboardEvent).key,
+              l = el.closest('[role=tablist]'),
+              ts: HTMLElement[] = []
+            if (!l || !/^(Arrow(Left|Right)|Home|End)$/.test(key)) return
+            l.querySelectorAll('[role=tab]').forEach(
+              t =>
+                t.closest('[role=tablist]') == l && ts.push(t as HTMLElement),
+            )
+            const m = ts.length,
+              j =
+                key == 'Home'
+                  ? 0
+                  : key == 'End'
+                    ? m - 1
+                    : (ts.indexOf(el as HTMLElement) +
+                        (key == 'ArrowLeft' ? -1 : 1) *
+                          (w.getComputedStyle &&
+                          w.getComputedStyle(l).direction == 'rtl'
+                            ? -1
+                            : 1) +
+                        m) %
+                      m
+            e.preventDefault()
+            ts[j].focus()
+            ts[j].click()
+          })
         if (ev == 'click') on(el, ev, f)
         else if (ev == 'submit')
           on(el, ev, e => (e && e.preventDefault && e.preventDefault(), f()))
@@ -130,7 +178,7 @@ export function hostStates(
         } else if (
           ev.endsWith('-view') &&
           IO &&
-          ((el as Held)._h || ((el as Held)._h = [])).push([ev, f]) < 2
+          ((el as Held)._g || ((el as Held)._g = [])).push([ev, f]) < 2
         )
           (
             io ||
@@ -138,9 +186,9 @@ export function hostStates(
               es.forEach(e => {
                 const t = e.target as Held,
                   i = e.isIntersecting
-                if (i || t._s) {
-                  t._h!.forEach(h => h[0][0] == (i ? 'e' : 'l') && h[1]())
-                  t._s = i
+                if (i || t._o) {
+                  t._g!.forEach(h => h[0][0] == (i ? 'e' : 'l') && h[1]())
+                  t._o = i
                 }
               }),
             ))

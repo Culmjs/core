@@ -69,6 +69,10 @@ export function islandElement(b: Build): HtmlNode {
         'data-f-c': JSON.stringify({
           s: p.settings ?? {},
           l: frameLook(ctx.look),
+          // an auto site: the dark tokens too, for the island to take on a dark system (read once, at start)
+          ...(ctx.look.dark === 'auto' && {
+            d: frameLook({ ...ctx.look, dark: 'dark' }),
+          }),
         }),
       })
     a.style = reserve(def.size.h)
