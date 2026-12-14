@@ -496,9 +496,9 @@ export function prepareStyles(
       // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
       if (w.kind === 'menu' && st[v]?.overflow === 'scroll-x')
         r[v].push('flex-wrap:nowrap')
-      // A button lays its label out as a flex item, so its text alignment moves the label.
+      // A button lays its label out as a flex item, so its text alignment moves the label unless `justify` places it.
       const ta = w.kind === 'button' ? st[v]?.textAlign : undefined
-      if (ta)
+      if (ta && st[v]?.justify === undefined)
         r[v].push(
           `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
         )
