@@ -770,4 +770,26 @@ test('renderImage replaces env.doc.look cleanly for shipped plugin looks and rej
     await capturedAnswer!('https://frame.culm.invalid/assets/sub%5Ca.png'),
     undefined,
   )
+
+  // non-shipped input.look font overrides work on folder sites even when env.doc.fonts lacks that font
+  const fontDoc = siteWith([])
+  fontDoc.fonts = ['sys:sans']
+  const overridden = await renderImage(
+    {
+      node: { kind: 'text', id: 't2', text: 'Font Override' },
+      look: { headingFont: 'cat:lora', bodyFont: 'cat:inter' },
+      size: '800x600',
+    },
+    {
+      doc: fontDoc,
+      registry: reg,
+      lenient: true,
+      browser: browser as never,
+    },
+  )
+  assert.equal(
+    overridden.ok,
+    true,
+    JSON.stringify(!overridden.ok && overridden.problems),
+  )
 })

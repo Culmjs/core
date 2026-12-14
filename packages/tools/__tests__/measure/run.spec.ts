@@ -391,4 +391,23 @@ test('runMeasure decodes asset URLs per segment (rejecting %2F/%5C) and includes
     browser: fakeBrowser,
   })
   assert.notEqual(r1.build, r2.build, 'favicon changes measure build identity')
+
+  // explicit undefined tracker fields normalize away and hash identically to omitted trackers
+  const r3 = await runMeasure({
+    doc,
+    registry: p.registry,
+    data: p.loaded.data,
+    revision: 0,
+    pages: ['home'],
+    widths: [1280],
+    themes: ['light'],
+    directions: ['ltr'],
+    trackers: { analytics: undefined, head: undefined },
+    browser: fakeBrowser,
+  })
+  assert.equal(
+    r3.build,
+    r1.build,
+    'explicit undefined tracker keys do not alter build identity',
+  )
 })
