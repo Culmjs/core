@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Node } from '../../src/document/index.ts'
+import type { Component, Node } from '../../src/document/index.ts'
+import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import { buildReport, compareReports } from '../../src/measure/report.ts'
 import { findingKey } from '../../src/measure/checks.ts'
 import type { Cell, Finding, Report } from '../../src/measure/types.ts'
@@ -199,4 +200,56 @@ test('a header node finding present in `after` is present; a node-less finding f
   const s = finding([], 1280, 'h-scroll')
   assert.equal(status(report([s]), report([{ ...s }])), 'present')
   assert.equal(status(report([s]), report([])), 'fixed')
+})
+
+test('compareReports with registry honours plug-in-styled component overrides when deciding observability', () => {
+  const registry = createRegistry()
+  registry.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-bg', name: 'Bg', value: '#f5f5f5' }],
+    },
+  })
+  const comp: Component = {
+    id: 'c1',
+    name: 'Card',
+    root: node('wrap', 'column', [node('card', 'box')]),
+    props: [],
+    variants: [],
+  }
+  const inst: Node = {
+    ...node('inst', 'instance'),
+    component: 'c1',
+    overrides: {
+      card: {
+        style: {
+          phone: { hidden: true, bg: { style: 'kit-bg' } },
+        },
+      },
+    },
+  }
+  const afterDoc = siteWith([inst], { components: [comp] })
+  const phoneFinding = finding(['inst.card'], 390)
+  const desktopFinding = finding(['inst.card'], 1280)
+  // With registry: plug-in colour validates, so the phone hidden override applies -> unobservable on phone, fixed on desktop
+  assert.equal(
+    compareReports(report([phoneFinding]), report([]), afterDoc, registry)
+      .was[0]!.status,
+    'unobservable',
+  )
+  assert.equal(
+    compareReports(report([desktopFinding]), report([]), afterDoc, registry)
+      .was[0]!.status,
+    'fixed',
+  )
+  // Without registry: the override using kit-bg is dropped during unroll, so phone stays observable -> misclassified as fixed
+  assert.equal(
+    compareReports(report([phoneFinding]), report([]), afterDoc).was[0]!.status,
+    'fixed',
+  )
 })

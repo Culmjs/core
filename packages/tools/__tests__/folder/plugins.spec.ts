@@ -1069,6 +1069,7 @@ test('favicon is a file under assets/ ending in .ico, .svg or .png; anything els
       '"//example.com/assets/favicon.ico"',
       '"assets/favicon.gif"',
       '"assets/favicon.ico?v=2"',
+      '"assets/fav\\u007ficon.ico"',
       '"assets/"',
       '5',
       'true',

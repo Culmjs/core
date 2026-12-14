@@ -586,6 +586,10 @@ test('an unknown rule, a block the plug-in does not have, a contrast allow witho
     [{ rule: 'tap-target', block: 'kit.btn', part: '' }],
     /part must not be empty/,
   )
+  const sparse = new Array(2)
+  sparse[1] = { rule: 'tap-target' }
+  refused(sparse, /Plug-in "k": an allow entry must be an object\./)
+  refused(new Array(1), /Plug-in "k": an allow entry must be an object\./)
 })
 
 test('allow accepts $root as the part for contrast on a block root', () => {
