@@ -196,4 +196,10 @@ test('compile options from outside the document, such as analytics and head, cha
     await buildIdentity(doc(), data, reg(), files, undefined, head),
     base,
   )
+  assert.notEqual(
+    await buildIdentity(doc(), data, reg(), files, undefined, {
+      favicon: 'favicon.ico',
+    }),
+    base,
+  )
 })

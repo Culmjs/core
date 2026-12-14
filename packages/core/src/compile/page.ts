@@ -891,6 +891,7 @@ export function build(
     ...islands.flatMap(u => u.def.sources ?? []),
     ...[...grants.values()].flat(),
   ]
+  const favicon = faviconHref(options)
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -898,6 +899,7 @@ export function build(
           doc,
           // the document as sent: html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
           8 +
+            Number(!!favicon) +
             siteCount +
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
@@ -1070,7 +1072,6 @@ export function build(
   if (hasIslands) body.push(...islandTags(islands))
   for (const content of hostScripts)
     body.push({ tag: 'script', raw: { kind: 'script', content } })
-  const favicon = faviconHref(options)
   let html = `<!doctype html>${writeHtml({
     tag: 'html',
     attrs: {

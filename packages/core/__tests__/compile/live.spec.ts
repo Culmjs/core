@@ -674,3 +674,18 @@ test('a page with a tool table leaves its live lists two elements fewer', () => 
   assert.deepEqual(attr(without!.html, 'data-l-max'), ['661'])
   assert.deepEqual(attr(withTools!.html, 'data-l-max'), ['660'])
 })
+
+test('a favicon link in head counts toward the static elements in lowerLive', () => {
+  const doc = withApp([liveList()])
+  const r = compilePage(doc, 'home', {
+    registry: sampleRegistry(),
+    links: { page: s => s, file: id => `/assets/${id}` },
+    favicon: 'favicon.ico',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const [max] = attr(r.html, 'data-l-max').map(Number)
+  const dom = (h: string) => (h.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
+  const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  assert.ok(dom(r.html) - dom(tpl) + max! * dom(tpl) <= BUDGETS.elements)
+  assert.ok(dom(r.html) - dom(tpl) + (max! + 1) * dom(tpl) > BUDGETS.elements)
+})
