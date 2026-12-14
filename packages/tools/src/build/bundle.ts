@@ -586,11 +586,19 @@ export async function buildSite(
   const manifest: Manifest = {
     ...site.manifest,
     // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
-    build: await buildIdentity(doc, loaded.data, registry, [
-      ...hashed(site.files, hashes, project.held.fonts),
-      ...(await islandHashes(dir)),
-      ...packageInputs(doc, loaded, registry),
-    ]),
+    // the trackers and head tags change every page, the policy and _culm/, so they are inputs of the build too
+    build: await buildIdentity(
+      doc,
+      loaded.data,
+      registry,
+      [
+        ...hashed(site.files, hashes, project.held.fonts),
+        ...(await islandHashes(dir)),
+        ...packageInputs(doc, loaded, registry),
+      ],
+      undefined,
+      trackerOptions(project.config),
+    ),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]
   // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was

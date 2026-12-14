@@ -365,7 +365,14 @@ async function measureAll(input: MeasureInput): Promise<Report> {
   const classes = input.classes ?? [1, 2]
   let build = ''
   try {
-    build = await buildIdentity(doc, input.data, input.registry, input.files)
+    build = await buildIdentity(
+      doc,
+      input.data,
+      input.registry,
+      input.files,
+      undefined,
+      input.trackers,
+    )
   } catch {
     // data that cannot be written as JSON: the compile of each page reports it
   }

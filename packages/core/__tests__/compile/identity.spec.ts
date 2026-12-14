@@ -168,3 +168,32 @@ test('the tool script’s text is part of the identity of a site with tools, and
   assert.equal(await id(off, 'void 0'), await id(off))
   assert.equal(await id(off, 'void 1'), await id(off))
 })
+
+test('compile options from outside the document, such as analytics and head, change it; none or empty keep it', async () => {
+  const base = await buildIdentity(doc(), data, reg(), files)
+  assert.equal(
+    await buildIdentity(doc(), data, reg(), files, undefined, {}),
+    base,
+  )
+  const plausible = {
+    analytics: {
+      plausible: { domain: 'a.example', api: 'https://plausible.io' },
+    },
+  }
+  const tagged = await buildIdentity(
+    doc(),
+    data,
+    reg(),
+    files,
+    undefined,
+    plausible,
+  )
+  assert.notEqual(tagged, base)
+  const head = {
+    head: [{ meta: { name: 'google-site-verification', content: 'x' } }],
+  }
+  assert.notEqual(
+    await buildIdentity(doc(), data, reg(), files, undefined, head),
+    base,
+  )
+})

@@ -107,6 +107,8 @@ export async function buildIdentity(
   registry: Registry,
   files?: readonly { path: string; sha256: string }[],
   scriptsDigest: string = SCRIPTS_DIGEST,
+  /** compile options from outside the document that change what is served (a folder's `analytics` and `head`); none or empty keeps the identity */
+  options?: object,
 ): Promise<string> {
   const plugins = registry.plugins().map(p => [p.name, p.version])
   const sorted = files
@@ -131,6 +133,7 @@ export async function buildIdentity(
       ...(gpu ? [gpu] : []),
       ...(islands ? [['islands', islands]] : []),
       ...(tool ? [['toolScript', tool.plugin, tool.integrity]] : []),
+      ...(options && Object.keys(options).length ? [['options', options]] : []),
     ])
   } catch {
     throw new Error(

@@ -189,18 +189,16 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
 }
 
 /**
- * Names a static form's own inputs post under (`form`, `website`), and the form element's properties and methods that Culm's scripts
- * read: a control named one of them shadows it on the `<form>` (HTML forms let a named control override their own members).
- * shortcut: a fixed list of what the scripts and the browser's form use today; extend it when a script reads another form member.
+ * Names a static form's own inputs post under (`form`, `website`), its submit members, and the members of an element that Culm's page
+ * scripts and the agent tools host read on a `<form>`: a control named one of them shadows it there (HTML forms let a named control override their own members).
+ * shortcut: a fixed list of what the scripts in core/src/scripts and the agent tools host read today; extend it when a script reads another form member.
  */
 const FORM_OWN: ReadonlySet<string> = new Set(
   (
-    'form website action method target elements length name encoding enctype acceptCharset autocomplete noValidate submit reset requestSubmit ' +
-    'checkValidity reportValidity querySelector querySelectorAll closest matches contains checkVisibility getAttribute setAttribute hasAttribute ' +
-    'removeAttribute toggleAttribute attributes addEventListener removeEventListener dispatchEvent tagName nodeName nodeType id className classList ' +
-    'dataset style hidden isConnected parentNode parentElement children childNodes firstChild lastChild firstElementChild textContent innerHTML ' +
-    'outerHTML ownerDocument focus blur click append prepend remove replaceWith insertBefore appendChild removeChild getBoundingClientRect ' +
-    'scrollIntoView toString valueOf hasOwnProperty'
+    'form website action method elements submit reset requestSubmit checkValidity reportValidity addEventListener removeEventListener ' +
+    'dispatchEvent click focus closest contains matches checkVisibility getAttribute setAttribute hasAttribute removeAttribute querySelector ' +
+    'querySelectorAll tagName textContent innerText isConnected parentNode firstElementChild children className hidden cloneNode remove ' +
+    'replaceWith append insertBefore scrollIntoView getBoundingClientRect toString valueOf hasOwnProperty'
   ).split(' '),
 )
 
