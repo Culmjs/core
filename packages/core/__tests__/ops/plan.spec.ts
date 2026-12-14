@@ -452,6 +452,81 @@ test("a menu's view-all link that now leads to no page is reported by node id", 
   }
   assert.equal(dead(run([setText('t1', 'x')], menuLinked())).length, 0)
 })
+test('page links in instance set, instance overrides, component prop defaults and variant patches are reported when a page goes away', () => {
+  const doc = base()
+  doc.components.push({
+    id: 'cta',
+    name: 'CTA',
+    props: [
+      {
+        key: 'go',
+        label: 'Go',
+        type: 'link',
+        part: 'btn',
+        field: 'link',
+        default: { page: '/about' },
+      },
+      {
+        key: 'copy',
+        label: 'Copy',
+        type: 'text',
+        part: 'txt',
+        field: 'text',
+      },
+      {
+        key: 'look',
+        label: 'Look',
+        type: 'choice',
+        options: ['a', 'b'],
+      },
+    ],
+    variants: [
+      {
+        when: { look: 'b' },
+        patch: {
+          altbtn: { props: { link: { page: '/about' } } },
+        },
+      },
+    ],
+    root: node('ctaroot', 'column', [
+      { ...node('btn', 'button'), props: { label: 'Go' } },
+      { ...node('altbtn', 'button'), props: { label: 'Alt' } },
+      text('txt', 'Hi'),
+    ]),
+  })
+  doc.pages[0].root.children!.push(
+    {
+      id: 'uset',
+      kind: 'instance',
+      name: 'uset',
+      slot: {},
+      component: 'cta',
+      set: {
+        go: { page: '/about' },
+        copy: [{ text: 'Read', link: { page: '/about' } }],
+      },
+    } as Node,
+    {
+      id: 'uov',
+      kind: 'instance',
+      name: 'uov',
+      slot: {},
+      component: 'cta',
+      overrides: {
+        btn: { props: { link: { page: '/about' } } },
+      },
+    } as Node,
+  )
+  for (const op of [
+    { op: 'removePage', page: 'about' },
+    { op: 'setPage', page: 'about', slug: '/other' },
+    { op: 'setPage', page: 'about', on: false },
+  ]) {
+    const n = dead(run([op], doc))
+    assert.equal(n.length, 1, JSON.stringify(op))
+    assert.deepEqual(n[0].ids, ['uset', 'uov', 'btn', 'altbtn'])
+  }
+})
 test("a menu's view-all link retargeted in the same batch is not reported", () => {
   const r = run(
     [
