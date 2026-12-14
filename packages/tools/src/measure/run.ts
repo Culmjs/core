@@ -530,7 +530,7 @@ export async function measureSince(
     return {
       ok: true,
       report,
-      comparison: compareReports(old, report, head.doc),
+      comparison: compareReports(old, report, head.doc, input.registry),
     }
   } finally {
     if (own) await browser!.close()

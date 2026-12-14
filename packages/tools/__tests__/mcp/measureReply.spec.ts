@@ -206,3 +206,16 @@ test('a comparison that could not be made says notCompared: "limits", with nothi
     false,
   )
 })
+
+test('a cell no exception covers is never folded into a row an exception allows, in either order', () => {
+  const allowed = finding(1280, 'light', { allowedBy: 'k', message: 'm' })
+  const failing = finding(1280, 'dark', { message: 'm' })
+  for (const order of [
+    [allowed, failing],
+    [failing, allowed],
+  ]) {
+    const rows = compactFindings(order)
+    assert.equal(rows.length, 2)
+    assert.deepEqual(rows.find(r => !r.allowedBy)?.at, ['1280 dark'])
+  }
+})

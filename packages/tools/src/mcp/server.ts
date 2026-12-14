@@ -817,6 +817,14 @@ export function createMcpServer(o: McpOptions): Server {
     before: typeof lastRead
     head?: Head
   }>()
+  /** A head the folder options refused because this session's trackers or GPU grant no longer match culm.json: only a restart reads them again. */
+  const mustRestart = (h: unknown): h is { problems: Problem[] } =>
+    isObj(h) &&
+    Array.isArray(h.problems) &&
+    h.problems.some(
+      (p: Problem) =>
+        p.code === 'POLICY_VIOLATION' || p.code === 'UNSUPPORTED_CAPABILITY',
+    )
   const headOf = async (reading = false): Promise<Head | Result> => {
     const h = await store.head(site)
     const call = calls.getStore()
@@ -1875,8 +1883,9 @@ export function createMcpServer(o: McpOptions): Server {
               'This site has no output folder, so it cannot be built here.',
           },
         ])
-      // a folder whose head cannot be read is built as before: the build says why
+      // a folder whose head cannot be read is built as before: the build says why; a session that must start again (its trackers or GPU grant changed by hand) is not
       const h = await store.head(site).catch(() => undefined)
+      if (mustRestart(h)) return fail(h.problems)
       const s = h && 'doc' in h ? await snapshotOf(h) : undefined
       if (s && 'content' in s) return s
       const r = await o.build(s)
@@ -1956,6 +1965,7 @@ export function createMcpServer(o: McpOptions): Server {
         a.node === undefined || a.page !== undefined || a.id !== undefined
           ? await headOf()
           : await store.head(site).catch(() => undefined)
+      if (mustRestart(h)) return fail(h.problems)
       if (h && 'content' in h) return h
       const doc = h && 'doc' in h ? h.doc : undefined
       const s = h && 'doc' in h ? await snapshotOf(h) : undefined

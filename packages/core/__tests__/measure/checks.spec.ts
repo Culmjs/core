@@ -3228,6 +3228,10 @@ test('an observed value that does not read as a number never meets a floor', () 
     '36 x 36 x 36',
     '4.3:1',
     undefined,
+    'Infinity x 24',
+    '0x20 x 0x20',
+    '1e2 x 1e2',
+    ['24 x 24'],
   ])
     assert.equal(
       meetsFloor({
@@ -3245,5 +3249,11 @@ test('an observed value that does not read as a number never meets a floor', () 
     true,
   )
   assert.equal(meetsFloor({ check: 'contrast', observed: 3.1 } as never), true)
+  for (const observed of [Infinity, 'Infinity', '0x10', '1e3', [4], NaN])
+    assert.equal(
+      meetsFloor({ check: 'contrast', observed } as never),
+      false,
+      String(observed),
+    )
   assert.equal(meetsFloor({ check: 'overlap', observed: 'x' } as never), true)
 })

@@ -122,3 +122,19 @@ test('a post name on a field in a live form, or in no form, is refused; in a sta
   )
   assert.deepEqual(stray({ ...put(form(use)), components: [part] }), [])
 })
+
+test('a post name the form uses itself, or one that shadows a member of the form element, is refused', () => {
+  const refused = (post: string) =>
+    validateSite(put(form(field('a', { label: 'A', post }))) as never, reg)
+      .filter(p => p.path === 'props.post')
+      .map(p => p.nodeId)
+  for (const post of [
+    'form',
+    'website',
+    'querySelector',
+    'tagName',
+    'checkVisibility',
+  ])
+    assert.deepEqual(refused(post), ['a'], post)
+  assert.deepEqual(refused('phone'), [])
+})

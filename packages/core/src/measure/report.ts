@@ -1,4 +1,5 @@
 import type { Layout, Node, SiteDocument } from '../document/index.ts'
+import type { Registry } from '../registry/index.ts'
 import { shownOn, styleHidden } from '../document/visibility.ts'
 import { WIDTH_OF } from './checks.ts'
 import { unrolledTrees } from './unrolled.ts'
@@ -51,6 +52,7 @@ function observable(
   page: string,
   layout: Layout,
   dark = false,
+  registry?: Registry,
 ) {
   const seen = new Set<string>()
   const go = (n: Node, hidden: boolean) => {
@@ -58,7 +60,7 @@ function observable(
     if (!h) seen.add(n.id)
     for (const k of n.children ?? []) go(k, h)
   }
-  for (const r of unrolledTrees(doc, page)) go(r, false)
+  for (const r of unrolledTrees(doc, page, registry)) go(r, false)
   return seen
 }
 
@@ -74,6 +76,7 @@ export function compareReports(
   before: Report,
   after: Report,
   afterDoc: SiteDocument,
+  registry?: Registry,
 ): { was: { finding: Finding; status: FindingStatus }[]; added: Finding[] } {
   const keys = new Set(after.findings.map(f => f.key))
   const shown = new Map<string, Set<string>>()
@@ -86,7 +89,10 @@ export function compareReports(
     const dark = f.theme === 'dark'
     const k = `${f.page}|${layoutOf(f.width)}|${dark ? 'd' : 'l'}`
     if (!shown.has(k))
-      shown.set(k, observable(afterDoc, f.page, layoutOf(f.width), dark))
+      shown.set(
+        k,
+        observable(afterDoc, f.page, layoutOf(f.width), dark, registry),
+      )
     if (f.nodes.length > 0 && !f.nodes.some(id => shown.get(k)!.has(id)))
       return 'unobservable'
     return keys.has(f.key) ? 'present' : 'fixed'

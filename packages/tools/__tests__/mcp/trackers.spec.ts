@@ -286,6 +286,15 @@ test('a hand edit of analytics or head while a session runs refuses writes, and 
       `The ${key} in culm.json changed after this session began. Nothing was read or written; start the MCP server again (a host builds its options again) to use it.`,
     )
     assert.ok(p.message.length < 220)
+    // a build or a standalone node render reads the same head, so it stops too
+    for (const [tool, args] of [
+      ['build', {}],
+      ['render', { node: { kind: 'text', id: 't', text: 't' }, format: 'svg' }],
+    ] as const) {
+      const r = await call(tool, args)
+      assert.equal(r.error, true, `${key} ${tool}: ${JSON.stringify(r.json)}`)
+      assert.equal(r.json.problems[0].code, 'POLICY_VIOLATION', tool)
+    }
     // a server started now has the new value
     const fresh = await connectClient(
       createMcpServer(

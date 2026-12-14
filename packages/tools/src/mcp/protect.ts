@@ -22,9 +22,9 @@ const stable = (v: unknown): string =>
   )
 
 const SECRET_MESSAGE =
-  "Marking a value as a secret, or changing where it is sent, is a person's change to the project."
+  "Marking a value as a secret, or changing where it is sent or how long it is kept, is a person's change to the project."
 
-/** The secret bindings of a list of values, as `name -> backend`, in a fixed order: the part of a value only a person decides. */
+/** The secret bindings of a list of values, as `name -> backend, keep`, in a fixed order: the part of a value only a person decides (a secret kept longer is exposed longer). */
 const secrets = (values: unknown): string =>
   stable(
     (Array.isArray(values) ? values : [])
@@ -32,7 +32,7 @@ const secrets = (values: unknown): string =>
         (v): v is { name: unknown; secret: unknown } =>
           typeof v === 'object' && v !== null && 'secret' in v && !!v.secret,
       )
-      .map(v => [v.name, v.secret])
+      .map(v => [v.name, v.secret, (v as { keep?: unknown }).keep])
       .sort((a, b) => cmp(String(a[0]), String(b[0]))),
   )
 
@@ -59,17 +59,23 @@ const grantsOf = (doc: { grants?: unknown; liveSources?: unknown }): string => {
 const CONSENT_MESSAGE =
   "The words of the cookie prompt are set by a person: edit the language's labels in site.json by hand, outside the agent, then read the site again."
 
-/** The four labels of the cookie prompt in each language that sets any of them, as `code -> labels`: the words a visitor's choice rests on. */
-const promptWords = (languages: unknown): string =>
-  stable(
-    (Array.isArray(languages) ? languages : []).flatMap(l => {
-      const labels = l?.labels
-      const words = ['consent', 'consentText', 'accept', 'decline']
-        .filter(k => labels?.[k] !== undefined)
-        .map(k => [k, labels[k]])
-      return words.length ? [[l.code, words]] : []
+/** The four labels of the cookie prompt a language sets, as `[label, words]` pairs. */
+const wordsOf = (l: { labels?: Record<string, unknown> } | undefined) =>
+  ['consent', 'consentText', 'accept', 'decline']
+    .filter(k => l?.labels?.[k] !== undefined)
+    .map(k => [k, l!.labels![k]])
+
+/** The cookie prompt's words in each language that sets any of them, as `code -> labels`, and the first language's: the words a visitor's choice rests on. A folder build prompts in the first language, so putting one without labels first changes the prompt too. */
+const promptWords = (languages: unknown): string => {
+  const all = Array.isArray(languages) ? languages : []
+  return stable([
+    wordsOf(all[0]),
+    all.flatMap(l => {
+      const words = wordsOf(l)
+      return words.length ? [[l?.code, words]] : []
     }),
-  )
+  ])
+}
 
 /** The root of a tree of `doc`, or undefined. */
 function rootOf(doc: SiteDocument, tree: unknown): Node | undefined {

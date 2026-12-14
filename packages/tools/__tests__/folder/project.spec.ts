@@ -111,3 +111,20 @@ test('a caller that changes config.out, config.packages or loaded.files does not
   assert.equal(third.config.packages, undefined)
   assert.deepEqual(third.loaded.files, files)
 })
+
+test('an asset address never leaves assets/: an empty, dot or dot-dot segment, plain or escaped, has no address', async () => {
+  const { assetUrl } = await import('../../src/shared.ts')
+  for (const id of [
+    '../culm-manifest.json',
+    '%2e%2e/culm-manifest.json',
+    'a/./b.svg',
+    'a//b.svg',
+    '',
+    'a%2fb.svg',
+    'a%5cb.svg',
+    'a%00.svg',
+  ])
+    assert.equal(assetUrl(id), undefined, id)
+  assert.equal(assetUrl('img/a b.svg'), '/assets/img/a%20b.svg')
+  assert.equal(assetUrl('a%2520b.svg'), '/assets/a%2520b.svg')
+})

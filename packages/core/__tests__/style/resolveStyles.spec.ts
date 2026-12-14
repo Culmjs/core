@@ -105,3 +105,14 @@ test('a look with no styles changes nothing', () => {
   const out = resolveStyles(defaultSiteStyles(look), look, kit)
   assert.equal(out.colors[0]!.value, '#aaaaaa')
 })
+
+test('a site list that skipped validation does not throw when a plug-in adds styles', () => {
+  const plugin = {
+    colors: [c('kit-x', '#999999')],
+    shadows: [{ id: 'kit-sm', name: 'sm', value: 'soft' as const }],
+  }
+  for (const colors of [[null], 'red', undefined] as never[]) {
+    const site = { ...defaultSiteStyles(look), colors } as SiteStyles
+    assert.doesNotThrow(() => resolveStyles(site, look, plugin), String(colors))
+  }
+})

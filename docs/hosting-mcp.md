@@ -113,7 +113,7 @@ The sign-in comes first: a request that is not signed in never reaches a server,
 
 Do not pass `{ local: true }`. Without it every caller is an agent, and the `mayTurnToolsOn` setting in `culm.json` is never read, so it is off for every remote caller (owner ruling 21). `culm mcp` is the one caller that passes it. Turning tools on is a person's change: they make it locally with `culm agents on`, or through the product's own interface (see below).
 
-A remote caller is refused each person-only change, each with its rule: `backends`, `grants`, `secret`, `protected`, `textRange`, `agents` and `package` ([the rules](mcp.md)). The test applies one op for each, including turning tools on and `restore` to a revision that has them on, and checks that nothing was applied.
+A remote caller is refused each person-only change, each with its rule: `backends`, `grants`, `secret`, `consent`, `protected`, `textRange`, `agents` and `package` ([the rules](mcp.md)). The test applies one op for each, including turning tools on and `restore` to a revision that has them on, and checks that nothing was applied.
 
 ### What a remote caller does not read
 

@@ -36,7 +36,7 @@ The module's default export is `mount(el, settings, ctx)`. A function it returns
 
 Under a hash-only `script-src`, `import()` of a same-origin module is refused (measured, even with `'strict-dynamic'`). So the compiler writes a `<script type="module" src="/_culm/islands/<name>.<8 hex>.js" integrity="sha256-…">` tag for every island a page draws and lists each hash in the site policy; before them it writes one inline `<script type="importmap">` whose `integrity` maps each module's address to its hash, and lists that map's own hash too. The islands script then `import()`s the same address. Chrome 158 checks that `import()` against the policy even though the tag already loaded the module, and a hash-only `script-src` allows the request only by the integrity it carries: the import map gives it that integrity. A module the page did not load as a tag is not in the map, and is refused. Safari and Firefox have not been run on this; treat it as a Chromium result.
 
-Module bytes count toward the page's `appScripts` ceiling of 12,073, with the live, navigation, islands, pointer and tools scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 270 bytes and the chart is 651.
+Module bytes count toward the page's `appScripts` ceiling of 12,073, with the live, navigation, islands, pointer and tools scripts and every frame's runtime ([live-data.md](live-data.md)). In the sample application, the frame's module is 184 bytes and the chart is 409, counted after they are minified, as the ceiling counts them.
 
 ### Keeping the fallback
 
@@ -122,7 +122,7 @@ These are limits, stated plainly.
 
 ### Bytes
 
-The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 1,045 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
+The frame runtime is 714 bytes and counts **once for each frame the page draws**, with its own copy of the module's text: a page with three frames carries three copies of each, and all of it counts. A page with live, navigation, islands and one frame has 989 bytes left for every module on it. A frame that is granted a source needs the live script, so a page with one pays for it as well.
 
 ## What is not measured
 

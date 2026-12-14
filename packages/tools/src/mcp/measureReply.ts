@@ -25,13 +25,13 @@ type Located = Finding & { file?: string; line?: number }
 const cell = (f: Finding) =>
   `${f.width}${f.theme === 'dark' ? ' dark' : ''}${f.dir === 'rtl' ? ' rtl' : ''}`
 
-/** One row per page, check and set of nodes; `at` lists the cells in the order they were found, the message is the first cell's. Findings that differ only in message stay separate rows. */
+/** One row per page, check, set of nodes and exception (a cell an exception covers never hides one it does not); `at` lists the cells in the order they were found, the message is the first cell's. Findings that differ only in message stay separate rows. */
 export function compactFindings(findings: Finding[]): CompactFinding[] {
   const groups = new Map<string, CompactFinding[]>()
   const out: CompactFinding[] = []
   for (const f of findings as Located[]) {
     const nodes = [...f.nodes].sort()
-    const key = JSON.stringify([f.page, f.check, nodes])
+    const key = JSON.stringify([f.page, f.check, nodes, f.allowedBy ?? null])
     const rows = groups.get(key) ?? []
     groups.set(key, rows)
     const at = cell(f)

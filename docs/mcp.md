@@ -342,7 +342,7 @@ A reply holds `counts`, `roots` (created nodes whose parent was not created in t
 
 Operations for live data and islands (stage 5). Each takes the whole new list and replaces what the site has; the default guard refuses the ones marked, see "What `protect` refuses":
 
-- `setBackends` (refused), `setOrigins` (refused), `setValues` (refused when it adds, changes or removes a `secret` binding), `setLiveSources` (refused when it changes or removes a source a grant or a package binding names), `setGrants` (refused). The file forms are `backends`, `origins`, `values`, `liveSources` and `grants` in `site.json` ([live-data.md](app/live-data.md)).
+- `setBackends` (refused), `setOrigins` (refused), `setValues` (refused when it adds, changes or removes a `secret` binding, or changes how long a secret value is kept), `setLiveSources` (refused when it changes or removes a source a grant or a package binding names), `setGrants` (refused). The file forms are `backends`, `origins`, `values`, `liveSources` and `grants` in `site.json` ([live-data.md](app/live-data.md)).
 - `setLive { tree, id, live }` sets or, with `null`, removes the live setting of a node. It is open to an agent. In a live list's row only paragraph text, an image's source and a button's label and link can read a field of the row; a condition on a row field, row state and a state-changing trigger are refused (`UNSUPPORTED_CAPABILITY`). A site value (`bind {from:"value"}`) is read only through the words of a paragraph, the one prop the page keeps current.
 - `setSite { navigation: "swap" | null }` turns in-place page changes on or off. It is open to an agent.
 - The node kind `island` (`props.island`, `props.settings`, `props.run`) is added like any other with `add`, and its children are the fallback. An agent can draw an island that the registry knows; it cannot write one (`islands/` is not reachable) or install a package (below).
@@ -423,7 +423,7 @@ So a repair cannot fix a clipped title by removing it, hiding it or shrinking it
 - `setLiveSources` that changes or removes a source that a grant names (rule `grants`). Other sources stay open to the agent;
 - `restore` that changes any of these: backends or origins, the secret bindings, the grants, or the definition of a granted source. A restore changes them as surely as the operations do.
 
-**The cookie prompt's words.** `setSite` with `languages` that changes any language's `consent`, `consentText`, `accept` or `decline` label, and a `restore` that does, are refused (rule `consent`): the words of the prompt are set by a person, by hand in `site.json` outside the agent. The other labels, such as `skip`, stay open.
+**The cookie prompt's words.** `setSite` with `languages` that changes any language's `consent`, `consentText`, `accept` or `decline` label, and a `restore` that does, are refused (rule `consent`): the words of the prompt are set by a person, by hand in `site.json` outside the agent. A folder build prompts in the first language, so putting first a language with other prompt words, or with none, is refused too. The other labels, such as `skip`, stay open.
 
 An agent can still write live nodes, ordinary values, and sources that no grant and no package binding names, and it can set `navigation`. Those are the project's own content.
 

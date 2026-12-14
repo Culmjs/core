@@ -79,10 +79,18 @@ const FLOOR = { contrast: 3, tapSide: 24 } as const
 
 /** Whether a finding clears the floor an exception can't go below; an observed value that doesn't read as a number never does. */
 export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
-  if (f.check === 'contrast') return Number(f.observed) >= FLOOR.contrast
+  // only the forms the checks write: a finite ratio, and "<w> x <h>" in whole or decimal px
+  if (f.check === 'contrast')
+    return (
+      typeof f.observed === 'number' &&
+      Number.isFinite(f.observed) &&
+      f.observed >= FLOOR.contrast
+    )
   if (f.check !== 'tap-target') return true
-  const side = String(f.observed).split(' x ').map(Number)
-  return side.length === 2 && Math.min(...side) >= FLOOR.tapSide
+  const m =
+    typeof f.observed === 'string' &&
+    /^(\d+(?:\.\d+)?) x (\d+(?:\.\d+)?)$/.exec(f.observed)
+  return !!m && Math.min(Number(m[1]), Number(m[2])) >= FLOOR.tapSide
 }
 
 /** The window width each layout is measured at. */
@@ -233,7 +241,7 @@ type Input = {
 export function runChecks(input: Input): Finding[] {
   const { layouts, contrast, doc, revision, page, dir, loaded } = input
   const out: Finding[] = []
-  const trees = unrolledTrees(doc, page)
+  const trees = unrolledTrees(doc, page, input.registry)
   // A page that is not in the document has no tree of its own: an empty one stands in, so the header and footer are still read.
   const known = doc.pages.some(p => p.id === page)
   const root: Node = known

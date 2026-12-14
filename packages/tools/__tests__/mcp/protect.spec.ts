@@ -400,6 +400,29 @@ test("setSite cannot change any language's consent, consentText, accept or decli
   )
 })
 
+test('setSite cannot put a language without prompt words first, since a folder build prompts in the first language', () => {
+  const was = withLabels({ accept: 'Accepter', decline: 'Refuser' })
+  const p = protect(
+    setLanguages([
+      { code: 'de' },
+      { code: 'en', labels: { accept: 'Accepter', decline: 'Refuser' } },
+    ]),
+    was,
+  )
+  assert.equal(p?.rule, 'consent')
+  // a language without prompt words added after the first changes nothing a visitor sees
+  assert.equal(
+    protect(
+      setLanguages([
+        { code: 'en', labels: { accept: 'Accepter', decline: 'Refuser' } },
+        { code: 'de' },
+      ]),
+      was,
+    ),
+    undefined,
+  )
+})
+
 test('setSite may change the other labels, add a language without prompt words, and keep the prompt words as they are', () => {
   const was = withLabels({ accept: 'Accept', decline: 'Decline', skip: 'Skip' })
   assert.equal(
@@ -483,4 +506,20 @@ test('a restore that changes the prompt words is refused, one that does not is a
     protect,
   )
   assert.ok(!swap.ok)
+})
+
+test('setValues cannot change how long a secret is kept', () => {
+  const secretValue = (keep: string) => ({
+    name: 'token',
+    type: 'text',
+    initial: '',
+    keep,
+    secret: { backend: 'api' },
+  })
+  const was = doc()
+  was.values = [secretValue('view')] as never
+  const to = (keep: string) =>
+    protect({ op: 'setValues', values: [secretValue(keep)] } as Op, was)
+  assert.equal(to('tab')?.rule, 'secret')
+  assert.equal(to('view'), undefined)
 })

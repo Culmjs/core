@@ -2,8 +2,10 @@ import type { Look, SiteStyles } from '../document/index.ts'
 import { lookStylesOk } from './look.ts'
 
 type Named = { id: string }
+// a site list that skipped validation (not an array, or with a null entry) is left as it is, as with no plug-in: the validator says why
 const withExtra = <T extends Named>(own: T[], more: T[]): T[] => {
-  const have = new Set(own.map(x => x.id))
+  if (!Array.isArray(own)) return own
+  const have = new Set(own.map(x => (x as Partial<T> | null)?.id))
   const extra = more.filter(x => !have.has(x.id))
   return extra.length ? [...own, ...extra] : own
 }

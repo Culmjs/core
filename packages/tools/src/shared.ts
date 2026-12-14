@@ -27,17 +27,18 @@ export function mediaAddresses(files: readonly { path: string }[]) {
  * before this scheme: decoded once, then encoded. A file whose own name holds %HH is addressed by its escaped form (`a%2520b.svg`). */
 export const assetUrl = (id: string): string | undefined => {
   try {
-    return (
-      '/assets/' +
-      id
-        .split('/')
-        .map(s =>
-          encodeURIComponent(
-            /%[0-9A-Fa-f]{2}/.test(s) ? decodeURIComponent(s) : s,
-          ),
-        )
-        .join('/')
+    const parts = id
+      .split('/')
+      .map(s => (/%[0-9A-Fa-f]{2}/.test(s) ? decodeURIComponent(s) : s))
+    // an empty, `.` or `..` segment, or one that decodes to a separator or control character, would leave assets/: no file
+    if (
+      parts.some(
+        s =>
+          s === '' || s === '.' || s === '..' || /[/\\\x00-\x1f\x7f]/.test(s),
+      )
     )
+      return undefined
+    return '/assets/' + parts.map(encodeURIComponent).join('/')
   } catch {
     return undefined // a lone surrogate or a malformed escape: no file (Links.file may return undefined)
   }

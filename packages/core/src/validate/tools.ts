@@ -187,6 +187,22 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
   }
 }
 
+/**
+ * Names a static form's own inputs post under (`form`, `website`), and the form element's properties and methods that Culm's scripts
+ * read: a control named one of them shadows it on the `<form>` (HTML forms let a named control override their own members).
+ * shortcut: a fixed list of what the scripts and the browser's form use today; extend it when a script reads another form member.
+ */
+const FORM_OWN: ReadonlySet<string> = new Set(
+  (
+    'form website action method target elements length name encoding enctype acceptCharset autocomplete noValidate submit reset requestSubmit ' +
+    'checkValidity reportValidity querySelector querySelectorAll closest matches contains checkVisibility getAttribute setAttribute hasAttribute ' +
+    'removeAttribute toggleAttribute attributes addEventListener removeEventListener dispatchEvent tagName nodeName nodeType id className classList ' +
+    'dataset style hidden isConnected parentNode parentElement children childNodes firstChild lastChild firstElementChild textContent innerHTML ' +
+    'outerHTML ownerDocument focus blur click append prepend remove replaceWith insertBefore appendChild removeChild getBoundingClientRect ' +
+    'scrollIntoView toString valueOf hasOwnProperty'
+  ).split(' '),
+)
+
 /** A checkbox or radio in a static form posts under a name no other field there uses, on every page, with component uses unrolled. */
 export function postNameProblems(
   doc: SiteDocument,
@@ -211,6 +227,20 @@ export function postNameProblems(
         (w.kind === 'instance' && tick([w.overrides, w.set]))
     })
   if (!any) return
+  for (const root of [
+    doc.header,
+    doc.footer,
+    ...doc.pages.map(p => p.root),
+    ...doc.components.map(c => c.root),
+  ])
+    walk(root, w => {
+      if (w.kind === 'field' && FORM_OWN.has(w.props?.post as string))
+        say(
+          w,
+          `A field cannot post under "${w.props?.post}": the form uses that name itself (its id, its spam trap, or a property its scripts read). Choose another post name.`,
+          'props.post',
+        )
+    })
   const told = new Set<string>()
   const strayTold = new Set<string>()
   for (const { doc: d, pageId } of pagesOf(doc)) {
