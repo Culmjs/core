@@ -1918,3 +1918,164 @@ test('an open that always fails with EINVAL is thrown on the 51st failure, not r
   // the wait between the misses is what makes 50 of them mean a holder is not going: about half a second
   assert.ok(Date.now() - t0 >= 300, `${Date.now() - t0} ms`)
 })
+
+test('a lock write failure closes the handle and removes the empty lock file so the next holder proceeds at once', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const realOpen = fsp.open
+  let failedOnce = false
+  let closed = false
+  const fault = mock.method(
+    fsp,
+    'open',
+    async (...a: Parameters<typeof realOpen>) => {
+      const fh = await realOpen(...a)
+      if (!failedOnce && String(a[0]).endsWith(join('.culm', 'lock'))) {
+        failedOnce = true
+        const realClose = fh.close.bind(fh)
+        return Object.assign(fh, {
+          writeFile: async () => {
+            throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+          },
+          close: async () => {
+            closed = true
+            return realClose()
+          },
+        })
+      }
+      return fh
+    },
+  )
+  syncBuiltinESMExports()
+  try {
+    await assert.rejects(
+      withFolderLock(dir, async () => {}),
+      { code: 'ENOSPC' },
+    )
+  } finally {
+    fault.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(closed, true, 'file handle closed')
+  assert.equal(existsSync(join(dir, '.culm', 'lock')), false, 'lock removed')
+  let ran = false
+  await withFolderLock(dir, async () => {
+    ran = true
+  })
+  assert.equal(ran, true)
+})
+
+test('a stale takeover never displaces a fresh successor lock or lets two writers overlap', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-lock-'))
+  made.push(dir)
+  const culm = join(dir, '.culm')
+  const lockPath = join(culm, 'lock')
+  await mkdir(culm, { recursive: true })
+  // stale lock left by a dead process
+  const dead = JSON.stringify({ pid: 999_999_999, time: 0, token: 'dead' })
+  await writeFile(lockPath, dead)
+  utimesSync(lockPath, new Date(0), new Date(0))
+
+  // Pause contender B right after it checks stat(lockPath) on the stale lock, then let successor C replace the lock
+  // with a fresh active lock and contend with D while B resumes takeover: B must not remove C's active lock.
+  let bSawStale!: () => void
+  const sawStale = new Promise<void>(r => (bSawStale = r))
+  let resumeB!: () => void
+  const letBContinue = new Promise<void>(r => (resumeB = r))
+  let intercepted = false
+  const realStat = fsp.stat
+  const statHook = mock.method(
+    fsp,
+    'stat',
+    async (...a: Parameters<typeof realStat>) => {
+      const res = await realStat(...a)
+      if (!intercepted && String(a[0]) === lockPath) {
+        intercepted = true
+        bSawStale()
+        await letBContinue
+      }
+      return res
+    },
+  )
+  syncBuiltinESMExports()
+  const log: string[] = []
+  let releaseC!: () => void
+  const holdC = new Promise<void>(r => (releaseC = r))
+  let cEntered!: () => void
+  const cIn = new Promise<void>(r => (cEntered = r))
+  try {
+    const b = withFolderLock(dir, async () => {
+      log.push('b in')
+      await new Promise(r => setTimeout(r, 20))
+      log.push('b out')
+    })
+    await sawStale
+    // Simulate stale lock cleared and acquired freshly by C before B enters takeover
+    await rm(lockPath, { force: true })
+    const c = withFolderLock(dir, async () => {
+      log.push('c in')
+      cEntered()
+      await holdC
+      log.push('c out')
+    })
+    await cIn
+    // Now resume B and also start D while C still holds the lock
+    resumeB()
+    const d = withFolderLock(dir, async () => {
+      log.push('d in')
+      await new Promise(r => setTimeout(r, 10))
+      log.push('d out')
+    })
+    await new Promise(r => setTimeout(r, 80))
+    // While C holds the lock, neither B nor D may have entered
+    assert.deepEqual(log, ['c in'])
+    releaseC()
+    await Promise.all([b, c, d])
+  } finally {
+    statHook.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(log.length, 6, log.join())
+  for (let i = 0; i < log.length; i += 2)
+    assert.equal(log[i]!.split(' ')[0], log[i + 1]!.split(' ')[0], log.join())
+})
+
+test('valid-JSON damaged journals are left in place by recovery and head() so journalDamaged detects them', async () => {
+  for (const text of ['{}', '[]', '{"paths":"a"}', '"x"', '123']) {
+    const { dir, registry, store } = await open(two())
+    const r0 = (await headOf(store)).revision
+    const r1 = await apply(store, registry, req(r0, 'k1', [set('t1', 'V1')]))
+    assert.ok(r1.ok)
+    await writeFile(journalFile(dir), text)
+    // opening a new store runs recover() -> undo(); head() also runs recover()
+    const again = await fileStore(dir, registry)
+    await again.head(SITE)
+    assert.equal(
+      existsSync(journalFile(dir)),
+      true,
+      `journal kept for ${text}`,
+    )
+    assert.equal(
+      await journalDamaged(dir),
+      true,
+      `journalDamaged true for ${text}`,
+    )
+  }
+})
+
+test('journalDamaged treats non-ENOENT read errors (EISDIR, EACCES) as damaged', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-journal-err-'))
+  made.push(dir)
+  await mkdir(journalFile(dir), { recursive: true })
+  assert.equal(await journalDamaged(dir), true, 'EISDIR is damaged')
+  await rm(journalFile(dir), { recursive: true, force: true })
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    await writeFile(journalFile(dir), '{"paths":[]}')
+    await chmod(journalFile(dir), 0o000)
+    try {
+      assert.equal(await journalDamaged(dir), true, 'EACCES is damaged')
+    } finally {
+      await chmod(journalFile(dir), 0o644)
+    }
+  }
+})
