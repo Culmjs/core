@@ -356,7 +356,8 @@ export function createRegistry({
       throw new Error(`Plug-in "${plugin}": ${why}`)
     }
     if (!Array.isArray(field)) return refuse('its allow must be a list.')
-    return field.map(x => {
+    const out: PluginAllow[] = []
+    for (const x of field as unknown[]) {
       if (!isObj(x)) return refuse('an allow entry must be an object.')
       if (Object.keys(x).some(k => !['rule', 'block', 'part'].includes(k)))
         return refuse('an allow entry may hold only rule, block and part.')
@@ -383,12 +384,13 @@ export function createRegistry({
         return refuse(`allow "${rule}" names a part, which needs a block.`)
       if (part !== undefined && !part.trim())
         return refuse(`allow "${rule}" part must not be empty.`)
-      return {
+      out.push({
         rule: rule as PluginAllow['rule'],
         ...(block !== undefined && { block }),
         ...(part !== undefined && { part }),
-      }
-    })
+      })
+    }
+    return out
   }
 
   return {
