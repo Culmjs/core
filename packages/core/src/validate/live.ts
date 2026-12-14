@@ -1,6 +1,7 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
 import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
 import { UNSAFE_FIELDS, isNum, isObj } from '../document/rules.ts'
+import { templateIndex } from '../document/tree.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
   add,
@@ -527,12 +528,13 @@ export function checkComposedLive(
               )
           }
         })
+      const tpl = list ? w.children?.[templateIndex(w)] : undefined
       for (const k of w.children ?? [])
         go(k, {
           repeat: around.repeat || w.repeat !== undefined,
           list: around.list || list,
-          // the last child of a live list is the row it copies
-          row: around.row || (list && k === w.children!.at(-1)),
+          // the repeated child of a live list is the row it copies
+          row: around.row || k === tpl,
           form,
         })
     }
