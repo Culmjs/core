@@ -222,19 +222,16 @@ export function mountSurface(
         setFontSheet(false)
         fontSheet.replaceSync(f)
         // verify every parsed rule is CSSFontFaceRule (type 5) with safe src URLs before adopting onto the outer document
-        if (
-          [...(fontSheet.cssRules ?? [])].some(
-            r =>
-              r.type !== 5 ||
-              !fontUrlsOk(
-                (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
-              ),
-          )
-        ) {
-          fontSheet.replaceSync('')
-          fontText = ''
-          no('a font rule', 'fonts')
-        }
+        for (const r of fontSheet.cssRules ?? [])
+          if (
+            r.type !== 5 ||
+            !fontUrlsOk(
+              (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
+            )
+          ) {
+            fontSheet.replaceSync((fontText = ''))
+            badFont()
+          }
         fontText = f
       }
       setFontSheet(!!fontText)
@@ -281,19 +278,6 @@ export function mountSurface(
       )
       // the script asks `closest` only while it sets up; no override stays on an element the page can see
       for (const e of hooked) delete (e as { closest?: unknown }).closest
-      // a patch may remove the runtime-selected tab while kept siblings retain tabindex="-1": ensure each tablist keeps a tab stop
-      const tl = '[role="tablist"]'
-      for (const l of root.querySelectorAll(tl)) {
-        const ts = [...l.querySelectorAll('[role="tab"]')].filter(
-          t =>
-            t.closest(tl) === l &&
-            !(t as HTMLButtonElement).disabled &&
-            attr(t, 'aria-disabled') !== 'true' &&
-            t.getClientRects?.().length !== 0,
-        )
-        if (ts.length && !ts.some(t => attr(t, 'tabindex') === '0'))
-          ts[0]!.setAttribute('tabindex', '0')
-      }
       return true
     },
     destroy() {
@@ -467,15 +451,7 @@ const fontUrlsOk = (s: string) =>
   })
 
 /** `patch.fonts` is adopted on the outer host document, so only `@font-face` rules with safe `src` URLs are allowed. */
-const checkFonts = (f: string) => {
-  if (
-    f &&
-    (!/^\s*(?:@font-face\s*\{[^{}]*\}\s*)*$/i.test(f) ||
-      f.includes('\\') ||
-      !fontUrlsOk(f))
-  )
-    no('a font rule', 'fonts')
-}
+const badFont = () => no('a font rule', 'fonts')
 
 /** Throws an Error whose message starts "The patch " when `p` is not a patch or holds a tag, attribute name or address outside the lists. */
 export function checkPatch(p: unknown): asserts p is Patch {
@@ -492,7 +468,12 @@ export function checkPatch(p: unknown): asserts p is Patch {
     !plain(p.nodes)
   )
     bad('is malformed')
-  if ((p as Patch).fonts) checkFonts((p as Patch).fonts!)
+  const f = (p as Patch).fonts
+  if (
+    f &&
+    (!/^\s*(?:@font-face\s*\{[^{}\\]*\}\s*)*$/i.test(f) || !fontUrlsOk(f))
+  )
+    badFont()
   try {
     for (const e of Object.values((p as Patch).nodes)) checkElement(e)
   } catch (e) {

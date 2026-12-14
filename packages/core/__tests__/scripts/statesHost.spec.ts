@@ -13,6 +13,8 @@ class El {
   attrs = new Map<string, string>()
   ls = new Map<string, Fn[]>()
   calls: string[] = []
+  disabled = false
+  visible = true
   constructor(
     public parent?: El,
     a: Record<string, string> = {},
@@ -20,8 +22,16 @@ class El {
     for (const k in a) this.attrs.set(k, a[k])
     All.push(this)
   }
+  getClientRects() {
+    return this.visible ? [{}] : []
+  }
+  contains(other: El | null | undefined): boolean {
+    for (let x: El | undefined = other ?? undefined; x; x = x.parent)
+      if (x === this) return true
+    return false
+  }
   querySelectorAll(sel: string) {
-    return All.filter(e => e.matches(sel) && inside(e, this))
+    return All.filter(e => El.prototype.matches.call(e, sel) && inside(e, this))
   }
   getAttribute(k: string) {
     return this.attrs.get(k) ?? null
@@ -37,7 +47,7 @@ class El {
     if (!/^\[[\w-]+(=[\w-]+)?\]$/.test(sel)) throw new SyntaxError(sel)
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- a DOM stub walks its own parent chain
     for (let e: El | undefined = this; e; e = e.parent)
-      if (e.matches(sel)) return e
+      if (El.prototype.matches.call(e, sel)) return e
     return null
   }
   matches(sel: string) {
@@ -76,6 +86,9 @@ function run(
     times?: number
     rtl?: boolean
     noStyle?: boolean
+    href?: string
+    protocol?: string
+    HTMLFormElement?: unknown
   } = {},
 ) {
   const byId = new Map<string, El>()
@@ -83,7 +96,11 @@ function run(
   let cb: (e: unknown[]) => void = () => {}
   const w: Record<string, unknown> = {
     matchMedia: () => ({ matches: !!o.reduce }),
-    location: { href: 'https://x.test/here' },
+    location: {
+      href: o.href ?? 'https://x.test/here',
+      ...(o.protocol !== undefined ? { protocol: o.protocol } : {}),
+    },
+    ...(o.HTMLFormElement ? { HTMLFormElement: o.HTMLFormElement } : {}),
     getComputedStyle: o.noStyle
       ? undefined
       : () => ({ direction: o.rtl ? 'rtl' : 'ltr' }),
@@ -97,7 +114,8 @@ function run(
   }
   const d = {
     _P: undefined as ((h: El, k: string, v: string) => void) | undefined,
-    querySelectorAll: (s: string) => els.filter(e => e.matches(s)),
+    querySelectorAll: (s: string) =>
+      els.filter(e => El.prototype.matches.call(e, s)),
     getElementById: (id: string) => byId.get(id) ?? null,
   }
   for (let i = 0; i < (o.times ?? 1); i++)
@@ -473,7 +491,12 @@ function keyTabs(o: { rtl?: boolean; noStyle?: boolean } = {}) {
   const press = (
     t: El,
     key: string,
-    mods: { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {},
+    mods: {
+      altKey?: boolean
+      ctrlKey?: boolean
+      metaKey?: boolean
+      shiftKey?: boolean
+    } = {},
   ) => {
     let stopped = 0
     t.fire('keydown', { key, ...mods, preventDefault: () => stopped++ })
@@ -607,4 +630,177 @@ test('a tab that also has a hover entry gets one key handler', () => {
   assert.equal(t1.ls.get('keydown')?.length, 1)
   t1.fire('keydown', { key: 'ArrowRight', preventDefault() {} })
   assert.deepEqual(t2.calls, ['focus', 'click'])
+})
+
+test('goTo allows file: only when the page itself is on file:', () => {
+  // On https:, file: is refused
+  const onWeb = new El(undefined, {
+    'data-s-on': 'click:goTo:file%3A%2F%2F%2Fetc%2Fpasswd',
+  })
+  const rWeb = run([onWeb], {
+    href: 'https://x.test/here',
+    protocol: 'https:',
+  })
+  onWeb.fire('click')
+  assert.equal(
+    (rWeb.w.location as { href: string }).href,
+    'https://x.test/here',
+  )
+
+  // On file:, file: is allowed
+  const onFile = new El(undefined, {
+    'data-s-on': 'click:goTo:file%3A%2F%2F%2FUsers%2Fa%2Fabout.html',
+  })
+  const rFile = run([onFile], {
+    href: 'file:///Users/a/index.html',
+    protocol: 'file:',
+  })
+  onFile.fire('click')
+  assert.equal(
+    (rFile.w.location as { href: string }).href,
+    'file:///Users/a/about.html',
+  )
+})
+
+test('tablist navigation and fallback tab stop skip hidden and disabled tabs, and Shift modifiers are left to the browser', () => {
+  const p = keyTabs()
+  // Hide tab 0 and disable tab 1; tab 2 is the only visible enabled tab? Wait: hide tab 1 and disable tab 0?
+  // Let's test skipping hidden middle tab and disabled tab
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const list = new El(holder, { role: 'tablist' })
+  const tHidden = new El(list, {
+    role: 'tab',
+    'aria-selected': 'false',
+    tabindex: '-1',
+    'data-s-on': 'click:set:tab:h',
+  })
+  tHidden.visible = false
+  const tA = new El(list, {
+    role: 'tab',
+    'aria-selected': 'true',
+    tabindex: '0',
+    'data-s-on': 'click:set:tab:a',
+  })
+  const tDis = new El(list, {
+    role: 'tab',
+    'aria-selected': 'false',
+    tabindex: '-1',
+    'data-s-on': 'click:set:tab:d',
+  })
+  tDis.disabled = true
+  const tAriaDis = new El(list, {
+    role: 'tab',
+    'aria-selected': 'false',
+    'aria-disabled': 'true',
+    tabindex: '-1',
+    'data-s-on': 'click:set:tab:ad',
+  })
+  const tB = new El(list, {
+    role: 'tab',
+    'aria-selected': 'false',
+    tabindex: '-1',
+    'data-s-on': 'click:set:tab:b',
+  })
+  const r = run([tHidden, tA, tDis, tAriaDis, tB])
+  // ArrowRight from tA skips tDis and tAriaDis to land on tB
+  tA.fire('keydown', { key: 'ArrowRight', preventDefault() {} })
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
+  assert.deepEqual(tB.calls, ['focus', 'click'])
+  assert.deepEqual(tDis.calls, [])
+  assert.deepEqual(tAriaDis.calls, [])
+  // Home skips tHidden and lands on tA
+  tB.fire('keydown', { key: 'Home', preventDefault() {} })
+  assert.equal(holder.getAttribute('data-s-tab'), 'a')
+  assert.deepEqual(tHidden.calls, [])
+  // Fallback tab stop when state matches hidden tab or none goes to first visible enabled tab (tA), not tHidden
+  r.d._P!(holder, 'data-s-tab', 'h')
+  assert.equal(tHidden.getAttribute('tabindex'), '-1')
+  assert.equal(tA.getAttribute('tabindex'), '0')
+  assert.equal(tB.getAttribute('tabindex'), '-1')
+  // Shift modifier is left to the browser
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+    assert.equal(p.press(p.ts[0], key, { shiftKey: true }), 0, `Shift+${key}`)
+  }
+  assert.equal(p.holder.getAttribute('data-s-tab'), 'a')
+})
+
+test('Escape honors defaultPrevented, stops propagation for nested disclosures, and focuses the invoking or visible toggle', () => {
+  // Multi-toggle disclosure: focuses the invoking toggle (b), and falls back to visible toggle (a) if b becomes hidden
+  const { holder, a, b } = disclosure()
+  run([a, b])
+  assert.equal(
+    holder.ls.get('keydown')?.length,
+    1,
+    'one Escape handler per holder/state',
+  )
+  b.fire('click')
+  let stopped = 0
+  holder.fire('keydown', {
+    key: 'Escape',
+    defaultPrevented: true,
+    stopPropagation: () => stopped++,
+  })
+  assert.equal(
+    holder.getAttribute('data-s-menu'),
+    'on',
+    'defaultPrevented Escape is ignored',
+  )
+  assert.equal(stopped, 0)
+  holder.fire('keydown', {
+    key: 'Escape',
+    stopPropagation: () => stopped++,
+  })
+  assert.equal(holder.getAttribute('data-s-menu'), 'off')
+  assert.equal(stopped, 1)
+  assert.deepEqual(b.calls, ['focus'])
+  assert.deepEqual(a.calls, [])
+  // Open via b, then hide b before Escape: falls back to visible toggle a
+  b.fire('click')
+  b.visible = false
+  holder.fire('keydown', { key: 'Escape', stopPropagation() {} })
+  assert.equal(holder.getAttribute('data-s-menu'), 'off')
+  assert.deepEqual(a.calls, ['focus'])
+})
+
+test('hover focusout ignores focus moving to a descendant inside the trigger element', () => {
+  const holder = new El(undefined, { 'data-s-tip': 'off' })
+  const wrap = new El(holder, { 'data-s-on': 'hover:set:tip:on' })
+  const child = new El(wrap)
+  const outside = new El(holder)
+  run([wrap])
+  wrap.fire('focusin')
+  assert.equal(holder.getAttribute('data-s-tip'), 'on')
+  // Moving focus to a child inside wrap keeps the hover state active
+  wrap.fire('focusout', { type: 'focusout', relatedTarget: child })
+  assert.equal(holder.getAttribute('data-s-tip'), 'on')
+  // Moving focus outside wrap undoes it
+  wrap.fire('focusout', { type: 'focusout', relatedTarget: outside })
+  assert.equal(holder.getAttribute('data-s-tip'), 'off')
+})
+
+test('named controls clobbering HTMLFormElement methods do not break state triggers or holders on forms', () => {
+  class FormEl extends El {}
+  const decoy = new El()
+  const form = new FormEl(undefined, {
+    'data-s-sent': 'off',
+    'data-s-on': 'submit:set:sent:on',
+  })
+  for (const k of [
+    'getAttribute',
+    'setAttribute',
+    'closest',
+    'querySelectorAll',
+    'addEventListener',
+    'contains',
+    'scrollIntoView',
+    'focus',
+  ])
+    Object.defineProperty(form, k, { value: decoy, configurable: true })
+  const afterHolder = new El(undefined, { 'data-s-tab': 'a' })
+  const afterBtn = new El(afterHolder, { 'data-s-on': 'click:set:tab:b' })
+  run([form, afterBtn], { HTMLFormElement: FormEl })
+  form.fire('submit', { preventDefault() {} })
+  assert.equal(El.prototype.getAttribute.call(form, 'data-s-sent'), 'on')
+  afterBtn.fire('click')
+  assert.equal(afterHolder.getAttribute('data-s-tab'), 'b')
 })
