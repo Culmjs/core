@@ -12,9 +12,9 @@ type J = any
  * its tag (a site with `consent: "none"`) `go` runs at once. With it (the default) the page holds Culm's cookie prompt (`.s-consent`, hidden), and the loader
  * runs `go` only after the visitor has accepted, at once if the stored choice (`localStorage['culm-consent']`) is `granted`: see `pick` and `paint`. A swap
  * re-runs nothing here but shows the new body's prompt again while there is no choice: GA4, the Pixel, Fathom and Cloudflare count history page views
- * themselves (GTM counts one only if the container has a History Change trigger). On `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` `go` starts nothing
- * (the prompt still works there, so the owner can see it), unless a test has set `window.__culmBeaconLocal`, the one seam the page-view beacon has too.
- * Keep it plain: the minified text must stay at its `vendorsScript` ceiling.
+ * themselves (GTM counts one only if the container has a History Change trigger). On an empty hostname (`file://`), `localhost`, `*.localhost`,
+ * `0.0.0.0`, `127.x` and `::1` / `[::1]` `go` starts nothing (the prompt still works there, so the owner can see it), unless a test has set
+ * `window.__culmBeaconLocal`, the one seam the page-view beacon has too. Keep it plain: the minified text must stay at its `vendorsScript` ceiling.
  */
 export function hostVendors(d: Document, w: Window & typeof globalThis): void {
   const W = w as J,
@@ -78,7 +78,9 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
   const go = () => {
     // a start function is called once per document (Accept, a stored choice or no consent at all), and never on a local address
     if (
-      /^(127\.0\.0\.1|\[::1\]|(.+\.)?localhost)$/.test(w.location.hostname) &&
+      /^(|0\.0\.0\.0|127(\.\d+){3}|\[?::1\]?|(.+\.)?localhost)$/.test(
+        w.location.hostname || '',
+      ) &&
       !W.__culmBeaconLocal
     )
       return
@@ -90,15 +92,17 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
   if (a('consent') != 'ask') return go()
   // The cookie prompt (`.s-consent`, written hidden on every page): shown while the visitor has not chosen. The choice is kept in `localStorage`; storage
   // that throws holds it for this document only, so the prompt asks again after a reload but not on every swap. A `culm:nav` brings a new body with a new hidden prompt.
-  const K = 'culm-consent'
+  const K = 'culm-consent',
+    ok = (v: unknown): v is string => v == 'granted' || v == 'denied'
   let c = '',
-    on = 0
+    on = 0,
+    S: J
   try {
-    c = W.localStorage.getItem(K) || ''
+    S = W.localStorage
+    c = S.getItem(K) || ''
   } catch {
     /* no storage: no choice */
   }
-  if (c != 'granted' && c != 'denied') c = ''
   const run = () => {
     if (!on) {
       on = 1
@@ -108,16 +112,15 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
   // while the bar shows, the root keeps its height free below the page and scrolls a focused element in above the bar, not under it (WCAG 2.4.11)
   const pad = () => {
     const b = d.querySelector('.s-consent') as HTMLElement | null,
-      v = b && !b.hidden ? b.offsetHeight + 'px' : '',
       r = d.documentElement.style
-    r.paddingBottom = r.scrollPaddingBottom = v
+    r.paddingBottom = r.scrollPaddingBottom =
+      b && !b.hidden ? b.offsetHeight + 'px' : ''
   }
   const paint = () => {
     const b = d.querySelector('.s-consent') as HTMLElement | null,
-      m = d.querySelector('main') as HTMLElement | null
-    if (!b) return
-    const f = b.contains(d.activeElement)
-    b.hidden = !!c
+      m = d.querySelector('main') as HTMLElement | null,
+      f = b && b.contains(d.activeElement)
+    if (b) b.hidden = !!c
     pad()
     // a closed prompt must not leave focus on nothing: it goes to the page, as after a swap
     if (f && c && m) {
@@ -125,23 +128,30 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
       m.focus({ preventScroll: true })
     }
   }
-  const pick = (v: string) => {
+  const pick = (v: string, save?: number) => {
     c = v
-    try {
-      if (v) W.localStorage.setItem(K, v)
-      else W.localStorage.removeItem(K)
-    } catch {
-      /* held for this document */
-    }
+    if (save)
+      try {
+        if (v) S.setItem(K, v)
+        else S.removeItem(K)
+      } catch {
+        /* held for this document */
+      }
     // vendors that already ran cannot be stopped: withdrawing consent loads the page again without them
     if (v == 'denied' && on) return w.location.reload()
     if (v == 'granted') run()
     paint()
   }
-  if (c == 'granted') run()
-  paint()
+  pick(ok(c) ? c : '')
   d.addEventListener('culm:nav', paint)
   w.addEventListener('resize', pad)
+  const F = d.fonts
+  if (F && F.ready) F.ready.then(pad, () => 0)
+  w.addEventListener('storage', (e: J) => {
+    const a = e.storageArea
+    if ((a && S && a != S) || (e.key != null && e.key != K)) return
+    pick(ok(e.newValue) ? e.newValue : '')
+  })
   // the prompt's own buttons, and a link to #culm-consent anywhere on the site: the visitor's way to change their mind
   d.addEventListener('click', (e: J) => {
     const t =
@@ -149,9 +159,9 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
         e.target.closest('[data-culm-consent],a[href="#culm-consent"]'),
       v = t && t.getAttribute('data-culm-consent')
     if (!t) return
-    if (v) return pick(v)
+    if (v != null) return ok(v) && pick(v, 1)
     e.preventDefault()
-    pick('')
+    pick('', 1)
     const first = d.querySelector('.s-consent button') as HTMLElement | null
     if (first) first.focus()
   })
