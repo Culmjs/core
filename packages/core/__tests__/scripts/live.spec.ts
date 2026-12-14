@@ -1099,3 +1099,20 @@ test('named controls clobbering HTMLFormElement methods and isConnected do not b
   await r.tick(20000)
   assert.equal(r.calls.length, 3)
 })
+
+test('keep: "view" non-zero numeric initial value initializes intact instead of being clobbered to 0', () => {
+  const show = new El('span', { 'data-v-text': 'page' })
+  const ul = list({
+    source: 'items',
+    load: 'view',
+    rows: 'rows',
+    send: { page: { value: 'page' } },
+  })
+  const base = cfg()
+  const c = { ...base, v: { ...base.v, page: ['number', 42, 'view'] } }
+  const r = rig({ config: c, html: [show, ul] })
+  assert.equal(r.culm().get('page'), 42)
+  assert.equal(r.html.getAttribute('data-v-page'), '42')
+  assert.equal(show.text, '42')
+  assert.equal(r.calls[0]!.url, 'https://api.test/items?page=42')
+})
