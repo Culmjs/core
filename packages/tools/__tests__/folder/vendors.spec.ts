@@ -83,6 +83,21 @@ test('the notice names each vendor, its origins and the claim that no longer hol
   )
 })
 
+test('consent "none" adds one sentence: visitors in the EU may need to give consent first, and this site has set consent to "none"; "ask" and a default add nothing', () => {
+  const a = { vendors: { ga4: GA4 }, widenPolicy: true as const }
+  const base = widenedNotice(a, false)!
+  const none = widenedNotice({ ...a, consent: 'none' }, false)!
+  assert.equal(
+    none,
+    `${base} Visitors in the EU may need to give consent before these scripts load, and this site has set consent to "none", so they load at once and Culm asks nobody.`,
+  )
+  assert.equal(none.split('\n').length, 1, 'still one line')
+  assert.equal(widenedNotice({ ...a, consent: 'ask' }, false), base)
+  assert.doesNotMatch(base, /consent/)
+  // no vendor, no notice, whatever consent says
+  assert.equal(widenedNotice({ consent: 'none' }, false), undefined)
+})
+
 test('GTM adds the limits of Ruling 31, Meta adds that its origins are third-party guidance, and GA4 beside GTM lists the Google origins once', () => {
   const gtm = widenedNotice(
     { vendors: { gtm: 'GTM-ABCD123' }, widenPolicy: true },

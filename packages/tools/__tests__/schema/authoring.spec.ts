@@ -73,7 +73,7 @@ test('every valid document fixture of core tests, written out as a page file, pa
   }
 })
 
-test("a language's labels are in the schema: the six known words pass, an unknown, non-text, empty or over-long one fails", () => {
+test("a language's labels are in the schema: the ten known words pass, an unknown, non-text, empty or over-long one fails", () => {
   const ok = check(createRegistry())
   const site = (labels: unknown) => ({
     name: 'S',
@@ -88,6 +88,10 @@ test("a language's labels are in the schema: the six known words pass, an unknow
         languages: 'اللغات',
         breadcrumb: 'مسار التنقل',
         skip: 'انتقل إلى المحتوى',
+        consent: 'ملفات تعريف الارتباط',
+        consentText: 'يستخدم هذا الموقع ملفات من:',
+        accept: 'أقبل',
+        decline: 'أرفض',
       }),
     ).ok,
   )
@@ -96,6 +100,9 @@ test("a language's labels are in the schema: the six known words pass, an unknow
   assert.equal(ok(site({ siteMenu: '' })).ok, false)
   assert.equal(ok(site({ siteMenu: 'x'.repeat(61) })).ok, false)
   assert.equal(ok(site({ siteMenu: 'x'.repeat(60) })).ok, true)
+  assert.equal(ok(site({ consentText: 'x'.repeat(200) })).ok, true)
+  assert.equal(ok(site({ consentText: 'x'.repeat(201) })).ok, false)
+  assert.equal(ok(site({ accept: 'x'.repeat(61) })).ok, false)
 })
 
 test('a misspelt kind fails and the error lists the kinds', async () => {

@@ -37,7 +37,7 @@ export type { VendorName }
  * What culm.json says of analytics, as read: every default is applied here, once. `plausible.api` and `umami.api` are origins, `umami.path`
  * starts with a slash, `consent` is `"ask"` when `vendors` names any (and is left out when it does not name any and the file says nothing).
  * `plausible`, `umami`, `vendors` and `widenPolicy` (only a person's `true`: the opt-in that lets `vendors` widen the site's policy) are core's `Analytics`;
- * `consent` is read here and carried to the compile options as read.
+ * `consent` is core's too (`"ask"`: Culm's cookie prompt, vendors load after Accept; `"none"`: they load at once).
  */
 export type Analytics = PageViews & {
   consent?: 'ask' | 'none'
@@ -101,6 +101,11 @@ export function widenedNotice(
     ...(names.includes('metaPixel')
       ? [
           'Meta publishes no list of origins; the ones listed for metaPixel are third-party guidance.',
+        ]
+      : []),
+    ...(a?.consent === 'none'
+      ? [
+          'Visitors in the EU may need to give consent before these scripts load, and this site has set consent to "none", so they load at once and Culm asks nobody.',
         ]
       : []),
   ].join(' ')

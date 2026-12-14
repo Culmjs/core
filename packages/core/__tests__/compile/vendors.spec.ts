@@ -250,12 +250,12 @@ test('every page loads _culm/vendors.js with its hash and each vendor ID on its 
   )
 })
 
-test('each vendor sets its own attribute and no other', () => {
+test('each vendor sets its own attribute and no other (and the loader is told to ask)', () => {
   for (const name of Object.keys(IDS) as (keyof typeof IDS)[]) {
     const r = compile(vendors(name))
     const tag = vendorsTag(r.files.find(f => f.path === 'index.html')!.content)!
     const set = [...tag.matchAll(/ (data-[a-z0-9-]+)=/g)].map(m => m[1])
-    assert.deepEqual(set, [ATTR[name]], name)
+    assert.deepEqual(set, [ATTR[name], 'data-consent'], name)
     assert.deepEqual(r.manifest.policy, { widened: [name] })
   }
 })
@@ -379,4 +379,199 @@ test('core refuses what it cannot write: vendors without widenPolicy, an ID off 
   assert.deepEqual(none, compile())
   const empty = compile({ vendors: {}, widenPolicy: true })
   assert.deepEqual(empty, compile())
+})
+
+// ---- consent (Ruling 29) ----
+
+const prompt = (html: string) =>
+  /<section class="s-consent"[^>]*>.*?<\/section>/s.exec(html)?.[0]
+
+test('consent "ask" (and no word at all) writes the prompt on every page: a hidden, named region first in the site, the words, the vendors by name, and two native buttons', () => {
+  for (const consent of [undefined, 'ask' as const]) {
+    const r = compile({
+      ...vendors('ga4', 'metaPixel'),
+      ...(consent && { consent }),
+    })
+    assert.deepEqual(r.problems, [])
+    for (const f of r.files.filter(f => f.path.endsWith('.html'))) {
+      const box = prompt(f.content)!
+      assert.ok(box, f.path)
+      assert.equal(f.content.split('s-consent"').length, 2, 'one prompt')
+      assert.match(
+        box,
+        /^<section class="s-consent" aria-label="Cookie choice" hidden>/,
+      )
+      assert.ok(box.includes('analytics cookies'), box)
+      assert.ok(box.includes('Google Analytics 4, Meta Pixel'), box)
+      assert.ok(
+        box.includes(
+          '<button type="button" data-culm-consent="granted">Accept</button>',
+        ),
+        box,
+      )
+      assert.ok(
+        box.includes(
+          '<button type="button" data-culm-consent="denied">Decline</button>',
+        ),
+        box,
+      )
+      // the first thing in the site, so a keyboard visitor meets it before the page
+      assert.match(
+        f.content,
+        /<div class="s-site[^"]*">\s*<section class="s-consent"/,
+      )
+      assert.ok(vendorsTag(f.content)!.includes(' data-consent="ask"'), f.path)
+    }
+  }
+})
+
+test('consent "none" writes no prompt, no rule and no mark: the loader starts the vendors at once', () => {
+  const r = compile({ ...vendors('ga4'), consent: 'none' })
+  assert.deepEqual(r.problems, [])
+  for (const f of r.files.filter(f => f.path.endsWith('.html'))) {
+    assert.ok(!f.content.includes('s-consent'), f.path)
+    assert.ok(!vendorsTag(f.content)!.includes('data-consent'), f.path)
+  }
+  // the loader is the same file either way
+  assert.equal(
+    r.files.find(f => f.path === '_culm/vendors.js')!.content,
+    VENDORS_SCRIPT,
+  )
+})
+
+test('a page without vendors is byte-identical whatever consent says, and the editing canvas and the measured page carry no prompt', () => {
+  const base = compile()
+  for (const analytics of [
+    { consent: 'ask' as const },
+    { consent: 'none' as const },
+    { vendors: {}, widenPolicy: true as const, consent: 'ask' as const },
+  ])
+    assert.deepEqual(compile(analytics), base)
+  for (const mode of ['edit', 'measure'] as const) {
+    const r = compilePage(site(), 'home', {
+      registry,
+      mode,
+      analytics: vendors('ga4'),
+    })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    assert.ok(!r.html.includes('s-consent'), mode)
+  }
+})
+
+test("the prompt's rule is written only on a page that has the prompt, and is not counted against the css limit", () => {
+  const withPrompt = compilePage(site(), 'home', {
+    registry,
+    mode: 'live',
+    analytics: vendors('ga4'),
+  })
+  const without = compilePage(site(), 'home', {
+    registry,
+    mode: 'live',
+    analytics: { ...vendors('ga4'), consent: 'none' },
+  })
+  assert.ok(withPrompt.ok && without.ok)
+  const css = (html: string) => /<style>(.*?)<\/style>/s.exec(html)![1]!
+  assert.ok(css(withPrompt.html).includes(':where(.s-consent)'))
+  assert.ok(!css(without.html).includes('s-consent'))
+  // the rule lets `hidden` win and gives the buttons the page's own colours
+  assert.match(css(withPrompt.html), /\.s-consent\[hidden\]\{display:none\}/)
+  const exempt = withPrompt.stats.styleExempt ?? 0
+  assert.ok(exempt > 0)
+  assert.equal(
+    withPrompt.stats.styleBytes - exempt,
+    without.stats.styleBytes - (without.stats.styleExempt ?? 0),
+    'the page pays the same for its own css',
+  )
+})
+
+test("the prompt's words are the page's language's labels, else English", () => {
+  const AR = {
+    consent: 'اختيار ملفات تعريف الارتباط',
+    consentText: 'يود هذا الموقع استخدام ملفات تعريف الارتباط من:',
+    accept: 'أقبل',
+    decline: 'أرفض',
+  }
+  const doc = twoPages([text('a', 'Home')], [text('b', 'About')], {
+    languages: [{ code: 'en' }, { code: 'ar', dir: 'rtl', labels: AR }],
+  })
+  const ar = compilePage(doc, 'home', {
+    registry,
+    mode: 'live',
+    lang: 'ar',
+    analytics: vendors('fathom'),
+  })
+  assert.ok(ar.ok, JSON.stringify(!ar.ok && ar.problems))
+  const box = prompt(ar.html)!
+  assert.ok(box.includes(`aria-label="${AR.consent}"`), box)
+  assert.ok(box.includes(AR.consentText), box)
+  assert.ok(box.includes(`>${AR.accept}</button>`), box)
+  assert.ok(box.includes(`>${AR.decline}</button>`), box)
+  assert.ok(!/Accept|Decline|Cookie choice|analytics cookies/.test(box), box)
+  // the vendor's own name is not translated
+  assert.ok(box.includes('Fathom'), box)
+  // a language with part of the words keeps English for the rest
+  const half = {
+    ...doc,
+    languages: [{ code: 'fr', labels: { accept: 'Accepter' } }],
+  }
+  const fr = compilePage(half, 'home', {
+    registry,
+    mode: 'live',
+    lang: 'fr',
+    analytics: vendors('fathom'),
+  })
+  assert.ok(fr.ok)
+  assert.ok(prompt(fr.html)!.includes('>Accepter</button>'))
+  assert.ok(prompt(fr.html)!.includes('>Decline</button>'))
+})
+
+test('a consent that is neither "ask" nor "none" is refused', () => {
+  for (const consent of ['yes', true, 1, null])
+    for (const analytics of [{ consent }, { ...vendors('ga4'), consent }]) {
+      const r = compileSite(site(), {
+        registry,
+        links,
+        analytics: analytics as unknown as Analytics,
+      })
+      assert.deepEqual(r.files, [], String(consent))
+      assert.ok(
+        r.problems.some(
+          p => p.path === 'analytics.consent' && p.code === 'INVALID_DOCUMENT',
+        ),
+        JSON.stringify(r.problems),
+      )
+    }
+})
+
+test('a link to #culm-consent reaches the page as written: the one way a site puts a "change my choice" control on a page', () => {
+  const doc = site()
+  doc.header.children = [
+    {
+      id: 'again',
+      kind: 'button',
+      name: 'again',
+      slot: {},
+      props: { label: 'Cookie choice', link: { url: '#culm-consent' } },
+    },
+  ]
+  const r = compilePage(doc, 'home', {
+    registry,
+    mode: 'live',
+    analytics: vendors('ga4'),
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(r.html, /<a [^>]*href="#culm-consent"[^>]*>Cookie choice<\/a>/)
+})
+
+test("the prompt is not in a page's Markdown twin: it is hidden markup, not content", () => {
+  const r = compileSite(
+    site(),
+    { registry, links, analytics: vendors('ga4') },
+    { llms: true },
+  )
+  assert.deepEqual(r.problems, [])
+  const twins = r.files.filter(f => f.path.endsWith('.md'))
+  assert.equal(twins.length, 2)
+  for (const f of twins)
+    assert.doesNotMatch(f.content, /cookie|Accept|Decline/i, f.path)
 })

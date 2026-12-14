@@ -908,6 +908,11 @@ export type Language = {
     languages?: string
     breadcrumb?: string
     skip?: string
+    /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
+    consent?: string
+    consentText?: string
+    accept?: string
+    decline?: string
   }
 }
 

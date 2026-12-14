@@ -136,6 +136,10 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   languages: true,
   breadcrumb: true,
   skip: true,
+  consent: true,
+  consentText: true,
+  accept: true,
+  decline: true,
 })
 export const COMPONENT_KEYS = fieldsOf<Component>({
   id: true,
@@ -437,11 +441,13 @@ export function checkDocument(
             (!isObj(labels) ||
               Object.entries(labels).some(
                 ([k, w]) =>
-                  !LABEL_KEYS.has(k) || textBad(w) || (w as string).length > 60,
+                  !LABEL_KEYS.has(k) ||
+                  textBad(w) ||
+                  (w as string).length > (k === 'consentText' ? 200 : 60),
               ))
           )
             bad(
-              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters, and only siteMenu, footerMenu, menu, languages, breadcrumb and skip are known.",
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, consent, consentText, accept and decline are known.",
               `${at}.labels`,
             )
         }

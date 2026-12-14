@@ -179,7 +179,7 @@ test('INVALID_DOCUMENT: name, header, footer, components, fonts, look, styles an
 
 test("a language's labels are checked", () => {
   const msg =
-    "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters, and only siteMenu, footerMenu, menu, languages, breadcrumb and skip are known."
+    "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, consent, consentText, accept and decline are known."
   const run = (labels: unknown) =>
     validateSite(
       { ...base(), languages: [{ code: 'ar', dir: 'rtl', labels }] },
@@ -204,6 +204,10 @@ test("a language's labels are checked", () => {
   }
   assert.deepEqual(run({}), [])
   assert.deepEqual(run({ siteMenu: 'a'.repeat(60) }), [])
+  // the cookie prompt's sentence is longer than a menu word, in French or German too
+  assert.deepEqual(run({ consentText: 'a'.repeat(200) }), [])
+  assert.equal(run({ consentText: 'a'.repeat(201) }).length, 1)
+  assert.equal(run({ accept: 'a'.repeat(61) }).length, 1)
   assert.deepEqual(
     run({
       siteMenu: 'قائمة الموقع',
@@ -212,6 +216,10 @@ test("a language's labels are checked", () => {
       languages: 'اللغات',
       breadcrumb: 'مسار التنقل',
       skip: 'انتقل إلى المحتوى',
+      consent: 'ملفات تعريف الارتباط',
+      consentText: 'يستخدم هذا الموقع ملفات من:',
+      accept: 'أقبل',
+      decline: 'أرفض',
     }),
     [],
   )

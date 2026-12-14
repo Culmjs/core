@@ -116,7 +116,7 @@ export const UI = {
 /** A word of the markup in the page's language: the language's own label, else the English one. */
 export const labelOf = (
   ctx: Pick<ElementCtx, 'doc' | 'lang'>,
-  key: keyof NonNullable<Language['labels']>,
+  key: keyof typeof UI & keyof NonNullable<Language['labels']>,
 ): string =>
   ctx.doc.languages?.find(l => l.code === ctx.lang)?.labels?.[key] ?? UI[key]
 

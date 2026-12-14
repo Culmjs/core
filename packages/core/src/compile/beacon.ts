@@ -16,6 +16,11 @@ export type Analytics = {
   vendors?: Partial<Record<VendorName, string>>
   /** The person's explicit opt-in to what `vendors` widens. */
   widenPolicy?: true
+  /**
+   * What the page does before a vendor script loads: `"ask"` (the default when `vendors` names any) writes Culm's cookie prompt and loads the vendors
+   * only after the visitor accepts; `"none"` loads them at once. Plausible and Umami never wait.
+   */
+  consent?: 'ask' | 'none'
 }
 
 /** The settings on the beacon's script tag, and the origins `connect-src` opens to; both empty when nothing here needs the beacon. */

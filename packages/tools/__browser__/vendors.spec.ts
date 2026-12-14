@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { extname } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import {
@@ -45,6 +46,13 @@ function site(): SiteDocument {
     go('lhome', 'Home', '/'),
     go('labout', 'About', '/about'),
     go('lteam', 'Team', '/team'),
+    {
+      id: 'again',
+      kind: 'button',
+      name: 'again',
+      slot: {},
+      props: { label: 'Cookie choice', link: { url: '#culm-consent' } },
+    },
   ]
   doc.pages.push(
     pageOf('about', '/about', 'About', 'About page'),
@@ -72,11 +80,21 @@ const IDS = {
  * vendor URL answered by a stub here: nothing reaches the network. Each stub records that it ran and what it was given; the Google tag's stub also
  * tries what a hostile or confused vendor script would: it inserts a second script from its own host, and it injects an inline script.
  */
-async function open(t: TestContext, analytics: Analytics, at = ORIGIN + '/') {
+async function open(
+  t: TestContext,
+  analytics: Analytics,
+  at = ORIGIN + '/',
+  breakStorage = false,
+) {
   const built = compileSite(site(), { registry, links, analytics })
   assert.deepEqual(built.problems, [])
   const files = new Map(built.files.map(f => [f.path, f.content]))
-  const header = policyHeader(built)
+  // a browser that refuses a page its storage (cookies off, a sandboxed frame) throws when the page reads `localStorage`: a hashed inline script says so first
+  const broken = `Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})`
+  const hash = `'sha256-${createHash('sha256').update(broken).digest('base64')}'`
+  const header = breakStorage
+    ? policyHeader(built).replace('script-src ', `script-src ${hash} `)
+    : policyHeader(built)
   const served: string[] = []
   const b = await openBrowser({ executable: process.env.CULM_CHROME })
   assert.ok(b.ok, JSON.stringify(b))
@@ -94,8 +112,10 @@ async function open(t: TestContext, analytics: Analytics, at = ORIGIN + '/') {
     if (u.origin === new URL(at).origin) {
       let path = u.pathname
       if (path.endsWith('/')) path += 'index.html'
-      const body = files.get(path.slice(1))
+      let body = files.get(path.slice(1))
       if (body === undefined) return undefined
+      if (breakStorage && path.endsWith('.html'))
+        body = body.replace('<head>', `<head><script>${broken}</script>`)
       return {
         type: MIME[extname(path)] ?? 'text/html',
         body,
@@ -169,6 +189,7 @@ test('GA4 under the real policy: the vendor script loads beside the hashes, the 
   const { p, served, built } = await open(t, {
     vendors: { ga4: IDS.ga4 },
     widenPolicy: true,
+    consent: 'none',
   })
   // the policy: hashes, then exactly the Google host
   assert.match(
@@ -220,6 +241,7 @@ test('every vendor starts once from its documented script, with its own settings
   const { p, served } = await open(t, {
     vendors: IDS,
     widenPolicy: true,
+    consent: 'none',
   })
   await until(
     p,
@@ -281,18 +303,249 @@ test('every vendor starts once from its documented script, with its own settings
   )
 })
 
-test('on a local address no vendor starts', async t => {
-  const { p, served } = await open(
-    t,
-    { vendors: { fathom: IDS.fathom }, widenPolicy: true },
-    'http://localhost:4173/',
+test('on a local address no vendor starts, with or without the prompt', async t => {
+  for (const consent of ['none', 'ask'] as const) {
+    const { p, served } = await open(
+      t,
+      { vendors: { fathom: IDS.fathom }, widenPolicy: true, consent },
+      'http://localhost:4173/',
+    )
+    await sleep(300)
+    // the loader is on the page, and it started nothing
+    assert.equal(
+      await p.evaluate(`!!document.querySelector('script[src$="vendors.js"]')`),
+      true,
+    )
+    if (consent === 'ask') {
+      // the owner sees the prompt while building, and Accept starts nothing here
+      assert.equal(await shown(p), true)
+      await p.evaluate(
+        `document.querySelector('[data-culm-consent=granted]').click()`,
+      )
+      assert.equal(await shown(p), false)
+    }
+    await sleep(300)
+    assert.equal(await p.evaluate(`window.__ran===undefined`), true, consent)
+    assert.ok(!served.some(u => u.includes('usefathom')), consent)
+  }
+})
+
+// ---- consent (Ruling 29) ----
+
+const GA = {
+  vendors: { ga4: IDS.ga4, fathom: IDS.fathom },
+  widenPolicy: true as const,
+}
+/** Whether the consent prompt is on the page and drawn, in the document now. */
+const shown = (p: Page) =>
+  p.evaluate<boolean>(
+    `(()=>{const b=document.querySelector('.s-consent');return !!b&&!b.hidden&&b.getBoundingClientRect().height>0})()`,
   )
-  await sleep(500)
-  // the loader is on the page, and it started nothing
-  assert.equal(
-    await p.evaluate(`!!document.querySelector('script[src$="vendors.js"]')`),
-    true,
+const boxes = (p: Page) =>
+  p.evaluate<number>(`document.querySelectorAll('.s-consent').length`)
+const accept = (p: Page) =>
+  p.evaluate(`document.querySelector('[data-culm-consent=granted]').click()`)
+const decline = (p: Page) =>
+  p.evaluate(`document.querySelector('[data-culm-consent=denied]').click()`)
+const vendorRequests = (served: string[]) =>
+  served.filter(u => !u.startsWith(ORIGIN))
+/** The pages' words, to wait for a swap. */
+const page = (copy: string) =>
+  `document.querySelector('main')?.textContent.includes(${JSON.stringify(copy)})`
+const swapTo = async (p: Page, href: string, copy: string) => {
+  await p.evaluate(
+    `window.__same=1;document.querySelector('a[href="${href}"]').click()`,
   )
+  await until(p, page(copy))
+  assert.equal(await p.evaluate(`window.__same===1`), true, 'it was a swap')
+}
+
+test('consent ask: nothing from a vendor loads before Accept; Accept loads each vendor once; the choice survives a swap and a reload', async t => {
+  const { p, served } = await open(t, GA)
+  await sleep(400)
+  assert.equal(await shown(p), true, 'the prompt is drawn')
+  assert.equal(await boxes(p), 1)
+  assert.deepEqual(vendorRequests(served), [], 'nothing before the choice')
   assert.equal(await p.evaluate(`window.__ran===undefined`), true)
-  assert.ok(!served.some(u => u.includes('usefathom')))
+  // the prompt is a named region
+  assert.deepEqual(await p.names('region'), ['Cookie choice'])
+  // a swap with no choice shows the prompt again, in the new page, and still loads nothing
+  await swapTo(p, '/about/', 'About page')
+  assert.equal(await boxes(p), 1)
+  assert.equal(await shown(p), true, 'the new body shows its prompt')
+  assert.deepEqual(vendorRequests(served), [])
+
+  await accept(p)
+  await until(p, `window.__ran&&window.__ran.second&&window.__ran.fathom`)
+  assert.equal(await shown(p), false, 'Accept hides the prompt')
+  await sleep(300)
+  assert.deepEqual(await ran(p), { gtag: 1, second: 1, fathom: 1 })
+  assert.equal(
+    await p.evaluate(`localStorage.getItem('culm-consent')`),
+    'granted',
+  )
+  const after = vendorRequests(served).length
+  // a swap: no prompt, no second start
+  await swapTo(p, '/team/', 'Team page')
+  assert.equal(await shown(p), false)
+  await sleep(250)
+  assert.equal(vendorRequests(served).length, after)
+  assert.deepEqual(await ran(p), { gtag: 1, second: 1, fathom: 1 })
+  // a reload: the stored choice starts the vendors once, with no prompt
+  assert.ok((await p.goto(ORIGIN + '/', 10000)).ok)
+  await until(p, `window.__ran&&window.__ran.second&&window.__ran.fathom`)
+  await sleep(300)
+  assert.equal(await shown(p), false)
+  assert.deepEqual(await ran(p), { gtag: 1, second: 1, fathom: 1 })
+})
+
+test('consent ask: Decline loads nothing, hides the prompt, and holds across a swap and a reload', async t => {
+  const { p, served } = await open(t, GA)
+  await decline(p)
+  assert.equal(await shown(p), false)
+  assert.equal(
+    await p.evaluate(`localStorage.getItem('culm-consent')`),
+    'denied',
+  )
+  await swapTo(p, '/about/', 'About page')
+  assert.equal(await shown(p), false)
+  assert.ok((await p.goto(ORIGIN + '/', 10000)).ok)
+  await sleep(400)
+  assert.equal(await shown(p), false)
+  assert.deepEqual(vendorRequests(served), [])
+  assert.equal(await p.evaluate(`window.__ran===undefined`), true)
+})
+
+test('consent ask: a visitor changes their mind with a link to #culm-consent, as easily as they chose', async t => {
+  const { p, served } = await open(t, GA)
+  await decline(p)
+  assert.ok((await p.goto(ORIGIN + '/', 10000)).ok)
+  assert.equal(await shown(p), false)
+  // the site's own "Cookie choice" button, a link to #culm-consent: it reopens the prompt on this page and puts the keyboard in it
+  await p.evaluate(`document.querySelector('a[href="#culm-consent"]').click()`)
+  assert.equal(await shown(p), true)
+  assert.equal(
+    await p.evaluate(`location.hash`),
+    '',
+    'the address does not change',
+  )
+  assert.equal(await p.evaluate(`document.activeElement.textContent`), 'Accept')
+  assert.equal(await p.evaluate(`localStorage.getItem('culm-consent')`), null)
+  await accept(p)
+  await until(p, `window.__ran&&window.__ran.second&&window.__ran.fathom`)
+  assert.deepEqual(await ran(p), { gtag: 1, second: 1, fathom: 1 })
+  // and the other way: withdrawing after vendors ran reloads the page, so none of them runs on
+  const before = vendorRequests(served).length
+  await p.evaluate(
+    `window.__stay=1;document.querySelector('a[href="#culm-consent"]').click()`,
+  )
+  assert.equal(await shown(p), true)
+  await decline(p)
+  await until(p, `window.__stay===undefined&&document.readyState==='complete'`)
+  await sleep(400)
+  assert.equal(await shown(p), false)
+  assert.equal(
+    await p.evaluate(`window.__ran===undefined`),
+    true,
+    'a fresh page ran nothing',
+  )
+  assert.equal(vendorRequests(served).length, before)
+  assert.equal(
+    await p.evaluate(`localStorage.getItem('culm-consent')`),
+    'denied',
+  )
+})
+
+test('consent ask: Tab reaches Accept then Decline, Enter on Accept starts the vendors, and focus goes to the page when the prompt closes', async t => {
+  const { p } = await open(t, GA)
+  await sleep(300)
+  await p.tab()
+  assert.equal(await p.evaluate(`document.activeElement.textContent`), 'Accept')
+  await p.tab()
+  assert.equal(
+    await p.evaluate(`document.activeElement.textContent`),
+    'Decline',
+  )
+  // a tall page, scrolled: closing the prompt moves focus to the page without moving the page
+  await p.evaluate(
+    `document.querySelector('main').style.minHeight='3000px';window.scrollTo(0,400)`,
+  )
+  // Enter on Accept (its own button, so a key press clicks it)
+  await p.evaluate(
+    `document.querySelector('[data-culm-consent=granted]').focus()`,
+  )
+  await p.key('Enter', true)
+  await p.key('Enter', false)
+  await until(p, `window.__ran&&window.__ran.second&&window.__ran.fathom`)
+  assert.equal(await shown(p), false)
+  assert.equal(await p.evaluate(`document.activeElement.tagName`), 'MAIN')
+  assert.equal(await p.evaluate(`window.scrollY`), 400, 'the page did not jump')
+})
+
+test('consent ask: Space on Decline closes the prompt, moves focus to the page and loads nothing', async t => {
+  const { p, served } = await open(t, GA)
+  await sleep(300)
+  await p.evaluate(
+    `document.querySelector('[data-culm-consent=denied]').focus()`,
+  )
+  await p.key(' ', true)
+  await p.key(' ', false)
+  assert.equal(await shown(p), false)
+  assert.equal(await p.evaluate(`document.activeElement.tagName`), 'MAIN')
+  await sleep(300)
+  assert.deepEqual(vendorRequests(served), [])
+  assert.equal(
+    await p.evaluate(`localStorage.getItem('culm-consent')`),
+    'denied',
+  )
+})
+
+test('consent ask: storage that throws still shows the prompt, Accept still starts the vendors once for this page, and a reload asks again', async t => {
+  const { p, served } = await open(t, GA, ORIGIN + '/', true)
+  await sleep(300)
+  assert.equal(await shown(p), true)
+  assert.deepEqual(vendorRequests(served), [])
+  await swapTo(p, '/about/', 'About page')
+  assert.equal(await shown(p), true)
+  await accept(p)
+  await until(p, `window.__ran&&window.__ran.second&&window.__ran.fathom`)
+  // the choice is held for this page: a swap does not ask again, and nothing starts twice
+  await swapTo(p, '/team/', 'Team page')
+  assert.equal(await shown(p), false)
+  await sleep(250)
+  assert.deepEqual(await ran(p), { gtag: 1, second: 1, fathom: 1 })
+  assert.ok((await p.goto(ORIGIN + '/', 10000)).ok)
+  await sleep(300)
+  assert.equal(await shown(p), true, 'nothing was stored, so it asks again')
+})
+
+test('consent none: the vendors start at once, and no prompt is on the page', async t => {
+  const { p } = await open(t, { ...GA, consent: 'none' })
+  await until(p, `window.__ran&&window.__ran.second&&window.__ran.fathom`)
+  assert.equal(await boxes(p), 0)
+  assert.deepEqual(await ran(p), { gtag: 1, second: 1, fathom: 1 })
+  assert.equal(await p.evaluate(`localStorage.getItem('culm-consent')`), null)
+})
+
+test('consent ask never gates Plausible: its page view goes out before any choice and again after Decline, and no vendor script is asked for', async t => {
+  const { p, served } = await open(t, {
+    ...GA,
+    plausible: { domain: 'example.com', api: 'https://plausible.io' },
+  })
+  const counted = () =>
+    served.filter(u => u.startsWith('https://plausible.io/api/event')).length
+  const waitFor = async (n: number) => {
+    for (let i = 0; i < 250 && counted() < n; i++) await sleep(20)
+    assert.ok(counted() >= n, `${counted()} page views, wanted ${n}`)
+  }
+  await waitFor(1)
+  assert.equal(await shown(p), true, 'the prompt is still waiting for a choice')
+  await decline(p)
+  await swapTo(p, '/about/', 'About page')
+  await waitFor(2)
+  assert.deepEqual(
+    vendorRequests(served).filter(u => !u.startsWith('https://plausible.io/')),
+    [],
+    'only the beacon went out',
+  )
 })

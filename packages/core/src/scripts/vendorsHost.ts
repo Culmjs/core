@@ -8,9 +8,12 @@ type J = any
  * own `<script>` tag, so no inline script text is needed (an inline script of a host would turn page swaps off): `data-ga4`, `data-gtm`,
  * `data-meta-pixel`, `data-fathom` and `data-cloudflare`, each holding the vendor's ID, which core has checked against the row of `VENDORS`.
  * Each vendor has one start function that writes the vendor's documented bootstrap (`dataLayer` and `gtag`, `fbq`) and inserts the vendor's own
- * `<script>`, from the host `script-src` lists for it. The start functions are called together by the one line at the end, which is where a consent
- * check goes. A swap re-runs nothing here: GA4, the Pixel, Fathom and Cloudflare count history page views themselves (GTM counts one only if the container has a History Change trigger). On `localhost`, `127.0.0.1`,
- * `[::1]` and `*.localhost` it starts nothing, unless a test has set `window.__culmBeaconLocal`, the one seam the page-view beacon has too.
+ * `<script>`, from the host `script-src` lists for it. The start functions are called together by `go`, once per document. Without `data-consent="ask"` on
+ * its tag (a site with `consent: "none"`) `go` runs at once. With it (the default) the page holds Culm's cookie prompt (`.s-consent`, hidden), and the loader
+ * runs `go` only after the visitor has accepted, at once if the stored choice (`localStorage['culm-consent']`) is `granted`: see `pick` and `paint`. A swap
+ * re-runs nothing here but shows the new body's prompt again while there is no choice: GA4, the Pixel, Fathom and Cloudflare count history page views
+ * themselves (GTM counts one only if the container has a History Change trigger). On `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` `go` starts nothing
+ * (the prompt still works there, so the owner can see it), unless a test has set `window.__culmBeaconLocal`, the one seam the page-view beacon has too.
  * Keep it plain: the minified text must stay at its `vendorsScript` ceiling.
  */
 export function hostVendors(d: Document, w: Window & typeof globalThis): void {
@@ -72,14 +75,75 @@ export function hostVendors(d: Document, w: Window & typeof globalThis): void {
       fathom,
       cloudflare,
     }
-  if (
-    /^(127\.0\.0\.1|\[::1\]|(.+\.)?localhost)$/.test(w.location.hostname) &&
-    !W.__culmBeaconLocal
-  )
-    return
-  // the consent check goes in front of this loop
-  for (const k in start) {
-    const id = a(k)
-    if (id) start[k]!(id)
+  const go = () => {
+    // a start function is called once per document (Accept, a stored choice or no consent at all), and never on a local address
+    if (
+      /^(127\.0\.0\.1|\[::1\]|(.+\.)?localhost)$/.test(w.location.hostname) &&
+      !W.__culmBeaconLocal
+    )
+      return
+    for (const k in start) {
+      const id = a(k)
+      if (id) start[k]!(id)
+    }
   }
+  if (a('consent') != 'ask') return go()
+  // The cookie prompt (`.s-consent`, written hidden on every page): shown while the visitor has not chosen. The choice is kept in `localStorage`; storage
+  // that throws holds it for this document only, so the prompt asks again after a reload but not on every swap. A `culm:nav` brings a new body with a new hidden prompt.
+  const K = 'culm-consent'
+  let c = '',
+    on = 0
+  try {
+    c = W.localStorage.getItem(K) || ''
+  } catch {
+    /* no storage: no choice */
+  }
+  if (c != 'granted' && c != 'denied') c = ''
+  const run = () => {
+    if (!on) {
+      on = 1
+      go()
+    }
+  }
+  const paint = () => {
+    const b = d.querySelector('.s-consent') as HTMLElement | null,
+      m = d.querySelector('main') as HTMLElement | null
+    if (!b) return
+    const f = b.contains(d.activeElement)
+    b.hidden = !!c
+    // a closed prompt must not leave focus on nothing: it goes to the page, as after a swap
+    if (f && c && m) {
+      m.setAttribute('tabindex', '-1')
+      m.focus({ preventScroll: true })
+    }
+  }
+  const pick = (v: string) => {
+    c = v
+    try {
+      if (v) W.localStorage.setItem(K, v)
+      else W.localStorage.removeItem(K)
+    } catch {
+      /* held for this document */
+    }
+    // vendors that already ran cannot be stopped: withdrawing consent loads the page again without them
+    if (v == 'denied' && on) return w.location.reload()
+    if (v == 'granted') run()
+    paint()
+  }
+  if (c == 'granted') run()
+  paint()
+  d.addEventListener('culm:nav', paint)
+  // the prompt's own buttons, and a link to #culm-consent anywhere on the site: the visitor's way to change their mind
+  d.addEventListener('click', (e: J) => {
+    const t =
+        e.target.closest &&
+        e.target.closest('[data-culm-consent],a[href="#culm-consent"]'),
+      v = t && t.getAttribute('data-culm-consent')
+    if (!t) return
+    if (v) return pick(v)
+    e.preventDefault()
+    pick('')
+    const first = d.querySelector('.s-consent button') as HTMLElement | null
+    if (first) first.focus()
+  })
 }

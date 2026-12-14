@@ -16,8 +16,8 @@ const bad = (message: string, path: string): Problem => ({
 })
 
 /**
- * What `analytics` holds that the compiler cannot write into a page; each is a problem at its place. `plausible`, `umami`, `vendors` and
- * `widenPolicy` are read here: a key the folder loader judged and this compile step does not act on yet (`consent`) is carried along and left alone.
+ * What `analytics` holds that the compiler cannot write into a page; each is a problem at its place. `plausible`, `umami`, `vendors`,
+ * `widenPolicy` and `consent` are read here.
  */
 export function analyticsProblems(a: unknown): Problem[] {
   if (a === undefined) return []
@@ -38,7 +38,14 @@ export function analyticsProblems(a: unknown): Problem[] {
             path,
           ),
         ]
-  const { plausible: p, umami: u, vendors: v, widenPolicy: w } = a
+  const { plausible: p, umami: u, vendors: v, widenPolicy: w, consent: c } = a
+  if (c !== undefined && c !== 'ask' && c !== 'none')
+    out.push(
+      bad(
+        'analytics.consent must be "ask" (Culm asks the visitor before a vendor script loads) or "none" (it loads at once).',
+        'analytics.consent',
+      ),
+    )
   if (w !== undefined && typeof w !== 'boolean')
     out.push(
       bad(

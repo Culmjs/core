@@ -70,7 +70,7 @@ import {
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
-import { vendorsOf } from './vendors.ts'
+import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { baseGroups } from './baseGroups.ts'
 import { el, labelOf } from './elementsBase.ts'
 import {
@@ -737,6 +737,19 @@ export function build(
     plans && toolMarks(plans),
     missingMedia,
   )
+  // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of
+  // those pages opens with Culm's cookie prompt (hidden until the loader finds no choice), so a swap never meets a page without one.
+  const vended = vendorsOf(options.analytics)
+  const vendors = mode === 'live' && !p.ids && vended.names.length > 0
+  const asks = vendors && options.analytics?.consent !== 'none'
+  if (asks)
+    site.children = [
+      consentPrompt(
+        vended.names,
+        doc.languages?.find(l => l.code === p.lang)?.labels,
+      ),
+      ...(site.children ?? []),
+    ]
   const motion =
     hasSteps && rendered
       ? motionCss(p.trees, site, rendered, options.registry, p)
@@ -822,9 +835,6 @@ export function build(
   // The page-view beacon: a file every live page of a site with analytics loads, so a swap never meets a page that needs one this page lacks.
   const counted = beaconOf(options.analytics)
   const beacon = mode === 'live' && !p.ids && counted.connect.length > 0
-  // The vendor loader: the same, for the vendor scripts a site opted into.
-  const vended = vendorsOf(options.analytics)
-  const vendors = mode === 'live' && !p.ids && vended.names.length > 0
   // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
   const hasToolEntry = anyElement(site, e => {
     const on = e.attrs?.['data-s-on']
@@ -961,6 +971,8 @@ export function build(
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
     base(every) +
+    // the cookie prompt's rule, on a page that has the prompt (not in the base rules, so the surface client carries none of it)
+    (asks ? CONSENT_CSS : '') +
     // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
     (p.mode === 'live' && shows(p.trees[1], p.mode)
       ? 'html{scroll-padding-top:6em}'
@@ -1031,6 +1043,7 @@ export function build(
         src: `/${VENDORS_PATH}`,
         integrity: VENDORS_INTEGRITY,
         ...vended.attrs,
+        ...(asks ? { 'data-consent': 'ask' } : {}),
       },
       raw: { kind: 'script', content: '' },
     })
@@ -1139,10 +1152,15 @@ export function build(
     : undefined
   // the live build failed where the measured one did not: its problems (the live page's) are what culm build would refuse
   if (twin && !twin.ok) return twin
+  // what Culm adds for the visitor (the skip link, the cookie prompt) and the page's `css` limit does not count
+  const exempt = [SKIP_CSS, CONSENT_CSS].reduce(
+    (n, r) => n + (css.includes(r) ? byteLength(r) : 0),
+    0,
+  )
   const stats: PageStats = {
     bytes: byteLength(html),
     styleBytes: byteLength(css),
-    ...(css.includes(SKIP_CSS) && { styleExempt: byteLength(SKIP_CSS) }),
+    ...(exempt && { styleExempt: exempt }),
     // Preserve the original base joins. The GPU loader pays for its own separator.
     scriptBytes: {
       base: inline.length
