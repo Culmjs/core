@@ -219,22 +219,25 @@ export function mountSurface(
       const next = mergeEntries(p, held)
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
       if (f !== fontText) {
-        setFontSheet(false)
-        fontSheet.replaceSync(f)
-        // verify every parsed rule is CSSFontFaceRule (type 5) with safe src URLs before adopting onto the outer document
-        for (const r of fontSheet.cssRules ?? [])
-          if (
-            r.type !== 5 ||
-            !fontUrlsOk(
-              (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
-            )
-          ) {
-            fontSheet.replaceSync((fontText = ''))
-            badFont()
-          }
-        fontText = f
+        try {
+          setFontSheet(false)
+          fontSheet.replaceSync(f)
+          // verify every parsed rule is CSSFontFaceRule (type 5) with safe src URLs before adopting onto the outer document
+          for (const r of fontSheet.cssRules ?? [])
+            if (
+              r.type !== 5 ||
+              !fontUrlsOk(
+                (r as CSSFontFaceRule).style?.getPropertyValue('src') ?? '',
+              )
+            ) {
+              fontSheet.replaceSync(fontText)
+              badFont()
+            }
+          fontText = f
+        } finally {
+          setFontSheet(!!fontText)
+        }
       }
-      setFontSheet(!!fontText)
       const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
       draw(next)

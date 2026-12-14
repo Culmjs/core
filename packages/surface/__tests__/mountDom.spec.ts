@@ -815,17 +815,32 @@ test('mountSurface verifies parsed fontSheet cssRules before adopting onto outer
     }
     const view = mountSurface(host as any, { onAction: () => {} })
     const fontSheet = sheets[1]!
+    const goodFonts = '@font-face{font-family:a;src:url(/fonts/a.woff2)}'
+
+    // Initial hostile CSSOM rule (before any valid font was mounted) throws, clears fontSheet, and is never adopted
+    assert.throws(
+      () =>
+        view.patch({
+          ...snap(1, { '': el('div') }),
+          fonts: '@font-face{font-family:sneaky-style;src:url(/fonts/a.woff2)}',
+        }),
+      /font rule that is not allowed: fonts/,
+    )
+    assert.equal(fontSheet.text, '')
+    assert.deepEqual(doc.adoptedStyleSheets, [])
+
     // Valid @font-face adopts fontSheet onto doc.adoptedStyleSheets
     assert.equal(
       view.patch({
         ...snap(1, { '': el('div') }),
-        fonts: '@font-face{font-family:a;src:url(/fonts/a.woff2)}',
+        fonts: goodFonts,
       }),
       true,
     )
+    assert.equal(fontSheet.text, goodFonts)
     assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
 
-    // A non-CSSFontFaceRule (type !== 5) throws, clears fontSheet, and is never adopted
+    // A later non-CSSFontFaceRule (type !== 5) throws and preserves the previously valid fontSheet
     assert.throws(
       () =>
         view.patch({
@@ -834,10 +849,10 @@ test('mountSurface verifies parsed fontSheet cssRules before adopting onto outer
         }),
       /font rule that is not allowed: fonts/,
     )
-    assert.equal(fontSheet.text, '')
-    assert.deepEqual(doc.adoptedStyleSheets, [])
+    assert.equal(fontSheet.text, goodFonts)
+    assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
 
-    // A CSSFontFaceRule whose parsed src URL is unsafe throws, clears fontSheet, and is never adopted
+    // A later CSSFontFaceRule with an unsafe src URL throws and preserves the previously valid fontSheet
     assert.throws(
       () =>
         view.patch({
@@ -846,10 +861,10 @@ test('mountSurface verifies parsed fontSheet cssRules before adopting onto outer
         }),
       /font rule that is not allowed: fonts/,
     )
-    assert.equal(fontSheet.text, '')
-    assert.deepEqual(doc.adoptedStyleSheets, [])
+    assert.equal(fontSheet.text, goodFonts)
+    assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
 
-    // Hostile non-@font-face CSS in checkPatch throws before adopting
+    // Hostile non-@font-face CSS in checkPatch throws and preserves the previously valid fontSheet
     assert.throws(
       () =>
         view.patch({
@@ -858,7 +873,8 @@ test('mountSurface verifies parsed fontSheet cssRules before adopting onto outer
         }),
       /font rule that is not allowed: fonts/,
     )
-    assert.deepEqual(doc.adoptedStyleSheets, [])
+    assert.equal(fontSheet.text, goodFonts)
+    assert.deepEqual(doc.adoptedStyleSheets, [fontSheet])
     view.destroy()
   })
 })
