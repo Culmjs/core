@@ -18,7 +18,6 @@ type J = any
  */
 export function hostIslands(d: Document, w: Window & typeof globalThis): void {
   const all = new Map<Element, J>(),
-    frames = new Set<Element>(),
     call = (f: J, ...a: unknown[]) => {
       try {
         return f(...a)
@@ -26,31 +25,35 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
         // an island's own error is its own
       }
     },
+    json = (s: J) => call(JSON.parse, s),
+    q = (s: string) => d.querySelectorAll(s),
     box = (e: Element) => {
       const r = e.getBoundingClientRect()
       return { w: r.width, h: r.height, x: r.left, y: r.top }
     },
     post = (f: J, o: object) =>
-      f.contentWindow.postMessage(Object.assign({ culm: 1 }, o), '*'),
+      call(() =>
+        f.contentWindow.postMessage(Object.assign({ culm: 1 }, o), '*'),
+      ),
     // a frame is told to start (`init`) once it has said hello and is near the screen
     wake = (f: J) => {
       if (!f._h || !f._v || f._i) return
       f._i = 1
-      const c = call(JSON.parse, f.getAttribute('data-f-c')) || {},
+      const c = json(f.getAttribute('data-f-c')) || {},
         b = box(f),
-        site = d.querySelector && d.querySelector('.s-site'),
-        cls = (site && site.getAttribute('class')) || '',
-        dark =
-          /\bs-scheme-dark\b/.test(cls) ||
-          (!/\bs-scheme-light\b/.test(cls) &&
-            !!(
-              w.matchMedia &&
-              w.matchMedia('(prefers-color-scheme:dark)').matches
-            ))
-      call(post, f, {
+        s = q('.s-site')[0],
+        k = /\bs-scheme-(dark|light)\b/.exec(
+          (s && s.getAttribute('class')) as J,
+        ),
+        mm = w.matchMedia
+      post(f, {
         t: 'init',
         settings: c.s,
-        look: c.d && dark ? c.d : c.l,
+        look:
+          c.d &&
+          (k ? k[1] < 'l' : mm && mm('(prefers-color-scheme:dark)').matches)
+            ? c.d
+            : c.l,
         size: { w: b.w, h: b.h },
       })
     },
@@ -58,14 +61,13 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       es =>
         es.forEach((e: J) => {
           const f = e.target
-          if (f.dataset.f) {
+          if (f.getAttribute('data-f')) {
             f._v = e.isIntersecting
             return wake(f)
           }
           const s = all.get(f)
           if (!s) return
-          s.z.visible = e.isIntersecting
-          if (s.z.visible && s.t == 'visible') go(f, s)
+          if ((s.z.visible = e.isIntersecting) && s.t == 'visible') go(f, s)
           s.v.forEach((fn: J) => call(fn, s.z))
         }),
       { rootMargin: '200px' },
@@ -75,8 +77,8 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
         const f = e.target,
           s = all.get(f),
           b = box(f)
-        if (f.dataset.f)
-          return f._i && call(post, f, { t: 'size', size: { w: b.w, h: b.h } })
+        if (f.getAttribute('data-f'))
+          return f._i && post(f, { t: 'size', size: { w: b.w, h: b.h } })
         if (s && (b.w != s.z.w || b.h != s.z.h)) {
           Object.assign(s.z, b)
           s.r.forEach((f: J) => call(f, s.z))
@@ -117,26 +119,20 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
         .catch(() => 0)
     },
     sweep = () => {
+      const watch = (e: Element, s: J) => (
+        all.set(e, s),
+        io.observe(e),
+        ro.observe(e)
+      )
       all.forEach((s, e) => {
         if (e.isConnected) return
         all.delete(e)
         io.unobserve(e)
         ro.unobserve(e)
-        if (typeof s.c == 'function') call(s.c)
+        if (s) call(s.c)
       })
-      frames.forEach(f => {
-        if (f.isConnected) return
-        frames.delete(f)
-        io.unobserve(f)
-        ro.unobserve(f)
-      })
-      d.querySelectorAll('iframe[data-f]').forEach(f => {
-        if (frames.has(f)) return
-        frames.add(f)
-        io.observe(f)
-        ro.observe(f)
-      })
-      d.querySelectorAll('[data-i]').forEach(e => {
+      q('iframe[data-f]').forEach(f => all.has(f) || watch(f, 0))
+      q('[data-i]').forEach(e => {
         if (all.has(e)) return
         const a = (n: string) => e.getAttribute('data-i-' + n),
           s: J = {
@@ -144,20 +140,18 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
             t: a('load'),
             s: (a('src') || '').split(' '),
             u: a('keep') == null,
-            k: call(JSON.parse, a('c') || '{}') || {},
+            k: json(a('c')) || {},
             z: { visible: false },
             v: [],
             r: [],
-          }
-        all.set(e, s)
-        io.observe(e)
-        ro.observe(e)
-        if (s.t == 'now') go(e, s)
-        else if (s.t == 'idle')
-          (w.requestIdleCallback || w.setTimeout)(() => go(e, s))
+          },
+          run = () => go(e, s)
+        watch(e, s)
+        if (s.t == 'now') run()
+        else if (s.t == 'idle') (w.requestIdleCallback || w.setTimeout)(run)
         else if (s.t == 'interact')
           ['pointerover', 'pointerdown', 'keydown', 'focusin'].forEach(t =>
-            e.addEventListener(t, () => go(e, s), { once: true }),
+            e.addEventListener(t, run, { once: true }),
           )
       })
     }
@@ -165,13 +159,14 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
   // iframe's own `data-f`, never anything the message says; a source is answered only if the page's grant table (`g` of `culm-live`) lists it for that island, and then at most once a second.
   w.addEventListener('message', (e: MessageEvent) => {
     const m = e.data,
+      // sandboxed `srcdoc` frames always have the opaque origin `'null'`
       f: J =
+        e.origin == 'null' &&
+        m &&
+        m.culm === 1 &&
         e.source &&
-        [...d.querySelectorAll('iframe[data-f]')].find(
-          (x: J) => x.contentWindow === e.source,
-        )
-    // sandboxed `srcdoc` frames always have the opaque origin `'null'`
-    if (!f || e.origin !== 'null' || !m || m.culm !== 1) return
+        [...q('iframe[data-f]')].find((x: J) => x.contentWindow === e.source)
+    if (!f) return
     const k = Object.keys(m).sort().join()
     if (m.t == 'height' && k == 'culm,h,t' && typeof m.h == 'number') {
       f._h = 1
@@ -184,30 +179,30 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       typeof m.id == 'number' &&
       typeof m.source == 'string'
     ) {
-      const g = call(
-          JSON.parse,
-          (d.getElementById('culm-live') || {}).textContent,
-        ),
+      const g = json(((d.getElementById('culm-live') || 0) as J).textContent),
         id0 = f.getAttribute('data-f'),
         l = g && g.g && Object.hasOwn(g.g, id0) && g.g[id0],
         c = (w as J).__culm,
         // a frame asks for a source again only a second after the last answer, and never while one is in flight (the rest are err)
-        q: J = f._q || (f._q = Object.create(null)),
+        q0: J = f._q || (f._q = Object.create(null)),
         n = m.source,
-        ok =
-          f._i &&
-          c &&
-          Array.isArray(l) &&
-          l.includes(n) &&
-          Date.now() - (q[n] || 0) >= 1000,
-        done = () => ok && (q[n] = Date.now())
-      if (ok) q[n] = 1 / 0
-      ;(ok ? c.load(n) : Promise.reject(0)).then(
+        now = Date.now,
+        err = () => post(f, { t: 'err', id: m.id })
+      if (!(
+        f._i &&
+        c &&
+        Array.isArray(l) &&
+        l.includes(n) &&
+        now() - (q0[n] || 0) >= 1e3
+      ))
+        return err()
+      q0[n] = 1 / 0
+      c.load(n).then(
         (rows: unknown) => (
-          done(),
-          call(post, f, { t: 'rows', id: m.id, rows })
+          (q0[n] = now()),
+          post(f, { t: 'rows', id: m.id, rows })
         ),
-        () => (done(), call(post, f, { t: 'err', id: m.id })),
+        () => ((q0[n] = now()), err()),
       )
     }
   })
