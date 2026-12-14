@@ -257,6 +257,37 @@ test('rows_are_a_template: a bound link and image, and a repeat.max, are marks o
   assert.deepEqual(attr(r.html, 'data-l-max'), ['5'])
 })
 
+test('a live-row image with bind.src and no fallback src keeps its width, height and link', () => {
+  const row = node('row', 'column', [
+    {
+      id: 'pic',
+      kind: 'image',
+      name: 'pic',
+      slot: {},
+      props: {
+        alt: 'Cover',
+        width: 320,
+        height: 180,
+        link: { url: 'https://example.com' },
+      },
+      bind: { src: { from: 'item', field: 'title' } },
+    },
+  ])
+  const list: Node = {
+    ...projectsList(),
+    repeat: { source: 'projects', max: 5 },
+    children: [row],
+    live: { source: 'items', load: 'view' },
+  }
+  const r = compile(withApp([list]))
+  const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  assert.match(
+    tpl,
+    /<a href="https:\/\/example\.com"[^>]*style="display:contents"><img [^>]*data-l-src="title"[^>]*alt="Cover"[^>]*width="320"[^>]*height="180"><\/a>/,
+  )
+  assert.ok(!/<img [^>]* src=/.test(tpl))
+})
+
 test('every row binding is marked in the template or refused by validation', () => {
   let marked = 0
   for (const [kind, spec] of Object.entries(KINDS))

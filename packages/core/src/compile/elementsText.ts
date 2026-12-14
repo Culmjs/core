@@ -184,10 +184,9 @@ export function textElement(b: Build): HtmlNode | null {
             ? p.src
             : undefined
           : fileOf(b, p.assetId)
-      // a row's picture: the script sets `src` from the answer
-      if (!src && ctx.mode === 'live' && attrs['data-l-src'] !== undefined)
-        return { tag: 'img', attrs: { ...attrs, alt: str(p.alt) } }
-      if (!src) {
+      // a row's picture: the script sets `src` from the answer, keeping its size and link
+      const liveSrc = ctx.mode === 'live' && attrs['data-l-src'] !== undefined
+      if (!src && !liveSrc) {
         if (typeof p.fallback === 'string' && p.fallback)
           return el(
             'span',
@@ -204,7 +203,7 @@ export function textElement(b: Build): HtmlNode | null {
         tag: 'img',
         attrs: {
           ...attrs,
-          src,
+          ...(src ? { src } : {}),
           alt: str(p.alt),
           ...(typeof p.width === 'number' && Number.isFinite(p.width)
             ? { width: Math.round(p.width) }
