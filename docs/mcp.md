@@ -425,7 +425,7 @@ So a repair cannot fix a clipped title by removing it, hiding it or shrinking it
 - `setLiveSources` that changes or removes a source that a grant names (rule `grants`). Other sources stay open to the agent;
 - `restore` that changes any of these: backends or origins, the secret bindings, the grants, or the definition of a granted source. A restore changes them as surely as the operations do.
 
-**The cookie prompt's words.** `setSite` with `languages` that changes any language's `consent`, `consentText`, `accept` or `decline` label, and a `restore` that does, are refused (rule `consent`): the words of the prompt are set by a person, by hand in `site.json` outside the agent. A folder build prompts in the first language, so putting first a language with other prompt words, or with none, is refused too. The other labels, such as `skip`, stay open.
+**The cookie prompt's words.** `setSite` with `languages` that changes any language's `consent`, `consentText`, `accept` or `decline` label, and a `restore` that does, are refused (rule `consent`): the words of the prompt are set by a person, by hand in `site.json` outside the agent. A folder build prompts in the first language, so putting another language first is refused whenever it changes the first language's prompt words (including replacing a labelled first language with an unlabelled one). The other labels, such as `skip`, stay open.
 
 An agent can still write live nodes, ordinary values, and sources that no grant and no package binding names, and it can set `navigation`. Those are the project's own content.
 
