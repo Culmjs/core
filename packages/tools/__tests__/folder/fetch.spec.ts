@@ -1208,7 +1208,12 @@ test('EPERM when the folder is absent still throws', async () => {
   const restore = eperm(join(dir, 'fonts/roboto-slab'), async () => {})
   try {
     const r = await fetchFor(dir, doc, set(slab()), o)
-    assert.ok(!r.ok && /EPERM/.test(JSON.stringify(r)), JSON.stringify(r))
+    assert.ok(
+      !r.ok &&
+        /FETCH_FAILED/.test(JSON.stringify(r)) &&
+        /EPERM/.test(JSON.stringify(r)),
+      JSON.stringify(r),
+    )
   } finally {
     restore()
   }

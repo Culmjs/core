@@ -1,11 +1,12 @@
 import type { Node, Problem } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
+import { TOGGLE } from './surface.ts'
 import { add, addComposed, type Ctx, type Tree, type Which } from './common.ts'
 
 /**
  * What a published page cannot honour, refused at the edit rather than dropped when it is written. Site-only (`SITE`), so these sentences
- * never reach a surface's client: a top block's show condition, and what a live list's row, which the page script copies and fills, cannot realise.
+ * never reach a surface's client (but for the menu toggle's, which a surface refuses in the same words, `surface.toggle`): a top block's show condition, a menu's `toggle` where the menu does not fold on phone, and what a live list's row, which the page script copies and fills, cannot realise.
  */
 const UC = 'UNSUPPORTED_CAPABILITY'
 const WHO: Record<Which, string> = {
@@ -37,8 +38,6 @@ const rowTrigger = (verb: string) =>
   `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
 const rowBind = (k: string) =>
   `This block binds "${k}" to a field of the row, but a live list fills only a button's label and link, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
-const TOGGLE =
-  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
 const valueBind = (k: string) =>
   `This block reads a site value into "${k}", but the page sets it once when it loads and never updates it. Bind the words of a paragraph instead, which the page keeps current, or remove the binding.`
 

@@ -7,6 +7,7 @@ import { plan } from '../../src/ops/index.ts'
 import { createRegistry } from '../../src/registry/index.ts'
 import type { Registry } from '../../src/registry/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
+import { checkedCore } from '../../src/validate/validate.ts'
 import { stylesOf } from '../../src/style/siteStyles.ts'
 import { surfaceProblems } from '../../src/validate/surface.ts'
 import { counter, registryWith } from '../islandKit.ts'
@@ -801,6 +802,33 @@ test('a menu in a row needs a row key', () => {
     ['POLICY_VIOLATION', IL, 'l'],
   ])
   assert.deepEqual(found(surfaceDoc(list('tasks', [menu])), profile), [])
+})
+
+test('a surface menu with toggle that does not fold on phone is refused; one that folds passes', () => {
+  const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'menu'] }
+  const menu = (props: object) =>
+    surfaceDoc(n('m', 'menu', { props: { which: 'menu', ...props } }))
+  // a surface's own path runs no site checks (the client carries none), so the surface rule is what refuses it there
+  const client = (doc: unknown) =>
+    checkedCore(doc, surfaceRegistry(), profile, undefined).problems
+  for (const props of [{ as: 'dropdown', toggle: 'box' }, { toggle: 'icon' }])
+    assert.deepEqual(
+      client(menu(props)).map(p => [p.code, p.rule, p.nodeId, p.message]),
+      [
+        [
+          'POLICY_VIOLATION',
+          'surface.toggle',
+          'm',
+          'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.',
+        ],
+      ],
+      JSON.stringify(props),
+    )
+  for (const props of [
+    { as: 'dropdown', foldOn: 'phone', toggle: 'box' },
+    { as: 'dropdown' },
+  ])
+    assert.deepEqual(client(menu(props)), [], JSON.stringify(props))
 })
 
 test('a marked node may not sit where it may not be drawn', () => {
