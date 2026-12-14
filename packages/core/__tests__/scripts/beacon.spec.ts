@@ -20,7 +20,7 @@ function rig(
 ) {
   const sent: Sent[] = []
   const ls = new Map<string, Fn[]>()
-  const place = { path: '/', search: '' }
+  const place = { path: '/', search: '', hash: '' }
   const d = {
     title: 'Home',
     referrer: 'https://ref.example/',
@@ -42,8 +42,11 @@ function rig(
       get search() {
         return place.search
       },
+      get hash() {
+        return place.hash
+      },
       get href() {
-        return `https://${o.host ?? 'example.com'}${place.path}${place.search}`
+        return `https://${o.host ?? 'example.com'}${place.path}${place.search}${place.hash}`
       },
     },
     navigator: { language: 'sv-SE' },
@@ -60,9 +63,10 @@ function rig(
   return {
     sent,
     /** A swap: the page's place and title are the new page's, then the event. */
-    nav: (path: string, title: string, search = '') => {
+    nav: (path: string, title: string, search = '', hash = '') => {
       place.path = path
       place.search = search
+      place.hash = hash
       d.title = title
       ls.get('culm:nav')?.forEach(f => f())
     },
@@ -86,6 +90,7 @@ test('Plausible: one page view on load, as text/plain JSON to its endpoint, kept
   assert.equal(s!.url, 'https://plausible.io/api/event')
   assert.equal(s!.init.method, 'POST')
   assert.equal(s!.init.keepalive, true)
+  assert.equal(s!.init.credentials, 'omit')
   assert.deepEqual(s!.init.headers, { 'content-type': 'text/plain' })
   assert.deepEqual(body(s!), {
     name: 'pageview',
@@ -100,6 +105,7 @@ test('Umami: one page view on load, as JSON, with the fields its API reads', () 
   assert.equal(r.sent.length, 1)
   const [s] = r.sent
   assert.equal(s!.url, 'https://gateway.umami.is/api/send')
+  assert.equal(s!.init.credentials, 'omit')
   assert.deepEqual(s!.init.headers, { 'content-type': 'application/json' })
   assert.deepEqual(body(s!), {
     type: 'event',
@@ -118,7 +124,7 @@ test('Umami: one page view on load, as JSON, with the fields its API reads', () 
 test('one more page view for each culm:nav, with the new address and title, and the page left is the referrer', () => {
   const r = rig({ ...PLAUSIBLE, ...UMAMI })
   assert.equal(r.sent.length, 2)
-  r.nav('/about/', 'About · Ada', '?a=1')
+  r.nav('/about/', 'About · Ada', '?a=1', '#secret-fragment')
   assert.equal(r.sent.length, 4)
   const [p, u] = r.sent.slice(2)
   assert.equal(p!.url, 'https://plausible.io/api/event')
@@ -134,30 +140,42 @@ test('one more page view for each culm:nav, with the new address and title, and 
   assert.equal(body(u!).payload.referrer, 'https://example.com/')
   r.nav('/', 'Home · Ada')
   assert.equal(r.sent.length, 6)
+  // SPA referrer strips #hash on both Plausible and Umami
   assert.equal(body(r.sent[4]!).referrer, 'https://example.com/about/?a=1')
+  assert.equal(
+    body(r.sent[5]!).payload.referrer,
+    'https://example.com/about/?a=1',
+  )
 })
 
-test('it does nothing on localhost, 127.0.0.1 and *.localhost, not even a listener, unless a test sets the seam', () => {
+test('it does nothing on file://, localhost, 0.0.0.0, 127.x, ::1 and *.localhost, not even a listener, unless a test sets the seam', () => {
   for (const host of [
+    '',
     'localhost',
+    '0.0.0.0',
     '127.0.0.1',
+    '127.0.0.2',
+    '127.0.0.10',
+    '127.255.255.254',
+    '::1',
     '[::1]',
     'site.localhost',
     'a.b.localhost',
   ]) {
     const r = rig({ ...PLAUSIBLE, ...UMAMI }, { host })
-    assert.deepEqual(r.sent, [], host)
-    assert.deepEqual(r.listens, [], host)
+    assert.deepEqual(r.sent, [], host || '(empty)')
+    assert.deepEqual(r.listens, [], host || '(empty)')
     r.nav('/x/', 'X')
-    assert.deepEqual(r.sent, [], host)
+    assert.deepEqual(r.sent, [], host || '(empty)')
     const seamed = rig(PLAUSIBLE, { host, seam: true })
-    assert.equal(seamed.sent.length, 1, `${host} with the seam`)
+    assert.equal(seamed.sent.length, 1, `${host || '(empty)'} with the seam`)
   }
   // a host that only looks like one is counted
   for (const host of [
     'notlocalhost',
     'localhost.evil.com',
-    '127.0.0.10',
+    '127.0.0.1.example.com',
+    '128.0.0.1',
     'example.com',
   ])
     assert.equal(rig(PLAUSIBLE, { host }).sent.length, 1, host)

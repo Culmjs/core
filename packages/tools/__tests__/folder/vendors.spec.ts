@@ -6,7 +6,11 @@ import { join } from 'node:path'
 import { VENDORS } from '@culmjs/core'
 import { main } from '../../src/cli/main.ts'
 import { startDev } from '../../src/dev/server.ts'
-import { VENDOR_IDS, widenedNotice } from '../../src/folder/trackers.ts'
+import {
+  VENDOR_IDS,
+  widenedNotice,
+  widenedVendors,
+} from '../../src/folder/trackers.ts'
 import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -59,12 +63,12 @@ test('the notice names each vendor, its origins and the claim that no longer hol
   const n = widenedNotice(a, false)!
   assert.equal(
     n,
-    "The site policy is widened for ga4: script-src lists https://www.googletagmanager.com; connect-src lists https://www.googletagmanager.com, https://*.google-analytics.com, https://*.google.com. Culm's claim that every script is listed by hash no longer holds for this site: those hosts can serve it any script they choose.",
+    "The site policy is widened for ga4: script-src lists https://www.googletagmanager.com; connect-src lists https://www.googletagmanager.com, https://*.google-analytics.com, https://analytics.google.com, https://*.analytics.google.com. Culm's claim that every script is listed by hash no longer holds for this site: those hosts can serve it any script they choose.",
   )
   assert.equal(n.split('\n').length, 1, 'one notice, one line')
   assert.match(
     widenedNotice(a, true)!,
-    /; img-src lists https:\/\/www\.googletagmanager\.com, https:\/\/\*\.google-analytics\.com\. /,
+    /; img-src lists https:\/\/www\.googletagmanager\.com, https:\/\/\*\.google-analytics\.com, https:\/\/analytics\.google\.com, https:\/\/\*\.analytics\.google\.com\. /,
   )
   // nothing widened: no notice
   assert.equal(widenedNotice(undefined, false), undefined)
@@ -80,6 +84,28 @@ test('the notice names each vendor, its origins and the claim that no longer hol
       false,
     ),
     undefined,
+  )
+  // invalid vendor IDs never trigger widenedVendors or widenedNotice
+  assert.deepEqual(
+    widenedVendors({
+      vendors: { ga4: 'not-a-ga4-id', gtm: 123 as never },
+      widenPolicy: true,
+    }),
+    [],
+  )
+  assert.equal(
+    widenedNotice(
+      { vendors: { ga4: 'bad', fathom: '' }, widenPolicy: true },
+      false,
+    ),
+    undefined,
+  )
+  assert.deepEqual(
+    widenedVendors({
+      vendors: { ga4: GA4, gtm: 'bad' },
+      widenPolicy: true,
+    }).map(v => v.vendor),
+    ['ga4'],
   )
 })
 

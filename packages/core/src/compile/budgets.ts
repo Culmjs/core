@@ -14,7 +14,7 @@ export const BUDGETS = {
   /** The pointer script (`track`), on a page with a tracked container. */
   pointerScript: 1_500,
   /** The page-view beacon (`_culm/beacon.js`), on every page of a site that names Plausible or Umami. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
-  beaconScript: 714,
+  beaconScript: 746,
   /** The list tools script (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`), on a page that uses one. */
   toolsScript: 4_500,
   /** One island module, unless it declares less. */
@@ -24,7 +24,7 @@ export const BUDGETS = {
   baseScript: 10_000,
   statesScript: 6_193,
   /** The vendor loader (`_culm/vendors.js`), on every page of a site that names GA4, Tag Manager, Meta Pixel, Fathom or Cloudflare. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
-  vendorsScript: 2_053,
+  vendorsScript: 2_230,
   timelineScript: 8_192,
   gpuHostScript: 9_513,
   /** Inline shader source per page. WASM sizes are enforced at registration. */
@@ -111,7 +111,7 @@ export function checkBudgets(
     modules = 0,
   } = stats.scriptBytes
   const measured: [keyof typeof BUDGETS, number][] = [
-    ['css', stats.styleBytes],
+    ['css', stats.styleBytes - (stats.styleExempt ?? 0)],
     ['baseScript', base],
     ['statesScript', states],
     ['timelineScript', timeline],
@@ -140,10 +140,7 @@ export function checkBudgets(
         ? registry.limits[key]
         : BUDGETS[key]
   return measured
-    .filter(
-      ([key, n]) =>
-        n - (key === 'css' ? (stats.styleExempt ?? 0) : 0) > ceiling(key),
-    )
+    .filter(([key, n]) => n > ceiling(key))
     .map(([key, n]) => ({
       code: 'RESOURCE_LIMIT_EXCEEDED',
       path: key,

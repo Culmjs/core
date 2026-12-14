@@ -29,7 +29,7 @@ import type {
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
-import { withFolderLock } from '../folder/store.ts'
+import { journalDamaged, withFolderLock } from '../folder/store.ts'
 import type { Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
@@ -456,7 +456,7 @@ async function foreign(target: string): Promise<boolean> {
 }
 const foreignProblem = (target: string) =>
   bad(
-    `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Choose an empty folder with --out.`,
+    `The output folder "${target}" was not written by Culm (its ${MANIFEST_FILE} is missing or is not a Culm manifest); it was left as it is. Set "out" in culm.json to an empty folder.`,
   )
 
 /** What the package files say now against what was loaded: any that differs from its approval, or is gone, is a problem. */
@@ -506,6 +506,7 @@ export async function buildPreflight(
   const doc = loaded.doc!
   const target = resolve(dir, opts?.out ?? project.config.out)
   const problems: Located[] = []
+  if (await journalDamaged(dir)) problems.push(damagedJournal)
 
   // the folder build may clear is never the project folder or one that holds it
   if (await outRefused(dir, target))
@@ -560,6 +561,8 @@ export async function buildSite(
   | { ok: false; problems: Located[] }
 > {
   const { dir, loaded, registry } = project
+  if (await journalDamaged(dir))
+    return { ok: false, problems: [damagedJournal] }
   const target = resolve(dir, out ?? project.config.out)
   const doc = loaded.doc
   if (!doc || loaded.problems.length)
@@ -586,7 +589,7 @@ export async function buildSite(
   const manifest: Manifest = {
     ...site.manifest,
     // the islands' modules are files of the project the page loads: they are inputs of the build as fonts and assets are
-    // the trackers and head tags change every page, the policy and _culm/, so they are inputs of the build too
+    // the trackers, head tags and favicon change every page, the policy or _culm/, so they are inputs of the build too
     build: await buildIdentity(
       doc,
       loaded.data,
@@ -597,7 +600,10 @@ export async function buildSite(
         ...packageInputs(doc, loaded, registry),
       ],
       undefined,
-      trackerOptions(project.config),
+      {
+        ...trackerOptions(project.config),
+        ...(project.config.favicon ? { favicon: project.config.favicon } : {}),
+      },
     ),
   }
   const written = [...site.files, ...hostFiles(project.config.host, site)]
@@ -614,7 +620,9 @@ export async function buildSite(
     let staging: string | undefined
     let backup: string | undefined
     try {
-      // run again under the folder lock: a `culm add` can finish while the build waits for it
+      // run again under the folder lock: a `culm add` or an interrupted commit can land while the build waits for it
+      if (await journalDamaged(dir))
+        return { ok: false, problems: [damagedJournal] }
       const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })

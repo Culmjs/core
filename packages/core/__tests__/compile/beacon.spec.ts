@@ -345,6 +345,54 @@ test('an analytics the compiler cannot write is refused at its place, before any
     [{ umami: { ...UMAMI.umami, path: '/a"b' } }, 'analytics.umami.path'],
     ['plausible', 'analytics'],
     [{ plausible: 'example.com' }, 'analytics.plausible'],
+    // unknown keys on analytics, plausible and umami are refused (aligned with folder/trackers.ts)
+    [{ extra: 1 }, 'analytics.extra'],
+    [
+      {
+        plausible: {
+          domain: 'example.com',
+          api: 'https://plausible.io',
+          extra: 1,
+        },
+      },
+      'analytics.plausible.extra',
+    ],
+    [{ umami: { ...UMAMI.umami, extra: 1 } }, 'analytics.umami.extra'],
+    // malformed RFC host labels are refused
+    [
+      { plausible: { domain: 'a..b', api: 'https://plausible.io' } },
+      'analytics.plausible.domain',
+    ],
+    [
+      { plausible: { domain: 'a.-.b', api: 'https://plausible.io' } },
+      'analytics.plausible.domain',
+    ],
+    [
+      { plausible: { domain: 'a.-b.com', api: 'https://plausible.io' } },
+      'analytics.plausible.domain',
+    ],
+    [
+      { plausible: { domain: 'a.b-.com', api: 'https://plausible.io' } },
+      'analytics.plausible.domain',
+    ],
+    [
+      {
+        plausible: {
+          domain: `${'a'.repeat(64)}.com`,
+          api: 'https://plausible.io',
+        },
+      },
+      'analytics.plausible.domain',
+    ],
+    [
+      {
+        plausible: {
+          domain: `${`${'a'.repeat(60)}.`.repeat(5)}com`,
+          api: 'https://plausible.io',
+        },
+      },
+      'analytics.plausible.domain',
+    ],
   ]
   for (const [analytics, path] of bad) {
     const r = compileSite(site(), {

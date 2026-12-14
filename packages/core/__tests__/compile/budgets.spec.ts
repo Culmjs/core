@@ -195,6 +195,19 @@ test('a site can raise the CSS ceiling, and only that ceiling', () => {
   assert.equal(checkBudgets({ ...ok, styleBytes: 16_001 }, undefined).length, 1)
 })
 
+test('styleExempt is excluded from both the CSS comparison and the reported measured bytes', () => {
+  assert.deepEqual(
+    checkBudgets({ ...ok, styleBytes: 16_624, styleExempt: 624 }),
+    [],
+  )
+  const over = checkBudgets({ ...ok, styleBytes: 16_625, styleExempt: 624 })
+  assert.equal(over.length, 1)
+  assert.equal(over[0]!.path, 'css')
+  assert.equal(over[0]!.measured, 16_001)
+  assert.equal(over[0]!.limit, 16_000)
+  assert.equal(over[0]!.message, 'css is 16001, the ceiling is 16000')
+})
+
 test('css: false removes the CSS ceiling and no other', () => {
   assert.deepEqual(
     checkBudgets({ ...ok, styleBytes: 5_000_000 }, { css: false }),

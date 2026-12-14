@@ -7,9 +7,15 @@ const GA = {
   connect: [
     'https://www.googletagmanager.com',
     'https://*.google-analytics.com',
-    'https://*.google.com',
+    'https://analytics.google.com',
+    'https://*.analytics.google.com',
   ],
-  img: ['https://www.googletagmanager.com', 'https://*.google-analytics.com'],
+  img: [
+    'https://www.googletagmanager.com',
+    'https://*.google-analytics.com',
+    'https://analytics.google.com',
+    'https://*.analytics.google.com',
+  ],
   frame: [],
 }
 
@@ -35,7 +41,7 @@ test('VENDORS is frozen, public, and holds the five vendors and nothing else', (
 
 test('the rows hold the origins each vendor documents, and no more', () => {
   const { ga4, gtm, metaPixel, fathom, cloudflare } = VENDORS
-  // Google's "without Ads" lists; *.analytics.google.com is inside *.google.com, and the Ads hosts are not listed
+  // Google's GA4 without Ads/Signals lists: analytics.google.com and *.analytics.google.com replace the broader *.google.com, and the Ads/Signals hosts are not listed
   for (const k of ['script', 'connect', 'img', 'frame'] as const)
     assert.deepEqual(ga4[k], GA[k], `ga4.${k}`)
   // GTM gets the Google Analytics origins only (Ruling 31)
@@ -53,10 +59,14 @@ test('the rows hold the origins each vendor documents, and no more', () => {
   assert.deepEqual(cloudflare.script, ['https://static.cloudflareinsights.com'])
   assert.deepEqual(cloudflare.connect, ['https://cloudflareinsights.com'])
   assert.deepEqual([...cloudflare.img, ...cloudflare.frame], [])
-  // nothing in any row widens past a host: no scheme source, no bare wildcard, no ads host
+  // nothing in any row widens past a host: no scheme source, no bare wildcard, no broad *.google.com or ads host
   for (const row of Object.values(VENDORS))
     for (const o of [...row.script, ...row.connect, ...row.img, ...row.frame])
-      assert.doesNotMatch(o, /doubleclick|googlesyndication|^https:$|\*$/, o)
+      assert.doesNotMatch(
+        o,
+        /doubleclick|googlesyndication|\*\.google\.com|^https:$|\*$/,
+        o,
+      )
 })
 
 test('each row has the ID pattern of its vendor', () => {

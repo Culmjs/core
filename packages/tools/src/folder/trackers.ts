@@ -62,7 +62,10 @@ export const trackerOptions = (c: TrackerOptions): TrackerOptions => ({
 export function widenedVendors(a: Analytics | undefined) {
   if (a?.widenPolicy !== true) return []
   return (Object.keys(VENDORS) as VendorName[])
-    .filter(n => a.vendors?.[n] !== undefined)
+    .filter(n => {
+      const id = a.vendors?.[n]
+      return typeof id === 'string' && VENDOR_IDS[n].pattern.test(id)
+    })
     .map(n => ({ vendor: n, origins: VENDORS[n] }))
 }
 

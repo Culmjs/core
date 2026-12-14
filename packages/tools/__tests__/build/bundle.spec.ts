@@ -1203,7 +1203,11 @@ test('an output folder whose culm-manifest.json is not a Culm manifest is left a
   writeFileSync(join(out, 'keep.txt'), 'mine')
   const r = await buildSite(await openProject(dir))
   assert.equal(r.ok, false)
-  if (!r.ok) assert.match(r.problems[0]!.message, /was not written by Culm/)
+  if (!r.ok) {
+    assert.match(r.problems[0]!.message, /was not written by Culm/)
+    assert.match(r.problems[0]!.message, /"out" in culm\.json/)
+    assert.doesNotMatch(r.problems[0]!.message, /--out/)
+  }
   assert.equal(readFileSync(join(out, 'keep.txt'), 'utf8'), 'mine')
   assert.equal(readFileSync(join(out, MANIFEST_FILE), 'utf8'), 'my notes')
 })
@@ -1215,4 +1219,56 @@ test('an output folder holding the manifest of a real build is replaced by the n
   writeFileSync(join(out, 'stale.txt'), 'old')
   assert.equal((await buildSite(await openProject(dir))).ok, true)
   assert.equal(existsSync(join(out, 'stale.txt')), false)
+})
+
+test('changing analytics, head or favicon in culm.json changes manifest.build even when assets are unchanged', async () => {
+  const dir = await site()
+  await writeFile(join(dir, 'assets/icon.svg'), SVG)
+  const buildWith = async (extra: Record<string, unknown>) => {
+    await writeFile(
+      join(dir, 'culm.json'),
+      JSON.stringify({ plugins: [], out: 'dist', ...extra }),
+    )
+    const r = await buildSite(await openProject(dir))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.manifest.build
+  }
+  const base = await buildWith({})
+  const withPlausible = await buildWith({
+    analytics: { plausible: { domain: 'example.com' } },
+  })
+  const withHead = await buildWith({
+    head: [{ meta: { name: 'google-site-verification', content: 'abc' } }],
+  })
+  const withFavicon = await buildWith({ favicon: 'assets/icon.svg' })
+  assert.notEqual(withPlausible, base)
+  assert.notEqual(withHead, base)
+  assert.notEqual(withFavicon, base)
+  assert.equal(new Set([base, withPlausible, withHead, withFavicon]).size, 4)
+})
+
+test('buildSite and buildPreflight refuse a damaged .culm/journal.json and write nothing', async () => {
+  for (const content of ['not-json{', '{}']) {
+    const dir = await site()
+    await mkdir(join(dir, '.culm'), { recursive: true })
+    await writeFile(join(dir, '.culm/journal.json'), content)
+    const project = await openProject(dir)
+    const pre = await buildPreflight(project)
+    assert.ok(
+      pre.problems.some(
+        p => p.file === '.culm/journal.json' && /damaged/.test(p.message),
+      ),
+      content,
+    )
+    const built = await buildSite(project)
+    assert.equal(built.ok, false, content)
+    if (!built.ok)
+      assert.ok(
+        built.problems.some(
+          p => p.file === '.culm/journal.json' && /damaged/.test(p.message),
+        ),
+        content,
+      )
+    assert.equal(existsSync(join(dir, 'dist')), false, content)
+  }
 })

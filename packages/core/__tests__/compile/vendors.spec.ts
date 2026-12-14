@@ -183,6 +183,8 @@ test('GA4 and GTM together list the Google origins once; with img declared the v
     'https://img.example.com',
     'https://www.googletagmanager.com',
     'https://*.google-analytics.com',
+    'https://analytics.google.com',
+    'https://*.analytics.google.com',
     'https://www.facebook.com',
   ])
   // Culm's own origins: nothing else of the policy moved

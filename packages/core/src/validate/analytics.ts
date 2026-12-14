@@ -3,17 +3,33 @@ import { originOk } from '../document/rules.ts'
 import { VENDORS } from '../document/vendors.ts'
 
 /** Site-only (`SITE`): the sentences never reach a surface's client, which has no analytics. */
-const HOST = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/
+const HOST =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const WEBSITE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PATH = /^\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
+// the key a person wrote is cut and printed as text, so a long or odd one cannot fill a line
+const cut = (k: string) => JSON.stringify(k.slice(0, 40)).slice(1, -1)
 
 const bad = (message: string, path: string): Problem => ({
   code: 'INVALID_DOCUMENT',
   message,
   path,
 })
+const extraKeys = (
+  o: Record<string, unknown>,
+  at: string,
+  allowed: readonly string[],
+) =>
+  Object.keys(o)
+    .filter(k => !allowed.includes(k))
+    .map(k =>
+      bad(
+        `${at}.${cut(k)} is not a setting; ${at} holds ${allowed.join(', ')}. Remove it or fix its spelling.`,
+        `${at}.${cut(k)}`,
+      ),
+    )
 
 /**
  * What `analytics` holds that the compiler cannot write into a page; each is a problem at its place. `plausible`, `umami`, `vendors`,
@@ -28,7 +44,13 @@ export function analyticsProblems(a: unknown): Problem[] {
         'analytics',
       ),
     ]
-  const out: Problem[] = []
+  const out: Problem[] = extraKeys(a, 'analytics', [
+    'plausible',
+    'umami',
+    'vendors',
+    'widenPolicy',
+    'consent',
+  ])
   const origin = (v: unknown, path: string) =>
     typeof v === 'string' && originOk(v)
       ? []
@@ -62,8 +84,6 @@ export function analyticsProblems(a: unknown): Problem[] {
         ),
       )
     else {
-      // the key a person wrote is cut and printed as text, so a long or odd one cannot fill a line
-      const cut = (k: string) => JSON.stringify(k.slice(0, 40)).slice(1, -1)
       for (const [k, id] of Object.entries(v)) {
         const row = Object.hasOwn(VENDORS, k)
           ? VENDORS[k as keyof typeof VENDORS]
@@ -100,7 +120,12 @@ export function analyticsProblems(a: unknown): Problem[] {
         ),
       )
     else {
-      if (typeof p.domain !== 'string' || !HOST.test(p.domain))
+      out.push(...extraKeys(p, 'analytics.plausible', ['domain', 'api']))
+      if (
+        typeof p.domain !== 'string' ||
+        p.domain.length > 253 ||
+        !HOST.test(p.domain)
+      )
         out.push(
           bad(
             'analytics.plausible.domain must be a host name in lower case, like example.com.',
@@ -118,6 +143,7 @@ export function analyticsProblems(a: unknown): Problem[] {
         ),
       )
     else {
+      out.push(...extraKeys(u, 'analytics.umami', ['website', 'api', 'path']))
       if (typeof u.website !== 'string' || !WEBSITE.test(u.website))
         out.push(
           bad(
