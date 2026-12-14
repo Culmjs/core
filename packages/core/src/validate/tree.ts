@@ -543,7 +543,7 @@ function checkComposedTrees(
           return `${comp.id}|${partId}`
         }
       }
-      return undefined
+      return t.comp ? `${t.comp.id}|${localId}` : undefined
     }
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)

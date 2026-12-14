@@ -638,4 +638,34 @@ test('props.tag word-loss and single-word filter checks apply through overrides,
     }),
     'single-word tag override on filter button',
   )
+  // default variant setting an invalid tag on a component with a nested instance reports once, not twice
+  const innerComp = {
+    id: 'inner',
+    name: 'Inner',
+    props: [],
+    variants: [],
+    root: text('it', 'hi'),
+  } as unknown as SiteDocument['components'][number]
+  const outerComp = {
+    id: 'c1',
+    name: 'C1',
+    props: [look],
+    variants: [
+      { when: { look: 'a' }, patch: { b: { props: { tag: 'Кофе' } } } },
+    ],
+    root: node('croot', 'column', [
+      node('b', 'box'),
+      {
+        id: 'ni',
+        kind: 'instance',
+        name: 'ni',
+        slot: {},
+        component: 'inner',
+      } as unknown as Node,
+    ]),
+  } as unknown as SiteDocument['components'][number]
+  assert.deepEqual(
+    problems(siteWith([use()], { components: [innerComp, outerComp] })),
+    [['INVALID_NODE', 'croot', 'variants.0.patch.b.props.tag']],
+  )
 })
