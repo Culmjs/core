@@ -51,6 +51,7 @@ export function hostStates(
     F = w.HTMLFormElement as J,
     esc = new Map<Element, Record<string, Element[]>>(),
     bootTabs = new Map<Element | null, Element | 1>(),
+    bootHid = new Map<Element | null, Element>(),
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods
     cm = (e: J, k: string, ...a: unknown[]): J =>
       (F && e instanceof F ? F.prototype[k] : e[k]).apply(e, a),
@@ -64,23 +65,35 @@ export function hostStates(
       !(e as HTMLButtonElement).disabled &&
       ga(e, 'aria-disabled') != 'true' &&
       !(e.getClientRects && !e.getClientRects().length),
+    // `h` keeps a list's selected tab that is hidden: it gives up the stop to a visible tab, and keeps it when the whole list is hidden
     track = (
       m: Map<Element | null, Element | 1>,
+      h: Map<Element | null, Element>,
       l: Element | null,
       t: Element,
       sel: boolean,
     ) => {
-      if (vis(t))
+      if (vis(t)) {
         if (sel) m.set(l, 1)
         else if (!m.has(l)) m.set(l, t)
+      } else if (sel) h.set(l, t)
     },
-    stop = (m: Map<Element | null, Element | 1>) =>
-      m.forEach(t => t !== 1 && sa(t, TI, 0))
+    stop = (
+      m: Map<Element | null, Element | 1>,
+      h: Map<Element | null, Element>,
+    ) => {
+      m.forEach((t, l) => {
+        if (t !== 1) sa(t, TI, 0)
+        if (h.has(l)) sa(h.get(l)!, TI, -1)
+      })
+      h.forEach((t, l) => m.has(l) || sa(t, TI, 0))
+    }
   // The one state write. It sets the holder's attribute, then makes every control of that holder (not of a nested holder of the same name)
   // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected).
   const put = (d._P = (h, k, v) => {
     // the first visible enabled tab of each list, or `1` once the list has a visible selected one: with none, the first is the tab stop
     const lists = new Map<Element | null, Element | 1>(),
+      hid = new Map<Element | null, Element>(),
       n = k.slice(O.length),
       sync = (t: Element) => {
         const e = ' ' + ga(t, A) + ' ',
@@ -90,7 +103,7 @@ export function hostStates(
           sa(t, 'aria-expanded', v == 'on')
         if (ga(t, 'role') == 'tab' && e.includes(z)) {
           const x = e.includes(z + v + ' ')
-          track(lists, cl(t, TL), t, x)
+          track(lists, hid, cl(t, TL), t, x)
           sa(t, 'aria-selected', x)
           sa(t, TI, vis(t) && x ? 0 : -1)
         }
@@ -98,7 +111,7 @@ export function hostStates(
     sa(h, k, v)
     sync(h)
     cm(h, 'querySelectorAll', '[' + A + ']').forEach(sync)
-    stop(lists)
+    stop(lists, hid)
   })
   d.querySelectorAll('[' + A + ']').forEach(el =>
     ga(el, A)!
@@ -177,7 +190,7 @@ export function hostStates(
         // arrow keys move along the tab list (it flips in a right-to-left one), Home and End go to its ends; a nested list is its own
         if (ev == 'click' && v == 'set' && ga(el, 'role') == 'tab') {
           const tl = cl(el, TL)
-          if (tl) track(bootTabs, tl, el, ga(el, TI) == '0')
+          if (tl) track(bootTabs, bootHid, tl, el, ga(el, TI) == '0')
           on(el, 'keydown', (x: J) => {
             const key = x.key,
               l = cl(el, TL)
@@ -258,5 +271,5 @@ export function hostStates(
       }),
   )
   // ensure every tablist keeps at least one visible tab stop (e.g. after a surface patch removes the selected tab)
-  stop(bootTabs)
+  stop(bootTabs, bootHid)
 }

@@ -490,11 +490,11 @@ test('over_ceiling', () => {
   )
   // live, nav and islands never count in the shared total, and the shared scripts never count in appScripts
   assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 5_567, live: 6000 }),
+    at({ base: 10_000, states: 6_193, timeline: 5_660, live: 6000 }),
     [],
   )
   assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 5_568 }).map(p => p.path),
+    at({ base: 10_000, states: 6_193, timeline: 5_661 }).map(p => p.path),
     ['sharedScripts'],
   )
 })

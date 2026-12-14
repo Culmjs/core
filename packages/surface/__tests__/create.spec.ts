@@ -921,6 +921,25 @@ test('data of the wrong shape is told the shape', () => {
     )
 })
 
+test('a fontBase the mount would refuse is refused when the surface is made', () => {
+  for (const fontBase of [
+    'fonts',
+    './fonts',
+    '//cdn.test/fonts',
+    'data:x',
+  ] as const) {
+    const r = createSurface({
+      registry: registry(),
+      profile: P,
+      look: structuredClone(LOOK),
+      fontBase,
+    })
+    assert.ok(!r.ok, fontBase)
+    assert.equal(r.problems[0]!.path, 'fontBase', fontBase)
+  }
+  for (const fontBase of ['/f', 'https://cdn.test/fonts']) make({ fontBase })
+})
+
 test('a patch carries the font CSS when it changes', () => {
   const document = surfaceDoc()
   document.fonts.push('cat:inter')

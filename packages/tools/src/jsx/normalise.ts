@@ -410,30 +410,39 @@ function shadowParse(s: string, x: Ctx, max: number): unknown {
     )
   let inset = false
   const layers: Obj[] = []
-  for (const item of items.slice(0, max)) {
-    const toks = tokens(item.trim())
+  // one layer, or undefined when Culm cannot read it
+  const read = (item: string): Obj | undefined => {
     const nums: number[] = []
     let c: string | undefined
-    for (const t of toks) {
-      if (t.toLowerCase() === 'inset') inset = true
+    let ins = false
+    for (const t of tokens(item)) {
+      if (t.toLowerCase() === 'inset') ins = true
       else if (/^[+-]?(\d|\.\d)/.test(t)) {
         const p = pxOf(t)
-        if (p === undefined) return DROP
+        if (p === undefined) return undefined
         nums.push(p)
-      } else {
-        c = colour(t)
-        if (c === undefined) return DROP
-      }
+      } else if ((c = colour(t)) === undefined) return undefined
     }
-    if (nums.length < 2 || nums.length > 4) return DROP
+    if (nums.length < 2 || nums.length > 4) return undefined
+    inset ||= ins
     const [sx, sy, blur = 0, spread = 0] = nums
-    layers.push({
+    return {
       x: clampN(sx!, -100, 100),
       y: clampN(sy!, -100, 100),
       blur: clampN(blur, 0, 200),
       spread: clampN(spread, -100, 100),
       color: c ?? 'ink',
-    })
+    }
+  }
+  // an unreadable first layer drops the shadow, as when Culm took one; a later one is left out with a note
+  for (const [i, item] of items.slice(0, max).entries()) {
+    const layer = read(item.trim())
+    if (layer) layers.push(layer)
+    else if (!i) return DROP
+    else
+      x.note(
+        `shadow layer ${i + 1} ${quote(item.trim())} is not one Culm can read; left out`,
+      )
   }
   if (inset)
     x.note('an inset shadow is not available; written as an outer shadow')

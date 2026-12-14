@@ -50,6 +50,19 @@ test('normalise: multi-layer CSS box-shadow parses up to 4 layers without droppi
   )
 })
 
+test('normalise: a later shadow layer Culm cannot read is left out with a note, the readable ones kept', () => {
+  const r = writeOne(
+    '<Column style={{ shadow: "0 1px 2px #112233, 0 0 0 1px var(--ring), 0 4px 8px #445566" }} />',
+  )
+  assert.deepEqual((r.node.style as Obj).base, {
+    shadow: [
+      { x: 0, y: 1, blur: 2, spread: 0, color: '#112233' },
+      { x: 0, y: 4, blur: 8, spread: 0, color: '#445566' },
+    ],
+  })
+  assert.match(r.warnings.join('\n'), /shadow layer 2 .*left out/)
+})
+
 test('normalise: textShadow still keeps only the first CSS layer and omits spread', () => {
   const r = writeOne(
     '<Text level="p" style={{ textShadow: "1px 2px 3px #111, 4px 5px 6px #222" }}>Hi</Text>',

@@ -527,6 +527,35 @@ test('a holder set to a value no tab selects leaves the first tab as the tab sto
   assert.deepEqual(p.stops(), ['-1', '-1', '0'])
 })
 
+test('a state set while the whole tab list is hidden keeps the selected tab the tab stop', () => {
+  const p = keyTabs()
+  for (const t of p.ts) t.visible = false
+  p.r.d._P!(p.holder, 'data-s-tab', 'c')
+  assert.deepEqual(p.stops(), ['-1', '-1', '0'])
+  // shown again, the list is still reachable by Tab, once
+  for (const t of p.ts) t.visible = true
+  assert.deepEqual(p.stops(), ['-1', '-1', '0'])
+})
+
+test('a hidden tab stop at load hands the stop to the first visible tab, so the list never has two', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const list = new El(holder, { role: 'tablist' })
+  const ts = ['a', 'b', 'c'].map(
+    v =>
+      new El(list, {
+        role: 'tab',
+        tabindex: v == 'a' ? '0' : '-1',
+        'data-s-on': `click:set:tab:${v}`,
+      }),
+  )
+  ts[0].visible = false
+  run(ts)
+  assert.deepEqual(
+    ts.map(t => t.getAttribute('tabindex')),
+    ['-1', '0', '-1'],
+  )
+})
+
 test('arrow keys, Home and End move focus and select', () => {
   const p = keyTabs()
   assert.equal(p.press(p.ts[0], 'ArrowRight'), 1)
