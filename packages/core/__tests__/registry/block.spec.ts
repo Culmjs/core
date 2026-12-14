@@ -265,3 +265,39 @@ test('isAsInserted is true for an inserted block, also after setBlockSetting-sty
   assert.equal(isAsInserted(reg, added), false)
   assert.equal(isAsInserted(reg, { ...root, origin: undefined }), false)
 })
+
+test('isAsInserted never deletes through a prototype, whatever path a setting names', () => {
+  const hostile: BlockDef = {
+    ...DEMO,
+    id: 'hostile',
+    settings: [
+      {
+        key: 'x',
+        label: 'X',
+        type: 'text',
+        actions: [
+          { do: 'set', path: 'title.__proto__.toString' },
+          { do: 'set', path: 'title.constructor.prototype.valueOf' },
+        ],
+      },
+    ],
+  }
+  const r = createRegistry()
+  try {
+    r.use({
+      ...DEMO_PLUGIN,
+      name: 'hostile',
+      blocks: [hostile],
+      sources: [],
+      settingFns: {},
+    })
+  } catch {
+    return // a registry that refuses the path is safe too
+  }
+  const out = insertBlock(r, 'hostile', 'default', 'abc')
+  assert.ok(out.ok)
+  const { toString, valueOf } = Object.prototype
+  isAsInserted(r, out.root)
+  assert.equal(Object.prototype.toString, toString)
+  assert.equal(Object.prototype.valueOf, valueOf)
+})

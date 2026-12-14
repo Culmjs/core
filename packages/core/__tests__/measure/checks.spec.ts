@@ -570,6 +570,21 @@ test('heading order is judged in document order, not by position', () => {
     { doc },
   )
   assert.deepEqual(only(g, 'heading-order'), [[3, 1280, ['p', 'ft']]])
+  // with no header the page is still read before the footer: an h4 on the page then an h2 in the footer is no skip (read the other way it would be)
+  const bare = docOf(page(heading('p', 'Page', 'h4')))
+  delete (bare as { header?: unknown }).header
+  bare.footer = { ...bare.footer, children: [heading('ft', 'End', 'h2')] }
+  const h = run(
+    [
+      layout('desktop', 1280, [
+        nr('p', b(0, 0, 400, 40), { tag: 'h4' }),
+        nr('ft', b(0, 200, 400, 40), { tag: 'h2' }),
+      ]),
+    ],
+    bare.pages[0]!.root,
+    { doc: bare },
+  )
+  assert.deepEqual(only(h, 'heading-order'), [])
 })
 
 test('a heading in a dialog or popover is not part of the page outline', () => {

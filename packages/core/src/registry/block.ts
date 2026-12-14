@@ -229,10 +229,13 @@ export function applySetting(
   return { ok: true, root: next }
 }
 
+const UNSAFE_PATH = new Set(['__proto__', 'constructor', 'prototype'])
+
 /** Deletes the value at a setting path from a copy of the tree, with the sample marks the setting's write leaves on its node. */
 function dropPath(root: Node, target: string): void {
   const hit = localTarget(root, target)
-  if (!hit?.path.length) return
+  // a path through an object's prototype would delete from every object of the process
+  if (!hit?.path.length || hit.path.some(k => UNSAFE_PATH.has(k))) return
   let o = hit.node as unknown as Record<string, unknown> | undefined
   for (const k of hit.path.slice(0, -1))
     o = o?.[k] as Record<string, unknown> | undefined

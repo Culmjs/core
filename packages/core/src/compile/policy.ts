@@ -46,6 +46,10 @@ const unique = (xs: (string | undefined)[]) => [
   ...new Set(xs.filter((x): x is string => x !== undefined)),
 ]
 /** An origin the policy may carry, or undefined: the text must already be a plain origin. */
+/** A vendor's origin as the vendor table writes it: `https://` and a host, with at most a leading `*.`; anything else (a `;`, a quote, a line break, a keyword) is left out. */
+const VENDOR_ORIGIN = /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/
+const vendorList = (l: readonly string[] | undefined) =>
+  (l ?? []).filter(o => VENDOR_ORIGIN.test(o))
 const plain = (o: string | undefined) =>
   o !== undefined && originOk(o) ? o : undefined
 const list = (sources: string[], none = "'none'") =>
@@ -82,20 +86,20 @@ export function sitePolicy(input: PolicyInput): string {
   const imageSources =
     images === undefined
       ? ['https:']
-      : unique([...images.map(plain), ...posters, ...(vendor?.img ?? [])])
+      : unique([...images.map(plain), ...posters, ...vendorList(vendor?.img)])
   const formAction = unique([
     input.formAction === "'self'" ? input.formAction : plain(input.formAction),
     ...backends,
   ])
   return [
     "default-src 'none'",
-    `script-src ${list([...hashes, ...unique(vendor?.script ?? [])])}`,
+    `script-src ${list([...hashes, ...unique(vendorList(vendor?.script))])}`,
     "style-src 'unsafe-inline'",
     `img-src ${unique(["'self'", 'data:', ...imageSources, ...assets]).join(' ')}`,
     `font-src ${["'self'", ...assets].join(' ')}`,
     `media-src ${["'self'", ...assets].join(' ')}`,
-    `frame-src ${list(unique([...frames, ...(vendor?.frame ?? [])]))}`,
-    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends, ...(input.connect ?? []).map(plain), ...(vendor?.connect ?? [])]))}`,
+    `frame-src ${list(unique([...frames, ...vendorList(vendor?.frame)]))}`,
+    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends, ...(input.connect ?? []).map(plain), ...vendorList(vendor?.connect)]))}`,
     `form-action ${list(formAction, "'self'")}`,
     `worker-src ${input.worker ? 'blob:' : "'none'"}`,
     "base-uri 'none'",

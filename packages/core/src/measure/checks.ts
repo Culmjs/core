@@ -1327,7 +1327,10 @@ export function runChecks(input: Input): Finding[] {
         read.push(w)
       orderedChildren(w).forEach(collect)
     }
-    for (const t of known ? [trees[1], trees[0], trees[2]] : trees)
+    // header, page, footer in document order; with no header the list is [page, footer] and needs no reordering
+    for (const t of known && doc.header
+      ? [trees[1], trees[0], trees[2]]
+      : trees)
       if (t) collect(t)
     read.forEach((h, i) => {
       const prev = read[i - 1]

@@ -271,3 +271,30 @@ test('the link of a form embed reads Open and has no poster', () => {
   assert.match(link, /<span>Open Tally<\/span>/)
   assert.doesNotMatch(link, /<img/)
 })
+
+test('a vendor origin that is not https:// and a host is left out of the policy', () => {
+  const p = sitePolicy({
+    scriptHashes: [],
+    vendorOrigins: {
+      script: [
+        "https://ok.example.com; script-src 'unsafe-inline'",
+        'https://www.googletagmanager.com',
+      ],
+      connect: [
+        'https://*.google-analytics.com',
+        'https://x.example.com\r\nX-Evil: 1',
+        "'unsafe-eval'",
+        '*',
+      ],
+      img: ['http://plain.example.com'],
+      frame: ['https://a.example.com/path'],
+    },
+  })
+  assert.doesNotMatch(
+    p,
+    /unsafe-inline'[^;]*script|unsafe-eval|X-Evil|plain\.example|a\.example\.com\/path|\s\*(\s|;)/,
+  )
+  assert.match(p, /script-src [^;]*https:\/\/www\.googletagmanager\.com/)
+  assert.match(p, /connect-src [^;]*https:\/\/\*\.google-analytics\.com/)
+  assert.doesNotMatch(p, /ok\.example\.com/)
+})
