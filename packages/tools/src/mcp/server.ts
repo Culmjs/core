@@ -888,6 +888,7 @@ export function createMcpServer(o: McpOptions): Server {
         const body: unknown = JSON.parse(receipt.text)
         if (
           isObj(body) &&
+          typeof body.cut === 'boolean' &&
           Number.isSafeInteger(body.revision) &&
           (shape === 'limits'
             ? isObj(body.limits) && Number.isInteger(body.limits.css)

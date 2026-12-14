@@ -1897,18 +1897,40 @@ test('compact limits write rejects unknown extra keys and honours key for idempo
   })
   assert.equal(first.error, false, JSON.stringify(first.json))
   const r1 = first.json.revision as number
+  assert.equal(first.json.cut, false)
   assert.deepEqual(first.json.limits, { css: 24000 })
 
-  // repeating the exact same key and payload replays r1 without advancing the revision
+  // repeating the exact same key and payload replays r1 with the exact same shape (including cut: false) without advancing the revision
   const replayed = await call('write', {
     baseRevision: r0,
     key: 'lim-key',
     ops: [{ op: 'limits', css: 24000 }],
   })
   assert.equal(replayed.error, false, JSON.stringify(replayed.json))
+  assert.deepEqual(replayed.json, first.json)
+  assert.equal(replayed.json.cut, false)
   assert.equal(replayed.json.revision, r1)
   assert.deepEqual(replayed.json.limits, { css: 24000 })
   assert.equal((await call('describe')).json.revision, r1)
+
+  // a damaged stored limits receipt missing `cut` is refused by replayReceipt
+  const recFile = join(dir, '.culm', 'revisions', `${r1}.json`)
+  const rec = JSON.parse(readFileSync(recFile, 'utf8')) as {
+    receipt?: { identity: string; text: string }
+  }
+  assert.ok(rec.receipt)
+  const savedText = rec.receipt.text
+  rec.receipt.text = JSON.stringify({ revision: r1, limits: { css: 24000 } })
+  writeFileSync(recFile, JSON.stringify(rec))
+  const damaged = await call('write', {
+    baseRevision: r0,
+    key: 'lim-key',
+    ops: [{ op: 'limits', css: 24000 }],
+  })
+  assert.equal(damaged.error, true)
+  assert.equal(damaged.json.problems[0].code, 'INVALID_DOCUMENT')
+  rec.receipt.text = savedText
+  writeFileSync(recFile, JSON.stringify(rec))
 
   // reusing the same key with a different css ceiling is KEY_CONFLICT
   const conflict = await call('write', {
