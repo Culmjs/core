@@ -11,7 +11,8 @@ type J = any
  * page also has is moved into the new page, not replaced.
  * The inline text is one string the compiler hashed, so it cannot be cut: the email listeners on `document` that it adds (which cannot be
  * deduped) are kept out by hiding `addEventListener` while it runs, once this page has them. Keep it plain: the minified text must
- * stay within the 2,500 byte budget.
+ * stay within the 2,500 byte budget. After the swap (a click, back or forward) it dispatches `culm:nav` on `document`, once, with
+ * the new title and address in place; `pushState` runs after the title is replaced, so a listener on the history reads the new title.
  */
 export function hostNav(d: Document, w: Window & typeof globalThis): void {
   const L = w.location,
@@ -63,14 +64,15 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
             const f = x.getElementById(o.id)
             if (f) f.replaceWith(o)
           })
+          // the way back finds this page where it was scrolled to
           if (push) {
-            // the way back finds this page where it was scrolled to
             h.scrollRestoration = 'manual'
             h.replaceState({ y: w.scrollY }, '')
-            h.pushState({ y: 0 }, '', at)
           }
           s.replaceWith(n)
           d.title = x.title
+          // after the title, so whatever listens to the history reads the new page's
+          if (push) h.pushState({ y: 0 }, '', at)
           d.querySelector('style')!.textContent =
             x.querySelector('style')!.textContent
           ;['lang', 'dir'].forEach(a => {
@@ -97,6 +99,8 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           }
           if ((w as J).__culm) (w as J).__culm.scan(d.body)
           cur = L.pathname + L.search
+          // the address, title and page are the new ones: a page-view beacon reads them now
+          d.dispatchEvent(new Event('culm:nav'))
           const m = d.querySelector('main')
           if (m) {
             m.setAttribute('tabindex', '-1')

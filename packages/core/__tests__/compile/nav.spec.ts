@@ -31,8 +31,10 @@ const file = (s: CompiledSite, path: string) =>
   s.files.find(f => f.path === path)!.content
 const NAV = '<script defer src="/_culm/nav.js"'
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+// beta.9 Task 9.16: the nav script changed (culm:nav), so its integrity did; with the new integrity put back to the old one this
+// page's HTML is still e9809966ba783d6575adc1bcd7696070405dddb8a55b3ce39312e29b1d978607, the parent commit's
 const PLAIN_SWAP_SHA =
-  'e9809966ba783d6575adc1bcd7696070405dddb8a55b3ce39312e29b1d978607'
+  '6f2bc74e01815169364f18b816e30f9f9db43f008f5cdbf1d7177de88ac85c43'
 
 test('a page that loads in full (a scheme button) loads no nav.js', () => {
   const r = page(swap([btn('b', { scheme: 'toggle' })]))
@@ -47,7 +49,7 @@ test('a plain page of a swap site still loads nav.js, and its HTML is the parent
   const r = page(swap([text('a', 'Hello')]))
   assert.match(r.html, /<html[^>]* data-n="1"/)
   assert.ok(r.html.includes(NAV))
-  assert.equal(r.stats.scriptBytes.nav, 2381)
+  assert.equal(r.stats.scriptBytes.nav, 2423)
   assert.equal(sha(r.html), PLAIN_SWAP_SHA)
 })
 

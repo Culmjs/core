@@ -21,6 +21,8 @@ export type PolicyInput = {
   frameOrigins?: string[]
   /** The embed providers the site uses. */
   embeds?: string[]
+  /** Origins a page may connect to and nothing else (`connect-src`): where the page-view beacon sends to. Not `backends`, which also opens `form-action`. */
+  connect?: string[]
   /** Where a form posts to: an origin, or `'self'`. */
   formAction?: string
   /** True when the pages fetch each other (body swap). */
@@ -81,7 +83,7 @@ export function sitePolicy(input: PolicyInput): string {
     `font-src ${["'self'", ...assets].join(' ')}`,
     `media-src ${["'self'", ...assets].join(' ')}`,
     `frame-src ${list(frames)}`,
-    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends]))}`,
+    `connect-src ${list(unique([input.navigation || input.fetchSelf ? "'self'" : undefined, ...backends, ...(input.connect ?? []).map(plain)]))}`,
     `form-action ${list(formAction, "'self'")}`,
     `worker-src ${input.worker ? 'blob:' : "'none'"}`,
     "base-uri 'none'",

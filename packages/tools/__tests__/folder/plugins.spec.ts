@@ -1219,6 +1219,18 @@ test('every ID pattern is held, and each refusal is a sentence at the located ke
       'analytics.plausible.api',
     ],
     [['plausible', 'api'], 'https://*.example.com', 'analytics.plausible.api'],
+    // beta.9 Task 9.15 review: the one http host is exactly "localhost"; the URL parser must give the text back as written,
+    // so a look-alike, a user-info form and a default port are all refused
+    [
+      ['plausible', 'api'],
+      'http://localhost.evil.com',
+      'analytics.plausible.api',
+    ],
+    [['plausible', 'api'], 'http://localhost@x', 'analytics.plausible.api'],
+    [['plausible', 'api'], 'https://host:443', 'analytics.plausible.api'],
+    [['umami', 'api'], 'http://localhost.evil.com', 'analytics.umami.api'],
+    [['umami', 'api'], 'http://localhost@x', 'analytics.umami.api'],
+    [['umami', 'api'], 'https://host:443', 'analytics.umami.api'],
     [['umami', 'api'], 'ftp://u.example.com', 'analytics.umami.api'],
     [['umami', 'path'], 'api/send', 'analytics.umami.path'],
     [['umami', 'path'], '/api//send', 'analytics.umami.path'],

@@ -5,6 +5,7 @@ import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
 import { SCHEME_SCRIPT } from '../scripts/scriptsMin.ts'
 import { byteLength, type PageStats } from './budgets.ts'
+import { beaconOf } from './beacon.ts'
 import { withPolicy } from './gpuPolicy.ts'
 import { formSource, policyHeader, sitePolicy } from './policy.ts'
 import {
@@ -192,6 +193,7 @@ export function compileSite(
     embeds: [...embeds],
     // a form with no `links.form` posts to its own page
     formAction: formSource(options.links?.form?.()) ?? "'self'",
+    connect: beaconOf(options.analytics).connect,
   })
   const reporter = doc.backends?.find(b => b.reports)
   const reportUri = reporter && `${reporter.url}/csp-report`

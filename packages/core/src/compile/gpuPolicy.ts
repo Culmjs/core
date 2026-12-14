@@ -23,6 +23,7 @@ export type PageScript =
         | 'live'
         | 'nav'
         | 'pointer'
+        | 'beacon'
         | 'tools'
         | 'tool'
         | 'islands'

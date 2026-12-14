@@ -44,6 +44,9 @@ import {
   type PageStats,
 } from './budgets.ts'
 import {
+  BEACON_INTEGRITY,
+  BEACON_PATH,
+  BEACON_SCRIPT,
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
@@ -62,6 +65,7 @@ import {
   TOOLS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
 } from '../scripts/scriptsMin.ts'
+import { analyticsProblems, beaconOf, type Analytics } from './beacon.ts'
 import { baseGroups } from './baseGroups.ts'
 import { el, labelOf } from './elementsBase.ts'
 import {
@@ -136,6 +140,10 @@ export type CompileOptions = {
   /** The page in each of the site's languages: written as `<link rel="alternate" hreflang>` in <head>, and listed by a
    * `languages` menu. The current one is not passed: it is the alternate whose `code` is the page's `lang`. */
   alternates?: Alternate[]
+  /** The services whose page views the page-view beacon counts (Plausible, Umami). With any, every live page loads `_culm/beacon.js`
+   * (its hash in `script-src`) and `connect-src` opens to the origin of each service, and nothing else changes in the policy. Without,
+   * or `{}`, no page changes. The editing canvas and a measured page load no script, so they send nothing. */
+  analytics?: Analytics
 }
 
 export type CompiledAsset = { path: string; content: string }
@@ -306,6 +314,7 @@ export function optionProblems(o: CompileOptions): Problem[] {
       s => typeof s === 'string' && !/<\/script|<!--|[\r\0]/i.test(s),
       'hostScripts must be a list of script texts, none containing </script, <!--, a carriage return or a NUL.',
     ),
+    ...analyticsProblems(o.analytics),
     ...listProblems(
       o.frameOrigins,
       'frameOrigins',
@@ -799,6 +808,9 @@ export function build(
     mode === 'live' &&
     !p.ids &&
     anyElement(site, e => e.attrs?.['data-track'] !== undefined)
+  // The page-view beacon: a file every live page of a site with analytics loads, so a swap never meets a page that needs one this page lacks.
+  const counted = beaconOf(options.analytics)
+  const beacon = mode === 'live' && !p.ids && counted.connect.length > 0
   // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
   const hasToolEntry = anyElement(site, e => {
     const on = e.attrs?.['data-s-on']
@@ -860,6 +872,7 @@ export function build(
             Number(inline.length > 0) +
             Number(swaps) +
             Number(pointer) +
+            Number(beacon) +
             Number(listTools) +
             Number(scheme) +
             // the tool table and the tool script tag
@@ -893,6 +906,12 @@ export function build(
       name: 'pointer',
       src: `/${POINTER_PATH}`,
       integrity: POINTER_INTEGRITY,
+    })
+  if (beacon)
+    scripts.push({
+      name: 'beacon',
+      src: `/${BEACON_PATH}`,
+      integrity: BEACON_INTEGRITY,
     })
   if (listTools)
     scripts.push({
@@ -969,6 +988,17 @@ export function build(
         defer: true,
         src: `/${POINTER_PATH}`,
         integrity: POINTER_INTEGRITY,
+      },
+      raw: { kind: 'script', content: '' },
+    })
+  if (beacon)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${BEACON_PATH}`,
+        integrity: BEACON_INTEGRITY,
+        ...counted.attrs,
       },
       raw: { kind: 'script', content: '' },
     })
@@ -1057,6 +1087,7 @@ export function build(
           embeds: [...embeds],
           // a form with no `links.form` posts to its own page
           formAction: formSource(p.links.form?.()) ?? "'self'",
+          connect: counted.connect,
         }),
       )
   }
@@ -1093,6 +1124,7 @@ export function build(
       ...(live?.used && { live: byteLength(LIVE_SCRIPT) }),
       ...(swaps && { nav: byteLength(NAV_SCRIPT) }),
       ...(pointer && { pointer: byteLength(POINTER_SCRIPT) }),
+      ...(beacon && { beacon: byteLength(BEACON_SCRIPT) }),
       // the scheme restore is the tools' own, so it is priced with them
       ...(listTools && {
         tools:
@@ -1139,6 +1171,7 @@ export function build(
       live?.used ||
       swaps ||
       pointer ||
+      beacon ||
       listTools ||
       tools ||
       hasIslands) && {
@@ -1147,6 +1180,7 @@ export function build(
         ...(live?.used ? [{ path: LIVE_PATH, content: LIVE_SCRIPT }] : []),
         ...(swaps ? [{ path: NAV_PATH, content: NAV_SCRIPT }] : []),
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
+        ...(beacon ? [{ path: BEACON_PATH, content: BEACON_SCRIPT }] : []),
         ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),

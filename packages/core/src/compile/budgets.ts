@@ -13,6 +13,8 @@ export const BUDGETS = {
   islandsScript: 3_500,
   /** The pointer script (`track`), on a page with a tracked container. */
   pointerScript: 1_500,
+  /** The page-view beacon (`_culm/beacon.js`), on every page of a site that names Plausible or Umami. A reported row of its own, outside `appScripts` and `sharedScripts`; its ceiling is its measured size, with no slack. */
+  beaconScript: 706,
   /** The list tools script (`copy`, `progress`, `filter`, `more`, `turn`, `scheme`), on a page that uses one. */
   toolsScript: 4_500,
   /** One island module, unless it declares less. */
@@ -52,6 +54,8 @@ export type PageStats = {
     pointer?: number
     /** The list tools script, on a page with a list, clipboard, scheme or progress action. */
     tools?: number
+    /** The page-view beacon, on every page of a site that names Plausible or Umami. Reported with its own ceiling, and not part of `appScripts`: a site that counts page views pays for it on every page. */
+    beacon?: number
     /** The runtime of the frame documents, once for each frame the page draws: every iframe carries its own copy. */
     frame?: number
     /** The bytes of the island modules the page loads, together. */
@@ -97,6 +101,7 @@ export function checkBudgets(
     islands = 0,
     pointer = 0,
     tools = 0,
+    beacon = 0,
     frame = 0,
     modules = 0,
   } = stats.scriptBytes
@@ -111,6 +116,7 @@ export function checkBudgets(
     ['islandsScript', islands],
     ['pointerScript', pointer],
     ['toolsScript', tools],
+    ['beaconScript', beacon],
     ['sharedScripts', base + states + timeline + gpuLoader + gpuHost],
     ['appScripts', live + nav + islands + pointer + tools + frame + modules],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],

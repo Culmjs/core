@@ -1,4 +1,4 @@
-import type { HtmlNode } from '@culmjs/core'
+import type { Analytics as PageViews, HtmlNode } from '@culmjs/core'
 import { isObj } from '../shared.ts'
 import type { JsonPath } from './jsonc.ts'
 
@@ -30,10 +30,9 @@ export type VendorName = keyof typeof VENDOR_IDS
 /**
  * What culm.json says of analytics, as read: every default is applied here, once. `plausible.api` and `umami.api` are origins, `umami.path`
  * starts with a slash, `consent` is `"ask"` when `vendors` names any (and is left out when it does not name any and the file says nothing).
+ * `plausible` and `umami` are core's `Analytics` (the page-view beacon); the rest is read here and carried to the compile options as read.
  */
-export type Analytics = {
-  plausible?: { domain: string; api: string }
-  umami?: { website: string; api: string; path: string }
+export type Analytics = PageViews & {
   vendors?: Partial<Record<VendorName, string>>
   /** Only a person's `true`: the opt-in that lets `vendors` widen the site's policy. */
   widenPolicy?: true
@@ -41,8 +40,8 @@ export type Analytics = {
 }
 
 /**
- * The tracker options every caller of `compileSite` takes: `head` is a compile option today; `analytics` is carried to the
- * compile options as read, and no compile step reads it yet.
+ * The tracker options every caller of `compileSite` takes: `head` and `analytics` are compile options. The compiler acts on
+ * `analytics.plausible` and `analytics.umami` (the page-view beacon); the other keys are carried as read.
  */
 export type TrackerOptions = { head?: HtmlNode[]; analytics?: Analytics }
 

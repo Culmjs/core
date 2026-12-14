@@ -257,6 +257,10 @@ function rig(
   const log: string[] = []
   const assigned: string[] = []
   const pushed: string[] = []
+  // the title the document held when each push happened, and what each culm:nav found when it was dispatched
+  const titleAtPush: string[] = []
+  const navs: { title: string; copy: string; href: string; pushed: number }[] =
+    []
   const replaced: unknown[] = []
   const scrolled: number[][] = []
   const fetched: string[] = []
@@ -293,6 +297,7 @@ function rig(
       scrollRestoration: 'auto',
       pushState: (_s: unknown, _t: string, u: string) => {
         pushed.push(u)
+        titleAtPush.push(d.title)
         at = new URL(u, at)
       },
       replaceState: (s: unknown) => replaced.push(s),
@@ -344,6 +349,16 @@ function rig(
       f()
       return { updateCallbackDone: Promise.resolve() }
     }
+  ;(d as unknown as Record<string, unknown>).dispatchEvent = (e: Event) => {
+    if (e.type === 'culm:nav')
+      navs.push({
+        title: d.title,
+        copy: text(d),
+        href: at.href,
+        pushed: pushed.length,
+      })
+    return true
+  }
   hostNav(d as never, w as never)
   return {
     d,
@@ -351,6 +366,8 @@ function rig(
     log,
     assigned,
     pushed,
+    titleAtPush,
+    navs,
     replaced,
     scrolled,
     fetched,
@@ -483,6 +500,56 @@ test('swaps_site_title_style', async () => {
   assert.equal(r.w.history.scrollRestoration, 'manual')
   // the script files stay: a swap never adds or removes one
   assert.equal(r.d.querySelectorAll('script').length, 2)
+})
+
+test('culm:nav: one event on document after each swap, click or back and forward, with the new title, text and address already in place; the push comes after the title', async () => {
+  const r = rig(A, { '/b/': { at: B }, '/': { at: A } })
+  assert.equal(
+    r.navs.length,
+    0,
+    'none on load: the page that loaded it is not a swap',
+  )
+  r.click(r.link('/b/'))
+  await flush()
+  assert.deepEqual(r.navs, [
+    {
+      title: 'About',
+      copy: 'about text',
+      href: 'https://x.test/b/',
+      pushed: 1,
+    },
+  ])
+  // the entry is pushed once the new title is in the document, so a listener on history reads the new page's
+  assert.deepEqual(r.titleAtPush, ['About'])
+  r.pop('/', { y: 5 })
+  await flush()
+  r.pop('/b/', null)
+  await flush()
+  assert.deepEqual(
+    r.navs.map(n => [n.title, n.copy, n.href]),
+    [
+      ['About', 'about text', 'https://x.test/b/'],
+      ['Home', 'home text', 'https://x.test/'],
+      ['About', 'about text', 'https://x.test/b/'],
+    ],
+  )
+  assert.equal(r.pushed.length, 1, 'going back and forward pushes nothing')
+  // a click that falls back to a full load, and a step within one page, are no swap
+  const q = rig(A, { '/x/': { at: { ...B, n: '0' } } })
+  q.click(q.link('/x/'))
+  await flush()
+  q.pop('/#t', null)
+  await flush()
+  assert.equal(q.navs.length, 0)
+  assert.deepEqual(q.assigned, ['https://x.test/x/'])
+})
+
+test('culm:nav fires inside a view transition too, once', async () => {
+  const r = rig(A, { '/b/': { at: B } }, { vt: true })
+  r.click(r.link('/b/'))
+  await flush()
+  assert.equal(r.navs.length, 1)
+  assert.equal(r.navs[0]!.title, 'About')
 })
 
 test('uses a view transition where the browser has one', async () => {

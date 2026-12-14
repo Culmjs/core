@@ -161,20 +161,66 @@ test('build, dev, check, the MCP tools and render all write the same head and th
     assert.ok(headOf(html).includes(META), `${who} writes the verification tag`)
     assert.equal(headOf(html).split(META).length, 2, `${who} writes it once`)
   }
-  // the dev page adds its own client to script-src and connect-src; the rest of its policy is the build's
-  const clean = (who: string, skip = who === 'dev') =>
+  // The dev page adds its own client to script-src and connect-src, and a rendered or measured page loads no script, so the
+  // beacon's hash is not in its script-src (its connect-src is the build's: the policy opens to the provider for every caller).
+  const clean = (who: string, skip: RegExp) =>
     policyOf(seen[who])!
       .replaceAll('&#39;', "'")
       .split(';')
       .map(d => d.trim())
-      .filter(d => !(skip && /^(script-src|connect-src) /.test(d)))
+      .filter(d => !skip.test(d))
       .join('; ')
-  for (const who of Object.keys(seen))
+  const SKIP: Record<string, RegExp> = {
+    dev: /^(script-src|connect-src) /,
+    render: /^script-src /,
+    mcpRender: /^script-src /,
+  }
+  for (const who of Object.keys(seen)) {
+    const skip = SKIP[who] ?? /^$/
     assert.equal(
-      clean(who),
-      clean('build', who === 'dev'),
+      clean(who, skip),
+      clean('build', skip),
       `${who} has the build's policy`,
     )
+  }
+  // Plausible is configured: all six open connect-src to its origin (the dev page adds its own, so its list is read, not compared),
+  // none opens script-src to it, and every one that is not the dev page has the build's whole connect-src
+  const directive = (who: string, name: string) =>
+    policyOf(seen[who])!
+      .replaceAll('&#39;', "'")
+      .split(';')
+      .map(d => d.trim())
+      .find(d => d.startsWith(name + ' '))!
+  for (const who of Object.keys(seen)) {
+    assert.ok(
+      directive(who, 'connect-src').split(' ').includes('https://plausible.io'),
+      `${who}: ${directive(who, 'connect-src')}`,
+    )
+    assert.ok(!directive(who, 'script-src').includes('plausible'), who)
+    assert.ok(!directive(who, 'form-action').includes('plausible'), who)
+    if (who !== 'dev')
+      assert.equal(
+        directive(who, 'connect-src'),
+        directive('build', 'connect-src'),
+        who,
+      )
+  }
+  assert.equal(
+    directive('build', 'connect-src'),
+    'connect-src https://plausible.io',
+  )
+  // the pages a visitor gets (build, dev, the MCP build) carry the same beacon tag; a measured or rendered page runs no script
+  const beacon = (html: string | undefined) =>
+    /<script [^>]*src="\/_culm\/beacon\.js"[^>]*>/.exec(html ?? '')?.[0]
+  assert.ok(beacon(seen.build), 'the build writes the beacon tag')
+  for (const who of ['dev', 'mcpBuild'])
+    assert.equal(
+      beacon(seen[who]),
+      beacon(seen.build),
+      `${who} writes the same beacon tag`,
+    )
+  for (const who of ['check', 'render', 'mcpMeasure', 'mcpRender'])
+    assert.equal(beacon(seen[who]), undefined, `${who} loads no script`)
 })
 
 test('a head in culm.json that compileSite refuses stops the build with a sentence that names head', async () => {
