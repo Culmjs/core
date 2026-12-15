@@ -1,10 +1,14 @@
 import { CHECK_IDS, CLASS_1_CHECKS } from '../document/checkIds.ts'
 import { KINDS } from '../document/index.ts'
 import type {
+  Color,
   KindSpec,
+  Layout,
   Look,
+  Node,
   PluginAllow,
   PluginStyles,
+  SiteDocument,
   SiteStyles,
 } from '../document/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
@@ -26,7 +30,12 @@ import {
   type IslandDef,
   type RegisteredIsland,
 } from './island.ts'
-import { hostLimits, type EffectiveLimits, type HostLimits } from './limits.ts'
+import {
+  hostLimits,
+  MEASURE_PROBE_MAX,
+  type EffectiveLimits,
+  type HostLimits,
+} from './limits.ts'
 
 export type Plugin = Declaration & {
   blocks?: BlockDef[]
@@ -50,6 +59,53 @@ export type Plugin = Declaration & {
    * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
    */
   toolScript?: { code: string }
+  /** Experimental. Adds a probe and checks to `culm check`; needs `styles.namespace`. A probe runs in the page, so it needs `trust: 'in-page'`. */
+  measure?: PluginMeasure
+}
+
+export type PluginMeasure = {
+  /** Self-contained function text `(doc, win, cell) => json`, run once per measured width in the probe theme, after core's probe and contrast. At most MEASURE_PROBE_MAX bytes. */
+  probe?: { code: string }
+  /** The rules this plug-in reports: local id -> class (2 or 3) and the fix advice. Finding ids are `<namespace>.<id>`. */
+  rules: Record<string, { class: 2 | 3; fix?: string }>
+  /** Pure; runs in Node once per page and direction. */
+  checks(input: PluginCheckInput): PluginHit[]
+}
+
+export type PluginCheckInput = {
+  page: string
+  dir: 'ltr' | 'rtl'
+  doc: SiteDocument // a copy
+  trees: Node[] // the page, header and footer, component instances unrolled (what runChecks reads)
+  look: Look // the site's resolved look
+  colour(c: Color, theme: 'light' | 'dark'): string | null // #rrggbb, the same resolver core's design checks use
+  probe: { layout: Layout; width: number; data: unknown }[] // this plug-in's probe output per width
+  // core's findings for this page and direction; structural, because the registry may not import the measure layer
+  found: {
+    check: string
+    nodes: string[]
+    width: number
+    theme: 'light' | 'dark'
+    class: 1 | 2 | 3
+  }[]
+}
+
+export type PluginHit = {
+  rule: string // a key of `rules`
+  nodes: string[]
+  width?: number // default: 1280
+  theme?: 'light' | 'dark' // default: light
+  observed: number | string
+  expected: string
+  message: string
+}
+
+/** A plug-in's measure hook as the registry holds it. */
+export type RegisteredMeasure = {
+  plugin: string
+  namespace: string
+  version: number
+  measure: PluginMeasure
 }
 
 /** The site's one tool script as the registry holds it, with the path it is served at. */
@@ -91,6 +147,10 @@ export type Registry = {
   styles(): Pick<SiteStyles, 'colors' | 'shadows'>
   /** The looks every registered plug-in ships, in registration order. */
   looks(): Look[]
+  /** The measure hook of every plug-in that has one, in registration order. */
+  measures(): RegisteredMeasure[]
+  /** Core's check ids plus `<namespace>.<rule>` for each rule a plug-in registers. */
+  checkIds(): string[]
   /** The name of the plug-in that registered a block. */
   pluginOf(blockId: string): string | undefined
   /** The exceptions that cover a block: its plug-in's entries for every block of it and for this one. */
@@ -100,6 +160,7 @@ export type Registry = {
 }
 
 const GUIDE_MAX = 500
+const FIX_MAX = 500
 
 export function createRegistry({
   gpu,
@@ -142,6 +203,7 @@ export function createRegistry({
   const looks = new Map<string, Look>()
   const owners = new Map<string, string>()
   const allows = new Map<string, PluginAllow[]>()
+  const measured: RegisteredMeasure[] = []
 
   // Collects a plug-in's entries, refusing a name taken in `into`, in the core kinds, or earlier in the same plug-in.
   function stage<T>(
@@ -344,6 +406,70 @@ export function createRegistry({
     return add
   }
 
+  // A plug-in's measure hook: each property is read once, and the held copy is frozen, so what is checked is what runs.
+  function stageMeasure(
+    p: Plugin,
+    { name: plugin, version, trust }: Declaration,
+    namespace: string | undefined,
+  ): RegisteredMeasure | undefined {
+    const field: unknown = p.measure
+    if (field === undefined) return undefined
+    const refuse = (why: string): never => {
+      throw new Error(`Plug-in "${plugin}": ${why}`)
+    }
+    if (!isObj(field)) return refuse('its measure must be an object.')
+    const { probe, rules: given, checks } = field
+    if (namespace === undefined)
+      return refuse('measure needs styles with a namespace.')
+    if (!isObj(given)) return refuse('measure needs "rules", an object.')
+    const rules: PluginMeasure['rules'] = {}
+    for (const [id, x] of Object.entries(given)) {
+      if (!/^[a-z0-9-]+$/.test(id))
+        return refuse(`the rule id "${id}" must match [a-z0-9-]+.`)
+      if (!isObj(x)) return refuse(`rule "${id}" must be an object.`)
+      const { class: cls, fix } = x
+      if (cls !== 2 && cls !== 3)
+        return refuse(`rule "${id}" needs class 2 or 3.`)
+      if (
+        fix !== undefined &&
+        (typeof fix !== 'string' || fix.length > FIX_MAX)
+      )
+        return refuse(
+          `rule "${id}" fix must be text of at most ${FIX_MAX} characters.`,
+        )
+      rules[id] = Object.freeze({
+        class: cls,
+        ...(fix !== undefined && { fix }),
+      })
+    }
+    if (typeof checks !== 'function')
+      return refuse('measure needs "checks", a function.')
+    let held: { code: string } | undefined
+    if (probe !== undefined) {
+      const code = isObj(probe) ? probe.code : undefined
+      if (typeof code !== 'string' || !code)
+        return refuse('its measure probe needs "code", a non-empty string.')
+      if (trust !== 'in-page')
+        return refuse('a measure probe needs "trust" to be "in-page".')
+      const bytes = new TextEncoder().encode(code).length
+      if (bytes > MEASURE_PROBE_MAX)
+        return refuse(
+          `its measure probe is ${bytes} bytes; the most is ${MEASURE_PROBE_MAX}.`,
+        )
+      held = Object.freeze({ code })
+    }
+    return {
+      plugin,
+      namespace,
+      version,
+      measure: Object.freeze({
+        ...(held && { probe: held }),
+        rules: Object.freeze(rules),
+        checks: checks as PluginMeasure['checks'],
+      }),
+    }
+  }
+
   // A plug-in's check exceptions: known rules that are not class 1, on blocks the plug-in declares.
   function stageAllow(
     p: Plugin,
@@ -368,7 +494,11 @@ export function createRegistry({
         (part !== undefined && typeof part !== 'string')
       )
         return refuse("an allow entry's rule, block and part must be text.")
-      if (!(CHECK_IDS as readonly string[]).includes(rule))
+      // an unknown id with a dot may be a plug-in's (`taste.x`), whichever registers first; it matches only if that plug-in does
+      if (
+        !(CHECK_IDS as readonly string[]).includes(rule) &&
+        !rule.includes('.')
+      )
         return refuse(`allow names the unknown rule "${rule}".`)
       if ((CLASS_1_CHECKS as readonly string[]).includes(rule))
         return refuse(
@@ -490,7 +620,9 @@ export function createRegistry({
       const look = stageStyles(p, name)
       const shipped = stageLooks(p, name, look)
       const allow = stageAllow(p, name, b)
+      const measure = stageMeasure(p, d, look?.namespace)
       plugins.set(name, version)
+      if (measure) measured.push(measure)
       allows.set(name, allow)
       for (const id of b.keys()) owners.set(id, name)
       if (look) {
@@ -527,6 +659,13 @@ export function createRegistry({
     styles: () =>
       structuredClone({ colors: styleColors, shadows: styleShadows }),
     looks: () => structuredClone([...looks.values()]),
+    measures: () => [...measured],
+    checkIds: () => [
+      ...CHECK_IDS,
+      ...measured.flatMap(m =>
+        Object.keys(m.measure.rules).map(id => `${m.namespace}.${id}`),
+      ),
+    ],
     pluginOf: id => owners.get(id),
     allowed: id =>
       structuredClone(

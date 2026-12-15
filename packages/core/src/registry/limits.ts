@@ -1,6 +1,9 @@
 import { MAX_DEPTH } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 
+/** The most bytes a plug-in's measure probe may be; to be measured against the first real probe. */
+export const MEASURE_PROBE_MAX = 24_576
+
 /** The two ceilings a host may raise when it makes its registry. Each defaults to the lowest value of its range, the beta.2 ceiling (`appScripts`: 12,000 to 12,073 in 0.0.1-beta.9, R03 one state write through `d._P`, ruling 12 dark island tokens; owner ceiling ruling 2026-12-13). */
 export const HOST_LIMITS = {
   /** Nesting depth of a page, as written and once its components are filled in. */
