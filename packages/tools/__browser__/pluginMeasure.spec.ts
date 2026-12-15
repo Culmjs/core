@@ -184,3 +184,21 @@ test('a probe whose text ends in a line comment still runs', async () => {
   assert.deepEqual(r.incomplete, [], JSON.stringify(r.incomplete))
   assert.equal(r.findings.filter(f => f.check === 'toy.largest').length, 3)
 })
+
+test("a probe that breaks the page keeps core's results, and the probes left are incomplete", async () => {
+  // returns at once, then hangs the page for good, so the next width cannot be set
+  const r = await measureWith(
+    toy(
+      `(doc, win) => { win.setTimeout(() => { while (true) {} }, 0); return [] }`,
+      () => [],
+    ),
+  )
+  assert.deepEqual(core(r), core(home))
+  assert.deepEqual(r.measured, home.measured)
+  assert.deepEqual(r.blocked, home.blocked)
+  assert.ok(r.incomplete.length > 0)
+  for (const i of r.incomplete) {
+    assert.equal(i.plugin, 'toy')
+    assert.match(i.problem.message, /^Plug-in "toy" probe at \d+: /)
+  }
+})

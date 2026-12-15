@@ -300,48 +300,66 @@ async function measurePage(
     // core's numbers are taken before any plug-in probe runs, so a probe that changes the page, or asks for something, cannot change them
     loaded.assets = page.blocked.length === 0 && missing.n === 0
     const blocked = [...page.blocked]
-    for (const width of probes.length ? widths : []) {
-      if (!probeTheme) break
-      const layout = LAYOUT[width as keyof typeof LAYOUT]
-      await page.setViewport(width, HEIGHT)
-      await page.setScheme(probeTheme)
-      await page.evaluate(SETTLE)
-      for (const { plugin, measure } of probes) {
-        const start = Date.now()
-        try {
-          const json = await page.evaluate<unknown>(
-            // called in the evaluation itself, not a microtask, so Chrome's timeout can stop a synchronous loop; sized in the page, so an oversized result never crosses the pipe
-            `Promise.race([new Promise(ok=>ok((${measure.probe!.code}\n)(document, window, ${JSON.stringify({ width, layout })}))).then(v=>{const s=JSON.stringify(v);return typeof s!=='string'?0:new TextEncoder().encode(s).length>${PLUGIN_PROBE_BYTES}?null:s}), new Promise((_,no)=>setTimeout(()=>no(new Error('it ran past ${PLUGIN_PROBE_MS} ms')), ${PLUGIN_PROBE_MS}))])`,
-            { timeout: PLUGIN_PROBE_MS },
-          )
-          if (json === null)
-            throw new Error(
-              `its result is over ${PLUGIN_PROBE_BYTES} bytes as JSON`,
+    // the plug-in probes not yet run when the page broke; core's numbers above are kept whatever happens here
+    let left = probeTheme
+      ? widths.flatMap(w => probes.map(p => [w, p] as const))
+      : []
+    try {
+      for (const width of probes.length ? widths : []) {
+        if (!probeTheme) break
+        const layout = LAYOUT[width as keyof typeof LAYOUT]
+        await page.setViewport(width, HEIGHT)
+        await page.setScheme(probeTheme)
+        await page.evaluate(SETTLE)
+        for (const { plugin, measure } of probes) {
+          left = left.slice(1)
+          const start = Date.now()
+          try {
+            const json = await page.evaluate<unknown>(
+              // called in the evaluation itself, not a microtask, so Chrome's timeout can stop a synchronous loop; sized in the page, so an oversized result never crosses the pipe
+              `Promise.race([new Promise(ok=>ok((${measure.probe!.code}\n)(document, window, ${JSON.stringify({ width, layout })}))).then(v=>{const s=JSON.stringify(v);return typeof s!=='string'?0:new TextEncoder().encode(s).length>${PLUGIN_PROBE_BYTES}?null:s}), new Promise((_,no)=>setTimeout(()=>no(new Error('it ran past ${PLUGIN_PROBE_MS} ms')), ${PLUGIN_PROBE_MS}))])`,
+              { timeout: PLUGIN_PROBE_MS },
             )
-          if (typeof json !== 'string')
-            throw new Error('it did not return JSON')
-          ;(pluginProbe[plugin] ??= []).push({
-            layout,
-            width,
-            data: JSON.parse(json),
-          })
-        } catch (e) {
-          pluginIncomplete.push({
-            page: pageId,
-            dir,
-            width,
-            plugin,
-            problem: incomplete(
-              `Plug-in "${plugin}" probe at ${width}: ${
-                // Chrome answers a terminated synchronous loop with only "Internal error"
-                Date.now() - start >= PLUGIN_PROBE_MS
-                  ? `it ran past ${PLUGIN_PROBE_MS} ms`
-                  : why(e).split('\n')[0]!.slice(0, 500)
-              }`,
-            ),
-          })
+            if (json === null)
+              throw new Error(
+                `its result is over ${PLUGIN_PROBE_BYTES} bytes as JSON`,
+              )
+            if (typeof json !== 'string')
+              throw new Error('it did not return JSON')
+            ;(pluginProbe[plugin] ??= []).push({
+              layout,
+              width,
+              data: JSON.parse(json),
+            })
+          } catch (e) {
+            pluginIncomplete.push({
+              page: pageId,
+              dir,
+              width,
+              plugin,
+              problem: incomplete(
+                `Plug-in "${plugin}" probe at ${width}: ${
+                  // Chrome answers a terminated synchronous loop with only "Internal error"
+                  Date.now() - start >= PLUGIN_PROBE_MS
+                    ? `it ran past ${PLUGIN_PROBE_MS} ms`
+                    : why(e).split('\n')[0]!.slice(0, 500)
+                }`,
+              ),
+            })
+          }
         }
       }
+    } catch (e) {
+      for (const [width, { plugin }] of left)
+        pluginIncomplete.push({
+          page: pageId,
+          dir,
+          width,
+          plugin,
+          problem: incomplete(
+            `Plug-in "${plugin}" probe at ${width}: the page broke before it ran: ${why(e).split('\n')[0]!.slice(0, 500)}`,
+          ),
+        })
     }
     i.onLayouts?.(pageId, dir, layouts)
     return {
