@@ -278,7 +278,7 @@ test('allowedBy covers a plug-in finding on an as-inserted block, and not an edi
       name: 'kit',
       ...base,
       blocks: [card],
-      allow: [{ rule: 'taste.thing', block: 'kit.card' }] as never,
+      allow: [{ rule: 'taste.thing', block: 'kit.card' }],
     })
   const r = registryWith(
     i => [hit({ nodes: [i.trees[0]!.children!.at(-1)!.id] })],
@@ -309,4 +309,122 @@ test('allowedBy covers a plug-in finding on an as-inserted block, and not an edi
     ),
   }
   assert.equal(mine(go(r, edited))[0].allowedBy, undefined)
+})
+
+test('a plug-in cannot edit the trees core reads: it can neither hide nor forge an exception, and the next plug-in sees clean trees', () => {
+  const allowing = (r: Registry) =>
+    r.use({
+      name: 'kit',
+      ...base,
+      blocks: [card],
+      allow: [{ rule: 'taste.thing', block: 'kit.card' }],
+    })
+  const find = (n: Node, id: string): Node | undefined =>
+    n.id === id ? n : n.children?.map(c => find(c, id)).find(Boolean)
+  const seenByNext: boolean[] = []
+  const r = createRegistry()
+  allowing(r)
+  r.use({
+    name: 'taste',
+    ...base,
+    styles: { namespace: 'taste', colors: [], shadows: [] },
+    measure: {
+      rules: { thing: { class: 2 } },
+      checks: ((i: PluginCheckInput) => {
+        const real = find(
+          { id: 'r', kind: 'column', name: 'r', slot: {}, children: i.trees },
+          'c1',
+        )!
+        const origin = real.origin
+        // forge: a plain node claims the block's origin; hide: the real block loses it
+        find(
+          { id: 'r', kind: 'column', name: 'r', slot: {}, children: i.trees },
+          'plain',
+        )!.origin = origin
+        delete real.origin
+        return [hit({ nodes: ['plain'] }), hit({ nodes: ['c1'] })]
+      }) as never,
+    },
+  })
+  r.use({
+    name: 'tastier',
+    ...base,
+    styles: { namespace: 'tastier', colors: [], shadows: [] },
+    measure: {
+      rules: { thing: { class: 2 } },
+      checks: ((i: PluginCheckInput) => {
+        const top = i.trees[0]!
+        seenByNext.push(
+          !!top.children?.find(c => c.id === 'c1')?.origin &&
+            !top.children?.find(c => c.id === 'plain')?.origin,
+        )
+        return []
+      }) as never,
+    },
+  })
+  const ins = insertBlock(r, 'kit.card', 'default', 'c1')
+  assert.ok(ins.ok)
+  const f = mine(
+    go(r, page({ ...ins.root, slot: { grow: 0, align: 'stretch' } })),
+  )
+  assert.equal(f.find(x => x.nodes[0] === 'plain')!.allowedBy, undefined)
+  assert.equal(f.find(x => x.nodes[0] === 'c1')!.allowedBy, 'kit')
+  assert.deepEqual(seenByNext, [true])
+  assert.ok(
+    go(r, page({ ...ins.root, slot: {} })).some(
+      x => x.check === 'gradient-text',
+    ),
+  )
+})
+
+test('an error message is cut to 500 characters', () => {
+  const heard: string[] = []
+  go(
+    registryWith(() => {
+      throw new Error('x'.repeat(2000))
+    }),
+    page(),
+    (_p, m) => heard.push(m),
+  )
+  assert.equal(heard[0].length, 500)
+})
+
+test('colour in dark gives the dark scheme values: the look, a style with and without a darkValue, a written hex', () => {
+  const r = createRegistry()
+  const got: Record<string, string | null> = {}
+  r.use({
+    name: 'taste',
+    ...base,
+    styles: {
+      namespace: 'taste',
+      colors: [
+        { id: 'taste-a', name: 'A', value: '#112233', darkValue: '#aabbcc' },
+        { id: 'taste-b', name: 'B', value: '#112233' },
+      ],
+      shadows: [],
+    },
+    measure: {
+      rules: { thing: { class: 2 } },
+      checks: ((i: PluginCheckInput) => {
+        for (const t of ['light', 'dark'] as const) {
+          got[`brand-${t}`] = i.colour('brand', t)
+          got[`bg-${t}`] = i.colour('bg', t)
+          got[`a-${t}`] = i.colour({ style: 'taste-a' }, t)
+          got[`b-${t}`] = i.colour({ style: 'taste-b' }, t)
+          got[`hex-${t}`] = i.colour('#123456', t)
+        }
+        return []
+      }) as never,
+    },
+  })
+  const doc = docOf(page())
+  go(r)
+  assert.equal(got['brand-light'], doc.look.brand)
+  assert.notEqual(got['brand-dark'], got['brand-light'])
+  assert.equal(got['bg-dark'], '#16151b')
+  assert.equal(got['a-light'], '#112233')
+  assert.equal(got['a-dark'], '#aabbcc')
+  assert.equal(got['b-light'], '#112233')
+  assert.notEqual(got['b-dark'], '#112233')
+  assert.equal(got['hex-dark'], '#123456')
 })

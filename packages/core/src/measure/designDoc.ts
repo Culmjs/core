@@ -3,6 +3,7 @@ import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
+import { darkOf, siteColors } from '../style/colors.ts'
 import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { THRESHOLDS } from './checks.ts'
 
@@ -48,24 +49,34 @@ const apart = (a: number, b: number) => {
   return Math.min(d, 360 - d)
 }
 
-/** A colour as hex: as written, from the look, or from the site's colours. Neutral colours (muted, line, deep, on-deep, on-accent) and unknown styles are null. */
+/**
+ * A colour as hex: as written, from the look, or from the site's colours. Neutral colours (muted, line, deep, on-deep, on-accent) and unknown
+ * styles are null. In `dark` the look's colours and the site styles are the ones the compiler writes for the dark scheme (a written hex stays).
+ */
 export function resolveColour(
   c: Color,
   doc: SiteDocument,
+  theme: 'light' | 'dark' = 'light',
 ): `#${string}` | null {
   const { look } = doc
-  if (typeof c === 'object' && c !== null)
-    return doc.styles?.colors.find(x => x.id === c.style)?.value ?? null
+  const dark = theme === 'dark' ? siteColors(look).dark : look
+  if (typeof c === 'object' && c !== null) {
+    const s = doc.styles?.colors.find(x => x.id === c.style)
+    if (!s) return null
+    return dark === look
+      ? s.value
+      : ((s.darkValue ?? darkOf(look, s.value)) as `#${string}`)
+  }
   switch (c) {
     case 'brand':
-      return look.brand as `#${string}`
+      return dark.brand as `#${string}`
     case 'ink':
-      return look.ink as `#${string}`
+      return dark.ink as `#${string}`
     case 'bg':
-      return look.bg as `#${string}`
+      return dark.bg as `#${string}`
     case 'accent':
     case 'accentSoft':
-      return (look.accent ?? look.brand) as `#${string}`
+      return (look.accent ?? dark.brand) as `#${string}`
     case 'muted':
     case 'line':
     case 'deep':

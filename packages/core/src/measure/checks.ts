@@ -1449,17 +1449,20 @@ function pluginChecks(
         page,
         dir,
         doc: structuredClone(doc),
-        trees,
+        trees: structuredClone(trees),
         look: structuredClone(doc.look),
         colour: (c: Color, theme) =>
           theme === 'light' || theme === 'dark'
-            ? resolveColour(c, styled)
+            ? resolveColour(c, styled, theme)
             : null,
         probe: input.pluginProbe?.[plugin] ?? [],
         found: structuredClone(found),
       })
     } catch (e) {
-      input.onPluginError?.(plugin, e instanceof Error ? e.message : String(e))
+      input.onPluginError?.(
+        plugin,
+        (e instanceof Error ? e.message : String(e)).slice(0, 500),
+      )
       continue
     }
     if (!Array.isArray(hits)) {
