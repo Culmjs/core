@@ -294,3 +294,45 @@ test('buildReport lists the measure plug-ins that ran, and has no plugins key wh
     [{ name: 'taste', version: 1 }],
   )
 })
+
+test("an incomplete entry naming a plug-in makes only that plug-in's findings unchecked", () => {
+  const r = createRegistry()
+  r.use({
+    name: 'taste-pack',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: { namespace: 'taste', colors: [], shadows: [] },
+    measure: { rules: { thing: { class: 2 } }, checks: () => [] },
+  })
+  const mine = finding(['a'], 1280, 'taste.thing')
+  const other = finding(['a'], 1280, 'kit.thing')
+  const corePresent = finding(['a'])
+  const failed: Report['incomplete'] = [
+    {
+      page: 'home',
+      width: 1280,
+      dir: 'ltr',
+      plugin: 'taste-pack',
+      problem: { code: 'MEASUREMENT_INCOMPLETE', message: 'm' },
+    },
+  ]
+  const was = compareReports(
+    report([mine, other, corePresent]),
+    report([corePresent], undefined, failed),
+    doc([node('a', 'box')]),
+    r,
+  ).was.map(w => [w.finding.check, w.status])
+  assert.deepEqual(was, [
+    ['taste.thing', 'unchecked'],
+    ['kit.thing', 'fixed'],
+    ['overflow', 'present'],
+  ])
+  // without its plug-in field the same entry covers every finding of the cell, as before
+  const { plugin: _, ...plain } = failed[0]!
+  assert.equal(
+    status(report([corePresent]), report([corePresent], undefined, [plain])),
+    'unchecked',
+  )
+})

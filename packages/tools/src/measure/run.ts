@@ -228,6 +228,7 @@ async function measurePage(
         pluginIncomplete.push({
           page: pageId,
           dir,
+          plugin,
           problem: incomplete(`Plug-in "${plugin}" checks: ${message}`),
         }),
     })
@@ -303,9 +304,12 @@ async function measurePage(
       }
       for (const { plugin, measure } of probes) {
         if (!probeTheme) break
+        const start = Date.now()
         try {
           const json = await page.evaluate<unknown>(
-            `Promise.race([Promise.resolve().then(()=>(${measure.probe!.code})(document, window, ${JSON.stringify({ width, layout })})).then(v=>JSON.stringify(v)), new Promise((_,no)=>setTimeout(()=>no(new Error('it ran past ${PLUGIN_PROBE_MS} ms')), ${PLUGIN_PROBE_MS}))])`,
+            // called in the evaluation itself, not a microtask, so Chrome's timeout can stop a synchronous loop
+            `Promise.race([new Promise(ok=>ok((${measure.probe!.code})(document, window, ${JSON.stringify({ width, layout })}))).then(v=>JSON.stringify(v)), new Promise((_,no)=>setTimeout(()=>no(new Error('it ran past ${PLUGIN_PROBE_MS} ms')), ${PLUGIN_PROBE_MS}))])`,
+            { timeout: PLUGIN_PROBE_MS },
           )
           if (typeof json !== 'string')
             throw new Error('it did not return JSON')
@@ -323,8 +327,14 @@ async function measurePage(
             page: pageId,
             dir,
             width,
+            plugin,
             problem: incomplete(
-              `Plug-in "${plugin}" probe at ${width}: ${why(e).split('\n')[0]!.slice(0, 500)}`,
+              `Plug-in "${plugin}" probe at ${width}: ${
+                // Chrome answers a terminated synchronous loop with only "Internal error"
+                Date.now() - start >= PLUGIN_PROBE_MS
+                  ? `it ran past ${PLUGIN_PROBE_MS} ms`
+                  : why(e).split('\n')[0]!.slice(0, 500)
+              }`,
             ),
           })
         }

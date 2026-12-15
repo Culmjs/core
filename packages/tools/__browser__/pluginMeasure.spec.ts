@@ -119,6 +119,7 @@ for (const [what, code, why] of [
     `() => new Promise(r => setTimeout(() => r(1), 5000))`,
     'ran past 2000 ms',
   ],
+  ['loops forever', `() => { while (true) {} }`, 'ran past 2000 ms'],
   ['returns 600 KB', `() => 'x'.repeat(600000)`, 'over 524288 bytes'],
 ] as const)
   test(`a probe that ${what} makes each width incomplete, naming the plug-in, and core's findings stay the same`, async () => {
@@ -127,8 +128,14 @@ for (const [what, code, why] of [
     assert.deepEqual(r.measured, home.measured)
     assert.equal(r.findings.filter(f => f.check.includes('.')).length, 0)
     assert.deepEqual(
-      r.incomplete.map(i => [i.page, i.dir, i.width, i.problem.code]),
-      [390, 834, 1280].map(w => ['home', 'ltr', w, 'MEASUREMENT_INCOMPLETE']),
+      r.incomplete.map(i => [i.page, i.dir, i.width, i.plugin, i.problem.code]),
+      [390, 834, 1280].map(w => [
+        'home',
+        'ltr',
+        w,
+        'toy',
+        'MEASUREMENT_INCOMPLETE',
+      ]),
       JSON.stringify(r.incomplete),
     )
     for (const i of r.incomplete) {
@@ -148,6 +155,7 @@ test('checks that throw make the page and direction incomplete, naming the plug-
     {
       page: 'home',
       dir: 'ltr',
+      plugin: 'toy',
       problem: {
         code: 'MEASUREMENT_INCOMPLETE',
         message: 'Plug-in "toy" checks: checks broke',

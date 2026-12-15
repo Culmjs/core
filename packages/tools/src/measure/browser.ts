@@ -55,9 +55,10 @@ export type Page = {
     url: string,
     timeoutMs: number,
   ): Promise<{ ok: boolean; problem?: string }>
+  /** `timeout` (ms) makes Chrome terminate a script still running then (a synchronous loop included), and the reply is waited for no longer. */
   evaluate<T>(
     expression: string,
-    options?: { userGesture?: boolean },
+    options?: { userGesture?: boolean; timeout?: number },
   ): Promise<T>
   /** A PNG of the page rectangle (page coordinates, beyond the window); the window when no clip is given. */
   screenshot(clip?: {
@@ -811,13 +812,23 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
         cancel?.()
       }
     },
-    async evaluate<T>(expression: string, options?: { userGesture?: boolean }) {
-      const r = await s('Runtime.evaluate', {
-        expression,
-        returnByValue: true,
-        awaitPromise: true,
-        userGesture: options?.userGesture ?? false,
-      })
+    async evaluate<T>(
+      expression: string,
+      options?: { userGesture?: boolean; timeout?: number },
+    ) {
+      const ms = options?.timeout
+      const r = await s(
+        'Runtime.evaluate',
+        {
+          expression,
+          returnByValue: true,
+          awaitPromise: true,
+          userGesture: options?.userGesture ?? false,
+          ...(ms !== undefined ? { timeout: ms } : {}),
+        },
+        // a second more, so Chrome's own answer (the script terminated, or the page's rejection) comes first
+        ms === undefined ? undefined : ms + 1000,
+      )
       if (r.exceptionDetails)
         throw new Error(
           String(
