@@ -4,6 +4,18 @@ All notable changes to the published packages (`@culmjs/core`, `@culmjs/tools`, 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while the version is `0.0.x`, any release may change the public API, and every such change is listed under **Changed** or **Removed**.
 
+## [0.0.1-beta.10] - Unreleased
+
+A release that lets a host word the page title itself.
+
+### Added
+
+- **A host can set the page's `<title>`.** `CompileOptions.title` is plain text of 1 to 200 characters with no control characters (none of U+0000 to U+001F or U+007F). The page then writes `<title>` with that text, escaped, in place of `<page title> · <site name>`, in every mode, so a home page can be titled with the site's name alone. Without `title` the title is written as before. A `title` that is empty, longer than 200 characters, holds a control character or is not text is refused at `title` as `INVALID_DOCUMENT` with `title must be plain text of 1 to 200 characters.`, as a bad `head` tag is. `compileSite` passes it to every page it compiles, so a host that wants a title for each page compiles each page itself. `culm.json` takes no `title`.
+
+### Compatibility
+
+No document and no existing option changes. A host that does not pass `title` builds the same pages, with the same bytes and the same hashes, as in 0.0.1-beta.9.
+
 ## [0.0.1-beta.9] - 2026-12-14
 
 A release that makes a document work or refuse at the edit. It closes the findings of the stable-release review that concern what a page does and what a folder server tells an agent: a change to the whole site that listed no page, conditions and bindings that were accepted and then ignored, asset names that broke their URLs, controls that disagreed or could not be reached by keyboard, and refusals that said something untrue. It also carries the fifteen UI commits (shadow lists, plug-in styles, looks and check exceptions, button spacing, a real `<button>` for a button with no link) that were built on beta.8 and are published with it, and what a site needs to be verified and counted: `head` tags, an `analytics` block (Plausible and Umami through Culm's own beacon, and five vendor scripts behind an explicit opt-in that widens the policy and says so) and Culm's consent prompt. Nothing in a folder needs migrating by a tool, but read **Compatibility**: a document that beta.8 accepted and quietly mishandled is now refused at the edit with a sentence that says what to change, and every page with a header menu has a new hash.
@@ -465,6 +477,7 @@ Nothing to change: every new option is optional. A site compiled without the new
 
 The first beta published to npm by the release workflow.
 
+[0.0.1-beta.10]: https://github.com/Culmjs/core/compare/v0.0.1-beta.9...HEAD
 [0.0.1-beta.9]: https://github.com/Culmjs/core/compare/v0.0.1-beta.8...v0.0.1-beta.9
 [0.0.1-beta.8]: https://github.com/Culmjs/core/compare/v0.0.1-beta.7...v0.0.1-beta.8
 [0.0.1-beta.7]: https://github.com/Culmjs/core/compare/v0.0.1-beta.6...v0.0.1-beta.7
