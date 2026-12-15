@@ -65,6 +65,46 @@ test('head tags are written once in <head>, after the title and before the style
   }
 })
 
+test('a host title is the page title in every mode, escaped; without one it is "<page title> · <site name>"', () => {
+  for (const mode of ['live', 'edit', 'measure'] as const) {
+    const t = (title?: string) =>
+      /<title>(.*?)<\/title>/.exec(html({ title, mode }))![1]
+    assert.equal(t('Yuki Tanaka'), 'Yuki Tanaka', mode)
+    assert.equal(t(undefined), 'Home · Ada', mode)
+    assert.equal(t('A <b> & c'), 'A &lt;b&gt; &amp; c', mode)
+    assert.equal(t('x'.repeat(200)), 'x'.repeat(200), mode)
+  }
+})
+
+test('compileSite gives every page the given title', () => {
+  const site = compileSite(twoPages([text('a', 'A')], [text('b', 'B')]), {
+    registry,
+    title: 'Yuki Tanaka',
+  })
+  assert.deepEqual(site.problems, [])
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  assert.equal(pages.length, 2)
+  for (const p of pages)
+    assert.ok(p.content.includes('<title>Yuki Tanaka</title>'), p.path)
+})
+
+test('a host title that is not plain text of 1 to 200 characters is refused', () => {
+  for (const title of ['', 'x'.repeat(201), 'a\nb', 'a\0b', 'a\x7fb', 7, null])
+    for (const mode of ['live', 'edit', 'measure'] as const) {
+      const r = page({ title: title as string, mode })
+      assert.equal(r.ok, false, `${JSON.stringify(title)} ${mode}`)
+      assert.ok(
+        r.problems.some(
+          p =>
+            p.code === 'INVALID_DOCUMENT' &&
+            p.path === 'title' &&
+            p.message === 'title must be plain text of 1 to 200 characters.',
+        ),
+        JSON.stringify(r.problems),
+      )
+    }
+})
+
 test('a head tag that is not a link, a meta or a JSON-LD script is refused', () => {
   const bad: unknown[] = [
     { tag: 'script' },
