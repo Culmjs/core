@@ -64,7 +64,7 @@ export type Plugin = Declaration & {
 }
 
 export type PluginMeasure = {
-  /** Self-contained function text `(doc, win, cell) => json`, run once per measured width in the probe theme, after core's probe and contrast. At most MEASURE_PROBE_MAX bytes. */
+  /** Self-contained function text `(doc, win, cell) => json`, run once per measured width in the probe theme, after core has measured every width. At most MEASURE_PROBE_MAX bytes. */
   probe?: { code: string }
   /** The rules this plug-in reports: local id -> class (2 or 3) and the fix advice. Finding ids are `<namespace>.<id>`. */
   rules: Record<string, { class: 2 | 3; fix?: string }>

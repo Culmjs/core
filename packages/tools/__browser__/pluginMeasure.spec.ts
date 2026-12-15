@@ -163,3 +163,24 @@ test('checks that throw make the page and direction incomplete, naming the plug-
     },
   ])
 })
+
+test("a probe that changes the page and asks for something leaves core's findings, measured and blocked as without it", async () => {
+  // hides every node and asks for a file the runner blocks
+  const r = await measureWith(
+    toy(
+      `(doc, win) => { for (const e of doc.querySelectorAll('[data-id]')) e.style.display = 'none'; win.fetch('https://elsewhere.example/x.png').catch(() => {}); return [[doc.querySelector('[data-id]').getAttribute('data-id'), 1]] }`,
+    ),
+  )
+  assert.deepEqual(r.incomplete, [], JSON.stringify(r.incomplete))
+  assert.equal(r.findings.filter(f => f.check === 'toy.largest').length, 3)
+  assert.ok(core(home).length > 0)
+  assert.deepEqual(core(r), core(home))
+  assert.deepEqual(r.measured, home.measured)
+  assert.deepEqual(r.blocked, home.blocked)
+})
+
+test('a probe whose text ends in a line comment still runs', async () => {
+  const r = await measureWith(toy(`${SIZES} // the largest text`))
+  assert.deepEqual(r.incomplete, [], JSON.stringify(r.incomplete))
+  assert.equal(r.findings.filter(f => f.check === 'toy.largest').length, 3)
+})

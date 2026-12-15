@@ -276,9 +276,9 @@ async function measurePage(
       throw new Error(
         `the page did not load: ${went.problem ?? 'no reason given'}`,
       )
+    const probeTheme = themes.includes('light') ? 'light' : themes[0]
     for (const width of widths) {
       await page.setViewport(width, HEIGHT)
-      const probeTheme = themes.includes('light') ? 'light' : themes[0]
       if (probeTheme) {
         await page.setScheme(probeTheme)
         await page.evaluate(SETTLE)
@@ -296,27 +296,30 @@ async function measurePage(
         contrast.push(...(await contrastOf(page, theme, width)))
         measured.push({ page: pageId, width, theme, dir })
       }
-      // after core's probe and contrast at this width, so a probe that changes the page cannot change core's numbers here
+    }
+    // core's numbers are taken before any plug-in probe runs, so a probe that changes the page, or asks for something, cannot change them
+    loaded.assets = page.blocked.length === 0 && missing.n === 0
+    const blocked = [...page.blocked]
+    for (const width of probes.length ? widths : []) {
+      if (!probeTheme) break
       const layout = LAYOUT[width as keyof typeof LAYOUT]
-      if (probes.length && probeTheme) {
-        await page.setScheme(probeTheme)
-        await page.evaluate(SETTLE)
-      }
+      await page.setViewport(width, HEIGHT)
+      await page.setScheme(probeTheme)
+      await page.evaluate(SETTLE)
       for (const { plugin, measure } of probes) {
-        if (!probeTheme) break
         const start = Date.now()
         try {
           const json = await page.evaluate<unknown>(
-            // called in the evaluation itself, not a microtask, so Chrome's timeout can stop a synchronous loop
-            `Promise.race([new Promise(ok=>ok((${measure.probe!.code})(document, window, ${JSON.stringify({ width, layout })}))).then(v=>JSON.stringify(v)), new Promise((_,no)=>setTimeout(()=>no(new Error('it ran past ${PLUGIN_PROBE_MS} ms')), ${PLUGIN_PROBE_MS}))])`,
+            // called in the evaluation itself, not a microtask, so Chrome's timeout can stop a synchronous loop; sized in the page, so an oversized result never crosses the pipe
+            `Promise.race([new Promise(ok=>ok((${measure.probe!.code}\n)(document, window, ${JSON.stringify({ width, layout })}))).then(v=>{const s=JSON.stringify(v);return typeof s!=='string'?0:new TextEncoder().encode(s).length>${PLUGIN_PROBE_BYTES}?null:s}), new Promise((_,no)=>setTimeout(()=>no(new Error('it ran past ${PLUGIN_PROBE_MS} ms')), ${PLUGIN_PROBE_MS}))])`,
             { timeout: PLUGIN_PROBE_MS },
           )
-          if (typeof json !== 'string')
-            throw new Error('it did not return JSON')
-          if (Buffer.byteLength(json) > PLUGIN_PROBE_BYTES)
+          if (json === null)
             throw new Error(
               `its result is over ${PLUGIN_PROBE_BYTES} bytes as JSON`,
             )
+          if (typeof json !== 'string')
+            throw new Error('it did not return JSON')
           ;(pluginProbe[plugin] ??= []).push({
             layout,
             width,
@@ -340,13 +343,12 @@ async function measurePage(
         }
       }
     }
-    loaded.assets = page.blocked.length === 0 && missing.n === 0
     i.onLayouts?.(pageId, dir, layouts)
     return {
       findings: checks(compiled.problems, layouts, contrast, loaded),
       measured,
       incomplete: pluginIncomplete,
-      blocked: [...page.blocked],
+      blocked,
     }
   } catch (e) {
     return {

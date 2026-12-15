@@ -14,6 +14,7 @@ import { orderedChildren, walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import { isAsInserted } from '../registry/block.ts'
+import { MEASURE_HITS_MAX } from '../registry/limits.ts'
 import type { PluginCheckInput, Registry } from '../registry/index.ts'
 import { docDesign, resolveColour, withPluginStyles } from './designDoc.ts'
 import { SAFE_ID, domId } from '../compile/elementsBase.ts'
@@ -1408,7 +1409,8 @@ const shortText = (v: unknown, max: number): v is string =>
 /**
  * Runs each plug-in's `checks` and pushes the hits that survive: its rule is declared, its nodes are ids of the trees (at most 50), its width is one
  * the profile measures, its theme is light or dark, `observed` is a finite number or short text. `message` and `expected` are cut, not refused.
- * A plug-in that throws or returns no list loses its hits, and `onPluginError` hears of it; the others still run.
+ * A plug-in that throws (in `checks` or in a hit's getter) or returns no list loses its hits, and `onPluginError` hears of it; the others still run.
+ * Only the first MEASURE_HITS_MAX hits are read, and a longer list is reported too.
  */
 function pluginChecks(
   input: Input,
@@ -1443,9 +1445,10 @@ function pluginChecks(
     class: cls,
   }))
   for (const { plugin, namespace, measure } of measures) {
-    let hits: unknown
+    // kept apart and pushed only when every hit was read: a getter that throws loses the plug-in's hits, as a throwing checks does
+    const kept: Parameters<typeof push>[] = []
     try {
-      hits = measure.checks({
+      const hits: unknown = measure.checks({
         page,
         dir,
         doc: structuredClone(doc),
@@ -1458,6 +1461,54 @@ function pluginChecks(
         probe: input.pluginProbe?.[plugin] ?? [],
         found: structuredClone(found),
       })
+      if (!Array.isArray(hits)) {
+        input.onPluginError?.(plugin, 'its checks did not return a list.')
+        continue
+      }
+      if (hits.length > MEASURE_HITS_MAX)
+        input.onPluginError?.(
+          plugin,
+          `its checks returned ${hits.length} hits; only the first ${MEASURE_HITS_MAX} were read.`,
+        )
+      for (const h of hits.slice(0, MEASURE_HITS_MAX) as unknown[]) {
+        if (typeof h !== 'object' || h === null) continue
+        const { rule, nodes, width, theme, observed, expected, message } =
+          h as Record<string, unknown>
+        const declared =
+          typeof rule === 'string' && Object.hasOwn(measure.rules, rule)
+            ? measure.rules[rule]
+            : undefined
+        if (!declared) continue
+        if (
+          !Array.isArray(nodes) ||
+          nodes.length > 50 ||
+          !nodes.every(n => typeof n === 'string' && ids.has(n))
+        )
+          continue
+        const w = width === undefined ? WIDTH_OF.desktop : width
+        if (typeof w !== 'number' || !widths.includes(w)) continue
+        const t = theme === undefined ? 'light' : theme
+        if (t !== 'light' && t !== 'dark') continue
+        if (
+          !(typeof observed === 'number'
+            ? Number.isFinite(observed)
+            : shortText(observed, 200)) ||
+          typeof expected !== 'string' ||
+          typeof message !== 'string'
+        )
+          continue
+        kept.push([
+          `${namespace}.${rule as string}`,
+          declared.class,
+          { width: w, theme: t },
+          [...(nodes as string[])],
+          observed as number | string,
+          expected.slice(0, 200),
+          message.slice(0, 500),
+          undefined,
+          declared.fix,
+        ])
+      }
     } catch (e) {
       input.onPluginError?.(
         plugin,
@@ -1465,49 +1516,7 @@ function pluginChecks(
       )
       continue
     }
-    if (!Array.isArray(hits)) {
-      input.onPluginError?.(plugin, 'its checks did not return a list.')
-      continue
-    }
-    for (const h of hits as unknown[]) {
-      if (typeof h !== 'object' || h === null) continue
-      const { rule, nodes, width, theme, observed, expected, message } =
-        h as Record<string, unknown>
-      const declared =
-        typeof rule === 'string' && Object.hasOwn(measure.rules, rule)
-          ? measure.rules[rule]
-          : undefined
-      if (!declared) continue
-      if (
-        !Array.isArray(nodes) ||
-        nodes.length > 50 ||
-        !nodes.every(n => typeof n === 'string' && ids.has(n))
-      )
-        continue
-      const w = width === undefined ? WIDTH_OF.desktop : width
-      if (typeof w !== 'number' || !widths.includes(w)) continue
-      const t = theme === undefined ? 'light' : theme
-      if (t !== 'light' && t !== 'dark') continue
-      if (
-        !(typeof observed === 'number'
-          ? Number.isFinite(observed)
-          : shortText(observed, 200)) ||
-        typeof expected !== 'string' ||
-        typeof message !== 'string'
-      )
-        continue
-      push(
-        `${namespace}.${rule as string}`,
-        declared.class,
-        { width: w, theme: t },
-        [...(nodes as string[])],
-        observed as number | string,
-        expected.slice(0, 200),
-        message.slice(0, 500),
-        undefined,
-        declared.fix,
-      )
-    }
+    for (const k of kept) push(...k)
   }
 }
 

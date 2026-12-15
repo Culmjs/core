@@ -6,6 +6,7 @@ import type { Finding } from '../../src/measure/types.ts'
 import {
   API_VERSION,
   createRegistry,
+  MEASURE_HITS_MAX,
   insertBlock,
 } from '../../src/registry/index.ts'
 import type {
@@ -427,4 +428,48 @@ test('colour in dark gives the dark scheme values: the look, a style with and wi
   assert.equal(got['b-light'], '#112233')
   assert.notEqual(got['b-dark'], '#112233')
   assert.equal(got['hex-dark'], '#123456')
+})
+
+test('only the first MEASURE_HITS_MAX hits are read, and the cut is reported with the count', () => {
+  const errors: string[] = []
+  const many = Array.from({ length: MEASURE_HITS_MAX + 5 }, (_, n) =>
+    hit({ observed: n }),
+  )
+  const f = mine(
+    go(
+      registryWith(() => many),
+      page(),
+      (p, m) => errors.push(`${p}: ${m}`),
+    ),
+  )
+  assert.equal(f.length, MEASURE_HITS_MAX)
+  assert.deepEqual(errors, [
+    `taste: its checks returned ${MEASURE_HITS_MAX + 5} hits; only the first ${MEASURE_HITS_MAX} were read.`,
+  ])
+  const none: string[] = []
+  go(
+    registryWith(() => many.slice(0, MEASURE_HITS_MAX)),
+    page(),
+    (_, m) => none.push(m),
+  )
+  assert.deepEqual(none, [])
+})
+
+test('a hit whose getter throws is reported, and the plug-in loses all its hits', () => {
+  const errors: string[] = []
+  const bad = new Proxy(hit(), {
+    get: (t, k) => {
+      if (k === 'nodes') throw new Error('no nodes here')
+      return Reflect.get(t, k)
+    },
+  })
+  const f = mine(
+    go(
+      registryWith(() => [hit(), bad]),
+      page(),
+      (p, m) => errors.push(`${p}: ${m}`),
+    ),
+  )
+  assert.deepEqual(f, [])
+  assert.deepEqual(errors, ['taste: no nodes here'])
 })
