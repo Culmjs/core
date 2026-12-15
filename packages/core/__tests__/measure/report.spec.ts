@@ -253,3 +253,44 @@ test('compareReports with registry honours plug-in-styled component overrides wh
     'fixed',
   )
 })
+
+test('a plug-in finding gone after the measure plug-ins changed is unchecked; same plug-ins, or a core finding, is fixed', () => {
+  const p = finding(['a'], 1280, 'taste.thing')
+  const v1 = [{ name: 'taste', version: 1 }]
+  const v2 = [{ name: 'taste', version: 2 }]
+  const withPlugins = (r: Report, plugins?: typeof v1) =>
+    plugins ? { ...r, plugins } : r
+  assert.equal(status(withPlugins(report([p]), v1), report([])), 'unchecked')
+  assert.equal(
+    status(withPlugins(report([p]), v1), withPlugins(report([]), v2)),
+    'unchecked',
+  )
+  assert.equal(
+    status(withPlugins(report([p]), v1), withPlugins(report([]), v1)),
+    'fixed',
+  )
+  assert.equal(
+    status(withPlugins(report([finding(['a'])]), v1), report([])),
+    'fixed',
+  )
+  assert.equal(
+    status(withPlugins(report([p]), v1), withPlugins(report([{ ...p }]), v2)),
+    'present',
+  )
+})
+
+test('buildReport lists the measure plug-ins that ran, and has no plugins key when none did', () => {
+  const profile = {
+    version: 1,
+    widths: [1280],
+    themes: [],
+    directions: [],
+    browser: 'c',
+  }
+  assert.equal('plugins' in buildReport(1, 'b', profile as never, []), false)
+  assert.deepEqual(
+    buildReport(1, 'b', profile as never, [], [{ name: 'taste', version: 1 }])
+      .plugins,
+    [{ name: 'taste', version: 1 }],
+  )
+})

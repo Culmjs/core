@@ -99,6 +99,8 @@ export type Report = {
   blocked: string[]
   /** what the profile does not cover, e.g. 'state:tab=second' */
   skipped: string[]
+  /** the plug-ins whose `measure` ran, by name and version; absent when none did */
+  plugins?: { name: string; version: number }[]
 }
 
 export type FindingStatus = 'fixed' | 'present' | 'unobservable' | 'unchecked'
