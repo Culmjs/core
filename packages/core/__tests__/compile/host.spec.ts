@@ -76,6 +76,18 @@ test('a host title is the page title in every mode, escaped; without one it is "
   }
 })
 
+test('compileSite gives every page the given title', () => {
+  const site = compileSite(twoPages([text('a', 'A')], [text('b', 'B')]), {
+    registry,
+    title: 'Yuki Tanaka',
+  })
+  assert.deepEqual(site.problems, [])
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  assert.equal(pages.length, 2)
+  for (const p of pages)
+    assert.ok(p.content.includes('<title>Yuki Tanaka</title>'), p.path)
+})
+
 test('a host title that is not plain text of 1 to 200 characters is refused', () => {
   for (const title of ['', 'x'.repeat(201), 'a\nb', 'a\0b', 'a\x7fb', 7, null])
     for (const mode of ['live', 'edit', 'measure'] as const) {
