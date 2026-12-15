@@ -104,7 +104,7 @@ export type Report = {
   blocked: string[]
   /** what the profile does not cover, e.g. 'state:tab=second' */
   skipped: string[]
-  /** the plug-ins whose `measure` ran, by name and version; absent when none did */
+  /** the plug-ins registered with `measure`, by name and version; absent when there are none */
   plugins?: { name: string; version: number }[]
 }
 

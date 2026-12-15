@@ -186,7 +186,7 @@ type PluginCheckInput = {
   dir: 'ltr' | 'rtl'
   doc: SiteDocument // a copy
   trees: Node[] // page, header and footer, component instances unrolled
-  look: Look // the site's resolved look
+  look: Look // a copy of the site's look
   colour(c: Color, theme: 'light' | 'dark'): string | null // #rrggbb, as core's design checks resolve it
   probe: { layout: Layout; width: number; data: unknown }[] // this plug-in's probe output per width
   found: Pick<Finding, 'check' | 'nodes' | 'width' | 'theme' | 'class'>[] // core's findings for this page and direction
@@ -212,11 +212,11 @@ A finding's check id is `<namespace>.<rule>`, so a plug-in with `measure` must d
 - A repeated row of a list has the id `list~N`; core's own probe rolls those up to the list's id (`list`). A probe that reads the DOM sees the `~N` ids.
 - An element marked `data-culm-skip` belongs to another row of the one block that `render --id` names; core's probe leaves it out, and a probe should too.
 
-**Caps.** A probe has 2,000 ms per width and its result at most 512 KiB of JSON. A probe that throws, times out, returns something that is not JSON or is over the cap makes that cell `incomplete` (`MEASUREMENT_INCOMPLETE`, naming the plug-in), affects no other plug-in, and the plug-in's checks still run with whatever data came back. A `checks` that throws or returns no list loses its hits and adds one `incomplete` entry for the page. Core keeps a hit's `nodes` that are ids of the page, caps `message` at 500 characters and `expected` at 200, drops a `rule` the plug-in did not declare, and stamps the check id, class, fix and `key` itself.
+**Caps.** A probe has 2,000 ms per width and its result at most 512 KiB of JSON. A probe that throws, times out, returns something that is not JSON or is over the cap makes that cell `incomplete` (`MEASUREMENT_INCOMPLETE`, naming the plug-in), affects no other plug-in, and the plug-in's checks still run with whatever data came back. A `checks` that throws or returns no list loses its hits and adds one `incomplete` entry for the page. Core drops a hit whole, without a message, when its `rule` is not one the plug-in declared, when any of its `nodes` is not an id of the page or there are more than 50, when `width` is not a measured width, when `theme` is not `light` or `dark`, or when `observed` is not a finite number or short text (at most 200 characters). It caps `message` at 500 characters and `expected` at 200, and stamps the check id, class, fix and `key` itself.
 
 **Class visibility.** A rule's class is the plug-in's choice. `culm check` shows classes 1 and 2 by default, so a class 2 rule is in the agent's repair loop and fails the check; a class 3 rule shows only with `culm check --classes 1,2,3` and in the report. An `allow` entry's `rule` may name a plug-in check (`taste.uniform-radius`); an entry whose dotted id no registered plug-in declares is kept and never matches, so registration order does not matter.
 
-The report gains `plugins: [{ name, version }]`, the plug-ins whose `measure` ran, and `compareReports` treats a change in that list as not comparable for plug-in findings. A site with no plug-in that carries `measure` runs the same steps as before and its report has no `plugins`.
+The report gains `plugins: [{ name, version }]`, the plug-ins registered with `measure`, and `compareReports` treats a change in that list as not comparable for plug-in findings. A site with no plug-in that carries `measure` runs the same steps as before and its report has no `plugins`.
 
 ## Validation
 

@@ -77,7 +77,7 @@ export type PluginCheckInput = {
   dir: 'ltr' | 'rtl'
   doc: SiteDocument // a copy
   trees: Node[] // the page, header and footer, component instances unrolled (what runChecks reads)
-  look: Look // the site's resolved look
+  look: Look // a copy of the site's look
   colour(c: Color, theme: 'light' | 'dark'): string | null // #rrggbb, the same resolver core's design checks use; in dark, the look's and site styles' dark values
   probe: { layout: Layout; width: number; data: unknown }[] // this plug-in's probe output per width
   // core's findings for this page and direction; structural, because the registry may not import the measure layer
