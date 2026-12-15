@@ -119,17 +119,18 @@ Any other value, or another key, makes `createRegistry` throw (`Registry refused
 
 A plug-in is a plain object. It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
 
-| Field        | What it adds                                                                                    |
-| ------------ | ----------------------------------------------------------------------------------------------- |
-| `blocks`     | Ready-made sections, described below                                                            |
-| `sources`    | Data sources: a name, the fields of a row and sample rows                                       |
-| `rules`      | Extra validation. A rule is a named function from a document to a list of problems              |
-| `kinds`      | Extra node kinds                                                                                |
-| `settingFns` | Named functions for the rare block setting that cannot be declared as data                      |
-| `styles`     | Namespaced colours and shadows a page may use like its own                                      |
-| `looks`      | Looks that set the plug-in's colours and shadows, picked with `setLook`                         |
-| `allow`      | Check rules the plug-in's own blocks may break while still as inserted, reported and not failed |
-| `toolScript` | The script of a site's [declared tools](app/actions.md): one per site, `in-page`                |
+| Field        | What it adds                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------- |
+| `blocks`     | Ready-made sections, described below                                                                  |
+| `sources`    | Data sources: a name, the fields of a row and sample rows                                             |
+| `rules`      | Extra validation. A rule is a named function from a document to a list of problems                    |
+| `kinds`      | Extra node kinds                                                                                      |
+| `settingFns` | Named functions for the rare block setting that cannot be declared as data                            |
+| `styles`     | Namespaced colours and shadows a page may use like its own                                            |
+| `looks`      | Looks that set the plug-in's colours and shadows, picked with `setLook`                               |
+| `allow`      | Check rules the plug-in's own blocks may break while still as inserted, reported and not failed       |
+| `toolScript` | The script of a site's [declared tools](app/actions.md): one per site, `in-page`                      |
+| `measure`    | Checks of its own, and an optional probe that reads the rendered page ([Measure hook](#measure-hook)) |
 
 Registering two things under one name is an error.
 
@@ -169,6 +170,53 @@ compilePage(site, pageId, {
 ```
 
 Rows are checked against the source's declared fields before anything compiles.
+
+### Measure hook
+
+A plug-in may add checks to `culm check`, `culm render` and the MCP `measure`. `Plugin.measure` is `{ probe?, rules, checks }`.
+
+```ts
+type PluginMeasure = {
+  probe?: { code: string } // function text `(doc, win, cell) => json`
+  rules: Record<string, { class: 2 | 3; fix?: string }> // local id -> class and advice
+  checks(input: PluginCheckInput): PluginHit[] // pure; once per page and direction
+}
+type PluginCheckInput = {
+  page: string
+  dir: 'ltr' | 'rtl'
+  doc: SiteDocument // a copy
+  trees: Node[] // page, header and footer, component instances unrolled
+  look: Look // the site's resolved look
+  colour(c: Color, theme: 'light' | 'dark'): string | null // #rrggbb, as core's design checks resolve it
+  probe: { layout: Layout; width: number; data: unknown }[] // this plug-in's probe output per width
+  found: Pick<Finding, 'check' | 'nodes' | 'width' | 'theme' | 'class'>[] // core's findings for this page and direction
+}
+type PluginHit = {
+  rule: string // a key of `rules`
+  nodes: string[]
+  width?: number // default 1280
+  theme?: 'light' | 'dark' // default light
+  observed: number | string
+  expected: string
+  message: string
+}
+```
+
+A finding's check id is `<namespace>.<rule>`, so a plug-in with `measure` must declare `styles.namespace`. `registry.use` refuses the plug-in whole when `measure` has no namespace, a rule id is not `[a-z0-9-]+`, a rule's class is not 2 or 3, or the probe is over `MEASURE_PROBE_MAX` (24,576 bytes). `registry.measures()` lists the plug-ins that carry one and `registry.checkIds()` returns core's check ids plus every `<namespace>.<rule>`.
+
+**Trust.** A probe runs only in the throwaway headless measure page (origin `site.culm.invalid`, every request answered by the runner, the rest blocked) and never reaches a visitor. A plug-in with a probe must have `trust: 'in-page'`, like a tool script, and `use()` refuses it otherwise. A plug-in with checks and no probe may be `declarative`.
+
+**What a probe may rely on.** The probe is evaluated once per measured width, in the probe theme, after core's probe and contrast, as `(code)(document, window, { width, layout })`. It must be self-contained and return JSON.
+
+- Every node of the site is an element with a `data-id` attribute in the measure build (`compilePage` with `mode: 'measure'`), and its value is the node's id.
+- A repeated row of a list has the id `list~N`; core's own probe rolls those up to the list's id (`list`). A probe that reads the DOM sees the `~N` ids.
+- An element marked `data-culm-skip` belongs to another row of the one block that `render --id` names; core's probe leaves it out, and a probe should too.
+
+**Caps.** A probe has 2,000 ms per width and its result at most 512 KiB of JSON. A probe that throws, times out, returns something that is not JSON or is over the cap makes that cell `incomplete` (`MEASUREMENT_INCOMPLETE`, naming the plug-in), affects no other plug-in, and the plug-in's checks still run with whatever data came back. A `checks` that throws or returns no list loses its hits and adds one `incomplete` entry for the page. Core keeps a hit's `nodes` that are ids of the page, caps `message` at 500 characters and `expected` at 200, drops a `rule` the plug-in did not declare, and stamps the check id, class, fix and `key` itself.
+
+**Class visibility.** A rule's class is the plug-in's choice. `culm check` shows classes 1 and 2 by default, so a class 2 rule is in the agent's repair loop and fails the check; a class 3 rule shows only with `culm check --classes 1,2,3` and in the report. An `allow` entry's `rule` may name a plug-in check (`taste.uniform-radius`); an entry whose dotted id no registered plug-in declares is kept and never matches, so registration order does not matter.
+
+The report gains `plugins: [{ name, version }]`, the plug-ins whose `measure` ran, and `compareReports` treats a change in that list as not comparable for plug-in findings. A site with no plug-in that carries `measure` runs the same steps as before and its report has no `plugins`.
 
 ## Validation
 
