@@ -197,3 +197,23 @@ test('allow still refuses an unknown core id and a class 1 rule', () => {
   )
   assert.throws(() => createRegistry().use(kit('invalid')), /class 1 rule/)
 })
+
+test('allow refuses a dotted id that is not <namespace>.<rule>', () => {
+  for (const bad of ['a.b.c', 'A.b', 'a.', '.b', 'a b.c', 'a.b/c', 'a..b'])
+    assert.throws(
+      () => createRegistry().use(kit(bad)),
+      /allow names the unknown rule/,
+      bad,
+    )
+})
+
+test('a registered measure entry is frozen, so measures() callers cannot change its namespace', () => {
+  const r = createRegistry()
+  r.use(measuring({ rules: { x: { class: 2 } }, checks }))
+  const [m] = r.measures()
+  assert.ok(Object.isFrozen(m))
+  assert.throws(() => {
+    ;(m as { namespace: string }).namespace = 'evil'
+  }, TypeError)
+  assert.equal(r.measures()[0].namespace, 'taste')
+})

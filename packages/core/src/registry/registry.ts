@@ -458,7 +458,7 @@ export function createRegistry({
         )
       held = Object.freeze({ code })
     }
-    return {
+    return Object.freeze({
       plugin,
       namespace,
       version,
@@ -467,7 +467,7 @@ export function createRegistry({
         rules: Object.freeze(rules),
         checks: checks as PluginMeasure['checks'],
       }),
-    }
+    })
   }
 
   // A plug-in's check exceptions: known rules that are not class 1, on blocks the plug-in declares.
@@ -494,10 +494,10 @@ export function createRegistry({
         (part !== undefined && typeof part !== 'string')
       )
         return refuse("an allow entry's rule, block and part must be text.")
-      // an unknown id with a dot may be a plug-in's (`taste.x`), whichever registers first; it matches only if that plug-in does
+      // an unknown id of the form `<namespace>.<rule>` may be a plug-in's (`taste.x`), whichever registers first; it matches only if that plug-in does
       if (
         !(CHECK_IDS as readonly string[]).includes(rule) &&
-        !rule.includes('.')
+        !/^[a-z0-9-]+\.[a-z0-9-]+$/.test(rule)
       )
         return refuse(`allow names the unknown rule "${rule}".`)
       if ((CLASS_1_CHECKS as readonly string[]).includes(rule))
