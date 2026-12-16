@@ -572,6 +572,40 @@ test('a current text is aria-current="page"', () => {
   )
 })
 
+test('a text writes its direction: auto, ltr or rtl, and no other value', () => {
+  for (const dir of ['auto', 'ltr', 'rtl'])
+    assert.equal(
+      html(n('t', 'text', { level: 'p', runs: [{ text: 'x' }], dir })),
+      `<p class="c0" dir="${dir}">x</p>`,
+    )
+  assert.equal(
+    html(n('t', 'text', { level: 'p', runs: [{ text: 'x' }], dir: 'up' })),
+    '<p class="c0">x</p>',
+  )
+})
+
+test("a form's hidden trap is labelled in the page's language", () => {
+  const form = n('fm', 'form', undefined, { children: [] })
+  assert.match(
+    html(form),
+    /<label class="s-trap" aria-hidden="true">Leave this empty</,
+  )
+  const fa = {
+    doc: {
+      pages: [],
+      languages: [
+        { code: 'en' },
+        { code: 'fa', dir: 'rtl', labels: { trap: 'این را خالی بگذارید' } },
+      ],
+    },
+    lang: 'fa',
+  } as Partial<ElementCtx>
+  assert.match(
+    html(form, 'live', fa),
+    /<label class="s-trap" aria-hidden="true">این را خالی بگذارید</,
+  )
+})
+
 test('text, alt, link text and a field label from hostile input come out escaped', () => {
   const evil = '</p><script>x()</script>"><img src=x onerror=y>'
   const tree = n('r', 'column', undefined, {

@@ -908,6 +908,8 @@ export type Language = {
     languages?: string
     breadcrumb?: string
     skip?: string
+    /** The hidden label of a form's trap field, which only a screen reader that ignores `aria-hidden` or a robot reads. */
+    trap?: string
     /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
     consent?: string
     consentText?: string

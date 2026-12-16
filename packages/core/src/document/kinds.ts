@@ -471,6 +471,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       runs: { type: 'list', max: 50, maxLength: 5000 },
       textStyle: { type: 'text', maxLength: 32 },
       current: { type: 'switch' },
+      // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
+      dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },

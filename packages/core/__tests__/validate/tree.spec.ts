@@ -1669,3 +1669,19 @@ test('one node carries at most one of a tip, a spotlight and a cursor pattern, e
     ['INVALID_NODE', 'b', 'style.base.spotlight'],
   ])
 })
+
+test("a text's direction is auto, ltr or rtl", () => {
+  const t = (dir: unknown) =>
+    put({
+      id: 't1',
+      kind: 'text',
+      name: 'T',
+      slot: fs(),
+      props: { level: 'p', runs: [{ text: 'Hi' }], dir },
+    } as never)
+  for (const dir of ['auto', 'ltr', 'rtl'])
+    assert.deepEqual(validateSite(t(dir), reg), [], dir)
+  const bad = validateSite(t('up'), reg)
+  assert.equal(bad.length, 1)
+  assert.equal(bad[0]!.path, 'props.dir')
+})
