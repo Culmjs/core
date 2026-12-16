@@ -97,6 +97,41 @@ test('a goTo button is reached by Tab, Enter navigates once and submits no form'
   })
 })
 
+test('a submit trigger that sets a state lets the form post; one that goes to a page does not', async () => {
+  const form = (
+    id: string,
+    d: NonNullable<Node['on']>[number]['do'],
+  ): Node => ({
+    ...node(id, 'form', [
+      { ...node(`${id}b`, 'button'), props: { label: 'Send' } },
+    ]),
+    on: [{ on: 'submit', do: d }],
+  })
+  const site = (f: Node) =>
+    siteWith([
+      {
+        ...node('h', 'column', [f]),
+        state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+      },
+    ])
+  const posted = (seen: string[]) =>
+    seen.filter(u => u.includes('/submitted')).length
+  await open(site(form('fs', { set: 'tab', to: 'b' })), async (p, seen) => {
+    await p.evaluate(`document.querySelector('form button').click()`)
+    await settle()
+    assert.equal(posted(seen), 1, seen.join(' '))
+  })
+  await open(
+    site(form('fg', { goTo: { url: `${url}next` } })),
+    async (p, seen) => {
+      await p.evaluate(`document.querySelector('form button').click()`)
+      await settle()
+      assert.equal(seen.filter(u => u === `${url}next`).length, 1)
+      assert.equal(posted(seen), 0, seen.join(' '))
+    },
+  )
+})
+
 test('the first Tab lands on the skip link, Enter moves focus so the next Tab is inside main', async () => {
   const doc = twoPages(
     [{ ...node('inmain', 'button'), props: { label: 'In main' } }],

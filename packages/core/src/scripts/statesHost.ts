@@ -227,10 +227,13 @@ export function hostStates(
         }
         if (ev == 'click' || ev == 'submit')
           on(el, ev, e => {
-            if (ev == 'submit') {
-              if (e && e.preventDefault) e.preventDefault()
-            } else if (g) g[0] = el
-            f()
+            if (ev == 'click') {
+              if (g) g[0] = el
+              f()
+            }
+            // a form with an address posts on when its trigger changed a state; any other submit would leave the page or post to it
+            else if (!(f() && ga(el, 'action')) && e && e.preventDefault)
+              e.preventDefault()
           })
         else if (ev == 'hover') {
           let hv = 0
