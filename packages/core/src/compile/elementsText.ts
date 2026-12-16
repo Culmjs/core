@@ -173,7 +173,16 @@ export function textElement(b: Build): HtmlNode | null {
       const safe = TAGS.has(tag) ? tag : 'div'
       return el(
         safe,
-        { ...attrs, 'aria-current': p.current === true ? 'page' : undefined },
+        {
+          ...attrs,
+          'aria-current': p.current === true ? 'page' : undefined,
+          // a site's own: a surface's mount takes no `dir` (surface/describe.ts leaves it out)
+          dir:
+            !ctx.surface &&
+            (p.dir === 'auto' || p.dir === 'ltr' || p.dir === 'rtl')
+              ? p.dir
+              : undefined,
+        },
         p.level === 'code' ? [el('code', {}, body)] : body,
       )
     }

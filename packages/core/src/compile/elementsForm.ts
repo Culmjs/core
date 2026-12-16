@@ -228,7 +228,7 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
           },
         },
     el('label', { class: 's-trap', 'aria-hidden': 'true' }, [
-      UI.trap,
+      labelOf(ctx, 'trap'),
       {
         tag: 'input',
         attrs: { name: 'website', tabindex: -1, autocomplete: 'off' },
