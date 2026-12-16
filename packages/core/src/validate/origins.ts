@@ -332,7 +332,7 @@ function originOf(
   const isForm = node.kind === 'form'
   const kinds = [
     isForm && node.live?.load === 'submit' && 'liveForm',
-    // the page's scripts stop a native submit on a form with a submit trigger, or with a live node at or inside it
+    // a submit trigger runs beside the post (or stops it), and the page's scripts stop a native submit on a form with a live node at or inside it
     isForm &&
       !on.some(t => t.on === 'submit') &&
       !spots.some(s => s.node.live !== undefined && chain(s).includes(spot)) &&

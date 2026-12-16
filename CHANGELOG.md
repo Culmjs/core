@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [0.0.1-beta.10] - Unreleased
 
-A release that lets a host word the page title itself, and lets a page in one language hold words in another.
+A release that lets a host word the page title itself, lets a page in one language hold words in another, and lets a form with a submit trigger post.
 
 ### Added
 
@@ -15,9 +15,13 @@ A release that lets a host word the page title itself, and lets a page in one la
 - **A text can set its own direction.** A `text` node takes `props.dir`: `auto`, `ltr` or `rtl`, written as the element's `dir` attribute. `auto` takes the direction from the first strong letter, so a field's English words on a right-to-left page (a paper's title on an Arabic page) read left to right and align to the start of their own line, as the browser does for any `dir="auto"` element. Any other value is refused at `props.dir` as a select is (`is not one of the choices.`). The setting is unlisted: it is validated and compiled but left out of the one-line kind listings, whose size is pinned. It is a site's only: a surface accepts it but writes no `dir` (its mount takes no such attribute), and `describeSurface` leaves it out of the text's settings, so the surface text, `mount.js` and `FRAME_SOURCE` are unchanged.
 - **The trap field's hidden label can be in the page's language.** `Language.labels.trap` (plain text of at most 60 characters, like the other labels) words the visually hidden `Leave this empty` label of every form's honeypot field. A language without it keeps the English words. The labels message now lists `trap` among the known keys.
 
+### Changed
+
+- **A submit trigger that changes a state lets a form with an address post.** The states script used to stop every submit that had a `submit` trigger, so a static form that set a state on submit (to show a thank-you panel, say) never sent its fields. Now, on a form with an address (a static form whose host gives `links.form`, compiled as `<form action=… method="post">`), a `set`, `toggle` or `step` that changes a state lets the submit go on: the state is set and the form posts. Everything else still stops the submit as before: a `goTo`, `scrollTo`, `play` or `pause` on submit (the page would leave or post to itself), a state change that finds no holder, and a live or surface form, which has no address. A form tool is still refused on a form with a submit trigger, since the trigger runs beside the post. A host script that posts the form itself and stops the submit in the capture phase keeps working: the states script still sets the state.
+
 ### Compatibility
 
-No existing document and no existing option changes. A host that does not pass `title`, and a document whose texts set no `dir` and whose languages set no `trap`, build the same pages, with the same bytes and the same hashes, as in 0.0.1-beta.9. A beta.9 reader refuses a text with `dir` and a language with `labels.trap`.
+No existing document and no existing option changes. A host that does not pass `title`, and a document whose texts set no `dir` and whose languages set no `trap`, build the same pages, with the same bytes and the same hashes, as in 0.0.1-beta.9. A beta.9 reader refuses a text with `dir` and a language with `labels.trap`. The one exception to the same bytes: every page that loads the states script has new bytes and a new hash, because the script is 18 bytes longer (3,104 to 3,122, within its 6,193 byte budget); the surface's `mount.js` and `FRAME_SOURCE` carry the same script and change with it, though a surface form, which has no address, still never posts. Following the owner's ceiling ruling (a ceiling a fix hits moves to the measured size, with no slack), three ceilings move by those 18 bytes: `BUDGETS.sharedScripts` 21,853 to 21,871 (the largest page, with an interactive GPU region, is 21,871; with playback, 19,337), `mount.js` 11,819 to 11,843 and `FRAME_SOURCE` 13,100 to 13,124. The editor's `client.js` pin moves from 133,759 to 133,813 B Brotli (it measured 133,668 before): the bundle carries the states script and the shared ceiling's digits, and esbuild picks its identifier names from the bundle's letter counts, so those few characters renamed identifiers throughout; its raw size is unchanged at 427,444 B. A host that set no limits of its own sees the new shared ceiling in `describe`.
 
 ## [0.0.1-beta.9] - 2026-12-14
 

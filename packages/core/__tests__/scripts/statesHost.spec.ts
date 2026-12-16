@@ -355,6 +355,34 @@ test('submit runs its trigger', () => {
   assert.equal(holder.getAttribute('data-s-tab'), 'b')
 })
 
+test('a submit trigger that changes a state lets a form with an address post; any other submit is stopped', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const cases: [Record<string, string>, boolean][] = [
+    [{ 'data-s-on': 'submit:set:tab:b', action: '/f' }, false],
+    [{ 'data-s-on': 'submit:toggle:menu', action: '/f' }, true],
+    [{ 'data-s-on': 'submit:set:tab:c' }, true],
+    [{ 'data-s-on': 'submit:goTo:%2Fnext', action: '/f' }, true],
+    [{ 'data-s-on': 'submit:scrollTo:x', action: '/f' }, true],
+    [
+      { 'data-s-on': 'submit:set:tab:b submit:goTo:%2Fnext', action: '/f' },
+      true,
+    ],
+  ]
+  const forms = cases.map(([a]) => new El(holder, a))
+  run(forms)
+  const stopped = forms.map(f => {
+    let n = 0
+    f.fire('submit', { preventDefault: () => n++ })
+    return n > 0
+  })
+  // the toggle has no holder for `menu`, so it changes nothing and its submit is stopped
+  assert.deepEqual(
+    stopped,
+    cases.map(c => c[1]),
+  )
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
+})
+
 test('a toggle sets aria-expanded; Escape closes it and returns the focus to its button', () => {
   const holder = new El(undefined, { 'data-s-menu': 'off' })
   const btn = new El(holder, { 'data-s-on': 'click:toggle:menu' })
