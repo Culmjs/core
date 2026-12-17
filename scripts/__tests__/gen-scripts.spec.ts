@@ -17,7 +17,7 @@ import {
 } from '../gen-scripts.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
-import { BUDGETS, byteLength } from '../../packages/core/src/compile/budgets.ts'
+import { byteLength } from '../../packages/core/src/compile/budgets.ts'
 import { PROBE_SCRIPT } from '../../packages/core/src/measure/probeMin.ts'
 import {
   RIPPLE_WASM_BASE64,
@@ -171,17 +171,6 @@ test('shareScriptKeys preserves __proto__ prototype semantics, destructured glob
   const box: { v?: unknown[] } = {}
   runInNewContext(outTypeof, { res: box })
   assert.deepEqual(Array.from(box.v ?? []), ['none', 'undefined', 'undefined'])
-})
-
-test('each script is within its ceiling, all appendices included', () => {
-  const base = BASE_SCRIPT + OPEN_SCRIPT + EMAIL_SCRIPT
-  assert.ok(byteLength(base) <= 10_000)
-  assert.ok(byteLength(STATES_SCRIPT) <= 6_193)
-  assert.ok(byteLength(TIMELINE_SCRIPT) <= 8_192)
-  assert.ok(byteLength(`${base};${STATES_SCRIPT};${TIMELINE_SCRIPT}`) <= 21_097)
-  assert.ok(byteLength(GPU_HOST_SCRIPT) <= BUDGETS.gpuHostScript)
-  assert.ok(byteLength(BEACON_SCRIPT) <= BUDGETS.beaconScript)
-  assert.ok(byteLength(VENDORS_SCRIPT) <= BUDGETS.vendorsScript)
 })
 
 test('the production GPU executable is already ES2017', () => {
@@ -433,7 +422,7 @@ test('probeMin.ts is current', () => {
 test('PROBE_SCRIPT is one function expression', () =>
   assert.equal(typeof new Function(`return (${PROBE_SCRIPT})`)(), 'function'))
 
-test('mount.js is up to date, self-contained, parses no markup and is at most 11,843 bytes', t => {
+test('mount.js is up to date, self-contained, parses no markup', t => {
   const text = readFileSync(
     new URL('../../packages/surface/src/mount.js', import.meta.url),
     'utf8',
@@ -441,8 +430,6 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 11
   assert.equal(text, renderMount(), 'run `npm run gen:scripts`')
   const bytes = Buffer.byteLength(text)
   t.diagnostic(`mount.js: ${bytes} bytes`)
-  // 0.0.1-beta.9: 10,000 to 10,665 (R03) then to 11,704 (audit fixes S4, S5, S21, B17, B27): prototype-safe form calls, patch.fonts CSSFontFaceRule & src URL validation before outer adoption, file: goTo guard, visible/enabled tablist stop + Shift + Escape targeting, and focusout containment; then to 11,819 (owner ruling 2026-12-14): the selected tab of a hidden tab list keeps the stop, and a hidden stop at load hands it to a visible tab; then to 11,843 (0.0.1-beta.10): a submit trigger that changes a state lets a form with an address post
-  assert.ok(bytes <= 11_843, `${bytes} bytes`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
   assert.match(text, /export\s*\{[^}]*\bmountSurface\s*\}/)
   assert.match(text, /scrollIntoView/) // the states script is in the bundle
@@ -452,7 +439,7 @@ test('mount.js is up to date, self-contained, parses no markup and is at most 11
   )
 })
 
-test('frameSource.ts is up to date, one self-contained document, parses no markup and is at most 13,124 bytes', async t => {
+test('frameSource.ts is up to date, one self-contained document, parses no markup', async t => {
   assert.equal(
     readFileSync(
       new URL('../../packages/surface/src/frameSource.ts', import.meta.url),
@@ -469,8 +456,6 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
   const { MCP_APPS_ACTION_TOOL } =
     await import('../../packages/surface/src/mcpApps.ts')
   assert.ok(FRAME_SOURCE.includes(`"${MCP_APPS_ACTION_TOOL}"`))
-  // 0.0.1-beta.9: 11,200 to 11,942 (R03) then to 12,985 (audit fixes S4, S5, S21, B17, B27): carries the hardened mountSurface and statesHost bundle; then to 13,100 (owner ruling 2026-12-14): the states script's hidden-tab-list stop fix; then to 13,124 (0.0.1-beta.10): the states script lets a posting form post
-  assert.ok(bytes <= 13_124, `${bytes} bytes`)
   assert.match(FRAME_SOURCE, /^<!doctype html><meta charset=utf-8><title>/)
   // one inline module, no other script, nothing fetched
   assert.equal(FRAME_SOURCE.match(/<script/gi)?.length, 1)

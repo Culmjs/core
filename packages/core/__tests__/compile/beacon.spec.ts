@@ -245,8 +245,7 @@ test('the editing canvas and the measured page carry no beacon', () => {
   }
 })
 
-test('the beacon is a reported row of its own, at its measured size, outside appScripts and sharedScripts', () => {
-  assert.equal(BUDGETS.beaconScript, byteLength(BEACON_SCRIPT))
+test('the beacon is a reported row of its own, at its measured size, outside appScripts and the shared total', () => {
   const live = compilePage(site(), 'home', {
     registry,
     mode: 'live',
@@ -283,28 +282,13 @@ test('the beacon is a reported row of its own, at its measured size, outside app
     elements: 1,
     depth: 1,
   }
-  assert.deepEqual(
-    checkBudgets({
-      ...stats,
-      scriptBytes: { ...stats.scriptBytes, beacon: BUDGETS.beaconScript },
-    }),
-    [],
-  )
-  const over = checkBudgets({
-    ...stats,
-    scriptBytes: { ...stats.scriptBytes, beacon: BUDGETS.beaconScript + 1 },
-  })
-  assert.deepEqual(
-    over.map(p => p.path),
-    ['beaconScript'],
-  )
   // and it does not eat appScripts
   assert.deepEqual(
     checkBudgets({
       ...stats,
       scriptBytes: {
         ...stats.scriptBytes,
-        beacon: BUDGETS.beaconScript,
+        beacon: byteLength(BEACON_SCRIPT),
         modules: BUDGETS.appScripts,
       },
     }),

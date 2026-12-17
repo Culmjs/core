@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3771
+const DESCRIBE_REPLY = 3531
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -370,8 +370,6 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     // default and full: the write schema, insert.node then update
     '"motion":{"type":"object"},',
     '"motion":{"anyOf":[{"type":"object"},{"type":"null"}]},',
-    // full and sections: a ceiling in the describe reply
-    '"timelineScript":8192,',
   ],
   gpu: [
     // default: the write description
@@ -382,7 +380,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     // full: the catalogue guide's GPU row
     'When GPU support is enabled, addCustomEffect {effect:{name,settings,source}} creates a checked site definition. Attach with setMotion {tree,id,motion:{trigger:"enter-view",gpu:"mist"}} in the same batch on a layout with visible static content. motion:null clears it. A definition changes the customEffects site field; affected pages depend on where it is used.',
     // every profile: ceilings in the describe reply
-    '"gpuHostScript":9513,"gpuShaderData":16384,',
+    '"gpuShaderData":16384,',
   ],
 }
 
@@ -409,7 +407,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3771, 3431, 3145, 3728],
+    'describe reply': [3531, 3191, 2927, 3509],
   },
   full: {
     instructions: [7544, 7463, 7544, 7544],
@@ -439,7 +437,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [733, 715, 711, 690],
+    'describe reply': [493, 475, 493, 471],
     'guide reply': [4737, 4737, 4737, 4737],
   },
   sections: {
@@ -454,7 +452,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [733, 715, 711, 690],
+    'describe reply': [493, 475, 493, 471],
   },
 }
 // the same with the GPU capability: only these differ
@@ -463,7 +461,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1086, 1080, 989, 978],
     'write.schema': [3635, 3557, 3553, 2851],
-    'describe reply': [3795, 3455, 3169, 3752],
+    'describe reply': [3555, 3215, 2951, 3533],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
@@ -472,16 +470,15 @@ Object.assign(FEATURE_SIZES, {
   },
   'sections gpu': FEATURE_SIZES.sections,
 })
-// 0.0.1-beta.9 Task 9.16: the describe reply lists every ceiling of BUDGETS, so the new beaconScript row adds 19 characters to it in every profile, and (Task 9.17) the vendorsScript row 21 more
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
-  // without GPU, what is left of its cost is the two ceilings of the describe reply (every profile reports them)
-  default: { tools: 424, motion: 822, gpu: 43 },
-  full: { tools: 177, motion: 113, gpu: 43 },
-  sections: { tools: 18, motion: 31, gpu: 43 },
-  'default gpu': { tools: 424, motion: 822, gpu: 935 },
-  'full gpu': { tools: 177, motion: 113, gpu: 1191 },
-  'sections gpu': { tools: 18, motion: 31, gpu: 43 },
+  // without GPU, what is left of its cost is the shader data ceiling of the describe reply (every profile reports them)
+  default: { tools: 424, motion: 800, gpu: 22 },
+  full: { tools: 177, motion: 91, gpu: 22 },
+  sections: { tools: 18, motion: 9, gpu: 22 },
+  'default gpu': { tools: 424, motion: 800, gpu: 914 },
+  'full gpu': { tools: 177, motion: 91, gpu: 1170 },
+  'sections gpu': { tools: 18, motion: 9, gpu: 22 },
 }
 
 test('feature_split: the served characters of each profile, with and without each feature’s text', async () => {

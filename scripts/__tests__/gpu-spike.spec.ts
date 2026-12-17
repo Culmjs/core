@@ -10,8 +10,8 @@ test('price the joined UTF-8 inline script and all lazy JS; separate WASM and it
     encodedWasm: 'AAE=',
   })
   assert.deepEqual(
-    [r.sharedJs, r.hostJs, r.wasmBytes, r.wasmTransportBytes, r.remainingJs],
-    [7, 3, 2, 4, 21864],
+    [r.sharedJs, r.hostJs, r.wasmBytes, r.wasmTransportBytes],
+    [7, 3, 2, 4],
   )
 })
 

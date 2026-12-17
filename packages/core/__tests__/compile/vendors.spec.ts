@@ -313,8 +313,7 @@ test('the editing canvas and the measured page carry no vendor tag', () => {
   }
 })
 
-test('vendors are a reported row of their own, at their measured size, outside appScripts and sharedScripts', () => {
-  assert.equal(BUDGETS.vendorsScript, byteLength(VENDORS_SCRIPT))
+test('vendors are a reported row of their own, at their measured size, outside appScripts and the shared total', () => {
   const live = compilePage(site(), 'home', {
     registry,
     mode: 'live',
@@ -334,10 +333,8 @@ test('vendors are a reported row of their own, at their measured size, outside a
       ...stats,
       scriptBytes: { ...stats.scriptBytes, vendors, ...more },
     }).map(p => p.path)
-  assert.deepEqual(at(BUDGETS.vendorsScript), [])
-  assert.deepEqual(at(BUDGETS.vendorsScript + 1), ['vendorsScript'])
   assert.deepEqual(
-    at(BUDGETS.vendorsScript, { modules: BUDGETS.appScripts }),
+    at(byteLength(VENDORS_SCRIPT), { modules: BUDGETS.appScripts }),
     [],
   )
 })

@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
   BUDGETS,
-  checkBudgets,
   compilePage,
   compileSite,
   compileSubtree,
@@ -302,26 +301,15 @@ test('a rendered owner can lose its last visible descendant during data/sample a
   assert.equal(p.assets, undefined)
 })
 
-test('host and joined shared limits are inclusive; shader and module bytes are not JS', () => {
+test('shader and module bytes are not JS', () => {
   assert.deepEqual(
     [
-      BUDGETS.gpuHostScript,
       WASM_LIMITS.wasmBytes,
       WASM_LIMITS.wasmTransportBytes,
       BUDGETS.gpuShaderData,
     ],
-    [9513, 512, 684, 16_384],
+    [512, 684, 16_384],
   )
-  const p = page(siteWith())
-  const findings = (gpuHost: number, gpuLoader: number) =>
-    checkBudgets({
-      ...p.stats,
-      scriptBytes: { base: 10000, states: 577, gpuLoader, gpuHost },
-    }).map(p => p.path)
-  // 0.0.1-beta.9: the shared ceiling is 21,871 in 0.0.1-beta.10 (21,853 in beta.9, was 21,097, originally 20,427), so the loader's room is 1,781 bytes
-  assert.deepEqual(findings(9513, 1781), [])
-  assert.deepEqual(findings(9514, 5), ['gpuHostScript'])
-  assert.deepEqual(findings(9513, 1782), ['sharedScripts'])
 })
 
 test('an explicit local poster belongs to the emitted owner even without a runnable leaf', () => {

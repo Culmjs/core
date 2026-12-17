@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LIVE_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { hostLive } from '../../src/scripts/liveHost.ts'
-import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
+import { byteLength } from '../../src/compile/budgets.ts'
 
 // A stand-in document: just what the live script reads, with the browser's behaviour for those calls.
 type Fn = (e?: unknown) => void
@@ -952,9 +952,8 @@ test('a typed password is cleared only by the form that sent it', async () => {
   assert.equal(pw.value, 'secret')
 })
 
-test('LIVE_SCRIPT stays within its ceiling and is plain ES2017', () => {
+test('LIVE_SCRIPT is plain ES2017', () => {
   assert.ok(byteLength(LIVE_SCRIPT) > 0)
-  assert.ok(byteLength(LIVE_SCRIPT) <= BUDGETS.liveScript)
   assert.ok(
     !/innerHTML|insertAdjacentHTML|eval\(|document\.write/.test(LIVE_SCRIPT),
   )

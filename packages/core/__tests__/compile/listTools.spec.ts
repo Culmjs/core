@@ -263,8 +263,7 @@ test('a site lists the tools file once, priced, with its hash in the one policy'
   )
 })
 
-test('toolsScript is its own row and counts in appScripts', () => {
-  assert.equal(BUDGETS.toolsScript, 4500)
+test('the tools script counts in appScripts', () => {
   const base: PageStats = {
     bytes: 1,
     styleBytes: 1,
@@ -272,11 +271,6 @@ test('toolsScript is its own row and counts in appScripts', () => {
     elements: 1,
     depth: 1,
   }
-  const over = checkBudgets({
-    ...base,
-    scriptBytes: { ...base.scriptBytes, tools: 4501 },
-  })
-  assert.ok(over.some(p => p.path === 'toolsScript'))
   const app = checkBudgets({
     ...base,
     scriptBytes: {

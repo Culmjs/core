@@ -6,7 +6,7 @@ import {
   NAV_PATH,
 } from '../../src/scripts/scriptsMin.ts'
 import { hostNav } from '../../src/scripts/navHost.ts'
-import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
+import { byteLength } from '../../src/compile/budgets.ts'
 import {
   compilePage,
   compileSite,
@@ -939,10 +939,6 @@ test('a link with a fragment lands on its element', async () => {
 test('the shipped file', () => {
   assert.equal(NAV_PATH, '_culm/nav.js')
   assert.ok(byteLength(NAV_SCRIPT) > 0)
-  assert.ok(
-    byteLength(NAV_SCRIPT) <= BUDGETS.navScript,
-    `${byteLength(NAV_SCRIPT)} bytes, the ceiling is ${BUDGETS.navScript}`,
-  )
   // ES2017: no syntax a visitor's older browser lacks, and nothing that writes markup
   assert.doesNotMatch(NAV_SCRIPT, /\?\.|\?\?|\|\|=|innerHTML|eval\(|import\(/)
 })
@@ -1035,13 +1031,6 @@ test('the editor and the probe page carry neither the script nor the mark', () =
     assert.equal(tagged(r.html), undefined, mode)
     assert.doesNotMatch(r.html, /nav\.js/, mode)
   }
-})
-
-test('the nav script, live and islands fit in appScripts', () => {
-  assert.ok(
-    byteLength(NAV_SCRIPT) + BUDGETS.liveScript + BUDGETS.islandsScript <=
-      BUDGETS.appScripts,
-  )
 })
 
 test('a malformed percent-escape in the fragment does not trigger a full reload', async () => {

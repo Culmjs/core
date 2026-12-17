@@ -10,7 +10,7 @@ type J = any
  * script dispatches on `document` after a swap (a click, back or forward), when the new page's address and title are in place.
  * Each is one `fetch` with `keepalive` and `credentials: 'omit'`; no cookie, storage or identifier is read or written. On an empty hostname (`file://`),
  * `localhost`, `*.localhost`, `0.0.0.0`, `127.x` and `::1` / `[::1]` it does nothing, unless a test has set `window.__culmBeaconLocal`: that property is
- * the one seam, and no page sets it. A refused or failed request is dropped. Keep it plain: the minified text must stay at its `beaconScript` ceiling.
+ * the one seam, and no page sets it. A refused or failed request is dropped. Keep it plain: the script is sent on every page of a site that counts page views.
  */
 export function hostBeacon(d: Document, w: Window & typeof globalThis): void {
   const L = w.location,

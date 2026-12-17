@@ -469,33 +469,17 @@ test('over_ceiling', () => {
   }
   const at = (scriptBytes: Partial<PageStats['scriptBytes']>) =>
     checkBudgets({ ...ok, scriptBytes: { ...ok.scriptBytes, ...scriptBytes } })
-  assert.deepEqual(at({ live: 6000, nav: 2500, islands: 3500 }), [])
-  assert.deepEqual(
-    at({ live: 6001 }).map(p => [p.code, p.path]),
-    [['RESOURCE_LIMIT_EXCEEDED', 'liveScript']],
-  )
-  assert.deepEqual(
-    at({ nav: 2501 }).map(p => p.path),
-    ['navScript'],
-  )
-  assert.deepEqual(
-    at({ islands: 3501 }).map(p => p.path),
-    ['islandsScript'],
-  )
   assert.deepEqual(BUDGETS.appScripts, 12_073)
-  // the three together are held to appScripts on their own: the sum of the ceilings is 12,000, under the 12,073 of appScripts, so only a lower ceiling could bind
+  // live, nav and islands are held to appScripts together; the shared scripts never count in it
+  assert.deepEqual(at({ live: 6000, nav: 2500, islands: 3500 }), [])
+  assert.deepEqual(at({ live: 12_073 }), [])
   assert.deepEqual(
-    at({ live: 6000, nav: 2500, islands: 3500 }).map(p => p.path),
-    [],
-  )
-  // live, nav and islands never count in the shared total, and the shared scripts never count in appScripts
-  assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 5_678, live: 6000 }),
-    [],
+    at({ live: 12_073, nav: 1 }).map(p => [p.code, p.path]),
+    [['RESOURCE_LIMIT_EXCEEDED', 'appScripts']],
   )
   assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 5_679 }).map(p => p.path),
-    ['sharedScripts'],
+    at({ base: 10_000, states: 6_193, timeline: 8_192, live: 6000 }),
+    [],
   )
 })
 

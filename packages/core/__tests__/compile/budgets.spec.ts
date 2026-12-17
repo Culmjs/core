@@ -26,76 +26,14 @@ const ok: PageStats = {
   depth: 12,
 }
 
-test('the base, state, style and document ceilings are inclusive', () =>
+test('the style and document ceilings are inclusive', () =>
   assert.deepEqual(checkBudgets(ok), []))
-
-test('one over each ceiling is one problem naming that ceiling', () => {
-  const over: [Partial<PageStats>, string][] = [
-    [{ styleBytes: 16_001 }, 'css'],
-    [{ scriptBytes: { base: 10_001, states: 0 } }, 'baseScript'],
-    [{ scriptBytes: { base: 0, states: 6_194 } }, 'statesScript'],
-    [
-      { scriptBytes: { base: 0, states: 0, timeline: 8_193 } },
-      'timelineScript',
-    ],
-    [{ elements: 2_001 }, 'elements'],
-    [{ depth: 13 }, 'depth'],
-  ]
-  for (const [more, key] of over) {
-    const ps = checkBudgets({ ...ok, ...more })
-    assert.equal(ps.length, 1)
-    assert.equal(ps[0].code, 'RESOURCE_LIMIT_EXCEEDED')
-    assert.equal(ps[0].path, key)
-  }
-})
-
-test('the shared total is checked on its own', () => {
-  const ps = checkBudgets({
-    ...ok,
-    scriptBytes: { base: 10_000, states: 11_872 },
-  })
-  assert.deepEqual(
-    ps.map(p => p.path),
-    ['statesScript', 'sharedScripts'],
-  )
-  assert.match(ps[1].message, /21872/)
-  assert.match(ps[1].message, /21871/)
-  assert.equal(BUDGETS.sharedScripts, 21_871)
-})
 
 test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5))
 
-test('the shared finding counts all three scripts independently of individual findings', () => {
-  assert.equal(BUDGETS.timelineScript, 8192)
-  for (const [base, paths] of [
-    [7486, []], // exactly 8192 timeline and 21871 combined
-    [7487, ['sharedScripts']],
-    [10000, ['sharedScripts']], // individual maxima cannot all coexist
-    [10001, ['baseScript', 'sharedScripts']],
-  ] as const) {
-    const findings = checkBudgets({
-      ...ok,
-      scriptBytes: { base, states: 6193, timeline: 8192 },
-    })
-    assert.deepEqual(
-      findings.map(p => [p.code, p.path]),
-      paths.map(k => ['RESOURCE_LIMIT_EXCEEDED', k]),
-    )
-  }
-})
-
-test('the live script is a shipped file within its own ceiling, and with nav and islands within appScripts', () => {
+test('the shipped live, nav and islands scripts leave the rest of appScripts for the modules', () => {
   assert.ok(byteLength(LIVE_SCRIPT) > 0)
-  assert.ok(byteLength(LIVE_SCRIPT) <= BUDGETS.liveScript)
-  assert.ok(
-    byteLength(LIVE_SCRIPT) + BUDGETS.navScript + BUDGETS.islandsScript <=
-      BUDGETS.appScripts,
-  )
-})
-
-test('ISLANDS_SCRIPT is within its ceiling, and the shipped three leave the rest of appScripts for the modules', () => {
   assert.ok(byteLength(ISLANDS_SCRIPT) > 0)
-  assert.ok(byteLength(ISLANDS_SCRIPT) <= BUDGETS.islandsScript)
   const room =
     BUDGETS.appScripts -
     byteLength(LIVE_SCRIPT) -

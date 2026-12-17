@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { buildSync } from 'esbuild'
-import { BUDGETS, byteLength } from '../packages/core/src/compile/budgets.ts'
+import { byteLength } from '../packages/core/src/compile/budgets.ts'
 import { type Page } from '../packages/tools/src/measure/browser.ts'
 import { GPU_HOST_INTEGRITY } from '../packages/core/src/scripts/scriptsMin.ts'
 
@@ -595,8 +595,6 @@ if (
         appJs: p.appJs,
         islandModule: byteLength(s.island),
         sharedPlusApp: p.sharedJs + host + p.appJs,
-        overSharedCeiling: p.sharedJs + host + p.appJs - BUDGETS.sharedScripts,
-        sharedRoom: BUDGETS.sharedScripts - p.sharedJs - host,
       },
     })
     console.log(JSON.stringify(await observeApp(), null, 1))

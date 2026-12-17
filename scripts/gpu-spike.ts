@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { BUDGETS, byteLength } from '../packages/core/src/compile/budgets.ts'
+import { byteLength } from '../packages/core/src/compile/budgets.ts'
 
 export function priceGpu({
   inline,
@@ -19,7 +19,6 @@ export function priceGpu({
     hostJs,
     wasmBytes: wasm.byteLength,
     wasmTransportBytes: byteLength(encodedWasm),
-    remainingJs: BUDGETS.sharedScripts - sharedJs,
   }
 }
 

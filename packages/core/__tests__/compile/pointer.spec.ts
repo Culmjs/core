@@ -391,8 +391,7 @@ test('a follow inside a component is left to where it is used', () => {
   assert.match(r.css, /translate:calc\(var\(--pdx,0\)\*30px\)/)
 })
 
-test('pointerScript is its own row and counts in appScripts', () => {
-  assert.equal(BUDGETS.pointerScript, 1500)
+test('the pointer script counts in appScripts', () => {
   const base: PageStats = {
     bytes: 1,
     styleBytes: 1,
@@ -400,11 +399,6 @@ test('pointerScript is its own row and counts in appScripts', () => {
     elements: 1,
     depth: 1,
   }
-  const over = checkBudgets({
-    ...base,
-    scriptBytes: { ...base.scriptBytes, pointer: 1501 },
-  })
-  assert.ok(over.some(p => p.path === 'pointerScript'))
   const app = checkBudgets({
     ...base,
     scriptBytes: {
