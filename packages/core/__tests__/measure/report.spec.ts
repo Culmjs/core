@@ -330,7 +330,8 @@ test("an incomplete entry naming a plug-in makes only that plug-in's findings un
     ['overflow', 'present'],
   ])
   // without its plug-in field the same entry covers every finding of the cell, as before
-  const { plugin: _, ...plain } = failed[0]!
+  const plain = { ...failed[0]! }
+  delete plain.plugin
   assert.equal(
     status(report([corePresent]), report([corePresent], undefined, [plain])),
     'unchecked',
