@@ -287,12 +287,18 @@ async function withTakeoverLock<T>(
   }
 }
 
+/** Makes `.culm`. A recursive mkdir that finds it (EEXIST) looks again, and a holder may remove it between the two: ENOENT then means it just went, and the lock loop opens again. */
+const makeCulm = (culm: string) =>
+  mkdir(culm, { recursive: true }).catch(e => {
+    if (code(e) !== 'ENOENT') throw e
+  })
+
 async function acquireLock(
   culm: string,
   now: () => number,
 ): Promise<() => Promise<void>> {
   const lockPath = join(culm, 'lock')
-  await mkdir(culm, { recursive: true })
+  await makeCulm(culm)
   const hold = (token: string) => {
     // a live holder keeps its lock fresh, so only a holder that died or hung is ever taken over as stale. It only touches the
     // file's time, never replaces it: a holder that stalled and was taken over then keeps its successor's lock fresh, which is
@@ -344,7 +350,7 @@ async function acquireLock(
           ))
         )
           throw e
-        await mkdir(culm, { recursive: true })
+        await makeCulm(culm)
         continue
       }
     }
