@@ -604,11 +604,45 @@ test("a field's transition runs on its control, and a table row takes one", asyn
         await read('input[name=email]'),
         'color, background-color, border-color|0.15s',
       )
-      assert.equal(await read('label'), 'all|0s')
+      assert.equal(
+        await read(':has(> input[name=email])'),
+        'color, background-color, border-color|0.15s',
+      )
       assert.equal(
         await read('tr'),
         'color, background-color, border-color|0.3s',
       )
     },
   )
+})
+
+test("a field's control takes time to change its fill on focus", async () => {
+  const field = {
+    ...node('f', 'field'),
+    props: { name: 'email' },
+    style: {
+      base: {
+        bg: 'bg',
+        transition: { what: 'colour', ms: 1500, ease: 'linear' },
+      },
+      focus: { bg: 'ink' },
+    },
+  } as Node
+  await open([node('fm', 'form', [field])], async p => {
+    const [start, mid, end] = JSON.parse(
+      await p.evaluate<string>(`(async () => {
+        const e = document.querySelector('input[name=email]')
+        const fill = () => getComputedStyle(e).backgroundColor
+        const out = [fill()]
+        e.focus()
+        await new Promise(r => setTimeout(r, 400))
+        out.push(fill())
+        await new Promise(r => setTimeout(r, 1500))
+        out.push(fill())
+        return JSON.stringify(out)
+      })()`),
+    ) as string[]
+    assert.notEqual(start, end, 'the focus layer changes the fill')
+    assert.ok(mid !== start && mid !== end, `${start} ${mid} ${end}`)
+  })
 })

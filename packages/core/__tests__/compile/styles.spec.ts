@@ -3063,7 +3063,22 @@ test('a button with both justify and textAlign in the same layer keeps its justi
 const MOVE = (ms: number) =>
   `transition-property:color,background-color,border-color;transition-duration:${ms}ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms`
 
-test("a field's transition is written on its control, not on its label, in every variant", () => {
+const fieldTree = (f: Node): Node => ({
+  ...page,
+  children: [
+    {
+      id: 'fm',
+      kind: 'form',
+      name: 'Fm',
+      slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+      children: [f],
+    },
+  ],
+})
+const rulesOf = (css: string, cls: string) =>
+  css.split('}').filter(r => r.includes(`.${cls}`) && !r.includes(`.${cls}-`))
+
+test("a field's transition is written on its label and on its control, in every layer, once each", () => {
   const t = (ms: number) => ({ what: 'colour', ms, ease: 'smooth' }) as const
   const f: Node = {
     id: 'f',
@@ -3075,41 +3090,62 @@ test("a field's transition is written on its control, not on its label, in every
       base: { bg: 'brand', padding: 12, transition: t(150) },
       hover: { bg: 'ink', transition: t(90) },
       phone: { transition: t(60) },
-    },
+      when: [{ state: 'tab', is: 'on', decl: { transition: t(30) } }],
+    } as Node['style'],
   }
-  const tree: Node = {
-    ...page,
-    children: [
-      {
-        id: 'fm',
-        kind: 'form',
-        name: 'Fm',
-        slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
-        children: [f],
-      },
-    ],
-  }
-  const { css, classOf } = compileStyles(tree, ctx())
+  const { css, classOf } = compileStyles(fieldTree(f), ctx())
   const k = classOf.get('f')!,
     c = classOf.get('f:control')!
-  assert.ok(
-    css.includes(`.${k}{min-width:0;padding:12px}`),
-    'label keeps padding only',
-  )
-  assert.ok(css.includes(`.${c}{background-color:var(--s-brand);${MOVE(150)}}`))
+  for (const [cls, own] of [
+    [k, 'min-width:0;padding:12px;'],
+    [c, 'background-color:var(--s-brand);'],
+  ] as const) {
+    assert.ok(css.includes(`.${cls}{${own}${MOVE(150)}}`), `${cls} base`)
+    assert.ok(css.includes(`.${cls}:where(:hover){`), `${cls} hover`)
+    assert.ok(css.includes(MOVE(90)), 'hover time')
+    assert.ok(
+      css.includes(`:where(.s-site--live) .${cls}{${MOVE(60)}}`),
+      `${cls} phone`,
+    )
+    assert.ok(
+      css.includes(`[data-s-tab="on"]`) && css.includes(MOVE(30)),
+      `${cls} when`,
+    )
+    // no rule carries the property twice
+    for (const r of rulesOf(css, cls))
+      assert.ok(
+        (r.match(/transition-property:/g) ?? []).length <= 1,
+        `${cls}: ${r}`,
+      )
+  }
   assert.ok(
     css.includes(
       `.${c}:where(:hover){background-color:var(--s-ink);${MOVE(90)}}`,
     ),
   )
-  assert.ok(css.includes(`:where(.s-site--live) .${c}{${MOVE(60)}}`))
-  const own = css
-    .split('}')
-    .filter(r => r.includes(`.${k}`) && !r.includes(`.${k}-`))
-  assert.ok(
-    own.every(r => !r.includes('transition-')),
-    'no transition on the label',
-  )
+})
+
+test("a field's opacity transition is still written on its label, as before, and now on its control", () => {
+  const OP = (ms: number) =>
+    `transition-property:opacity;transition-duration:${ms}ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms`
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'email' },
+    style: {
+      base: {
+        opacity: 1,
+        transition: { what: 'opacity', ms: 200, ease: 'smooth' },
+      },
+    },
+  }
+  const { css, classOf } = compileStyles(fieldTree(f), ctx())
+  const k = classOf.get('f')!,
+    c = classOf.get('f:control')!
+  assert.ok(css.includes(`.${k}{min-width:0;opacity:1;${OP(200)}}`), css)
+  assert.ok(css.includes(`.${c}{${OP(200)}}`), css)
 })
 
 test("a tick box's row keeps its transition (it carries the paint) and the box takes it too", () => {
