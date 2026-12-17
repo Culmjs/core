@@ -89,7 +89,11 @@ test('a site with no measure plug-in has the report it had before plug-in probes
       'utf8',
     ),
   )
-  const { browser: _, ...rest } = plain
+  const rest: Partial<Report> = { ...plain }
+  delete rest.browser
+  // the build identity moves with every shipped script, which is no change to what was measured
+  assert.match(plain.build, /^[0-9a-f]{64}$/)
+  delete rest.build
   assert.deepEqual(rest, golden)
   assert.equal('plugins' in plain, false)
 })
