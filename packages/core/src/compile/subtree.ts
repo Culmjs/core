@@ -77,11 +77,7 @@ function split(css: string, used: Set<string>, named: boolean): string {
   const pass = (sheet: string, frames?: string): string =>
     ruleList(sheet)
       .map(({ head, body }) => {
-        if (
-          head.startsWith('@media') ||
-          head.startsWith('@supports') ||
-          head.startsWith('@starting-style')
-        )
+        if (head.startsWith('@media') || head.startsWith('@supports'))
           return pass(body) && `${head}{${pass(body, frames)}}`
         const frame = /^@(?:-webkit-)?keyframes\s+([\w-]+)/.exec(head)
         if (frame)

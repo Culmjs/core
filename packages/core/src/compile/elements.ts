@@ -593,6 +593,12 @@ function container(b: Build, spec: KindSpec): HtmlNode {
   let tag =
     w.kind === 'table-cell' && head ? 'th' : spec.tag(b.parent, w, b.grand)
   if (!TAGS.has(tag) || (tag === 'dialog' && layer !== 'dialog')) tag = 'div'
+  // The editor draws a layer in place, where `[open]` is what its open look is written for: one whose transition opens is drawn at that look.
+  const drawnOpen =
+    !layer &&
+    typeof p.layer === 'string' &&
+    LAYERS.includes(p.layer) &&
+    w.style?.base?.transition?.opening === true
   const lp: Attrs = layer
     ? {
         id: domId(w.id),
@@ -600,7 +606,9 @@ function container(b: Build, spec: KindSpec): HtmlNode {
         'data-s-open':
           layer === 'popover-manual' && p.open === true ? '' : undefined,
       }
-    : {}
+    : drawnOpen
+      ? { open: '' }
+      : {}
   // A container named by a text on the page: a div becomes a group.
   const by =
     layer === 'dialog'

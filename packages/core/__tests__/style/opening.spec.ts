@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type Look, type Node } from '../../src/document/index.ts'
-import { compileSurface } from '../../src/compile/index.ts'
+import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import { checkStyle, hint, PROPS } from '../../src/style/decl.ts'
 import { DECL_SCHEMAS } from '../../src/style/index.ts'
@@ -13,7 +13,6 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { compileSubtree } from '../../src/compile/index.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 import {
   comp,
@@ -147,22 +146,103 @@ const at = (kind: string, props: object, style: unknown, more = {}) =>
     reg,
   ).map(p => [p.nodeId, p.path, p.message])
 
-test('opening is accepted on a layer, a details and a block a state shows and hides', () => {
-  const layer = { base: { transition: MS('all', { opening: true }) } }
-  assert.deepEqual(at('box', { layer: 'dialog' }, layer), [])
-  assert.deepEqual(at('box', { layer: 'popover-auto' }, layer), [])
-  assert.deepEqual(at('details', { summary: 'Q' }, layer), [])
-  const when = (hidden: boolean) => ({
-    ...layer,
-    when: [{ state: 'e', is: 'on', decl: { hidden } }],
-  })
-  const state = [{ name: 'e', values: 'on-off', initial: 'off' }]
-  for (const hidden of [true, false])
-    assert.deepEqual(
-      at('column', {}, when(hidden), { state, children: [] }),
-      [],
-      String(hidden),
-    )
+const NOTHING =
+  'Its transition opening has nothing to play: the open look changes no value the base layer sets. Give base the closed value of what the open look changes, or remove opening.'
+const STATE = [{ name: 'e', values: 'on-off' as const, initial: 'off' }]
+
+test('opening is accepted on a layer, a details and a block a state shows and hides, where there is a value to play', () => {
+  const t = { transition: MS('all', { opening: true }) }
+  assert.deepEqual(
+    at(
+      'box',
+      { layer: 'dialog' },
+      { base: { opacity: 0, ...t }, open: { opacity: 1 } },
+    ),
+    [],
+  )
+  assert.deepEqual(
+    at(
+      'box',
+      { layer: 'popover-auto' },
+      { base: { opacity: 0, ...t }, open: { opacity: 1 } },
+    ),
+    [],
+  )
+  assert.deepEqual(at('details', { summary: 'Q' }, { base: t }), [])
+  assert.deepEqual(
+    at(
+      'column',
+      {},
+      {
+        base: { hidden: true, opacity: 0, ...t },
+        when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
+      },
+      { state: STATE, children: [] },
+    ),
+    [],
+  )
+  // a part of a transform counts when base sets any part of it
+  assert.deepEqual(
+    at(
+      'box',
+      { layer: 'dialog' },
+      { base: { rotate: 4, ...t }, open: { scale: 1 } },
+    ),
+    [],
+  )
+})
+
+test('opening that has nothing to play is refused at style.base.transition with its own sentence; a details is exempt', () => {
+  const t = { transition: MS('all', { opening: true }) }
+  const only = (rows: unknown[][]) =>
+    rows.filter(x => x[1] === 'style.base.transition')
+  // the open look sets no key that base sets
+  assert.deepEqual(
+    only(at('box', { layer: 'dialog' }, { base: t, open: { opacity: 1 } })),
+    [['x', 'style.base.transition', NOTHING]],
+  )
+  // no open look at all
+  assert.deepEqual(
+    only(at('box', { layer: 'dialog' }, { base: { opacity: 0, ...t } })),
+    [['x', 'style.base.transition', NOTHING]],
+  )
+  // a layer that only hides: hidden, z and transition are never restated
+  assert.deepEqual(
+    only(
+      at(
+        'column',
+        {},
+        {
+          base: { hidden: true, ...t },
+          when: [{ state: 'e', is: 'on', decl: { hidden: true } }],
+        },
+        { state: STATE, children: [] },
+      ),
+    ),
+    [['x', 'style.base.transition', NOTHING]],
+  )
+  assert.deepEqual(
+    only(
+      at(
+        'column',
+        {},
+        {
+          base: { hidden: true, z: 1, ...t },
+          when: [
+            {
+              state: 'e',
+              is: 'on',
+              decl: { hidden: false, z: 2, transition: MS('all') },
+            },
+          ],
+        },
+        { state: STATE, children: [] },
+      ),
+    ),
+    [['x', 'style.base.transition', NOTHING]],
+  )
+  // a details always slides its content
+  assert.deepEqual(at('details', { summary: 'Q' }, { base: t }), [])
 })
 
 test("opening on a block that has none of the three is refused at style.base.transition, with the note's sentence", () => {
@@ -192,7 +272,7 @@ test("opening on a block that has none of the three is refused at style.base.tra
         ...style,
         when: [{ state: 'e', is: 'on', decl: { opacity: 1 } }],
       },
-      { state: [{ name: 'e', values: 'on-off', initial: 'off' }] },
+      { state: STATE },
     ).filter(x => x[1] === 'style.base.transition').length,
     1,
   )
@@ -228,7 +308,7 @@ test('opening in any layer but base is refused at that layer, and darkHover and 
         base: {},
         when: [{ state: 'e', is: 'on', decl: { hidden: false, ...t } }],
       },
-      { state: [{ name: 'e', values: 'on-off', initial: 'off' }] },
+      { state: STATE },
     ).filter(x => String(x[1]).startsWith('style')),
     [['x', 'style.when[0].decl.transition', SAY]],
   )
@@ -253,9 +333,9 @@ test("a dialog: the starting rule restates the base of the open layer's keys, an
     rules(dialog(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
       `.c1{opacity:0;transform:scale(0.95);transition-property:all;${TIMING}}` +
+      '@supports (overlay:auto){.c1{transition-property:all,display,overlay;transition-behavior:allow-discrete}}' +
       '.c1:where([open], :popover-open){opacity:1;transform:scale(1)}' +
       '@starting-style{.c1:where([open], :popover-open){opacity:0;transform:scale(0.95)}}' +
-      '@supports (overlay:auto){.c1{transition-property:all,display,overlay;transition-behavior:allow-discrete}}' +
       REDUCE,
   )
   // a popover the same
@@ -282,12 +362,10 @@ test('a key the open layer sets and base does not is not restated; keys of both 
     }),
   )
   assert.ok(
-    r.includes(
-      '@starting-style{.c1:where([open], :popover-open){opacity:0}}@supports (overlay:auto){.c1{transition-property:opacity,display,overlay;transition-behavior:allow-discrete}}',
-    ),
+    r.includes('@starting-style{.c1:where([open], :popover-open){opacity:0}}'),
     r,
   )
-  // no key of the open layer has a base value: no starting rule, and the closing half is still written
+  // no key of the open layer has a base value: nothing to play, so nothing is held (and the save check refuses it, see below)
   const none = rules(
     n('d', 'box', {
       props: { layer: 'dialog' },
@@ -297,12 +375,12 @@ test('a key the open layer sets and base does not is not restated; keys of both 
       },
     }),
   )
-  assert.ok(!none.includes('@starting-style'), none)
-  assert.ok(none.includes('@supports (overlay:auto){'), none)
+  assert.ok(!/starting-style|allow-discrete/.test(none), none)
 })
 
 test('a details slides its content, before the fold rules, and only where the browser can and the visitor has not asked for less motion', () => {
-  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:height 200ms ${SMOOTH} 0ms,content-visibility 200ms allow-discrete}.c1[open]::details-content{height:auto}}}`
+  const both2 = `height 200ms ${SMOOTH} 0ms,content-visibility 200ms allow-discrete 0ms`
+  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}}}`
   assert.equal(
     rules(details(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
@@ -328,7 +406,7 @@ test('a details slides its content, before the fold rules, and only where the br
         },
       }),
     ).includes(
-      '.c1::details-content{display:flow-root;height:0;overflow:clip;transition:height 120ms cubic-bezier(0,0,0.2,1) 30ms,content-visibility 120ms allow-discrete}',
+      '.c1::details-content{display:flow-root;height:0;overflow:clip;transition:height 120ms cubic-bezier(0,0,0.2,1) 30ms,content-visibility 120ms allow-discrete 30ms}.c1[open]::details-content{height:auto;overflow:visible;transition:height 120ms cubic-bezier(0,0,0.2,1) 30ms,content-visibility 120ms allow-discrete 30ms,overflow 0s allow-discrete 150ms}',
     ),
   )
   // after the marker and before the fold, so a fold wins
@@ -350,8 +428,8 @@ test("a block a state shows and hides: its starting rule is under the state's se
     rules(shown(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;flex-direction:column}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
       `.c1{opacity:0;display:none;transition-property:opacity;${TIMING};display:none}` +
-      ':where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:1}' +
       '.c1{transition-property:opacity,display;transition-behavior:allow-discrete}' +
+      ':where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:1}' +
       '@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}' +
       '@media (max-width: 600px){:where(.s-site--live) .c1{;display:none}}' +
       ':where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){display:flex}' +
@@ -433,8 +511,11 @@ test('a field: the label takes the opening rules, and the control keeps its tran
   // the label (c1), the element `hidden` hides, gets the opening: only its own keys (the fill is the control's)
   assert.ok(
     on.includes(
-      '.c1{transition-property:all,display;transition-behavior:allow-discrete}@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}',
-    ),
+      '.c1{transition-property:all,display;transition-behavior:allow-discrete}',
+    ) &&
+      on.includes(
+        '@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}',
+      ),
     on,
   )
   assert.ok(!off.includes('@starting-style'), off)
@@ -450,7 +531,7 @@ test('a field that a state shows and hides takes opening, and is checked as any 
         kind: 'form',
         name: 'fm',
         slot: fs(),
-        state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+        state: STATE,
         children: [f],
       }),
       reg,
@@ -459,8 +540,8 @@ test('a field that a state shows and hides takes opening, and is checked as any 
   assert.deepEqual(
     form(
       field({
-        base: { hidden: true, ...t },
-        when: [{ state: 'e', is: 'on', decl: { hidden: false } }],
+        base: { hidden: true, opacity: 0, ...t },
+        when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
       }),
     ),
     [],
@@ -574,7 +655,7 @@ test('a surface takes opening on a details and on a state-shown block as a site 
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const css = r.css
   assert.ok(
-    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:height 200ms cubic-bezier\(0\.4,0,0\.2,1\) 0ms,content-visibility 200ms allow-discrete\}\.\w+\[open\]::details-content\{height:auto\}\}\}/.test(
+    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\) and \(interpolate-size:allow-keywords\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:[^}]*\}\.\w+\[open\]::details-content\{height:auto;overflow:visible;transition:[^}]*overflow 0s allow-discrete 200ms\}\}\}/.test(
       css,
     ),
     css,
@@ -670,7 +751,8 @@ test('the three snippets a kit block writes (an accordion item, a dialog, a coll
   )
   const css = rules(item, dlg, content)
   for (const part of [
-    '::details-content{display:flow-root;height:0;overflow:clip;transition:height 200ms cubic-bezier(0,0,0.2,1) 0ms,content-visibility 200ms allow-discrete}',
+    '::details-content{display:flow-root;height:0;overflow:clip;transition:height 200ms cubic-bezier(0,0,0.2,1) 0ms,content-visibility 200ms allow-discrete 0ms}',
+    '.c1[open]::details-content{height:auto;overflow:visible;transition:height 200ms cubic-bezier(0,0,0.2,1) 0ms,content-visibility 200ms allow-discrete 0ms,overflow 0s allow-discrete 200ms}',
     '@starting-style{.c2:where([open], :popover-open){opacity:0;transform:scale(0.95)}}',
     '@starting-style{:where([data-s-expanded="on"]) .c3,.c3:where([data-s-expanded="on"]){opacity:0}}',
   ])
@@ -746,29 +828,245 @@ test('an instance override that puts opening on a part that cannot open is refus
   )
 })
 
-test("the editor's subtree keeps the starting rule in the node's own css, not in the css no node owns", () => {
-  const doc = siteWith([
-    {
-      ...node('wrap', 'column', [
-        {
-          ...node('sh', 'column', [text('s1', 'Shown')]),
-          style: {
-            base: {
-              hidden: true,
-              opacity: 0,
-              transition: MS('opacity', { opening: true }),
-            },
-            when: [
-              { state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } },
-            ],
-          },
+test('a layer that sets its own transition keeps its what, ms and ease and holds display (and overlay) itself, and the base hold comes before every layer', () => {
+  const r = rules(
+    n('d', 'box', {
+      props: { layer: 'dialog' },
+      style: {
+        base: { opacity: 0, transition: MS('all', { opening: true }) },
+        open: { opacity: 1, transition: MS('transform', { ms: 50 }) },
+        hover: { transition: MS('opacity', { ms: 60 }) },
+        phone: { transition: MS('opacity', { ms: 70 }) },
+      },
+    }),
+  )
+  // the hold names are set where the browser knows overlay, and read by each layer's own list
+  assert.ok(
+    r.includes(
+      '@supports (overlay:auto){.c1{transition-property:all,display,overlay;transition-behavior:allow-discrete;--s-hold:,display,overlay}}',
+    ),
+    r,
+  )
+  assert.ok(
+    r.includes(
+      '.c1:where(:hover){transition-property:opacity var(--s-hold,);transition-duration:60ms',
+    ),
+    r,
+  )
+  assert.ok(
+    r.includes(
+      'opacity:1;transition-property:transform var(--s-hold,);transition-duration:50ms',
+    ),
+    r,
+  )
+  assert.ok(
+    r.includes(
+      '{;transition-property:opacity var(--s-hold,);transition-duration:70ms',
+    ),
+    r,
+  )
+  // the hold is written right after the base rule: every layer after it wins over it, and none loses its own what
+  assert.ok(r.indexOf('--s-hold:,display') < r.indexOf(':hover'), r)
+  assert.ok(
+    r.indexOf('--s-hold:,display') <
+      r.indexOf('[open], :popover-open){opacity:1'),
+    r,
+  )
+  // a state-shown block lists display itself in each layer that sets a transition (a width layer, a when layer)
+  const shownOwn = rules(
+    n('d', 'column', {
+      style: {
+        base: {
+          hidden: true,
+          opacity: 0,
+          transition: MS('opacity', { opening: true }),
         },
-      ]),
-      state: [{ name: 'e', values: 'on-off', initial: 'off' }],
-    },
+        phone: { transition: MS('opacity', { ms: 70 }) },
+        when: [
+          {
+            state: 'e',
+            is: 'on',
+            decl: {
+              hidden: false,
+              opacity: 1,
+              transition: MS('transform', { ms: 90 }),
+            },
+          },
+        ],
+      },
+    }),
+  )
+  assert.ok(
+    shownOwn.includes(
+      '{opacity:1;transition-property:transform,display;transition-duration:90ms',
+    ),
+    shownOwn,
+  )
+  assert.ok(
+    shownOwn.includes(
+      '{;transition-property:opacity,display;transition-duration:70ms',
+    ),
+    shownOwn,
+  )
+  assert.ok(!shownOwn.includes('--s-hold'), shownOwn)
+  // a layer with no transition of its own writes none of this
+  assert.ok(!rules(dialog(true)).includes('--s-hold'))
+})
+
+test('in the dark scheme a starting rule restates the dark layer where it sets a restated key, and nothing more is written otherwise', () => {
+  const dlg = (dark: object) =>
+    rules(
+      n('d', 'box', {
+        props: { layer: 'dialog' },
+        style: {
+          base: {
+            opacity: 0,
+            bg: '#ffffff',
+            transition: MS('all', { opening: true }),
+          },
+          open: { opacity: 1, bg: '#f4f4f4' },
+          dark,
+        },
+      }),
+    )
+  const r = dlg({ bg: '#111111' })
+  const sel = '.c1:where([open], :popover-open)'
+  assert.ok(
+    r.includes(`@starting-style{${sel}{background-color:#ffffff;opacity:0}}`),
+    r,
+  )
+  assert.ok(
+    r.includes(
+      `@starting-style{:where(.s-site.s-scheme-dark) ${sel}{background-color:#111111;opacity:0}}` +
+        `@media (prefers-color-scheme: dark){@starting-style{:where(.s-site.s-scheme-auto) ${sel}{background-color:#111111;opacity:0}}}`,
+    ),
+    r,
+  )
+  // the dark starting rules come after the light one and after the dark layer, which wins at one weight
+  assert.ok(
+    r.indexOf('s-scheme-dark) .c1{background-color:#111111}') <
+      r.indexOf('@starting-style{:where(.s-site.s-scheme-dark)'),
+    r,
+  )
+  // a dark layer that sets no restated key writes no more than the light starting rule
+  const none = dlg({ color: '#222222' })
+  assert.equal((none.match(/@starting-style/g) ?? []).length, 1, none)
+  // and a state-shown block starts from the dark layer's value under its own selector
+  const shownDark = rules(
+    n('d', 'column', {
+      style: {
+        base: {
+          hidden: true,
+          opacity: 0,
+          transition: MS('opacity', { opening: true }),
+        },
+        dark: { opacity: 0.2 },
+        when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
+      },
+    }),
+  )
+  assert.ok(
+    shownDark.includes(
+      '@starting-style{:where(.s-site.s-scheme-dark) :where([data-s-e="on"]) .c1,:where(.s-site.s-scheme-dark) .c1:where([data-s-e="on"]){opacity:0.2}}',
+    ),
+    shownDark,
+  )
+})
+
+test('the editor draws a layer with opening open, and write nothing that plays; a layer without it compiles as before', () => {
+  const tree = (opening: boolean) =>
+    siteWith([
+      {
+        ...node('wrap', 'column', [
+          { ...dialog(opening), id: 'dlg', children: [heading] },
+          {
+            ...shown(opening),
+            id: 'sh',
+            children: [text('s1', 'Shown')],
+          },
+        ]),
+        state: STATE,
+      },
+    ])
+  for (const mode of ['edit'] as const) {
+    const on = compilePage(tree(true), 'home', {
+      registry: sampleRegistry(),
+      mode,
+    })
+    const off = compilePage(tree(false), 'home', {
+      registry: sampleRegistry(),
+      mode,
+    })
+    assert.ok(
+      on.ok && off.ok,
+      JSON.stringify([on, off].map(x => !x.ok && x.problems)),
+    )
+    // the layer is a div in place, drawn at the look `[open]` writes
+    assert.match(
+      on.html,
+      /<div[^>]* open(="")?[^>]*data-id="dlg"|<div[^>]*data-id="dlg"[^>]* open(="")?[ >]/,
+      mode,
+    )
+    assert.ok(!/<[a-z]+[^>]* open[ =>]/.test(off.html), mode)
+    // nothing that plays: the closed look is not drawn first, and no display is held
+    assert.ok(
+      !/starting-style|allow-discrete|details-content/.test(on.css),
+      mode,
+    )
+    // without opening the page is what it was
+    assert.ok(!off.css.includes('starting-style'), mode)
+  }
+  // a live page draws the layer as a dialog, closed
+  const live = compilePage(tree(true), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(live.ok && live.html.includes('<dialog'), 'live')
+  assert.ok(!/<dialog[^>]* open[ =>]/.test(live.html), 'live')
+  assert.ok(live.css.includes('@starting-style'), 'live')
+})
+
+test('an override that adds opening is judged on the part as compile builds it: the master, the looks and the change merged by layer', () => {
+  const when = [{ state: 'e', is: 'on', decl: { hidden: false } }]
+  const hiding = {
+    ...node('shown', 'column', [txt('inside')]),
+    style: { base: { hidden: true }, when },
+  }
+  const master = {
+    ...node('root', 'box', [txt('title'), txt('badge'), hiding, txt('plain')]),
+    state: STATE,
+  }
+  const at = (overrides: object, ...variants: object[]) =>
+    validateSite(
+      withComps(
+        [using({ overrides })],
+        comp('card', master, { variants } as never),
+      ),
+      reg,
+    ).map(p => [p.nodeId, p.path])
+  const t = MS('opacity', { opening: true })
+  // a master whose `when` shows it, and a change that adds opening and its own `when` without `hidden`: eligible, as the merged style keeps the master's `when`
+  assert.deepEqual(
+    at({
+      shown: {
+        style: {
+          base: { transition: t },
+          when: [{ state: 'e', is: 'on', decl: { opacity: 1 } }],
+        },
+      },
+    }),
+    [],
+  )
+  // a part that no layer, details or state makes eligible is still refused
+  assert.deepEqual(at({ plain: { style: { base: { transition: t } } } }), [
+    ['i1', 'overrides.plain'],
   ])
-  const r = compileSubtree(doc, 'home', 'sh', { registry: sampleRegistry() })
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-  assert.ok(r.css.includes('@starting-style{'), r.css)
-  assert.ok(!r.pageCss.includes('@starting-style'), r.pageCss)
+  // a part a look's patch makes eligible takes an instance change that adds opening
+  assert.deepEqual(
+    at(
+      { plain: { style: { base: { transition: t } } } },
+      { when: {}, patch: { plain: { style: { when } } } },
+    ),
+    [],
+  )
 })

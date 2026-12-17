@@ -54,6 +54,22 @@ function blocks(set: 'a' | 'b'): Node[] {
       },
     },
     {
+      ...node(`pbtn${set}`, 'button'),
+      props: {
+        label: `Pop ${set}`,
+        opens: `pop${set}`,
+        command: 'toggle-popover',
+      },
+    },
+    {
+      ...node(`pop${set}`, 'box', [text(`pop${set}t`, 'In a popover')]),
+      props: { layer: 'popover-auto' },
+      style: {
+        base: { opacity: 0, scale: 0.95, transition: t },
+        open: { opacity: 1, scale: 1 },
+      },
+    },
+    {
       ...node(`acc${set}`, 'details', [
         text(`${set}1`, 'First line of the answer'),
         text(`${set}2`, 'Second line of the answer'),
@@ -113,12 +129,16 @@ const IDLE = `(el, ms) => new Promise(res => {
 
 async function open(
   run: (p: Page) => Promise<void>,
-  o: { reduced?: boolean } = {},
+  o: { reduced?: boolean; nodes?: Node[]; width?: number; dark?: boolean } = {},
 ) {
-  const r = compilePage(siteWith([...blocks('a'), ...blocks('b')]), 'home', {
-    registry: sampleRegistry(),
-    mode: 'live',
-  })
+  const r = compilePage(
+    siteWith(o.nodes ?? [...blocks('a'), ...blocks('b')]),
+    'home',
+    {
+      registry: sampleRegistry(),
+      mode: 'live',
+    },
+  )
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
   const p = await browser.newPage()
@@ -132,10 +152,15 @@ async function open(
             ? { type: 'image/x-icon', body: '' }
             : undefined,
     )
-    await p.setViewport(800, 900)
+    await p.setViewport(o.width ?? 800, 900)
     await p.setReducedMotion(o.reduced === true)
     assert.ok((await p.goto(url, 15000)).ok)
     await p.evaluate(RUNNING)
+    // the saved dark scheme, as a visitor who chose it has
+    if (o.dark)
+      await p.evaluate(
+        `document.querySelector('.s-site').classList.replace('s-scheme-auto', 's-scheme-dark')`,
+      )
     await run(p)
     assert.deepEqual(p.errors, [])
   } finally {
@@ -145,6 +170,7 @@ async function open(
 
 // The three blocks of a set, as page expressions.
 const DLG = (s: string) => `document.querySelector('dialog#w-dlg${s}')`
+const POP = (s: string) => `document.querySelector('#w-pop${s}')`
 const ACC = (s: string) =>
   `document.querySelectorAll('details')[${s === 'a' ? 0 : 1}]`
 const SH = (s: string) =>
@@ -164,14 +190,14 @@ const READ = (el: string) => `() => {
   return {
     o: parseFloat(getComputedStyle(e).opacity),
     d: getComputedStyle(e).display,
-    open: !!e.open,
+    open: !!e.open || e.matches(':popover-open'),
     h: e.getBoundingClientRect().height - (s ? s.getBoundingClientRect().height : 0),
     props: window.running(e).map(a => a.transitionProperty + (a.effect.pseudoElement || '')),
   }
 }`
 const record = (p: Page, el: string) =>
   p.evaluate(`window.__stop = (${REC})(${READ(el)})`)
-const stopped = (p: Page) => p.evaluate<Seen[]>(`window.__stop()`)
+const stopped = <T = Seen>(p: Page) => p.evaluate<T[]>(`window.__stop()`)
 const idle = (p: Page, el: string, ms: number) =>
   p.evaluate(`(${IDLE})(${el}, ${ms})`)
 /** A trusted key press on the element's trigger: focus it, then Enter, as a person at a keyboard does. */
@@ -196,6 +222,13 @@ const parts = (s: 'a' | 'b') => ({
     off: `document.querySelector('button[command=close][commandfor=w-dlg${s}]')`,
     isOn: `${DLG(s)}.open`,
     isOff: `!${DLG(s)}.open`,
+  },
+  popover: {
+    el: POP(s),
+    on: `document.querySelector('button[command=toggle-popover][commandfor=w-pop${s}]')`,
+    off: `document.querySelector('button[command=toggle-popover][commandfor=w-pop${s}]')`,
+    isOn: `${POP(s)}.matches(':popover-open')`,
+    isOff: `!${POP(s)}.matches(':popover-open')`,
   },
   details: {
     el: ACC(s),
@@ -337,5 +370,280 @@ test('with reduced motion all three open and close at once, and nothing that is 
       assert.ok(full > 20)
     },
     { reduced: true },
+  )
+})
+
+test('a popover fades and zooms in and out, as a dialog does, and its set without opening goes at once', async () => {
+  await open(async p => {
+    const { opening, closing } = await cycle(p, parts('a').popover)
+    assert.ok(
+      opening.some(x => x.open && shown(x) && between(x.o, 0, 1)),
+      JSON.stringify(opening.map(x => [x.o, x.d])),
+    )
+    assert.equal(opening.at(-1)!.o, 1)
+    assert.ok(
+      closing.some(x => !x.open && shown(x) && between(x.o, 0, 1)),
+      JSON.stringify(closing.map(x => [x.o, x.d, x.open])),
+    )
+    assert.equal(closing.at(-1)!.d, 'none')
+    const plain = await cycle(p, parts('b').popover, QUICK)
+    for (const x of [...plain.opening, ...plain.closing])
+      assert.ok(x.o === 0 || x.o === 1, `${x.o}`)
+  })
+})
+
+// An open details clips nothing: its content is clipped only while it is closed or sliding.
+const edge = (set: string): Node[] => [
+  {
+    ...node(`acc${set}`, 'details', [
+      {
+        ...node(`rel${set}`, 'column', [
+          text(`row${set}`, 'A line of the answer'),
+          // sticks out 20 px to the left of the content box, as a tooltip or a shadow does
+          {
+            ...node(`out${set}`, 'box'),
+            style: {
+              base: {
+                position: 'absolute',
+                inset: {
+                  left: { n: -20, unit: 'px' },
+                  top: { n: 0, unit: 'px' },
+                },
+                width: { n: 12, unit: 'px' },
+                height: { n: 12, unit: 'px' },
+                bg: '#ff0000',
+              },
+            },
+          },
+        ]),
+        style: { base: { position: 'relative' } },
+      },
+      {
+        ...text(`fl${set}`, 'A floated line of the answer'),
+        style: { base: { float: 'start', width: 'fill' } },
+      },
+    ]),
+    props: { summary: `Q ${set}` },
+    style: {
+      base: { padding: 40, transition: { ...transition(true), ms: 300 } },
+    },
+  },
+]
+const CONTENT = (el: string) => `getComputedStyle(${el}, '::details-content')`
+
+test('an open details clips nothing: overflow is visible once the slide has ended and clip while closed, a child that sticks out is hit, and a floated child stays inside', async () => {
+  await open(
+    async p => {
+      const acc = ACC('a')
+      const rec = (extra = '') =>
+        `() => ({ ov: ${CONTENT(acc)}.overflow, h: ${acc}.getBoundingClientRect().height, open: ${acc}.open${extra} })`
+      // closed: clipped
+      assert.equal(await p.evaluate(`${CONTENT(acc)}.overflow`), 'clip')
+      await p.evaluate(`window.__stop = (${REC})(${rec()})`)
+      await press(p, `${acc}.querySelector(':scope > summary')`)
+      assert.ok(await until(p, `${acc}.open`))
+      await idle(p, acc, 600)
+      const opening = await stopped<{ ov: string; h: number; open: boolean }>(p)
+      const full = opening.at(-1)!.h
+      assert.equal(opening.at(-1)!.ov, 'visible')
+      // clipped while it slid: some frame in between is clip, and no frame is visible before the height has got there
+      assert.ok(
+        opening.some(x => x.ov === 'clip' && x.h > opening[0]!.h && x.h < full),
+        JSON.stringify(opening),
+      )
+      const firstVisible = opening.findIndex(x => x.ov === 'visible')
+      assert.ok(opening.slice(0, firstVisible).every(x => x.ov === 'clip'))
+      assert.ok(
+        opening[firstVisible]!.h >= full - 0.5,
+        `${opening[firstVisible]!.h} of ${full}`,
+      )
+      // at rest: the child that sticks out 20 px is what a point there hits, and a floated child is drawn inside the details
+      const rest = await p.evaluate<{
+        hit: boolean
+        on: boolean
+        fl: [number, number, number]
+      }>(`(() => {
+        const all = [...document.querySelectorAll('details *')]
+        const out = all.find(e => getComputedStyle(e).position === 'absolute')
+        const o = out.getBoundingClientRect()
+        const fl = all.find(e => getComputedStyle(e).float !== 'none')
+        const r = fl.getBoundingClientRect()
+        const d = ${acc}.getBoundingClientRect()
+        return {
+          hit: document.elementFromPoint(o.left + 6, o.top + 6) === out,
+          on: document.elementFromPoint(r.left + 4, r.top + r.height / 2) === fl,
+          fl: [r.height, r.bottom, d.bottom],
+        }
+      })()`)
+      assert.equal(rest.hit, true, 'the child that sticks out is not clipped')
+      assert.ok(rest.fl[0] > 10, `the floated child has a height: ${rest.fl}`)
+      assert.ok(
+        rest.fl[1] <= rest.fl[2] + 0.5,
+        `and ends inside the details: ${rest.fl}`,
+      )
+      assert.equal(rest.on, true, 'and is what a point on it hits')
+      // closing: clipped at once (the first frame that is no longer open), then closed
+      await p.evaluate(`window.__stop = (${REC})(${rec()})`)
+      await press(p, `${acc}.querySelector(':scope > summary')`)
+      assert.ok(await until(p, `!${acc}.open`))
+      await idle(p, acc, 600)
+      const closing = await stopped<{ ov: string; h: number; open: boolean }>(p)
+      assert.ok(
+        closing.filter(x => !x.open).every(x => x.ov === 'clip'),
+        JSON.stringify(closing),
+      )
+      assert.equal(closing.at(-1)!.h < full, true)
+    },
+    { nodes: edge('a') },
+  )
+})
+
+test('with a delay a closing details keeps its content drawn until its height has reached 0', async () => {
+  const delayed: Node[] = [
+    {
+      ...node('accd', 'details', [
+        text('d1', 'First line of the answer'),
+        text('d2', 'Second line of the answer'),
+      ]),
+      props: { summary: 'Delayed' },
+      style: {
+        base: {
+          transition: { ...transition(true), ms: 800, delay: 400 },
+        },
+      },
+    },
+  ]
+  await open(
+    async p => {
+      const acc = `document.querySelector('details')`
+      const sum = `${acc}.querySelector(':scope > summary')`
+      await press(p, sum)
+      assert.ok(await until(p, `${acc}.open`))
+      await idle(p, acc, 1400)
+      const read = `() => ({
+        cv: getComputedStyle(${acc}, '::details-content').contentVisibility,
+        h: ${acc}.getBoundingClientRect().height - ${acc}.querySelector(':scope > summary').getBoundingClientRect().height,
+        line: document.querySelector('details p').getBoundingClientRect().height,
+        open: ${acc}.open,
+      })`
+      const full = await p.evaluate<number>(`(${read})().h`)
+      await p.evaluate(`window.__stop = (${REC})(${read})`)
+      await press(p, sum)
+      assert.ok(await until(p, `!${acc}.open`))
+      await idle(p, acc, 1400)
+      const closing = await stopped<{
+        cv: string
+        h: number
+        line: number
+        open: boolean
+      }>(p)
+      // while the height is above 0 the content is drawn, in its lines, whatever the delay (Chrome 159 keeps it drawn with or without a delay on `content-visibility`, so the unit test pins the delay's text)
+      const sliding = closing.filter(x => x.h > 0.5)
+      assert.ok(sliding.length > 5, JSON.stringify(closing.map(x => x.h)))
+      for (const x of sliding) {
+        assert.equal(x.cv, 'visible', `h ${x.h} of ${full}`)
+        assert.ok(x.line > 5, `a line is drawn: ${x.line}`)
+      }
+      // the delay held the height: some frames after closing began are still at full height; then it slid, and ended skipped
+      assert.ok(closing.some(x => !x.open && x.h >= full - 0.5))
+      assert.ok(closing.some(x => x.h > 0.5 && x.h < full - 0.5))
+      assert.equal(closing.at(-1)!.h, 0)
+      assert.equal(closing.at(-1)!.cv, 'hidden')
+    },
+    { nodes: delayed },
+  )
+})
+
+test('at a width where a layer sets its own transition, a state-shown block and a dialog still fade out, displayed all the while', async () => {
+  const own = { what: 'all' as const, ms: MS, ease: 'out' as const }
+  const nodes: Node[] = [
+    {
+      ...node('wrapw', 'column', [
+        {
+          ...node('tgw', 'button'),
+          props: { label: 'Toggle w' },
+          on: [{ on: 'click', do: { toggle: 'e' } }],
+        },
+        {
+          ...node('shw', 'column', [text('sw', 'Shown by a state')]),
+          style: {
+            base: {
+              hidden: true,
+              opacity: 0,
+              transition: { ...transition(true), what: 'opacity' },
+            },
+            phone: { transition: { ...own, what: 'opacity' } },
+            when: [
+              { state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } },
+            ],
+          },
+        },
+      ]),
+      state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+    },
+  ]
+  await open(
+    async p => {
+      const b = {
+        el: `document.querySelector('[data-s-e] > div')`,
+        on: `[...document.querySelectorAll('button')].find(b => b.textContent === 'Toggle w')`,
+        off: `[...document.querySelectorAll('button')].find(b => b.textContent === 'Toggle w')`,
+        isOn: `document.querySelector('[data-s-e]').getAttribute('data-s-e') === 'on'`,
+        isOff: `document.querySelector('[data-s-e]').getAttribute('data-s-e') === 'off'`,
+      }
+      assert.equal(
+        await p.evaluate<boolean>(`matchMedia('(max-width:600px)').matches`),
+        true,
+      )
+      const { opening, closing } = await cycle(p, b)
+      assert.ok(opening.some(x => shown(x) && between(x.o, 0, 1)))
+      assert.ok(
+        closing.some(x => shown(x) && between(x.o, 0, 1)),
+        JSON.stringify(closing.map(x => [x.o, x.d])),
+      )
+      assert.equal(closing.at(-1)!.d, 'none')
+    },
+    { nodes, width: 500 },
+  )
+})
+
+test('in the dark scheme a dialog opens from the dark layer, not from the light base: no frame shows the light fill', async () => {
+  const nodes: Node[] = [
+    {
+      ...node('opend', 'button'),
+      props: { label: 'Open d', opens: 'dlgd', command: 'show-modal' },
+    },
+    {
+      ...node('dlgd', 'box', [
+        text('dlgdh', 'Title', {
+          props: { level: 'h2', runs: [{ text: 'Title' }] },
+        }),
+      ]),
+      props: { layer: 'dialog' },
+      style: {
+        base: { opacity: 0, bg: '#ffffff', transition: transition(true) },
+        open: { opacity: 1, bg: '#f4f4f4' },
+        dark: { bg: '#111111' },
+      },
+    },
+  ]
+  await open(
+    async p => {
+      const el = `document.querySelector('dialog')`
+      await p.evaluate(
+        `window.__stop = (${REC})(() => ({ bg: getComputedStyle(${el}).backgroundColor, o: parseFloat(getComputedStyle(${el}).opacity), d: getComputedStyle(${el}).display }))`,
+      )
+      await press(p, `document.querySelector('button')`)
+      assert.ok(await until(p, `${el}.open`))
+      await idle(p, el, MS + 200)
+      const seen = await stopped<{ bg: string; o: number; d: string }>(p)
+      assert.ok(
+        seen.some(x => x.d !== 'none' && between(x.o, 0, 1)),
+        'it fades',
+      )
+      for (const x of seen.filter(x => x.d !== 'none'))
+        assert.equal(x.bg, 'rgb(17, 17, 17)', `opacity ${x.o}`)
+    },
+    { nodes, dark: true },
   )
 })

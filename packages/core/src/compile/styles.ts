@@ -17,7 +17,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { LAYERS, STYLE_GROUPS } from '../document/kinds.ts'
-import { opens, shownByState } from '../document/layers.ts'
+import { opens } from '../document/layers.ts'
 import {
   effectivePlacement,
   floating,
@@ -45,7 +45,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import { lookCss } from '../style/look.ts'
 
 import { shapeRefs } from './elementsShape.ts'
-import { layerRules, starting, stateRules } from './opening.ts'
+import { OPEN, held, holdRules, starting } from './opening.ts'
 import {
   DENSITY,
   drifting,
@@ -478,6 +478,65 @@ export function prepareStyles(
           (!STYLE_GROUPS.PAINT.includes(k) &&
             !(ctx.centre && FIELD_INPUT.some(f => f === k)))),
     )
+    // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
+    const whenAt = (x: NonNullable<typeof st.when>[number]) => {
+      const site = siteStateOk(x?.state)
+      return !x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is)
+        ? undefined
+        : {
+            site,
+            at: site
+              ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
+              : `[data-s-${x.state}="${x.is}"]`,
+          }
+    }
+    // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself; a site value is the root's, so only the descendant form exists.
+    const whenSels = (at: string, site: boolean, cls: string) =>
+      site
+        ? [`${at} .${cls}`]
+        : [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
+    const whenSel = (at: string, site: boolean, cls: string) =>
+      whenSels(at, site, cls).join(',')
+    // `transition.opening` (docs/overview.md): a layer, a details or a block a state shows and hides plays its transition as it opens and closes.
+    // Only on a live page: the editor draws the open look at once (a layer is drawn open in place), with nothing playing.
+    const opening =
+      ctx.mode === 'live' &&
+      st.base?.transition?.opening &&
+      opens(w.kind, props, st)
+        ? st.base.transition
+        : undefined
+    const openKeys = w.kind === 'field' ? labelKeys : spec.styles
+    const isLayer = LAYERS.includes(props.layer as string)
+    const fadeFrom = (d: Decl | undefined, over?: Decl) =>
+      starting(st.base, d, openKeys, declStyle, over)
+    // each `when` layer that sets `hidden`, and where it applies
+    const shows = opening
+      ? (Array.isArray(st.when) ? st.when : []).flatMap(x => {
+          const where = whenAt(x)
+          const d = where && pick(x.decl, openKeys)
+          return where && d?.hidden !== undefined
+            ? [{ ...where, hides: d.hidden, decl: x.decl }]
+            : []
+        })
+      : []
+    // the looks a block opens to, and what each starts from; with nothing to start from there is nothing to play, and nothing is held
+    const looks = [
+      ...(isLayer ? [{ decl: st.open, sel: undefined }] : []),
+      ...shows.filter(x => !x.hides).map(x => ({ decl: x.decl, sel: x })),
+    ]
+    const plays =
+      !!opening &&
+      (isLayer || shows.length > 0) &&
+      looks.some(l => fadeFrom(l.decl))
+    // a layer that sets its own `transition` holds `display` (and `overlay`) in its own property list
+    const holds =
+      plays && !isLayer
+        ? (css: string) => held(css, false)
+        : plays
+          ? (css: string) => held(css, true)
+          : undefined
+    const ownTransition =
+      plays && declsOf(st).some(d => d !== st.base && d.transition)
     for (const v of VARIANTS) {
       if (!OWN(spec, v)) continue
       const d = pick(st[v], w.kind === 'field' ? labelKeys : spec.styles)
@@ -494,6 +553,7 @@ export function prepareStyles(
       if (w.kind === 'divider' && d.border)
         d.border = { ...d.border, sides: undefined }
       let s = declCss(d, declStyle, v !== 'base')
+      if (v !== 'base' && d.transition && holds) s = holds(s)
       // A divider is one rule: its border is the top edge only, or an hr draws it twice as thick.
       if (w.kind === 'divider')
         s = s.replace(/(^|;)border:/, '$1border:0;border-top:')
@@ -691,18 +751,6 @@ export function prepareStyles(
     if (w.hide?.desktop) r.base.push('display:none')
     if (w.hide?.tablet) r.tablet.push('display:none')
     if (w.hide?.phone) r.phone.push('display:none')
-    // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
-    const whenAt = (x: NonNullable<typeof st.when>[number]) => {
-      const site = siteStateOk(x?.state)
-      return !x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is)
-        ? undefined
-        : {
-            site,
-            at: site
-              ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
-              : `[data-s-${x.state}="${x.is}"]`,
-          }
-    }
     // Layers that react to a state.
     const whenRules = (
       keys: readonly (keyof Decl)[],
@@ -719,7 +767,8 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
-        const css = declCss(d, declStyle, true)
+        let css = declCss(d, declStyle, true)
+        if (d.transition && holds) css = holds(css)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         return [
           ...(css ? [{ at, css, ...(site && { site: true as const }) }] : []),
@@ -736,9 +785,6 @@ export function prepareStyles(
         ]
       })
     const whens = whenRules(w.kind === 'field' ? labelKeys : spec.styles, true)
-    // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself; a site value is the root's, so only the descendant form exists.
-    const whenSel = (at: string, site: boolean, cls: string) =>
-      site ? `${at} .${cls}` : `:where(${at}) .${cls},.${cls}:where(${at})`
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
       return own.length
@@ -754,44 +800,6 @@ export function prepareStyles(
               .join('')
         : undefined
     }
-    // `transition.opening`: a layer, a details or a block a state shows and hides plays its transition as it opens and closes.
-    const opening =
-      st.base?.transition?.opening && opens(w.kind, props, st)
-        ? st.base.transition
-        : undefined
-    const openKeys = w.kind === 'field' ? labelKeys : spec.styles
-    const isLayer = LAYERS.includes(props.layer as string)
-    const openCss =
-      opening && (isLayer || shownByState(st))
-        ? (cls: string) => {
-            const start = (d: Decl | undefined) =>
-              starting(st.base, d, openKeys, declStyle)
-            const shows = (Array.isArray(st.when) ? st.when : []).flatMap(x => {
-              const where = whenAt(x)
-              const d = where && pick(x.decl, openKeys)
-              return where && d?.hidden !== undefined
-                ? [
-                    {
-                      hides: d.hidden,
-                      sel: whenSel(where.at, where.site, cls),
-                      start: start(x.decl),
-                    },
-                  ]
-                : []
-            })
-            return (
-              (shows.length
-                ? stateRules(
-                    cls,
-                    opening,
-                    shows.filter(x => !x.hides),
-                    !isLayer,
-                  )
-                : '') +
-              (isLayer ? layerRules(cls, opening, start(st.open)) : '')
-            )
-          }
-        : undefined
     // a breadcrumb draws its "/" between items, so a screen reader does not say "slash"; hidden items are not in the page, so no stray slash
     const slashes = w.kind === 'row' && props.as === 'breadcrumb'
     const currentMark =
@@ -993,15 +1001,45 @@ export function prepareStyles(
       }),
       own,
     )
+    // the transition's hold goes right after the base rule, so a layer that sets its own `transition` wins over it; the starting rules go with the `when` layers
+    const hold =
+      plays && opening
+        ? (cls: string) => holdRules(cls, opening, isLayer, ownTransition)
+        : undefined
+    const openCss = plays
+      ? (cls: string) =>
+          looks
+            .map(l => {
+              const sels = l.sel
+                ? whenSels(l.sel.at, l.sel.site, cls)
+                : [`.${cls}${OPEN}`]
+              const light = fadeFrom(l.decl)
+              // in the dark scheme the block starts from the dark layer's value where it sets one
+              const dark = fadeFrom(l.decl, st.dark)
+              const scheme = (name: string) =>
+                `@starting-style{${sels.map(x => `:where(.s-site.s-scheme-${name}) ${x}`).join(',')}{${dark}}}`
+              return (
+                (light ? `@starting-style{${sels.join(',')}{${light}}}` : '') +
+                (dark && dark !== light
+                  ? `${scheme('dark')}@media (prefers-color-scheme: dark){${scheme('auto')}}`
+                  : '')
+              )
+            })
+            .join('')
+      : undefined
     const extra: Extra | undefined =
-      ownAll || whens.length || st.dark?.hidden || openCss
+      ownAll || whens.length || st.dark?.hidden || hold
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${openCss ? `|${openCss('')}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}`,
             dark: !!st.dark?.hidden,
             restoresInline: whens.some(
               x => x.late && x.css === 'display:inline',
             ),
-            base: ownAll?.rules,
+            base:
+              ownAll || hold
+                ? (cls: string) =>
+                    (ownAll?.rules(cls) ?? '') + (hold?.(cls) ?? '')
+                : undefined,
             when:
               openCss || whenFn(whens, false)
                 ? (cls: string) =>
