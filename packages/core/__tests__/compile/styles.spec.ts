@@ -3059,3 +3059,149 @@ test('a button with both justify and textAlign in the same layer keeps its justi
   // a layer that sets textAlign without justify still moves the label there
   assert.match(css, new RegExp(`\\.${cls}\\{[^}]*justify-content:flex-end`))
 })
+
+const MOVE = (ms: number) =>
+  `transition-property:color,background-color,border-color;transition-duration:${ms}ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms`
+
+test("a field's transition is written on its control, not on its label, in every variant", () => {
+  const t = (ms: number) => ({ what: 'colour', ms, ease: 'smooth' }) as const
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'email' },
+    style: {
+      base: { bg: 'brand', padding: 12, transition: t(150) },
+      hover: { bg: 'ink', transition: t(90) },
+      phone: { transition: t(60) },
+    },
+  }
+  const tree: Node = {
+    ...page,
+    children: [
+      {
+        id: 'fm',
+        kind: 'form',
+        name: 'Fm',
+        slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+        children: [f],
+      },
+    ],
+  }
+  const { css, classOf } = compileStyles(tree, ctx())
+  const k = classOf.get('f')!,
+    c = classOf.get('f:control')!
+  assert.ok(
+    css.includes(`.${k}{min-width:0;padding:12px}`),
+    'label keeps padding only',
+  )
+  assert.ok(css.includes(`.${c}{background-color:var(--s-brand);${MOVE(150)}}`))
+  assert.ok(
+    css.includes(
+      `.${c}:where(:hover){background-color:var(--s-ink);${MOVE(90)}}`,
+    ),
+  )
+  assert.ok(css.includes(`:where(.s-site--live) .${c}{${MOVE(60)}}`))
+  const own = css
+    .split('}')
+    .filter(r => r.includes(`.${k}`) && !r.includes(`.${k}-`))
+  assert.ok(
+    own.every(r => !r.includes('transition-')),
+    'no transition on the label',
+  )
+})
+
+test("a tick box's row keeps its transition (it carries the paint) and the box takes it too", () => {
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'agree', input: 'checkbox' },
+    style: {
+      base: {
+        bg: 'brand',
+        transition: { what: 'colour', ms: 150, ease: 'smooth' },
+      },
+    },
+  }
+  const tree: Node = {
+    ...page,
+    children: [
+      {
+        id: 'fm',
+        kind: 'form',
+        name: 'Fm',
+        slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+        children: [f],
+      },
+    ],
+  }
+  const { css, classOf } = compileStyles(tree, ctx())
+  const k = classOf.get('f')!,
+    c = classOf.get('f:control')!
+  assert.ok(
+    css.includes(
+      `.${k}{min-width:0;background-color:var(--s-brand);${MOVE(150)}}`,
+    ),
+    css,
+  )
+  assert.ok(css.includes(`.${c}{${MOVE(150)}}`), css)
+})
+
+test('a table row takes a transition, in a plain table and in a table that repeats', () => {
+  const t = { what: 'colour', ms: 150, ease: 'smooth' } as const
+  const tr = (id: string): Node => ({
+    id,
+    kind: 'table-row',
+    name: id,
+    slot: {},
+    style: { base: { transition: t }, hover: { bg: 'brand' } },
+    children: [
+      { id: `${id}c`, kind: 'table-cell', name: 'c', slot: {}, props: {} },
+    ],
+  })
+  const table = (
+    id: string,
+    children: Node[],
+    repeat?: Node['repeat'],
+  ): Node => ({
+    id,
+    kind: 'table',
+    name: id,
+    slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+    props: { header: false },
+    ...(repeat ? { repeat } : {}),
+    children,
+  })
+  const plain = compileStyles(
+    { ...page, children: [table('tb', [tr('r1')])] },
+    ctx(),
+  )
+  assert.ok(plain.css.includes(`.${plain.classOf.get('r1')!}{${MOVE(150)}}`))
+  assert.ok(
+    plain.css.includes(
+      `.${plain.classOf.get('r1')!}:where(:hover){background-color:var(--s-brand)}`,
+    ),
+  )
+  const out = expand(
+    {
+      ...page,
+      children: [table('tp', [tr('h'), tr('b')], { source: 'rows' })],
+    },
+    {
+      data: { rows: { rows: [{ a: 1 }, { a: 2 }, { a: 3 }] } },
+      components: [],
+      fonts: [],
+      styles: defaultSiteStyles(look),
+    },
+  ).tree
+  const { css, classOf } = compileStyles(out, ctx())
+  const rowIds = [...classOf.keys()].filter(
+    i => /^b/.test(i) && !i.includes(':') && i !== 'bc',
+  )
+  assert.ok(rowIds.length >= 3, `repeated rows: ${[...classOf.keys()].join()}`)
+  for (const i of rowIds)
+    assert.ok(css.includes(`.${classOf.get(i)!}{${MOVE(150)}}`), i)
+})

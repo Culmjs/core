@@ -473,6 +473,7 @@ export function prepareStyles(
         k !== 'input' &&
         (ticked ||
           (!STYLE_GROUPS.PAINT.includes(k) &&
+            !STYLE_GROUPS.MOTION.includes(k) &&
             !(ctx.centre && FIELD_INPUT.some(f => f === k)))),
     )
     for (const v of VARIANTS) {
@@ -1035,14 +1036,16 @@ export function prepareStyles(
     if (w.kind === 'field') {
       const control = noRules()
       if (props.input === 'radio') add(`${w.id}:opt`, 'field-opt', noRules())
+      // The transition sits where the paint changes: the control's, and a tick box's row, which keeps its own copy.
       const ctlKeys = (
         ticked
-          ? ['input']
+          ? ['input', ...STYLE_GROUPS.MOTION]
           : [
               ...STYLE_GROUPS.PAINT,
               'nowrap',
               ...(ctx.centre ? FIELD_INPUT : []),
               'input',
+              ...STYLE_GROUPS.MOTION,
             ]
       ) as (keyof Decl)[]
       for (const v of VARIANTS) {

@@ -579,3 +579,36 @@ test('a dropdown that opens upward stays on the screen, just above its summary',
       )
     }
 })
+
+test("a field's transition runs on its control, and a table row takes one", async () => {
+  const t = (ms: number) => ({ what: 'colour', ms, ease: 'linear' }) as const
+  const field = {
+    ...node('f', 'field'),
+    props: { name: 'email' },
+    style: { base: { bg: 'brand', transition: t(150) } },
+  } as Node
+  const cell = node('c', 'table-cell')
+  const row = {
+    ...node('r', 'table-row', [cell]),
+    style: { base: { transition: t(300) }, hover: { bg: 'brand' } },
+  } as Node
+  await open(
+    [node('fm', 'form', [field]), node('tb', 'table', [row])],
+    async p => {
+      const read = (sel: string) =>
+        p.evaluate<string>(`(() => {
+          const e = document.querySelector(${JSON.stringify(sel)}), c = getComputedStyle(e)
+          return [c.transitionProperty, c.transitionDuration].join('|')
+        })()`)
+      assert.equal(
+        await read('input[name=email]'),
+        'color, background-color, border-color|0.15s',
+      )
+      assert.equal(await read('label'), 'all|0s')
+      assert.equal(
+        await read('tr'),
+        'color, background-color, border-color|0.3s',
+      )
+    },
+  )
+})

@@ -445,7 +445,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     tag: () => 'tr',
     display: () => 'table-row',
     props: {},
-    styles: [...PAINT, 'cursor'],
+    styles: [...PAINT, ...MOTION, 'cursor'],
     bindable: [],
     label: 'Table row',
     icon: 'rows',

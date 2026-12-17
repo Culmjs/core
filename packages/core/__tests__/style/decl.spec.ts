@@ -622,7 +622,9 @@ test('new properties apply only to the kinds the design lists', () => {
     'row',
     'column',
     'grid',
-    ...fx.slice(3),
+    ...fx.slice(3, 5),
+    'table-row',
+    ...fx.slice(5),
   ])
   assert.deepEqual(where('columns', [{ fr: 1 }]), ['grid'])
   assert.deepEqual(where('fit', 'cover'), ['image', 'video'])
@@ -1036,6 +1038,19 @@ test('a button takes gap, justify and align, but still refuses direction and wra
       checkStyle('button', { base: d }).problems.join(),
       /does not apply to button/,
     )
+})
+
+test('a table row takes a transition and refuses a bad one at its own path', () => {
+  const t = { what: 'colour', ms: 150, ease: 'smooth' }
+  assert.deepEqual(
+    checkStyle('table-row', { base: { transition: t }, hover: { bg: 'brand' } })
+      .problems,
+    [],
+  )
+  const [p] = checkStyle('table-row', {
+    hover: { transition: { ...t, ms: 9000 } },
+  }).problems
+  assert.match(p, /^style\.hover\.transition /)
 })
 
 test('a refused colour names the colours it can take', () => {

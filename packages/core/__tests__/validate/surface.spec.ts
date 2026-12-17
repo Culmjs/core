@@ -1124,3 +1124,14 @@ test('a site keeps its action problems after the tree problems', () => {
     ],
   )
 })
+
+test('a table row with a transition is accepted on a surface', () => {
+  const row = n('tr', 'table-row', {
+    style: {
+      base: { transition: { what: 'colour', ms: 150, ease: 'smooth' } },
+      hover: { bg: 'brand' },
+    },
+    children: [n('td', 'table-cell')],
+  })
+  assert.deepEqual(found(surfaceDoc(n('tb', 'table', { children: [row] }))), [])
+})
