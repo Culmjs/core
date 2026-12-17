@@ -135,7 +135,7 @@ export type CompileOptions = {
    * link can override Culm's favicon link, and a `meta` named `referrer` or `color-scheme` applies to the whole page. */
   head?: HtmlNode[]
   /** The page's `<title>`, as the host words it. Absent: `<page title> · <site name>`. Plain text of 1 to 200 characters
-   * with no control characters, written escaped, in every mode. */
+   * with no control characters or line separators, written escaped, in every mode. */
   title?: string
   /** Scripts a host runs, each written as its own inline <script> at the end of <body>, after Culm's own, and listed in
    * `script-src` by hash. Written in live and measure modes only; the editing canvas runs none. A text containing `</script`
@@ -317,7 +317,7 @@ export function optionProblems(o: CompileOptions): Problem[] {
     ...(o.title === undefined ||
     (typeof o.title === 'string' &&
       [...o.title].length <= 200 &&
-      /^[^\x00-\x1f\x7f]+$/.test(o.title))
+      /^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/.test(o.title))
       ? []
       : [bad('title must be plain text of 1 to 200 characters.', 'title')]),
     ...listProblems(

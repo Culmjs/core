@@ -89,7 +89,19 @@ test('compileSite gives every page the given title', () => {
 })
 
 test('a host title that is not plain text of 1 to 200 characters is refused', () => {
-  for (const title of ['', 'x'.repeat(201), 'a\nb', 'a\0b', 'a\x7fb', 7, null])
+  for (const title of [
+    '',
+    'x'.repeat(201),
+    'a\nb',
+    'a\0b',
+    'a\x7fb',
+    'a\u0085b',
+    'a\u009bb',
+    'a\u2028b',
+    'a\u2029b',
+    7,
+    null,
+  ])
     for (const mode of ['live', 'edit', 'measure'] as const) {
       const r = page({ title: title as string, mode })
       assert.equal(r.ok, false, `${JSON.stringify(title)} ${mode}`)
