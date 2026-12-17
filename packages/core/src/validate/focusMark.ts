@@ -44,14 +44,25 @@ const hasBorderKey = (d: Decl, k: string) =>
     ? isObj(d.input) && d.input.border !== undefined
     : d[k] !== undefined
 
-/** Writes a layer's border keys onto the four sides the way the CSS cascade reads them; a width with no `border` of its own draws nothing (no border style). */
+/** Writes a layer's border keys onto the four sides the way the CSS cascade reads them. A colour alone gives no border style, so it draws nothing. */
 function applyBorder(sides: Side[], d: Decl) {
   for (const k of BORDER_KEYS) {
     if (!hasBorderKey(d, k)) continue
     const v = d[k]
-    if (k === 'borderWidth')
-      sides.forEach((x, i) => (x.w = num(Array.isArray(v) ? v[i] : v)))
-    else if (k === 'borderColor') sides.forEach(x => (x.c = v))
+    if (k === 'borderWidth') {
+      // declCss writes `border-style:solid` with a width when the layer has no `border` or side border of its own
+      const styled = !BORDER_KEYS.some(
+        x =>
+          x !== 'borderWidth' &&
+          x !== 'borderColor' &&
+          x !== 'input' &&
+          hasBorderKey(d, x),
+      )
+      sides.forEach((x, i) => {
+        x.w = num(Array.isArray(v) ? v[i] : v)
+        if (styled) x.on = true
+      })
+    } else if (k === 'borderColor') sides.forEach(x => (x.c = v))
     else if (k === 'input') sides.forEach(x => (x.c = (v as Decl).border))
     else if (isObj(v)) {
       const hit =
@@ -67,7 +78,7 @@ function applyBorder(sides: Side[], d: Decl) {
     }
   }
 }
-/** Whether the border the layers leave is a mark: some side with a border style, 1 px or more, in a colour that is not fully clear. */
+/** Whether the border the layers leave is a mark: some side with a border style, 1 px or more, in a colour that is not fully clear (no colour is the text colour, which draws). */
 const bordersDraw = (layers: Decl[]) => {
   const sides = SIDE_NAMES.map((): Side => ({ on: false, w: 0, c: undefined }))
   for (const d of layers) applyBorder(sides, d)
@@ -79,8 +90,8 @@ type Ring = {
   /** the other property a mark can be drawn in, for the advice */
   other: string
   sets: (d: Decl) => boolean
-  /** the key of the layer that writes this ring last, as `declCss` orders them */
-  keyOf: (d: Decl) => string
+  /** the key of the layer that writes this ring, as `declCss` orders them: the first by default, the last when asked */
+  keyOf: (d: Decl, last?: boolean) => string
 }
 /** The two properties a focus ring is drawn in. Shadow comes from one key, so its last focus layer is the whole answer; the border is read across the focus layers by `applyBorder`. */
 const RINGS: Ring[] = [
@@ -94,8 +105,9 @@ const RINGS: Ring[] = [
     name: 'border',
     other: 'shadow',
     sets: d => BORDER_KEYS.some(k => hasBorderKey(d, k)),
-    keyOf: d => {
-      const k = BORDER_KEYS.findLast(k => hasBorderKey(d, k))!
+    keyOf: (d, last) => {
+      const found = BORDER_KEYS.filter(k => hasBorderKey(d, k))
+      const k = last ? found.at(-1)! : found[0]!
       return k === 'input' ? 'input.border' : k
     },
   },
@@ -103,7 +115,7 @@ const RINGS: Ring[] = [
 
 const WHERE: Record<string, string> = {
   dark: 'in the dark scheme',
-  darkHover: 'in the dark scheme',
+  darkHover: 'in the dark scheme on hover',
   tablet: 'on a tablet',
   phone: 'on a phone',
   current: 'on the current page',
@@ -187,7 +199,7 @@ export function focusMarkProblems(
       if (scheme === 'dark' && lightNoMark) continue
       const df = rings.find(x => x.last?.name === 'darkFocus')
       const at = df
-        ? `${df.last!.path}.${df.r.keyOf(df.last!.decl)}`
+        ? `${df.last!.path}.${df.r.keyOf(df.last!.decl, true)}`
         : `${outline.path}.outline`
       say(
         at,
@@ -203,7 +215,7 @@ export function focusMarkProblems(
       const path = `${last.path}.${key}`
       const way =
         last.name === 'dark' || last.name === 'darkHover'
-          ? `set the ring again in style.darkFocus, draw it with a ${x.r.other} that ${last.path} leaves alone`
+          ? `set the ring again in style.darkFocus, or give style.focus or style.darkFocus a ${x.r.other} that ${last.path} leaves alone`
           : `draw the focus mark with a ${x.r.other} in style.focus that ${last.path} leaves alone`
       say(
         path,

@@ -269,7 +269,6 @@ test('a focus layer that removes the outline and draws a shadow or a border pass
     NONE,
     { ...NONE, bg: 'brand' },
     { ...NONE, borderColor: 'brand' },
-    { ...NONE, borderWidth: 2 },
   ])
     assert.deepEqual(
       refused({ focus }),
@@ -346,7 +345,7 @@ test('a layer written after focus that sets the ring takes the mark away, in the
   ])
   assert.match(
     sentence(pageOf(go({ focus: ringed, dark: { shadow: 'soft' } }))),
-    /^Its style\.dark\.shadow replaces the focus ring in the dark scheme, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style\.darkFocus, draw it with a border that style\.dark leaves alone, or keep the outline\.$/,
+    /^Its style\.dark\.shadow replaces the focus ring in the dark scheme, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style\.darkFocus, or give style\.focus or style\.darkFocus a border that style\.dark leaves alone, or keep the outline\.$/,
   )
   assert.match(
     sentence(pageOf(go({ focus: ringed, phone: { shadow: 'soft' } }))),
@@ -533,8 +532,7 @@ test('a border is judged as the compiler writes it: a second border key in the s
       [],
       JSON.stringify(extra),
     )
-  // a width or a colour alone has no border style, so it draws nothing
-  assert.deepEqual(refused({ focus: { ...NONE, borderWidth: 3 } }), out)
+  // a colour alone has no border style, so it draws nothing
   assert.deepEqual(
     refused({ focus: { ...NONE, input: { border: 'ink' } } }, 'field'),
     out,
@@ -596,9 +594,14 @@ test("a field's input.border is a border key, the same as borderColor, in a late
   assert.deepEqual(refused(style({ input: { bg: 'bg' } }), 'field'), [])
 })
 
-test('an outline colour that is a site style, in darkFocus, is written as the dark colour of that style', () => {
+test("an outline colour that is a site style reads each scheme's colour, in focus and in darkFocus", () => {
   const { css, classOf } = sheet(
-    page(go({ darkFocus: { outline: { color: { style: 'x' } } } })),
+    page(
+      go({
+        focus: { outline: { color: { style: 'x' } } },
+        darkFocus: { outline: { color: { style: 'x' } } },
+      }),
+    ),
     {
       styles: {
         ...defaultSiteStyles(look),
@@ -609,14 +612,99 @@ test('an outline colour that is a site style, in darkFocus, is written as the da
     },
   )
   const k = classOf.get('go')!
+  const rule = `.${k}:where(:focus-visible){outline-color:var(--s-c-x)}`
+  // light: the variable holds the light value, and focus writes the rule
+  assert.ok(css.includes(';--s-c-x:#112233}'), css)
+  assert.ok(css.includes(rule), css)
+  // dark: the variable holds the dark value under both dark paths, and darkFocus writes the rule under both
+  assert.ok(css.includes('.s-site.s-scheme-dark{--s-c-x:#aabbcc}'), css)
   assert.ok(
     css.includes(
-      `:where(.s-site.s-scheme-dark) .${k}:where(:focus-visible){outline-color:var(--s-c-x)}`,
+      '@media (prefers-color-scheme: dark){.s-site.s-scheme-auto{--s-c-x:#aabbcc}',
     ),
     css,
   )
-  // the dark value of the style is what the variable holds in dark, so the one rule reads each scheme's colour
-  assert.match(css, /--s-c-x-d:#aabbcc|--s-c-x:#aabbcc/)
+  assert.ok(css.includes(`:where(.s-site.s-scheme-dark) ${rule}`), css)
+  assert.ok(
+    css.includes(
+      `@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) ${rule}`,
+    ),
+    css,
+  )
+})
+
+test('a border width alone is a mark: the compiler writes the solid style with it', () => {
+  const out = [['go', 'style.focus.outline']]
+  for (const extra of [
+    { borderWidth: 2 },
+    { borderWidth: 2, borderColor: 'brand' },
+    { borderWidth: [0, 0, 2, 0] },
+    { borderWidth: 2, input: { border: 'ink' } },
+  ])
+    assert.deepEqual(
+      refused({ focus: { ...NONE, ...extra } }, 'field'),
+      [],
+      JSON.stringify(extra),
+    )
+  // it is a border in the compiled rule
+  const { css, classOf } = sheet(
+    page(go({ focus: { ...NONE, borderWidth: 2, borderColor: 'brand' } })),
+  )
+  assert.ok(
+    css.includes(
+      `.${classOf.get('go')!}:where(:focus-visible){border-width:2px;border-style:solid;border-color:var(--s-brand);outline:none}`,
+    ),
+    css,
+  )
+  // a width of 0, a clear colour, or a colour with no width draws nothing
+  for (const extra of [
+    { borderWidth: 0 },
+    { borderWidth: [0, 0, 0, 0] },
+    { borderWidth: 2, borderColor: '#00000000' },
+    { borderColor: 'brand' },
+  ])
+    assert.deepEqual(
+      refused({ focus: { ...NONE, ...extra } }),
+      out,
+      JSON.stringify(extra),
+    )
+  // a later layer that sets a width takes the mark, as one that sets any border key does
+  assert.deepEqual(
+    refused({
+      focus: { ...NONE, borderWidth: 2 },
+      dark: { borderWidth: 3 },
+    }),
+    [['go', 'style.dark.borderWidth']],
+  )
+})
+
+test('a later layer that takes a border ring is named by the first border key it sets, in the compiler order', () => {
+  // `border` is written before `borderColor`, and `borderTop` before `borderWidth`
+  assert.deepEqual(
+    refused({
+      focus: edge,
+      phone: { borderColor: 'ink', border: { width: 1, color: 'line' } },
+    }),
+    [['go', 'style.phone.border']],
+  )
+  assert.deepEqual(
+    refused({
+      focus: edge,
+      dark: { borderWidth: 3, borderTop: { width: 1, color: 'line' } },
+    }),
+    [['go', 'style.dark.borderTop']],
+  )
+})
+
+test('a dark state layer says when it applies', () => {
+  const p = validateSite(
+    pageOf(go({ focus: ringed, darkHover: { shadow: 'soft' } })),
+    reg,
+  )
+  assert.equal(
+    p[0]!.message,
+    'Its style.darkHover.shadow replaces the focus ring in the dark scheme on hover, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style.darkFocus, or give style.focus or style.darkFocus a border that style.darkHover leaves alone, or keep the outline.',
+  )
 })
 
 test('a style the compiler would apply is judged: an override, a look or a variant that takes the ring away is refused where it is used', () => {
