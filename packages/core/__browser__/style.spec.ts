@@ -646,3 +646,74 @@ test("a field's control takes time to change its fill on focus", async () => {
     assert.ok(mid !== start && mid !== end, `${start} ${mid} ${end}`)
   })
 })
+
+test('a focus outline is replaced, removed beside a ring, or left as it was, on a button, a link and a field', async () => {
+  const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
+  const shown = { width: 3, color: '#ff0000', offset: 4 }
+  const go = { url: 'https://x.invalid/' }
+  const btn = (id: string, style: object, link?: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: id, ...(link ? { link } : {}) },
+    style,
+  })
+  const none = { base: { outline: 'none' }, focus: { shadow: ring } }
+  const drawn = { focus: { outline: shown } }
+  const field = {
+    ...node('fld', 'field'),
+    props: { name: 'email', label: 'fld' },
+    style: none,
+  } as Node
+  await open(
+    [
+      btn('linknone', none, go),
+      btn('buttonnone', none),
+      btn('linkdrawn', drawn, go),
+      btn('buttondrawn', drawn),
+      btn('linkplain', {}, go),
+      btn('buttonplain', {}),
+      node('fm', 'form', [field]),
+    ],
+    async p => {
+      const seen = new Map<string, Record<string, string>>()
+      for (let i = 0; i < 12 && seen.size < 7; i++) {
+        await p.tab()
+        const r = JSON.parse(
+          await p.evaluate<string>(`(() => {
+            const e = document.activeElement
+            const c = getComputedStyle(e)
+            const name = e.matches('input') ? 'fld' : e.textContent.trim()
+            return JSON.stringify({ name, tag: e.tagName, focusVisible: e.matches(':focus-visible'),
+              style: c.outlineStyle, width: c.outlineWidth, color: c.outlineColor, offset: c.outlineOffset, shadow: c.boxShadow })
+          })()`),
+        ) as Record<string, string>
+        if (r.focusVisible) seen.set(r.name!, r)
+      }
+      const at = (n: string) => seen.get(n)!
+      const RING = 'rgba(59, 130, 246, 0.5) 0px 0px 0px 3px'
+      for (const n of ['linknone', 'buttonnone', 'fld']) {
+        assert.equal(at(n).style, 'none', n)
+        // an outline of style none paints nothing whatever width it reports (the browser keeps `medium`, 3px)
+        assert.equal(at(n).shadow, RING, `${n} keeps one mark: the ring`)
+      }
+      assert.equal(at('linknone').tag, 'A')
+      assert.equal(at('buttonnone').tag, 'BUTTON')
+      for (const n of ['linkdrawn', 'buttondrawn']) {
+        assert.deepEqual(
+          [at(n).style, at(n).width, at(n).color, at(n).offset, at(n).shadow],
+          ['solid', '3px', 'rgb(255, 0, 0)', '4px', 'none'],
+          n,
+        )
+      }
+      // a node that sets no outline keeps what it had: the browser's ring on a link, core's on a button
+      assert.equal(at('linkplain').style, 'auto')
+      assert.deepEqual(
+        [
+          at('buttonplain').style,
+          at('buttonplain').width,
+          at('buttonplain').offset,
+        ],
+        ['solid', '2px', '2px'],
+      )
+    },
+  )
+})

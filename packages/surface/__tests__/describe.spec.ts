@@ -458,6 +458,7 @@ test('both spellings hold the styles line, and each example is accepted on the k
     text: ['text'],
     'any block': ['box', 'row', 'column'],
     'a row or column': ['row', 'column'],
+    'a button': ['button'],
   } as const
   for (const spelling of ['core', 'outline'] as const) {
     const r = describeSurface(registry(), P, { spelling })
@@ -483,12 +484,12 @@ test('both spellings hold the styles line, and each example is accepted on the k
     .find(l => l.startsWith('Styles'))!
   assert.ok(
     core.includes(
-      'on text {"color":"ink","size":16,"weight":700,"font":"sys:serif","textAlign":"center"}; on any block {"padding":16,"bg":"brand","radius":8,"border":{"width":1,"color":"line"},"shadow":"soft","width":"fill"}; on a row or column {"gap":16,"justify":"between","align":"center"}.',
+      'on text {"color":"ink","size":16,"weight":700,"font":"sys:serif","textAlign":"center"}; on any block {"padding":16,"bg":"brand","radius":8,"border":{"width":1,"color":"line"},"shadow":"soft","width":"fill"}; on a row or column {"gap":16,"justify":"between","align":"center"}; on a button {"outline":{"width":2,"color":"brand","offset":2}}. Outline "none" needs a shadow, border or outline on the focus layer.',
     ),
   )
   assert.ok(
     outline.includes(
-      'on text color=ink size=16 weight=700 font=sys:serif textAlign=center; on any block padding=16 bg=brand radius=8 border={"width":1,"color":"line"} shadow=soft width=fill; on a row or column gap=16 justify=between align=center.',
+      'on text color=ink size=16 weight=700 font=sys:serif textAlign=center; on any block padding=16 bg=brand radius=8 border={"width":1,"color":"line"} shadow=soft width=fill; on a row or column gap=16 justify=between align=center; on a button outline={"width":2,"color":"brand","offset":2}. Outline "none" needs a shadow, border or outline on the focus layer.',
     ),
   )
   for (const [who, key, value] of STYLE_EXAMPLES)
@@ -498,7 +499,12 @@ test('both spellings hold the styles line, and each example is accepted on the k
         add({
           id: 'x',
           kind,
-          props: kind === 'text' ? { runs: [{ text: 'a' }] } : {},
+          props:
+            kind === 'text'
+              ? { runs: [{ text: 'a' }] }
+              : kind === 'button'
+                ? { label: 'Go' }
+                : {},
         }) +
           JSON.stringify({
             op: 'setStyle',
@@ -521,7 +527,9 @@ test('both spellings hold the styles line, and each example is accepted on the k
       const body =
         kind === 'text'
           ? `text.x | ${key}=${v} A\n`
-          : `${kind}.x | ${key}=${v}\n`
+          : kind === 'button'
+            ? `button.x | ${key}=${v} Go\n`
+            : `${kind}.x | ${key}=${v}\n`
       const out = [...o.write(body).lines, ...o.close().lines]
       assert.deepEqual(
         out.filter(l => !l.ok),
@@ -530,6 +538,55 @@ test('both spellings hold the styles line, and each example is accepted on the k
       )
       assert.ok(out.length >= 1)
     }
+})
+
+test('the styles line teaches outline and its guard, and a surface holds none to it', () => {
+  const style = (layer: string, decl: object) =>
+    JSON.stringify({ op: 'setStyle', id: 'x', layer, decl }) + '\n'
+  const run = (...steps: string[]) => {
+    const s = make().stream()
+    const out = s.write(
+      add({ id: 'x', kind: 'button', props: { label: 'Go' } }) + steps.join(''),
+    )
+    return out.lines.slice(1).map(l => l.ok)
+  }
+  const ring = {
+    shadow: { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' },
+  }
+  // none on its own leaves focus with no mark: refused, and the sentence is the one the text teaches
+  assert.deepEqual(run(style('base', { outline: 'none' })), [false])
+  const refusal = make().stream()
+  const lines = refusal.write(
+    add({ id: 'x', kind: 'button', props: { label: 'Go' } }) +
+      style('base', { outline: 'none' }),
+  ).lines
+  assert.deepEqual(
+    (lines[1] as { problems: { nodeId: string; path: string }[] }).problems.map(
+      p => [p.nodeId, p.path],
+    ),
+    [['x', 'style.base.outline']],
+  )
+  // the focus layer first, then none: accepted
+  assert.deepEqual(
+    run(style('focus', ring), style('base', { outline: 'none' })),
+    [true, true],
+  )
+  assert.deepEqual(run(style('focus', { ...ring, outline: 'none' })), [true])
+  // taking the replacement away again is refused
+  assert.deepEqual(
+    run(
+      style('focus', ring),
+      style('base', { outline: 'none' }),
+      style('focus', { shadow: null }),
+    ),
+    [true, true, false],
+  )
+  const r = described()
+  assert.ok(
+    r.text.includes(
+      'Outline "none" needs a shadow, border or outline on the focus layer.',
+    ),
+  )
 })
 
 test('the data line names the sources of the registry and a list over one is accepted', () => {

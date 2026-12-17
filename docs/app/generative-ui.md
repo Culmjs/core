@@ -140,7 +140,7 @@ The text holds, in order:
 5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`. A kind a surface never takes (`embed`, `island`) is left out.
 6. The ceilings: the profile's elements and depth, and 500 ops in one stream.
 
-After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row or a column, with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the data line is dropped first, then the styles line.
+After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row, a column or a button (the button's focus outline, and what `none` needs), with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the data line is dropped first, then the styles line.
 
 Example lines for blocks and settings are chosen by trying them on a fresh surface with the profile, so each example is one the surface accepts.
 

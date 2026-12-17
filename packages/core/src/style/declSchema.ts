@@ -171,6 +171,10 @@ export const DECL_SCHEMAS = {
     shadowLayer,
     list(shadowLayer, 1, 4),
   ),
+  outline: any(
+    oneOf(['none']),
+    obj({ width: num(1, 64), color, offset: num(-100, 100) }),
+  ),
   // A whole number or a step is only bounded here (also weight, order, z, textStroke.width and the like): `check` takes a
   // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.
   opacity: num(0, 1),

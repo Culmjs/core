@@ -471,6 +471,7 @@ export function prepareStyles(
     const labelKeys = KINDS.field.styles.filter(
       k =>
         k !== 'input' &&
+        k !== 'outline' &&
         (ticked ||
           (!STYLE_GROUPS.PAINT.includes(k) &&
             !(ctx.centre && FIELD_INPUT.some(f => f === k)))),
@@ -1038,12 +1039,13 @@ export function prepareStyles(
       // A transition is written on the label and on the control: each has its own properties that change (the label's box, the control's paint).
       const ctlKeys = (
         ticked
-          ? ['input', ...STYLE_GROUPS.MOTION]
+          ? ['input', 'outline', ...STYLE_GROUPS.MOTION]
           : [
               ...STYLE_GROUPS.PAINT,
               'nowrap',
               ...(ctx.centre ? FIELD_INPUT : []),
               'input',
+              'outline',
               ...STYLE_GROUPS.MOTION,
             ]
       ) as (keyof Decl)[]

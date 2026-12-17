@@ -507,6 +507,18 @@ const page = (node: object) => ({
 })
 const node = (more: object) => page({ kind: 'column', ...more })
 
+test('outline is a style of a button, an icon and a field, in its two forms', () => {
+  const ok = check(createRegistry())
+  const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }
+  const shown = { width: 2, color: 'brand', offset: -2 }
+  for (const kind of ['button', 'icon', 'field'])
+    for (const base of [{ outline: shown }, { outline: 'none' }])
+      assert.ok(
+        ok(page({ kind, style: { base, focus: ring } })).ok,
+        `${kind} ${JSON.stringify(base)}`,
+      )
+})
+
 test('a bad style value, look, repeat or trigger fails at its path', () => {
   const ok = check(createRegistry())
   const bad: [unknown, string][] = [
@@ -525,6 +537,17 @@ test('a bad style value, look, repeat or trigger fails at its path', () => {
     [
       node({ style: { when: [{ state: 'a', is: 'on', decl: { gap: -1 } }] } }),
       '/root/style/when/0/decl/gap',
+    ],
+    [
+      page({
+        kind: 'button',
+        style: { base: { outline: { width: 0, color: 'brand', offset: 2 } } },
+      }),
+      '/root/style/base/outline',
+    ],
+    [
+      page({ kind: 'button', style: { base: { outline: 'auto' } } }),
+      '/root/style/base/outline',
     ],
     [{ name: 'S', look: { corners: -1 } }, '/look/corners'],
     [
