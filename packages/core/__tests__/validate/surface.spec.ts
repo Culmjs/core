@@ -1135,3 +1135,42 @@ test('a table row with a transition is accepted on a surface', () => {
   })
   assert.deepEqual(found(surfaceDoc(n('tb', 'table', { children: [row] }))), [])
 })
+
+test('a button outline is accepted on a surface and compiles the rule a site writes; none is held to the same guard', () => {
+  const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
+  const doc = (style: object) =>
+    surfaceDoc(n('b', 'button', { props: { label: 'Go' }, style }))
+  const out = { width: 2, color: 'brand', offset: 2 }
+  const surface = (d: SiteDocument) => {
+    const c = compileSurface(d, {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+    })
+    assert.ok(c.ok, JSON.stringify(!c.ok && c.problems))
+    return c.css
+  }
+  assert.deepEqual(found(doc({ focus: { outline: out } })), [])
+  assert.ok(
+    surface(doc({ focus: { outline: out } })).includes(
+      ':where(:focus-visible){outline:2px solid var(--s-brand);outline-offset:2px}',
+    ),
+  )
+  const hushed = doc({ base: { outline: 'none' }, focus: { shadow: ring } })
+  assert.deepEqual(found(hushed), [])
+  assert.ok(/\.c\d+\{[^}]*outline:none/.test(surface(hushed)))
+  // none with no replacement: the site's problem, at the same path and in the same words
+  const bare = doc({ base: { outline: 'none' } })
+  const mine = validateSite(bare, surfaceRegistry(), PROFILE)
+  const site = validateSite(bare, surfaceRegistry())
+  const pick = (ps: typeof mine) =>
+    ps.map(p => [p.code, p.nodeId, p.path, p.message])
+  assert.deepEqual(pick(mine), pick(site))
+  assert.deepEqual(
+    mine.map(p => [p.nodeId, p.path]),
+    [['b', 'style.base.outline']],
+  )
+  assert.match(
+    mine[0]!.message,
+    /removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow, a border or an outline, or remove this\.$/,
+  )
+})

@@ -64,6 +64,8 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 
 `insertBlock` is limited to the profile's `blocks`; a block the profile does not list is refused with rule `surface.block`. Untouched sample text in an inserted block is not drawn. In the outline spelling a block id may contain dots, and the `&` line reads the name as the longest block the profile lists, so `&ui.card.c1` is block `ui.card`, id `c1`. A bare name two listed blocks could both read (`&ui.card` with `ui` and `ui.card` listed: block `ui.card`, or block `ui` with id `card`) is refused, naming both; give the id.
 
+A `button`, `icon` or `field` takes `outline` on a surface as on a site, and draws the same rule. The guard applies too: `outline: "none"` is refused, at that `outline` and in the same words, unless the node's own `focus` layer sets a `shadow`, a `border` or an `outline` object. A surface checks each operation, so set the focus replacement before `none`: taking the replacement away while `none` is set is refused. The text `describeSurface` writes does not teach `outline`.
+
 ## Refusals
 
 | Case                                                                                                                       | Code                                |

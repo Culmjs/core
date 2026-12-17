@@ -101,13 +101,9 @@ export const STYLE_EXAMPLES: readonly (readonly [string, string, unknown])[] = [
   ['a row or column', 'gap', 16],
   ['a row or column', 'justify', 'between'],
   ['a row or column', 'align', 'center'],
-  ['a button', 'outline', { width: 2, color: 'brand', offset: 2 }],
 ]
 const COLOURS =
   'Colours: brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, or "#rrggbb".'
-/** Outline `none` is refused unless the focus layer draws a mark of its own (checkStyle). */
-const OUTLINE_NOTE =
-  'Outline "none" needs a shadow, border or outline on the focus layer.'
 
 /** The styles line in one spelling. */
 function stylesLine(outline: boolean): string {
@@ -126,7 +122,7 @@ function stylesLine(outline: boolean): string {
         : JSON.stringify(Object.fromEntries(mine.map(([, k, v]) => [k, v])))
     }`
   }
-  return `Styles (${outline ? '| key=value' : 'setStyle decl, or a node\'s "style":{"base":{...}}'}): ${who.map(part).join('; ')}. ${OUTLINE_NOTE} ${COLOURS}`
+  return `Styles (${outline ? '| key=value' : 'setStyle decl, or a node\'s "style":{"base":{...}}'}): ${who.map(part).join('; ')}. ${COLOURS}`
 }
 
 /** The data line in one spelling, from at most 8 of the registry's sources. */
