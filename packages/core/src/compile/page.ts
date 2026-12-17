@@ -135,7 +135,7 @@ export type CompileOptions = {
    * link can override Culm's favicon link, and a `meta` named `referrer` or `color-scheme` applies to the whole page. */
   head?: HtmlNode[]
   /** The page's `<title>`, as the host words it. Absent: `<page title> · <site name>`. Plain text of 1 to 200 characters
-   * with no control characters or line separators, written escaped, in every mode. */
+   * with no control characters (none of U+0000 to U+001F, U+007F to U+009F, U+2028 or U+2029), written escaped, in every mode. */
   title?: string
   /** Scripts a host runs, each written as its own inline <script> at the end of <body>, after Culm's own, and listed in
    * `script-src` by hash. Written in live and measure modes only; the editing canvas runs none. A text containing `</script`

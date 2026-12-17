@@ -78,7 +78,7 @@ const CONTROL = new Set(['options', 'min', 'max', 'step', 'post'])
 const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio'])
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
-/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface does not draw. */
+/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`). */
 const left = (key: string, keys: string[], kind: string) =>
   REFUSED.has(key) ||
   (kind === 'text' && key === 'dir') ||

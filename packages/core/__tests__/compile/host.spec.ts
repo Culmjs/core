@@ -73,6 +73,7 @@ test('a host title is the page title in every mode, escaped; without one it is "
     assert.equal(t(undefined), 'Home · Ada', mode)
     assert.equal(t('A <b> & c'), 'A &lt;b&gt; &amp; c', mode)
     assert.equal(t('x'.repeat(200)), 'x'.repeat(200), mode)
+    assert.equal(t('a\u00a0b'), 'a\u00a0b', mode)
   }
 })
 
@@ -95,8 +96,10 @@ test('a host title that is not plain text of 1 to 200 characters is refused', ()
     'a\nb',
     'a\0b',
     'a\x7fb',
+    'a\u0080b',
     'a\u0085b',
     'a\u009bb',
+    'a\u009fb',
     'a\u2028b',
     'a\u2029b',
     7,
