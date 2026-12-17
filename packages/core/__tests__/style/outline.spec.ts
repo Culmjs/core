@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import type { Look, Node } from '../../src/document/index.ts'
+import type { Look, Node, Problem } from '../../src/document/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
+import { WRITE_ORDER } from '../../src/document/layers.ts'
+import { plan } from '../../src/ops/index.ts'
 import { checkStyle, declCss, PROPS } from '../../src/style/decl.ts'
 import { DECL_SCHEMAS } from '../../src/style/declSchema.ts'
 import { validateSite } from '../../src/validate/index.ts'
+import { createRegistry, API_VERSION } from '../../src/registry/index.ts'
 import {
   found,
   n,
@@ -12,53 +16,60 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { put, reg, fs } from '../validate/helpers.ts'
+import { node as plain, siteWith } from '../kit.ts'
+import {
+  comp,
+  fs,
+  holder,
+  item,
+  listOver,
+  master,
+  put,
+  reg,
+  using,
+  withComps,
+} from '../validate/helpers.ts'
 
 const ctx = { fileUrl: () => undefined, fontFamily: () => 'x' }
 const RING = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
-const OUT = { width: 2, color: 'brand', offset: 2 }
-
+const BRAND = { color: 'brand' }
 const check = (kind: string, style: unknown) =>
   checkStyle(kind as 'button', style)
-const css = (kind: string, style: unknown) => {
+const clean = (kind: string, style: unknown) => {
   const r = check(kind, style)
   assert.deepEqual(r.problems, [])
   return r.style!
 }
 
-test('outline takes none or { width, color, offset } and writes exactly that', () => {
+test('outline takes none or { color, width?, offset? } and writes only what was given', () => {
+  const css = (outline: unknown, layer = 'focus') =>
+    declCss(clean('button', { [layer]: { outline } })[layer as 'focus']!, ctx)
+  assert.equal(css('none'), 'outline:none')
+  // a colour alone keeps the outline the element already has, and recolours it
+  assert.equal(css(BRAND), 'outline-color:var(--s-brand)')
   assert.equal(
-    declCss(css('button', { base: { outline: OUT } }).base!, ctx),
-    'outline:2px solid var(--s-brand);outline-offset:2px',
+    css({ color: '#3b82f680' }, 'darkFocus'),
+    'outline-color:#3b82f680',
   )
   assert.equal(
-    declCss(
-      css('button', {
-        base: { outline: { width: 1, color: '#3b82f680', offset: -2 } },
-      }).base!,
-      ctx,
-    ),
-    'outline:1px solid #3b82f680;outline-offset:-2px',
+    css({ color: { style: 'x' } }),
+    'outline-color:var(--s-c-x)',
+    'a site colour',
   )
   assert.equal(
-    declCss(
-      css('button', {
-        base: { outline: { width: 3, color: { style: 'x' }, offset: 0 } },
-      }).base!,
-      ctx,
-    ),
-    'outline:3px solid var(--s-c-x);outline-offset:0px',
+    css({ ...BRAND, offset: -2 }),
+    'outline-color:var(--s-brand);outline-offset:-2px',
   )
-  const s = css('button', {
-    base: { outline: 'none' },
-    focus: { shadow: RING },
-  })
-  assert.equal(declCss(s.base!, ctx), 'outline:none')
+  assert.equal(css({ ...BRAND, width: 2 }), 'outline:2px solid var(--s-brand)')
+  assert.equal(
+    css({ color: '#112233', width: 1, offset: 0 }),
+    'outline:1px solid #112233;outline-offset:0px',
+  )
 })
 
-test('each bad outline is refused at its own path with a sentence that says what to do', () => {
-  const at = (kind: string, outline: unknown) => {
-    const r = check(kind, { base: { outline } })
+test('each bad outline is refused at its own path, in words that say what to do', () => {
+  const at = (kind: string, outline: unknown, layer = 'focus') => {
+    const r = check(kind, { [layer]: { outline } })
     assert.equal(r.problems.length, 1, JSON.stringify(outline))
     return r.problems[0]!
   }
@@ -71,35 +82,86 @@ test('each bad outline is refused at its own path with a sentence that says what
     null,
     [],
     {},
-    { width: 2, color: 'brand' },
-    { width: 2, offset: 2 },
-    { color: 'brand', offset: 2 },
-    { ...OUT, style: 'dashed' },
-    { ...OUT, extra: 1 },
-    { ...OUT, width: 0 },
-    { ...OUT, width: 65 },
-    { ...OUT, width: -1 },
-    { ...OUT, width: '2' },
-    { ...OUT, width: NaN },
-    { ...OUT, offset: 101 },
-    { ...OUT, offset: -101 },
-    { ...OUT, offset: '2' },
-    { ...OUT, offset: Infinity },
-    { ...OUT, color: 'red' },
-    { ...OUT, color: 'red;}' },
-    { ...OUT, color: { style: 'A b' } },
+    { width: 2 },
+    { offset: 2 },
+    { ...BRAND, style: 'dashed' },
+    { ...BRAND, extra: 1 },
+    { ...BRAND, width: 0 },
+    { ...BRAND, width: 65 },
+    { ...BRAND, width: -1 },
+    { ...BRAND, width: '2' },
+    { ...BRAND, width: NaN },
+    { ...BRAND, offset: 101 },
+    { ...BRAND, offset: -101 },
+    { ...BRAND, offset: '2' },
+    { ...BRAND, offset: Infinity },
+    { color: 'red' },
+    { color: 'red;}' },
+    { color: { style: 'A b' } },
+    // fully transparent hides the mark as surely as none does
+    { color: '#3b82f600' },
+    { color: '#00000000', width: 2 },
   ])
     assert.match(
       at('button', v),
-      /^style\.base\.outline has a value that is not allowed; it takes /,
+      /^style\.focus\.outline has a value that is not allowed; it takes /,
       JSON.stringify(v),
     )
   assert.match(at('button', 'auto'), /"none"/)
+  assert.match(
+    at('field', { color: 'red' }, 'darkFocus'),
+    /^style\.darkFocus\.outline has a value/,
+  )
+})
+
+test('an outline belongs in the focus layer or the darkFocus layer, and any other layer says so', () => {
+  const sentence = (label: string) =>
+    `${label}.outline does not belong in this layer: an outline is the focus mark, so set it in style.focus (or style.darkFocus for the dark scheme)`
+  for (const kind of ['button', 'icon', 'field'])
+    for (const layer of ['focus', 'darkFocus'])
+      assert.deepEqual(
+        check(kind, { [layer]: { outline: BRAND } }).problems,
+        [],
+        `${kind} ${layer}`,
+      )
+  for (const layer of [
+    'base',
+    'tablet',
+    'phone',
+    'hover',
+    'pressed',
+    'current',
+    'dark',
+    'darkHover',
+  ])
+    for (const outline of ['none', BRAND])
+      assert.deepEqual(
+        check('button', { [layer]: { outline } }).problems,
+        [sentence(`style.${layer}`)],
+        layer,
+      )
+  for (const layer of ['open', 'checked', 'invalid'])
+    assert.deepEqual(
+      check('field', { [layer]: { outline: 'none' } }).problems,
+      layer === 'open'
+        ? [`style.open does not apply to field`]
+        : [sentence(`style.${layer}`)],
+    )
+  assert.deepEqual(
+    check('button', {
+      when: [{ state: 'tab', is: 'on', decl: { outline: 'none' } }],
+    }).problems,
+    [sentence('style.when[0].decl')],
+  )
 })
 
 test('outline applies to a button, an icon and a field, and to no other kind', () => {
   for (const kind of ['button', 'icon', 'field'])
-    assert.deepEqual(check(kind, { base: { outline: OUT } }).problems, [], kind)
+    assert.deepEqual(
+      check(kind, { focus: { outline: BRAND } }).problems,
+      [],
+      kind,
+    )
   for (const kind of [
     'box',
     'row',
@@ -118,71 +180,10 @@ test('outline applies to a button, an icon and a field, and to no other kind', (
     'table',
   ])
     assert.deepEqual(
-      check(kind, { base: { outline: OUT } }).problems,
+      check(kind, { base: { outline: BRAND } }).problems,
       [`style.base.outline does not apply to ${kind}`],
       kind,
     )
-})
-
-test('none is refused unless the focus layer draws a shadow, a border or an outline, and the refusal sits at the outline', () => {
-  const ring = { shadow: RING }
-  for (const focus of [
-    ring,
-    { border: { width: 2, color: 'brand' } },
-    { borderBottom: { width: 2, color: 'brand' } },
-    { outline: OUT },
-    { shadow: 'soft' },
-  ])
-    assert.deepEqual(
-      check('button', { base: { outline: 'none' }, focus }).problems,
-      [],
-      JSON.stringify(focus),
-    )
-  // none on the focus layer itself needs the replacement beside it
-  assert.deepEqual(
-    check('button', { focus: { outline: 'none', ...ring } }).problems,
-    [],
-  )
-  for (const style of [
-    { base: { outline: 'none' } },
-    { base: { outline: 'none' }, focus: {} },
-    { base: { outline: 'none' }, focus: { bg: 'brand' } },
-    { base: { outline: 'none' }, focus: { borderColor: 'brand' } },
-    { base: { outline: 'none' }, focus: { outline: 'none' } },
-    { base: { outline: 'none' }, hover: ring },
-    { base: { outline: 'none' }, dark: ring },
-    { focus: { outline: 'none' } },
-  ]) {
-    const p = check('button', style).problems
-    assert.equal(
-      p.length,
-      Object.values(style).filter(l => l.outline === 'none').length,
-      JSON.stringify(style),
-    )
-    assert.match(
-      p[0]!,
-      /^style\.(base|focus)\.outline removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow, a border or an outline, or remove this$/,
-    )
-  }
-  // a layer that is not the base is held to the same guard, and so is a `when` layer
-  assert.match(
-    check('button', { hover: { outline: 'none' } }).problems[0]!,
-    /^style\.hover\.outline removes the focus outline/,
-  )
-  assert.match(
-    check('field', {
-      when: [{ state: 'tab', is: 'on', decl: { outline: 'none' } }],
-    }).problems[0]!,
-    /^style\.when\[0\]\.decl\.outline removes the focus outline/,
-  )
-  // the replacement can come from an outline that is none only if something else is drawn
-  assert.equal(
-    check('button', {
-      base: { outline: 'none' },
-      focus: { outline: 'none', ...ring },
-    }).problems.length,
-    0,
-  )
 })
 
 test('the authoring schema holds outline and agrees with the check', () => {
@@ -193,16 +194,454 @@ test('the authoring schema holds outline and agrees with the check', () => {
       {
         type: 'object',
         properties: {
-          width: { type: 'number', minimum: 1, maximum: 64 },
           color: DECL_SCHEMAS.color,
+          width: { type: 'number', minimum: 1, maximum: 64 },
           offset: { type: 'number', minimum: -100, maximum: 100 },
         },
-        required: ['width', 'color', 'offset'],
+        required: ['color'],
         additionalProperties: false,
       },
     ],
   })
 })
+
+// ---- the focus-mark guard, on the applied style of a node -----------------------------------
+
+const go = (style: unknown, kind = 'button'): Node =>
+  ({
+    id: 'go',
+    kind,
+    name: 'go',
+    slot: fs(),
+    props:
+      kind === 'button'
+        ? { label: 'Go', link: { url: 'https://x.org' } }
+        : kind === 'icon'
+          ? { name: 'star', link: { url: 'https://x.org' } }
+          : { name: 'email', label: 'Email' },
+    style,
+  }) as Node
+const NONE = { outline: 'none' }
+const ringed = { ...NONE, shadow: RING }
+/** A page holding the node; a field sits in a form. */
+const pageOf = (w: Node) =>
+  put(
+    w.kind === 'field'
+      ? {
+          id: 'fm',
+          kind: 'form',
+          name: 'Fm',
+          slot: fs(),
+          children: [{ ...w, slot: {} }],
+        }
+      : w,
+  )
+const goIn = (style: unknown, kind = 'button'): Node => ({
+  ...go(style, kind),
+  slot: {},
+})
+const paths = (doc: unknown, r = reg) =>
+  validateSite(doc, r).map(p => [p.nodeId, p.path])
+const refused = (style: unknown, kind = 'button') =>
+  paths(pageOf(go(style, kind)))
+const MESSAGE_A =
+  /^Its (style\.\w+)\.outline removes the focus outline and leaves keyboard focus with no mark; give (style\.\w+) a shadow or a border that draws, or keep the outline\.$/
+
+test('a focus layer that removes the outline and draws a shadow or a border passes; none alone does not', () => {
+  for (const focus of [
+    ringed,
+    { ...NONE, shadow: 'soft' },
+    { ...NONE, shadow: [RING, { ...RING, spread: 0, blur: 4 }] },
+    { ...NONE, border: { width: 2, color: 'brand' } },
+    { ...NONE, borderBottom: { width: 1, color: 'brand' } },
+    { ...ringed, borderColor: 'ink' },
+  ]) {
+    assert.deepEqual(
+      validateSite(pageOf(go({ focus })), reg),
+      [],
+      JSON.stringify(focus),
+    )
+  }
+  for (const kind of ['button', 'icon', 'field'])
+    assert.deepEqual(refused({ focus: ringed }, kind), [], kind)
+  for (const focus of [
+    NONE,
+    { ...NONE, bg: 'brand' },
+    { ...NONE, borderColor: 'brand' },
+    { ...NONE, borderWidth: 2 },
+  ])
+    assert.deepEqual(
+      refused({ focus }),
+      [['go', 'style.focus.outline']],
+      JSON.stringify(focus),
+    )
+  const p = validateSite(pageOf(go({ focus: NONE })), reg)
+  assert.match(p[0]!.message, MESSAGE_A)
+  assert.equal(p[0]!.code, 'INVALID_NODE')
+})
+
+test('a replacement that draws nothing is no replacement (review finding 3)', () => {
+  for (const focus of [
+    { ...NONE, border: { width: 0, color: 'brand' } },
+    { ...NONE, borderTop: { width: 0, color: 'brand' } },
+    { ...NONE, shadow: { x: 0, y: 0, blur: 0, spread: 0, color: 'brand' } },
+    { ...NONE, shadow: { x: 0, y: 0, blur: 0, spread: -3, color: 'brand' } },
+    { ...NONE, shadow: { ...RING, color: '#3b82f600' } },
+    { ...NONE, border: { width: 2, color: '#3b82f600' } },
+    {
+      ...NONE,
+      shadow: [
+        { ...RING, spread: 0 },
+        { ...RING, color: '#00000000' },
+      ],
+    },
+  ])
+    assert.deepEqual(
+      refused({ focus }),
+      [['go', 'style.focus.outline']],
+      JSON.stringify(focus),
+    )
+})
+
+test('a layer written after focus that sets the ring takes the mark away, in the layer that did it (review finding 1)', () => {
+  const at = (extra: object) => refused({ focus: ringed, ...extra })
+  const sentence = (doc: unknown) => validateSite(doc as never, reg)[0]!.message
+  // light: the states and the width layers written after focus
+  for (const layer of ['current', 'tablet', 'phone'])
+    assert.deepEqual(
+      at({ [layer]: { shadow: 'soft' } }),
+      [['go', `style.${layer}.shadow`]],
+      layer,
+    )
+  for (const layer of ['checked', 'invalid'])
+    assert.deepEqual(
+      refused({ focus: ringed, [layer]: { shadow: 'soft' } }, 'field'),
+      [['go', `style.${layer}.shadow`]],
+      layer,
+    )
+  assert.deepEqual(
+    refused({ focus: ringed, invalid: { borderColor: 'brand' } }, 'field'),
+    [],
+  )
+  assert.deepEqual(
+    paths(
+      put(
+        holder({}, [
+          goIn({
+            focus: ringed,
+            when: [{ state: 'tab', is: 'papers', decl: { shadow: 'soft' } }],
+          }),
+        ]),
+      ),
+    ),
+    [['go', 'style.when[0].decl.shadow']],
+  )
+  // the review's realistic kit case: a shadow in dark replaces the ring in dark
+  assert.deepEqual(at({ dark: { shadow: 'soft' } }), [
+    ['go', 'style.dark.shadow'],
+  ])
+  assert.deepEqual(at({ darkHover: { shadow: 'soft' } }), [
+    ['go', 'style.darkHover.shadow'],
+  ])
+  assert.match(
+    sentence(pageOf(go({ focus: ringed, dark: { shadow: 'soft' } }))),
+    /^Its style\.dark\.shadow replaces the focus ring in the dark scheme while the focus outline is removed, so keyboard focus has no mark there; set the ring again in style\.darkFocus, or keep the outline\.$/,
+  )
+  assert.match(
+    sentence(pageOf(go({ focus: ringed, phone: { shadow: 'soft' } }))),
+    /^Its style\.phone\.shadow replaces the focus ring on a phone while the focus outline is removed, so keyboard focus has no mark there; keep the ring in a property that layer leaves alone, or keep the outline\.$/,
+  )
+  // darkFocus sets the ring again
+  assert.deepEqual(
+    at({ dark: { shadow: 'soft' }, darkFocus: { shadow: RING } }),
+    [],
+  )
+  // ...but not with a ring that draws nothing
+  assert.deepEqual(
+    at({
+      dark: { shadow: 'soft' },
+      darkFocus: { shadow: { ...RING, spread: 0 } },
+    }),
+    [['go', 'style.focus.outline']],
+  )
+  // a border key in a layer after a border ring takes that ring
+  assert.deepEqual(
+    refused({
+      focus: { ...NONE, border: { width: 2, color: 'brand' } },
+      dark: { borderColor: 'ink' },
+    }),
+    [['go', 'style.dark.borderColor']],
+  )
+  // the kit's outline button: a shadow ring with a border colour that dark changes; the ring survives
+  assert.deepEqual(
+    at({
+      focus: { ...ringed, borderColor: 'brand' },
+      dark: { borderColor: 'ink' },
+    }),
+    [],
+  )
+  // a state that changes another property leaves the ring alone
+  assert.deepEqual(at({ current: { borderColor: 'brand' } }), [])
+  // the momentary pressed layer does not count
+  assert.deepEqual(at({ pressed: { shadow: 'soft' } }), [])
+  // a layer written before focus does not either
+  assert.deepEqual(
+    at({ hover: { shadow: 'soft' }, base: { shadow: 'soft' } }),
+    [],
+  )
+})
+
+test('the dark scheme is judged with the focus layers of dark, in the compiler order', () => {
+  const ok = (style: object) => refused(style)
+  // none set only for dark: light keeps its outline, dark needs a mark
+  assert.deepEqual(ok({ darkFocus: NONE }), [['go', 'style.darkFocus.outline']])
+  assert.deepEqual(ok({ darkFocus: ringed }), [])
+  // light none with a ring, dark gives its own outline back: fine
+  assert.deepEqual(ok({ focus: ringed, darkFocus: { outline: BRAND } }), [])
+  // light ring, dark none: the light ring still shows in dark
+  assert.deepEqual(ok({ focus: ringed, darkFocus: NONE }), [])
+  assert.deepEqual(
+    ok({ focus: ringed, dark: { shadow: 'soft' }, darkFocus: NONE }),
+    [['go', 'style.dark.shadow']],
+  )
+  assert.deepEqual(
+    ok({ focus: NONE, darkFocus: { shadow: { ...RING, spread: 0 } } }),
+    [['go', 'style.focus.outline']],
+    'a dark ring that draws nothing, and no ring in light',
+  )
+  // the one ordered list the compiler writes from
+  assert.deepEqual(
+    [...WRITE_ORDER],
+    [
+      'base',
+      'hover',
+      'pressed',
+      'focus',
+      'current',
+      'open',
+      'checked',
+      'invalid',
+      'dark',
+      'darkHover',
+      'darkFocus',
+      'when',
+      'tablet',
+      'phone',
+    ],
+  )
+  const order = Object.fromEntries(WRITE_ORDER.map((l, i) => [l, i]))
+  const decl = (i: number) => ({ padding: i + 1 })
+  const style = {
+    ...Object.fromEntries(
+      WRITE_ORDER.filter(
+        l => l !== 'when' && l !== 'open' && l !== 'checked' && l !== 'invalid',
+      ).map(l => [l, decl(order[l]!)]),
+    ),
+    when: [{ state: 'tab', is: 'on', decl: decl(order.when!) }],
+  }
+  const { css } = compileStyles(
+    {
+      id: 'root',
+      kind: 'free',
+      name: 'P',
+      slot: {},
+      children: [go(style)],
+    } as Node,
+    { look, mode: 'live', style: ctx },
+  )
+  const seen = WRITE_ORDER.filter(
+    l => !['open', 'checked', 'invalid'].includes(l),
+  ).map(l => css.indexOf(`padding:${order[l]! + 1}px`))
+  assert.ok(
+    seen.every(i => i >= 0),
+    JSON.stringify(seen),
+  )
+  assert.deepEqual(
+    [...seen].sort((a, b) => a - b),
+    seen,
+    'written in WRITE_ORDER',
+  )
+})
+
+test('a style the compiler would apply is judged: an override, a look or a variant that takes the ring away is refused where it is used', () => {
+  const card = (focus: object, extra: object = {}) =>
+    comp('card', master([goIn({ focus })]), {
+      props: [
+        { key: 'look', label: 'Look', type: 'choice', options: ['a', 'b'] },
+      ],
+      ...extra,
+    })
+  const used = (c: ReturnType<typeof card>, inst: object = {}) =>
+    validateSite(withComps([using(inst)], c), reg).map(p => [p.nodeId, p.path])
+  // the master alone passes
+  assert.deepEqual(used(card(ringed)), [])
+  // an instance override that adds a dark shadow takes the ring in dark
+  const dark = { overrides: { go: { style: { dark: { shadow: 'soft' } } } } }
+  assert.deepEqual(used(card(ringed), dark), [
+    ['i1', 'parts.go.style.dark.shadow'],
+  ])
+  // an override that removes the outline on a part whose master already draws a ring passes: the fragment alone is not judged
+  const removes = { overrides: { go: { style: { focus: NONE } } } }
+  assert.deepEqual(used(card({ shadow: RING }), removes), [])
+  // ...and one that removes the outline from a master with no ring is refused at the use
+  assert.deepEqual(used(card({ bg: 'brand' }), removes), [
+    ['i1', 'parts.go.style.focus.outline'],
+  ])
+  assert.deepEqual(
+    used(card(ringed), {
+      overrides: { go: { style: { base: { padding: 4 } } } },
+    }),
+    [],
+  )
+  // a look that adds the dark shadow is refused at the use that picks it, and not at one that does not
+  const variant = {
+    variants: [
+      {
+        when: { look: 'b' },
+        patch: { go: { style: { dark: { shadow: 'soft' } } } },
+      },
+    ],
+  }
+  assert.deepEqual(used(card(ringed, variant), { set: { look: 'b' } }), [
+    ['i1', 'parts.go.style.dark.shadow'],
+  ])
+  assert.deepEqual(used(card(ringed, variant), { set: { look: 'a' } }), [])
+  // a master that is bad is refused in its own tree
+  assert.ok(
+    validateSite(withComps([], card({ outline: 'none' })), reg).some(
+      p => p.path === 'style.focus.outline',
+    ),
+  )
+})
+
+test('a node inside a repeating list is judged like any other', () => {
+  const doc = put(
+    listOver('projects', [
+      item([goIn({ focus: ringed, dark: { shadow: 'soft' } })]),
+    ]),
+  )
+  assert.deepEqual(paths(doc, reg), [['go', 'style.dark.shadow']])
+  assert.deepEqual(
+    paths(put(listOver('projects', [item([goIn({ focus: ringed })])])), reg),
+    [],
+  )
+})
+
+const blockRegistry = (look: Node) => {
+  const r = createRegistry()
+  r.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [
+      {
+        id: 'bt',
+        version: 1,
+        name: 'Bt',
+        category: 'utility',
+        settings: [],
+        looks: [{ id: 'default', name: 'Default', tree: look }],
+      },
+    ],
+  })
+  return r
+}
+const blockOf = (style: object) =>
+  plain('root', 'box', [
+    {
+      ...plain('go', 'button'),
+      props: { label: 'Go', link: { url: 'https://x.org' } },
+      style,
+    } as Node,
+  ])
+const at = { page: 'home' }
+
+test("a plug-in block's part goes through the same guard, when it is inserted and when it is restyled", () => {
+  const good = blockRegistry(blockOf({ focus: ringed }))
+  const insert = {
+    op: 'insertBlock',
+    tree: at,
+    parent: 'homeroot',
+    index: 0,
+    block: 'bt',
+    look: 'default',
+    id: 'b1',
+  }
+  const run = (r: ReturnType<typeof blockRegistry>, ...ops: object[]) =>
+    plan(siteWith([]), r, {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: ops as never[],
+    })
+  assert.ok(run(good, insert).ok)
+  // restyling the part so dark takes the ring away is refused at the part
+  const r = run(good, insert, {
+    op: 'setStyle',
+    tree: at,
+    id: 'b1.go',
+    layer: 'dark',
+    decl: { shadow: 'soft' },
+  })
+  assert.ok(!r.ok)
+  assert.deepEqual(
+    (r as { problems: Problem[] }).problems.map(p => [p.nodeId, p.path]),
+    [['b1.go', 'style.dark.shadow']],
+  )
+  // a block whose look removes the outline with no mark is refused when placed
+  const bad = run(blockRegistry(blockOf({ focus: NONE })), insert)
+  assert.ok(!bad.ok)
+  assert.deepEqual(
+    (bad as { problems: Problem[] }).problems.map(p => [p.nodeId, p.path]),
+    [['b1.go', 'style.focus.outline']],
+  )
+})
+
+test('an op through the tools path that takes the ring away while none is set is refused, and one that sets both together is accepted', () => {
+  const doc = siteWith([goIn({ focus: ringed })])
+  const run = (op: object) =>
+    plan(doc, reg, {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: [{ op: 'setStyle', tree: at, id: 'go', ...op } as never],
+    })
+  assert.ok(run({ layer: 'dark', decl: { borderColor: 'ink' } }).ok)
+  const away = run({ layer: 'focus', decl: { shadow: null } })
+  assert.ok(!away.ok)
+  assert.deepEqual(
+    (away as { problems: Problem[] }).problems.map(p => [p.nodeId, p.path]),
+    [['go', 'style.focus.outline']],
+  )
+  const dark = run({ layer: 'dark', decl: { shadow: 'soft' } })
+  assert.ok(!dark.ok)
+  assert.deepEqual(
+    (dark as { problems: Problem[] }).problems.map(p => [p.nodeId, p.path]),
+    [['go', 'style.dark.shadow']],
+  )
+  // none and the ring arrive in one layer: one op
+  const bare = siteWith([goIn({})])
+  assert.ok(
+    plan(bare, reg, {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: [
+        {
+          op: 'setStyle',
+          tree: at,
+          id: 'go',
+          layer: 'focus',
+          decl: ringed,
+        } as never,
+      ],
+    }).ok,
+  )
+})
+
+// ---- what compile writes ----------------------------------------------------------------------
 
 const look = {
   id: 'l',
@@ -216,146 +655,214 @@ const look = {
   corners: 6,
   dark: 'auto',
 } as Look
-const page = (child: Node): Node => ({
+const page = (...children: Node[]): Node => ({
   id: 'root',
   kind: 'free',
   name: 'P',
   slot: {},
-  children: [child],
+  children,
 })
-const sheet = (child: Node) =>
-  compileStyles(page(child), {
-    look,
-    mode: 'live',
-    style: { fileUrl: () => undefined, fontFamily: () => 'x' },
-  })
-const btn = (style: unknown): Node =>
-  ({
-    id: 'b',
-    kind: 'button',
-    name: 'B',
-    slot: {},
-    props: { label: 'Go', link: { url: 'https://x.org' } },
-    style,
-  }) as Node
+const sheet = (tree: Node, more: object = {}) =>
+  compileStyles(tree, { look, mode: 'live', style: ctx, ...more })
+const rulesFor = (css: string, cls: string) =>
+  css.split('}').filter(r => new RegExp(`\\.${cls}(:|\\{|,)`).test(r))
 
-test("a button writes its outline in the layer it was set, after core's own focus rule in the page", () => {
-  const { css: out, classOf } = sheet(
-    btn({
-      base: { outline: 'none' },
-      focus: { shadow: RING, outline: OUT },
-    }),
-  )
-  const k = classOf.get('b')!
-  assert.ok(out.includes(`.${k}{`) && /\.c\d+\{[^}]*outline:none/.test(out))
-  assert.ok(
-    out.includes(
-      `.${k}:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680;outline:2px solid var(--s-brand);outline-offset:2px}`,
+test("a button writes its outline in its focus layer and its darkFocus layer, after core's own rule", () => {
+  const { css, classOf } = sheet(
+    page(
+      go({
+        focus: { outline: 'none', shadow: RING },
+        darkFocus: { outline: { color: '#112233' } },
+      }),
     ),
-    out,
+  )
+  const k = classOf.get('go')!
+  assert.ok(
+    css.includes(
+      `.${k}:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680;outline:none}`,
+    ),
+    css,
+  )
+  assert.ok(
+    css.includes(
+      `:where(.s-site.s-scheme-dark) .${k}:where(:focus-visible){outline-color:#112233}`,
+    ),
+    css,
+  )
+  assert.ok(
+    css.includes(
+      `@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .${k}:where(:focus-visible){outline-color:#112233}`,
+    ),
   )
 })
 
-test('a field writes its outline on the control, never on the label, and its focus layer on the control reads :focus-visible', () => {
-  const field = (input: string): Node =>
-    ({
-      id: 'f',
-      kind: 'field',
-      name: 'F',
-      slot: {},
-      props: { name: 'email', label: 'Email', input },
-      style: {
-        base: { outline: 'none' },
-        focus: { shadow: RING, outline: { width: 1, color: 'ink', offset: 0 } },
-      },
-    }) as Node
-  for (const input of ['email', 'checkbox']) {
-    const tree = page({
+test('a field writes its outline on the control, never on the label, for every input and under centre', () => {
+  const inputs = [
+    'email',
+    'search',
+    'number',
+    'date',
+    'select',
+    'textarea',
+    'checkbox',
+    'radio',
+  ] as const
+  for (const centre of [false, true])
+    for (const input of inputs) {
+      const message = input === 'textarea'
+      const f = {
+        id: 'f',
+        kind: 'field',
+        name: 'F',
+        slot: {},
+        props: {
+          name: message ? 'message' : 'email',
+          label: 'F',
+          ...(message ? {} : { input }),
+          ...(input === 'select' || input === 'radio'
+            ? {
+                options: [
+                  { value: 'a', label: 'A' },
+                  { value: 'b', label: 'B' },
+                ],
+              }
+            : {}),
+        },
+        style: { focus: { outline: 'none', shadow: RING } },
+      } as Node
+      const tree = page({
+        id: 'fm',
+        kind: 'form',
+        name: 'Fm',
+        slot: {},
+        children: [f],
+      } as Node)
+      const { css, classOf } = sheet(tree, centre ? { centre: true } : {})
+      const control = classOf.get('f:control')!
+      const label = classOf.get('f')!
+      assert.ok(
+        rulesFor(css, control).some(
+          r =>
+            r.includes(':where(:focus-visible){') && r.includes('outline:none'),
+        ),
+        `${input} centre=${centre}: control`,
+      )
+      assert.ok(
+        !rulesFor(css, label).some(r => r.includes('outline')),
+        `${input} centre=${centre}: label`,
+      )
+    }
+})
+
+test('the colour-only outline writes outline-color and nothing else, on a link, a <button> and a field control', () => {
+  const only = { focus: { outline: { color: '#ff0000' } } }
+  const tree = page(
+    go(only),
+    { ...go(only), id: 'bt', props: { label: 'No link' } } as Node,
+    {
       id: 'fm',
       kind: 'form',
       name: 'Fm',
       slot: {},
-      children: [field(input)],
-    })
-    const { css: out, classOf } = compileStyles(tree, {
-      look,
-      mode: 'live',
-      style: { fileUrl: () => undefined, fontFamily: () => 'x' },
-    })
-    const label = classOf.get('f')!
-    const control = classOf.get('f:control')!
-    assert.ok(out.includes(`.${control}{`), input)
-    const rulesFor = (c: string) =>
-      out.split('}').filter(r => new RegExp(`\\.${c}(:|\\{|,)`).test(r))
-    assert.ok(
-      rulesFor(control).some(r => r.includes('outline:none')),
-      `${input}: control none`,
+      children: [
+        {
+          id: 'f',
+          kind: 'field',
+          name: 'F',
+          slot: {},
+          props: { name: 'email', label: 'F' },
+          style: only,
+        } as Node,
+      ],
+    } as Node,
+  )
+  const { css, classOf } = sheet(tree)
+  for (const id of ['go', 'bt', 'f:control']) {
+    const r = rulesFor(css, classOf.get(id)!).filter(x =>
+      x.includes(':where(:focus-visible)'),
     )
-    assert.ok(
-      rulesFor(control).some(
-        r =>
-          r.includes(':where(:focus-visible){') &&
-          r.includes('outline:1px solid var(--s-ink);outline-offset:0px'),
-      ),
-      `${input}: control focus outline`,
-    )
-    assert.ok(
-      !rulesFor(label).some(r => r.includes('outline')),
-      `${input}: label has no outline`,
+    assert.deepEqual(
+      r.map(x => x.slice(x.indexOf('{') + 1)),
+      ['outline-color:#ff0000'],
+      id,
     )
   }
 })
 
-test('a node with no outline compiles as before', () => {
-  const a = sheet(btn({ base: { padding: 4 }, focus: { shadow: RING } })).css
-  assert.ok(!a.includes('outline'))
+test('a node with no outline compiles the sheet it compiled before outline existed', () => {
+  const ring = RING
+  const nd = (id: string, kind: string, o: object = {}) =>
+    ({ id, kind, name: id, slot: {}, ...o }) as Node
+  const tree = page(
+    nd('go', 'button', {
+      props: { label: 'Go', link: { url: 'https://x.invalid/' } },
+      style: {
+        base: { padding: 8, bg: 'brand', radius: 6 },
+        hover: { bg: 'ink' },
+        focus: { shadow: ring, borderColor: 'ink' },
+        dark: { bg: 'ink', shadow: 'soft' },
+        phone: { padding: 4 },
+      },
+    }),
+    nd('plain', 'button', {
+      props: { label: 'Plain' },
+      style: { base: { padding: 4 }, focus: { shadow: ring } },
+    }),
+    nd('ic', 'icon', {
+      props: { name: 'star', link: { url: 'https://x.invalid/' } },
+      style: { focus: { border: { width: 2, color: 'brand' } } },
+    }),
+    nd('fm', 'form', {
+      children: [
+        nd('em', 'field', {
+          props: { name: 'email', label: 'Email' },
+          style: {
+            base: { bg: 'bg', border: { width: 1, color: 'line' } },
+            focus: { shadow: ring, border: { width: 1, color: 'brand' } },
+            invalid: { borderColor: 'brand' },
+          },
+        }),
+        nd('ck', 'field', {
+          props: { name: 'subject', label: 'Tick', input: 'checkbox' },
+          style: { focus: { shadow: ring } },
+        }),
+      ],
+    }),
+  )
+  assert.equal(
+    sheet(tree).css,
+    readFileSync(
+      new URL('./outline-baseline.da616a09.css.txt', import.meta.url),
+      'utf8',
+    ),
+  )
 })
 
-test('outline is accepted on a surface, and none is held to the same guard there', () => {
+test('outline is accepted on a surface and judged there as on a site', () => {
   const doc = (style: unknown) =>
     surfaceDoc(n('b', 'button', { props: { label: 'Go' }, style }))
-  assert.deepEqual(found(doc({ base: { outline: OUT } })), [])
-  assert.deepEqual(
-    found(doc({ base: { outline: 'none' }, focus: { shadow: RING } })),
-    [],
-  )
-  const refused = validateSite(
-    doc({ base: { outline: 'none' } }),
-    surfaceRegistry(),
-    PROFILE,
-  )
-  assert.deepEqual(
-    refused.map(x => [x.nodeId, x.path]),
-    [['b', 'style.base.outline']],
-  )
-  assert.match(
-    refused[0]!.message,
-    /give style\.focus a shadow, a border or an outline, or remove this/,
-  )
+  assert.deepEqual(found(doc({ focus: { outline: BRAND } })), [])
+  assert.deepEqual(found(doc({ focus: ringed })), [])
+  const refusedOn = (style: unknown) =>
+    validateSite(doc(style), surfaceRegistry(), PROFILE).map(p => [
+      p.nodeId,
+      p.path,
+    ])
+  assert.deepEqual(refusedOn({ focus: NONE }), [['b', 'style.focus.outline']])
+  assert.deepEqual(refusedOn({ focus: ringed, dark: { shadow: 'soft' } }), [
+    ['b', 'style.dark.shadow'],
+  ])
+  assert.deepEqual(refusedOn({ base: { outline: BRAND } }), [
+    ['b', 'style.base.outline'],
+  ])
 })
 
-test('a document refuses a bad outline at style.<layer>.outline and a kind without one at the same path', () => {
-  const at = (kind: string, style: unknown) =>
-    validateSite(
-      put({
-        id: 'x',
-        kind,
-        name: 'X',
-        slot: fs(),
-        props: kind === 'button' ? { label: 'Go' } : {},
-        style,
-        children: [],
-      } as Node),
-      reg,
-    ).map(p => [p.nodeId, p.path])
-  assert.deepEqual(
-    at('button', { hover: { outline: { ...OUT, width: 99 } } }),
-    [['x', 'style.hover.outline']],
+test('compile never drops a style because the guard refuses it', () => {
+  const refusedTree = page(
+    go({ base: { padding: 8 }, focus: NONE, dark: { shadow: 'soft' } }),
   )
-  assert.deepEqual(at('box', { base: { outline: OUT } }), [
-    ['x', 'style.base.outline'],
-  ])
-  assert.deepEqual(at('button', { base: { outline: OUT, extra: 1 } }), [
-    ['x', 'style.base.extra'],
-  ])
+  const { css, classOf } = sheet(refusedTree)
+  const k = classOf.get('go')!
+  assert.ok(css.includes(`.${k}{`) && css.includes('padding:8px'), css)
+  assert.ok(css.includes(`.${k}:where(:focus-visible){outline:none}`), css)
 })

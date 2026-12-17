@@ -62,6 +62,7 @@ import {
   type Tree,
   type Which,
 } from './common.ts'
+import { checkFocusMarks } from './focusMark.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
@@ -397,6 +398,7 @@ export function checkTrees(
   c.site?.checkComposedDialogs?.(c, trees, composed, components, env)
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
+  checkFocusMarks(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from

@@ -28,3 +28,26 @@ export const declsOf = (s: Style | undefined): Decl[] =>
         ),
       ]
     : []
+
+/** The light state layers in the order the compiler writes them, after `base`. */
+export const LIGHT_STATES = [
+  'hover',
+  'pressed',
+  'focus',
+  'current',
+  'open',
+  'checked',
+  'invalid',
+] as const
+
+/** Every layer in the order the compiler writes its rules; at one weight a later layer wins, so this is the cascade. `when` is every `when` decl, and `tablet` and `phone` are the width layers (written last, so they win). */
+export const WRITE_ORDER = [
+  'base',
+  ...LIGHT_STATES,
+  'dark',
+  'darkHover',
+  'darkFocus',
+  'when',
+  'tablet',
+  'phone',
+] as const

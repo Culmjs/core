@@ -281,8 +281,8 @@ export type Decl = Partial<{
   radius: Box4 | { n: Box4; unit: '%' }
   shadow:
     'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
-  // Button, icon and field only. The focus outline: `none` is refused unless the node's `focus` layer sets a `shadow`, a `border` or an `outline` object.
-  outline: 'none' | { width: number; color: Color; offset: number }
+  // Button, icon and field only, in the `focus` and `darkFocus` layers only. The focus mark: `none` removes the outline (and validation then wants a ring that draws on the applied style); a colour alone recolours the outline the element has; `width` (1 to 64) draws it `solid`; `offset` is px.
+  outline: 'none' | { color: Color; width?: number; offset?: number }
   // `shape` absent: linear. A radial gradient ignores `angle` and sits at `at` (absent: centre). A stop's `alpha` (0 to 1, absent: 1) fades its colour to transparent, so a token colour can melt away.
   gradient: {
     angle: number

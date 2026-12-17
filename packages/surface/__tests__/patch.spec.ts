@@ -174,7 +174,7 @@ test('own __proto__ attribute name is preserved in entries JSON rather than sile
   assert.match(e.get('')!, /"__proto__":"x"/)
 })
 
-test('on a surface an op sets none only beside a focus replacement, and takes the replacement away only with none gone', () => {
+test('on a surface an op sets none only beside a ring that draws, and takes the ring away only with none gone', () => {
   const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
   const run = (steps: object[]) => {
     const s = make()
@@ -197,28 +197,30 @@ test('on a surface an op sets none only beside a focus replacement, and takes th
     })
   }
   const set = (layer: string, decl: object) => ({ layer, decl })
-  assert.deepEqual(run([set('base', { outline: 'none' })]), [
-    'style.base.outline',
-  ])
+  const none = { outline: 'none' }
+  assert.deepEqual(run([set('focus', none)]), ['style.focus.outline'])
+  assert.deepEqual(run([set('base', none)]), ['style.base.outline'])
+  assert.deepEqual(run([set('focus', { ...none, shadow: ring })]), ['ok'])
   assert.deepEqual(
-    run([set('focus', { shadow: ring }), set('base', { outline: 'none' })]),
-    ['ok', 'ok'],
+    run([
+      set('focus', { ...none, shadow: ring }),
+      set('dark', { shadow: 'soft' }),
+    ]),
+    ['ok', 'style.dark.shadow'],
   )
   assert.deepEqual(
     run([
-      set('focus', { shadow: ring }),
-      set('base', { outline: 'none' }),
+      set('focus', { ...none, shadow: ring }),
       set('focus', { shadow: null }),
     ]),
-    ['ok', 'ok', 'style.base.outline'],
+    ['ok', 'style.focus.outline'],
   )
   assert.deepEqual(
     run([
-      set('focus', { shadow: ring }),
-      set('base', { outline: 'none' }),
-      set('base', { outline: null }),
+      set('focus', { ...none, shadow: ring }),
+      set('focus', { outline: null }),
       set('focus', { shadow: null }),
     ]),
-    ['ok', 'ok', 'ok', 'ok'],
+    ['ok', 'ok', 'ok'],
   )
 })

@@ -18,7 +18,7 @@ import {
 import { put, reg, fs } from '../validate/helpers.ts'
 
 const RING = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
-const OUT = { width: 2, color: 'brand', offset: 2 }
+const OUT = { color: 'brand', width: 2, offset: 2 }
 const check = (kind: string, style: unknown) =>
   checkStyle(kind as 'button', style)
 
@@ -101,7 +101,6 @@ test('each layer takes the decls its light layer takes, and refuses a bad one at
       { bg: 'brand', color: 'ink', opacity: 0.8 },
       { shadow: RING },
       { border: { width: 1, color: 'brand' } },
-      { outline: OUT },
       { transition: { what: 'colour', ms: 150, ease: 'linear' } },
     ])
       assert.deepEqual(
@@ -279,50 +278,6 @@ test('a tick box takes darkFocus on its row, where its light focus is', () => {
     css.includes(both(row, ':where(:focus-within)', 'opacity:0.6')),
     css,
   )
-})
-
-test('a darkFocus replacement does not satisfy the outline guard, and none inside either dark layer is held to it', () => {
-  const guard =
-    /^style\.(\w+)\.outline removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow, a border or an outline, or remove this$/
-  // light focus would be left with no mark
-  for (const darkFocus of [
-    { shadow: RING },
-    { outline: OUT },
-    { border: { width: 2, color: 'brand' } },
-  ]) {
-    const p = check('button', { base: { outline: 'none' }, darkFocus }).problems
-    assert.equal(p.length, 1, JSON.stringify(darkFocus))
-    assert.match(p[0]!, guard)
-    assert.match(p[0]!, /^style\.base\.outline/)
-  }
-  assert.deepEqual(
-    check('button', {
-      base: { outline: 'none' },
-      focus: { shadow: RING },
-      darkFocus: { shadow: RING },
-    }).problems,
-    [],
-  )
-  // none inside a dark state layer needs the light focus layer's replacement, at its own path
-  for (const layer of ['darkHover', 'darkFocus']) {
-    const p = check('button', { [layer]: { outline: 'none' } }).problems
-    assert.equal(p.length, 1, layer)
-    assert.match(p[0]!, guard)
-    assert.match(p[0]!, new RegExp(`^style\\.${layer}\\.outline`))
-    assert.deepEqual(
-      check('button', { [layer]: { outline: 'none' }, focus: { shadow: RING } })
-        .problems,
-      [],
-      layer,
-    )
-    // the dark layer's own ring is not the replacement either
-    assert.equal(
-      check('button', { [layer]: { outline: 'none', shadow: RING } }).problems
-        .length,
-      1,
-      layer,
-    )
-  }
 })
 
 test('a document refuses a bad layer at its own path', () => {

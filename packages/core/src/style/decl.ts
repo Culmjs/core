@@ -94,6 +94,8 @@ const color = (v: unknown): C | undefined =>
       ? v
       : undefined
     : ref(v)
+/** A `#rrggbbaa` colour with no alpha: nothing is drawn. */
+export const CLEAR_RE = /^#[0-9a-fA-F]{6}00$/
 /** A colour as a style holds it: a token, a #rrggbb, or a site colour style (fx.ts checks the colour of a letter hover with it). */
 export const checkColor = color
 export const colorCss = (c: C) =>
@@ -708,26 +710,43 @@ export const PROPS = {
     },
     css: (v: NonNullable<Decl['shadow']>) => `box-shadow:${shadowText(v)}`,
   },
-  // The focus outline: `none` is held to a guard in checkStyle (the focus layer must draw something else). Width starts at 1 so a 0 can't be a hidden none; offset may be negative like a shadow's spread.
+  // The focus mark, kept to the focus layers (checkStyle). A colour alone recolours the outline the element already has (core's on a button, the browser's ring on a link or a field). Width starts at 1 so a 0 can't be a hidden none; offset may be negative like a shadow's spread. Whether a node that removes it keeps a mark is judged on the applied style (validate/focusMark.ts).
   outline: {
-    forms: `"none", or {"width":1 to 64,"color":${COLOR_FORMS},"offset":-100 to 100}; a button, icon or field only; "none" needs a shadow, a border or an outline on the focus layer`,
-    example: { width: 2, color: 'brand', offset: 2 },
+    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100}, in the focus or darkFocus layer of a button, icon or field; a colour with no alpha of 00; "none" needs a shadow or a border that draws in the focus layer`,
+    example: { color: 'brand' },
     check: (v: unknown) => {
       if (v === 'none') return v
-      if (!isObj(v) || !only(v, ['width', 'color', 'offset'])) return undefined
-      const [width, c, offset] = [
-        num(v.width, 1, 64),
-        color(v.color),
-        num(v.offset, -100, 100),
+      if (!isObj(v) || !only(v, ['color', 'width', 'offset'])) return undefined
+      const c = color(v.color)
+      // a fully transparent colour hides the mark as surely as none does
+      if (c === undefined || (typeof c === 'string' && CLEAR_RE.test(c)))
+        return undefined
+      const [width, offset] = [
+        v.width === undefined ? undefined : num(v.width, 1, 64),
+        v.offset === undefined ? undefined : num(v.offset, -100, 100),
       ]
-      return width === undefined || c === undefined || offset === undefined
-        ? undefined
-        : { width, color: c, offset }
+      if (
+        (v.width !== undefined && width === undefined) ||
+        (v.offset !== undefined && offset === undefined)
+      )
+        return undefined
+      return {
+        color: c,
+        ...(width === undefined ? {} : { width }),
+        ...(offset === undefined ? {} : { offset }),
+      }
     },
-    css: (v: 'none' | { width: number; color: C; offset: number }) =>
+    css: (v: 'none' | { color: C; width?: number; offset?: number }) =>
       v === 'none'
         ? 'outline:none'
-        : `outline:${v.width}px solid ${colorCss(v.color)};outline-offset:${v.offset}px`,
+        : [
+            v.width === undefined
+              ? `outline-color:${colorCss(v.color)}`
+              : `outline:${v.width}px solid ${colorCss(v.color)}`,
+            v.offset !== undefined && `outline-offset:${v.offset}px`,
+          ]
+            .filter(Boolean)
+            .join(';'),
   },
   opacity: {
     forms: '0 to 1 in steps of 0.05',
@@ -1562,6 +1581,8 @@ export function escapeCss(s: string): string {
   return s.replace(/</g, '\\3c ')
 }
 
+/** The layers an `outline` may sit in: at rest it would imitate focus, and in a later layer it can only hide it. */
+const FOCUS_LAYERS = ['style.focus', 'style.darkFocus']
 const UNIVERSAL: readonly Exclude<keyof Style, 'when'>[] = [
   'base',
   'tablet',
@@ -1631,8 +1652,6 @@ export function checkStyle(
     'fitWidth',
     'unitHover',
   ])
-  /** Layers that set `outline: none`, held to the focus layer's replacement once every layer is read. */
-  const noOutline: string[] = []
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
     const clean: Record<string, unknown> = {}
@@ -1653,6 +1672,10 @@ export function checkStyle(
               ? '; a rect shape takes props.geometry.radius'
               : ''),
         )
+      else if (k === 'outline' && !FOCUS_LAYERS.includes(label))
+        problems.push(
+          `${label}.outline does not belong in this layer: an outline is the focus mark, so set it in style.focus (or style.darkFocus for the dark scheme)`,
+        )
       else {
         const ok = PROPS[k as keyof Decl].check(v)
         if (ok === undefined)
@@ -1662,7 +1685,6 @@ export function checkStyle(
         else clean[k] = ok
       }
     }
-    if (clean.outline === 'none') noOutline.push(label)
     if (styles)
       for (const m of missingRefs(clean as Decl, styles))
         problems.push(`${label} uses a ${m} the site does not have`)
@@ -1719,18 +1741,5 @@ export function checkStyle(
       style.when = when
     }
   }
-  // Removing the outline must leave keyboard focus a mark: the focus layer draws a shadow, a border or an outline of its own.
-  const f = style.focus
-  const marked =
-    f &&
-    (f.shadow !== undefined ||
-      SIDE_PROPS.some(k => f[k] !== undefined) ||
-      f.border !== undefined ||
-      (f.outline !== undefined && f.outline !== 'none'))
-  if (!marked)
-    for (const label of noOutline)
-      problems.push(
-        `${label}.outline removes the focus outline and leaves keyboard focus with no mark; give style.focus a shadow, a border or an outline, or remove this`,
-      )
   return problems.length ? { problems } : { style, problems }
 }

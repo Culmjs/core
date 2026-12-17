@@ -1140,7 +1140,7 @@ test('a button outline is accepted on a surface and compiles the rule a site wri
   const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
   const doc = (style: object) =>
     surfaceDoc(n('b', 'button', { props: { label: 'Go' }, style }))
-  const out = { width: 2, color: 'brand', offset: 2 }
+  const out = { color: 'brand', width: 2, offset: 2 }
   const surface = (d: SiteDocument) => {
     const c = compileSurface(d, {
       registry: surfaceRegistry(),
@@ -1155,22 +1155,35 @@ test('a button outline is accepted on a surface and compiles the rule a site wri
       ':where(:focus-visible){outline:2px solid var(--s-brand);outline-offset:2px}',
     ),
   )
-  const hushed = doc({ base: { outline: 'none' }, focus: { shadow: ring } })
+  const hushed = doc({ focus: { outline: 'none', shadow: ring } })
   assert.deepEqual(found(hushed), [])
-  assert.ok(/\.c\d+\{[^}]*outline:none/.test(surface(hushed)))
-  // none with no replacement: the site's problem, at the same path and in the same words
-  const bare = doc({ base: { outline: 'none' } })
-  const mine = validateSite(bare, surfaceRegistry(), PROFILE)
-  const site = validateSite(bare, surfaceRegistry())
-  const pick = (ps: typeof mine) =>
-    ps.map(p => [p.code, p.nodeId, p.path, p.message])
-  assert.deepEqual(pick(mine), pick(site))
-  assert.deepEqual(
-    mine.map(p => [p.nodeId, p.path]),
-    [['b', 'style.base.outline']],
+  assert.ok(/:where\(:focus-visible\)\{[^}]*outline:none/.test(surface(hushed)))
+  // none with no replacement, and a later layer that takes the ring: the site's problem, at the same path and in the same words
+  const same = (style: object, path: string, say: RegExp) => {
+    const mine = validateSite(doc(style), surfaceRegistry(), PROFILE)
+    const site = validateSite(doc(style), surfaceRegistry())
+    const pick = (ps: typeof mine) =>
+      ps.map(p => [p.code, p.nodeId, p.path, p.message])
+    assert.deepEqual(pick(mine), pick(site))
+    assert.deepEqual(
+      mine.map(p => [p.nodeId, p.path]),
+      [['b', path]],
+    )
+    assert.match(mine[0]!.message, say)
+  }
+  same(
+    { focus: { outline: 'none' } },
+    'style.focus.outline',
+    /removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow or a border that draws, or keep the outline\.$/,
   )
-  assert.match(
-    mine[0]!.message,
-    /removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow, a border or an outline, or remove this\.$/,
+  same(
+    { focus: { outline: 'none', shadow: ring }, dark: { shadow: 'soft' } },
+    'style.dark.shadow',
+    /replaces the focus ring in the dark scheme while the focus outline is removed/,
+  )
+  same(
+    { base: { outline: 'none' } },
+    'style.base.outline',
+    /does not belong in this layer/,
   )
 })

@@ -1165,6 +1165,7 @@ export function prepareStyles(
   ]
   // Classes are needed to render the elements. Finish the sheet once the page
   // knows which of those elements actually received transform motion.
+  // The write order below is `WRITE_ORDER` (document/layers.ts), which validate/focusMark.ts reads the cascade from.
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
     const rules = (
       v: Variant,

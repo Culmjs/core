@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
+import {
+  compilePage,
+  type Color,
+  type Node,
+  type SiteDocument,
+} from '../src/index.ts'
 import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -649,15 +654,16 @@ test("a field's control takes time to change its fill on focus", async () => {
 
 test('a focus outline is replaced, removed beside a ring, or left as it was, on a button, a link and a field', async () => {
   const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
-  const shown = { width: 3, color: '#ff0000', offset: 4 }
+  const shown = { color: '#ff0000', width: 3, offset: 4 }
   const go = { url: 'https://x.invalid/' }
   const btn = (id: string, style: object, link?: object): Node => ({
     ...node(id, 'button'),
     props: { label: id, ...(link ? { link } : {}) },
     style,
   })
-  const none = { base: { outline: 'none' }, focus: { shadow: ring } }
+  const none = { focus: { outline: 'none', shadow: ring } }
   const drawn = { focus: { outline: shown } }
+  const tint = { focus: { outline: { color: '#ff0000' } } }
   const field = {
     ...node('fld', 'field'),
     props: { name: 'email', label: 'fld' },
@@ -669,13 +675,15 @@ test('a focus outline is replaced, removed beside a ring, or left as it was, on 
       btn('buttonnone', none),
       btn('linkdrawn', drawn, go),
       btn('buttondrawn', drawn),
+      btn('linktint', tint, go),
+      btn('buttontint', tint),
       btn('linkplain', {}, go),
       btn('buttonplain', {}),
       node('fm', 'form', [field]),
     ],
     async p => {
       const seen = new Map<string, Record<string, string>>()
-      for (let i = 0; i < 12 && seen.size < 7; i++) {
+      for (let i = 0; i < 16 && seen.size < 9; i++) {
         await p.tab()
         const r = JSON.parse(
           await p.evaluate<string>(`(() => {
@@ -704,6 +712,20 @@ test('a focus outline is replaced, removed beside a ring, or left as it was, on 
           n,
         )
       }
+      // a colour alone recolours the outline the element already has: the browser's ring on a link, core's on a button
+      assert.deepEqual(
+        [at('linktint').style, at('linktint').color],
+        ['auto', 'rgb(255, 0, 0)'],
+      )
+      assert.deepEqual(
+        [
+          at('buttontint').style,
+          at('buttontint').width,
+          at('buttontint').color,
+          at('buttontint').offset,
+        ],
+        ['solid', '2px', 'rgb(255, 0, 0)', '2px'],
+      )
       // a node that sets no outline keeps what it had: the browser's ring on a link, core's on a button
       assert.equal(at('linkplain').style, 'auto')
       assert.deepEqual(
@@ -716,4 +738,47 @@ test('a focus outline is replaced, removed beside a ring, or left as it was, on 
       )
     },
   )
+})
+
+test('in the dark scheme the darkFocus ring is the mark when dark replaces the shadow, and a darkFocus outline recolours the outline', async () => {
+  const ring = (color: Color) => ({ x: 0, y: 0, blur: 0, spread: 3, color })
+  const marked: Node = {
+    ...node('marked', 'button'),
+    props: { label: 'marked' },
+    style: {
+      focus: { outline: 'none', shadow: ring('#ff000080') },
+      dark: { shadow: { x: 0, y: 1, blur: 2, spread: 0, color: '#00000040' } },
+      darkFocus: { shadow: ring('#00ff0080') },
+    },
+  }
+  const tinted: Node = {
+    ...node('tinted', 'button'),
+    props: { label: 'tinted' },
+    style: { darkFocus: { outline: { color: '#00ff00' } } },
+  }
+  await open([marked, tinted], async p => {
+    await p.setScheme('dark')
+    await p.goto(url, 15000)
+    const seen = new Map<string, Record<string, string>>()
+    for (let i = 0; i < 6 && seen.size < 2; i++) {
+      await p.tab()
+      const r = JSON.parse(
+        await p.evaluate<string>(`(() => {
+          const e = document.activeElement
+          const c = getComputedStyle(e)
+          return JSON.stringify({ name: e.textContent.trim(), visible: e.matches(':focus-visible'), style: c.outlineStyle, color: c.outlineColor, shadow: c.boxShadow })
+        })()`),
+      ) as Record<string, string>
+      if (r.visible) seen.set(r.name!, r)
+    }
+    assert.equal(seen.get('marked')!.style, 'none')
+    assert.equal(
+      seen.get('marked')!.shadow,
+      'rgba(0, 255, 0, 0.5) 0px 0px 0px 3px',
+    )
+    assert.deepEqual(
+      [seen.get('tinted')!.style, seen.get('tinted')!.color],
+      ['solid', 'rgb(0, 255, 0)'],
+    )
+  })
 })

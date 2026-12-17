@@ -507,16 +507,22 @@ const page = (node: object) => ({
 })
 const node = (more: object) => page({ kind: 'column', ...more })
 
-test('outline is a style of a button, an icon and a field, in its two forms', () => {
+test('outline is a style of a button, an icon and a field, in its forms, in the focus layers', () => {
   const ok = check(createRegistry())
   const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }
-  const shown = { width: 2, color: 'brand', offset: -2 }
+  const forms = [
+    { color: 'brand', width: 2, offset: -2 },
+    { color: 'brand' },
+    { color: 'brand', offset: 2 },
+    'none',
+  ]
   for (const kind of ['button', 'icon', 'field'])
-    for (const base of [{ outline: shown }, { outline: 'none' }])
-      assert.ok(
-        ok(page({ kind, style: { base, focus: ring } })).ok,
-        `${kind} ${JSON.stringify(base)}`,
-      )
+    for (const layer of ['focus', 'darkFocus'])
+      for (const outline of forms)
+        assert.ok(
+          ok(page({ kind, style: { [layer]: { outline, ...ring } } })).ok,
+          `${kind} ${layer} ${JSON.stringify(outline)}`,
+        )
 })
 
 test('darkHover is a style layer of every kind and darkFocus of the kinds that take focus, with the decls of the light layer', () => {
@@ -568,13 +574,17 @@ test('a bad style value, look, repeat or trigger fails at its path', () => {
     [
       page({
         kind: 'button',
-        style: { base: { outline: { width: 0, color: 'brand', offset: 2 } } },
+        style: { focus: { outline: { width: 0, color: 'brand', offset: 2 } } },
       }),
-      '/root/style/base/outline',
+      '/root/style/focus/outline',
     ],
     [
-      page({ kind: 'button', style: { base: { outline: 'auto' } } }),
-      '/root/style/base/outline',
+      page({ kind: 'button', style: { focus: { outline: { width: 2 } } } }),
+      '/root/style/focus/outline',
+    ],
+    [
+      page({ kind: 'button', style: { focus: { outline: 'auto' } } }),
+      '/root/style/focus/outline',
     ],
     [{ name: 'S', look: { corners: -1 } }, '/look/corners'],
     [

@@ -7,6 +7,7 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
+import { LIGHT_STATES } from '../document/layers.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
 import { PROPS } from '../style/decl.ts'
 
@@ -68,16 +69,20 @@ export type Variant = (typeof VARIANTS)[number]
 export type Rules = Record<Variant, string[]>
 export const noRules = (): Rules =>
   Object.fromEntries(VARIANTS.map(v => [v, []])) as unknown as Rules
-/** Selector tails for the state layers, in output order. All weigh 0,1,0 like the base. */
-export const STATE_SEL: readonly [Variant, string][] = [
-  ['hover', ':where(:hover)'],
-  ['pressed', ':where(:active)'],
-  ['focus', ':where(:focus-visible)'],
-  ['current', ':where([aria-current="page"])'],
-  ['open', ':where([open], :popover-open)'],
-  ['checked', ':where(:checked)'],
-  ['invalid', ':where(:user-invalid)'],
-]
+const STATE_TAIL: Record<(typeof LIGHT_STATES)[number], string> = {
+  hover: ':where(:hover)',
+  pressed: ':where(:active)',
+  focus: ':where(:focus-visible)',
+  current: ':where([aria-current="page"])',
+  open: ':where([open], :popover-open)',
+  checked: ':where(:checked)',
+  invalid: ':where(:user-invalid)',
+}
+/** Selector tails for the state layers, in output order (`LIGHT_STATES`, the order validation reads the cascade in). All weigh 0,1,0 like the base. */
+export const STATE_SEL: readonly [Variant, string][] = LIGHT_STATES.map(v => [
+  v,
+  STATE_TAIL[v],
+])
 /** The current layer of a filter or scheme button: it also shows while the button is pressed (the tools script sets `aria-pressed`). */
 export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
 /** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
