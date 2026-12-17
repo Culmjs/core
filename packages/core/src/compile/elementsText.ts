@@ -176,7 +176,7 @@ export function textElement(b: Build): HtmlNode | null {
         {
           ...attrs,
           'aria-current': p.current === true ? 'page' : undefined,
-          // a site's own: a surface's mount takes no `dir` (surface/describe.ts leaves it out)
+          // a site's own: a surface refuses a text's `dir` (`surface.dir`), so the guard only keeps a client from writing it
           dir:
             !ctx.surface &&
             (p.dir === 'auto' || p.dir === 'ltr' || p.dir === 'rtl')

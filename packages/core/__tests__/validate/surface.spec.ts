@@ -225,6 +225,12 @@ const rows: Row[] = [
     'x',
   ],
   [
+    'dir',
+    one('text', { props: { runs: [{ text: 'a' }], dir: 'rtl' } }),
+    'surface.dir',
+    'x',
+  ],
+  [
     'math',
     one('text', { props: { runs: [{ text: 'a' }, { math: '<math/>' }] } }),
     'surface.math',
@@ -387,6 +393,26 @@ test('a surface refuses what a generated panel must not hold', () => {
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('a text with a direction on a surface gives one problem that says to remove it', () => {
+  const doc = one('text', { props: { runs: [{ text: 'a' }], dir: 'rtl' } })
+  assert.deepEqual(
+    validateSite(doc, surfaceRegistry(), PROFILE).map(p => [
+      p.code,
+      p.rule,
+      p.nodeId,
+      p.message,
+    ]),
+    [
+      [
+        'POLICY_VIOLATION',
+        'surface.dir',
+        'x',
+        "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
+      ],
+    ],
+  )
 })
 
 test('a date field with no bound is allowed on a surface', () => {

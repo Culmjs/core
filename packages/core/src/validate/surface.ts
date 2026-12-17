@@ -361,6 +361,13 @@ export function surfaceProblems(
         "A surface does not post its fields, so a field's post name does nothing here. Remove post.",
         id,
       )
+    // a surface's mount takes no `dir` (surface/describe.ts leaves it out), so a text's direction would do nothing
+    if (kind === 'text' && p.dir !== undefined)
+      refuse(
+        'dir',
+        "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
+        id,
+      )
     // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
     if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
       refuse('toggle', TOGGLE, id)
