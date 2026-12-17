@@ -244,11 +244,25 @@ type Input = {
     string,
     { layout: Layout; width: number; data: unknown }[]
   >
-  /** called when a plug-in's `checks` throws or returns something that is not a list; its hits are lost, the rest of the findings stand */
-  onPluginError?: (plugin: string, message: string) => void
+  /** called when a plug-in's `checks` throws or returns something that is not a list; its hits are lost, the rest of the findings stand. `namespace` is the one the plug-in had when its checks ran. */
+  onPluginError?: (plugin: string, message: string, namespace: string) => void
 }
 
+/** How a finding is pushed: the check id, class, cell, nodes, observed, expected, message, then the cause and fix. */
+type Push = (
+  check: string,
+  cls: 1 | 2 | 3,
+  cell: { width: number; theme: 'light' | 'dark' },
+  nodes: string[],
+  observed: number | string,
+  expected: string,
+  message: string,
+  cause?: string,
+  fix?: string,
+) => unknown
+
 // What `found` hands a plug-in is a projection of Finding: this fails to compile when the two drift apart.
+/** @internal */
 export type FoundMatchesFinding = Assert<
   Pick<
     Finding,
@@ -286,15 +300,15 @@ export function runChecks(input: Input): Finding[] {
   for (const t of trees) walk(t, w => widgets.set(w.id, w))
   const sections = kids.get(root.id) ?? []
 
-  const push = (
-    check: string,
-    cls: 1 | 2 | 3,
-    cell: { width: number; theme: 'light' | 'dark' },
-    nodes: string[],
-    observed: number | string,
-    expected: string,
-    message: string,
-    cause?: string,
+  const push: Push = (
+    check,
+    cls,
+    cell,
+    nodes,
+    observed,
+    expected,
+    message,
+    cause,
     fix = FIX[check as CheckId],
   ) =>
     out.push({
@@ -1410,24 +1424,9 @@ const shortText = (v: unknown, max: number): v is string =>
  * Runs each plug-in's `checks` and pushes the hits that survive: its rule is declared, its nodes are ids of the trees (at most 50), its width is one
  * the profile measures, its theme is light or dark, `observed` is a finite number or short text. `message` and `expected` are cut, not refused.
  * A plug-in that throws (in `checks` or in a hit's getter) or returns no list loses its hits, and `onPluginError` hears of it; the others still run.
- * Only the first MEASURE_HITS_MAX hits are read, and a longer list is reported too.
+ * Only the first MEASURE_HITS_MAX hits that survive are kept, and a longer list is reported too.
  */
-function pluginChecks(
-  input: Input,
-  trees: Node[],
-  out: Finding[],
-  push: (
-    check: string,
-    cls: 1 | 2 | 3,
-    cell: { width: number; theme: 'light' | 'dark' },
-    nodes: string[],
-    observed: number | string,
-    expected: string,
-    message: string,
-    cause?: string,
-    fix?: string,
-  ) => unknown,
-) {
+function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
   const { registry, doc, page, dir } = input
   const measures = registry.measures()
   if (!measures.length) return
@@ -1446,7 +1445,8 @@ function pluginChecks(
   }))
   for (const { plugin, namespace, measure } of measures) {
     // kept apart and pushed only when every hit was read: a getter that throws loses the plug-in's hits, as a throwing checks does
-    const kept: Parameters<typeof push>[] = []
+    const kept: Parameters<Push>[] = []
+    let valid = 0
     try {
       const hits: unknown = measure.checks({
         page,
@@ -1462,15 +1462,14 @@ function pluginChecks(
         found: structuredClone(found),
       })
       if (!Array.isArray(hits)) {
-        input.onPluginError?.(plugin, 'its checks did not return a list.')
-        continue
-      }
-      if (hits.length > MEASURE_HITS_MAX)
         input.onPluginError?.(
           plugin,
-          `its checks returned ${hits.length} hits; only the first ${MEASURE_HITS_MAX} were read.`,
+          'its checks did not return a list.',
+          namespace,
         )
-      for (const h of hits.slice(0, MEASURE_HITS_MAX) as unknown[]) {
+        continue
+      }
+      for (const h of hits as unknown[]) {
         if (typeof h !== 'object' || h === null) continue
         const { rule, nodes, width, theme, observed, expected, message } =
           h as Record<string, unknown>
@@ -1497,25 +1496,34 @@ function pluginChecks(
           typeof message !== 'string'
         )
           continue
-        kept.push([
-          `${namespace}.${rule as string}`,
-          declared.class,
-          { width: w, theme: t },
-          [...(nodes as string[])],
-          observed as number | string,
-          expected.slice(0, 200),
-          message.slice(0, 500),
-          undefined,
-          declared.fix,
-        ])
+        if (valid++ < MEASURE_HITS_MAX)
+          kept.push([
+            `${namespace}.${rule as string}`,
+            declared.class,
+            { width: w, theme: t },
+            [...(nodes as string[])],
+            observed as number | string,
+            expected.slice(0, 200),
+            message.slice(0, 500),
+            undefined,
+            declared.fix,
+          ])
       }
     } catch (e) {
       input.onPluginError?.(
         plugin,
         (e instanceof Error ? e.message : String(e)).slice(0, 500),
+        namespace,
       )
       continue
     }
+    // the count is of hits that passed, so entries core drops do not use up the cap
+    if (valid > MEASURE_HITS_MAX)
+      input.onPluginError?.(
+        plugin,
+        `its checks returned ${valid} hits; only the first ${MEASURE_HITS_MAX} were read.`,
+        namespace,
+      )
     for (const k of kept) push(...k)
   }
 }

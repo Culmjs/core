@@ -455,6 +455,22 @@ test('only the first MEASURE_HITS_MAX hits are read, and the cut is reported wit
   assert.deepEqual(none, [])
 })
 
+test('the cap counts hits that are kept: 300 entries, 150 of them invalid, give 150 hits and no report', () => {
+  const errors: string[] = []
+  const entries = Array.from({ length: 300 }, (_, n) =>
+    n % 2 ? hit({ rule: 'undeclared' }) : hit({ observed: n }),
+  )
+  const f = mine(
+    go(
+      registryWith(() => entries),
+      page(),
+      (p, m) => errors.push(`${p}: ${m}`),
+    ),
+  )
+  assert.equal(f.length, 150)
+  assert.deepEqual(errors, [])
+})
+
 test('a hit whose getter throws is reported, and the plug-in loses all its hits', () => {
   const errors: string[] = []
   const bad = new Proxy(hit(), {

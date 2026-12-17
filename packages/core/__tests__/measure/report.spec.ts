@@ -337,3 +337,34 @@ test("an incomplete entry naming a plug-in makes only that plug-in's findings un
     'unchecked',
   )
 })
+
+test("an incomplete entry's own namespace decides which findings it covers, whatever the registry says now", () => {
+  const r = createRegistry()
+  r.use({
+    name: 'taste-pack',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: { namespace: 'renamed', colors: [], shadows: [] },
+    measure: { rules: { thing: { class: 2 } }, checks: () => [] },
+  })
+  const mine = finding(['a'], 1280, 'taste.thing')
+  const failed: Report['incomplete'] = [
+    {
+      page: 'home',
+      width: 1280,
+      dir: 'ltr',
+      plugin: 'taste-pack',
+      namespace: 'taste',
+      problem: { code: 'MEASUREMENT_INCOMPLETE', message: 'm' },
+    },
+  ]
+  const was = compareReports(
+    report([mine]),
+    report([], undefined, failed),
+    doc([node('a', 'box')]),
+    r,
+  ).was.map(w => w.status)
+  assert.deepEqual(was, ['unchecked'])
+})

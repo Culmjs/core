@@ -99,6 +99,8 @@ export type Report = {
     problem: Problem
     /** set when a plug-in's probe or checks failed: only that plug-in's findings are affected */
     plugin?: string
+    /** the plug-in's `styles.namespace` when it failed; the findings it covers are `<namespace>.…` */
+    namespace?: string
   })[]
   /** requests the bundle could not answer */
   blocked: string[]

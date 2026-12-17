@@ -75,7 +75,7 @@ const layoutOf = (width: number): Layout =>
  * Each earlier finding gets the first status that applies: unchecked (its cell is absent or incomplete in `after`),
  * unobservable (every node of it is gone or hidden at its width), present (same key in `after`), fixed.
  * A plug-in finding (its check has a `.`) is unchecked rather than fixed when the two reports ran different measure plug-ins.
- * An incomplete entry that names a plug-in covers only that plug-in's findings (`<namespace>.`, the namespace read from `registry`, else the name).
+ * An incomplete entry that names a plug-in covers only that plug-in's findings (`<namespace>.`, the namespace the entry itself carries, else the one `registry` holds for it, else the name).
  */
 export function compareReports(
   before: Report,
@@ -90,7 +90,9 @@ export function compareReports(
   const covers = (i: Report['incomplete'][number], f: Finding) =>
     same(i, f) &&
     (i.plugin === undefined ||
-      f.check.startsWith(`${namespace.get(i.plugin) ?? i.plugin}.`))
+      f.check.startsWith(
+        `${i.namespace ?? namespace.get(i.plugin) ?? i.plugin}.`,
+      ))
   const otherPlugins =
     JSON.stringify(before.plugins ?? []) !== JSON.stringify(after.plugins ?? [])
   const shown = new Map<string, Set<string>>()

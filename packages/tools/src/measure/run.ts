@@ -90,6 +90,15 @@ const incomplete = (message: string): Problem => ({
 })
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+/** A probe's first line of trouble: the probe's own timer says it ran past the limit, and Chrome says only "Internal error" for a loop it stopped; any other throw is the probe's own. */
+const probeWhy = (e: unknown) => {
+  const line = why(e).split('\n')[0]!.slice(0, 500)
+  return line === 'Internal error' ||
+    line === `Error: it ran past ${PLUGIN_PROBE_MS} ms`
+    ? `it ran past ${PLUGIN_PROBE_MS} ms`
+    : line
+}
+
 /** The states the profile leaves out: each declared value that is not the initial one. */
 export function skippedStates(doc: SiteDocument, pageId: string): string[] {
   const out: string[] = []
@@ -196,12 +205,15 @@ async function measurePage(
   measured: Report['measured']
   incomplete: Report['incomplete']
   blocked: string[]
+  /** the plug-ins whose probe did not give data on this page */
+  probeFailed?: string[]
 }> {
   const { doc, registry } = i
   const node = doc.pages.find(p => p.id === pageId)
   const revision = i.revision
   // what plug-ins could not do: their probes and their checks
   const pluginIncomplete: Report['incomplete'] = []
+  const probeFailed = new Set<string>()
   const pluginProbe: Record<
     string,
     { layout: LayoutRaw['layout']; width: number; data: unknown }[]
@@ -224,11 +236,12 @@ async function measurePage(
       problems,
       ...(i.fonts ? { fonts: i.fonts } : {}),
       pluginProbe,
-      onPluginError: (plugin, message) =>
+      onPluginError: (plugin, message, namespace) =>
         pluginIncomplete.push({
           page: pageId,
           dir,
           plugin,
+          namespace,
           problem: incomplete(`Plug-in "${plugin}" checks: ${message}`),
         }),
     })
@@ -304,6 +317,19 @@ async function measurePage(
     let left = probeTheme
       ? widths.flatMap(w => probes.map(p => [w, p] as const))
       : []
+    if (!probeTheme)
+      for (const { plugin, namespace } of probes) {
+        probeFailed.add(plugin)
+        pluginIncomplete.push({
+          page: pageId,
+          dir,
+          plugin,
+          namespace,
+          problem: incomplete(
+            `Plug-in "${plugin}" probe: the run measured no theme, so the probe did not run. Measure with the light or dark theme.`,
+          ),
+        })
+      }
     try {
       for (const width of probes.length ? widths : []) {
         if (!probeTheme) break
@@ -311,9 +337,8 @@ async function measurePage(
         await page.setViewport(width, HEIGHT)
         await page.setScheme(probeTheme)
         await page.evaluate(SETTLE)
-        for (const { plugin, measure } of probes) {
+        for (const { plugin, namespace, measure } of probes) {
           left = left.slice(1)
-          const start = Date.now()
           try {
             const json = await page.evaluate<unknown>(
               // called in the evaluation itself, not a microtask, so Chrome's timeout can stop a synchronous loop; sized in the page, so an oversized result never crosses the pipe
@@ -332,34 +357,34 @@ async function measurePage(
               data: JSON.parse(json),
             })
           } catch (e) {
+            probeFailed.add(plugin)
             pluginIncomplete.push({
               page: pageId,
               dir,
               width,
               plugin,
+              namespace,
               problem: incomplete(
-                `Plug-in "${plugin}" probe at ${width}: ${
-                  // Chrome answers a terminated synchronous loop with only "Internal error"
-                  Date.now() - start >= PLUGIN_PROBE_MS
-                    ? `it ran past ${PLUGIN_PROBE_MS} ms`
-                    : why(e).split('\n')[0]!.slice(0, 500)
-                }`,
+                `Plug-in "${plugin}" probe at ${width}: ${probeWhy(e)}`,
               ),
             })
           }
         }
       }
     } catch (e) {
-      for (const [width, { plugin }] of left)
+      for (const [width, { plugin, namespace }] of left) {
+        probeFailed.add(plugin)
         pluginIncomplete.push({
           page: pageId,
           dir,
           width,
           plugin,
+          namespace,
           problem: incomplete(
             `Plug-in "${plugin}" probe at ${width}: the page broke before it ran: ${why(e).split('\n')[0]!.slice(0, 500)}`,
           ),
         })
+      }
     }
     i.onLayouts?.(pageId, dir, layouts)
     return {
@@ -367,6 +392,7 @@ async function measurePage(
       measured,
       incomplete: pluginIncomplete,
       blocked,
+      probeFailed: [...probeFailed],
     }
   } catch (e) {
     return {
@@ -487,6 +513,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       ? deploymentPolicy(compileSite(doc, compileOptions))
       : NO_SCRIPTS
     const per: Parameters<typeof buildReport>[3] = []
+    const probeFailed = new Set<string>()
     for (const page of pages) {
       const one = {
         page,
@@ -514,6 +541,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
           one.measured.push(...r.measured)
           one.incomplete.push(...r.incomplete)
           one.blocked.push(...r.blocked)
+          for (const p of r.probeFailed ?? []) probeFailed.add(p)
         }
       for (const w of asked.filter(w => !Object.hasOwn(LAYOUT, w)))
         one.incomplete.push({
@@ -531,8 +559,10 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       build,
       { ...profile, browser: browser?.version ?? '' },
       per,
+      // a plug-in whose probe gave no data is not listed, so a report without its findings is not compared as if it ran
       input.registry
         .measures()
+        .filter(m => !probeFailed.has(m.plugin))
         .map(m => ({ name: m.plugin, version: m.version })),
     )
   } finally {

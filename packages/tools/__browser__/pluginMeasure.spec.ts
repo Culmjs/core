@@ -74,11 +74,25 @@ const toy = (
   measure: { probe: { code }, rules: { largest: { class: 2 } }, checks },
 })
 // the site's own registry, read afresh so the shared one stays without the toy
-const measureWith = async (plugin: Plugin) => {
+const measureWith = async (
+  plugin: Plugin,
+  over: Partial<MeasureInput> = {},
+  ...more: Plugin[]
+) => {
   const { registry } = await openProject(dir, { cache: false })
-  registry.use(plugin)
-  assert.equal(registry.measures().length, 1)
-  return runMeasure(input({ registry, pages: ['home'] }))
+  for (const p of [plugin, ...more]) registry.use(p)
+  assert.equal(registry.measures().length, 1 + more.length)
+  return runMeasure(input({ registry, pages: ['home'], ...over }))
+}
+// a plug-in with checks and no probe, in another namespace
+const quiet: Plugin = {
+  name: 'quiet',
+  version: 2,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  styles: { namespace: 'quiet', colors: [], shadows: [] },
+  measure: { rules: { none: { class: 2 } }, checks: () => [] },
 }
 const core = (r: Report) => r.findings.filter(f => !f.check.includes('.'))
 
@@ -145,8 +159,68 @@ for (const [what, code, why] of [
     for (const i of r.incomplete) {
       assert.match(i.problem.message, /^Plug-in "toy" probe at \d+: /)
       assert.ok(i.problem.message.includes(why), i.problem.message)
+      assert.equal(i.namespace, 'toy')
     }
   })
+
+test('a plug-in whose probe failed is left out of the report plug-ins; one with no probe, or whose probe ran, is listed', async () => {
+  const failed = await measureWith(
+    toy(`() => { throw new Error('probe broke') }`),
+    {},
+    quiet,
+  )
+  assert.deepEqual(failed.plugins, [{ name: 'quiet', version: 2 }])
+  assert.equal(failed.incomplete.length, 3, JSON.stringify(failed.incomplete))
+  const ran = await measureWith(toy(SIZES), {}, quiet)
+  assert.deepEqual(ran.plugins, [
+    { name: 'toy', version: 1 },
+    { name: 'quiet', version: 2 },
+  ])
+})
+
+test('with no theme to run the probe in, each plug-in with a probe is incomplete, and one with none is not', async () => {
+  const r = await measureWith(toy(SIZES), { themes: [] }, quiet)
+  assert.deepEqual(r.incomplete, [
+    {
+      page: 'home',
+      dir: 'ltr',
+      plugin: 'toy',
+      namespace: 'toy',
+      problem: {
+        code: 'MEASUREMENT_INCOMPLETE',
+        message:
+          'Plug-in "toy" probe: the run measured no theme, so the probe did not run. Measure with the light or dark theme.',
+      },
+    },
+  ])
+  assert.deepEqual(r.plugins, [{ name: 'quiet', version: 2 }])
+})
+
+test('a probe that throws after 2000 ms is labelled as its own throw, not as running past the limit', async () => {
+  // the page's answer to a probe comes late, as a slow machine would give it
+  const slow: Browser = new Proxy(browser, {
+    get: (b, k) =>
+      k === 'newPage'
+        ? async () =>
+            new Proxy(await b.newPage(), {
+              get: (p, k2) =>
+                k2 === 'evaluate'
+                  ? async (code: string, ...rest: unknown[]) => {
+                      if (!code.includes('ran past'))
+                        return p.evaluate(code, ...(rest as []))
+                      await new Promise(r => setTimeout(r, 2100))
+                      throw new Error('probe broke')
+                    }
+                  : Reflect.get(p, k2),
+            })
+        : Reflect.get(b, k),
+  })
+  const r = await measureWith(toy(SIZES), { browser: slow, widths: [1280] })
+  assert.deepEqual(
+    r.incomplete.map(i => i.problem.message),
+    ['Plug-in "toy" probe at 1280: probe broke'],
+  )
+})
 
 test('checks that throw make the page and direction incomplete, naming the plug-in', async () => {
   const r = await measureWith(
@@ -160,6 +234,7 @@ test('checks that throw make the page and direction incomplete, naming the plug-
       page: 'home',
       dir: 'ltr',
       plugin: 'toy',
+      namespace: 'toy',
       problem: {
         code: 'MEASUREMENT_INCOMPLETE',
         message: 'Plug-in "toy" checks: checks broke',
