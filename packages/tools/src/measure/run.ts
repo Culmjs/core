@@ -81,6 +81,8 @@ const ORIGIN = 'https://site.culm.invalid'
 const HEIGHT = 900
 const LOAD_MS = 15000
 const FONTS_MS = 5000
+const PLUGIN_PROBE_MS = 2000
+const PLUGIN_PROBE_BYTES = 524288
 
 const incomplete = (message: string): Problem => ({
   code: 'MEASUREMENT_INCOMPLETE',
@@ -198,6 +200,12 @@ async function measurePage(
   const { doc, registry } = i
   const node = doc.pages.find(p => p.id === pageId)
   const revision = i.revision
+  // what plug-ins could not do: their probes and their checks
+  const pluginIncomplete: Report['incomplete'] = []
+  const pluginProbe: Record<
+    string,
+    { layout: LayoutRaw['layout']; width: number; data: unknown }[]
+  > = {}
   const checks = (
     problems: Problem[],
     layouts: LayoutRaw[],
@@ -215,7 +223,16 @@ async function measurePage(
       loaded,
       problems,
       ...(i.fonts ? { fonts: i.fonts } : {}),
+      pluginProbe,
+      onPluginError: (plugin, message) =>
+        pluginIncomplete.push({
+          page: pageId,
+          dir,
+          plugin,
+          problem: incomplete(`Plug-in "${plugin}" checks: ${message}`),
+        }),
     })
+  const probes = registry.measures().filter(m => m.measure.probe)
 
   const compiled = compilePage(doc, pageId, {
     ...compileOptions,
@@ -237,6 +254,7 @@ async function measurePage(
             `Page "${pageId}" could not be compiled, so it was not measured.`,
           ),
         },
+        ...pluginIncomplete,
       ],
       blocked: [],
     }
@@ -258,9 +276,9 @@ async function measurePage(
       throw new Error(
         `the page did not load: ${went.problem ?? 'no reason given'}`,
       )
+    const probeTheme = themes.includes('light') ? 'light' : themes[0]
     for (const width of widths) {
       await page.setViewport(width, HEIGHT)
-      const probeTheme = themes.includes('light') ? 'light' : themes[0]
       if (probeTheme) {
         await page.setScheme(probeTheme)
         await page.evaluate(SETTLE)
@@ -279,13 +297,76 @@ async function measurePage(
         measured.push({ page: pageId, width, theme, dir })
       }
     }
+    // core's numbers are taken before any plug-in probe runs, so a probe that changes the page, or asks for something, cannot change them
     loaded.assets = page.blocked.length === 0 && missing.n === 0
+    const blocked = [...page.blocked]
+    // the plug-in probes not yet run when the page broke; core's numbers above are kept whatever happens here
+    let left = probeTheme
+      ? widths.flatMap(w => probes.map(p => [w, p] as const))
+      : []
+    try {
+      for (const width of probes.length ? widths : []) {
+        if (!probeTheme) break
+        const layout = LAYOUT[width as keyof typeof LAYOUT]
+        await page.setViewport(width, HEIGHT)
+        await page.setScheme(probeTheme)
+        await page.evaluate(SETTLE)
+        for (const { plugin, measure } of probes) {
+          left = left.slice(1)
+          const start = Date.now()
+          try {
+            const json = await page.evaluate<unknown>(
+              // called in the evaluation itself, not a microtask, so Chrome's timeout can stop a synchronous loop; sized in the page, so an oversized result never crosses the pipe
+              `Promise.race([new Promise(ok=>ok((${measure.probe!.code}\n)(document, window, ${JSON.stringify({ width, layout })}))).then(v=>{const s=JSON.stringify(v);return typeof s!=='string'?0:new TextEncoder().encode(s).length>${PLUGIN_PROBE_BYTES}?null:s}), new Promise((_,no)=>setTimeout(()=>no(new Error('it ran past ${PLUGIN_PROBE_MS} ms')), ${PLUGIN_PROBE_MS}))])`,
+              { timeout: PLUGIN_PROBE_MS },
+            )
+            if (json === null)
+              throw new Error(
+                `its result is over ${PLUGIN_PROBE_BYTES} bytes as JSON`,
+              )
+            if (typeof json !== 'string')
+              throw new Error('it did not return JSON')
+            ;(pluginProbe[plugin] ??= []).push({
+              layout,
+              width,
+              data: JSON.parse(json),
+            })
+          } catch (e) {
+            pluginIncomplete.push({
+              page: pageId,
+              dir,
+              width,
+              plugin,
+              problem: incomplete(
+                `Plug-in "${plugin}" probe at ${width}: ${
+                  // Chrome answers a terminated synchronous loop with only "Internal error"
+                  Date.now() - start >= PLUGIN_PROBE_MS
+                    ? `it ran past ${PLUGIN_PROBE_MS} ms`
+                    : why(e).split('\n')[0]!.slice(0, 500)
+                }`,
+              ),
+            })
+          }
+        }
+      }
+    } catch (e) {
+      for (const [width, { plugin }] of left)
+        pluginIncomplete.push({
+          page: pageId,
+          dir,
+          width,
+          plugin,
+          problem: incomplete(
+            `Plug-in "${plugin}" probe at ${width}: the page broke before it ran: ${why(e).split('\n')[0]!.slice(0, 500)}`,
+          ),
+        })
+    }
     i.onLayouts?.(pageId, dir, layouts)
     return {
       findings: checks(compiled.problems, layouts, contrast, loaded),
       measured,
-      incomplete: [],
-      blocked: [...page.blocked],
+      incomplete: pluginIncomplete,
+      blocked,
     }
   } catch (e) {
     return {
@@ -299,6 +380,7 @@ async function measurePage(
             `Page "${pageId}" could not be measured: ${why(e)}`,
           ),
         },
+        ...pluginIncomplete,
       ],
       blocked: page ? [...page.blocked] : [],
     }
@@ -449,6 +531,9 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       build,
       { ...profile, browser: browser?.version ?? '' },
       per,
+      input.registry
+        .measures()
+        .map(m => ({ name: m.plugin, version: m.version })),
     )
   } finally {
     if (own) await browser!.close()

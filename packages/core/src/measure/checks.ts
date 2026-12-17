@@ -1,5 +1,6 @@
 import type {
   CheckId,
+  Color,
   FontRef,
   Layout,
   Node,
@@ -13,8 +14,9 @@ import { orderedChildren, walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import { isAsInserted } from '../registry/block.ts'
-import type { Registry } from '../registry/index.ts'
-import { docDesign } from './designDoc.ts'
+import { MEASURE_HITS_MAX } from '../registry/limits.ts'
+import type { PluginCheckInput, Registry } from '../registry/index.ts'
+import { docDesign, resolveColour, withPluginStyles } from './designDoc.ts'
 import { SAFE_ID, domId } from '../compile/elementsBase.ts'
 import { triggerTargets } from '../compile/elements.ts'
 import { rendersButton } from '../compile/elementsText.ts'
@@ -237,7 +239,25 @@ type Input = {
   fonts?: SiteFonts
   /** the page's compile problems: each becomes one class 1 finding, check 'invalid' */
   problems?: Problem[]
+  /** each plug-in's probe output for this page, per measured width, by plug-in name */
+  pluginProbe?: Record<
+    string,
+    { layout: Layout; width: number; data: unknown }[]
+  >
+  /** called when a plug-in's `checks` throws or returns something that is not a list; its hits are lost, the rest of the findings stand */
+  onPluginError?: (plugin: string, message: string) => void
 }
+
+// What `found` hands a plug-in is a projection of Finding: this fails to compile when the two drift apart.
+export type FoundMatchesFinding = Assert<
+  Pick<
+    Finding,
+    'check' | 'nodes' | 'width' | 'theme' | 'class'
+  > extends PluginCheckInput['found'][number]
+    ? true
+    : false
+>
+type Assert<T extends true> = T
 
 /**
  * The design checks over one page in one direction (one call, its three layouts). The outline gives the structure; `root` is read only for
@@ -267,7 +287,7 @@ export function runChecks(input: Input): Finding[] {
   const sections = kids.get(root.id) ?? []
 
   const push = (
-    check: CheckId,
+    check: string,
     cls: 1 | 2 | 3,
     cell: { width: number; theme: 'light' | 'dark' },
     nodes: string[],
@@ -275,7 +295,7 @@ export function runChecks(input: Input): Finding[] {
     expected: string,
     message: string,
     cause?: string,
-    fix = FIX[check],
+    fix = FIX[check as CheckId],
   ) =>
     out.push({
       page,
@@ -1378,8 +1398,126 @@ export function runChecks(input: Input): Finding[] {
       !out.some(f => f.check === 'header-edge' && f.nodes[0] === h.nodes[0])
     )
       pushDoc(h)
+  pluginChecks(input, trees, out, push)
   allowByPlugin(out, trees, input.registry)
   return out
+}
+
+const shortText = (v: unknown, max: number): v is string =>
+  typeof v === 'string' && v.length <= max
+
+/**
+ * Runs each plug-in's `checks` and pushes the hits that survive: its rule is declared, its nodes are ids of the trees (at most 50), its width is one
+ * the profile measures, its theme is light or dark, `observed` is a finite number or short text. `message` and `expected` are cut, not refused.
+ * A plug-in that throws (in `checks` or in a hit's getter) or returns no list loses its hits, and `onPluginError` hears of it; the others still run.
+ * Only the first MEASURE_HITS_MAX hits are read, and a longer list is reported too.
+ */
+function pluginChecks(
+  input: Input,
+  trees: Node[],
+  out: Finding[],
+  push: (
+    check: string,
+    cls: 1 | 2 | 3,
+    cell: { width: number; theme: 'light' | 'dark' },
+    nodes: string[],
+    observed: number | string,
+    expected: string,
+    message: string,
+    cause?: string,
+    fix?: string,
+  ) => unknown,
+) {
+  const { registry, doc, page, dir } = input
+  const measures = registry.measures()
+  if (!measures.length) return
+  const ids = new Set<string>()
+  for (const t of trees) walk(t, n => ids.add(n.id))
+  const widths = Object.values(WIDTH_OF)
+  // the styled document, so a plug-in's own colour ids resolve as they do for core's design checks
+  const styled = withPluginStyles(doc, registry)
+  // core's findings only: one plug-in does not see another's
+  const found = out.map(({ check, nodes, width, theme, class: cls }) => ({
+    check,
+    nodes: [...nodes],
+    width,
+    theme,
+    class: cls,
+  }))
+  for (const { plugin, namespace, measure } of measures) {
+    // kept apart and pushed only when every hit was read: a getter that throws loses the plug-in's hits, as a throwing checks does
+    const kept: Parameters<typeof push>[] = []
+    try {
+      const hits: unknown = measure.checks({
+        page,
+        dir,
+        doc: structuredClone(doc),
+        trees: structuredClone(trees),
+        look: structuredClone(doc.look),
+        colour: (c: Color, theme) =>
+          theme === 'light' || theme === 'dark'
+            ? resolveColour(c, styled, theme)
+            : null,
+        probe: input.pluginProbe?.[plugin] ?? [],
+        found: structuredClone(found),
+      })
+      if (!Array.isArray(hits)) {
+        input.onPluginError?.(plugin, 'its checks did not return a list.')
+        continue
+      }
+      if (hits.length > MEASURE_HITS_MAX)
+        input.onPluginError?.(
+          plugin,
+          `its checks returned ${hits.length} hits; only the first ${MEASURE_HITS_MAX} were read.`,
+        )
+      for (const h of hits.slice(0, MEASURE_HITS_MAX) as unknown[]) {
+        if (typeof h !== 'object' || h === null) continue
+        const { rule, nodes, width, theme, observed, expected, message } =
+          h as Record<string, unknown>
+        const declared =
+          typeof rule === 'string' && Object.hasOwn(measure.rules, rule)
+            ? measure.rules[rule]
+            : undefined
+        if (!declared) continue
+        if (
+          !Array.isArray(nodes) ||
+          nodes.length > 50 ||
+          !nodes.every(n => typeof n === 'string' && ids.has(n))
+        )
+          continue
+        const w = width === undefined ? WIDTH_OF.desktop : width
+        if (typeof w !== 'number' || !widths.includes(w)) continue
+        const t = theme === undefined ? 'light' : theme
+        if (t !== 'light' && t !== 'dark') continue
+        if (
+          !(typeof observed === 'number'
+            ? Number.isFinite(observed)
+            : shortText(observed, 200)) ||
+          typeof expected !== 'string' ||
+          typeof message !== 'string'
+        )
+          continue
+        kept.push([
+          `${namespace}.${rule as string}`,
+          declared.class,
+          { width: w, theme: t },
+          [...(nodes as string[])],
+          observed as number | string,
+          expected.slice(0, 200),
+          message.slice(0, 500),
+          undefined,
+          declared.fix,
+        ])
+      }
+    } catch (e) {
+      input.onPluginError?.(
+        plugin,
+        (e instanceof Error ? e.message : String(e)).slice(0, 500),
+      )
+      continue
+    }
+    for (const k of kept) push(...k)
+  }
 }
 
 /**

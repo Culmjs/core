@@ -77,6 +77,7 @@ export function measureReply(
     incomplete: r.incomplete,
     blocked: [...new Set(r.blocked.map(b => `${ASKED}${short(b, 100)}`))],
     skipped: r.skipped,
+    ...(r.plugins ? { plugins: r.plugins } : {}),
   }
   const all = (findings: CompactFinding[], more: object = {}) => {
     // rows an exception covers are reported and not failures: counted apart, and only when there are some

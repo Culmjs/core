@@ -30,6 +30,8 @@ const PUBLIC_NAMES = [
   'LOOK_FAMILIES',
   'MAX_DEPTH',
   'MAX_NODES',
+  'MEASURE_HITS_MAX',
+  'MEASURE_PROBE_MAX',
   'MEASURE_PROFILE',
   'MigrationError',
   'OPEN_SCRIPT',

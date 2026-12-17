@@ -219,3 +219,9 @@ test('a cell no exception covers is never folded into a row an exception allows,
     assert.deepEqual(rows.find(r => !r.allowedBy)?.at, ['1280 dark'])
   }
 })
+
+test('the reply carries the report plugins when there are some, and no plugins key otherwise', () => {
+  const plugins = [{ name: 'taste', version: 2 }]
+  assert.deepEqual(measureReply({ ...report(all), plugins }).plugins, plugins)
+  assert.equal('plugins' in measureReply(report(all)), false)
+})
