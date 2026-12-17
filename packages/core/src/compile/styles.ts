@@ -1195,29 +1195,48 @@ export function prepareStyles(
     css += rules('base', c => `.${c}`)
     // A menu's current layer styles its current link, the one place a menu renders aria-current.
     // A Form field's wrapper is never focused itself: its focus layer applies while the control inside has focus.
-    for (const [v, tail] of STATE_SEL)
-      css += rules(v, (c, k, pressed) =>
-        v === 'current' && k === 'menu'
-          ? // the link rule `.c a{color:inherit}` weighs (0,1,1): the current layer must weigh more, not follow it
-            `.${c} a[aria-current="page"]`
-          : v === 'current' && pressed
-            ? `.${c}${PRESSED_SEL}`
-            : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
-              (v === 'checked' || v === 'invalid') &&
-                (k === 'field-row' || k === 'field-group')
-              ? `.${c}:where(:has(input${tail.slice(7, -1)}))`
-              : // a text field's label is never invalid itself: its control inside is
-                v === 'invalid' && k === 'field'
-                ? `.${c}:where(:has(:user-invalid))`
-                : v === 'focus' && FIELD_WRAPS.has(k)
-                  ? `.${c}:where(:focus-within)`
-                  : `.${c}${tail}`,
+    const tails = new Map(STATE_SEL)
+    const stateSel = (
+      v: Variant,
+      c: string,
+      k: CompileKind,
+      pressed?: boolean,
+    ) =>
+      v === 'current' && k === 'menu'
+        ? // the link rule `.c a{color:inherit}` weighs (0,1,1): the current layer must weigh more, not follow it
+          `.${c} a[aria-current="page"]`
+        : v === 'current' && pressed
+          ? `.${c}${PRESSED_SEL}`
+          : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
+            (v === 'checked' || v === 'invalid') &&
+              (k === 'field-row' || k === 'field-group')
+            ? `.${c}:where(:has(input${tails.get(v)!.slice(7, -1)}))`
+            : // a text field's label is never invalid itself: its control inside is
+              v === 'invalid' && k === 'field'
+              ? `.${c}:where(:has(:user-invalid))`
+              : v === 'focus' && FIELD_WRAPS.has(k)
+                ? `.${c}:where(:focus-within)`
+                : `.${c}${tails.get(v)}`
+    for (const [v] of STATE_SEL)
+      css += rules(v, (c, k, p) => stateSel(v, c, k, p))
+    // A layer for the dark scheme: the saved scheme's selector, then the system's under its media query.
+    const darkRules = (
+      v: Variant,
+      tail: (c: string, k: CompileKind) => string,
+    ) => {
+      const saved = rules(
+        v,
+        (c, k) => `:where(.s-site.s-scheme-dark) ${tail(c, k)}`,
       )
-    const dark = rules('dark', c => `:where(.s-site.s-scheme-dark) .${c}`)
-    if (dark)
-      css +=
-        dark +
-        `@media (prefers-color-scheme: dark){${rules('dark', c => `:where(.s-site.s-scheme-auto) .${c}`)}}`
+      return saved
+        ? saved +
+            `@media (prefers-color-scheme: dark){${rules(v, (c, k) => `:where(.s-site.s-scheme-auto) ${tail(c, k)}`)}}`
+        : ''
+    }
+    css += darkRules('dark', c => `.${c}`)
+    // After `dark`, hover then focus, with the state selectors of the light layers: a property `dark` sets can still change on hover or focus.
+    css += darkRules('darkHover', (c, k) => stateSel('hover', c, k))
+    css += darkRules('darkFocus', (c, k) => stateSel('focus', c, k))
     if (codeColors.size) {
       const all = [...codeColors.values()]
       css += all

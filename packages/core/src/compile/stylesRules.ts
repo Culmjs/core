@@ -60,6 +60,8 @@ export const VARIANTS = [
   'checked',
   'invalid',
   'dark',
+  'darkHover',
+  'darkFocus',
   'phone',
 ] as const
 export type Variant = (typeof VARIANTS)[number]
@@ -90,7 +92,8 @@ export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'phone' ||
   v === 'hover' ||
   v === 'dark' ||
-  spec.states.includes(v)
+  v === 'darkHover' ||
+  spec.states.includes(v === 'darkFocus' ? 'focus' : v)
 
 /** More rules for a class, besides its own; `key` puts what they depend on in the dedup key. `base` follows the class's base rule, `when` sits after the state layers. */
 export type Extra = {

@@ -1568,6 +1568,7 @@ const UNIVERSAL: readonly Exclude<keyof Style, 'when'>[] = [
   'phone',
   'hover',
   'dark',
+  'darkHover',
 ]
 
 /** Names every site style a clean declaration points at that `styles` does not have. */
@@ -1670,7 +1671,11 @@ export function checkStyle(
   for (const st of STATES) {
     const d = s[st]
     if (d === undefined) continue
-    if (!UNIVERSAL.includes(st) && !spec.states.includes(st)) {
+    // darkFocus goes with the focus layer: a kind that cannot take focus has nothing for it to restyle
+    if (
+      !UNIVERSAL.includes(st) &&
+      !spec.states.includes(st === 'darkFocus' ? 'focus' : st)
+    ) {
       problems.push(`style.${st} does not apply to ${kind}`)
       continue
     }

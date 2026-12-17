@@ -14,6 +14,8 @@ export const STATES: readonly Exclude<keyof Style, 'when'>[] = Object.freeze([
   'checked',
   'invalid',
   'dark',
+  'darkHover',
+  'darkFocus',
 ] as const)
 
 /** Every declaration a style holds: its layers, then the layers that react to a state. */

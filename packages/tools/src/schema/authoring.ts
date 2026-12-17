@@ -29,7 +29,7 @@ const declaration = (properties: Schema): Schema => ({
   required: Object.keys(properties),
   additionalProperties: false,
 })
-const STYLE_LAYERS = ['base', 'tablet', 'phone', 'hover', 'dark']
+const STYLE_LAYERS = ['base', 'tablet', 'phone', 'hover', 'dark', 'darkHover']
 const ID = '^[a-z0-9]{1,20}$'
 
 export const shaderSchema = (folder: boolean): Schema => {
@@ -471,7 +471,13 @@ const declDef = (spec: KindSpec): Schema => ({
 
 function kindDef(kind: string, spec: KindSpec): Schema {
   const decl = ref(`decl.${kind}`)
-  const layers = [...new Set([...STYLE_LAYERS, ...spec.states])]
+  const layers = [
+    ...new Set([
+      ...STYLE_LAYERS,
+      ...spec.states,
+      ...(spec.states.includes('focus') ? ['darkFocus'] : []),
+    ]),
+  ]
   return {
     description: spec.label,
     type: 'object',

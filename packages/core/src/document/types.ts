@@ -472,6 +472,10 @@ export type Style = {
   checked?: Decl
   invalid?: Decl
   dark?: Decl
+  /** The hover layer in the dark scheme: it comes after `dark`, so a property `dark` sets can still change on hover. */
+  darkHover?: Decl
+  /** The focus layer in the dark scheme, after `darkHover`. */
+  darkFocus?: Decl
 }
 
 /** The named layers of a style: everything but `when`. */

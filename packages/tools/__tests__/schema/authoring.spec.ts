@@ -519,6 +519,33 @@ test('outline is a style of a button, an icon and a field, in its two forms', ()
       )
 })
 
+test('darkHover is a style layer of every kind and darkFocus of the kinds that take focus, with the decls of the light layer', () => {
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<string, { properties: { style: { properties: object } } }>
+  }
+  const layers = (kind: string) =>
+    Object.keys(schema.$defs[`kind.${kind}`]!.properties.style.properties)
+  for (const kind of ['box', 'text', 'button', 'icon', 'field'])
+    assert.ok(layers(kind).includes('darkHover'), kind)
+  for (const kind of ['button', 'icon', 'field'])
+    assert.ok(layers(kind).includes('darkFocus'), kind)
+  for (const kind of ['box', 'text', 'image', 'menu'])
+    assert.ok(!layers(kind).includes('darkFocus'), kind)
+  const ok = check(createRegistry())
+  const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }
+  assert.ok(
+    ok(page({ kind: 'button', style: { darkHover: ring, darkFocus: ring } }))
+      .ok,
+  )
+  for (const layer of ['darkHover', 'darkFocus'])
+    assert.ok(
+      ok(
+        page({ kind: 'button', style: { [layer]: { opacity: 7 } } }),
+      ).errors.some(e => e.instancePath === `/root/style/${layer}/opacity`),
+      layer,
+    )
+})
+
 test('a bad style value, look, repeat or trigger fails at its path', () => {
   const ok = check(createRegistry())
   const bad: [unknown, string][] = [

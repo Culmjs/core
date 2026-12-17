@@ -66,6 +66,8 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 
 A `button`, `icon` or `field` takes `outline` on a surface as on a site, and draws the same rule. The guard applies too: `outline: "none"` is refused, at that `outline` and in the same words, unless the node's own `focus` layer sets a `shadow`, a `border` or an `outline` object. A surface checks each operation, so set the focus replacement before `none`: taking the replacement away while `none` is set is refused. The text `describeSurface` writes does not teach `outline`.
 
+`darkHover` and `darkFocus` are style layers on a surface as on a site, validated and drawn the same way (`darkHover` on every kind, `darkFocus` on a `button`, `icon` or `field`, refused elsewhere as `style.darkFocus does not apply to <kind>`). The text `describeSurface` writes does not teach them.
+
 ## Refusals
 
 | Case                                                                                                                       | Code                                |
