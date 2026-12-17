@@ -368,3 +368,50 @@ test("an incomplete entry's own namespace decides which findings it covers, what
   ).was.map(w => w.status)
   assert.deepEqual(was, ['unchecked'])
 })
+
+test("one plug-in's failure marks only its own findings unchecked when both reports list the same plug-ins", () => {
+  const r = createRegistry()
+  for (const [name, namespace] of [
+    ['a-pack', 'aa'],
+    ['b-pack', 'bb'],
+  ] as const)
+    r.use({
+      name,
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'declarative',
+      styles: { namespace, colors: [], shadows: [] },
+      measure: { rules: { thing: { class: 2 } }, checks: () => [] },
+    })
+  const plugins = [
+    { name: 'a-pack', version: 1 },
+    { name: 'b-pack', version: 1 },
+  ]
+  const failed: Report['incomplete'] = [
+    {
+      page: 'home',
+      width: 1280,
+      dir: 'ltr',
+      plugin: 'a-pack',
+      namespace: 'aa',
+      problem: { code: 'MEASUREMENT_INCOMPLETE', message: 'm' },
+    },
+  ]
+  const was = compareReports(
+    {
+      ...report([
+        finding(['a'], 1280, 'aa.thing'),
+        finding(['a'], 1280, 'bb.thing'),
+      ]),
+      plugins,
+    },
+    { ...report([], undefined, failed), plugins },
+    doc([node('a', 'box')]),
+    r,
+  ).was.map(w => [w.finding.check, w.status])
+  assert.deepEqual(was, [
+    ['aa.thing', 'unchecked'],
+    ['bb.thing', 'fixed'],
+  ])
+})

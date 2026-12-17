@@ -163,14 +163,18 @@ for (const [what, code, why] of [
     }
   })
 
-test('a plug-in whose probe failed is left out of the report plug-ins; one with no probe, or whose probe ran, is listed', async () => {
+test('a plug-in whose probe failed is still listed in the report plug-ins, with its incomplete entries', async () => {
   const failed = await measureWith(
     toy(`() => { throw new Error('probe broke') }`),
     {},
     quiet,
   )
-  assert.deepEqual(failed.plugins, [{ name: 'quiet', version: 2 }])
+  assert.deepEqual(failed.plugins, [
+    { name: 'toy', version: 1 },
+    { name: 'quiet', version: 2 },
+  ])
   assert.equal(failed.incomplete.length, 3, JSON.stringify(failed.incomplete))
+  assert.ok(failed.incomplete.every(i => i.plugin === 'toy'))
   const ran = await measureWith(toy(SIZES), {}, quiet)
   assert.deepEqual(ran.plugins, [
     { name: 'toy', version: 1 },
@@ -178,7 +182,7 @@ test('a plug-in whose probe failed is left out of the report plug-ins; one with 
   ])
 })
 
-test('with no theme to run the probe in, each plug-in with a probe is incomplete, and one with none is not', async () => {
+test('with no theme to run the probe in, each plug-in with a probe is incomplete and all are still listed', async () => {
   const r = await measureWith(toy(SIZES), { themes: [] }, quiet)
   assert.deepEqual(r.incomplete, [
     {
@@ -193,10 +197,13 @@ test('with no theme to run the probe in, each plug-in with a probe is incomplete
       },
     },
   ])
-  assert.deepEqual(r.plugins, [{ name: 'quiet', version: 2 }])
+  assert.deepEqual(r.plugins, [
+    { name: 'toy', version: 1 },
+    { name: 'quiet', version: 2 },
+  ])
 })
 
-test('a probe that throws after 2000 ms is labelled as its own throw, not as running past the limit', async () => {
+test('a probe that threw in time, whose answer reaches the runner after 2000 ms, is labelled as its own throw, not as running past the limit', async () => {
   // the page's answer to a probe comes late, as a slow machine would give it
   const slow: Browser = new Proxy(browser, {
     get: (b, k) =>
@@ -265,12 +272,39 @@ test('a probe whose text ends in a line comment still runs', async () => {
 })
 
 test("a probe that breaks the page keeps core's results, and the probes left are incomplete", async () => {
-  // returns at once, then hangs the page for good, so the next width cannot be set
+  // returns at once, then hangs the page for good, so the next width cannot be set; the driver would wait 60 s for that answer, the wrapper gives up after 2 s with the driver's own words
+  const hung: Browser = new Proxy(browser, {
+    get: (b, k) =>
+      k === 'newPage'
+        ? async () =>
+            new Proxy(await b.newPage(), {
+              get: (p, k2) =>
+                k2 === 'setViewport'
+                  ? (...a: Parameters<typeof p.setViewport>) =>
+                      Promise.race([
+                        p.setViewport(...a),
+                        new Promise<never>((_, no) =>
+                          setTimeout(
+                            () =>
+                              no(
+                                new Error(
+                                  'Emulation.setDeviceMetricsOverride did not answer within 2000 ms',
+                                ),
+                              ),
+                            2000,
+                          ),
+                        ),
+                      ])
+                  : Reflect.get(p, k2),
+            })
+        : Reflect.get(b, k),
+  })
   const r = await measureWith(
     toy(
       `(doc, win) => { win.setTimeout(() => { while (true) {} }, 0); return [] }`,
       () => [],
     ),
+    { browser: hung },
   )
   assert.deepEqual(core(r), core(home))
   assert.deepEqual(r.measured, home.measured)
@@ -279,5 +313,6 @@ test("a probe that breaks the page keeps core's results, and the probes left are
   for (const i of r.incomplete) {
     assert.equal(i.plugin, 'toy')
     assert.match(i.problem.message, /^Plug-in "toy" probe at \d+: /)
+    assert.match(i.problem.message, /the page broke before it ran: /)
   }
 })

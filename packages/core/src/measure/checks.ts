@@ -1521,7 +1521,7 @@ function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
     if (valid > MEASURE_HITS_MAX)
       input.onPluginError?.(
         plugin,
-        `its checks returned ${valid} hits; only the first ${MEASURE_HITS_MAX} were read.`,
+        `its checks returned ${valid} hits; only the first ${MEASURE_HITS_MAX} were kept.`,
         namespace,
       )
     for (const k of kept) push(...k)

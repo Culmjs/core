@@ -430,7 +430,7 @@ test('colour in dark gives the dark scheme values: the look, a style with and wi
   assert.equal(got['hex-dark'], '#123456')
 })
 
-test('only the first MEASURE_HITS_MAX hits are read, and the cut is reported with the count', () => {
+test('only the first MEASURE_HITS_MAX hits are kept, and the cut is reported with the count', () => {
   const errors: string[] = []
   const many = Array.from({ length: MEASURE_HITS_MAX + 5 }, (_, n) =>
     hit({ observed: n }),
@@ -444,7 +444,7 @@ test('only the first MEASURE_HITS_MAX hits are read, and the cut is reported wit
   )
   assert.equal(f.length, MEASURE_HITS_MAX)
   assert.deepEqual(errors, [
-    `taste: its checks returned ${MEASURE_HITS_MAX + 5} hits; only the first ${MEASURE_HITS_MAX} were read.`,
+    `taste: its checks returned ${MEASURE_HITS_MAX + 5} hits; only the first ${MEASURE_HITS_MAX} were kept.`,
   ])
   const none: string[] = []
   go(

@@ -205,15 +205,12 @@ async function measurePage(
   measured: Report['measured']
   incomplete: Report['incomplete']
   blocked: string[]
-  /** the plug-ins whose probe did not give data on this page */
-  probeFailed?: string[]
 }> {
   const { doc, registry } = i
   const node = doc.pages.find(p => p.id === pageId)
   const revision = i.revision
   // what plug-ins could not do: their probes and their checks
   const pluginIncomplete: Report['incomplete'] = []
-  const probeFailed = new Set<string>()
   const pluginProbe: Record<
     string,
     { layout: LayoutRaw['layout']; width: number; data: unknown }[]
@@ -319,7 +316,6 @@ async function measurePage(
       : []
     if (!probeTheme)
       for (const { plugin, namespace } of probes) {
-        probeFailed.add(plugin)
         pluginIncomplete.push({
           page: pageId,
           dir,
@@ -357,7 +353,6 @@ async function measurePage(
               data: JSON.parse(json),
             })
           } catch (e) {
-            probeFailed.add(plugin)
             pluginIncomplete.push({
               page: pageId,
               dir,
@@ -373,7 +368,6 @@ async function measurePage(
       }
     } catch (e) {
       for (const [width, { plugin, namespace }] of left) {
-        probeFailed.add(plugin)
         pluginIncomplete.push({
           page: pageId,
           dir,
@@ -392,7 +386,6 @@ async function measurePage(
       measured,
       incomplete: pluginIncomplete,
       blocked,
-      probeFailed: [...probeFailed],
     }
   } catch (e) {
     return {
@@ -513,7 +506,6 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       ? deploymentPolicy(compileSite(doc, compileOptions))
       : NO_SCRIPTS
     const per: Parameters<typeof buildReport>[3] = []
-    const probeFailed = new Set<string>()
     for (const page of pages) {
       const one = {
         page,
@@ -541,7 +533,6 @@ async function measureAll(input: MeasureInput): Promise<Report> {
           one.measured.push(...r.measured)
           one.incomplete.push(...r.incomplete)
           one.blocked.push(...r.blocked)
-          for (const p of r.probeFailed ?? []) probeFailed.add(p)
         }
       for (const w of asked.filter(w => !Object.hasOwn(LAYOUT, w)))
         one.incomplete.push({
@@ -559,10 +550,8 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       build,
       { ...profile, browser: browser?.version ?? '' },
       per,
-      // a plug-in whose probe gave no data is not listed, so a report without its findings is not compared as if it ran
       input.registry
         .measures()
-        .filter(m => !probeFailed.has(m.plugin))
         .map(m => ({ name: m.plugin, version: m.version })),
     )
   } finally {
