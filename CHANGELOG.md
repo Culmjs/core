@@ -4,6 +4,25 @@ All notable changes to the published packages (`@culmjs/core`, `@culmjs/tools`, 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while the version is `0.0.x`, any release may change the public API, and every such change is listed under **Changed** or **Removed**.
 
+## [0.0.1-beta.10] - Unreleased
+
+A release that lets a host word the page title itself, lets a page in one language hold words in another, and lets a form with a submit trigger post.
+
+### Added
+
+- **A host can set the page's `<title>`.** `CompileOptions.title` is plain text of 1 to 200 characters with no control characters (none of U+0000 to U+001F or U+007F). The page then writes `<title>` with that text, escaped, in place of `<page title> · <site name>`, in every mode, so a home page can be titled with the site's name alone. Without `title` the title is written as before. A `title` that is empty, longer than 200 characters, holds a control character or is not text is refused at `title` as `INVALID_DOCUMENT` with `title must be plain text of 1 to 200 characters.`, as a bad `head` tag is. `compileSite` passes it to every page it compiles, so a host that wants a title for each page compiles each page itself. `culm.json` takes no `title`. `buildIdentity` hashes only the options its caller passes in its last argument, so a host that compiles pages itself and wants the build identity to follow its title passes `{ title }` there.
+
+- **A text can set its own direction.** A `text` node takes `props.dir`: `auto`, `ltr` or `rtl`, written as the element's `dir` attribute. `auto` takes the direction from the first strong letter, so a field's English words on a right-to-left page (a paper's title on an Arabic page) read left to right and align to the start of their own line, as the browser does for any `dir="auto"` element. Any other value is refused at `props.dir` as a select is (`is not one of the choices.`). The setting is unlisted: it is validated and compiled but left out of the one-line kind listings, whose size is pinned. It is a site's only: a surface accepts it but writes no `dir` (its mount takes no such attribute), and `describeSurface` leaves it out of the text's settings, so the surface text, `mount.js` and `FRAME_SOURCE` are unchanged.
+- **The trap field's hidden label can be in the page's language.** `Language.labels.trap` (plain text of at most 60 characters, like the other labels) words the visually hidden `Leave this empty` label of every form's honeypot field. A language without it keeps the English words. The labels message now lists `trap` among the known keys.
+
+### Changed
+
+- **A submit trigger that changes a state lets a form with an address post.** The states script used to stop every submit that had a `submit` trigger, so a static form that set a state on submit (to show a thank-you panel, say) never sent its fields. Now, on a form with an address (a static form whose host gives `links.form`, compiled as `<form action=… method="post">`), a `set`, `toggle` or `step` that changes a state lets the submit go on: the state is set and the form posts. Everything else still stops the submit as before: a `goTo`, `scrollTo`, `play` or `pause` on submit (the page would leave or post to itself), a state change that finds no holder, and a live or surface form, which has no address. A form tool is still refused on a form with a submit trigger, since the trigger runs beside the post. A host script that posts the form itself and stops the submit in the capture phase keeps working: the states script still sets the state.
+
+### Compatibility
+
+No existing document and no existing option changes. A host that does not pass `title`, and a document whose texts set no `dir` and whose languages set no `trap`, build the same pages, with the same bytes and the same hashes, as in 0.0.1-beta.9. A beta.9 reader refuses a text with `dir` and a language with `labels.trap`. The one exception to the same bytes: every page that loads the states script has new bytes and a new hash, because the script is 18 bytes longer (3,104 to 3,122, within its 6,193 byte budget); the surface's `mount.js` and `FRAME_SOURCE` carry the same script and change with it, though a surface form, which has no address, still never posts. Following the owner's ceiling ruling (a ceiling a fix hits moves to the measured size, with no slack), three ceilings move by those 18 bytes: `BUDGETS.sharedScripts` 21,853 to 21,871 (the largest page, with an interactive GPU region, is 21,871; with playback, 19,337), `mount.js` 11,819 to 11,843 and `FRAME_SOURCE` 13,100 to 13,124. The editor's `client.js` pin moves from 133,759 to 133,813 B Brotli (it measured 133,668 before): the bundle carries the states script and the shared ceiling's digits, and esbuild picks its identifier names from the bundle's letter counts, so those few characters renamed identifiers throughout; its raw size is unchanged at 427,444 B. A host that set no limits of its own sees the new shared ceiling in `describe`.
+
 ## [0.0.1-beta.9] - 2026-12-14
 
 A release that makes a document work or refuse at the edit. It closes the findings of the stable-release review that concern what a page does and what a folder server tells an agent: a change to the whole site that listed no page, conditions and bindings that were accepted and then ignored, asset names that broke their URLs, controls that disagreed or could not be reached by keyboard, and refusals that said something untrue. It also carries the fifteen UI commits (shadow lists, plug-in styles, looks and check exceptions, button spacing, a real `<button>` for a button with no link) that were built on beta.8 and are published with it, and what a site needs to be verified and counted: `head` tags, an `analytics` block (Plausible and Umami through Culm's own beacon, and five vendor scripts behind an explicit opt-in that widens the policy and says so) and Culm's consent prompt. Nothing in a folder needs migrating by a tool, but read **Compatibility**: a document that beta.8 accepted and quietly mishandled is now refused at the edit with a sentence that says what to change, and every page with a header menu has a new hash.
@@ -465,6 +484,7 @@ Nothing to change: every new option is optional. A site compiled without the new
 
 The first beta published to npm by the release workflow.
 
+[0.0.1-beta.10]: https://github.com/Culmjs/core/compare/v0.0.1-beta.9...HEAD
 [0.0.1-beta.9]: https://github.com/Culmjs/core/compare/v0.0.1-beta.8...v0.0.1-beta.9
 [0.0.1-beta.8]: https://github.com/Culmjs/core/compare/v0.0.1-beta.7...v0.0.1-beta.8
 [0.0.1-beta.7]: https://github.com/Culmjs/core/compare/v0.0.1-beta.6...v0.0.1-beta.7

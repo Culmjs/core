@@ -588,6 +588,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   languages: label,
                   breadcrumb: label,
                   skip: label,
+                  trap: label,
                   consent: label,
                   consentText: { ...label, maxLength: 200 },
                   accept: label,

@@ -65,6 +65,46 @@ test('head tags are written once in <head>, after the title and before the style
   }
 })
 
+test('a host title is the page title in every mode, escaped; without one it is "<page title> · <site name>"', () => {
+  for (const mode of ['live', 'edit', 'measure'] as const) {
+    const t = (title?: string) =>
+      /<title>(.*?)<\/title>/.exec(html({ title, mode }))![1]
+    assert.equal(t('Yuki Tanaka'), 'Yuki Tanaka', mode)
+    assert.equal(t(undefined), 'Home · Ada', mode)
+    assert.equal(t('A <b> & c'), 'A &lt;b&gt; &amp; c', mode)
+    assert.equal(t('x'.repeat(200)), 'x'.repeat(200), mode)
+  }
+})
+
+test('compileSite gives every page the given title', () => {
+  const site = compileSite(twoPages([text('a', 'A')], [text('b', 'B')]), {
+    registry,
+    title: 'Yuki Tanaka',
+  })
+  assert.deepEqual(site.problems, [])
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  assert.equal(pages.length, 2)
+  for (const p of pages)
+    assert.ok(p.content.includes('<title>Yuki Tanaka</title>'), p.path)
+})
+
+test('a host title that is not plain text of 1 to 200 characters is refused', () => {
+  for (const title of ['', 'x'.repeat(201), 'a\nb', 'a\0b', 'a\x7fb', 7, null])
+    for (const mode of ['live', 'edit', 'measure'] as const) {
+      const r = page({ title: title as string, mode })
+      assert.equal(r.ok, false, `${JSON.stringify(title)} ${mode}`)
+      assert.ok(
+        r.problems.some(
+          p =>
+            p.code === 'INVALID_DOCUMENT' &&
+            p.path === 'title' &&
+            p.message === 'title must be plain text of 1 to 200 characters.',
+        ),
+        JSON.stringify(r.problems),
+      )
+    }
+})
+
 test('a head tag that is not a link, a meta or a JSON-LD script is refused', () => {
   const bad: unknown[] = [
     { tag: 'script' },
@@ -245,7 +285,8 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.9 audit hardening: statesHost hardened (prototype form calls, file: goTo guard, visible/enabled tab stops, Shift modifier, Escape stopPropagation and invoking-toggle focus, focusout containment; 2,348 to 3,011 bytes); markup and CSS outside scripts/CSP hashes unchanged; was 1b380cd7b10c789c925ec72012afbb79349c3374d8d2f57425eb72f35d80ff30
     // beta.9 audit hardening round 2: statesHost keeps hover active while pointer or focus remains inside the trigger and compacts track/stop/hover (3,011 to 2,991 bytes); markup and CSS outside scripts/CSP hashes unchanged; was a0c93da269eae98a23ed75cb83565de0fa80ecc700656d0908233b0595c23b14
     // beta.9 hidden-tab-list stop fix (owner ruling 2026-12-14): a selected tab in a hidden tab list keeps the stop (2,991 to 3,104 bytes); was 22bd9012c0e859e90e70cef6549795f78cdae5cd30887ab720b5fcf63c2c8274
-    '6f44aa3e7fc96738f626164e8b50e32532b3d141f51d8d3cf958011558eec9a3',
+    // beta.10: a submit trigger that changes a state lets a form with an address post (3,104 to 3,122 bytes); was 6f44aa3e7fc96738f626164e8b50e32532b3d141f51d8d3cf958011558eec9a3
+    '05796f55b8233d91b1307c6d0caeaff9378dc0cab0ec8d8453c1d64da2efec78',
   )
 })
 

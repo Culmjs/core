@@ -52,15 +52,15 @@ test('one over each ceiling is one problem naming that ceiling', () => {
 test('the shared total is checked on its own', () => {
   const ps = checkBudgets({
     ...ok,
-    scriptBytes: { base: 10_000, states: 11_854 },
+    scriptBytes: { base: 10_000, states: 11_872 },
   })
   assert.deepEqual(
     ps.map(p => p.path),
     ['statesScript', 'sharedScripts'],
   )
-  assert.match(ps[1].message, /21854/)
-  assert.match(ps[1].message, /21853/)
-  assert.equal(BUDGETS.sharedScripts, 21_853)
+  assert.match(ps[1].message, /21872/)
+  assert.match(ps[1].message, /21871/)
+  assert.equal(BUDGETS.sharedScripts, 21_871)
 })
 
 test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5))
@@ -68,8 +68,8 @@ test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5)
 test('the shared finding counts all three scripts independently of individual findings', () => {
   assert.equal(BUDGETS.timelineScript, 8192)
   for (const [base, paths] of [
-    [7468, []], // exactly 8192 timeline and 21853 combined
-    [7469, ['sharedScripts']],
+    [7486, []], // exactly 8192 timeline and 21871 combined
+    [7487, ['sharedScripts']],
     [10000, ['sharedScripts']], // individual maxima cannot all coexist
     [10001, ['baseScript', 'sharedScripts']],
   ] as const) {

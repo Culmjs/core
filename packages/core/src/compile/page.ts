@@ -134,6 +134,9 @@ export type CompileOptions = {
    * starts with `on`. No tag can run a script or change the policy, but some change page-wide behaviour: a `rel="icon"`
    * link can override Culm's favicon link, and a `meta` named `referrer` or `color-scheme` applies to the whole page. */
   head?: HtmlNode[]
+  /** The page's `<title>`, as the host words it. Absent: `<page title> · <site name>`. Plain text of 1 to 200 characters
+   * with no control characters, written escaped, in every mode. */
+  title?: string
   /** Scripts a host runs, each written as its own inline <script> at the end of <body>, after Culm's own, and listed in
    * `script-src` by hash. Written in live and measure modes only; the editing canvas runs none. A text containing `</script`
    * (in any case), `<!--`, a carriage return or a NUL is refused. Under `navigation: "swap"`, a page with host scripts is
@@ -311,6 +314,12 @@ export function optionProblems(o: CompileOptions): Problem[] {
             'favicon',
           ),
         ]),
+    ...(o.title === undefined ||
+    (typeof o.title === 'string' &&
+      [...o.title].length <= 200 &&
+      /^[^\x00-\x1f\x7f]+$/.test(o.title))
+      ? []
+      : [bad('title must be plain text of 1 to 200 characters.', 'title')]),
     ...listProblems(
       o.head,
       'head',
@@ -1102,7 +1111,10 @@ export function build(
               content: 'width=device-width, initial-scale=1',
             },
           },
-          { tag: 'title', children: [`${page.title} · ${doc.name}`] },
+          {
+            tag: 'title',
+            children: [options.title ?? `${page.title} · ${doc.name}`],
+          },
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
