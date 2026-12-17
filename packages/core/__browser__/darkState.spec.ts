@@ -25,7 +25,7 @@ const ring = (color: Color, spread: number) => ({
   color,
 })
 // Every layer of a button and a field sets the same properties, with a different value, so a layer that loses the cascade shows.
-// `brand` is #2244aa in light and #8598d0 in dark: the same name in hover and darkHover reads as two colours.
+// `brand` is #2255aa in light and #85a2d0 in dark: the same name in hover and darkHover reads as two colours.
 const button: Node = {
   ...node('b', 'button'),
   props: { label: 'Go' },
@@ -42,12 +42,15 @@ const field: Node = {
   ...node('fld', 'field'),
   props: { name: 'email', label: 'Email' },
   style: {
-    base: { bg: '#c0c0c0' },
+    base: { bg: '#c0c0c0', color: '#222222' },
+    hover: { bg: '#e8e8e8', color: '#aa0000' },
     focus: { bg: '#dddddd' },
-    dark: { bg: '#303030' },
+    dark: { bg: '#303030', color: '#333333' },
+    darkHover: { bg: 'ink', color: 'brand' },
     darkFocus: { bg: 'brand' },
   },
 }
+// the page needs a scheme button for the saved choice to be read back; one test presses it
 const flip: Node = {
   ...node('sc', 'button'),
   props: { label: 'Dark' },
@@ -106,8 +109,10 @@ type Seen = {
   hover: string
   ring: string
   field: string
+  fieldHover: string
+  label: string
 }
-/** The button at rest, under a real pointer and then focused from the keyboard, and the field focused from the keyboard. */
+/** The button at rest, under a real pointer and then focused from the keyboard; the field under the pointer (its control's fill and its label's colour) and then focused from the keyboard. */
 async function seen(p: Page): Promise<Seen> {
   const scheme = await js<string>(
     p,
@@ -130,6 +135,28 @@ async function seen(p: Page): Promise<Seen> {
     () => fill(p),
     v => v === rest,
   )
+  const input = `document.querySelector('input[name=email]')`
+  const [fx, fy] = JSON.parse(
+    await js<string>(
+      p,
+      `(() => { const r = ${input}.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]) })()`,
+    ),
+  ) as [number, number]
+  const fieldRest = await fill(p, input)
+  await p.pointer(fx, fy)
+  const fieldHover = await until(
+    () => fill(p, input),
+    v => v !== fieldRest,
+  )
+  const label = await js<string>(
+    p,
+    `getComputedStyle(${input}.parentElement).color`,
+  )
+  await p.pointer(790, 590)
+  await until(
+    () => fill(p, input),
+    v => v === fieldRest,
+  )
   await p.tab()
   const focused = (sel: string) =>
     js<boolean>(
@@ -139,9 +166,16 @@ async function seen(p: Page): Promise<Seen> {
   assert.ok(await focused(BTN), 'the button took focus from the keyboard')
   const ringed = await js<string>(p, `getComputedStyle(${BTN}).boxShadow`)
   await p.tab()
-  const input = `document.querySelector('input[name=email]')`
   assert.ok(await focused(input), 'the field took focus from the keyboard')
-  return { scheme, rest, hover, ring: ringed, field: await fill(p, input) }
+  return {
+    scheme,
+    rest,
+    hover,
+    ring: ringed,
+    field: await fill(p, input),
+    fieldHover,
+    label,
+  }
 }
 
 const LIGHT: Omit<Seen, 'scheme'> = {
@@ -149,6 +183,8 @@ const LIGHT: Omit<Seen, 'scheme'> = {
   hover: 'rgb(34, 85, 170)',
   ring: 'rgb(255, 0, 0) 0px 0px 0px 3px',
   field: 'rgb(221, 221, 221)',
+  fieldHover: 'rgb(232, 232, 232)',
+  label: 'rgb(170, 0, 0)',
 }
 // the dark layer's values at rest, and the darkHover and darkFocus values in the dark palette's brand (#85a2d0)
 const DARK: Omit<Seen, 'scheme'> = {
@@ -156,6 +192,8 @@ const DARK: Omit<Seen, 'scheme'> = {
   hover: 'rgb(133, 162, 208)',
   ring: 'rgb(133, 162, 208) 0px 0px 0px 4px',
   field: 'rgb(133, 162, 208)',
+  fieldHover: 'rgb(236, 235, 240)',
+  label: 'rgb(133, 162, 208)',
 }
 
 test('darkHover and darkFocus apply on a site that follows the system, with prefers-color-scheme: dark', async () => {
@@ -186,5 +224,35 @@ test('the same node in light keeps its hover and focus values, the dark layers b
     await js(p, 'localStorage.clear()')
     await p.goto(url, 15000)
     assert.deepEqual(await seen(p), { scheme: 's-scheme-auto', ...LIGHT })
+  })
+})
+
+test('a visitor who presses the dark button gets the dark layers on a light system', async () => {
+  await open(async p => {
+    await p.setScheme('light')
+    await js(p, 'localStorage.clear()')
+    await p.goto(url, 15000)
+    try {
+      await js(
+        p,
+        `document.querySelector('[data-s-on*=":scheme:dark"]').click()`,
+      )
+      assert.deepEqual(await seen(p), { scheme: 's-scheme-dark', ...DARK })
+    } finally {
+      await js(p, 'localStorage.clear()')
+    }
+  })
+})
+
+test('a saved light scheme on a dark system shows the light values, and the dark layers do not apply', async () => {
+  await open(async (p, reload) => {
+    await p.setScheme('dark')
+    await js(p, `localStorage.setItem('culm-scheme', 'light')`)
+    await reload()
+    try {
+      assert.deepEqual(await seen(p), { scheme: 's-scheme-light', ...LIGHT })
+    } finally {
+      await js(p, 'localStorage.clear()')
+    }
   })
 })

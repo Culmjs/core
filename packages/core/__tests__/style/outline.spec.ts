@@ -430,7 +430,8 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     ],
   )
   const order = Object.fromEntries(WRITE_ORDER.map((l, i) => [l, i]))
-  const decl = (i: number) => ({ padding: i + 1 })
+  // a paint key, which every layer takes (the dark state layers take paint only)
+  const decl = (i: number) => ({ radius: i + 1 })
   const style = {
     ...Object.fromEntries(
       WRITE_ORDER.filter(
@@ -451,7 +452,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
   )
   const seen = WRITE_ORDER.filter(
     l => !['open', 'checked', 'invalid'].includes(l),
-  ).map(l => css.indexOf(`padding:${order[l]! + 1}px`))
+  ).map(l => css.indexOf(`radius:${order[l]! + 1}px`))
   assert.ok(
     seen.every(i => i >= 0),
     JSON.stringify(seen),

@@ -17,6 +17,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
 import { authoringSchema } from '../../src/schema/authoring.ts'
 import { FIXTURES } from '../../../core/__tests__/compile/fixtures.ts'
+import { DARK_STATE_STYLES } from '../../../core/src/document/kinds.ts'
 import { SCHEMES } from '../../../core/src/document/listTools.ts'
 import { LOOK_VOCAB } from '../../../core/src/style/look.ts'
 import { MARKERS } from '../../../core/src/validate/data.ts'
@@ -543,13 +544,51 @@ test('darkHover is a style layer of every kind and darkFocus of the kinds that t
     ok(page({ kind: 'button', style: { darkHover: ring, darkFocus: ring } }))
       .ok,
   )
-  for (const layer of ['darkHover', 'darkFocus'])
+  for (const layer of ['darkHover', 'darkFocus']) {
     assert.ok(
-      ok(
-        page({ kind: 'button', style: { [layer]: { opacity: 7 } } }),
-      ).errors.some(e => e.instancePath === `/root/style/${layer}/opacity`),
+      ok(page({ kind: 'button', style: { [layer]: { bg: 7 } } })).errors.some(
+        e => e.instancePath === `/root/style/${layer}/bg`,
+      ),
       layer,
     )
+    // paint only: a key outside the allowlist fails at its path, and the definition names the allowlist's keys and no others
+    assert.ok(
+      ok(
+        page({ kind: 'button', style: { [layer]: { scale: 1.1 } } }),
+      ).errors.some(e => e.instancePath === `/root/style/${layer}`),
+      layer,
+    )
+    const def = schema.$defs[`decl.button.${layer}`] as unknown as {
+      properties: object
+      additionalProperties: boolean
+    }
+    assert.equal(def.additionalProperties, false)
+    for (const k of Object.keys(def.properties))
+      assert.ok(
+        [...DARK_STATE_STYLES, 'outline'].includes(k as never),
+        `${layer} ${k}`,
+      )
+    assert.ok('bg' in def.properties && 'color' in def.properties)
+    assert.ok(!('opacity' in def.properties) && !('scale' in def.properties))
+  }
+  assert.ok(
+    'outline' in
+      (
+        schema.$defs['decl.button.darkFocus'] as unknown as {
+          properties: object
+        }
+      ).properties,
+  )
+  assert.ok(
+    !(
+      'outline' in
+      (
+        schema.$defs['decl.button.darkHover'] as unknown as {
+          properties: object
+        }
+      ).properties
+    ),
+  )
 })
 
 test('a bad style value, look, repeat or trigger fails at its path', () => {

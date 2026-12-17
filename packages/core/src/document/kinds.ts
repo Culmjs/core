@@ -148,7 +148,7 @@ export type KindSpec = {
   inner?: string[]
   props: Record<string, PropField>
   styles: (keyof Decl)[]
-  /** Interaction layers beyond base, tablet, phone, hover, dark and darkHover that (darkFocus goes with `focus`) this kind may style. */
+  /** Interaction layers beyond base, tablet, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`). */
   states: StyleLayer[]
   bindable: string[]
   repeatable: boolean
@@ -169,6 +169,13 @@ const {
   EFFECTS,
   MOTION,
 } = STYLE_GROUPS
+/** The decls `darkHover` and `darkFocus` take (each only where the kind's light state layer takes it): paint, so a dark state restyles colour and nothing that moves or resizes a box. `darkFocus` also takes `outline`. */
+export const DARK_STATE_STYLES: readonly (keyof Decl)[] = Object.freeze([
+  ...PAINT,
+  'color',
+  'underlineColor',
+  'textShadow',
+] as (keyof Decl)[])
 /** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
 const FX = [
   ...POSITION,

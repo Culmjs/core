@@ -472,9 +472,9 @@ export type Style = {
   checked?: Decl
   invalid?: Decl
   dark?: Decl
-  /** The hover layer in the dark scheme: it comes after `dark`, so a property `dark` sets can still change on hover. */
+  /** The hover layer in the dark scheme, written after `dark` so a paint `dark` sets can still change on hover. Paint only (`DARK_STATE_STYLES`); anything else goes in `hover`, which applies in dark too. */
   darkHover?: Decl
-  /** The focus layer in the dark scheme, after `darkHover`. */
+  /** The focus layer in the dark scheme, after `darkHover`: paint only, and `outline`. */
   darkFocus?: Decl
 }
 

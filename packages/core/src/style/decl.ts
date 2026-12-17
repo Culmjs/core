@@ -1,4 +1,5 @@
 import {
+  DARK_STATE_STYLES,
   kindSpec,
   type AssetId,
   type Decl,
@@ -1675,6 +1676,14 @@ export function checkStyle(
       else if (k === 'outline' && !FOCUS_LAYERS.includes(label))
         problems.push(
           `${label}.outline does not belong in this layer: an outline is the focus mark, so set it in style.focus (or style.darkFocus for the dark scheme)`,
+        )
+      else if (
+        (label === 'style.darkHover' || label === 'style.darkFocus') &&
+        k !== 'outline' &&
+        !DARK_STATE_STYLES.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: a dark layer of a state changes paint only; set it in ${label === 'style.darkHover' ? 'style.hover' : 'style.focus'}, which applies in dark too`,
         )
       else {
         const ok = PROPS[k as keyof Decl].check(v)

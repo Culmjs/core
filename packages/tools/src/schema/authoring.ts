@@ -1,4 +1,5 @@
 import {
+  DARK_STATE_STYLES,
   DECL_SCHEMAS,
   declSchemas,
   HOST_LIMITS,
@@ -469,6 +470,17 @@ const declDef = (spec: KindSpec): Schema => ({
   ),
 })
 
+// the dark state layers take paint only (and `darkFocus` an outline), so their definition names those keys and no other
+const darkDeclDef = (spec: KindSpec, outline: boolean): Schema => {
+  const keys = spec.styles.filter(
+    k => DARK_STATE_STYLES.includes(k) || (outline && k === 'outline'),
+  )
+  return {
+    ...declDef({ ...spec, styles: keys }),
+    additionalProperties: false,
+  }
+}
+
 function kindDef(kind: string, spec: KindSpec): Schema {
   const decl = ref(`decl.${kind}`)
   const layers = [
@@ -492,7 +504,14 @@ function kindDef(kind: string, spec: KindSpec): Schema {
       style: {
         type: 'object',
         properties: {
-          ...Object.fromEntries(layers.map(l => [l, decl])),
+          ...Object.fromEntries(
+            layers.map(l => [
+              l,
+              l === 'darkHover' || l === 'darkFocus'
+                ? ref(`decl.${kind}.${l}`)
+                : decl,
+            ]),
+          ),
           when: {
             type: 'array',
             items: {
@@ -1033,6 +1052,9 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
   for (const [k, spec] of kinds) {
     defs[`kind.${k}`] = kindDef(k, spec)
     defs[`decl.${k}`] = declDef(spec)
+    defs[`decl.${k}.darkHover`] = darkDeclDef(spec, false)
+    if (spec.states.includes('focus'))
+      defs[`decl.${k}.darkFocus`] = darkDeclDef(spec, true)
   }
   for (const b of blocks) defs[`short.${b.id}`] = shortDef(b)
   return {

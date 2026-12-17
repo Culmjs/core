@@ -9,6 +9,7 @@ const PUBLIC_NAMES = [
   'BASE_SCRIPT',
   'BUDGETS',
   'CODES',
+  'DARK_STATE_STYLES',
   'DECL_SCHEMAS',
   'EMAIL_SCRIPT',
   'EMBEDS',
@@ -213,4 +214,7 @@ test('the stage 1 names remove, move, insert and insertBlock are still the stage
 test('LAYER_NAMES is frozen, so a caller cannot change the layers core reads', () => {
   assert.ok(Object.isFrozen(core.LAYER_NAMES))
   assert.equal(core.LAYER_NAMES[0], 'base')
+  assert.ok(Object.isFrozen(core.DARK_STATE_STYLES))
+  assert.ok(core.DARK_STATE_STYLES.includes('bg'))
+  assert.ok(!core.DARK_STATE_STYLES.includes('scale'))
 })

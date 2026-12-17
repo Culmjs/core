@@ -66,13 +66,13 @@ test('darkHover is a layer of every kind, darkFocus of the kinds that take focus
   const hoverKinds = ['box', 'column', 'text', 'image', 'button', 'field']
   for (const kind of hoverKinds)
     assert.deepEqual(
-      check(kind, { darkHover: { opacity: 0.5 } }).problems,
+      check(kind, { darkHover: { bg: 'ink' } }).problems,
       [],
       kind,
     )
   for (const kind of ['button', 'icon', 'field'])
     assert.deepEqual(
-      check(kind, { darkFocus: { opacity: 0.5 } }).problems,
+      check(kind, { darkFocus: { bg: 'ink' } }).problems,
       [],
       kind,
     )
@@ -80,7 +80,7 @@ test('darkHover is a layer of every kind, darkFocus of the kinds that take focus
     assert.deepEqual(check(kind, { focus: { opacity: 0.5 } }).problems, [
       `style.focus does not apply to ${kind}`,
     ])
-    assert.deepEqual(check(kind, { darkFocus: { opacity: 0.5 } }).problems, [
+    assert.deepEqual(check(kind, { darkFocus: { bg: 'ink' } }).problems, [
       `style.darkFocus does not apply to ${kind}`,
     ])
   }
@@ -92,16 +92,16 @@ test('darkHover is a layer of every kind, darkFocus of the kinds that take focus
   ])
 })
 
-test('each layer takes the decls its light layer takes, and refuses a bad one at its own path', () => {
+test('each layer takes the paint its light layer takes, and refuses a bad one at its own path', () => {
   for (const [light, dark] of [
     ['hover', 'darkHover'],
     ['focus', 'darkFocus'],
   ] as const)
     for (const decl of [
-      { bg: 'brand', color: 'ink', opacity: 0.8 },
+      { bg: 'brand', color: 'ink' },
       { shadow: RING },
       { border: { width: 1, color: 'brand' } },
-      { transition: { what: 'colour', ms: 150, ease: 'linear' } },
+      { borderColor: 'brand', underlineColor: 'ink' },
     ])
       assert.deepEqual(
         [
@@ -112,8 +112,8 @@ test('each layer takes the decls its light layer takes, and refuses a bad one at
         `${dark} ${JSON.stringify(decl)}`,
       )
   for (const layer of ['darkHover', 'darkFocus']) {
-    assert.deepEqual(check('button', { [layer]: { opacity: 7 } }).problems, [
-      `style.${layer}.opacity has a value that is not allowed; it takes ${/it takes (.*)$/.exec(check('button', { hover: { opacity: 7 } }).problems[0]!)![1]}`,
+    assert.deepEqual(check('button', { [layer]: { bg: 7 } }).problems, [
+      `style.${layer}.bg has a value that is not allowed; it takes ${/it takes (.*)$/.exec(check('button', { hover: { bg: 7 } }).problems[0]!)![1]}`,
     ])
     assert.deepEqual(check('button', { [layer]: { nope: 1 } }).problems, [
       `style.${layer}.nope is not a style property`,
@@ -182,9 +182,11 @@ test('a layer alone writes only its own rules, and a node with neither writes no
     h.css,
   )
   assert.ok(!h.css.includes('focus-visible'))
-  const f = sheet(btn({ darkFocus: { opacity: 0.5 } }))
+  const f = sheet(btn({ darkFocus: { bg: 'ink' } }))
   assert.ok(
-    f.css.endsWith(both(k(f), ':where(:focus-visible)', 'opacity:0.5')),
+    f.css.endsWith(
+      both(k(f), ':where(:focus-visible)', 'background-color:var(--s-ink)'),
+    ),
     f.css,
   )
   assert.ok(!f.css.includes(':hover'))
@@ -219,8 +221,8 @@ test('a field writes each layer on its label and on its control, with the select
           bg: 'bg',
           transition: { what: 'colour', ms: 150, ease: 'linear' },
         },
-        darkHover: { bg: 'ink', opacity: 0.9 },
-        darkFocus: { bg: 'brand', margin: 4, opacity: 0.6 },
+        darkHover: { bg: 'ink', color: 'brand' },
+        darkFocus: { bg: 'brand', color: 'ink' },
       },
     }) as Node
   const tree = page({
@@ -241,8 +243,8 @@ test('a field writes each layer on its label and on its control, with the select
   for (const [cls, tail, decl] of [
     [control, ':where(:hover)', 'background-color:var(--s-ink)'],
     [control, ':where(:focus-visible)', 'background-color:var(--s-brand)'],
-    [label, ':where(:hover)', 'opacity:0.9'],
-    [label, ':where(:focus-within)', 'margin:4px;opacity:0.6'],
+    [label, ':where(:hover)', 'color:var(--s-brand)'],
+    [label, ':where(:focus-within)', 'color:var(--s-ink)'],
   ] as const)
     // the auto rules share one media block, so each rule is looked for by its own text
     for (const scheme of ['dark', 'auto'])
@@ -268,14 +270,19 @@ test('a tick box takes darkFocus on its row, where its light focus is', () => {
         name: 'F',
         slot: {},
         props: { name: 'ok', label: 'Ok', input: 'checkbox' },
-        style: { focus: { opacity: 0.7 }, darkFocus: { opacity: 0.6 } },
+        style: { focus: { bg: 'ink' }, darkFocus: { bg: 'brand' } },
       } as Node,
     ],
   })
   const row = classOf.get('f')!
-  assert.ok(css.includes(`.${row}:where(:focus-within){opacity:0.7}`), css)
   assert.ok(
-    css.includes(both(row, ':where(:focus-within)', 'opacity:0.6')),
+    css.includes(`.${row}:where(:focus-within){background-color:var(--s-ink)}`),
+    css,
+  )
+  assert.ok(
+    css.includes(
+      both(row, ':where(:focus-within)', 'background-color:var(--s-brand)'),
+    ),
     css,
   )
 })
@@ -294,14 +301,14 @@ test('a document refuses a bad layer at its own path', () => {
       } as Node),
       reg,
     ).map(p => [p.nodeId, p.path])
-  assert.deepEqual(at('button', { darkHover: { opacity: 9 } }), [
-    ['x', 'style.darkHover.opacity'],
+  assert.deepEqual(at('button', { darkHover: { bg: 7 } }), [
+    ['x', 'style.darkHover.bg'],
   ])
-  assert.deepEqual(at('box', { darkFocus: { opacity: 0.5 } }), [
+  assert.deepEqual(at('box', { darkFocus: { bg: 'ink' } }), [
     ['x', 'style.darkFocus'],
   ])
-  assert.deepEqual(at('box', { darkHover: { opacity: 0.5 } }), [])
-  assert.deepEqual(at('button', { darkFocus: { opacity: 0.5 } }), [])
+  assert.deepEqual(at('box', { darkHover: { bg: 'ink' } }), [])
+  assert.deepEqual(at('button', { darkFocus: { bg: 'ink' } }), [])
 })
 
 test('a surface takes both layers, refuses a darkFocus on a kind without focus, and draws the rules a site does', () => {
@@ -338,7 +345,7 @@ test('a surface takes both layers, refuses a darkFocus on a kind without focus, 
     r.css,
   )
   const refused = validateSite(
-    surfaceDoc(n('bx', 'box', { style: { darkFocus: { opacity: 0.5 } } })),
+    surfaceDoc(n('bx', 'box', { style: { darkFocus: { bg: 'ink' } } })),
     surfaceRegistry(),
     PROFILE,
   )
@@ -360,7 +367,7 @@ test('setStyle takes both layer names and lists them when it refuses another', (
       tree: { page: 'home' },
       id: 'b',
       layer,
-      decl: { opacity: 0.5 },
+      decl: { bg: 'ink' },
     } as never)
   for (const layer of ['darkHover', 'darkFocus']) {
     const r = run(layer)
@@ -368,7 +375,7 @@ test('setStyle takes both layer names and lists them when it refuses another', (
     assert.deepEqual(
       find(rootOf(r.doc, { page: 'home' })!, 'b')?.style?.[layer as 'dark'],
       {
-        opacity: 0.5,
+        bg: 'ink',
       },
     )
   }
@@ -380,4 +387,101 @@ test('setStyle takes both layer names and lists them when it refuses another', (
         (r.problems[0] as { allowed?: string[] }).allowed?.includes(l),
       ),
   )
+})
+
+test('a dark state layer takes paint only: a key that moves, resizes or hides is refused at its own path, and the sentence says where to put it', () => {
+  const ROTATE = 15
+  for (const [layer, light] of [
+    ['darkHover', 'hover'],
+    ['darkFocus', 'focus'],
+  ] as const)
+    for (const [key, value] of [
+      // a transform part would lose the parts `dark` sets (it restates only base)
+      ['rotate', ROTATE],
+      ['scale', 1.1],
+      ['move', { x: { n: 4, unit: 'px' }, y: { n: 0, unit: 'px' } }],
+      // a clamp or an overflow read by the scroll-scene checks, and a parent's snap
+      ['clampLines', 2],
+      ['overflow', 'scroll-x'],
+      ['snap', true],
+      ['opacity', 0.5],
+      ['padding', 4],
+      ['hidden', true],
+      ['transition', { what: 'colour', ms: 150, ease: 'linear' }],
+    ] as const) {
+      const p = check('button', { [layer]: { [key]: value } }).problems
+      assert.deepEqual(
+        p,
+        [
+          `style.${layer}.${key} is not allowed: a dark layer of a state changes paint only; set it in style.${light}, which applies in dark too`,
+        ],
+        `${layer}.${key}`,
+      )
+      // the light layer keeps taking it
+      assert.deepEqual(
+        check('button', { [light]: { [key]: value } }).problems,
+        [],
+        `${light}.${key}`,
+      )
+    }
+  // the allowed keys are the paint group, colour, underlineColor and textShadow
+  assert.deepEqual(
+    check('text', {
+      darkHover: {
+        bg: 'brand',
+        color: 'ink',
+        underlineColor: 'brand',
+        textShadow: { x: 1, y: 1, blur: 2, color: 'ink' },
+        border: { width: 1, color: 'brand' },
+        radius: 4,
+        shadow: RING,
+        gradient: {
+          angle: 90,
+          stops: [
+            { color: 'brand', at: 0 },
+            { color: 'ink', at: 100 },
+          ],
+        },
+        blur: 4,
+      },
+    }).problems,
+    [],
+  )
+  // a document and a surface refuse it at the same path
+  const style = { darkHover: { scale: 1.1 } }
+  const refused = validateSite(
+    surfaceDoc(n('b', 'button', { props: { label: 'Go' }, style })),
+    surfaceRegistry(),
+    PROFILE,
+  )
+  assert.deepEqual(
+    refused.map(x => [x.nodeId, x.path]),
+    [['b', 'style.darkHover.scale']],
+  )
+})
+
+test('on a site with no dark scheme (look.dark: light) the two layers are written exactly where and as the dark rule is', () => {
+  const tree = page(
+    btn({
+      base: { bg: 'brand' },
+      dark: { bg: 'bg' },
+      darkHover: { bg: 'brand' },
+      darkFocus: { shadow: RING },
+    }),
+  )
+  const css = (dark: Look['dark']) =>
+    compileStyles(tree, {
+      look: { ...look, dark },
+      mode: 'live',
+      style: { fileUrl: () => undefined, fontFamily: () => 'x' },
+    })
+  const light = css('light')
+  const k = light.classOf.get('b')!
+  const rules =
+    both(k, '', 'background-color:var(--s-bg)') +
+    both(k, ':where(:hover)', 'background-color:var(--s-brand)') +
+    both(k, ':where(:focus-visible)', 'box-shadow:0px 0px 0px 3px #3b82f680')
+  assert.ok(light.css.includes(rules), light.css)
+  // the same run, after the same rules, as on an automatic site
+  assert.ok(css('auto').css.includes(rules))
 })
