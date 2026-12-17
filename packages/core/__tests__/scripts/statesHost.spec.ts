@@ -383,6 +383,16 @@ test('a submit trigger that changes a state lets a form with an address post; an
   assert.equal(holder.getAttribute('data-s-tab'), 'b')
 })
 
+test('a submit trigger that sets a state already held still lets a form with an address post', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'b' })
+  const form = new El(holder, { 'data-s-on': 'submit:set:tab:b', action: '/f' })
+  run([form])
+  let n = 0
+  form.fire('submit', { preventDefault: () => n++ })
+  assert.equal(n, 0)
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
+})
+
 test('a toggle sets aria-expanded; Escape closes it and returns the focus to its button', () => {
   const holder = new El(undefined, { 'data-s-menu': 'off' })
   const btn = new El(holder, { 'data-s-on': 'click:toggle:menu' })
