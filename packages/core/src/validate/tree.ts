@@ -26,6 +26,7 @@ import {
   hasControl,
   urlOk,
 } from '../document/rules.ts'
+import { opens } from '../document/layers.ts'
 import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
@@ -881,6 +882,10 @@ export function linkBad(v: unknown): string | null {
   return shape
 }
 
+/** What `transition.opening` is refused with on a block that has no layer, no details and no state that shows it. */
+export const OPENING_ONLY =
+  'Its transition opening plays only on a layer, a details or a block a state shows and hides: remove opening, or give the block one of them.'
+
 /** The problems with a style, each with the path of its field. */
 export function styleBad(
   c: Checks,
@@ -892,6 +897,18 @@ export function styleBad(
     message: `Its ${p}.`,
     path: /^style(?:\.[A-Za-z0-9_]+|\[\d+\])*/.exec(p)?.[0] ?? 'style',
   }))
+  // `opening` is the base layer's: the decl's own check does not know which layer it is in
+  const layers = [
+    ...STATES.filter(k => k !== 'base').map(k => [`style.${k}`, r.style?.[k]]),
+    ...(r.style?.when ?? []).map((x, i) => [`style.when[${i}].decl`, x.decl]),
+  ] as [string, Decl | undefined][]
+  for (const [path, d] of layers)
+    if (d?.transition?.opening)
+      out.push({
+        message:
+          'Its transition opening applies on the base layer only: move it to base.',
+        path: `${path}.transition`,
+      })
   for (const d of declsOf(r.style)) {
     const f = d.font as unknown
     if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
@@ -1817,6 +1834,12 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     )
       say("Side belongs on the header's top blocks only.", 'style')
     for (const b of sb) say(b.message, b.path)
+    if (
+      !sb.length &&
+      w.style.base?.transition?.opening &&
+      !opens(w.kind, props, w.style)
+    )
+      say(OPENING_ONLY, 'style.base.transition')
     if (!sb.length) checkFollowStyle(t, e, say)
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))

@@ -1,3 +1,4 @@
+import { LAYERS } from './kinds.ts'
 import { isObj } from './rules.ts'
 import type { Decl, Style } from './types.ts'
 
@@ -51,3 +52,21 @@ export const WRITE_ORDER = [
   'tablet',
   'phone',
 ] as const
+
+/** A `when` layer sets `hidden`: a state shows and hides the block. */
+export const shownByState = (style: Style | undefined): boolean =>
+  isObj(style) &&
+  Array.isArray(style.when) &&
+  style.when.some(x => isObj(x) && isObj(x.decl) && x.decl.hidden !== undefined)
+
+/** A block whose transition can play as it opens and closes (`transition.opening`): a layer (a dialog or a popover), a details, or a block a state shows and hides. */
+export const opens = (
+  kind: string,
+  props: unknown,
+  style: Style | undefined,
+): boolean =>
+  kind === 'details' ||
+  (isObj(props) &&
+    typeof props.layer === 'string' &&
+    LAYERS.includes(props.layer)) ||
+  shownByState(style)

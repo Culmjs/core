@@ -1382,10 +1382,14 @@ export const PROPS = {
   },
   transition: {
     forms:
-      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear","delay"?:0 to 2000}',
+      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear","delay"?:0 to 2000,"opening"?:true}',
     example: { what: 'all', ms: 200, ease: 'smooth' },
     check: (v: unknown) => {
-      if (!isObj(v) || !only(v, ['what', 'ms', 'ease', 'delay']))
+      if (
+        !isObj(v) ||
+        !only(v, ['what', 'ms', 'ease', 'delay', 'opening']) ||
+        (v.opening !== undefined && v.opening !== true)
+      )
         return undefined
       const [ms, delay] = [
         int(v.ms, 0, 2000),
@@ -1405,6 +1409,7 @@ export const PROPS = {
         ms,
         ease: v.ease as string,
         ...(v.delay === undefined ? {} : { delay }),
+        ...(v.opening === true ? { opening: true } : {}),
       }
     },
     css: (v: {

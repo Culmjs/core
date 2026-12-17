@@ -6,6 +6,7 @@ import {
   type Node,
 } from '../document/index.ts'
 import { MAX_ROWS } from '../document/kinds.ts'
+import { opens } from '../document/layers.ts'
 import {
   BIND_KEY,
   CONTROL_FIELDS,
@@ -13,7 +14,7 @@ import {
   runChange,
 } from '../document/components.ts'
 import { resolvePart } from '../document/tree.ts'
-import { type ControlField } from '../document/types.ts'
+import { type ControlField, type Style } from '../document/types.ts'
 import { isObj } from '../document/rules.ts'
 import {
   bad,
@@ -31,7 +32,7 @@ import {
   type Refs,
   type Tree,
 } from './common.ts'
-import { hideOk, linkBad, propBad, styleBad } from './tree.ts'
+import { OPENING_ONLY, hideOk, linkBad, propBad, styleBad } from './tree.ts'
 import { lookup, refsFor } from './data.ts'
 
 /** The ids of components that use themselves, or use one that does. One search over the list, so a check never repeats work per use. */
@@ -118,6 +119,7 @@ export function overrideBad(
   o: unknown,
   kind: Kind,
   refs: Refs,
+  part?: Node,
 ): string | null {
   const spec = specOf(c, kind)
   if (!spec) return 'is for a part this site does not know.'
@@ -136,6 +138,18 @@ export function overrideBad(
   if (o.style !== undefined) {
     const p = styleBad(c, kind, o.style)
     if (p.length) return `has a style that is not allowed: ${p[0].message}`
+    // with the change laid over the part, layer by layer, the part must be one that can open
+    const st = o.style as Style
+    if (
+      part &&
+      st.base?.transition?.opening &&
+      !opens(
+        kind,
+        { ...part.props, ...(isObj(o.props) ? o.props : {}) },
+        { ...part.style, ...st },
+      )
+    )
+      return `has a style that is not allowed: ${OPENING_ONLY}`
   }
   if (o.hide !== undefined && !hideOk(o.hide))
     return 'has a hide setting that is not valid.'
@@ -219,7 +233,7 @@ export function onPart(
     p.run !== undefined
       ? runChange(part.props?.runs, p.run, p.field!, v)
       : changeFor(p.field!, v, true)
-  return change ? overrideBad(c, change, part.kind, refs) : null
+  return change ? overrideBad(c, change, part.kind, refs, part) : null
 }
 
 /** A layer in a component used inside a repeat: the hazards the direct rules guard against, found through the master and any nested ones. */
@@ -310,7 +324,7 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
       // A part the master has lost is dropped when the page renders, so only the shape is checked.
       const part = resolvePart(c.comps, comp, id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs)
+        ? overrideBad(c, o, part.kind, refs, part)
         : 'names a part the component does not have.'
       if (m)
         return bad(
@@ -512,7 +526,7 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
     for (const [id, o] of Object.entries(v.patch)) {
       const part = parts.get(id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs)
+        ? overrideBad(c, o, part.kind, refs, part)
         : 'is not a part of the component.'
       if (m) push(`A look's change to "${id.slice(0, 40)}" ${m}`, 'variants')
     }

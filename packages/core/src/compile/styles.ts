@@ -16,7 +16,8 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
-import { STYLE_GROUPS } from '../document/kinds.ts'
+import { LAYERS, STYLE_GROUPS } from '../document/kinds.ts'
+import { opens, shownByState } from '../document/layers.ts'
 import {
   effectivePlacement,
   floating,
@@ -44,6 +45,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import { lookCss } from '../style/look.ts'
 
 import { shapeRefs } from './elementsShape.ts'
+import { layerRules, starting, stateRules } from './opening.ts'
 import {
   DENSITY,
   drifting,
@@ -689,16 +691,27 @@ export function prepareStyles(
     if (w.hide?.desktop) r.base.push('display:none')
     if (w.hide?.tablet) r.tablet.push('display:none')
     if (w.hide?.phone) r.phone.push('display:none')
-    // Layers that react to a state. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
+    // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
+    const whenAt = (x: NonNullable<typeof st.when>[number]) => {
+      const site = siteStateOk(x?.state)
+      return !x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is)
+        ? undefined
+        : {
+            site,
+            at: site
+              ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
+              : `[data-s-${x.state}="${x.is}"]`,
+          }
+    }
+    // Layers that react to a state.
     const whenRules = (
       keys: readonly (keyof Decl)[],
       shows: boolean,
     ): { at: string; css: string; late?: true; site?: true }[] =>
       (Array.isArray(st.when) ? st.when : []).flatMap(x => {
-        // a site value reads from the page root, where the live script mirrors it as `data-v-<name>`
-        const site = siteStateOk(x?.state)
-        if (!x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is))
-          return []
+        const where = whenAt(x)
+        if (!where) return []
+        const { site, at } = where
         const d = pick(x.decl, keys)
         delete d.z
         const vis = shows ? d.hidden : undefined
@@ -706,10 +719,7 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
-        const css = declCss(d, declStyle, true),
-          at = site
-            ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
-            : `[data-s-${x.state}="${x.is}"]`
+        const css = declCss(d, declStyle, true)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         return [
           ...(css ? [{ at, css, ...(site && { site: true as const }) }] : []),
@@ -726,7 +736,9 @@ export function prepareStyles(
         ]
       })
     const whens = whenRules(w.kind === 'field' ? labelKeys : spec.styles, true)
-    // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself.
+    // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself; a site value is the root's, so only the descendant form exists.
+    const whenSel = (at: string, site: boolean, cls: string) =>
+      site ? `${at} .${cls}` : `:where(${at}) .${cls},.${cls}:where(${at})`
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
       return own.length
@@ -737,14 +749,49 @@ export function prepareStyles(
                   motionInline && x.css === 'display:inline'
                     ? INLINE_DISPLAY
                     : x.css
-                // a site value is the root's, so only the descendant form exists
-                return x.site
-                  ? `${x.at} .${cls}{${css}}`
-                  : `:where(${x.at}) .${cls},.${cls}:where(${x.at}){${css}}`
+                return `${whenSel(x.at, !!x.site, cls)}{${css}}`
               })
               .join('')
         : undefined
     }
+    // `transition.opening`: a layer, a details or a block a state shows and hides plays its transition as it opens and closes.
+    const opening =
+      st.base?.transition?.opening && opens(w.kind, props, st)
+        ? st.base.transition
+        : undefined
+    const openKeys = w.kind === 'field' ? labelKeys : spec.styles
+    const isLayer = LAYERS.includes(props.layer as string)
+    const openCss =
+      opening && (isLayer || shownByState(st))
+        ? (cls: string) => {
+            const start = (d: Decl | undefined) =>
+              starting(st.base, d, openKeys, declStyle)
+            const shows = (Array.isArray(st.when) ? st.when : []).flatMap(x => {
+              const where = whenAt(x)
+              const d = where && pick(x.decl, openKeys)
+              return where && d?.hidden !== undefined
+                ? [
+                    {
+                      hides: d.hidden,
+                      sel: whenSel(where.at, where.site, cls),
+                      start: start(x.decl),
+                    },
+                  ]
+                : []
+            })
+            return (
+              (shows.length
+                ? stateRules(
+                    cls,
+                    opening,
+                    shows.filter(x => !x.hides),
+                    !isLayer,
+                  )
+                : '') +
+              (isLayer ? layerRules(cls, opening, start(st.open)) : '')
+            )
+          }
+        : undefined
     // a breadcrumb draws its "/" between items, so a screen reader does not say "slash"; hidden items are not in the page, so no stray slash
     const slashes = w.kind === 'row' && props.as === 'breadcrumb'
     const currentMark =
@@ -848,10 +895,11 @@ export function prepareStyles(
         props.foldOn === 'phone' || props.foldOn === 'never'
           ? props.foldOn
           : undefined
-      if (mk || fold)
+      const slide = opening
+      if (mk || fold || slide)
         more.push({
-          key: `details|${mk}|${ms}|${fold}`,
-          rules: detailsRules(mk, ms, fold),
+          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}`,
+          rules: detailsRules(mk, ms, fold, slide),
         })
     }
     if (
@@ -946,15 +994,19 @@ export function prepareStyles(
       own,
     )
     const extra: Extra | undefined =
-      ownAll || whens.length || st.dark?.hidden
+      ownAll || whens.length || st.dark?.hidden || openCss
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${openCss ? `|${openCss('')}` : ''}`,
             dark: !!st.dark?.hidden,
             restoresInline: whens.some(
               x => x.late && x.css === 'display:inline',
             ),
             base: ownAll?.rules,
-            when: whenFn(whens, false),
+            when:
+              openCss || whenFn(whens, false)
+                ? (cls: string) =>
+                    (whenFn(whens, false)?.(cls) ?? '') + (openCss?.(cls) ?? '')
+                : undefined,
             show: whenFn(whens, true),
           }
         : undefined

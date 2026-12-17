@@ -294,6 +294,7 @@ export const DECL_SCHEMAS = {
       ms: num(0, 2000),
       ease: oneOf(Object.keys(EASES)),
       delay: num(0, 2000),
+      opening: { const: true },
     },
     ['what', 'ms', 'ease'],
   ),

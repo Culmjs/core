@@ -378,6 +378,8 @@ export type Decl = Partial<{
     ms: number
     ease: Ease
     delay?: number
+    /** Plays the transition as the block opens, shows, closes or hides (base layer only; a layer, a details or a block a state shows and hides). */
+    opening?: true
   }
   fit: 'cover' | 'contain'
   focus: { x: number; y: number }

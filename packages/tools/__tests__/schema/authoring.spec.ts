@@ -591,6 +591,35 @@ test('darkHover is a style layer of every kind and darkFocus of the kinds that t
   )
 })
 
+test('a transition takes opening: true as an optional key, and nothing else in its place', () => {
+  const ok = check(createRegistry())
+  const t = { what: 'all', ms: 200, ease: 'smooth' }
+  const layer = (transition: unknown) =>
+    page({
+      kind: 'box',
+      props: { layer: 'dialog' },
+      style: { base: { transition } },
+    })
+  assert.ok(ok(layer(t)).ok)
+  assert.ok(ok(layer({ ...t, opening: true })).ok)
+  for (const bad of [false, 1, 'yes'])
+    assert.ok(
+      ok(layer({ ...t, opening: bad })).errors.some(
+        e => e.instancePath === '/root/style/base/transition/opening',
+      ),
+      String(bad),
+    )
+  const def = (
+    authoringSchema(createRegistry()) as {
+      $defs: Record<string, { properties: object; required: string[] }>
+    }
+  ).$defs['style.transition']!
+  assert.deepEqual((def.properties as Record<string, unknown>).opening, {
+    const: true,
+  })
+  assert.ok(!def.required.includes('opening'))
+})
+
 test('a bad style value, look, repeat or trigger fails at its path', () => {
   const ok = check(createRegistry())
   const bad: [unknown, string][] = [

@@ -10,6 +10,7 @@ import {
 import { LIGHT_STATES } from '../document/layers.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
 import { PROPS } from '../style/decl.ts'
+import { slideRules, type Opening } from './opening.ts'
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
 export type CompileKind =
@@ -273,12 +274,13 @@ export const fitSize = (chars: number, caps: boolean) => {
   return `font-size:clamp(8px,calc(100vw / ${k}),1000px);font-size:clamp(8px,calc(100cqw / ${k}),1000px)`
 }
 
-/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: from the tablet width up for "phone", everywhere for "never". */
+/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: from the tablet width up for "phone", everywhere for "never". */
 export const detailsRules =
   (
     marker: 'plus' | 'chevron' | undefined,
     ms: number,
     fold: 'phone' | 'never' | undefined,
+    slide?: Opening,
   ) =>
   (cls: string) => {
     const t = ms
@@ -292,6 +294,8 @@ export const detailsRules =
         (marker === 'plus'
           ? `.${cls}>summary::after{content:"+";flex:none;font-weight:300;font-size:1.4em;line-height:1${t}}.${cls}[open]>summary::after{transform:rotate(45deg)}`
           : `.${cls}>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)${t}}.${cls}[open]>summary::after{transform:rotate(225deg)}`)
+    // before the fold, so a fold wins
+    if (slide) css += slideRules(cls, slide)
     if (fold) {
       const inert = `.${cls}::details-content{content-visibility:visible;height:auto;overflow:visible}${bare}.${cls}>summary{pointer-events:none;cursor:default}.${cls}>summary::after{display:none}`
       css += `@supports selector(::details-content){${fold === 'phone' ? `@media (min-width:601px){${inert}}` : inert}}`
