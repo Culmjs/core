@@ -633,31 +633,13 @@ test("an outline colour that is a site style reads each scheme's colour, in focu
   )
 })
 
-test('a border width alone is a mark: the compiler writes the solid style with it', () => {
+test('a border width or colour with no border of its own is not counted as a focus mark', () => {
   const out = [['go', 'style.focus.outline']]
+  // the rest of that border comes from a layer the check does not read: write the border whole
   for (const extra of [
     { borderWidth: 2 },
     { borderWidth: 2, borderColor: 'brand' },
     { borderWidth: [0, 0, 2, 0] },
-    { borderWidth: 2, input: { border: 'ink' } },
-  ])
-    assert.deepEqual(
-      refused({ focus: { ...NONE, ...extra } }, 'field'),
-      [],
-      JSON.stringify(extra),
-    )
-  // it is a border in the compiled rule
-  const { css, classOf } = sheet(
-    page(go({ focus: { ...NONE, borderWidth: 2, borderColor: 'brand' } })),
-  )
-  assert.ok(
-    css.includes(
-      `.${classOf.get('go')!}:where(:focus-visible){border-width:2px;border-style:solid;border-color:var(--s-brand);outline:none}`,
-    ),
-    css,
-  )
-  // a width of 0, a clear colour, or a colour with no width draws nothing
-  for (const extra of [
     { borderWidth: 0 },
     { borderWidth: [0, 0, 0, 0] },
     { borderWidth: 2, borderColor: '#00000000' },
@@ -668,14 +650,37 @@ test('a border width alone is a mark: the compiler writes the solid style with i
       out,
       JSON.stringify(extra),
     )
-  // a later layer that sets a width takes the mark, as one that sets any border key does
+  assert.deepEqual(
+    refused(
+      { focus: { ...NONE, borderWidth: 2, input: { border: 'ink' } } },
+      'field',
+    ),
+    out,
+  )
+  // the base layer reserves a clear border and focus only sets a width: a 2 px transparent border is no mark
+  const clear = { border: { width: 1, color: '#00000000' } }
+  assert.deepEqual(
+    refused({ base: clear, focus: { ...NONE, borderWidth: 2 } }),
+    out,
+  )
+  // its dark twin: dark sets the clear colour, darkFocus a width
   assert.deepEqual(
     refused({
-      focus: { ...NONE, borderWidth: 2 },
-      dark: { borderWidth: 3 },
+      base: { border: BORDER },
+      dark: { borderColor: '#00000000' },
+      darkFocus: { ...NONE, borderWidth: 2 },
     }),
-    [['go', 'style.dark.borderWidth']],
+    [['go', 'style.darkFocus.borderWidth']],
   )
+  // the way out is one key: the border whole
+  assert.deepEqual(
+    refused({ base: clear, focus: { ...NONE, border: BORDER } }),
+    [],
+  )
+  // a later layer that sets a width takes a border ring, as one that sets any border key does
+  assert.deepEqual(refused({ focus: edge, dark: { borderWidth: 3 } }), [
+    ['go', 'style.dark.borderWidth'],
+  ])
 })
 
 test('a later layer that takes a border ring is named by the first border key it sets, in the compiler order', () => {

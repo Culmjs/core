@@ -44,25 +44,14 @@ const hasBorderKey = (d: Decl, k: string) =>
     ? isObj(d.input) && d.input.border !== undefined
     : d[k] !== undefined
 
-/** Writes a layer's border keys onto the four sides the way the CSS cascade reads them. A colour alone gives no border style, so it draws nothing. */
+/** Writes a layer's border keys onto the four sides the way the CSS cascade reads them. A width or a colour only changes a side that a `border` or side border turned on: alone it is not counted, because the rest of that border comes from a layer this check does not read. */
 function applyBorder(sides: Side[], d: Decl) {
   for (const k of BORDER_KEYS) {
     if (!hasBorderKey(d, k)) continue
     const v = d[k]
-    if (k === 'borderWidth') {
-      // declCss writes `border-style:solid` with a width when the layer has no `border` or side border of its own
-      const styled = !BORDER_KEYS.some(
-        x =>
-          x !== 'borderWidth' &&
-          x !== 'borderColor' &&
-          x !== 'input' &&
-          hasBorderKey(d, x),
-      )
-      sides.forEach((x, i) => {
-        x.w = num(Array.isArray(v) ? v[i] : v)
-        if (styled) x.on = true
-      })
-    } else if (k === 'borderColor') sides.forEach(x => (x.c = v))
+    if (k === 'borderWidth')
+      sides.forEach((x, i) => (x.w = num(Array.isArray(v) ? v[i] : v)))
+    else if (k === 'borderColor') sides.forEach(x => (x.c = v))
     else if (k === 'input') sides.forEach(x => (x.c = (v as Decl).border))
     else if (isObj(v)) {
       const hit =
@@ -78,7 +67,7 @@ function applyBorder(sides: Side[], d: Decl) {
     }
   }
 }
-/** Whether the border the layers leave is a mark: some side with a border style, 1 px or more, in a colour that is not fully clear (no colour is the text colour, which draws). */
+/** Whether the border the layers leave is a mark: some side with a border style, 1 px or more, in a colour that is not fully clear . */
 const bordersDraw = (layers: Decl[]) => {
   const sides = SIDE_NAMES.map((): Side => ({ on: false, w: 0, c: undefined }))
   for (const d of layers) applyBorder(sides, d)
