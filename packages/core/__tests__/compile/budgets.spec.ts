@@ -29,6 +29,40 @@ const ok: PageStats = {
 test('the style and document ceilings are inclusive', () =>
   assert.deepEqual(checkBudgets(ok), []))
 
+test("Culm's own scripts are reported and not capped: 30,000 B of shared scripts raise no finding", () => {
+  const scriptBytes = {
+    base: 12_000,
+    states: 9_000,
+    timeline: 9_000,
+    gpuLoader: 1_000,
+    gpuHost: 12_000,
+    beacon: 5_000,
+    vendors: 5_000,
+  }
+  const stats: PageStats = { ...ok, scriptBytes }
+  assert.deepEqual(checkBudgets(stats), [])
+  assert.deepEqual(stats.scriptBytes, scriptBytes)
+  // one script alone at 30,000 B
+  assert.deepEqual(
+    checkBudgets({ ...ok, scriptBytes: { ...scriptBytes, base: 30_000 } }),
+    [],
+  )
+})
+
+test('the page content ceilings still refuse: css 16,000, elements 2,000, depth', () => {
+  for (const [more, key] of [
+    [{ styleBytes: 16_001 }, 'css'],
+    [{ elements: 2_001 }, 'elements'],
+    [{ depth: 13 }, 'depth'],
+  ] as [Partial<PageStats>, string][]) {
+    const ps = checkBudgets({ ...ok, ...more })
+    assert.deepEqual(
+      ps.map(p => [p.code, p.path]),
+      [['RESOURCE_LIMIT_EXCEEDED', key]],
+    )
+  }
+})
+
 test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5))
 
 test('the shipped live, nav and islands scripts leave the rest of appScripts for the modules', () => {

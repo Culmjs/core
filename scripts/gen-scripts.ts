@@ -166,9 +166,9 @@ export function render(checked = RELEASE_CHECKED): string {
   const NAV_SCRIPT = shipHost('navHost', 'hostNav')
   const ISLANDS_SCRIPT = shipHost('islandsHost', 'hostIslands')
   const POINTER_SCRIPT = shipHost('pointerHost', 'hostPointer')
-  // a file of its own on every page of a site that names Plausible or Umami: its own reported row (`beaconScript`), outside `appScripts`
+  // a file of its own on every page of a site that names Plausible or Umami: its own reported row (`beacon`), outside `appScripts`
   const BEACON_SCRIPT = shipHost('beaconHost', 'hostBeacon')
-  // a file of its own on every page of a site that names a vendor script (GA4, Tag Manager, Meta Pixel, Fathom, Cloudflare): its own reported row (`vendorsScript`), outside `appScripts`
+  // a file of its own on every page of a site that names a vendor script (GA4, Tag Manager, Meta Pixel, Fathom, Cloudflare): its own reported row (`vendors`), outside `appScripts`
   const VENDORS_SCRIPT = shipHost('vendorsHost', 'hostVendors')
   const TOOLS_SCRIPT = shipHost('toolsHost', 'hostTools')
   // an inline script of its own, right after the site, so the choice is on the page before it paints: its hash goes in the page policy

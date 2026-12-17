@@ -472,7 +472,7 @@ Object.assign(FEATURE_SIZES, {
 })
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
-  // without GPU, what is left of its cost is the shader data ceiling of the describe reply (every profile reports them)
+  // without GPU, what is left of its cost is the shader data ceiling of the describe reply (every profile reports it)
   default: { tools: 424, motion: 800, gpu: 22 },
   full: { tools: 177, motion: 91, gpu: 22 },
   sections: { tools: 18, motion: 9, gpu: 22 },
