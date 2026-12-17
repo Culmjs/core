@@ -1179,7 +1179,7 @@ test('a button outline is accepted on a surface and compiles the rule a site wri
   same(
     { focus: { outline: 'none', shadow: ring }, dark: { shadow: 'soft' } },
     'style.dark.shadow',
-    /replaces the focus ring in the dark scheme while the focus outline is removed/,
+    /replaces the focus ring in the dark scheme, and the focus outline is removed/,
   )
   same(
     { base: { outline: 'none' } },

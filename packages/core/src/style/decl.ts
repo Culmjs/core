@@ -713,7 +713,7 @@ export const PROPS = {
   },
   // The focus mark, kept to the focus layers (checkStyle). A colour alone recolours the outline the element already has (core's on a button, the browser's ring on a link or a field). Width starts at 1 so a 0 can't be a hidden none; offset may be negative like a shadow's spread. Whether a node that removes it keeps a mark is judged on the applied style (validate/focusMark.ts).
   outline: {
-    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100}, in the focus or darkFocus layer of a button, icon or field; a colour with no alpha of 00; "none" needs a shadow or a border that draws in the focus layer`,
+    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100} (a colour whose alpha is not 00), in the focus or darkFocus layer of a button, icon or field; "none" needs a shadow or a border the focus layer draws and no later layer replaces`,
     example: { color: 'brand' },
     check: (v: unknown) => {
       if (v === 'none') return v

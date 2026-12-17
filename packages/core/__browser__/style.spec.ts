@@ -3,6 +3,7 @@ import test, { after, before } from 'node:test'
 import {
   compilePage,
   type Color,
+  type Style,
   type Node,
   type SiteDocument,
 } from '../src/index.ts'
@@ -654,7 +655,11 @@ test("a field's control takes time to change its fill on focus", async () => {
 
 test('a focus outline is replaced, removed beside a ring, or left as it was, on a button, a link and a field', async () => {
   const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
-  const shown = { color: '#ff0000', width: 3, offset: 4 }
+  const shown: { color: Color; width: number; offset: number } = {
+    color: '#ff0000',
+    width: 3,
+    offset: 4,
+  }
   const go = { url: 'https://x.invalid/' }
   const btn = (id: string, style: object, link?: object): Node => ({
     ...node(id, 'button'),
@@ -662,13 +667,23 @@ test('a focus outline is replaced, removed beside a ring, or left as it was, on 
     style,
   })
   const none = { focus: { outline: 'none', shadow: ring } }
-  const drawn = { focus: { outline: shown } }
+  const drawn: Style = { focus: { outline: shown } }
   const tint = { focus: { outline: { color: '#ff0000' } } }
   const field = {
     ...node('fld', 'field'),
     props: { name: 'email', label: 'fld' },
     style: none,
   } as Node
+  const fielddrawn = {
+    ...node('fielddrawn', 'field'),
+    props: { name: 'subject', label: 'fielddrawn' },
+    style: drawn,
+  } as Node
+  const icondrawn: Node = {
+    ...node('icondrawn', 'icon'),
+    props: { name: 'star', label: 'icondrawn', link: go },
+    style: drawn,
+  }
   await open(
     [
       btn('linknone', none, go),
@@ -679,17 +694,18 @@ test('a focus outline is replaced, removed beside a ring, or left as it was, on 
       btn('buttontint', tint),
       btn('linkplain', {}, go),
       btn('buttonplain', {}),
-      node('fm', 'form', [field]),
+      icondrawn,
+      node('fm', 'form', [field, fielddrawn]),
     ],
     async p => {
       const seen = new Map<string, Record<string, string>>()
-      for (let i = 0; i < 16 && seen.size < 9; i++) {
+      for (let i = 0; i < 20 && seen.size < 11; i++) {
         await p.tab()
         const r = JSON.parse(
           await p.evaluate<string>(`(() => {
             const e = document.activeElement
             const c = getComputedStyle(e)
-            const name = e.matches('input') ? 'fld' : e.textContent.trim()
+            const name = e.matches('input') ? e.closest('label').childNodes[0].textContent.trim() : (e.getAttribute('aria-label') || e.textContent.trim())
             return JSON.stringify({ name, tag: e.tagName, focusVisible: e.matches(':focus-visible'),
               style: c.outlineStyle, width: c.outlineWidth, color: c.outlineColor, offset: c.outlineOffset, shadow: c.boxShadow })
           })()`),
@@ -705,7 +721,8 @@ test('a focus outline is replaced, removed beside a ring, or left as it was, on 
       }
       assert.equal(at('linknone').tag, 'A')
       assert.equal(at('buttonnone').tag, 'BUTTON')
-      for (const n of ['linkdrawn', 'buttondrawn']) {
+      // an outline object on an icon link and on a field control, as on a button
+      for (const n of ['linkdrawn', 'buttondrawn', 'icondrawn', 'fielddrawn']) {
         assert.deepEqual(
           [at(n).style, at(n).width, at(n).color, at(n).offset, at(n).shadow],
           ['solid', '3px', 'rgb(255, 0, 0)', '4px', 'none'],
@@ -756,29 +773,47 @@ test('in the dark scheme the darkFocus ring is the mark when dark replaces the s
     props: { label: 'tinted' },
     style: { darkFocus: { outline: { color: '#00ff00' } } },
   }
-  await open([marked, tinted], async p => {
-    await p.setScheme('dark')
-    await p.goto(url, 15000)
-    const seen = new Map<string, Record<string, string>>()
-    for (let i = 0; i < 6 && seen.size < 2; i++) {
-      await p.tab()
-      const r = JSON.parse(
-        await p.evaluate<string>(`(() => {
+  const link = { url: 'https://x.invalid/' }
+  const linked: Node = {
+    ...node('linked', 'button'),
+    props: { label: 'linked', link },
+    style: marked.style,
+  }
+  const fielded = {
+    ...node('fielded', 'field'),
+    props: { name: 'email', label: 'fielded' },
+    style: marked.style,
+  } as Node
+  await open(
+    [marked, linked, tinted, node('fm', 'form', [fielded])],
+    async p => {
+      await p.setScheme('dark')
+      await p.goto(url, 15000)
+      const seen = new Map<string, Record<string, string>>()
+      for (let i = 0; i < 10 && seen.size < 4; i++) {
+        await p.tab()
+        const r = JSON.parse(
+          await p.evaluate<string>(`(() => {
           const e = document.activeElement
           const c = getComputedStyle(e)
-          return JSON.stringify({ name: e.textContent.trim(), visible: e.matches(':focus-visible'), style: c.outlineStyle, color: c.outlineColor, shadow: c.boxShadow })
+          return JSON.stringify({ name: e.matches('input') ? e.closest('label').childNodes[0].textContent.trim() : e.textContent.trim(), visible: e.matches(':focus-visible'), style: c.outlineStyle, color: c.outlineColor, shadow: c.boxShadow })
         })()`),
-      ) as Record<string, string>
-      if (r.visible) seen.set(r.name!, r)
-    }
-    assert.equal(seen.get('marked')!.style, 'none')
-    assert.equal(
-      seen.get('marked')!.shadow,
-      'rgba(0, 255, 0, 0.5) 0px 0px 0px 3px',
-    )
-    assert.deepEqual(
-      [seen.get('tinted')!.style, seen.get('tinted')!.color],
-      ['solid', 'rgb(0, 255, 0)'],
-    )
-  })
+        ) as Record<string, string>
+        if (r.visible) seen.set(r.name!, r)
+      }
+      // a button, a link button and a field control: the outline is gone and the darkFocus ring is the mark
+      for (const n of ['marked', 'linked', 'fielded']) {
+        assert.equal(seen.get(n)!.style, 'none', n)
+        assert.equal(
+          seen.get(n)!.shadow,
+          'rgba(0, 255, 0, 0.5) 0px 0px 0px 3px',
+          n,
+        )
+      }
+      assert.deepEqual(
+        [seen.get('tinted')!.style, seen.get('tinted')!.color],
+        ['solid', 'rgb(0, 255, 0)'],
+      )
+    },
+  )
 })

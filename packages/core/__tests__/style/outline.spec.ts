@@ -6,6 +6,7 @@ import { compileStyles } from '../../src/compile/styles.ts'
 import { WRITE_ORDER } from '../../src/document/layers.ts'
 import { plan } from '../../src/ops/index.ts'
 import { checkStyle, declCss, PROPS } from '../../src/style/decl.ts'
+import { defaultSiteStyles } from '../../src/style/index.ts'
 import { DECL_SCHEMAS } from '../../src/style/declSchema.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { createRegistry, API_VERSION } from '../../src/registry/index.ts'
@@ -345,24 +346,34 @@ test('a layer written after focus that sets the ring takes the mark away, in the
   ])
   assert.match(
     sentence(pageOf(go({ focus: ringed, dark: { shadow: 'soft' } }))),
-    /^Its style\.dark\.shadow replaces the focus ring in the dark scheme while the focus outline is removed, so keyboard focus has no mark there; set the ring again in style\.darkFocus, or keep the outline\.$/,
+    /^Its style\.dark\.shadow replaces the focus ring in the dark scheme, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style\.darkFocus, draw it with a border that style\.dark leaves alone, or keep the outline\.$/,
   )
   assert.match(
     sentence(pageOf(go({ focus: ringed, phone: { shadow: 'soft' } }))),
-    /^Its style\.phone\.shadow replaces the focus ring on a phone while the focus outline is removed, so keyboard focus has no mark there; keep the ring in a property that layer leaves alone, or keep the outline\.$/,
+    /^Its style\.phone\.shadow replaces the focus ring on a phone, and the focus outline is removed, so keyboard focus has no mark there; draw the focus mark with a border in style\.focus that style\.phone leaves alone, or keep the outline\.$/,
   )
   // darkFocus sets the ring again
   assert.deepEqual(
     at({ dark: { shadow: 'soft' }, darkFocus: { shadow: RING } }),
     [],
   )
-  // ...but not with a ring that draws nothing
+  // ...but not with a ring that draws nothing: the key that fails in dark, and the sentence says so
+  const zero = { ...RING, spread: 0 }
   assert.deepEqual(
-    at({
-      dark: { shadow: 'soft' },
-      darkFocus: { shadow: { ...RING, spread: 0 } },
-    }),
-    [['go', 'style.focus.outline']],
+    at({ dark: { shadow: 'soft' }, darkFocus: { shadow: zero } }),
+    [['go', 'style.darkFocus.shadow']],
+  )
+  assert.equal(
+    sentence(
+      pageOf(
+        go({
+          focus: ringed,
+          dark: { shadow: 'soft' },
+          darkFocus: { shadow: zero },
+        }),
+      ),
+    ),
+    'Its style.darkFocus.shadow draws no focus ring in the dark scheme and the focus outline is removed, so keyboard focus has no mark there; give style.darkFocus a shadow or a border that draws, or keep the outline.',
   )
   // a border key in a layer after a border ring takes that ring
   assert.deepEqual(
@@ -462,6 +473,150 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     seen,
     'written in WRITE_ORDER',
   )
+})
+
+test('a state layer that replaces the ring says which property to use instead, with one "while" at most', () => {
+  const sentence = (style: object, kind = 'button') =>
+    validateSite(pageOf(go(style, kind)), reg)[0]!.message
+  assert.equal(
+    sentence({ focus: ringed, invalid: { shadow: 'soft' } }, 'field'),
+    'Its style.invalid.shadow replaces the focus ring when invalid, and the focus outline is removed, so keyboard focus has no mark there; draw the focus mark with a border in style.focus that style.invalid leaves alone, or keep the outline.',
+  )
+  assert.equal(
+    sentence(
+      {
+        focus: { ...NONE, border: { width: 2, color: 'brand' } },
+        checked: { borderColor: 'ink' },
+      },
+      'field',
+    ),
+    'Its style.checked.borderColor replaces the focus ring when checked, and the focus outline is removed, so keyboard focus has no mark there; draw the focus mark with a shadow in style.focus that style.checked leaves alone, or keep the outline.',
+  )
+})
+
+const BORDER = { width: 2, color: 'brand' }
+const edge = { ...NONE, border: BORDER }
+
+test('a border is judged as the compiler writes it: a second border key in the same focus layer can empty it', () => {
+  const out = [['go', 'style.focus.outline']]
+  for (const extra of [
+    { borderWidth: 0 },
+    { borderWidth: [0, 0, 0, 0] },
+    { borderColor: '#00000000' },
+    { input: { border: '#00000000' } },
+  ])
+    assert.deepEqual(
+      refused({ focus: { ...edge, ...extra } }, 'field'),
+      out,
+      JSON.stringify(extra),
+    )
+  // the same with a side border
+  assert.deepEqual(
+    refused({ focus: { ...NONE, borderBottom: BORDER, borderWidth: 0 } }),
+    out,
+  )
+  assert.deepEqual(
+    refused({
+      focus: { ...NONE, borderBottom: BORDER, borderColor: '#00000000' },
+    }),
+    out,
+  )
+  // a wider or a recoloured border is still a border
+  for (const extra of [
+    { borderWidth: 3 },
+    { borderWidth: [0, 0, 3, 0] },
+    { borderColor: 'ink' },
+    { input: { border: 'ink' } },
+  ])
+    assert.deepEqual(
+      refused({ focus: { ...edge, ...extra } }, 'field'),
+      [],
+      JSON.stringify(extra),
+    )
+  // a width or a colour alone has no border style, so it draws nothing
+  assert.deepEqual(refused({ focus: { ...NONE, borderWidth: 3 } }), out)
+  assert.deepEqual(
+    refused({ focus: { ...NONE, input: { border: 'ink' } } }, 'field'),
+    out,
+  )
+})
+
+test('a border split across the two focus layers is read whole, in dark', () => {
+  // the 2 px border of focus is still drawn in dark, recoloured
+  assert.deepEqual(
+    refused({ focus: edge, darkFocus: { borderColor: 'ink' } }),
+    [],
+  )
+  assert.deepEqual(refused({ focus: edge, darkFocus: { borderWidth: 3 } }), [])
+  // darkFocus empties it: located at the key that fails in dark, in the words of dark
+  assert.deepEqual(refused({ focus: edge, darkFocus: { borderWidth: 0 } }), [
+    ['go', 'style.darkFocus.borderWidth'],
+  ])
+  assert.equal(
+    validateSite(
+      pageOf(go({ focus: edge, darkFocus: { borderWidth: 0 } })),
+      reg,
+    )[0]!.message,
+    'Its style.darkFocus.borderWidth draws no focus ring in the dark scheme and the focus outline is removed, so keyboard focus has no mark there; give style.darkFocus a shadow or a border that draws, or keep the outline.',
+  )
+  assert.deepEqual(
+    refused({ focus: edge, darkFocus: { borderColor: '#00000000' } }),
+    [['go', 'style.darkFocus.borderColor']],
+  )
+  // a layer between the two that empties the border is read too
+  assert.deepEqual(
+    refused({
+      focus: edge,
+      dark: { borderWidth: 0 },
+      darkFocus: { borderColor: 'ink' },
+    }),
+    [['go', 'style.darkFocus.borderColor']],
+  )
+  // none only in darkFocus, with nothing drawn: the dark scheme, at the none
+  const p = validateSite(pageOf(go({ darkFocus: NONE })), reg)
+  assert.deepEqual(
+    p.map(x => x.path),
+    ['style.darkFocus.outline'],
+  )
+  assert.match(
+    p[0]!.message,
+    /no mark in the dark scheme; give style\.darkFocus a shadow/,
+  )
+})
+
+test("a field's input.border is a border key, the same as borderColor, in a later layer", () => {
+  const style = (dark: object) => ({ focus: edge, dark })
+  assert.deepEqual(refused(style({ input: { border: 'line' } }), 'field'), [
+    ['go', 'style.dark.input.border'],
+  ])
+  assert.deepEqual(refused(style({ borderColor: 'line' }), 'field'), [
+    ['go', 'style.dark.borderColor'],
+  ])
+  // another key of input is not a border key
+  assert.deepEqual(refused(style({ input: { bg: 'bg' } }), 'field'), [])
+})
+
+test('an outline colour that is a site style, in darkFocus, is written as the dark colour of that style', () => {
+  const { css, classOf } = sheet(
+    page(go({ darkFocus: { outline: { color: { style: 'x' } } } })),
+    {
+      styles: {
+        ...defaultSiteStyles(look),
+        colors: [
+          { id: 'x', name: 'X', value: '#112233', darkValue: '#aabbcc' },
+        ],
+      },
+    },
+  )
+  const k = classOf.get('go')!
+  assert.ok(
+    css.includes(
+      `:where(.s-site.s-scheme-dark) .${k}:where(:focus-visible){outline-color:var(--s-c-x)}`,
+    ),
+    css,
+  )
+  // the dark value of the style is what the variable holds in dark, so the one rule reads each scheme's colour
+  assert.match(css, /--s-c-x-d:#aabbcc|--s-c-x:#aabbcc/)
 })
 
 test('a style the compiler would apply is judged: an override, a look or a variant that takes the ring away is refused where it is used', () => {
