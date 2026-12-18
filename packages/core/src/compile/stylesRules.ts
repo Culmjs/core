@@ -348,6 +348,9 @@ export const rowRules = (cls: string) =>
 
 /** Fine film grain: grey noise from the browser's own turbulence filter, no file. Blended with `overlay` over the box's fill, so it takes the colour of the box. */
 export const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`
+/** What an `edgeFade` (style/decl.ts) animates: the two fade lengths as registered properties and their keyframes, once for a page. Under `@supports`, so a browser with no scroll timelines shows no fade (its mask is then invalid and drops). */
+export const EDGE_FADE =
+  '@supports (animation-timeline:scroll()){@property --s-efs{syntax:"<length-percentage>";inherits:false;initial-value:0px}@property --s-efe{syntax:"<length-percentage>";inherits:false;initial-value:0px}@keyframes s-ef-s{from{--s-efs:0px}to{--s-efs:min(12%,40px)}}@keyframes s-ef-e{from{--s-efe:min(12%,40px)}to{--s-efe:0px}}}'
 /** The two pulses (`pulse` in style/decl.ts names them; the animation shorthand lives in --s-pu). A halo takes the block's text colour. */
 export const PULSES = {
   ping: '@keyframes s-ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}75%,100%{box-shadow:0 0 0 10px transparent}}',

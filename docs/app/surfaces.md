@@ -92,6 +92,8 @@ A select's `icon` and `appearance: "none"` are a site's: a surface refuses the s
 
 `queryWidth`, `atWidth` and `has` work on a surface as on a site, validated and drawn the same way, and no rule is added for a surface; a surface refuses what a site refuses, an `atWidth` with no block above it that sets `queryWidth` and a `queryWidth` on a row's child with no room included. `has` is resolved when the surface is compiled (the entries that match are merged over the base layer), so it needs no browser feature. `atWidth` is written as an `@container` rule, which `forLayout` passes as it is (it answers only `@media` width queries). A decl that a surface refuses in a layer (a pinned block, a block that follows the pointer, a scroll-driven style) is refused in an entry too. The text `describeSurface` writes does not teach them.
 
+`scrollbar`, `scrollPadding`, `overscroll` and `edgeFade` work on a surface as on a site, validated and drawn the same way, and no rule is added for a surface. `edgeFade` follows the block's own scroll (`scroll(self inline)`), not the page's, so a surface may use it; its `@property` and keyframes rule is written once in the surface's CSS under `@supports (animation-timeline: scroll())`. The text `describeSurface` writes does not teach them.
+
 A `field` takes the `disabled` style layer on a surface as on a site (paint and `opacity` only, any other key refused at its path), and a text field or a textarea takes `props.disabled`; a submission leaves a disabled one out. The text `describeSurface` writes does not teach either.
 
 ## Refusals

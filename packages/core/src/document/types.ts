@@ -360,6 +360,14 @@ export type Decl = Partial<{
   pin: 'top' | 'bottom'
   overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y'
   snap: boolean
+  // A scrolling block (any kind that takes `overflow`). The scrollbar is hidden (`none`) or thin.
+  scrollbar: 'none' | 'thin'
+  // px kept clear at each edge of the scrollport when the block scrolls to a snap point or a link.
+  scrollPadding: number
+  // A horizontal scroll that reaches the block's end does not carry on to the page (a back swipe); `overflow: scroll-y` already does this for vertical.
+  overscroll: 'contain'
+  // A row that scrolls along its inline axis fades each end only while there is more to scroll to (scroll-driven, so no script). Not with `mask`, `fade`, `pulse`, `appearAfter` or `animate` on the same block.
+  edgeFade: boolean
   hidden: boolean
   position: 'relative' | 'absolute' | 'fixed' | 'sticky'
   inset: Edges<Size>

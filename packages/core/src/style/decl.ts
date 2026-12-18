@@ -28,6 +28,8 @@ export { STATES, declsOf }
 export type StyleCtx = {
   fileUrl(id: AssetId): string | undefined
   fontFamily(ref: FontRef): string | undefined
+  /** A right-to-left page: an `edgeFade` runs its gradient from the right, where the row starts. */
+  rtl?: boolean
 }
 
 type Prop = {
@@ -1154,6 +1156,20 @@ export const PROPS = {
           : `overflow:${v}`,
   },
   snap: flag('scroll-snap-type:x mandatory'),
+  scrollbar: map('scrollbar-width', { none: 'none', thin: 'thin' }),
+  scrollPadding: px('scroll-padding', 0, 200, 4),
+  overscroll: map('overscroll-behavior-x', { contain: 'contain' }),
+  // Both ends fade by a length that a scroll timeline animates from 0 to `min(12%,40px)` over the first and last 96px of the scroll; `compileStyles` writes the registered properties and the keyframes once, under `@supports`, so a browser without scroll timelines shows no fade.
+  edgeFade: {
+    forms: 'true or false',
+    example: true,
+    check: bool,
+    css: (v: boolean, ctx: StyleCtx) => {
+      if (!v) return ''
+      const g = `linear-gradient(to ${ctx.rtl ? 'left' : 'right'},transparent 0,#000 var(--s-efs),#000 calc(100% - var(--s-efe)),transparent 100%)`
+      return `-webkit-mask-image:${g};mask-image:${g};animation:s-ef-s 1ms ease-in-out both,s-ef-e 1ms ease-in-out both;animation-timeline:scroll(self inline),scroll(self inline);animation-range:0 96px,calc(100% - 96px) 100%`
+    },
+  },
   hidden: flag('display:none'),
   position: map('position', {
     relative: 'relative',
@@ -1756,6 +1772,7 @@ const FLAG_OFF: Partial<Record<keyof Decl, string>> = {
   smallCaps: 'font-variant-caps:normal',
   upper: 'text-transform:none',
   snap: 'scroll-snap-type:none',
+  edgeFade: '-webkit-mask-image:none;mask-image:none;animation:none',
   balance: 'text-wrap-style:auto',
 }
 

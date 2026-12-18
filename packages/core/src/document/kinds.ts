@@ -45,6 +45,10 @@ export const STYLE_GROUPS: Record<
     'pin',
     'overflow',
     'snap',
+    'scrollbar',
+    'scrollPadding',
+    'overscroll',
+    'edgeFade',
     'opacity',
   ],
   PAINT: [

@@ -1720,3 +1720,39 @@ test('a placement from the end edge passes the authoring schema, in the base, ta
   })
   assert.ok(r.ok, JSON.stringify(r.errors))
 })
+
+test('a scrolling block takes scrollbar, scrollPadding, overscroll and edgeFade in the authoring schema, and each bad value fails at its own path', () => {
+  const ok = check(createRegistry())
+  const row = (layer: string, d: object) =>
+    page({ kind: 'row', style: { [layer]: d } })
+  for (const layer of ['base', 'phone', 'dark'])
+    assert.ok(
+      ok(
+        row(layer, {
+          overflow: 'scroll-x',
+          scrollbar: 'none',
+          scrollPadding: 4,
+          overscroll: 'contain',
+          edgeFade: true,
+        }),
+      ).ok,
+      layer,
+    )
+  assert.ok(ok(row('base', { scrollbar: 'thin', edgeFade: false })).ok)
+  for (const [key, bad] of [
+    ['scrollbar', 'auto'],
+    ['scrollPadding', -1],
+    ['scrollPadding', 201],
+    ['overscroll', 'none'],
+    ['edgeFade', 'yes'],
+  ] as const)
+    assert.ok(
+      ok(row('base', { [key]: bad })).errors.some(
+        e => e.instancePath === `/root/style/base/${key}`,
+      ),
+      `${key} ${bad}`,
+    )
+  // a layer of paint takes none of them
+  const hover = ok(row('darkHover', { edgeFade: true }))
+  assert.ok(!hover.ok)
+})

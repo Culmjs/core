@@ -1134,9 +1134,10 @@ test('every style key beside every loop, in base, in hover, in md and sm and (on
   // a pulse beside the disabled opacity is the one clash a field's disabled layer can hold: a spin owns only `rotate`, which no paint key writes
   assert.deepEqual(inDisabled, ['pulse opacity'])
   assert.deepEqual(clashes, {
-    spin: ['follow'],
-    pulse: ['opacity'],
-    shimmer: ['bg', 'bgImage', 'bgClip', 'gradient', 'textStroke'],
+    // edgeFade writes `animation` (its scroll-driven fade), so a loop beside it is refused
+    spin: ['edgeFade', 'follow'],
+    pulse: ['opacity', 'edgeFade'],
+    shimmer: ['bg', 'bgImage', 'bgClip', 'gradient', 'textStroke', 'edgeFade'],
   })
 })
 

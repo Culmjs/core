@@ -13,6 +13,18 @@ export const SHIMMER_ONLY =
 export const keepOne = (other: string) =>
   `Its animate and its ${other} both animate or paint the block: keep one.`
 
+/** What an `edgeFade` is refused with beside another decl that writes the block's mask or `animation` (`other` names it, `what` says which). */
+export const keepOneEdge = (other: string, what: string) =>
+  `Its edgeFade and its ${other} both write the block's ${what}: keep one.`
+
+/** The decls that write what an `edgeFade` writes, and what that is (an `animate` is judged with the loops). */
+const EDGE_RIVALS = {
+  mask: 'mask',
+  fade: 'mask',
+  pulse: 'animation',
+  appearAfter: 'animation',
+} as const
+
 /** What a loop drives on its block, in a plain word, and the CSS properties it owns besides `animation`, which every loop owns. */
 const OWNS = {
   spin: { what: 'rotation', owns: (p: string) => p === 'rotate' },
@@ -46,6 +58,22 @@ export function checkAnimates(
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
 ): void {
+  // an `edgeFade` on any layer, beside a mask or an animation of the same block on any layer
+  judge(
+    c,
+    trees,
+    composed,
+    components,
+    o => isObj(o) && declsOf(o.style as never).some(d => d.edgeFade),
+    (w, _spec, say) => {
+      const all = declPaths(w.style as never)
+      for (const [layer, d] of all)
+        if (d.edgeFade)
+          for (const [k, what] of Object.entries(EDGE_RIVALS))
+            if (all.some(([, x]) => x[k as keyof Decl] !== undefined))
+              say(keepOneEdge(k, what), `${layer}.edgeFade`)
+    },
+  )
   judge(c, trees, composed, components, sets, (w, spec, say) => {
     const style = isObj(w.style) ? w.style : undefined
     const base = isObj(style?.base) ? style.base : undefined

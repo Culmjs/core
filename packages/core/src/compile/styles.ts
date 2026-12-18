@@ -64,6 +64,7 @@ import {
 import {
   CODE_HEX,
   FLEX,
+  EDGE_FADE,
   GRAIN,
   KIND_AFTER,
   KIND_CSS,
@@ -207,6 +208,7 @@ export function prepareStyles(
   const { headingFont, bodyFont, labelFont } = ctx.look
   const declStyle: StyleCtx = {
     ...ctx.style,
+    rtl: ctx.dir === 'rtl',
     fontFamily: ref => {
       const stack = ctx.style.fontFamily(ref)
       return stack === undefined
@@ -257,6 +259,7 @@ export function prepareStyles(
   const grainy: string[] = [],
     filled: string[] = [],
     fitted: string[] = []
+  let edgeFaded = false
   // blocks that appear after scrolling, a pinned footer, any tooltip, and any link back to the top of the page: also shared rules
   const appearing = new Map<number, string[]>(),
     revealed: string[] = [],
@@ -1309,6 +1312,7 @@ export function prepareStyles(
     )
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
+    if (decls.some(d => d.edgeFade)) edgeFaded = true
     if (st.base?.textFill) filled.push(w.id)
     if (ctx.mode === 'live') {
       if (st.base?.appearAfter !== undefined)
@@ -1705,6 +1709,7 @@ export function prepareStyles(
       const g = clsOf(grainy)
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::before`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:${GRAIN};mix-blend-mode:overlay;opacity:var(--s-grain,0)}`
     }
+    if (edgeFaded) css += EDGE_FADE
     // the parent of a line that fits its width measures it
     if (fitted.length)
       css += `:has(${clsOf(fitted)
