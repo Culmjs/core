@@ -843,16 +843,134 @@ test('a motion step on a block that loops is refused at motion.steps.<i>, CSS-dr
     })
     assert.deepEqual(motionAt(inner), [], `${loop} child`)
   }
-  // a block that loops under a motion that targets only its letters is not the one the motion moves
+})
+
+const SPLIT = (unit: string) =>
+  `This step moves the ${unit} of a text with animate shimmer, which paints the letters from the block's background; ${unit} that move by themselves leave it: drop the step or the shimmer, or use a pulse.`
+
+test('a split-unit motion (letters, words, lines) is refused on a shimmering text, CSS-driven or script-driven; beside a spin or a pulse it is accepted', () => {
+  for (const unit of ['letters', 'words', 'lines'])
+    for (const extra of [{}, { host: true }])
+      assert.deepEqual(
+        motionAt(
+          n('x', 'text', {
+            props: TEXT,
+            style: base('shimmer'),
+            motion: MOVE(unit, extra),
+          }),
+        ),
+        [['x', 'motion.steps.0', SPLIT(unit)]],
+        `${unit} ${JSON.stringify(extra)}`,
+      )
+  // the spans move inside a block that spins or pulses, and both show
+  for (const [loop, unit] of [
+    ['pulse', 'letters'],
+    ['spin', 'words'],
+  ] as const)
+    assert.deepEqual(
+      motionAt(
+        n('x', 'text', {
+          props: TEXT,
+          style: base(loop),
+          motion: MOVE(unit),
+        }),
+      ),
+      [],
+      loop,
+    )
+  // a text with no loop, and a step on the shimmering text's own block, are as they were
   assert.deepEqual(
-    motionAt(
-      n('x', 'text', {
-        props: TEXT,
-        style: base('shimmer'),
-        motion: MOVE('letters'),
+    motionAt(n('x', 'text', { props: TEXT, motion: MOVE('letters') })),
+    [],
+  )
+})
+
+test('a split-unit motion of a part that an override makes shimmer is refused at the instance, with the composed path', () => {
+  const m = node('root', 'box', [
+    txt('title'),
+    n('p', 'text', { props: TEXT, motion: MOVE('letters') }),
+  ])
+  const found = (instance: object) =>
+    validateSite(withComps([using(instance)], comp('card', m)), reg)
+      .filter(p => /motion/.test(`${p.path}`))
+      .map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(found({ overrides: { p: { style: base('shimmer') } } }), [
+    ['i1', 'parts.p.motion.steps.0', SPLIT('letters')],
+  ])
+  assert.deepEqual(found({}), [])
+})
+
+test('a run with a bg inside a shimmering text is refused at style.base.animate, naming the run; a run colour, weight or underline is accepted', () => {
+  const runs = (...r: object[]) => ({ level: 'p', runs: r })
+  assert.deepEqual(
+    held(
+      'text',
+      base('shimmer'),
+      runs({ text: 'a' }, { text: 'b', style: { bg: 'brand' } }),
+    ),
+    [
+      [
+        'x',
+        'style.base.animate',
+        "Its animate shimmer drives the block's background, which its props.runs[1].style.bg also sets, so one of them would not show: remove one, or put the shimmer on a block inside it or around it.",
+      ],
+    ],
+  )
+  // the block's own fill and a run's are one sentence, the block's first
+  assert.deepEqual(
+    held(
+      'text',
+      base('shimmer', { gradient: FILL }),
+      runs({ text: 'a', style: { bg: 'ink' } }),
+    ).map(p => p[2]),
+    [
+      DRIVES('shimmer', 'background', [
+        'style.base.gradient',
+        'props.runs[0].style.bg',
+      ]),
+    ],
+  )
+  assert.deepEqual(
+    held(
+      'text',
+      base('shimmer'),
+      runs({
+        text: 'a',
+        style: { color: 'brand', weight: 700, underline: true },
       }),
     ),
     [],
+  )
+  // a pulse or a spin takes a run with a bg
+  for (const loop of ['pulse', 'spin'])
+    assert.deepEqual(
+      held('text', base(loop), runs({ text: 'a', style: { bg: 'brand' } })),
+      [],
+      loop,
+    )
+})
+
+test('a details owns its block, not its summary: a pulse beside a summary of every key is accepted, and a shimmer is refused once, by the sentence about letters', () => {
+  const summary = {
+    padding: 16,
+    radius: 6,
+    bg: 'brand',
+    color: 'ink',
+    underline: true,
+    shadow: 'soft',
+  }
+  const props = { summary: 'Question' }
+  assert.deepEqual(
+    held(
+      'details',
+      { ...base('pulse', { summary }), hover: { summary: { bg: 'ink' } } },
+      props,
+    ),
+    [],
+  )
+  assert.deepEqual(
+    held('details', base('shimmer', { summary: { bg: 'brand' } }), props),
+    [['x', 'style.base.animate', SHIMMER_ONLY]],
   )
 })
 
@@ -879,6 +997,7 @@ const PLACES: [string, object][] = [
   ['image', { alt: 'a' }],
   ['menu', {}],
   ['box', { layer: 'dialog' }],
+  ['details', { summary: 'Question' }],
   ['field', { name: 'email', label: 'Email' }],
 ]
 /** The CSS properties a key's compiled text writes: the names before each colon, read without the compiler's own helper. */
@@ -891,7 +1010,11 @@ const WRITTEN = (key: string, value: unknown): string[] =>
     .split(';')
     .map(d => d.slice(0, d.indexOf(':')).trim())
 /** Another value of a key whose example does not write what a loop owns: a follow that turns writes the `rotate` property. */
-const MORE: Record<string, unknown[]> = { follow: [{ rotate: 30 }] }
+const MORE: Record<string, unknown[]> = {
+  follow: [{ rotate: 30 }],
+  // a details' summary is another element: its bg is no clash (and its example writes no background)
+  summary: [{ bg: 'brand' }],
+}
 const OWNED = {
   spin: (p: string) => p === 'rotate',
   pulse: (p: string) => p === 'opacity',
@@ -941,8 +1064,8 @@ test('every style key beside every loop, in base and in hover: the verdict is wh
       }
     }
   }
-  // a field takes an input and no shimmer (it shows no letters of its own)
-  assert.deepEqual(untested, ['shimmer input'])
+  // a field takes an input and a details a summary, and neither takes a shimmer (it shows no letters of its own); markerColor writes --s-mc only
+  assert.deepEqual(untested, ['shimmer input', 'shimmer summary'])
   assert.deepEqual(clashes, {
     spin: ['follow'],
     pulse: ['opacity'],

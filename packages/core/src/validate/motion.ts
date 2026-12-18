@@ -8,7 +8,12 @@ import type {
   Node,
   Step,
 } from '../document/index.ts'
-import { checkKeys, checkSteps, type Say } from '../document/motionSteps.ts'
+import {
+  checkKeys,
+  checkSteps,
+  split,
+  type Say,
+} from '../document/motionSteps.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import { isObj } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
@@ -249,12 +254,26 @@ function checkFollowMotion(owner: Node, steps: Step[], say: Say) {
 const moves = (target: string, loop: string) =>
   `This step moves ${target}, which has animate ${loop}, and a motion would replace or hold what the loop draws: put the ${loop} on a block inside it, or the motion on a block around it.`
 
+/** What a split-unit step is refused with on a text with a shimmer (`unit`: letters, words or lines). */
+const splits = (unit: string) =>
+  `This step moves the ${unit} of a text with animate shimmer, which paints the letters from the block's background; ${unit} that move by themselves leave it: drop the step or the shimmer, or use a pulse.`
+
+/** Whether `n` or a block below it sets an `animate`. */
+const loops = (n: Node): boolean =>
+  isObj(n) &&
+  (!!n.style?.base?.animate ||
+    (Array.isArray(n.children) && n.children.some(loops)))
+
 /** A motion's `animation` replaces a loop's, and a script's step runs above it, so a step whose target has an `animate` of its own is refused.
- * A `path` target and the split units are other elements than the block. */
+ * So is a split-unit step on a text with a shimmer, which paints its letters from the block's background: a unit that moves by itself leaves it and vanishes.
+ * A `path` target is another element than the block, and a spin or a pulse on a text shows beside moving units. */
 function checkLoopMotion(owner: Node, steps: Step[], say: Say) {
+  if (!loops(owner)) return
   steps.forEach((s, i) => {
     const t = s.target
     if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
+    if (oneOf(t, split) && owner.style?.base?.animate === 'shimmer')
+      say(splits(t), `motion.steps.${i}`)
     for (const n of stepTargets(owner, s)) {
       const loop = n?.style?.base?.animate
       if (n && loop)

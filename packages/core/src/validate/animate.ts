@@ -62,15 +62,24 @@ export function checkAnimates(
     for (const r of rivals) if (r) say(keepOne(r), 'style.base.animate')
     const paths: string[] = []
     const what = new Set<string>()
-    for (const [layer, d] of declPaths(style as never))
+    // a text's runs are spans inside the block: a run's own fill is painted over the block's clipped gradient
+    const runs: unknown[] = Array.isArray(w.props?.runs) ? w.props.runs : []
+    const decls: [string, Record<string, unknown>][] = [
+      ...declPaths(style as never),
+      ...runs.flatMap((r, i): [string, Record<string, unknown>][] =>
+        isObj(r) && isObj(r.style) ? [[`props.runs[${i}].style`, r.style]] : [],
+      ),
+    ]
+    for (const [layer, d] of decls)
       for (const k of Object.keys(d)) {
-        // a base opacity is the pulse's resting value
+        // a base opacity is the pulse's resting value; a details' `summary` styles its summary, another element
         if (
           k === 'animate' ||
+          k === 'summary' ||
           (loop === 'pulse' && layer === 'style.base' && k === 'opacity')
         )
           continue
-        const props = propsOf(k as keyof Decl, d[k as keyof Decl])
+        const props = propsOf(k as keyof Decl, d[k])
         const hit = props.some(p => /^animation(-|$)/.test(p))
           ? 'animation'
           : props.some(OWNS[loop].owns)

@@ -496,3 +496,69 @@ test('what stays accepted beside a loop composes with it: a spin turns while a h
     assert.ok(Math.min(...seen) >= 0.49 && Math.min(...seen) < 0.55)
   })
 })
+
+/** A text whose `unit`s come in (a fade and a rise, staggered), with `style` besides. */
+const SPLIT = (unit: string, style: object): Node =>
+  text('t', 'Uploading report.pdf', {
+    style: { base: { color: '#111111', ...style } },
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: unit,
+          from: { opacity: 0, yPx: 12 },
+          to: { opacity: 1, yPx: 0 },
+          durationMs: 200,
+          staggerMs: 20,
+          ease: 'ease-out',
+        },
+      ],
+    },
+  } as never)
+
+/** The marked pixels of the text once its motion has ended, with a loop (if any) held at the start of its cycle. */
+async function settled(unit: string, style: object) {
+  let marked = 0
+  // on a white box, so the page's colour scheme does not matter
+  const white = {
+    ...node('w', 'box', [SPLIT(unit, style)]),
+    style: { base: { bg: '#ffffff' } },
+  }
+  await open([white as Node], async p => {
+    await p.evaluate(`new Promise(r => setTimeout(r, 1500))`)
+    await p.evaluate(
+      `document.getAnimations().filter(a => a instanceof CSSAnimation && a.animationName.startsWith('s-lp')).forEach(a => { a.pause(); a.currentTime = 0 })`,
+    )
+    marked = (await inked(p, 0)).marked
+  })
+  return marked
+}
+
+test('a split-unit motion on a shimmering text is refused, a pulse beside it shows the letters as they come in, and the same clip written by textFill loses the units that moved', async () => {
+  for (const unit of ['letters', 'words', 'lines']) {
+    const r = compilePage(
+      siteWith([SPLIT(unit, { animate: 'shimmer' })]),
+      'home',
+      { registry: sampleRegistry(), mode: 'live' },
+    )
+    assert.ok(!r.ok, unit)
+    assert.deepEqual(
+      r.problems.map(p => p.path),
+      ['motion.steps.0'],
+      unit,
+    )
+  }
+  // measured while the refusal was not there: with a shimmer the letters ended with 127 of 782 marked pixels, the words with 538 of 782, and the lines drawn
+  // but never faded in; textFill writes the same clip, so it still shows what the shimmer did
+  const clip = { textFill: { from: 'ink', to: 'brand', angle: 90 } }
+  for (const unit of ['letters', 'words']) {
+    const plain = await settled(unit, {})
+    assert.ok(plain > 500, `${unit} ${plain}`)
+    assert.equal(await settled(unit, { animate: 'pulse' }), plain, unit)
+    assert.equal(await settled(unit, { animate: 'spin' }), plain, unit)
+    assert.ok((await settled(unit, clip)) < plain * 0.8, unit)
+  }
+  assert.ok(
+    (await settled('letters', clip)) < (await settled('letters', {})) / 3,
+  )
+})
