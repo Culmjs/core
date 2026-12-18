@@ -1174,7 +1174,7 @@ test('a button outline is accepted on a surface and compiles the rule a site wri
   same(
     { focus: { outline: 'none' } },
     'style.focus.outline',
-    /removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow or a border that draws, or keep the outline\.$/,
+    /removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow that draws or a whole border, border: \{ width, color \}, or keep the outline\.$/,
   )
   same(
     { focus: { outline: 'none', shadow: ring }, dark: { shadow: 'soft' } },

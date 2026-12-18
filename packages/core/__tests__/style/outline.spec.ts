@@ -9,6 +9,7 @@ import { checkStyle, declCss, PROPS } from '../../src/style/decl.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
 import { DECL_SCHEMAS } from '../../src/style/declSchema.ts'
 import { validateSite } from '../../src/validate/index.ts'
+import { RING_KEYS } from '../../src/validate/focusMark.ts'
 import { createRegistry, API_VERSION } from '../../src/registry/index.ts'
 import {
   found,
@@ -246,7 +247,7 @@ const paths = (doc: unknown, r = reg) =>
 const refused = (style: unknown, kind = 'button') =>
   paths(pageOf(go(style, kind)))
 const MESSAGE_A =
-  /^Its (style\.\w+)\.outline removes the focus outline and leaves keyboard focus with no mark; give (style\.\w+) a shadow or a border that draws, or keep the outline\.$/
+  /^Its (style\.\w+)\.outline removes the focus outline and leaves keyboard focus with no mark; give (style\.\w+) a shadow that draws or a whole border, border: \{ width, color \}, or keep the outline\.$/
 
 test('a focus layer that removes the outline and draws a shadow or a border passes; none alone does not', () => {
   for (const focus of [
@@ -265,16 +266,16 @@ test('a focus layer that removes the outline and draws a shadow or a border pass
   }
   for (const kind of ['button', 'icon', 'field'])
     assert.deepEqual(refused({ focus: ringed }, kind), [], kind)
-  for (const focus of [
-    NONE,
-    { ...NONE, bg: 'brand' },
-    { ...NONE, borderColor: 'brand' },
-  ])
+  for (const focus of [NONE, { ...NONE, bg: 'brand' }])
     assert.deepEqual(
       refused({ focus }),
       [['go', 'style.focus.outline']],
       JSON.stringify(focus),
     )
+  // a colour alone is not a whole border: refused at the key
+  assert.deepEqual(refused({ focus: { ...NONE, borderColor: 'brand' } }), [
+    ['go', 'style.focus.borderColor'],
+  ])
   const p = validateSite(pageOf(go({ focus: NONE })), reg)
   assert.match(p[0]!.message, MESSAGE_A)
   assert.equal(p[0]!.code, 'INVALID_NODE')
@@ -282,12 +283,9 @@ test('a focus layer that removes the outline and draws a shadow or a border pass
 
 test('a replacement that draws nothing is no replacement (review finding 3)', () => {
   for (const focus of [
-    { ...NONE, border: { width: 0, color: 'brand' } },
-    { ...NONE, borderTop: { width: 0, color: 'brand' } },
     { ...NONE, shadow: { x: 0, y: 0, blur: 0, spread: 0, color: 'brand' } },
     { ...NONE, shadow: { x: 0, y: 0, blur: 0, spread: -3, color: 'brand' } },
     { ...NONE, shadow: { ...RING, color: '#3b82f600' } },
-    { ...NONE, border: { width: 2, color: '#3b82f600' } },
     {
       ...NONE,
       shadow: [
@@ -298,7 +296,18 @@ test('a replacement that draws nothing is no replacement (review finding 3)', ()
   ])
     assert.deepEqual(
       refused({ focus }),
-      [['go', 'style.focus.outline']],
+      [['go', 'style.focus.shadow']],
+      JSON.stringify(focus),
+    )
+  // a border that draws nothing is refused at its key
+  for (const [focus, key] of [
+    [{ ...NONE, border: { width: 0, color: 'brand' } }, 'border'],
+    [{ ...NONE, borderTop: { width: 0, color: 'brand' } }, 'borderTop'],
+    [{ ...NONE, border: { width: 2, color: '#3b82f600' } }, 'border'],
+  ] as const)
+    assert.deepEqual(
+      refused({ focus }),
+      [['go', `style.focus.${key}`]],
       JSON.stringify(focus),
     )
 })
@@ -372,7 +381,7 @@ test('a layer written after focus that sets the ring takes the mark away, in the
         }),
       ),
     ),
-    'Its style.darkFocus.shadow draws no focus ring in the dark scheme and the focus outline is removed, so keyboard focus has no mark there; give style.darkFocus a shadow or a border that draws, or keep the outline.',
+    'Its style.darkFocus.shadow draws no focus ring in the dark scheme, and the focus outline is removed; give style.darkFocus a shadow that draws or a whole border, border: { width, color }, or keep the outline.',
   )
   // a border key in a layer after a border ring takes that ring
   assert.deepEqual(
@@ -406,7 +415,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
   // none set only for dark: light keeps its outline, dark needs a mark
   assert.deepEqual(ok({ darkFocus: NONE }), [['go', 'style.darkFocus.outline']])
   assert.deepEqual(ok({ darkFocus: ringed }), [])
-  // light none with a ring, dark gives its own outline back: fine
+  // light none with a ring: a colour-only darkFocus outline brings nothing back, and the ring still shows in dark
   assert.deepEqual(ok({ focus: ringed, darkFocus: { outline: BRAND } }), [])
   // light ring, dark none: the light ring still shows in dark
   assert.deepEqual(ok({ focus: ringed, darkFocus: NONE }), [])
@@ -497,7 +506,8 @@ const BORDER = { width: 2, color: 'brand' }
 const edge = { ...NONE, border: BORDER }
 
 test('a border is judged as the compiler writes it: a second border key in the same focus layer can empty it', () => {
-  const out = [['go', 'style.focus.outline']]
+  // refused at the first border key, the border
+  const out = [['go', 'style.focus.border']]
   for (const extra of [
     { borderWidth: 0 },
     { borderWidth: [0, 0, 0, 0] },
@@ -512,13 +522,13 @@ test('a border is judged as the compiler writes it: a second border key in the s
   // the same with a side border
   assert.deepEqual(
     refused({ focus: { ...NONE, borderBottom: BORDER, borderWidth: 0 } }),
-    out,
+    [['go', 'style.focus.borderBottom']],
   )
   assert.deepEqual(
     refused({
       focus: { ...NONE, borderBottom: BORDER, borderColor: '#00000000' },
     }),
-    out,
+    [['go', 'style.focus.borderBottom']],
   )
   // a wider or a recoloured border is still a border
   for (const extra of [
@@ -532,36 +542,34 @@ test('a border is judged as the compiler writes it: a second border key in the s
       [],
       JSON.stringify(extra),
     )
-  // a colour alone has no border style, so it draws nothing
+  // a colour alone is not counted: the border must be written whole in the focus layer
   assert.deepEqual(
     refused({ focus: { ...NONE, input: { border: 'ink' } } }, 'field'),
-    out,
+    [['go', 'style.focus.input.border']],
   )
 })
 
-test('a border split across the two focus layers is read whole, in dark', () => {
-  // the 2 px border of focus is still drawn in dark, recoloured
-  assert.deepEqual(
-    refused({ focus: edge, darkFocus: { borderColor: 'ink' } }),
-    [],
-  )
-  assert.deepEqual(refused({ focus: edge, darkFocus: { borderWidth: 3 } }), [])
-  // darkFocus empties it: located at the key that fails in dark, in the words of dark
-  assert.deepEqual(refused({ focus: edge, darkFocus: { borderWidth: 0 } }), [
-    ['go', 'style.darkFocus.borderWidth'],
-  ])
+test('in dark a border is read in darkFocus alone when darkFocus sets a border key: a width or a colour there is not a whole border', () => {
+  // a border of focus that darkFocus only recolours or widens is drawn in CSS, but the mark layer is darkFocus, and it is not whole
+  for (const [darkFocus, key] of [
+    [{ borderColor: 'ink' }, 'borderColor'],
+    [{ borderWidth: 3 }, 'borderWidth'],
+    [{ borderWidth: 0 }, 'borderWidth'],
+    [{ borderColor: '#00000000' }, 'borderColor'],
+  ] as const)
+    assert.deepEqual(
+      refused({ focus: edge, darkFocus }),
+      [['go', `style.darkFocus.${key}`]],
+      JSON.stringify(darkFocus),
+    )
   assert.equal(
     validateSite(
       pageOf(go({ focus: edge, darkFocus: { borderWidth: 0 } })),
       reg,
     )[0]!.message,
-    'Its style.darkFocus.borderWidth draws no focus ring in the dark scheme and the focus outline is removed, so keyboard focus has no mark there; give style.darkFocus a shadow or a border that draws, or keep the outline.',
+    'Its style.darkFocus.borderWidth is not counted as a focus mark in the dark scheme, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in style.darkFocus, give style.darkFocus a shadow that draws, or keep the outline.',
   )
-  assert.deepEqual(
-    refused({ focus: edge, darkFocus: { borderColor: '#00000000' } }),
-    [['go', 'style.darkFocus.borderColor']],
-  )
-  // a layer between the two that empties the border is read too
+  // a layer between the two is not read either
   assert.deepEqual(
     refused({
       focus: edge,
@@ -569,6 +577,14 @@ test('a border split across the two focus layers is read whole, in dark', () => 
       darkFocus: { borderColor: 'ink' },
     }),
     [['go', 'style.darkFocus.borderColor']],
+  )
+  // the border whole in darkFocus passes
+  assert.deepEqual(
+    refused({
+      focus: edge,
+      darkFocus: { border: { ...BORDER, color: 'ink' } },
+    }),
+    [],
   )
   // none only in darkFocus, with nothing drawn: the dark scheme, at the none
   const p = validateSite(pageOf(go({ darkFocus: NONE })), reg)
@@ -634,7 +650,7 @@ test("an outline colour that is a site style reads each scheme's colour, in focu
 })
 
 test('a border width or colour with no border of its own is not counted as a focus mark', () => {
-  const out = [['go', 'style.focus.outline']]
+  const out = [['go', 'style.focus.borderWidth']]
   // the rest of that border comes from a layer the check does not read: write the border whole
   for (const extra of [
     { borderWidth: 2 },
@@ -643,13 +659,15 @@ test('a border width or colour with no border of its own is not counted as a foc
     { borderWidth: 0 },
     { borderWidth: [0, 0, 0, 0] },
     { borderWidth: 2, borderColor: '#00000000' },
-    { borderColor: 'brand' },
   ])
     assert.deepEqual(
       refused({ focus: { ...NONE, ...extra } }),
       out,
       JSON.stringify(extra),
     )
+  assert.deepEqual(refused({ focus: { ...NONE, borderColor: 'brand' } }), [
+    ['go', 'style.focus.borderColor'],
+  ])
   assert.deepEqual(
     refused(
       { focus: { ...NONE, borderWidth: 2, input: { border: 'ink' } } },
@@ -709,6 +727,330 @@ test('a dark state layer says when it applies', () => {
   assert.equal(
     p[0]!.message,
     'Its style.darkHover.shadow replaces the focus ring in the dark scheme on hover, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style.darkFocus, or give style.focus or style.darkFocus a border that style.darkHover leaves alone, or keep the outline.',
+  )
+})
+
+/** The node's problems as path and whole sentence. */
+const said = (style: unknown, kind = 'button') =>
+  validateSite(pageOf(go(style, kind)), reg).map(p => [p.path, p.message])
+const tick = (style: unknown, input = 'checkbox') =>
+  ({
+    ...go(style, 'field'),
+    props: {
+      name: 'subject',
+      label: 'Tick',
+      input,
+      ...(input === 'radio'
+        ? {
+            options: [
+              { value: 'a', label: 'A' },
+              { value: 'b', label: 'B' },
+            ],
+          }
+        : {}),
+    },
+  }) as Node
+
+test('documents that drew nothing are refused in the scheme where nothing is drawn (re-review 3)', () => {
+  // a colour-only darkFocus outline does not bring the removed outline back, so dark's shadow takes the ring
+  assert.deepEqual(
+    said({
+      focus: ringed,
+      dark: { shadow: 'soft' },
+      darkFocus: { outline: BRAND },
+    }),
+    [
+      [
+        'style.dark.shadow',
+        'Its style.dark.shadow replaces the focus ring in the dark scheme, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style.darkFocus, or give style.focus or style.darkFocus a border that style.dark leaves alone, or keep the outline.',
+      ],
+    ],
+  )
+  // an outline object with a width does
+  assert.deepEqual(
+    said({
+      focus: ringed,
+      dark: { shadow: 'soft' },
+      darkFocus: { outline: { ...BRAND, width: 2 } },
+    }),
+    [],
+  )
+  // darkHover is not on while the node is only focused: darkFocus's colour alone is the mark layer, and it is not whole
+  assert.deepEqual(
+    said({
+      focus: edge,
+      dark: { borderWidth: 0 },
+      darkHover: { borderWidth: 2 },
+      darkFocus: { borderColor: 'brand' },
+    }),
+    [
+      [
+        'style.darkFocus.borderColor',
+        'Its style.darkFocus.borderColor is not counted as a focus mark in the dark scheme, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in style.darkFocus, give style.darkFocus a shadow that draws, or keep the outline.',
+      ],
+    ],
+  )
+  // a tick field's border is on its row and input.border on its box: input.border never gives the row's border a colour
+  assert.deepEqual(
+    paths(
+      pageOf(
+        tick({
+          focus: {
+            ...NONE,
+            border: { width: 2, color: '#00000000' },
+            input: { border: 'brand' },
+          },
+        }),
+      ),
+    ),
+    [['go', 'style.focus.border']],
+  )
+  // surface writes a border and a box-shadow, so a later surface takes either ring
+  assert.deepEqual(said({ focus: ringed, dark: { surface: 'card' } }), [
+    [
+      'style.dark.surface',
+      'Its style.dark.surface replaces the focus ring in the dark scheme, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style.darkFocus, or keep the outline.',
+    ],
+  ])
+  assert.deepEqual(said({ focus: edge, phone: { surface: 'card' } }), [
+    [
+      'style.phone.surface',
+      'Its style.phone.surface replaces the focus ring on a phone, and the focus outline is removed, so keyboard focus has no mark there; remove surface from style.phone, or keep the outline.',
+    ],
+  ])
+  // limit: the guard reads the document's structure, not site colours, so a site colour that is itself clear passes
+  const ghost = put(
+    go({ focus: { ...NONE, border: { width: 2, color: { style: 'ghost' } } } }),
+  )
+  ghost.styles = {
+    ...defaultSiteStyles(look),
+    colors: [{ id: 'ghost', name: 'Ghost', value: '#ffffff00' }],
+  } as never
+  assert.deepEqual(paths(ghost), [])
+})
+
+test('each sentence the guard says is true of its document, and the edit it advises is accepted', () => {
+  const S1 =
+    'Its style.focus.outline removes the focus outline and leaves keyboard focus with no mark; give style.focus a shadow that draws or a whole border, border: { width, color }, or keep the outline.'
+  assert.deepEqual(said({ focus: NONE }), [['style.focus.outline', S1]])
+  for (const focus of [ringed, edge])
+    assert.deepEqual(said({ focus }), [], JSON.stringify(focus))
+  assert.deepEqual(said({ darkFocus: NONE }), [
+    [
+      'style.darkFocus.outline',
+      'Its style.darkFocus.outline removes the focus outline and leaves keyboard focus with no mark in the dark scheme; give style.darkFocus a shadow that draws or a whole border, border: { width, color }, or keep the outline.',
+    ],
+  ])
+  for (const darkFocus of [ringed, edge])
+    assert.deepEqual(said({ darkFocus }), [], JSON.stringify(darkFocus))
+  // a width and a colour in one layer draw a 2 px border here, but not whole: "not counted", at the first border key
+  const pair = { ...NONE, borderWidth: 2, borderColor: 'brand' }
+  assert.deepEqual(said({ focus: pair }), [
+    [
+      'style.focus.borderWidth',
+      'Its style.focus.borderWidth is not counted as a focus mark, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in style.focus, give style.focus a shadow that draws, or keep the outline.',
+    ],
+  ])
+  assert.deepEqual(said({ focus: edge }), [])
+  assert.deepEqual(said({ focus: { ...pair, shadow: RING } }), [])
+  // in dark: darkFocus is the mark layer, and only its own keys are read
+  assert.deepEqual(said({ focus: edge, darkFocus: { borderWidth: 3 } }), [
+    [
+      'style.darkFocus.borderWidth',
+      'Its style.darkFocus.borderWidth is not counted as a focus mark in the dark scheme, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in style.darkFocus, give style.darkFocus a shadow that draws, or keep the outline.',
+    ],
+  ])
+  for (const darkFocus of [
+    { border: { ...BORDER, width: 3 } },
+    { borderWidth: 3, shadow: RING },
+  ])
+    assert.deepEqual(
+      said({ focus: edge, darkFocus }),
+      [],
+      JSON.stringify(darkFocus),
+    )
+  // a darkFocus shadow that draws nothing
+  const zero = { ...RING, spread: 0 }
+  assert.deepEqual(
+    said({
+      focus: ringed,
+      dark: { shadow: 'soft' },
+      darkFocus: { shadow: zero },
+    }),
+    [
+      [
+        'style.darkFocus.shadow',
+        'Its style.darkFocus.shadow draws no focus ring in the dark scheme, and the focus outline is removed; give style.darkFocus a shadow that draws or a whole border, border: { width, color }, or keep the outline.',
+      ],
+    ],
+  )
+  for (const darkFocus of [{ shadow: RING }, { shadow: zero, border: BORDER }])
+    assert.deepEqual(
+      said({ focus: ringed, dark: { shadow: 'soft' }, darkFocus }),
+      [],
+      JSON.stringify(darkFocus),
+    )
+  // in light too, a shadow that draws nothing is refused at its key
+  assert.deepEqual(said({ focus: { ...NONE, shadow: zero } }), [
+    [
+      'style.focus.shadow',
+      'Its style.focus.shadow draws no focus ring, and the focus outline is removed; give style.focus a shadow that draws or a whole border, border: { width, color }, or keep the outline.',
+    ],
+  ])
+  for (const focus of [ringed, { ...NONE, shadow: zero, border: BORDER }])
+    assert.deepEqual(said({ focus }), [], JSON.stringify(focus))
+  // a ring that is not whole in darkFocus is named where it fails, and the taker's way out does not offer the property already set
+  const kept = { ...ringed, border: BORDER }
+  assert.deepEqual(
+    said({
+      focus: kept,
+      darkFocus: { borderColor: 'ink' },
+      phone: { shadow: 'soft' },
+    }),
+    [
+      [
+        'style.darkFocus.borderColor',
+        'Its style.darkFocus.borderColor is not counted as a focus mark in the dark scheme, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in style.darkFocus, give style.darkFocus a shadow that draws, or keep the outline.',
+      ],
+      [
+        'style.phone.shadow',
+        'Its style.phone.shadow replaces the focus ring on a phone, and the focus outline is removed, so keyboard focus has no mark there; remove shadow from style.phone, or keep the outline.',
+      ],
+    ],
+  )
+  // each way out is accepted: shadow removed from phone, the border whole in darkFocus, or darkFocus's colour left out
+  assert.deepEqual(
+    said({ focus: kept, darkFocus: { borderColor: 'ink' }, phone: {} }),
+    [],
+  )
+  for (const darkFocus of [{ border: { ...BORDER, color: 'ink' } }, {}])
+    assert.deepEqual(
+      said({ focus: kept, darkFocus, phone: { shadow: 'soft' } }),
+      [],
+      JSON.stringify(darkFocus),
+    )
+  assert.deepEqual(
+    said({
+      focus: kept,
+      dark: { shadow: 'soft' },
+      darkFocus: { borderColor: 'ink' },
+    }),
+    [
+      [
+        'style.darkFocus.borderColor',
+        'Its style.darkFocus.borderColor is not counted as a focus mark in the dark scheme, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in style.darkFocus, give style.darkFocus a shadow that draws, or keep the outline.',
+      ],
+      [
+        'style.dark.shadow',
+        'Its style.dark.shadow replaces the focus ring in the dark scheme, and the focus outline is removed, so keyboard focus has no mark there; set the ring again in style.darkFocus, or keep the outline.',
+      ],
+    ],
+  )
+  assert.deepEqual(
+    said({
+      focus: kept,
+      dark: { shadow: 'soft' },
+      darkFocus: { borderColor: 'ink', shadow: RING },
+    }),
+    [],
+  )
+  // mirrored: a darkFocus shadow that draws nothing, and a later border taker
+  assert.deepEqual(
+    said({
+      focus: kept,
+      darkFocus: { shadow: zero },
+      phone: { borderColor: 'ink' },
+    }).map(([path]) => path),
+    ['style.darkFocus.shadow', 'style.phone.borderColor'],
+  )
+  // each ring whose mark layer does not draw it whole is named, in the layer that is its mark layer
+  assert.deepEqual(
+    said({
+      focus: { ...ringed, borderWidth: 2 },
+      dark: { shadow: 'soft' },
+      darkFocus: { shadow: zero },
+    }).map(([path]) => path),
+    ['style.darkFocus.shadow', 'style.focus.borderWidth'],
+  )
+  // the ways out of a taker: the ring again in darkFocus, the other property where the taker leaves it alone, or remove the key
+  const both = { ...ringed, border: BORDER }
+  assert.deepEqual(said({ focus: both, dark: { shadow: 'soft' } }), [])
+  assert.deepEqual(said({ focus: both, darkHover: { shadow: 'soft' } }), [])
+  assert.deepEqual(said({ focus: both, phone: { shadow: 'soft' } }), [])
+  assert.deepEqual(
+    said({ focus: both, invalid: { shadow: 'soft' } }, 'field'),
+    [],
+  )
+  assert.deepEqual(
+    said({ focus: both, checked: { borderColor: 'ink' } }, 'field'),
+    [],
+  )
+  assert.deepEqual(
+    said({
+      focus: ringed,
+      dark: { surface: 'card' },
+      darkFocus: { shadow: RING },
+    }),
+    [],
+  )
+  assert.deepEqual(said({ focus: edge, phone: { bg: 'bg' } }), [])
+})
+
+test('a whole mark in one focus layer still passes, and so does the shape the UI kit writes on its inputs', () => {
+  for (const style of [
+    { focus: ringed },
+    { focus: edge },
+    { focus: { ...NONE, border: { ...BORDER, sides: ['bottom'] } } },
+    { focus: ringed, dark: { shadow: 'soft' }, darkFocus: { shadow: RING } },
+    {
+      focus: edge,
+      dark: { border: { width: 1, color: 'line' } },
+      darkFocus: { border: { ...BORDER, color: 'ink' } },
+    },
+  ])
+    assert.deepEqual(refused(style), [], JSON.stringify(style))
+  // the shadow is the mark; the invalid border colour takes only the border ring
+  assert.deepEqual(
+    refused(
+      {
+        focus: {
+          ...NONE,
+          borderColor: 'brand',
+          shadow: [
+            RING,
+            { x: 0, y: 1, blur: 2, spread: 0, color: '#0000000d' },
+          ],
+        },
+        dark: { bg: 'deep' },
+        invalid: { borderColor: '#ef4444' },
+      },
+      'field',
+    ),
+    [],
+  )
+})
+
+test("the guard's table of keys holds every key that writes a border, a box-shadow or an outline", () => {
+  const writes = (re: RegExp) =>
+    Object.entries(PROPS)
+      .filter(([k, p]) =>
+        re.test(';' + declCss({ [k]: p.example } as never, ctx as never)),
+      )
+      .map(([k]) => k)
+  assert.deepEqual(writes(/;border(?!-radius)[a-z-]*:/), RING_KEYS.border)
+  assert.deepEqual(writes(/;box-shadow:/), RING_KEYS.shadow)
+  assert.deepEqual(writes(/;outline(-\w+)?:/), ['outline'])
+  // in one layer surface is written first, so the border and the shadow written after it are the ones drawn
+  const css = declCss(
+    { surface: 'card', border: BORDER, shadow: RING } as never,
+    ctx as never,
+  )
+  assert.ok(
+    css.indexOf('border:var(--s-edge-w') <
+      css.indexOf('border:2px solid var(--s-brand)') &&
+      css.indexOf('box-shadow:var(--s-shadow') <
+        css.indexOf('box-shadow:0px 0px 0px 3px'),
+    css,
   )
 })
 

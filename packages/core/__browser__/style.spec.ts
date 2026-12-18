@@ -817,3 +817,122 @@ test('in the dark scheme the darkFocus ring is the mark when dark replaces the s
     },
   )
 })
+
+test('each whole mark the focus-mark guard accepts is drawn on every kind of control, in light and in dark', async () => {
+  const ring = (color: Color) => ({ x: 0, y: 0, blur: 0, spread: 3, color })
+  // light draws the mark in focus; dark replaces it in `dark` and draws it again whole in darkFocus
+  const marks: Record<string, Style> = {
+    ring: {
+      focus: { outline: 'none', shadow: ring('#ff000080') },
+      dark: { shadow: { x: 0, y: 1, blur: 2, spread: 0, color: '#00000040' } },
+      darkFocus: { shadow: ring('#00ff0080') },
+    },
+    edge: {
+      focus: { outline: 'none', border: { width: 3, color: '#ff0000' } },
+      dark: { border: { width: 1, color: '#00000040' } },
+      darkFocus: { border: { width: 4, color: '#00ff00' } },
+    },
+  }
+  const opts = [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+  ]
+  const KINDS = [
+    'button',
+    'linkbutton',
+    'iconlink',
+    'text',
+    'select',
+    'textarea',
+    'checkbox',
+    'radio',
+  ]
+  const link = { url: 'https://x.invalid/' }
+  const nodes = Object.entries(marks).flatMap(([m, style]) => {
+    const id = (k: string) => `${k}${m}`
+    const field = (k: string, props: object) =>
+      ({
+        ...node(id(k), 'field'),
+        props: { label: id(k), ...props },
+        style,
+      }) as Node
+    return [
+      {
+        ...node(id('button'), 'button'),
+        props: { label: id('button') },
+        style,
+      },
+      {
+        ...node(id('linkbutton'), 'button'),
+        props: { label: id('linkbutton'), link },
+        style,
+      },
+      {
+        ...node(id('iconlink'), 'icon'),
+        props: { name: 'star', label: id('iconlink'), link },
+        style,
+      },
+      node(`fa${m}`, 'form', [
+        field('text', { name: 'email' }),
+        field('select', { name: 'subject', input: 'select', options: opts }),
+        field('textarea', { name: 'message' }),
+        field('checkbox', { name: 'name', input: 'checkbox' }),
+      ]),
+      node(`fb${m}`, 'form', [
+        field('radio', { name: 'email', input: 'radio', options: opts }),
+      ]),
+    ] as Node[]
+  })
+  // the element the compiler writes the mark on: a tick field's row or a radio group's fieldset, else the focused control
+  const read = async (p: Page) => {
+    const seen = new Map<string, Record<string, string>>()
+    for (let i = 0; i < 40 && seen.size < 16; i++) {
+      await p.tab()
+      const r = JSON.parse(
+        await p.evaluate<string>(`(() => {
+          const e = document.activeElement
+          const host = e.type === 'checkbox' ? e.closest('label') : e.type === 'radio' ? e.closest('fieldset') : e
+          const name = e.type === 'radio' ? host.querySelector('legend').textContent
+            : e.matches('input, select, textarea') ? [...e.closest('label').childNodes].find(n => n.nodeType === 3).textContent.trim()
+            : e.getAttribute('aria-label') || e.textContent.trim()
+          const c = getComputedStyle(host)
+          return JSON.stringify({ name, visible: e.matches(':focus-visible'), outline: getComputedStyle(e).outlineStyle,
+            shadow: c.boxShadow, border: [c.borderTopWidth, c.borderTopStyle, c.borderTopColor].join(' ') })
+        })()`),
+      ) as Record<string, string>
+      if (r.visible) seen.set(r.name!, r)
+    }
+    return seen
+  }
+  const check = (
+    seen: Map<string, Record<string, string>>,
+    shadow: string,
+    border: string,
+  ) => {
+    for (const m of Object.keys(marks))
+      for (const k of KINDS) {
+        const n = `${k}${m}`
+        const r = seen.get(n)
+        assert.ok(r, `${n} was focused: ${[...seen.keys()]}`)
+        assert.equal(r.outline, 'none', n)
+        if (m === 'ring') assert.equal(r.shadow, shadow, n)
+        else assert.equal(r.border, border, n)
+      }
+  }
+  await open(nodes, async p => {
+    await p.setScheme('light')
+    await p.goto(url, 15000)
+    check(
+      await read(p),
+      'rgba(255, 0, 0, 0.5) 0px 0px 0px 3px',
+      '3px solid rgb(255, 0, 0)',
+    )
+    await p.setScheme('dark')
+    await p.goto(url, 15000)
+    check(
+      await read(p),
+      'rgba(0, 255, 0, 0.5) 0px 0px 0px 3px',
+      '4px solid rgb(0, 255, 0)',
+    )
+  })
+})

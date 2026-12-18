@@ -2,7 +2,7 @@ import { WRITE_ORDER } from '../document/layers.ts'
 import type { Component, Node } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
-import { CLEAR_RE, PROPS } from '../style/decl.ts'
+import { CLEAR_RE } from '../style/decl.ts'
 import { add, addComposed, type Ctx, type Tree } from './common.ts'
 
 type Decl = Record<string, unknown>
@@ -11,7 +11,6 @@ type Layer = { name: string; path: string; decl: Decl }
 const DARK = new Set(['dark', 'darkHover', 'darkFocus'])
 /** The layers a focused node is drawn by in each scheme: dark paints over what light wrote, so `focus` still applies. */
 const FOCUS = { light: ['focus'], dark: ['focus', 'darkFocus'] }
-const ORDER = Object.keys(PROPS)
 const clear = (c: unknown) => typeof c === 'string' && CLEAR_RE.test(c)
 const num = (v: unknown) => (typeof v === 'number' ? v : 0)
 /** A shadow draws when a layer of it has a blur, a spread above 0 or an offset, in a colour that is not fully clear; a site shadow is not read here. */
@@ -26,34 +25,44 @@ const shadowDraws = (v: unknown): boolean =>
             num(v.spread) > 0 ||
             num(v.x) !== 0 ||
             num(v.y) !== 0))))
-/** The keys that write a border or its colour, in the order `declCss` writes them (the order of `PROPS`): a later one wins. `input` counts for its `border` colour. */
-const BORDER_KEYS = [
-  'border',
-  'borderTop',
-  'borderRight',
-  'borderBottom',
-  'borderLeft',
-  'borderWidth',
-  'borderColor',
-  'input',
-].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))
+/** The keys `declCss` writes each ring's property from, in its order: `surface` writes both. A test pins this to every key whose CSS writes a border or a box-shadow. */
+export const RING_KEYS = {
+  shadow: ['surface', 'shadow'],
+  border: [
+    'surface',
+    'border',
+    'borderTop',
+    'borderRight',
+    'borderBottom',
+    'borderLeft',
+    'borderWidth',
+    'borderColor',
+    'input',
+  ],
+}
 const SIDE_NAMES = ['top', 'right', 'bottom', 'left']
-type Side = { on: boolean; w: number; c: unknown }
-const hasBorderKey = (d: Decl, k: string) =>
+const has = (d: Decl, k: string) =>
   k === 'input'
     ? isObj(d.input) && d.input.border !== undefined
     : d[k] !== undefined
 
-/** Writes a layer's border keys onto the four sides the way the CSS cascade reads them. A width or a colour only changes a side that a `border` or side border turned on: alone it is not counted, because the rest of that border comes from a layer this check does not read. */
-function applyBorder(sides: Side[], d: Decl) {
-  for (const k of BORDER_KEYS) {
-    if (!hasBorderKey(d, k)) continue
+/** Whether one layer draws a border whole by itself: a `border` or side border turns sides on, then the layer's own width and colour apply. A field's `input.border` may only clear it: it is written on the control, and a tick field's border on its row. */
+function borderDraws(d: Decl) {
+  const sides = SIDE_NAMES.map(() => ({
+    on: false,
+    w: 0,
+    c: undefined as unknown,
+  }))
+  for (const k of RING_KEYS.border) {
+    if (!has(d, k)) continue
     const v = d[k]
     if (k === 'borderWidth')
       sides.forEach((x, i) => (x.w = num(Array.isArray(v) ? v[i] : v)))
     else if (k === 'borderColor') sides.forEach(x => (x.c = v))
-    else if (k === 'input') sides.forEach(x => (x.c = (v as Decl).border))
-    else if (isObj(v)) {
+    else if (k === 'input') {
+      const c = (v as Decl).border
+      if (clear(c)) sides.forEach(x => (x.c = c))
+    } else if (k !== 'surface' && isObj(v)) {
       const hit =
         k === 'border'
           ? Array.isArray(v.sides)
@@ -66,41 +75,22 @@ function applyBorder(sides: Side[], d: Decl) {
       })
     }
   }
-}
-/** Whether the border the layers leave is a mark: some side with a border style, 1 px or more, in a colour that is not fully clear . */
-const bordersDraw = (layers: Decl[]) => {
-  const sides = SIDE_NAMES.map((): Side => ({ on: false, w: 0, c: undefined }))
-  for (const d of layers) applyBorder(sides, d)
   return sides.some(x => x.on && x.w >= 1 && !clear(x.c))
 }
 
-type Ring = {
-  name: string
-  /** the other property a mark can be drawn in, for the advice */
-  other: string
-  sets: (d: Decl) => boolean
-  /** the key of the layer that writes this ring, as `declCss` orders them: the first by default, the last when asked */
-  keyOf: (d: Decl, last?: boolean) => string
-}
-/** The two properties a focus ring is drawn in. Shadow comes from one key, so its last focus layer is the whole answer; the border is read across the focus layers by `applyBorder`. */
+type Ring = { name: 'shadow' | 'border'; other: string; keys: string[] }
 const RINGS: Ring[] = [
-  {
-    name: 'shadow',
-    other: 'border',
-    sets: d => d.shadow !== undefined,
-    keyOf: () => 'shadow',
-  },
-  {
-    name: 'border',
-    other: 'shadow',
-    sets: d => BORDER_KEYS.some(k => hasBorderKey(d, k)),
-    keyOf: (d, last) => {
-      const found = BORDER_KEYS.filter(k => hasBorderKey(d, k))
-      const k = last ? found.at(-1)! : found[0]!
-      return k === 'input' ? 'input.border' : k
-    },
-  },
+  { name: 'shadow', other: 'border', keys: RING_KEYS.shadow },
+  { name: 'border', other: 'shadow', keys: RING_KEYS.border },
 ]
+const sets = (r: Ring, d: Decl) => r.keys.some(k => has(d, k))
+/** The first key of the ring a layer sets, in the compiler's order, as a path part. */
+const keyOf = (r: Ring, d: Decl) => {
+  const k = r.keys.find(k => has(d, k))!
+  return k === 'input' ? 'input.border' : k
+}
+const WAY_OUT =
+  ' a shadow that draws or a whole border, border: { width, color }, or keep the outline.'
 
 const WHERE: Record<string, string> = {
   dark: 'in the dark scheme',
@@ -139,10 +129,9 @@ export const removesOutline = (style: unknown): boolean =>
   )
 
 /**
- * Where a node that removes its focus outline is left with no mark, once the layers the compiler writes after `focus` are
- * read in order. A ring is a mark when the focus layers leave it drawing (the border is read as the compiler writes it,
- * across `focus` and, in dark, `darkFocus`) and no later layer but the momentary `pressed` sets any key that writes it.
- * Light and dark are read apart; a width layer counts for every width.
+ * Where a node that removes its focus outline is left with no mark. Per scheme, a ring (shadow or border) is a mark when
+ * the last focus layer that sets any of its keys draws it whole by itself, and no later layer but the momentary `pressed`
+ * sets any of its keys. Light and dark are read apart; a width layer counts for every width.
  */
 export function focusMarkProblems(
   style: unknown,
@@ -150,8 +139,8 @@ export function focusMarkProblems(
   if (!isObj(style) || !removesOutline(style)) return []
   const out: { path: string; message: string }[] = []
   const say = (path: string, message: string) => {
-    if (!out.some(p => p.path === path && p.message === message))
-      out.push({ path, message })
+    // one problem per key: light, read first, has said it already
+    if (!out.some(p => p.path === path)) out.push({ path, message })
   }
   const schemes: ('light' | 'dark')[] = ['light']
   if ([...DARK].some(l => isObj(style[l]))) schemes.push('dark')
@@ -159,53 +148,77 @@ export function focusMarkProblems(
   for (const scheme of schemes) {
     const layers = layersOf(style, scheme)
     const isFocus = (l: Layer) => FOCUS[scheme].includes(l.name)
-    const outline = layers.findLast(
-      l => isFocus(l) && l.decl.outline !== undefined,
+    const focus = layers.filter(isFocus)
+    // only an outline with a width writes the whole `outline` again; a colour or an offset leaves `none` in place
+    const cut = focus.findLastIndex(l => l.decl.outline === 'none')
+    if (
+      cut < 0 ||
+      focus
+        .slice(cut + 1)
+        .some(l => isObj(l.decl.outline) && l.decl.outline.width !== undefined)
     )
-    // an outline that is not removed here is the mark
-    if (!outline || outline.decl.outline !== 'none') continue
+      continue
+    const outline = focus[cut]!
     const rings = RINGS.map(r => {
-      const set = layers.flatMap((l, i) =>
-        isFocus(l) && r.sets(l.decl) ? [i] : [],
-      )
-      if (!set.length)
-        return { r, draws: false, last: undefined, taken: [] as Layer[] }
-      const last = layers[set.at(-1)!]!
-      const draws =
-        r.name === 'shadow'
-          ? shadowDraws(last.decl.shadow)
-          : bordersDraw(layers.slice(set[0], set.at(-1)! + 1).map(l => l.decl))
-      const taken = layers
-        .slice(set.at(-1)! + 1)
-        .filter(l => !isFocus(l) && l.name !== 'pressed' && r.sets(l.decl))
-      return { r, draws, last, taken }
+      const i = layers.findLastIndex(l => isFocus(l) && sets(r, l.decl))
+      const m = layers[i]
+      return {
+        r,
+        m,
+        mark:
+          !!m &&
+          (r.name === 'shadow'
+            ? shadowDraws(m.decl.shadow)
+            : borderDraws(m.decl)),
+        taken: m
+          ? layers
+              .slice(i + 1)
+              .filter(
+                l => !isFocus(l) && l.name !== 'pressed' && sets(r, l.decl),
+              )
+          : [],
+      }
     })
-    if (rings.some(x => x.draws && !x.taken.length)) continue
+    if (rings.some(x => x.mark && !x.taken.length)) continue
     const here = scheme === 'dark' ? ' in the dark scheme' : ''
-    if (!rings.some(x => x.draws)) {
+    if (!rings.some(x => x.mark)) {
       if (scheme === 'light') lightNoMark = true
       // the light answer already says it; dark only adds what light does not have
       if (scheme === 'dark' && lightNoMark) continue
-      const df = rings.find(x => x.last?.name === 'darkFocus')
-      const at = df
-        ? `${df.last!.path}.${df.r.keyOf(df.last!.decl, true)}`
-        : `${outline.path}.outline`
+    }
+    const [shadow, border] = rings as [(typeof rings)[0], (typeof rings)[0]]
+    if (!shadow.m && !border.m)
+      say(
+        `${outline.path}.outline`,
+        `Its ${outline.path}.outline removes the focus outline and leaves keyboard focus with no mark${here}; give ${outline.path}${WAY_OUT}`,
+      )
+    // a mark layer that sets the ring but does not draw it whole is where the mark fails
+    if (shadow.m && !shadow.mark && shadow.m.decl.shadow !== undefined)
+      say(
+        `${shadow.m.path}.shadow`,
+        `Its ${shadow.m.path}.shadow draws no focus ring${here}, and the focus outline is removed; give ${shadow.m.path}${WAY_OUT}`,
+      )
+    if (border.m && !border.mark) {
+      const at = `${border.m.path}.${keyOf(border.r, border.m.decl)}`
       say(
         at,
-        df
-          ? `Its ${at} draws no focus ring in the dark scheme and the focus outline is removed, so keyboard focus has no mark there; give ${df.last!.path} a shadow or a border that draws, or keep the outline.`
-          : `Its ${outline.path}.outline removes the focus outline and leaves keyboard focus with no mark${here}; give ${outline.path} a shadow or a border that draws, or keep the outline.`,
+        `Its ${at} is not counted as a focus mark${here}, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in ${border.m.path}, give ${border.m.path} a shadow that draws, or keep the outline.`,
       )
     }
     for (const x of rings) {
-      if (!x.draws || !x.taken.length) continue
+      if (!x.mark || !x.taken.length) continue
       const last = x.taken.at(-1)!
-      const key = x.r.keyOf(last.decl)
+      const key = keyOf(x.r, last.decl)
       const path = `${last.path}.${key}`
+      const other = rings.find(o => o !== x)!
+      // the other property is a way out only when the taker leaves it alone (surface sets both) and no focus layer already sets it without drawing it
+      const alt = !sets(other.r, last.decl) && (!other.m || other.mark)
       const way =
         last.name === 'dark' || last.name === 'darkHover'
-          ? `set the ring again in style.darkFocus, or give style.focus or style.darkFocus a ${x.r.other} that ${last.path} leaves alone`
-          : `draw the focus mark with a ${x.r.other} in style.focus that ${last.path} leaves alone`
+          ? `set the ring again in style.darkFocus${alt ? `, or give style.focus or style.darkFocus a ${x.r.other} that ${last.path} leaves alone` : ''}`
+          : alt
+            ? `draw the focus mark with a ${x.r.other} in style.focus that ${last.path} leaves alone`
+            : `remove ${key} from ${last.path}`
       say(
         path,
         `Its ${path} replaces the focus ring ${WHERE[last.name]}, and the focus outline is removed, so keyboard focus has no mark there; ${way}, or keep the outline.`,
