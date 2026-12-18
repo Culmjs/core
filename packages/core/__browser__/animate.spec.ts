@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { compilePage, type Node } from '../src/index.ts'
 import { node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
+import { SKELETON, SPINNER, TITLE } from '../__tests__/animateKit.ts'
 import {
   openBrowser,
   type Browser,
@@ -357,46 +358,6 @@ test('a block a state shows with opening keeps its loop running as it fades in: 
   })
 })
 
-// the three blocks a kit writes with it (the "Format added" section of the report copies these)
-const SPINNER: Node = {
-  ...node('sp', 'shape'),
-  props: {
-    geometry: {
-      type: 'path',
-      d: 'M21 12a9 9 0 1 1-6.219-8.56',
-      view: [24, 24],
-    },
-    fill: 'none',
-    stroke: { color: 'ink', width: 2 },
-    label: 'Loading',
-  },
-  style: { base: { width: px(16), height: px(16), animate: 'spin' } },
-}
-const SKELETON: Node = {
-  ...node('sk', 'box'),
-  style: {
-    base: {
-      width: px(250),
-      height: px(16),
-      radius: 8,
-      bg: 'accent',
-      animate: 'pulse',
-    },
-  },
-}
-const TITLE: Node = text('ti', 'Uploading report.pdf', {
-  style: {
-    base: {
-      size: 14,
-      lineHeight: 1.25,
-      weight: 500,
-      clampLines: 1,
-      color: 'ink',
-      animate: 'shimmer',
-    },
-  },
-})
-
 test('the kit snippets play: a shape spinner turns about its own centre, a skeleton pulses and a clamped title shimmers and stays drawn', async () => {
   await open([SPINNER, SKELETON, TITLE], async p => {
     assert.deepEqual(await p.evaluate(NAMES(0)), ['s-lp-spin'])
@@ -425,4 +386,92 @@ test('the kit snippets play: a shape spinner turns about its own centre, a skele
       JSON.stringify(title.darkest),
     )
   })
+})
+
+const FADE_IN = {
+  what: 'opacity',
+  ms: 1200,
+  ease: 'smooth',
+  opening: true,
+} as const
+
+test('what a loop does beside what else moves the block, as measured: a CSS motion on the block stops it, a follow with rotate sets where a spin starts, a pulse hides an opacity fade', async () => {
+  // a CSS motion writes `animation` after the loop's rule: only the motion plays
+  const moved: Node = {
+    ...box('a', { animate: 'spin' }),
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'self',
+          from: { opacity: 0, yPx: 16 },
+          to: { opacity: 1, yPx: 0 },
+          durationMs: 400,
+          ease: 'ease-out',
+        },
+      ],
+    },
+  }
+  await open([moved], async p => {
+    const names = await p.evaluate<string[]>(
+      `${EL(0)}.getAnimations().map(a => a.animationName)`,
+    )
+    assert.ok(!names.includes('s-lp-spin'), JSON.stringify(names))
+  })
+  // a follow's rotate is the same property: the turn starts at the follow's angle, so it is not a clean turn from 0
+  const kid = box('k', { animate: 'spin', follow: { rotate: 30 } })
+  const track: Node = { ...node('w', 'box', [kid]), props: { track: true } }
+  await open([track], async p => {
+    await p.pointer(10, 10)
+    const seen = await watch<string>(
+      p,
+      `() => getComputedStyle(${EL(0)}.children[0]).rotate`,
+      `o => o.length >= 40`,
+    )
+    assert.ok(
+      seen.some(r => angle(r) < 0),
+      `a turn that starts below 0: ${seen.slice(0, 3)}`,
+    )
+  })
+  // a pulse on the block that fades in: the fade is not seen, the block is at the pulse's opacity from its first frame
+  for (const [animate, hidesFade] of [
+    ['pulse', true],
+    ['spin', false],
+  ] as const) {
+    const shown: Node = {
+      ...node('s', 'box'),
+      style: {
+        base: {
+          ...SIZE,
+          hidden: true,
+          opacity: 0,
+          animate,
+          transition: FADE_IN,
+        },
+        when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
+      },
+    }
+    const wrap: Node = {
+      ...node('wrap', 'column', [
+        {
+          ...node('tg', 'button'),
+          props: { label: 'Show' },
+          on: [{ on: 'click', do: { toggle: 'e' } }],
+        },
+        shown,
+      ]),
+      state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+    }
+    await open([wrap], async p => {
+      await p.evaluate(`document.querySelector('button').focus()`)
+      await p.key('Enter', true)
+      await p.key('Enter', false)
+      const seen = await watch<number>(
+        p,
+        `() => parseFloat(getComputedStyle(${EL(0)}.children[1]).opacity)`,
+        `o => o.length >= 12`,
+      )
+      assert.equal(seen[0]! > 0.9, hidesFade, `${animate}: ${seen.slice(0, 6)}`)
+    })
+  }
 })

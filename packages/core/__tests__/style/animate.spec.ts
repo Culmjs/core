@@ -16,6 +16,7 @@ import {
   surfaceRegistry,
 } from '../surfaceKit.ts'
 import { node } from '../kit.ts'
+import { SKELETON, SPINNER, TITLE } from '../animateKit.ts'
 import {
   comp,
   fs,
@@ -80,7 +81,8 @@ const GRADIENT =
   'linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),color-mix(in oklab,currentColor 60%,transparent) calc(50% - 1.5ch - 20px),color-mix(in oklab,currentColor 20%,transparent) 50%,color-mix(in oklab,currentColor 60%,transparent) calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px))'
 const shimmerRule = (c: string) =>
   `${c}{background-image:${GRADIENT};background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite}`
-const SHIMMER = `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none) and (prefers-reduced-motion: no-preference){${SHIMMER_FRAMES}${shimmerRule('.c1')}}}`
+// the keyframes of every loop a page uses are in the first reduced-motion block; the shimmer's rule is nested under its three guards
+const SHIMMER = `${REDUCED}{${SHIMMER_FRAMES}}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){${REDUCED}{${shimmerRule('.c1')}}}}`
 
 // --- the decl
 
@@ -97,10 +99,7 @@ test('animate takes pulse, spin or shimmer and nothing else, and writes a marker
       ],
       JSON.stringify(bad),
     )
-  assert.equal(
-    hint('animate'),
-    '"pulse", "spin" or "shimmer", for example "spin"',
-  )
+  assert.equal(hint('animate'), '"pulse"|"spin"|"shimmer", for example "spin"')
   // the animation is written once per page, with the rest of the page's shared rules, so the block's own rule holds a marker
   assert.equal(PROPS.animate.css('spin'), '--s-an:spin')
 })
@@ -194,10 +193,18 @@ test('a page writes the keyframes of the loops it uses, once, and one rule for t
     words('a', base('spin'), 'box'),
     words('b', base('pulse'), 'box'),
     words('c', base('spin', { bg: '#336699' }), 'box'),
+    words('d', base('shimmer')),
+  )
+  // every loop's keyframes and the rules of the plain loops share the first block; the shimmer's rule is under its own guards
+  assert.ok(
+    css.includes(
+      `${REDUCED}{${SPIN_FRAMES}${PULSE_FRAMES}${SHIMMER_FRAMES}${spinRule('.c1,.c3')}${pulseRule('.c2')}}@supports`,
+    ),
+    css,
   )
   assert.ok(
     css.includes(
-      `${REDUCED}{${SPIN_FRAMES}${PULSE_FRAMES}${spinRule('.c1,.c3')}${pulseRule('.c2')}}`,
+      `{@media (forced-colors:none){${REDUCED}{.c4{background-image:`,
     ),
     css,
   )
@@ -403,7 +410,7 @@ const master = (style: unknown, kind = 'box') =>
     { ...n('p', kind), slot: {}, style } as Node,
   ])
 
-test('a part of a component is judged where it is used: the master, an override and a look may each give a part the animate, and the refusal lands at the instance', () => {
+test('a part of a component is judged where it is used: the master, an override and a look each may give a part the animate, and the refusal lands at the instance', () => {
   const verdict = (m: Node, instance: object = {}) =>
     validateSite(withComps([using(instance)], comp('card', m)), reg)
       .filter(p => /animate/.test(`${p.path}`))
@@ -430,6 +437,32 @@ test('a part of a component is judged where it is used: the master, an override 
   )
   // a spin there is taken
   assert.deepEqual(verdict(master(base('spin'))), [])
+  // a look gives a plain part a shimmer: refused where an instance picks that look, taken on the other look
+  const props = [
+    {
+      key: 'look',
+      label: 'Look',
+      type: 'choice' as const,
+      options: ['a', 'b'],
+    },
+  ]
+  const variants = [
+    { when: { look: 'a' }, patch: { p: { style: base('shimmer') } } },
+  ]
+  const looked = (look: string) =>
+    validateSite(
+      withComps(
+        [using({ set: { look } })],
+        comp('card', master(undefined), { props, variants } as never),
+      ),
+      reg,
+    )
+      .filter(p => /animate/.test(`${p.path}`))
+      .map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(looked('a'), [
+    ['i1', 'parts.p.style.base.animate', SHIMMER_ONLY],
+  ])
+  assert.deepEqual(looked('b'), [])
 })
 
 // --- the authoring schema
@@ -447,20 +480,12 @@ test('the authoring schema lists animate as the three words, and the transition 
 
 // --- a surface
 
-test('a surface takes animate as a site does: it validates, compiles and carries the rules, and a shimmer on a box is refused by the same sentence', () => {
-  const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'icon'] }
-  const doc = surfaceDoc(
-    n('sp', 'icon', { props: { name: 'star' }, style: base('spin') }),
-    n('sk', 'box', { style: base('pulse', { height: { n: 16, unit: 'px' } }) }),
-    n('ti', 'text', {
-      props: { level: 'p', runs: [{ text: 'Uploading' }] },
-      style: base('shimmer'),
-    }),
-  )
-  assert.deepEqual(found(doc, profile), [])
+test('a surface takes animate as a site does: the three kit blocks validate and compile there and carry the rules, and a shimmer on a box is refused by the same sentence', () => {
+  const doc = surfaceDoc(SPINNER, SKELETON, TITLE)
+  assert.deepEqual(found(doc), [])
   const r = compileSurface(doc, {
     registry: surfaceRegistry(),
-    profile,
+    profile: PROFILE,
     links: { page: s => s, file: () => '' },
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
@@ -476,7 +501,7 @@ test('a surface takes animate as a site does: it validates, compiles and carries
   assert.deepEqual(bad, [['b', 'style.base.animate', SHIMMER_ONLY]])
 })
 
-test('compilePage of a live page carries the loop and a measured page does not play it', () => {
+test('compilePage of a live page plays the loop; the editor and a measured page write only the marker', () => {
   const doc = put({
     ...n('x', 'box', { style: base('spin') }),
     slot: fs(),
@@ -484,12 +509,60 @@ test('compilePage of a live page carries the loop and a measured page does not p
   for (const [mode, plays] of [
     ['live', true],
     ['edit', false],
+    ['measure', false],
   ] as const) {
     const r = compilePage(doc, 'home', { registry: reg, mode })
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
     assert.equal(
       r.css.includes('animation:s-lp-spin 1s linear infinite'),
       plays,
+      mode,
     )
+    assert.ok(r.css.includes('--s-an:spin'), mode)
   }
+})
+
+// --- what a loop does beside what else moves the block (measured in the browser spec as well)
+
+test('a CSS motion on the same block writes its animation after the loop, so the loop does not play; a follow with rotate and a spin write the same rotate property', () => {
+  const live = (style: object, more: object = {}) =>
+    compilePage(
+      put({ ...n('x', 'box', { style }), slot: fs(), ...more }),
+      'home',
+      { registry: reg, mode: 'live' },
+    )
+  const m = live(base('spin'), {
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'self',
+          from: { opacity: 0 },
+          to: { opacity: 1 },
+          durationMs: 400,
+          ease: 'ease-out',
+        },
+      ],
+    },
+  })
+  assert.ok(m.ok, JSON.stringify(!m.ok && m.problems))
+  const loop = m.css.indexOf('.c1{animation:s-lp-spin')
+  const motion = m.css.search(/\.cm-t1\{animation:cm-k1-0/)
+  assert.ok(loop >= 0 && motion > loop, m.css)
+  const f = compilePage(
+    put({
+      ...n('w', 'box', {
+        props: { track: true },
+        children: [
+          n('k', 'box', { style: base('spin', { follow: { rotate: 30 } }) }),
+        ],
+      }),
+      slot: fs(),
+    }),
+    'home',
+    { registry: reg, mode: 'live' },
+  )
+  assert.ok(f.ok, JSON.stringify(!f.ok && f.problems))
+  assert.ok(f.css.includes('rotate:calc(var(--pdx,0)*30deg)'), f.css)
+  assert.ok(f.css.includes(SPIN_FRAMES), f.css)
 })

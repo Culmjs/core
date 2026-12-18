@@ -1437,17 +1437,21 @@ export function prepareStyles(
             `${cls.map(c => `.${c}`).join(',')}{animation:var(--s-pu,none),${appearTrack()};animation-timeline:auto,scroll(root);animation-range:normal,${appearRange(vh)}}`,
         )
         .join('')}}}`
-    // animate: each loop is written once, for the blocks that use it, only for visitors who have not asked for less motion. A shimmer paints the letters, so it holds only where the browser can clip a background to text and mix colours, and forced colours are off; elsewhere the plain colour shows.
-    const loops = (shimmer: boolean) =>
-      [...looping]
-        .filter(([k]) => (k === 'shimmer') === shimmer)
-        .map(([k, ids]) => [k, clsOf(ids).map(c => `.${c}`)] as const)
-    const plain = loops(false),
-      shimmers = loops(true)
-    if (plain.length)
-      css += `@media (prefers-reduced-motion: no-preference){${plain.map(([k]) => LOOPS[k].frames).join('')}${plain.map(([k, cls]) => `${cls.join(',')}{${LOOPS[k].anim}}`).join('')}}`
-    if (shimmers.length)
-      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none) and (prefers-reduced-motion: no-preference){${LOOPS.shimmer.frames}${shimmers.map(([k, cls]) => `${cls.join(',')}{${LOOPS[k].anim}}`).join('')}}}`
+    // animate: each loop's keyframes and rule are written once, for the blocks that use it, only for visitors who have not asked for less motion. A shimmer paints the letters, so its rule holds only where the browser can clip a background to text and mix colours, and forced colours are off; elsewhere the plain colour shows.
+    const used = (Object.keys(LOOPS) as (keyof typeof LOOPS)[]).filter(k =>
+      looping.has(k),
+    )
+    const rule = (k: keyof typeof LOOPS) =>
+      `${clsOf(looping.get(k)!)
+        .map(c => `.${c}`)
+        .join(',')}{${LOOPS[k].anim}}`
+    if (used.length)
+      css += `@media (prefers-reduced-motion: no-preference){${used.map(k => LOOPS[k].frames).join('')}${used
+        .filter(k => k !== 'shimmer')
+        .map(rule)
+        .join('')}}`
+    if (looping.has('shimmer'))
+      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${rule('shimmer')}}}}`
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')

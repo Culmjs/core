@@ -3,12 +3,12 @@ import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { compileSurface } from '@culmjs/core'
 import {
-  n,
   PROFILE,
   surfaceDoc,
   surfaceRegistry,
 } from '../../core/__tests__/surfaceKit.ts'
 import { fullState } from '../__tests__/kit.ts'
+import { SKELETON, SPINNER, TITLE } from '../../core/__tests__/animateKit.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
 
 let p: Product
@@ -19,34 +19,12 @@ after(async () => {
   await p?.close()
 })
 
-const px = (v: number) => ({ n: v, unit: 'px' })
-const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'icon'] }
-const doc = () =>
-  surfaceDoc(
-    n('spin', 'icon', {
-      props: { name: 'star' },
-      style: { base: { size: 16, animate: 'spin' } },
-    }),
-    n('skel', 'box', {
-      style: {
-        base: {
-          width: px(120),
-          height: px(16),
-          bg: '#cccccc',
-          animate: 'pulse',
-        },
-      },
-    }),
-    n('title', 'text', {
-      props: { level: 'p', runs: [{ text: 'Uploading report.pdf' }] },
-      style: { base: { color: '#111111', animate: 'shimmer' } },
-    }),
-  )
+const doc = () => surfaceDoc(SPINNER, SKELETON, TITLE)
 
 async function mounted(reduced: boolean) {
   const c = compileSurface(doc(), {
     registry: surfaceRegistry(),
-    profile,
+    profile: PROFILE,
     links: { page: s => s, file: () => '' },
   })
   assert.ok(c.ok, JSON.stringify(!c.ok && c.problems))
@@ -91,9 +69,14 @@ test('on a surface a spinner turns, a skeleton pulses and a title shimmers, in t
     `o => new Set(o).size >= 6`,
   )
   assert.ok(new Set(shimmer).size >= 6, JSON.stringify(shimmer))
+  // the letters are filled by the gradient, and the block's own colour (the ends of the gradient) is a colour that shows
   assert.equal(
+    await p.page.evaluate(`getComputedStyle(${BLOCKS}[2]).webkitTextFillColor`),
+    'rgba(0, 0, 0, 0)',
+  )
+  assert.notEqual(
     await p.page.evaluate(`getComputedStyle(${BLOCKS}[2]).color`),
-    'rgb(17, 17, 17)',
+    'rgba(0, 0, 0, 0)',
   )
 })
 
@@ -107,8 +90,11 @@ test('on a surface nothing plays under reduced motion, and the title keeps its p
     ),
     ['none|1|true', 'none|1|true', 'none|1|true'],
   )
+  // the letters are filled with the block's own colour, not left transparent
   assert.equal(
-    await p.page.evaluate(`getComputedStyle(${BLOCKS}[2]).webkitTextFillColor`),
-    'rgb(17, 17, 17)',
+    await p.page.evaluate(
+      `getComputedStyle(${BLOCKS}[2]).webkitTextFillColor === getComputedStyle(${BLOCKS}[2]).color`,
+    ),
+    true,
   )
 })

@@ -1432,7 +1432,7 @@ export const PROPS = {
   },
   // Only a marker is written here (so the block has a class); compile/styles.ts writes the animation in one shared rule per loop, for visitors who have not asked for less motion.
   animate: {
-    forms: '"pulse", "spin" or "shimmer"',
+    forms: '"pulse"|"spin"|"shimmer"',
     example: 'spin',
     check: oneOf('pulse', 'spin', 'shimmer'),
     css: (v: 'pulse' | 'spin' | 'shimmer') => `--s-an:${v}`,
