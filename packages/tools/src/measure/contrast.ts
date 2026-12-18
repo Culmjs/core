@@ -22,7 +22,7 @@ type Item = {
 /**
  * Runs in the page, ported from the old engine's `measureDocument` (its contrast half): each rendered text node, found by walking down the page half a window at a
  * time and looking at the middle half of the window, since a hit test works only on screen. The stack of elements under the text's middle gives the colour layers
- * behind it; a picture, a gradient or a clip to the text means the colour is sampled from pixels instead. Self-contained: it is sent to the page as source text.
+ * behind it; a picture or a gradient behind it means the colour is sampled from pixels instead, as does a clip to the text unless the clip shows a linear gradient whose stops it can read (each stop is then judged as the letters' colour). Self-contained: it is sent to the page as source text.
  */
 function textItems(): Item[] {
   const doc = document
@@ -88,6 +88,33 @@ function textItems(): Item[] {
     return null
   }
   const toHex = (c: number[]) => '#' + hex2(c[0]!) + hex2(c[1]!) + hex2(c[2]!)
+  /** The colours of the stops of a computed `linear-gradient(…)` that is the whole value; null for any other value or a stop it cannot read (a mix with currentcolor, say). */
+  const stopsOf = (v: string): RGBA[] | null => {
+    const open = 'linear-gradient('
+    if (!v.startsWith(open) || !v.endsWith(')')) return null
+    const parts: string[] = []
+    let depth = 0
+    let from = open.length
+    for (let i = from; i < v.length; i++) {
+      const ch = v[i]
+      if (ch === '(') depth++
+      else if (ch === ')' && --depth < 0 && i < v.length - 1) return null
+      else if ((ch === ',' && depth === 0) || i === v.length - 1) {
+        parts.push(v.slice(from, i).trim())
+        from = i + 1
+      }
+    }
+    // the angle or side comes first; a bare length or percentage between two stops is a colour hint
+    const stops: RGBA[] = []
+    for (const [n, part] of parts.entries()) {
+      if (n === 0 && /^(to\s|-?[\d.]+(deg|grad|rad|turn)$)/.test(part)) continue
+      if (!/^[a-z]/i.test(part)) continue
+      const c = parseColor(/^[\w-]+\([^)]*\)|^\w+/.exec(part)![0])
+      if (!c) return null
+      stops.push(c)
+    }
+    return stops.length > 1 ? stops : null
+  }
   const MEDIA = new Set([
     'IMG',
     'VIDEO',
@@ -220,15 +247,24 @@ function textItems(): Item[] {
     let sampled = isSvg
     const layers: RGBA[] = []
     let opaque = false
+    // Letters that are a gradient clipped to them: each stop is judged as the letters' colour, over what is behind the element.
+    let stops: RGBA[] | null = null
+    let painter: Element | null = null
     for (let k = at; k < stack.length && !opaque; k++) {
       const e = stack[k]!
       const s = win.getComputedStyle(e)
       if (
         s.backgroundClip === 'text' ||
         s.getPropertyValue('-webkit-background-clip') === 'text'
-      )
+      ) {
+        if (!stops && !isSvg && fgc[3] < 0.02)
+          stops = stopsOf(s.backgroundImage)
+        if (stops && !painter) {
+          painter = e
+          continue
+        }
         sampled = true
-      else if (s.backgroundImage !== 'none') sampled = true
+      } else if (s.backgroundImage !== 'none') sampled = true
       else if (k > at && MEDIA.has(e.tagName.toUpperCase()) && !el.contains(e))
         sampled = true
       if (sampled) break
@@ -329,8 +365,17 @@ function textItems(): Item[] {
               ] as Rect,
           )
         : [common.rect]
+      // its own gradient is hidden when the backdrop is sampled
+      if (stops) el.setAttribute('data-culm-tf', '')
       for (const rect of boxes)
-        items.push({ ...common, rect, fg: toHex(fgc), bg: null })
+        for (const f of stops ?? [fgc])
+          items.push({
+            ...common,
+            alpha: f[3] * opacity,
+            rect,
+            fg: toHex(f),
+            bg: null,
+          })
       return
     }
     // Colour layers (bottom first) put over white, the browser's canvas.
@@ -342,15 +387,18 @@ function textItems(): Item[] {
       G = lg * la + G * (1 - la)
       B = lb * la + B * (1 - la)
     }
-    items.push({
-      ...common,
-      fg: toHex([
-        fgc[0] * a + R * (1 - a),
-        fgc[1] * a + G * (1 - a),
-        fgc[2] * a + B * (1 - a),
-      ]),
-      bg: toHex([R, G, B]),
-    })
+    for (const f of stops ?? [fgc]) {
+      const fa = f[3] * opacity
+      items.push({
+        ...common,
+        fg: toHex([
+          f[0] * fa + R * (1 - fa),
+          f[1] * fa + G * (1 - fa),
+          f[2] * fa + B * (1 - fa),
+        ]),
+        bg: toHex([R, G, B]),
+      })
+    }
   }
 
   const sx0 = win.scrollX
@@ -378,7 +426,7 @@ function textItems(): Item[] {
 }
 
 const HIDE_TEXT =
-  '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
+  '[data-culm-tf]{background-image:none!important}*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
 /** Chrome's screenshots stop being reliable far below this. */
 const MAX_HEIGHT = 16000
 
@@ -492,12 +540,11 @@ export async function contrastOf(
       behind.set(k, new Map(of.map((i, n) => [i, px[n]!])))
     }
   } finally {
-    if (faded.length)
-      await page
-        .evaluate(
-          "document.querySelectorAll('[data-culm-fade]').forEach(e=>e.removeAttribute('data-culm-fade'))",
-        )
-        .catch(() => {})
+    await page
+      .evaluate(
+        "document.querySelectorAll('[data-culm-fade],[data-culm-tf]').forEach(e=>{e.removeAttribute('data-culm-fade');e.removeAttribute('data-culm-tf')})",
+      )
+      .catch(() => {})
   }
   const worst = new Map<string, ContrastRaw & { need: number }>()
   for (const i of items) {

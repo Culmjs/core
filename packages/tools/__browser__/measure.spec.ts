@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
-import type { Data, Node, SiteDocument } from '@culmjs/core'
+import type { Color, Data, Node, SiteDocument } from '@culmjs/core'
 import { apply, memoryStore } from '@culmjs/core/ops'
 import { walk } from '@culmjs/core/document'
 import { copyFixture } from '../__tests__/fixtures.ts'
@@ -829,4 +829,64 @@ test('contrast reads a colour written as color-mix in oklab, as an alpha or a mi
   assert.ok(r.fg! >= 20.5, JSON.stringify(r))
   // black at half strength over white is #808080: 3.9:1
   assert.ok(r.half! >= 3.8 && r.half! <= 4.1, JSON.stringify(r))
+})
+
+/** A text whose letters are a gradient clipped to them, as a textFill paints it: `fill` is the gradient, `around` the style of a box that holds it. */
+const clipped = (id: string, fill: string, around = '') =>
+  `<div style="${around}"><p data-id=${id} style="margin:0;font-size:24px;color:transparent;-webkit-text-fill-color:transparent;background-image:${fill};-webkit-background-clip:text;background-clip:text">gradient</p></div>`
+
+test('contrast reads a gradient text fill by its stops, the lowest of them, over a flat backdrop', async () => {
+  const r = await contrastIn(
+    clipped('dark', 'linear-gradient(90deg,#111,#222)') +
+      // #ddd on white is 1.4:1: the pale end is what is read, not the dark one
+      clipped('pale', 'linear-gradient(90deg,#000,#ddd)') +
+      // black at half strength over white is #808080: 3.9:1 (with the other stop black)
+      clipped('half', 'linear-gradient(90deg,#000,rgba(0,0,0,.5))') +
+      // on black, the dimmer stop #888 is 5.9:1
+      clipped('onblack', 'linear-gradient(90deg,#fff,#888)', 'background:#000'),
+  )
+  assert.ok(r.dark! >= 15 && r.dark! <= 17, JSON.stringify(r)) // read as 1:1 before
+  assert.ok(r.pale! >= 1.3 && r.pale! <= 1.5, JSON.stringify(r))
+  assert.ok(r.half! >= 3.8 && r.half! <= 4.1, JSON.stringify(r))
+  assert.ok(r.onblack! >= 5.7 && r.onblack! <= 6.1, JSON.stringify(r))
+})
+
+test('contrast reads the stops of a gradient text fill over a picture or gradient too, with its own gradient left out of the backdrop', async () => {
+  // the box behind is a gradient (sampled from pixels): white letters on black are 21:1, not the 1:1 of the letters' own gradient sampled as the backdrop
+  const r = await contrastIn(
+    clipped(
+      'over',
+      'linear-gradient(90deg,#fff,#fff)',
+      'background-image:linear-gradient(#000,#000)',
+    ),
+  )
+  assert.ok(r.over! >= 20, JSON.stringify(r))
+})
+
+test('contrast keeps sampling a clipped gradient whose stops it cannot read, as before', async () => {
+  const r = await contrastIn(
+    clipped('radial', 'radial-gradient(#111,#222)') +
+      clipped('mixed', 'linear-gradient(90deg,#111,lch(40% 50 30))'),
+  )
+  assert.ok(r.radial! < 1.5 && r.mixed! < 1.5, JSON.stringify(r))
+})
+
+test('a textFill is judged by its stops: a dark one passes, a pale one raises contrast with the lowest stop as observed', async () => {
+  const run = async (from: Color, to: Color) => {
+    const d = clone()
+    find(d, 'intro').style = {
+      base: { size: 18, textFill: { from, to, angle: 90 } },
+    }
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280], themes: ['light'] }),
+    )
+    return r.findings.filter(
+      x => x.check === 'contrast' && x.nodes[0] === 'intro',
+    )
+  }
+  assert.deepEqual(await run('#111111' as Color, '#222222' as Color), [])
+  const pale = await run('#000000' as Color, '#dddddd' as Color)
+  assert.equal(pale.length, 1, JSON.stringify(pale))
+  assert.equal(pale[0]!.observed, 1.3) // #ddd on white is 1.36:1, cut to one decimal
+  assert.doesNotMatch(pale[0]!.message, /sampled/)
 })
