@@ -426,7 +426,7 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
-  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio, switch or range also takes its size (a range's track), in whole px from 4 to 96. The field's other styles stay on its label.
+  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio, switch or range also takes its size (a range's track), in whole px from 4 to 96 (a switch's height, 8 to 96). The field's other styles stay on its label.
   input: {
     bg?: Color
     color?: Color

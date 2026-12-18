@@ -1045,10 +1045,10 @@ const PLACES: [string, object][] = [
   ['box', { layer: 'dialog' }],
   ['details', { summary: 'Question' }],
   ['field', { name: 'email', label: 'Email' }],
+  // a range is tried before a switch, since it takes the same keys; it writes its thumb on pseudo-elements of its own
+  ['field', { name: 'email', label: 'Email', input: 'range' }],
   // a switch takes the keys only a tick control does (a drawn control's mark and appearance)
   ['field', { name: 'email', label: 'Email', input: 'switch' }],
-  // a range takes the same keys, and writes its thumb on pseudo-elements of its own
-  ['field', { name: 'email', label: 'Email', input: 'range' }],
 ]
 /** The CSS properties a key's compiled text writes: the names before each colon, read without the compiler's own helper. */
 const WRITTEN = (key: string, value: unknown): string[] =>

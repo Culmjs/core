@@ -166,7 +166,7 @@ test("a range's value is a number inside its bounds (0 to 100 when it sets none)
     ])
   assert.equal(
     KINDS.field.props.value!.hint,
-    'a radio or a select: the option it starts on; a range: the number it starts at',
+    'a radio or a select: the option it starts on; a range: the number it starts at (a tool and a live send read it as text)',
   )
 })
 
@@ -180,6 +180,75 @@ const S = (k: string) =>
       : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
 const RANGE_MARK =
   'Its mark is the thumb, drawn only when the control is: set style.base.appearance to "none".'
+
+test('a range with one bound written is checked against the default of the other (0 and 100)', () => {
+  assert.deepEqual(said({ input: 'range', min: 200 }), [
+    [
+      'props.min',
+      'Its min is above its max, which is 100 when it sets none: set max, or lower min.',
+    ],
+  ])
+  assert.deepEqual(said({ input: 'range', max: -5 }), [
+    [
+      'props.max',
+      'Its max is below its min, which is 0 when it sets none: set min, or raise max.',
+    ],
+  ])
+  assert.deepEqual(said({ input: 'range', min: 100 }), [])
+  assert.deepEqual(said({ input: 'range', max: 0 }), [])
+  assert.deepEqual(said({ input: 'range', min: 200, max: 300, value: 250 }), [])
+  assert.deepEqual(said({ input: 'range', min: 200, value: 250 }), [
+    [
+      'props.min',
+      'Its min is above its max, which is 100 when it sets none: set max, or lower min.',
+    ],
+    ['props.value', 'Its value is above its max.'],
+  ])
+  // a number's bound has no default: one bound alone stays accepted
+  assert.deepEqual(said({ input: 'number', min: 200 }), [])
+})
+
+test("a switch's input.height is 8 to 96, so its thumb has a size; a checkbox, a radio and a range keep 4 to 96", () => {
+  const SW =
+    'Its input.height is below 8, and a switch draws its thumb 4 px smaller than the track: use 8 to 96.'
+  assert.deepEqual(
+    said({ input: 'switch' }, { base: { input: { height: 7 } } }),
+    [['style.base.input.height', SW]],
+  )
+  assert.deepEqual(
+    said({ input: 'switch' }, { base: { input: { height: 4 } } }),
+    [['style.base.input.height', SW]],
+  )
+  assert.deepEqual(
+    said(
+      { input: 'switch' },
+      {
+        hover: { input: { height: 5 } },
+        when: [{ state: 'tone', is: 'on', decl: { input: { height: 6 } } }],
+      },
+    )
+      .filter(x => x[0] !== 'style.when')
+      .map(x => x[0]),
+    ['style.hover.input.height', 'style.when[0].decl.input.height'],
+  )
+  assert.deepEqual(
+    said({ input: 'switch' }, { base: { input: { height: 8 } } }),
+    [],
+  )
+  assert.deepEqual(
+    said({ input: 'switch' }, { base: { input: { width: 4 } } }),
+    [],
+  )
+  for (const input of ['checkbox', 'radio', 'range'] as const)
+    assert.deepEqual(
+      said(
+        { input, ...(input === 'radio' ? { options: OPTS } : {}) },
+        { base: { input: { height: 4 } } },
+      ),
+      [],
+      input,
+    )
+})
 
 test('a range takes appearance, mark and a size for input; the mark is its thumb and needs appearance none; every other input still refuses the three, in words that name a range', () => {
   assert.deepEqual(

@@ -1580,6 +1580,13 @@ function checkTickStyle(
       for (const k of ['width', 'height'])
         if (d.input[k] !== undefined && !tick && !range)
           say(only(`input.${k}`), `${at}.input.${k}`)
+    // a switch's thumb is its track's height less 4 px
+    const h = isObj(d.input) ? d.input.height : undefined
+    if (p.input === 'switch' && typeof h === 'number' && h >= 4 && h < 8)
+      say(
+        'Its input.height is below 8, and a switch draws its thumb 4 px smaller than the track: use 8 to 96.',
+        `${at}.input.height`,
+      )
   }
 }
 
@@ -1608,6 +1615,27 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       say(`Its ${k} does not fit its input.`, `props.${k}`)
   if (typeof p.min === typeof p.max && p.min! > p.max!)
     say('Its min is above its max.', 'props.min')
+  // a range with one bound runs to the other's default, 0 or 100
+  else if (
+    p.input === 'range' &&
+    p.max === undefined &&
+    typeof p.min === 'number' &&
+    p.min > 100
+  )
+    say(
+      'Its min is above its max, which is 100 when it sets none: set max, or lower min.',
+      'props.min',
+    )
+  else if (
+    p.input === 'range' &&
+    p.min === undefined &&
+    typeof p.max === 'number' &&
+    p.max < 0
+  )
+    say(
+      'Its max is below its min, which is 0 when it sets none: set min, or raise max.',
+      'props.max',
+    )
   if ((p.step as number) <= 0) say('Its step is not above 0.', 'props.step')
   // a date's step is in days
   else if (

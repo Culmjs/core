@@ -769,7 +769,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       value: {
         type: 'scalar',
         maxLength: 64,
-        hint: 'a radio or a select: the option it starts on; a range: the number it starts at',
+        hint: 'a radio or a select: the option it starts on; a range: the number it starts at (a tool and a live send read it as text)',
       },
       // a name from core's icon table, drawn at the end of a select that sets `style.base.appearance` to none: checked with `input` in validate/tree.ts
       icon: {

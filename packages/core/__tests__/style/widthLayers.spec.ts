@@ -172,6 +172,7 @@ const PLACES: [string, object][] = [
   ['details', { summary: 'Question' }],
   ['field', { name: 'email', label: 'Email' }],
   // a mark is drawn only on a tick control, and a switch always draws itself
+  ['field', { name: 'email', label: 'Email', input: 'range' }],
   ['field', { name: 'email', label: 'Email', input: 'switch' }],
 ]
 const placed = (kind: string, props: object, style: unknown): Node[] => {
