@@ -751,20 +751,23 @@ export function build(
   const vended = vendorsOf(options.analytics)
   const vendors = mode === 'live' && !p.ids && vended.names.length > 0
   const asks = vendors && options.analytics?.consent !== 'none'
+  const kids = site.children ?? []
+  const skipAt = kids.findIndex(
+    c => typeof c !== 'string' && c.attrs?.class === 's-skip',
+  )
+  // what Culm adds for the visitor (the skip link, the cookie prompt) the page's element ceiling does not count, as its css ceiling does not
+  let exemptElements = skipAt < 0 ? 0 : 1
   if (asks) {
     // the skip link stays the first thing a keyboard visitor reaches (WCAG 2.4.1); the bar is fixed at the foot, so its place in the tree is not its place on the screen
-    const kids = site.children ?? []
-    const at =
-      kids.findIndex(
-        c => typeof c !== 'string' && c.attrs?.class === 's-skip',
-      ) + 1
+    const prompt = consentPrompt(
+      vended.names,
+      doc.languages?.find(l => l.code === p.lang)?.labels,
+    )
+    exemptElements += countElements(prompt)
     site.children = [
-      ...kids.slice(0, at),
-      consentPrompt(
-        vended.names,
-        doc.languages?.find(l => l.code === p.lang)?.labels,
-      ),
-      ...kids.slice(at),
+      ...kids.slice(0, skipAt + 1),
+      prompt,
+      ...kids.slice(skipAt + 1),
     ]
   }
   const motion =
@@ -774,7 +777,7 @@ export function build(
   if (motion?.problems.length) return { ok: false, problems: motion.problems }
   // Pin meters, their table/list wrappers and compound path geometry are now
   // in the emitted tree. GPU lowering only adds attributes to this subtree.
-  const siteCount = countElements(site)
+  const siteCount = countElements(site) - exemptElements
   const gpu =
     hasGpu && rendered && effects
       ? lowerGpu(

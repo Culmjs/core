@@ -454,7 +454,7 @@ The inline scripts and the opt-in script files are built with esbuild's `es2017`
 | --------------------------------------------------------------------------------------- | --------------------------- |
 | Shader source per page                                                                  | 16,384 bytes                |
 | CSS per page (a site can change it: `limits.css` in `culm.json`)                        | 16,000 bytes                |
-| Elements per page                                                                       | 2,000                       |
+| Elements per page (the skip link and the cookie prompt are not counted)                 | 2,000                       |
 | Nesting depth                                                                           | 12                          |
 | Live, navigation, islands, pointer and tools scripts, island modules and frame runtimes | 12,073 bytes (`appScripts`) |
 | Tool script (`toolScript`), checked when its plug-in registers                          | 3,456 bytes                 |
