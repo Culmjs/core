@@ -438,7 +438,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
     'describe reply': [493, 475, 493, 471],
-    'guide reply': [4737, 4737, 4737, 4737],
+    'guide reply': [4708, 4708, 4708, 4708],
   },
   sections: {
     instructions: [6547, 6547, 6547, 6547],
@@ -466,7 +466,7 @@ Object.assign(FEATURE_SIZES, {
   'full gpu': {
     ...FEATURE_SIZES.full,
     'write.schema': [4418, 4340, 4336, 3634],
-    'guide reply': [5104, 5104, 5104, 4740],
+    'guide reply': [5075, 5075, 5075, 4711],
   },
   'sections gpu': FEATURE_SIZES.sections,
 })
