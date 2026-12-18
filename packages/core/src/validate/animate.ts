@@ -63,7 +63,11 @@ export function checkAnimates(
     const paths: string[] = []
     const what = new Set<string>()
     // a text's runs are spans inside the block: a run's own fill is painted over the block's clipped gradient
-    const runs: unknown[] = Array.isArray(w.props?.runs) ? w.props.runs : []
+    // the compiler writes no run style on a code block, so none is a clash there
+    const runs: unknown[] =
+      Array.isArray(w.props?.runs) && w.props.level !== 'code'
+        ? w.props.runs
+        : []
     const decls: [string, Record<string, unknown>][] = [
       ...declPaths(style as never),
       ...runs.flatMap((r, i): [string, Record<string, unknown>][] =>

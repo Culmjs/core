@@ -898,6 +898,39 @@ test('a split-unit motion (letters, words, lines) is refused on a shimmering tex
   )
 })
 
+test('a shimmering button with a split step gets the one sentence that says only text can be split, and not the shimmer one', () => {
+  for (const unit of ['letters', 'words', 'lines'])
+    assert.deepEqual(
+      motionAt(
+        n('x', 'button', {
+          props: { label: 'Go' },
+          style: base('shimmer'),
+          motion: MOVE(unit),
+        }),
+      ).map(p => p[2]),
+      ['Only text can be split into lines, words or letters.'],
+      unit,
+    )
+})
+
+test('a code text with a shimmer and a run bg is accepted: the compiler writes no run style on code', () => {
+  assert.deepEqual(
+    held('text', base('shimmer'), {
+      level: 'code',
+      runs: [{ text: 'a', style: { bg: 'brand' } }],
+    }),
+    [],
+  )
+  // any other level still clashes
+  assert.equal(
+    held('text', base('shimmer'), {
+      level: 'p',
+      runs: [{ text: 'a', style: { bg: 'brand' } }],
+    }).length,
+    1,
+  )
+})
+
 test('a split-unit motion of a part that an override makes shimmer is refused at the instance, with the composed path', () => {
   const m = node('root', 'box', [
     txt('title'),

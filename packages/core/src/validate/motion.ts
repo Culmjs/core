@@ -272,7 +272,11 @@ function checkLoopMotion(owner: Node, steps: Step[], say: Say) {
   steps.forEach((s, i) => {
     const t = s.target
     if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
-    if (oneOf(t, split) && owner.style?.base?.animate === 'shimmer')
+    if (
+      oneOf(t, split) &&
+      owner.kind === 'text' &&
+      owner.style?.base?.animate === 'shimmer'
+    )
       say(splits(t), `motion.steps.${i}`)
     for (const n of stepTargets(owner, s)) {
       const loop = n?.style?.base?.animate

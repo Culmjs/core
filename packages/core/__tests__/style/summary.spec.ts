@@ -17,6 +17,7 @@ import {
   surfaceRegistry,
 } from '../surfaceKit.ts'
 import { BEFORE_MARKED, BEFORE_PLAIN } from '../summaryBefore.ts'
+import { BEFORE_DOCS } from '../summaryDocs.ts'
 import { ACCORDION, RING } from '../summaryKit.ts'
 import {
   comp,
@@ -265,60 +266,28 @@ test('the authoring schema holds summary and markerColor and agrees with the che
 
 // --- what compiles
 
-test('a details with none of the new names compiles byte for byte as it did before', () => {
-  const ans = (id: string) => ANSWER(id)
-  const d = (id: string, props: object, style?: object): Node => ({
-    ...n(id, 'details', {
-      props: { summary: `Q ${id}`, ...props },
-      ...(style ? { style } : {}),
-      children: [ans(`a${id}`)],
-    }),
-    slot: fs(),
-  })
-  const page = (r: ReturnType<typeof compilePage>) => {
+test('a details with none of the new names compiles byte for byte as it did before, in a live page, the editor and a measured page', () => {
+  const page = (doc: unknown, mode: 'live' | 'edit' | 'measure') => {
+    const r = compilePage(doc as never, 'home', { registry: reg, mode })
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
     return {
       html: r.html.match(/<main.*<\/main>/s)![0],
       css: r.css.slice(r.css.indexOf('.c')),
     }
   }
-  const opts = { registry: reg, mode: 'live' as const }
-  assert.deepEqual(
-    page(compilePage(put(d('d1', {})), 'home', opts)),
-    BEFORE_PLAIN,
-  )
-  assert.deepEqual(
-    page(
-      compilePage(
-        put(
-          d(
-            'd1',
-            { marker: 'chevron', markerMs: 200, foldOn: 'phone' },
-            {
-              hover: { bg: 'bg' },
-              open: { bg: 'ink', color: 'bg' },
-              dark: { bg: 'ink' },
-              base: {
-                padding: 8,
-                transition: {
-                  what: 'all',
-                  ms: 200,
-                  ease: 'smooth',
-                  opening: true,
-                },
-              },
-            },
-          ),
-          d('d2', { marker: 'plus', markerMs: 100 }),
-          d('d3', { marker: 'chevron-end' }),
-          d('d4', { marker: 'none' }, { phone: { padding: 4 } }),
-        ),
-        'home',
-        opts,
-      ),
-    ),
-    BEFORE_MARKED,
-  )
+  const docs = BEFORE_DOCS()
+  for (const mode of ['live', 'edit', 'measure'] as const) {
+    assert.deepEqual(
+      page(docs.plain, mode),
+      BEFORE_PLAIN[mode],
+      `plain ${mode}`,
+    )
+    assert.deepEqual(
+      page(docs.marked, mode),
+      BEFORE_MARKED[mode],
+      `marked ${mode}`,
+    )
+  }
 })
 
 const ICON = {
@@ -345,9 +314,9 @@ test('the summary icon is an svg after the words, with its size, and nothing els
     html({ summaryIcon: { name: 'chevron-down' } }),
     '<summary>Q<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="s-si"><path d="m6 9 6 6 6-6"/></svg></summary>',
   )
-  // a name no table holds draws nothing, as an icon block does
+  // an Iconify name the site may hold: validation cannot see the site's files, and one it does not hold draws nothing, as on an icon block
   assert.equal(
-    html({ summaryIcon: { name: 'no-such-icon' } }),
+    html({ summaryIcon: { name: 'lucide:no-such-icon' } }),
     '<summary>Q</summary>',
   )
   assert.equal(html({}), '<summary>Q</summary>')
@@ -512,17 +481,29 @@ test('a focus layer that sets only an outline writes it on the summary, in light
   )
 })
 
-test('a name that fits the icon grammar and is no icon passes validation and draws nothing: the summary has no icon element and the rules for it stay', () => {
+test('a well-formed set:name passes validation and draws nothing where the site holds no such icon: the summary has no icon element and the rules for it stay', () => {
   const props = {
     marker: 'none',
     markerMs: 200,
-    summaryIcon: { name: 'no-such-icon', turn: true },
+    summaryIcon: { name: 'lucide:no-such-icon', turn: true },
   }
   assert.deepEqual(said(inPage(dt(undefined, props))), [])
   const r = live(inPage(dt(undefined, props)))
   assert.ok(/<summary>Q<\/summary>/.test(r.html))
   assert.ok(!r.html.includes('class="s-si"'))
   assert.ok(r.css.includes('.c1>summary>.s-si{'))
+})
+
+test('the kit accordion writes the same summary and icon rules in a live page, the editor and a measured page, the turn transition included', () => {
+  const only = (mode: 'live' | 'edit' | 'measure') =>
+    live(inPage({ ...ACCORDION, id: 'd' }), mode)
+      .css.split('}')
+      .filter(r => /^\.c1[^{]*summary/.test(r.replace(/^[^.]*/, '')))
+      .join('}')
+  const lv = only('live')
+  assert.ok(lv.includes('transition-duration:200ms'))
+  assert.equal(only('edit'), lv)
+  assert.equal(only('measure'), lv)
 })
 
 test('markerColor writes --s-mc where a layer sets it, and each marker reads it in place of its own colour', () => {
@@ -672,6 +653,8 @@ test('summaryIcon is { name, size?, color?, turn? }: each bad form is refused at
     { name: 'chevron-down' },
     { name: 'lucide:chevron-down', size: 8 },
     { name: 'x', size: 64, turn: true },
+    { name: 'plus' },
+    { name: 'lucide:no-such-icon' },
     { name: 'x', color: '#112233' },
   ])
     assert.deepEqual(at(ok), [], JSON.stringify(ok))
@@ -701,7 +684,6 @@ test('summaryIcon is { name, size?, color?, turn? }: each bad form is refused at
     { name: 'x', turn: false },
     { name: 'x', turn: 'yes' },
     { name: 'x', color: 'red' },
-    { name: 'x', color: { style: 'no-such' } },
     { name: 'x', color: 3 },
   ])
     assert.deepEqual(
@@ -709,21 +691,38 @@ test('summaryIcon is { name, size?, color?, turn? }: each bad form is refused at
       [['d', 'props.summaryIcon', ICON_SHAPE]],
       JSON.stringify(bad),
     )
+  // no name, or one that is not text, is a wrong shape
+  for (const bad of [{}, { name: 3 }, { name: null }, { size: 16 }])
+    assert.deepEqual(
+      at(bad),
+      [['d', 'props.summaryIcon', ICON_SHAPE]],
+      JSON.stringify(bad),
+    )
+  // a bare name is one of core's icons; a set:name is judged by its form
   for (const bad of [
-    {},
-    { name: 3 },
     { name: '' },
+    { name: 'no-such-thing' },
+    { name: 'chevron-down-ish' },
     { name: 'Chevron' },
     { name: 'a b' },
     { name: 'a:' },
+    { name: ':a' },
     { name: 'a:b:c' },
-    { size: 16 },
+    { name: 'lucide:Bad' },
   ])
     assert.deepEqual(
       at(bad),
       [['d', 'props.summaryIcon.name', ICON_NAME]],
       JSON.stringify(bad),
     )
+  // a colour style the site lacks gets the house sentence, at the colour
+  assert.deepEqual(at({ name: 'x', color: { style: 'no-such' } }), [
+    [
+      'd',
+      'props.summaryIcon.color',
+      'Its summaryIcon uses a colour style "no-such" the site does not have.',
+    ],
+  ])
   // summaryIcon belongs to a details
   assert.deepEqual(
     said(inPage(n('b', 'box', { props: { summaryIcon: ICON } }))).map(
@@ -1022,4 +1021,320 @@ test('a surface takes the details as a site does: the icon, the summary rules an
     ]),
     [['acc', 'style.focus.outline', NO_RING]],
   )
+})
+
+// --- a component use is held to the same rules
+
+const NO_MARKER_ICON =
+  'Its markerColor has no marker to paint, since its summary icon takes the place of the native marker: give the icon a color, choose a drawn marker (plus, chevron or chevron-end), or remove markerColor.'
+const LOOKS = [
+  { key: 'look', label: 'Look', type: 'choice', options: ['a', 'b'] },
+]
+const cardOf = (style: object | undefined, props: object, extra = {}) =>
+  comp('card', master([{ ...dt(style, props, 'go'), slot: {} } as Node]), {
+    props: LOOKS,
+    ...extra,
+  } as never)
+/** What a use of the card says: [node, path, message]. */
+const usedFull = (c: ReturnType<typeof cardOf>, inst: object = {}) =>
+  validateSite(withComps([using(inst)], c) as never, reg).map(p => [
+    p.nodeId,
+    p.path,
+    p.message,
+  ])
+const over = (props?: object, style?: object) => ({
+  overrides: {
+    go: { ...(props ? { props } : {}), ...(style ? { style } : {}) },
+  },
+})
+const SHAPE_USE =
+  'Its change to "go" has a summaryIcon that is not an icon name with an optional size, colour and turn.'
+
+test('an override or a look that passes a bad summaryIcon is refused at the use, with the sentence of the node of its own', () => {
+  const master = cardOf(undefined, { marker: 'none' })
+  assert.deepEqual(usedFull(master), [])
+  assert.deepEqual(
+    usedFull(master, over({ summaryIcon: { name: 'chevron-down' } })),
+    [],
+  )
+  for (const bad of [
+    { name: 'chevron-down', size: 99 },
+    { name: 'chevron-down', turn: false },
+    { name: 'chevron-down', extra: 1 },
+    { name: 'chevron-down', color: 'red' },
+    { size: 16 },
+    'chevron-down',
+  ])
+    assert.deepEqual(
+      usedFull(master, over({ summaryIcon: bad })),
+      [['i1', 'overrides.go', SHAPE_USE]],
+      JSON.stringify(bad),
+    )
+  assert.deepEqual(
+    usedFull(master, over({ summaryIcon: { name: 'no-such-thing' } })),
+    [
+      [
+        'i1',
+        'overrides.go',
+        'Its change to "go" has a summaryIcon that has a name that is not an icon core or the site has.',
+      ],
+    ],
+  )
+  assert.deepEqual(
+    usedFull(
+      master,
+      over({ summaryIcon: { name: 'x', color: { style: 'nope' } } }),
+    ),
+    [
+      [
+        'i1',
+        'overrides.go',
+        'Its change to "go" has a summaryIcon that uses a colour style "nope" the site does not have.',
+      ],
+    ],
+  )
+  // a look's patch is held to the same
+  const looks = {
+    variants: [
+      {
+        when: { look: 'b' },
+        patch: {
+          go: { props: { summaryIcon: { name: 'chevron-down', size: 99 } } },
+        },
+      },
+    ],
+  }
+  assert.deepEqual(usedFull(cardOf(undefined, { marker: 'none' }, looks)), [
+    [
+      'root',
+      'variants',
+      `A look's change to "go" has a summaryIcon that is not an icon name with an optional size, colour and turn.`,
+    ],
+  ])
+})
+
+test('a markerColor that a use leaves with no marker is refused at the use, in the part it names', () => {
+  // the master has no marker, the override adds the colour
+  assert.deepEqual(
+    usedFull(
+      cardOf(undefined, { marker: 'none' }),
+      over(undefined, { base: { markerColor: 'brand' } }),
+    ),
+    [['i1', 'parts.go.style.base.markerColor', NO_MARKER]],
+  )
+  // the master has the colour, the override takes the marker away
+  assert.deepEqual(
+    usedFull(
+      cardOf({ base: { markerColor: 'brand' } }, { marker: 'chevron' }),
+      over({ marker: 'none' }),
+    ),
+    [['i1', 'parts.go.style.base.markerColor', NO_MARKER]],
+  )
+  // a look that adds the colour, beside the marker none
+  const looks = {
+    variants: [
+      {
+        when: { look: 'b' },
+        patch: { go: { style: { hover: { markerColor: 'ink' } } } },
+      },
+    ],
+  }
+  const master = cardOf(undefined, { marker: 'none' }, looks)
+  assert.deepEqual(usedFull(master, { set: { look: 'b' } }), [
+    ['i1', 'parts.go.style.hover.markerColor', NO_MARKER],
+  ])
+  assert.deepEqual(usedFull(master, { set: { look: 'a' } }), [])
+  // an override that adds an icon beside a native marker and a colour
+  assert.deepEqual(
+    usedFull(
+      cardOf({ base: { markerColor: 'brand' } }, { marker: 'default' }),
+      over({ summaryIcon: { name: 'plus' } }),
+    ),
+    [['i1', 'parts.go.style.base.markerColor', NO_MARKER_ICON]],
+  )
+})
+
+// --- a markerColor with an icon beside the native marker
+
+test('a markerColor beside a summaryIcon and the native marker is refused with a sentence that names the icon; a drawn marker beside an icon takes it', () => {
+  const doc = (props: object) =>
+    inPage(dt({ base: { markerColor: 'brand' } }, props))
+  for (const props of [{}, { marker: 'default' }])
+    assert.deepEqual(
+      said(doc({ ...props, summaryIcon: { name: 'plus' } })),
+      [['d', 'style.base.markerColor', NO_MARKER_ICON]],
+      JSON.stringify(props),
+    )
+  // marker none keeps its own sentence, with or without an icon
+  assert.deepEqual(
+    said(doc({ marker: 'none', summaryIcon: { name: 'plus' } })),
+    [['d', 'style.base.markerColor', NO_MARKER]],
+  )
+  // each drawn marker beside an icon takes the colour
+  for (const marker of ['plus', 'chevron', 'chevron-end'])
+    assert.deepEqual(
+      said(doc({ marker, summaryIcon: { name: 'plus' } })),
+      [],
+      marker,
+    )
+  // no icon: the native marker takes it, as before
+  assert.deepEqual(said(doc({ marker: 'default' })), [])
+  assert.deepEqual(said(doc({})), [])
+})
+
+// --- a dark summary value may not hide a state's
+
+const DARK_SAY = (state: string, k: string, tail = '') =>
+  `Its style.dark.summary.${k} hides the style.${state}.summary.${k} in the dark scheme: the dark layer is written after the state layers, and a summary has no dark state layer; remove one of the two${tail}.`
+const SITE_COLOUR = (state: string) =>
+  ` (a site colour in style.${state}.summary already has its dark value)`
+
+test('style.dark.summary.<k> is refused when hover, focus or open sets the same key, once, naming the first state in write order', () => {
+  const at = (style: object) => said(inPage(dt(style, { marker: 'none' })))
+  for (const state of ['hover', 'focus', 'open'])
+    assert.deepEqual(
+      at({
+        [state]: { summary: { color: 'brand' } },
+        dark: { summary: { color: 'ink' } },
+      }),
+      [
+        [
+          'd',
+          'style.dark.summary.color',
+          DARK_SAY(state, 'color', SITE_COLOUR(state)),
+        ],
+      ],
+      state,
+    )
+  // bg is a colour, underline is not
+  assert.deepEqual(
+    at({
+      hover: { summary: { bg: 'line' } },
+      dark: { summary: { bg: 'ink' } },
+    }),
+    [
+      [
+        'd',
+        'style.dark.summary.bg',
+        DARK_SAY('hover', 'bg', SITE_COLOUR('hover')),
+      ],
+    ],
+  )
+  assert.deepEqual(
+    at({
+      hover: { summary: { underline: true } },
+      dark: { summary: { underline: false } },
+    }),
+    [['d', 'style.dark.summary.underline', DARK_SAY('hover', 'underline')]],
+  )
+  // the first state, in write order, and one problem per key
+  assert.deepEqual(
+    at({
+      open: { summary: { color: 'brand' } },
+      hover: { summary: { color: 'brand' } },
+      focus: { summary: { color: 'brand' } },
+      dark: { summary: { color: 'ink', bg: 'ink' } },
+    }),
+    [
+      [
+        'd',
+        'style.dark.summary.color',
+        DARK_SAY('hover', 'color', SITE_COLOUR('hover')),
+      ],
+    ],
+  )
+  // a different key in dark, base against dark, and a when decl are not part of the rule
+  assert.deepEqual(
+    at({
+      hover: { summary: { color: 'brand' } },
+      dark: { summary: { bg: 'ink' } },
+    }),
+    [],
+  )
+  assert.deepEqual(
+    at({
+      base: { summary: { color: 'brand' } },
+      dark: { summary: { color: 'ink' } },
+    }),
+    [],
+  )
+  assert.deepEqual(
+    said({
+      ...inPage({
+        ...dt(
+          {
+            when: [
+              { state: 'e', is: 'on', decl: { summary: { color: 'brand' } } },
+            ],
+            dark: { summary: { color: 'ink' } },
+          },
+          { marker: 'none' },
+        ),
+        state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+      } as Node),
+    }),
+    [],
+  )
+})
+
+test('where the ring rule already refuses a dark summary.shadow, this rule stays silent on that key; with no outline removed it is the dark rule that speaks', () => {
+  const ring = {
+    focus: { ...NONE, summary: { shadow: RING } },
+    dark: { summary: { shadow: 'soft' } },
+  }
+  assert.deepEqual(
+    said(inPage(dt(ring, { marker: 'none' }))).map(p => p[1]),
+    ['style.dark.summary.shadow'],
+  )
+  // one problem for the key, and it is the ring's
+  assert.ok(
+    !said(inPage(dt(ring, { marker: 'none' })))[0]![2]!.includes('hides the'),
+  )
+  assert.deepEqual(
+    said(
+      inPage(
+        dt(
+          {
+            hover: { summary: { shadow: 'soft' } },
+            dark: { summary: { shadow: 'strong' } },
+          },
+          { marker: 'none' },
+        ),
+      ),
+    ),
+    [['d', 'style.dark.summary.shadow', DARK_SAY('hover', 'shadow')]],
+  )
+})
+
+test('the same rule is held on what a use composes: an override or a look that adds the dark value is refused at the use', () => {
+  const master = cardOf(
+    { hover: { summary: { color: 'brand' } } },
+    { marker: 'none' },
+  )
+  assert.deepEqual(usedFull(master), [])
+  assert.deepEqual(
+    usedFull(master, over(undefined, { dark: { summary: { color: 'ink' } } })),
+    [
+      [
+        'i1',
+        'parts.go.style.dark.summary.color',
+        DARK_SAY('hover', 'color', SITE_COLOUR('hover')),
+      ],
+    ],
+  )
+  const looks = {
+    variants: [
+      {
+        when: { look: 'b' },
+        patch: { go: { style: { dark: { summary: { color: 'ink' } } } } },
+      },
+    ],
+  }
+  const withLook = cardOf(
+    { hover: { summary: { color: 'brand' } } },
+    { marker: 'none' },
+    looks,
+  )
+  assert.equal(usedFull(withLook, { set: { look: 'b' } }).length, 1)
+  assert.deepEqual(usedFull(withLook, { set: { look: 'a' } }), [])
 })

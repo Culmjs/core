@@ -64,7 +64,7 @@ import {
 } from './common.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
-import { checkSummary } from './summary.ts'
+import { checkSummaries, checkSummary } from './summary.ts'
 import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
@@ -403,6 +403,7 @@ export function checkTrees(
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
   checkFocusMarks(c, trees, composed, components)
+  checkSummaries(c, trees, composed)
   checkOpenings(c, trees, composed, components)
   checkAnimates(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)

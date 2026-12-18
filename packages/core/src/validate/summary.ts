@@ -1,11 +1,14 @@
+import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import type { Node } from '../document/index.ts'
+import { walk } from '../document/tree.ts'
 import { checkColor } from '../style/decl.ts'
-import type { Ctx } from './common.ts'
+import { focusMarkProblems } from './focusMark.ts'
+import { addComposed, type Ctx, type Tree } from './common.ts'
 
-/** A built-in icon name (`chevron-down`) or an Iconify `set:name`. Core's table and the site's icons are read by the compiler, a later layer, so a name that fits and is in neither draws nothing, as an `icon` block's does. */
-const ICON_NAME = /^[a-z0-9]+(-[a-z0-9]+)*(:[a-z0-9]+(-[a-z0-9]+)*)?$/
+/** An Iconify `set:name`: validation cannot see the files a site holds, so only its form is checked, and one the site does not hold draws nothing. */
+const SET_NAME = /^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*$/
 const KEYS = ['name', 'size', 'color', 'turn']
 
 /** What a `summaryIcon` that is not `{ name, size?, color?, turn? }` is refused with, at `props.summaryIcon`. */
@@ -17,10 +20,128 @@ export const ICON_NAME_BAD =
 /** What a `markerColor` beside `marker: "none"` is refused with, at `style.<layer>.markerColor`. */
 export const NO_MARKER =
   'Its markerColor has no marker to paint: set a marker, or remove markerColor.'
+/** What a `markerColor` beside a `summaryIcon` and the native marker is refused with: the icon takes the marker's place. */
+export const NO_MARKER_ICON =
+  'Its markerColor has no marker to paint, since its summary icon takes the place of the native marker: give the icon a color, choose a drawn marker (plus, chevron or chevron-end), or remove markerColor.'
 
 type Say = (message: string, path?: string) => void
+type Problem = { message: string; path: string }
 
-/** A details' `props.summaryIcon`, and a `markerColor` where its marker is none. */
+/** The missing colour style of a `summaryIcon.color`, in the house form of a style that names one the site lacks. */
+const iconColourMissing = (id: string) =>
+  `uses a colour style "${id}" the site does not have.`
+
+/**
+ * Why a `props.summaryIcon` is refused, or null: the tail of the sentence (after "Its summaryIcon" or "has a summaryIcon that"),
+ * and the path under `props.summaryIcon`. One place for a node's own prop and for the one a component use passes in an override or a look.
+ */
+export function iconProblem(
+  c: Pick<Ctx, 'styles'>,
+  v: unknown,
+): { kind: 'shape' | 'name' | 'colour'; id?: string } | null {
+  if (!isObj(v) || !Object.keys(v).every(k => KEYS.includes(k)))
+    return { kind: 'shape' }
+  if (typeof v.name !== 'string') return { kind: 'shape' }
+  if (
+    (v.size !== undefined &&
+      !(typeof v.size === 'number' && v.size >= 8 && v.size <= 64)) ||
+    (v.turn !== undefined && v.turn !== true)
+  )
+    return { kind: 'shape' }
+  if (v.color !== undefined) {
+    const colour = checkColor(v.color)
+    if (colour === undefined) return { kind: 'shape' }
+    if (
+      typeof colour === 'object' &&
+      colour !== null &&
+      !c.styles.colors.some(x => x.id === colour.style)
+    )
+      return { kind: 'colour', id: colour.style }
+  }
+  // a bare name must be one of core's icons; a `set:name` is judged by its form alone
+  if (
+    !(v.name.includes(':')
+      ? SET_NAME.test(v.name)
+      : Object.hasOwn(ICONS, v.name))
+  )
+    return { kind: 'name' }
+  return null
+}
+
+/** The sentence and path of a node's own `summaryIcon` that is refused. */
+function iconSays(c: Pick<Ctx, 'styles'>, v: unknown): Problem | null {
+  const p = iconProblem(c, v)
+  if (!p) return null
+  return p.kind === 'shape'
+    ? { message: ICON_SHAPE, path: 'props.summaryIcon' }
+    : p.kind === 'name'
+      ? { message: ICON_NAME_BAD, path: 'props.summaryIcon.name' }
+      : {
+          message: `Its summaryIcon ${iconColourMissing(p.id!)}`,
+          path: 'props.summaryIcon.color',
+        }
+}
+
+/** The reason a component use's `summaryIcon` is refused, as `overrideBad` words it ("has a summaryIcon that ..."), or null. */
+export function iconBadInUse(
+  c: Pick<Ctx, 'styles'>,
+  v: unknown,
+): string | null {
+  const p = iconProblem(c, v)
+  if (!p) return null
+  return p.kind === 'shape'
+    ? 'is not an icon name with an optional size, colour and turn.'
+    : p.kind === 'name'
+      ? 'has a name that is not an icon core or the site has.'
+      : iconColourMissing(p.id!)
+}
+
+/** The keys of a `summary` that hold a colour: a site colour in a state already has its dark value. */
+const COLOUR_KEYS = new Set(['bg', 'color'])
+/** The states a `dark.summary` value would hide, in write order. */
+const HIDDEN_BY_DARK = ['hover', 'focus', 'open'] as const
+
+/**
+ * The rules of a details' style that read its props and its layers together, on the node as authored or as a use composes it:
+ * a `markerColor` where the details draws no marker, and a `dark.summary` key that hides the same key of a state.
+ */
+export function summaryProblems(w: Node): Problem[] {
+  if (w.kind !== 'details') return []
+  const out: Problem[] = []
+  const pr = isObj(w.props) ? w.props : {}
+  // no marker is drawn for `none`, and for the native one beside an icon (the icon rule writes `list-style:none` and `display:flex`)
+  const message =
+    pr.marker === 'none'
+      ? NO_MARKER
+      : pr.summaryIcon !== undefined &&
+          (pr.marker === undefined || pr.marker === 'default')
+        ? NO_MARKER_ICON
+        : null
+  if (message)
+    for (const [path, d] of declPaths(w.style))
+      if (d.markerColor !== undefined)
+        out.push({ message, path: `${path}.markerColor` })
+  const st: Record<string, unknown> = isObj(w.style) ? w.style : {}
+  const sum = (layer: unknown): Record<string, unknown> =>
+    isObj(layer) && isObj(layer.summary) ? layer.summary : {}
+  const dark = sum(st.dark)
+  // the ring's own rule already refuses a dark `summary.shadow` that takes it
+  const ringTaken = focusMarkProblems(w.style, w.kind).some(
+    p => p.path === 'style.dark.summary.shadow',
+  )
+  for (const k of Object.keys(dark)) {
+    if (dark[k] === undefined || (k === 'shadow' && ringTaken)) continue
+    const state = HIDDEN_BY_DARK.find(s => sum(st[s])[k] !== undefined)
+    if (state)
+      out.push({
+        message: `Its style.dark.summary.${k} hides the style.${state}.summary.${k} in the dark scheme: the dark layer is written after the state layers, and a summary has no dark state layer; remove one of the two${COLOUR_KEYS.has(k) ? ` (a site colour in style.${state}.summary already has its dark value)` : ''}.`,
+        path: `style.dark.summary.${k}`,
+      })
+  }
+  return out
+}
+
+/** A details' `props.summaryIcon`, and the rules of `summaryProblems`, on the node as authored. */
 export function checkSummary(
   c: Pick<Ctx, 'styles'>,
   w: Node,
@@ -28,26 +149,48 @@ export function checkSummary(
   say: Say,
 ): void {
   if (w.kind !== 'details') return
-  const v = pr.summaryIcon
-  if (v !== undefined) {
-    const colour =
-      isObj(v) && v.color !== undefined ? checkColor(v.color) : null
-    if (
-      !isObj(v) ||
-      !Object.keys(v).every(k => KEYS.includes(k)) ||
-      (v.size !== undefined &&
-        !(typeof v.size === 'number' && v.size >= 8 && v.size <= 64)) ||
-      (v.turn !== undefined && v.turn !== true) ||
-      colour === undefined ||
-      (typeof colour === 'object' &&
-        colour !== null &&
-        !c.styles.colors.some(x => x.id === colour.style))
-    )
-      say(ICON_SHAPE, 'props.summaryIcon')
-    else if (typeof v.name !== 'string' || !ICON_NAME.test(v.name))
-      say(ICON_NAME_BAD, 'props.summaryIcon.name')
+  if (pr.summaryIcon !== undefined) {
+    const p = iconSays(c, pr.summaryIcon)
+    if (p) say(p.message, p.path)
   }
-  if (pr.marker === 'none')
-    for (const [path, d] of declPaths(w.style))
-      if (d.markerColor !== undefined) say(NO_MARKER, `${path}.markerColor`)
+  for (const p of summaryProblems(w)) say(p.message, p.path)
+}
+
+/**
+ * The same rules on what a component use composes (an override's props and style, a look's patch): a problem found only there
+ * is reported at the use, as the focus-mark guard reports it. A tree with no use was judged as authored.
+ */
+export function checkSummaries(
+  c: Ctx,
+  trees: Tree[],
+  composed: (t: Tree) => { tree: Node; over: boolean },
+): void {
+  // only a tree that holds a details, or uses a component that does, is composed and walked
+  const memo = new Map<Tree, boolean>()
+  const needs = (t: Tree): boolean => {
+    if (!memo.has(t)) {
+      memo.set(t, false)
+      memo.set(
+        t,
+        t.entries.some(({ w }) => {
+          const used =
+            w.kind === 'instance' && typeof w.component === 'string'
+              ? c.compTrees.get(w.component)
+              : undefined
+          return w.kind === 'details' || (used !== undefined && needs(used))
+        }),
+      )
+    }
+    return memo.get(t)!
+  }
+  for (const t of trees) {
+    if (!t.entries.some(e => e.w.kind === 'instance') || !needs(t)) continue
+    const x = composed(t)
+    if (x.over) continue
+    const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
+    walk(x.tree, w => {
+      for (const p of summaryProblems(w))
+        addComposed(c, t, authored, x.tree, w, p.message, p.path)
+    })
+  }
 }

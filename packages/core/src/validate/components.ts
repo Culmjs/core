@@ -32,6 +32,7 @@ import {
   type Tree,
 } from './common.ts'
 import { hideOk, linkBad, propBad, styleBad } from './tree.ts'
+import { iconBadInUse } from './summary.ts'
 import { lookup, refsFor } from './data.ts'
 
 /** The ids of components that use themselves, or use one that does. One search over the list, so a check never repeats work per use. */
@@ -127,6 +128,12 @@ export function overrideBad(
     if (!isObj(o.props)) return 'has settings that are not an object.'
     for (const [k, v] of Object.entries(o.props)) {
       const f = Object.hasOwn(spec.props, k) ? spec.props[k] : undefined
+      // a details' summaryIcon has its own sentences, as it has on a node of its own
+      if (f && kind === 'details' && k === 'summaryIcon') {
+        const icon = iconBadInUse(c, v)
+        if (icon) return `has a summaryIcon that ${icon}`
+        continue
+      }
       const p = f
         ? propBad(c, f, v, k, refs)
         : bad('is not a setting this part has.')

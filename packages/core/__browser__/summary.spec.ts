@@ -1,8 +1,8 @@
 // A details' summary in a real browser: the icon that turns, the summary's own style, the focus ring that replaces the outline, and the marker colour.
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node } from '../src/index.ts'
-import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
+import { compilePage, defaultSiteStyles, type Node } from '../src/index.ts'
+import { LOOK, node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import { ACCORDION } from '../__tests__/summaryKit.ts'
 import {
   openBrowser,
@@ -59,12 +59,39 @@ const drawn = item(
   },
 )
 const acc: Node = ACCORDION
+// the summary's hover colour is a site colour with its own dark value, and no dark.summary key hides it
+const hv = item(
+  'hv',
+  'Hover',
+  { marker: 'none' },
+  { hover: { summary: { color: { style: 'tone' } } } },
+)
+const TONE = {
+  colors: [
+    {
+      id: 'tone',
+      name: 'Tone',
+      value: '#cc0000' as const,
+      darkValue: '#00cc00' as const,
+    },
+  ],
+  shadows: [],
+}
 
-async function open(run: (p: Page) => Promise<void>) {
-  const r = compilePage(siteWith([flip, acc, native, drawn]), 'home', {
-    registry: sampleRegistry(),
-    mode: 'live',
-  })
+async function open(
+  run: (p: Page) => Promise<void>,
+  scheme: 'light' | 'dark' = 'light',
+) {
+  const r = compilePage(
+    siteWith([flip, acc, native, drawn, hv], {
+      styles: { ...defaultSiteStyles(LOOK), ...TONE },
+    }),
+    'home',
+    {
+      registry: sampleRegistry(),
+      mode: 'live',
+    },
+  )
   assert.ok(r.ok, JSON.stringify(r.problems))
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
   const p = await browser.newPage()
@@ -81,7 +108,7 @@ async function open(run: (p: Page) => Promise<void>) {
     await p.setViewport(800, 700)
     await p.setReducedMotion(false)
     assert.ok((await p.goto(url, 15000)).ok)
-    await p.setScheme('light')
+    await p.setScheme(scheme)
     await js(p, 'localStorage.clear()') // the dark press of an earlier test is saved
     assert.ok((await p.goto(url, 15000)).ok)
     await run(p)
@@ -236,4 +263,22 @@ test('markerColor paints the native marker and the drawn one', async () => {
       'rgb(255, 0, 0)',
     )
   })
+})
+
+test('a state value of the summary in a site colour shows its dark value on hover in the dark scheme, which is why a dark state layer needs no summary', async () => {
+  const hoverColour = async (p: Page) => {
+    await p.pointer(700, 650)
+    const [x, y] = await centre(p, SUM(3))
+    await p.pointer(x, y)
+    return until(
+      () => css(p, SUM(3), 'color'),
+      v => v !== 'rgb(17, 17, 17)' && v !== 'rgb(236, 235, 240)',
+    )
+  }
+  await open(async p => {
+    assert.equal(await hoverColour(p), 'rgb(204, 0, 0)')
+  }, 'light')
+  await open(async p => {
+    assert.equal(await hoverColour(p), 'rgb(0, 204, 0)')
+  }, 'dark')
 })
