@@ -80,11 +80,11 @@ export const backdropRules = (
   cls: string,
   fill: NonNullable<Decl['backdrop']> | undefined,
   fade: boolean,
-  light?: string,
+  light?: (id: string) => string | undefined,
 ) =>
   (fill === undefined
     ? ''
-    : `.${cls}::backdrop{background:${fill === 'none' ? 'transparent' : typeof fill === 'object' && light ? `var(--s-c-${fill.style},${light})` : colorCss(fill)}}`) +
+    : `.${cls}::backdrop{background:${fill === 'none' ? 'transparent' : colorCss(fill, light)}}`) +
   (fade
     ? `@media (prefers-reduced-motion:no-preference){.${cls}::backdrop{opacity:0;transition-property:opacity;transition-duration:inherit;transition-timing-function:inherit;transition-delay:inherit}@supports (overlay:auto){.${cls}::backdrop{transition-property:opacity${HELD_LAYER};transition-behavior:allow-discrete}}.${cls}[open]::backdrop{opacity:1}@starting-style{.${cls}[open]::backdrop{opacity:0}}}`
     : '')

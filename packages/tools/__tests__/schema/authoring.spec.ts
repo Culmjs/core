@@ -1077,3 +1077,70 @@ test('the schema names closedby with its three words on a layer kind, and backdr
     ),
   )
 })
+
+test('a colour at an alpha and a mix of two pass in a decl, a site text style and a site shadow, and a bad one fails', () => {
+  const ok = check(createRegistry())
+  const A = { style: 'a' }
+  const tint = { style: 'a', alpha: 0.5 }
+  const mix = { mix: [A, { style: 'b' }, 5] }
+  const layer = (color: unknown) => ({
+    x: 0,
+    y: 1,
+    blur: 2,
+    spread: 0,
+    color,
+  })
+  const page = (base: object, hover: object = {}) => ({
+    id: 'p',
+    title: 'P',
+    slug: '/p',
+    root: {
+      kind: 'column',
+      children: [{ kind: 'box', style: { base, hover } }],
+    },
+  })
+  for (const c of [tint, mix]) {
+    const r = ok(
+      page(
+        {
+          bg: c,
+          color: c,
+          border: { width: 1, color: c },
+          shadow: [layer(c), { style: 'xs' }],
+          gradient: {
+            angle: 90,
+            stops: [
+              { color: c, at: 0 },
+              { color: A, at: 100 },
+            ],
+          },
+        },
+        { bg: c },
+      ),
+    )
+    assert.ok(r.ok, JSON.stringify(r.errors))
+    const chrome = ok({
+      name: 'S',
+      styles: {
+        colors: [
+          { id: 'a', name: 'A', value: '#112233' },
+          { id: 'b', name: 'B', value: '#445566' },
+        ],
+        text: [{ id: 't', name: 'T', decl: { color: c } }],
+        shadows: [{ id: 's', name: 'S', value: layer(c) }],
+      },
+    })
+    assert.ok(chrome.ok, JSON.stringify(chrome.errors))
+  }
+  for (const bad of [
+    { style: 'a', alpha: 2 },
+    { style: 'a', alpha: '0.5' },
+    { style: 'a', alpha: 0.5, extra: 1 },
+    { mix: [A, A] },
+    { mix: [A, A, 101] },
+    { mix: ['brand', A, 5] },
+    { mix: [A, { style: 'a', alpha: 0.5 }, 5] },
+    { mix: [A, A, 5], extra: 1 },
+  ])
+    assert.equal(ok(page({ bg: bad })).ok, false, JSON.stringify(bad))
+})

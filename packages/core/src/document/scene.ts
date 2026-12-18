@@ -856,7 +856,8 @@ function lowerContours(g: Extract<ShapeGeometry, { type: 'contours' }>): {
 /** A plain colour of a shape's paint: not 'none', not a gradient. */
 const plainColor = (v: unknown): Color | undefined =>
   (typeof v === 'string' && v !== 'none') ||
-  typeof (v as { style?: unknown } | null)?.style === 'string'
+  typeof (v as { style?: unknown } | null)?.style === 'string' ||
+  Array.isArray((v as { mix?: unknown } | null)?.mix)
     ? (v as Color)
     : undefined
 

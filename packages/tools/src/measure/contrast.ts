@@ -54,6 +54,37 @@ function textItems(): Item[] {
         .map(x => parseFloat(x))
       return [p[0]! * 255, p[1]! * 255, p[2]! * 255, p.length > 3 ? p[3]! : 1]
     }
+    // `color-mix(in oklab, …)`, which an alpha or a mix of site colours is written as, computes to oklab()
+    m = /^oklab\(([^)]+)\)$/.exec(c)
+    if (m) {
+      const [L, a, b, alpha] = m[1]!
+        .split(/[\s/]+/)
+        .filter(Boolean)
+        .map(x => parseFloat(x) / (x.endsWith('%') ? 100 : 1)) as [
+        number,
+        number,
+        number,
+        number?,
+      ]
+      const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+      const m3 = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+      const s3 = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
+      const enc = (v: number) =>
+        255 *
+        Math.min(
+          1,
+          Math.max(
+            0,
+            v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055,
+          ),
+        )
+      return [
+        enc(4.0767416621 * l - 3.3077115913 * m3 + 0.2309699292 * s3),
+        enc(-1.2684380046 * l + 2.6097574011 * m3 - 0.3413193965 * s3),
+        enc(-0.0041960863 * l - 0.7034186147 * m3 + 1.707614701 * s3),
+        alpha ?? 1,
+      ]
+    }
     return null
   }
   const toHex = (c: number[]) => '#' + hex2(c[0]!) + hex2(c[1]!) + hex2(c[2]!)

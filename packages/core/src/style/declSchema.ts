@@ -63,10 +63,20 @@ const bool: Schema = { type: 'boolean' }
 const word = (k: keyof Decl): Schema =>
   oneOf(PROPS[k].forms.slice('one of '.length).split(', '))
 
+const colorRef = obj({ style: matches(STYLE_ID_RE) })
 const color = any(
   oneOf(COLOR_NAMES),
   matches(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/),
-  obj({ style: matches(STYLE_ID_RE) }),
+  colorRef,
+  obj({ style: matches(STYLE_ID_RE), alpha: num(0, 1) }),
+  obj({
+    mix: {
+      type: 'array',
+      prefixItems: [colorRef, colorRef, num(0, 100)],
+      minItems: 3,
+      maxItems: 3,
+    },
+  }),
 )
 /** `{ n, unit }`, each unit with its own range. */
 const lengths = (ranges: Record<string, Range>): Schema[] =>

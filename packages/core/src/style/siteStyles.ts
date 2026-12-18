@@ -1,4 +1,4 @@
-import { hint, PROPS, SPACE_STEPS, STYLE_ID_RE } from './decl.ts'
+import { hint, missingRefs, PROPS, SPACE_STEPS, STYLE_ID_RE } from './decl.ts'
 import {
   type Decl,
   type Look,
@@ -191,22 +191,14 @@ export function checkSiteStyles(
     ]
   })
   const have = new Set([...colors.map(c => c.id), ...(extraColors ?? [])])
+  const known = {
+    colors: [...have].map(id => ({ id, name: id, value: '#000000' as const })),
+    shadows: [],
+  }
   const shadows = list('shadows').flatMap(s => {
     const ok = PROPS.shadow.check(s.value)
-    // A site shadow may use a site colour, never another shadow (a list holds none either).
-    const layers = (Array.isArray(ok) ? ok : [ok]) as unknown[]
-    if (
-      ok !== undefined &&
-      layers.every(
-        l =>
-          !(isObj(l) && 'style' in l) &&
-          !(
-            isObj(l) &&
-            isObj(l.color) &&
-            !have.has((l.color as { style: string }).style)
-          ),
-      )
-    )
+    // A site shadow may use a site colour, never another shadow (a list holds none either): an empty list of shadows makes any `{ style }` layer a missing one.
+    if (ok !== undefined && !missingRefs({ shadow: ok } as Decl, known).length)
       return [{ id: s.id, name: s.name, value: ok as SiteShadowValue }]
     problems.push(`styles.shadows "${s.id}" has a value that is not allowed`)
     return []
@@ -226,10 +218,7 @@ export function checkSiteStyles(
     }
     for (const [k, x] of Object.entries(t.decl)) {
       const ok = PROPS[k as keyof Decl].check(x)
-      if (
-        ok === undefined ||
-        (isObj(ok) && 'style' in ok && !have.has(ok.style as string))
-      ) {
+      if (ok === undefined || missingRefs({ [k]: ok } as Decl, known).length) {
         problems.push(
           `styles.text "${t.id}".${k} has a value that is not allowed; it takes ${hint(k as keyof Decl)}`,
         )

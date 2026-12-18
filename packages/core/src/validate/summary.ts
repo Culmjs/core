@@ -3,7 +3,7 @@ import { declPaths } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import type { Node } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
-import { checkColor } from '../style/decl.ts'
+import { checkColor, colorStyles } from '../style/decl.ts'
 import { focusMarkProblems } from './focusMark.ts'
 import { addComposed, type Ctx, type Tree } from './common.ts'
 
@@ -51,12 +51,12 @@ export function iconProblem(
   if (v.color !== undefined) {
     const colour = checkColor(v.color)
     if (colour === undefined) return { kind: 'shape' }
-    if (
-      typeof colour === 'object' &&
-      colour !== null &&
-      !c.styles.colors.some(x => x.id === colour.style)
-    )
-      return { kind: 'colour', id: colour.style }
+    if (typeof colour === 'object' && colour !== null) {
+      const gone = colorStyles(colour).find(
+        id => !c.styles.colors.some(x => x.id === id),
+      )
+      if (gone !== undefined) return { kind: 'colour', id: gone }
+    }
   }
   // a bare name must be one of core's icons; a `set:name` is judged by its form alone
   if (

@@ -108,7 +108,7 @@ test('backdrop takes a colour in every form a colour takes, or none, and nothing
     )
   assert.equal(
     hint('backdrop'),
-    'one of brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, a "#rrggbb" or "#rrggbbaa", or {"style":"<site colour id>"}, or "none" for no dim, for example "#00000080"',
+    'one of brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, a "#rrggbb" or "#rrggbbaa", {"style":"<site colour id>"}, {"style":"<site colour id>","alpha":0 to 1} or {"mix":[{"style":"<id>"},{"style":"<id>"},0 to 100]}, or "none" for no dim, for example "#00000080"',
   )
   // the decl writes nothing in the block's own rule: its rule is the dialog's ::backdrop
   assert.equal(PROPS.backdrop.css(), '')

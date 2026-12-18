@@ -817,3 +817,16 @@ test('contrast leaves out the label of a field whose control is disabled, as it 
   )
   assert.ok(r.on! < 2 && r.live! < 2 && r.liveopt! < 2, JSON.stringify(r))
 })
+
+test('contrast reads a colour written as color-mix in oklab, as an alpha or a mix of site colours computes, in the text and in the background', async () => {
+  // Chrome computes these as oklab(); read as nothing, the first was judged on the white page under it (1.2:1) and the second not judged at all
+  const r = await contrastIn(
+    '<p data-id=bg style="color:#eee;background:color-mix(in oklab,#000 100%,transparent)">on black</p>' +
+      '<p data-id=fg style="color:color-mix(in oklab,#000 100%,transparent)">black</p>' +
+      '<p data-id=half style="color:color-mix(in oklab,#000 50%,transparent)">half</p>',
+  )
+  assert.ok(r.bg! >= 17.5 && r.bg! <= 18.5, JSON.stringify(r)) // #eee on black
+  assert.ok(r.fg! >= 20.5, JSON.stringify(r))
+  // black at half strength over white is #808080: 3.9:1
+  assert.ok(r.half! >= 3.8 && r.half! <= 4.1, JSON.stringify(r))
+})

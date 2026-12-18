@@ -190,7 +190,7 @@ test('markerColor is a colour, in every layer of a details including the dark st
     )
   assert.equal(
     hint('markerColor'),
-    'one of brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, a "#rrggbb" or "#rrggbbaa", or {"style":"<site colour id>"}, for example "brand"',
+    'one of brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, a "#rrggbb" or "#rrggbbaa", {"style":"<site colour id>"}, {"style":"<site colour id>","alpha":0 to 1} or {"mix":[{"style":"<id>"},{"style":"<id>"},0 to 100]}, for example "brand"',
   )
 })
 
@@ -644,6 +644,34 @@ const ICON_SHAPE =
 const ICON_NAME = 'Its summary icon is not an icon core or the site has.'
 const NO_MARKER =
   'Its markerColor has no marker to paint: set a marker, or remove markerColor.'
+
+test('a summaryIcon colour takes an alpha and a mix, and names the colour style a site lacks in either end', () => {
+  const at = (color: unknown) =>
+    said({
+      ...inPage(dt(undefined, { summaryIcon: { name: 'x', color } })),
+      styles: own(),
+    })
+  const accent = { style: 'accent' }
+  assert.deepEqual(at({ style: 'accent', alpha: 0.5 }), [])
+  assert.deepEqual(at({ mix: [accent, accent, 5] }), [])
+  const gone = (id: string) => [
+    [
+      'd',
+      'props.summaryIcon.color',
+      `Its summaryIcon uses a colour style "${id}" the site does not have.`,
+    ],
+  ]
+  assert.deepEqual(at({ style: 'no-such', alpha: 0.5 }), gone('no-such'))
+  assert.deepEqual(
+    at({ mix: [accent, { style: 'no-such' }, 5] }),
+    gone('no-such'),
+  )
+  assert.deepEqual(
+    at({ mix: [{ style: 'no-such' }, accent, 5] }),
+    gone('no-such'),
+  )
+  assert.equal(at({ style: 'accent', alpha: 2 })[0]?.[1], 'props.summaryIcon')
+})
 
 test('summaryIcon is { name, size?, color?, turn? }: each bad form is refused at props.summaryIcon, a name that fits no icon at its name', () => {
   const at = (summaryIcon: unknown) =>

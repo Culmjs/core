@@ -92,7 +92,10 @@ const clampN = (x: number, lo: number, hi: number) =>
 
 /** A CSS colour as a token, `#rrggbb` or `#rrggbbaa`; undefined when it is not one. */
 export function colour(v: unknown): string | undefined {
-  if (isObj(v)) return typeof v.style === 'string' ? (v as never) : undefined
+  if (isObj(v))
+    return typeof v.style === 'string' || Array.isArray(v.mix)
+      ? (v as never)
+      : undefined
   if (typeof v !== 'string') return undefined
   const t = v.trim()
   if (TOKENS.has(t)) return t

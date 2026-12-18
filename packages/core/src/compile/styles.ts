@@ -1062,19 +1062,13 @@ export function prepareStyles(
     const dialog = ctx.mode === 'live' && props.layer === 'dialog'
     const dim = dialog ? st.base?.backdrop : undefined
     const fade = dialog && plays
-    const light =
-      typeof dim === 'object'
-        ? siteStyles.colors.find(c => c.id === dim.style)?.value
-        : undefined
+    const light = (id: string) => {
+      const v = siteStyles.colors.find(c => c.id === id)?.value
+      return v && SITE_HEX.test(v) ? v : undefined
+    }
     const backdrop =
       dim !== undefined || fade
-        ? (cls: string) =>
-            backdropRules(
-              cls,
-              dim,
-              fade,
-              light && SITE_HEX.test(light) ? light : undefined,
-            )
+        ? (cls: string) => backdropRules(cls, dim, fade, light)
         : undefined
     const openCss = plays
       ? (cls: string) =>

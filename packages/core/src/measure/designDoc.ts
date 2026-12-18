@@ -61,6 +61,8 @@ export function resolveColour(
   const { look } = doc
   const dark = theme === 'dark' ? siteColors(look).dark : look
   if (typeof c === 'object' && c !== null) {
+    // a colour computed from others has no one hex: the checks take it as unknown
+    if (!('style' in c) || 'alpha' in c) return null
     const s = doc.styles?.colors.find(x => x.id === c.style)
     if (!s) return null
     return dark === look

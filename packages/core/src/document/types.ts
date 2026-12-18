@@ -150,6 +150,9 @@ export type Color =
   // A soft tint for callouts: 12% of the accent over the background, so it follows every Look and stays readable behind ink.
   | 'accentSoft'
   | { style: string }
+  // A site colour at an alpha from 0 to 1, and a mix of two site colours, the second at a percentage from 0 to 100: both are written as color-mix in oklab.
+  | { style: string; alpha: number }
+  | { mix: [{ style: string }, { style: string }, number] }
 /** A length in px, or a named step of the site's spacing scale. */
 export type Space =
   number | { step: keyof SiteStyles['space'] } | { n: number; unit: '%' }

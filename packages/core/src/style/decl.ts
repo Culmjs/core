@@ -79,7 +79,7 @@ export const COLOR_NAMES = [
   'line',
   ...Object.keys(LOOK_COLORS),
 ]
-const COLOR_FORMS = `one of ${COLOR_NAMES.join(', ')}, a "#rrggbb" or "#rrggbbaa", or {"style":"<site colour id>"}`
+const COLOR_FORMS = `one of ${COLOR_NAMES.join(', ')}, a "#rrggbb" or "#rrggbbaa", {"style":"<site colour id>"}, {"style":"<site colour id>","alpha":0 to 1} or {"mix":[{"style":"<id>"},{"style":"<id>"},0 to 100]}`
 /** Site style ids: nothing but these characters can reach a CSS identifier. */
 export const STYLE_ID_RE = /^[a-z0-9-]{1,32}$/
 const ref = (v: unknown): { style: string } | undefined =>
@@ -89,25 +89,72 @@ const ref = (v: unknown): { style: string } | undefined =>
   STYLE_ID_RE.test(v.style)
     ? { style: v.style }
     : undefined
-type C = string | { style: string }
+type Ref = { style: string }
+/** A colour: a token, a #rrggbb, a site colour, a site colour at an alpha, or a mix of two site colours (the second at a percentage). */
+type C =
+  string | Ref | { style: string; alpha: number } | { mix: [Ref, Ref, number] }
+/** A site colour at an alpha from 0 to 1. */
+const tint = (v: unknown): C | undefined => {
+  const alpha = isObj(v) ? num(v.alpha, 0, 1) : undefined
+  return isObj(v) &&
+    Object.keys(v).length === 2 &&
+    alpha !== undefined &&
+    typeof v.style === 'string' &&
+    STYLE_ID_RE.test(v.style)
+    ? { style: v.style, alpha }
+    : undefined
+}
+/** Two site colours and the percentage of the second in the result. */
+const blend = (v: unknown): C | undefined => {
+  if (!isObj(v) || Object.keys(v).length !== 1) return undefined
+  const m = v.mix
+  if (!Array.isArray(m) || m.length !== 3) return undefined
+  const [a, b, pct] = [ref(m[0]), ref(m[1]), num(m[2], 0, 100)]
+  return a && b && pct !== undefined ? { mix: [a, b, pct] } : undefined
+}
 const color = (v: unknown): C | undefined =>
   typeof v === 'string'
     ? COLOR_NAMES.includes(v) || /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v)
       ? v
       : undefined
-    : ref(v)
+    : (ref(v) ?? tint(v) ?? blend(v))
 /** A `#rrggbbaa` colour with no alpha: nothing is drawn. */
 export const CLEAR_RE = /^#[0-9a-fA-F]{6}00$/
+/** Whether a colour draws nothing: `#rrggbb00`, or a site colour at alpha 0. */
+export const isClear = (c: unknown): boolean =>
+  typeof c === 'string'
+    ? CLEAR_RE.test(c)
+    : isObj(c) && c.alpha === 0 && typeof c.style === 'string'
 /** A colour as a style holds it: a token, a #rrggbb, or a site colour style (fx.ts checks the colour of a letter hover with it). */
 export const checkColor = color
-export const colorCss = (c: C) =>
-  typeof c === 'object'
-    ? `var(--s-c-${c.style})`
-    : c.startsWith('#')
+/** The site colour ids a colour names: none for a token or a hex, one for a site colour and an alpha, two for a mix. */
+export const colorStyles = (c: C): string[] =>
+  typeof c === 'string'
+    ? []
+    : 'mix' in c
+      ? [c.mix[0].style, c.mix[1].style]
+      : [c.style]
+/** `light` gives a site colour's light value, the fallback of its variable where a pseudo-element does not inherit it. */
+export const colorCss = (
+  c: C,
+  light?: (id: string) => string | undefined,
+): string => {
+  const site = (id: string) => {
+    const fallback = light?.(id)
+    return `var(--s-c-${id}${fallback ? `,${fallback}` : ''})`
+  }
+  if (typeof c === 'string')
+    return c.startsWith('#')
       ? c
       : Object.hasOwn(LOOK_COLORS, c)
         ? LOOK_COLORS[c]!
         : `var(--s-${c})`
+  if ('mix' in c)
+    return `color-mix(in oklab,${site(c.mix[0].style)},${site(c.mix[1].style)} ${Math.round(c.mix[2] * 100) / 100}%)`
+  return 'alpha' in c && c.alpha !== 1
+    ? `color-mix(in oklab,${site(c.style)} ${Math.round(c.alpha * 1e4) / 100}%,transparent)`
+    : site(c.style)
+}
 /** A colour at a share of its strength (0 to 1), the rest transparent; absent or 1 is the colour itself, so nothing written before changes. */
 const alphaCss = (c: C, a?: number) =>
   a === undefined || a === 1
@@ -789,8 +836,7 @@ export const PROPS = {
       if (!isObj(v) || !only(v, ['color', 'width', 'offset'])) return undefined
       const c = color(v.color)
       // a fully transparent colour hides the mark as surely as none does
-      if (c === undefined || (typeof c === 'string' && CLEAR_RE.test(c)))
-        return undefined
+      if (c === undefined || isClear(c)) return undefined
       const [width, offset] = [
         v.width === undefined ? undefined : num(v.width, 1, 64),
         v.offset === undefined ? undefined : num(v.offset, -100, 100),
@@ -1737,7 +1783,11 @@ export function missingRefs(
   const walk = (v: unknown, top?: string) => {
     if (Array.isArray(v)) return v.forEach(x => walk(x, top))
     if (!isObj(v)) return
-    if (typeof v.style === 'string' && Object.keys(v).length === 1) {
+    if (
+      typeof v.style === 'string' &&
+      (Object.keys(v).length === 1 ||
+        (Object.keys(v).length === 2 && typeof v.alpha === 'number'))
+    ) {
       const list = top === 'shadow' ? styles.shadows : styles.colors
       if (!list.some(x => x.id === v.style))
         out.push(`${top === 'shadow' ? 'shadow' : 'colour'} style "${v.style}"`)

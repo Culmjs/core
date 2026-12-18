@@ -2,7 +2,7 @@ import { WRITE_ORDER } from '../document/layers.ts'
 import type { Component, Node } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
-import { CLEAR_RE } from '../style/decl.ts'
+import { isClear } from '../style/decl.ts'
 import { tickOf } from '../style/openingPlan.ts'
 import { add, addComposed, type Ctx, type Tree } from './common.ts'
 
@@ -14,7 +14,7 @@ const DARK = new Set(['dark', 'darkHover', 'darkFocus'])
 const FOCUS = { light: ['focus'], dark: ['focus', 'darkFocus'] }
 /** Layers that never take the mark: `pressed` is momentary, and a disabled control cannot take focus. */
 const MOMENTARY = new Set(['pressed', 'disabled'])
-const clear = (c: unknown) => typeof c === 'string' && CLEAR_RE.test(c)
+const clear = isClear
 const num = (v: unknown) => (typeof v === 'number' ? v : 0)
 /** A shadow draws when a layer of it has a blur, a spread above 0 or an offset, in a colour that is not fully clear; a site shadow is not read here. */
 const shadowDraws = (v: unknown): boolean =>

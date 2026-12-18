@@ -198,7 +198,8 @@ export function valueBad(
       return typeof v === 'boolean' ? null : 'must be on or off.'
     // A colour or a number is held to the part's own limits next.
     case 'color':
-      return typeof v === 'string' || (isObj(v) && typeof v.style === 'string')
+      return typeof v === 'string' ||
+        (isObj(v) && (typeof v.style === 'string' || Array.isArray(v.mix)))
         ? null
         : 'is not a colour.'
     case 'number':

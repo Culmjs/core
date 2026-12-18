@@ -33,6 +33,7 @@ import { checkSiteStyles } from '../style/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import {
   checkColor,
+  colorStyles,
   checkSize,
   checkStyle,
   declsOf,
@@ -1136,13 +1137,14 @@ const colorBad = (c: Checks, v: unknown): boolean => {
   const k = checkColor(v)
   return (
     k === undefined ||
-    (typeof k === 'object' && !c.styles.colors.some(x => x.id === k.style))
+    (typeof k === 'object' &&
+      colorStyles(k).some(id => !c.styles.colors.some(x => x.id === id)))
   )
 }
 
 const paintBad = (c: Checks, v: unknown): string | null => {
   if (v === 'none') return null
-  if (isObj(v) && !Object.hasOwn(v, 'style')) {
+  if (isObj(v) && !Object.hasOwn(v, 'style') && !Object.hasOwn(v, 'mix')) {
     const radialOk =
       v.radial === undefined ||
       (Array.isArray(v.radial) &&
