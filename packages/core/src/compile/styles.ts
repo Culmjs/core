@@ -894,8 +894,8 @@ export function prepareStyles(
     // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport. A layer that sets part of a transform restates the parts it inherits from base.
     const atRules = (
       keys: readonly (keyof Decl)[],
-      on?: 'mark',
-    ): { min: number; css: string; on?: 'summary' | 'mark' }[] =>
+      on?: 'mark' | 'thumbWk' | 'thumbMz',
+    ): { min: number; css: string; on?: keyof typeof ON }[] =>
       (Array.isArray(st.atWidth) ? st.atWidth : []).flatMap(x => {
         const d = pick(x.decl, keys)
         delete d.z
@@ -1446,12 +1446,17 @@ export function prepareStyles(
           ...x,
           css: asColour(x.css),
         }))
+        const ha = atRules(['mark']).map(x => ({ ...x, css: asColour(x.css) }))
         add(
           `${w.id}:icon`,
           'field-pick',
           holder,
-          hw.length
-            ? { key: JSON.stringify(hw), when: whenFn(hw, false) }
+          hw.length || ha.length
+            ? {
+                key: ha.length ? JSON.stringify([hw, ha]) : JSON.stringify(hw),
+                when: (cls: string) =>
+                  (whenFn(hw, false)?.(cls) ?? '') + (atFn(ha)?.(cls) ?? ''),
+              }
             : undefined,
         )
       }
@@ -1512,12 +1517,19 @@ export function prepareStyles(
             if (s) mark[v].push(s)
           }
           const own = mw.map(x => ({ ...x, on }))
+          const ma = atRules(['mark'], on)
           add(
             id,
             kind,
             mark,
-            own.length
-              ? { key: JSON.stringify(own), when: whenFn(own, false) }
+            own.length || ma.length
+              ? {
+                  key: ma.length
+                    ? JSON.stringify([own, ma])
+                    : JSON.stringify(own),
+                  when: (cls: string) =>
+                    (whenFn(own, false)?.(cls) ?? '') + (atFn(ma)?.(cls) ?? ''),
+                }
               : undefined,
           )
         }

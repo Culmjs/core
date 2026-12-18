@@ -338,6 +338,52 @@ test('a site colour in focusWithin, whole or at an alpha, reads the palette as e
   )
 })
 
+test("focusWithin meets the wave's disabled, md and sm: a ringed card is written before its field's disabled rule and before the md and sm bands, which win at their width", () => {
+  const r = compiled([
+    box(
+      'card',
+      {
+        focusWithin: { bg: '#111111', shadow: [RING] },
+        md: { bg: '#222222' },
+        sm: { bg: '#333333' },
+      },
+      [
+        {
+          id: 'fm',
+          kind: 'form',
+          name: 'fm',
+          slot: {},
+          children: [
+            {
+              id: 'f',
+              kind: 'field',
+              name: 'f',
+              slot: {},
+              props: { name: 'name', label: 'Who', disabled: true },
+              style: { disabled: { bg: '#999999' } },
+            } as Node,
+          ],
+        } as Node,
+      ],
+    ),
+  ])
+  const [ring] = within(r.css)
+  assert.ok(ring, r.css)
+  assert.equal(ring.decl, `background-color:#111111;${RING_CSS}`)
+  const dis = r.css.indexOf(':where(:disabled){background-color:#999999}')
+  const md = r.css.indexOf(
+    `@media (max-width: 767px){:where(.s-site--live) .${ring.cls}{background-color:#222222}}`,
+  )
+  const sm = r.css.indexOf(
+    `@media (max-width: 639px){:where(.s-site--live) .${ring.cls}{background-color:#333333}}`,
+  )
+  assert.ok(dis > 0 && md > 0 && sm > 0, r.css)
+  assert.ok(
+    ring.at < dis && dis < md && md < sm,
+    `${ring.at} ${dis} ${md} ${sm}`,
+  )
+})
+
 test('a width layer of the same property still wins at its width, and the editor writes the same rule', () => {
   const nodes = [
     box('card', {

@@ -1958,6 +1958,42 @@ test('a required node hidden by an atWidth or a has entry is refused at the entr
     }
 })
 
+test('a required node hidden in md, sm or focusWithin is refused at that layer, as in tablet and phone', () => {
+  const refusedAt = (style: object) =>
+    validateSite(put(text('t', { required: true, style })), reg)
+      .filter(x => x.rule === 'required')
+      .map(x => [x.code, x.nodeId, x.path])
+  for (const layer of ['tablet', 'md', 'sm', 'phone'])
+    for (const [field, value] of [
+      ['opacity', 0],
+      ['hidden', true],
+    ] as const)
+      assert.deepEqual(
+        refusedAt({ [layer]: { [field]: value } }),
+        [['POLICY_VIOLATION', 't', `style.${layer}.${field}`]],
+        `${layer} ${field}`,
+      )
+  // focusWithin takes paint only: opacity and hidden are refused there as keys, before any policy is judged, so nothing hides a required block in it
+  for (const field of ['opacity', 'hidden'])
+    assert.deepEqual(
+      validateSite(
+        put(
+          n({
+            id: 't',
+            kind: 'box',
+            name: 't',
+            slot: fs(),
+            required: true,
+            style: { focusWithin: { [field]: field === 'hidden' || 0 } },
+          }),
+        ),
+        reg,
+      ).map(x => [x.code, x.nodeId, x.path]),
+      [['INVALID_NODE', 't', `style.focusWithin.${field}`]],
+      field,
+    )
+})
+
 test('fluidSize.max is held to the text range', () => {
   const d = (displayMax?: number) => {
     const w = withRange(

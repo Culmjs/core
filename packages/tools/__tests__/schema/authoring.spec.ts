@@ -1121,6 +1121,49 @@ test("md and sm of a field take a tick control's mark, the size of its input, a 
   }
 })
 
+test("an atWidth and a has entry of a field take a thumb's or an icon's mark, the size of its input and a site colour at an alpha or a mix, as tablet does", () => {
+  const ok = check(createRegistry())
+  const form = (input: string, style: object) =>
+    page({
+      kind: 'form',
+      style: { base: { queryWidth: true } },
+      children: [
+        { id: 'f', kind: 'field', props: { name: 'name', input }, style },
+      ],
+    })
+  const tint = { style: 'a', alpha: 0.5 }
+  const mix = { mix: [{ style: 'a' }, { style: 'b' }, 5] }
+  const decl = {
+    mark: { color: tint, size: 20 },
+    input: { bg: mix, height: 6 },
+    bg: tint,
+  }
+  for (const input of ['range', 'switch']) {
+    const r = ok(
+      form(input, {
+        atWidth: [{ min: 448, decl }],
+        has: [{ before: 'text', decl }],
+      }),
+    )
+    assert.ok(r.ok, `${input} ${JSON.stringify(r.errors)}`)
+  }
+  for (const list of ['atWidth', 'has'])
+    for (const bad of [{ mark: { size: 3 } }, { input: { height: 3 } }])
+      assert.equal(
+        ok(
+          form('range', {
+            [list]: [
+              list === 'has'
+                ? { before: 'text', decl: bad }
+                : { min: 448, decl: bad },
+            ],
+          }),
+        ).ok,
+        false,
+        `${list} ${JSON.stringify(bad)}`,
+      )
+})
+
 test('a transition takes opening: true as an optional key, and nothing else in its place', () => {
   const ok = check(createRegistry())
   const t = { what: 'all', ms: 200, ease: 'smooth' }

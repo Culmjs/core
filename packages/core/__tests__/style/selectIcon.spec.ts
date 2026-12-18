@@ -324,6 +324,69 @@ test('in the editor the select is disabled and the disabled mark follows its mar
   ])
 })
 
+test("md and sm write a select's icon colour and size on the holder as tablet and phone do, and an atWidth entry writes them in its @container rule", () => {
+  const style = {
+    base: NONE,
+    tablet: { mark: { size: 15 } },
+    md: { mark: { color: '#111111' } },
+    sm: { mark: { size: 12 } },
+    phone: { mark: { color: '#222222' } },
+    atWidth: [{ min: 448, decl: { mark: { color: '#abcdef', size: 20 } } }],
+  }
+  const doc = (f: Node, ...before: Node[]) =>
+    siteWith([
+      {
+        id: 'fm',
+        kind: 'form',
+        name: 'Fm',
+        slot: {},
+        style: { base: { queryWidth: true } },
+        children: [...before, f],
+      } as Node,
+    ])
+  const saidIn = (d: SiteDocument) =>
+    validateSite(d, reg)
+      .filter(p => p.nodeId === 'f')
+      .map(p => [p.path, p.message])
+  const pick = { ...SELECT, icon: 'chevron-down' }
+  assert.deepEqual(saidIn(doc(field(pick, style))), [])
+  const r = compilePage(doc(field(pick, style)), 'home', {
+    registry: reg,
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const { holder } = classesOf(r.html)
+  assert.deepEqual(rulesFor(r.css, `:where(.s-site--live) .${holder}`), [
+    '--s-mk:15px',
+    'color:#111111',
+    '--s-mk:12px',
+    'color:#222222',
+  ])
+  assert.ok(
+    r.css.includes(
+      `@container s-q (min-width:448px){.${holder}{color:#abcdef;--s-mk:20px}}`,
+    ),
+    r.css,
+  )
+  // an entry's mark needs the icon as a layer's does, at the entry's path
+  const NEEDS =
+    'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+  assert.deepEqual(
+    saidIn(
+      doc(
+        field(SELECT, {
+          atWidth: [{ min: 448, decl: { mark: { color: 'ink' } } }],
+          has: [{ before: 'text', decl: { mark: { color: 'ink' } } }],
+        }),
+      ),
+    ),
+    [
+      ['style.atWidth[0].decl.mark', NEEDS],
+      ['style.has[0].decl.mark', NEEDS],
+    ],
+  )
+})
+
 test('a when layer writes a mark colour on the holder', () => {
   const doc = siteWith([
     {

@@ -365,3 +365,66 @@ test("a chevron inside a button writes no colour of its own, so the button's hov
   )
   assert.match(r.html, /:where\(:hover\)\{color:var\(--s-brand\)\}/)
 })
+
+test("a chevron in currentColor follows a button's colour set by a has entry, and a card's set by focusWithin; a button itself takes no focusWithin", () => {
+  const chev = (id: string) =>
+    shape(
+      id,
+      {
+        geometry: { type: 'path', d: 'M2 6L8 12L14 6', view: [16, 16] },
+        fill: 'none',
+        stroke: { color: 'currentColor', width: 2 },
+      },
+      { placement: { mode: 'behind' } },
+    )
+  const btn: Node = {
+    ...node('btn', 'button'),
+    props: { label: 'Open' },
+    style: {
+      base: { color: 'ink' },
+      has: [{ before: 'text', decl: { color: 'brand' } }],
+    },
+    children: [chev('c1')],
+  }
+  const card: Node = {
+    ...node('card', 'box'),
+    style: { base: { color: 'ink' }, focusWithin: { color: 'accent' } },
+    children: [
+      {
+        ...node('more', 'button'),
+        props: { label: 'More' },
+        children: [chev('c2')],
+      },
+    ],
+  }
+  const words: Node = {
+    ...node('t', 'text'),
+    props: { level: 'p', runs: [{ text: 'Hi' }] },
+  }
+  assert.deepEqual(found(words, btn, card), [])
+  const r = compilePage(siteWith([words, btn, card]), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const svgs = [...r.html.matchAll(/<svg [^>]*style="([^"]*)"/g)].map(m => m[1])
+  assert.deepEqual(svgs, [
+    'fill:none;stroke:currentColor;stroke-width:2',
+    'fill:none;stroke:currentColor;stroke-width:2',
+  ])
+  // the has entry is the button's base colour; the card's focus-within colour is the text colour its button inherits
+  const b = /<button class="(c\d+)"[^>]*>(?:(?!<\/button>).)*Open/.exec(
+    r.html,
+  )![1]!
+  assert.match(r.css, new RegExp(`\\.${b}\\{[^}]*color:var\\(--s-brand\\)`))
+  assert.match(
+    r.css,
+    /:where\(:focus-within\)\{color:var\(--s-accent,var\(--s-brand\)\)\}/,
+  )
+  assert.deepEqual(
+    found({ ...btn, style: { focusWithin: { color: 'brand' } } }).map(
+      p => p[1],
+    ),
+    ['style.focusWithin'],
+  )
+})

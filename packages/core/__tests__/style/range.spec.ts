@@ -538,6 +538,96 @@ test('a when layer writes a thumb colour on each vendor pseudo-element, and the 
   )
 })
 
+test("md and sm reach a drawn range's thumb and track as tablet and phone do, and an atWidth entry writes them in its @container rule", () => {
+  const style = {
+    base: { appearance: 'none' },
+    tablet: { mark: { size: 14 } },
+    md: { mark: { size: 13 }, input: { height: 5 } },
+    sm: { mark: { color: '#00ff00' }, input: { height: 4 } },
+    phone: { mark: { size: 12 } },
+    atWidth: [
+      {
+        min: 448,
+        decl: { mark: { color: '#ff0000', size: 20 }, input: { height: 8 } },
+      },
+    ],
+  }
+  const doc = (f: Node, ...before: Node[]) =>
+    siteWith([
+      { ...formOf(...before, f), style: { base: { queryWidth: true } } },
+    ])
+  const saidIn = (d: SiteDocument) =>
+    validateSite(d, reg)
+      .filter(p => p.nodeId === 'f')
+      .map(p => [p.path, p.message])
+  assert.deepEqual(saidIn(doc(field({ input: 'range' }, style))), [])
+  const r = compilePage(doc(field({ input: 'range' }, style)), 'home', {
+    registry: reg,
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const { ctl, wk, mz } = classesOf(r.html)
+  for (const [cls, pseudo] of [
+    [wk, WK],
+    [mz, MZ],
+  ] as const) {
+    // tablet, md, sm, phone, each in its own band
+    assert.deepEqual(
+      rulesFor(r.css, `:where(.s-site--live) .${cls}${pseudo}`),
+      ['--s-mk:14px', '--s-mk:13px', 'background-color:#00ff00', '--s-mk:12px'],
+      pseudo,
+    )
+    assert.ok(
+      r.css.includes(
+        `@container s-q (min-width:448px){.${cls}${pseudo}{background-color:#ff0000;--s-mk:20px}}`,
+      ),
+      `${pseudo}\n${r.css}`,
+    )
+  }
+  assert.deepEqual(rulesFor(r.css, `:where(.s-site--live) .${ctl}`), [
+    'height:5px',
+    'height:4px',
+  ])
+  assert.ok(
+    r.css.includes(`@container s-q (min-width:448px){.${ctl}{height:8px}}`),
+    r.css,
+  )
+  // the thumb needs a drawn control in an entry as in a layer, at the entry's path
+  const bare = {
+    atWidth: [{ min: 448, decl: { mark: { color: 'ink' } } }],
+    has: [{ before: 'text', decl: { mark: { color: 'ink' } } }],
+  }
+  assert.deepEqual(saidIn(doc(field({ input: 'range' }, bare))), [
+    ['style.atWidth[0].decl.mark', RANGE_MARK],
+    ['style.has[0].decl.mark', RANGE_MARK],
+  ])
+  // a has entry is merged over the base, so its thumb colour is the thumb's own
+  const t: Node = {
+    id: 't',
+    kind: 'text',
+    name: 't',
+    slot: {},
+    props: { level: 'p', runs: [{ text: 'Volume' }] },
+  }
+  const h = compilePage(
+    doc(
+      field(
+        { input: 'range' },
+        {
+          base: { appearance: 'none' },
+          has: [{ before: 'text', decl: { mark: { color: '#0000ff' } } }],
+        },
+      ),
+      t,
+    ),
+    'home',
+    { registry: reg, mode: 'live' },
+  )
+  assert.ok(h.ok, JSON.stringify(!h.ok && h.problems))
+  const c = classesOf(h.html)
+  assert.equal(rulesFor(h.css, `.${c.wk}${WK}`)[1], 'background-color:#0000ff')
+})
+
 test('forced colours give the browser its own track back, and a native range writes nothing for it', () => {
   const drawn = compiled(
     field({ input: 'range' }, { base: { appearance: 'none' } }),

@@ -6,7 +6,7 @@ import { compileStyles } from '../../src/compile/styles.ts'
 import { mirrorStyle } from '../../src/compile/stylesRules.ts'
 import type { Look } from '../../src/document/index.ts'
 import { validateSite } from '../../src/index.ts'
-import type { Node, SiteDocument } from '../../src/index.ts'
+import type { Node, SiteDocument, SiteStyles } from '../../src/index.ts'
 import { STATES, WRITE_ORDER, declPaths } from '../../src/document/layers.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import { fontsOf, prepare } from '../../src/compile/page.ts'
@@ -19,7 +19,8 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { sampleRegistry, siteWith } from '../kit.ts'
+import { defaultSiteStyles } from '../../src/style/index.ts'
+import { LOOK, sampleRegistry, siteWith } from '../kit.ts'
 import { comp, inst, site as pageOf } from '../validate/helpers.ts'
 
 const reg = sampleRegistry()
@@ -1130,6 +1131,77 @@ test("has and atWidth on a field: the note's field after a row puts its padding 
     /@container s-q \(min-width:300px\)\{\.c\d+\{height:30px;--s-mh:26px\}\}/,
   )
   assert.equal(at('::before').length, 1)
+})
+
+test("a site colour at an alpha and a mix of two compile in an atWidth and a has entry, on a block and on a drawn checkbox's mark and control", () => {
+  const colors: SiteStyles['colors'] = [
+    { id: 'a', name: 'A', value: '#112233', darkValue: '#aabbcc' },
+    { id: 'b', name: 'B', value: '#445566' },
+  ]
+  const tint = { style: 'a', alpha: 0.5 }
+  const mix = { mix: [{ style: 'a' }, { style: 'b' }, 5] }
+  const TINT = 'color-mix(in oklab,var(--s-c-a) 50%,transparent)'
+  const MIX = 'color-mix(in oklab,var(--s-c-a),var(--s-c-b) 5%)'
+  const nodes = [
+    el('fm', 'form', { base: { queryWidth: true } }, [
+      tx('t'),
+      el('pad', 'box', {
+        atWidth: [{ min: 300, decl: { bg: tint } }],
+        has: [{ before: 'text', decl: { bg: mix } }],
+      }),
+      el(
+        'cb',
+        'field',
+        {
+          base: { appearance: 'none' },
+          atWidth: [{ min: 300, decl: { mark: { color: tint }, bg: mix } }],
+          has: [
+            {
+              before: 'text',
+              decl: { mark: { color: mix }, input: { bg: tint } },
+            },
+          ],
+        },
+        undefined,
+        { props: { name: 'message', input: 'checkbox', label: 'Agree' } },
+      ),
+    ]),
+  ]
+  const doc = {
+    ...siteWith(nodes),
+    styles: { ...defaultSiteStyles(LOOK), colors },
+  }
+  assert.deepEqual(said(doc), [])
+  const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const pad = /<div class="(c\d+)"><\/div>/.exec(r.html)![1]!
+  assert.equal(ruleOf(r.css, pad), `min-width:0;background-color:${MIX}`)
+  assert.ok(
+    r.css.includes(
+      `@container s-q (min-width:300px){.${pad}{background-color:${TINT}}}`,
+    ),
+    r.css,
+  )
+  // the drawn checkbox: the has entry is its base, the atWidth entry its own rule, on the control and on the mark
+  assert.match(
+    r.css,
+    new RegExp(
+      `\\.(c\\d+)::before\\{background-color:${MIX.replace(/[()]/g, '\\$&')}\\}`,
+    ),
+  )
+  assert.match(
+    r.css,
+    new RegExp(
+      `@container s-q \\(min-width:300px\\)\\{\\.c\\d+::before\\{background-color:${TINT.replace(/[()]/g, '\\$&')}\\}\\}`,
+    ),
+  )
+  assert.match(
+    r.css,
+    new RegExp(
+      `@container s-q \\(min-width:300px\\)\\{\\.c\\d+\\{background-color:${MIX.replace(/[()]/g, '\\$&')}\\}\\}`,
+    ),
+  )
+  assert.ok(r.css.includes(`background-color:${TINT}`), r.css)
 })
 
 test('atWidth on a details writes the summary beside the block, and one on a dialog that opens with its own transition holds display in its list, as a state layer does', () => {
