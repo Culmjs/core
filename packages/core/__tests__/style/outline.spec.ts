@@ -1659,3 +1659,54 @@ test("input.border on a tick control: a native box's edge colour is the browser'
     [['go', 'style.dark.input.border']],
   )
 })
+
+test('a drawn tick control whose focus mark is a site colour at alpha 0 has no mark, as with #rrggbb00 and as with none alone', () => {
+  const colors = [{ id: 'brand', name: 'Brand', value: '#2563eb' }]
+  const styles = { ...defaultSiteStyles(look), colors }
+  const at = (w: Node) =>
+    validateSite({ ...pageOf(w), styles }, reg).map(p => [p.path, p.message])
+  const hidden = { style: 'brand', alpha: 0 }
+  for (const input of ['checkbox', 'radio', 'switch'] as const) {
+    // the outline's colour: refused at the outline, word for word as a fully clear hex is
+    const outline = (color: unknown) =>
+      at(drawnTick(input, { focus: { outline: { color } } }))
+    const clearHex = outline('#2563eb00')
+    assert.equal(clearHex.length, 1, input)
+    assert.equal(clearHex[0]![0], 'style.focus.outline', input)
+    assert.deepEqual(outline(hidden), clearHex, input)
+    assert.deepEqual(outline({ style: 'brand', alpha: 0.5 }), [], input)
+    // none with no shadow is refused by the guard; a shadow or a whole border at alpha 0 is no mark either, refused at its key
+    const none = at(drawnTick(input, { focus: NONE }))
+    assert.deepEqual(
+      none.map(x => x[0]),
+      ['style.focus.outline'],
+      input,
+    )
+    const clearShadow = { ...NONE, shadow: { ...RING, color: hidden } }
+    const clearBorder = { ...NONE, border: { width: 2, color: hidden } }
+    for (const [focus, key] of [
+      [clearShadow, 'shadow'],
+      [clearBorder, 'border'],
+    ] as const)
+      assert.deepEqual(
+        at(drawnTick(input, { focus })).map(x => x[0]),
+        [`style.focus.${key}`],
+        `${input} ${key}`,
+      )
+    // the drawn control's input.border at alpha 0 empties its whole border, as #rrggbb00 does
+    assert.deepEqual(
+      at(
+        drawnTick(input, {
+          focus: { ...edge, input: { border: hidden } },
+        }),
+      ).map(x => x[0]),
+      ['style.focus.border'],
+      `${input} input.border`,
+    )
+  }
+  // a native box's input.border at alpha 0 is its own edge and leaves the row's ring alone
+  assert.deepEqual(
+    at(tick({ focus: { ...edge, input: { border: hidden } } })),
+    [],
+  )
+})

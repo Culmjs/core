@@ -787,6 +787,51 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
     )
 })
 
+test("a mark's colour and an input's colours take an alpha and a mix in the schema, and their description names both forms", () => {
+  const schema = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<string, { description?: string }>
+  }
+  for (const k of ['style.mark', 'style.input'])
+    for (const form of [
+      '{"style":"<site colour id>","alpha":0 to 1}',
+      '{"mix":[{"style":"<id>"},{"style":"<id>"},0 to 100]}',
+    ])
+      assert.ok(schema.$defs[k]!.description!.includes(form), `${k} ${form}`)
+  const ok = check(createRegistry())
+  const tint = { style: 'a', alpha: 0.5 }
+  const mix = { mix: [{ style: 'a' }, { style: 'b' }, 5] }
+  const form = (input: string, style: object) =>
+    page({
+      kind: 'form',
+      children: [
+        {
+          id: 'f',
+          kind: 'field',
+          props: { name: 'name', input },
+          style,
+        },
+      ],
+    })
+  for (const input of ['checkbox', 'switch'])
+    for (const c of [tint, mix]) {
+      const r = ok(
+        form(input, {
+          base: { mark: { color: c }, input: { bg: c, color: c, border: c } },
+          darkHover: { mark: { color: c } },
+          darkFocus: { mark: { color: c } },
+          disabled: { mark: { color: c } },
+        }),
+      )
+      assert.ok(r.ok, JSON.stringify(r.errors))
+    }
+  for (const bad of [
+    { base: { mark: { color: { style: 'a', alpha: 2 } } } },
+    { disabled: { mark: { color: { mix: [{ style: 'a' }, 5] } } } },
+    { base: { input: { border: { style: 'a', alpha: 0.5, extra: 1 } } } },
+  ])
+    assert.equal(ok(form('checkbox', bad)).ok, false, JSON.stringify(bad))
+})
+
 test('a transition takes opening: true as an optional key, and nothing else in its place', () => {
   const ok = check(createRegistry())
   const t = { what: 'all', ms: 200, ease: 'smooth' }

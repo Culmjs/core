@@ -660,8 +660,7 @@ export const PROPS = {
   },
   // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox or radio. A tick control also takes its size.
   input: {
-    forms:
-      '{"bg"?,"color"?,"border"?,"radius"?:0 to 999,"width"?:8 to 96,"height"?:8 to 96}, at least one; a field only',
+    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:8 to 96,"height"?:8 to 96}, at least one; a field only`,
     example: { bg: 'bg', border: 'brand', radius: 8 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
@@ -709,8 +708,7 @@ export const PROPS = {
   },
   // Written on the control's `::before` (its own class, `field-mark` and the others): the colour of the check, dot or thumb, and its size as a variable the kind rule reads.
   mark: {
-    forms:
-      '{"color"?,"size"?:4 to 64}, at least one; a checkbox, radio or switch field only',
+    forms: `{"color"?:${COLOR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field only`,
     example: { color: 'bg', size: 14 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, ['color', 'size']))

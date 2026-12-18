@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { toolPlans, validateSite } from '../../src/index.ts'
-import type { Node, SiteDocument } from '../../src/index.ts'
+import type { Node, SiteDocument, SiteStyles } from '../../src/index.ts'
 import {
   DARK_STATE_STYLES,
   DISABLED_STYLES,
@@ -18,7 +18,8 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { sampleRegistry, siteWith } from '../kit.ts'
+import { defaultSiteStyles } from '../../src/style/index.ts'
+import { LOOK, sampleRegistry, siteWith } from '../kit.ts'
 import { baselineSections } from './tickBaseline.ts'
 
 const reg = sampleRegistry()
@@ -26,6 +27,9 @@ const OPTS = [
   { value: 'a', label: 'Alpha' },
   { value: 'b b', label: 'Beta' },
 ]
+/** The forms of every colour, as a refusal names them. */
+const COLOUR_FORMS =
+  'one of brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, a "#rrggbb" or "#rrggbbaa", {"style":"<site colour id>"}, {"style":"<site colour id>","alpha":0 to 1} or {"mix":[{"style":"<id>"},{"style":"<id>"},0 to 100]}'
 const RING = [{ x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }]
 const field = (props: Record<string, unknown>, style?: unknown): Node =>
   ({
@@ -276,8 +280,8 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
       [],
       JSON.stringify(mark),
     )
-  const SENTENCE =
-    'style.base.mark has a value that is not allowed; it takes {"color"?,"size"?:4 to 64}, at least one; a checkbox, radio or switch field only, for example {"color":"bg","size":14}'
+  // the colour names its forms as a border's does, the alpha and the mix with them
+  const SENTENCE = `style.base.mark has a value that is not allowed; it takes {"color"?:${COLOUR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field only, for example {"color":"bg","size":14}`
   for (const mark of [
     {},
     { size: 3 },
@@ -369,8 +373,7 @@ test('input takes a width and a height of whole pixels from 8 to 96 beside its c
       [],
       JSON.stringify(input),
     )
-  const SENTENCE =
-    'style.base.input has a value that is not allowed; it takes {"bg"?,"color"?,"border"?,"radius"?:0 to 999,"width"?:8 to 96,"height"?:8 to 96}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}'
+  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:8 to 96,"height"?:8 to 96}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
   for (const input of [
     { width: 7 },
     { height: 97 },
@@ -889,6 +892,108 @@ test('a disabled checkbox, radio and switch with appearance none write the layer
 })
 
 // ---- where each key is written
+
+test('a mark and an input take a site colour at an alpha and a mix of two on a checkbox, a radio and a switch, in every layer that paints them', () => {
+  const colors: SiteStyles['colors'] = [
+    { id: 'a', name: 'A', value: '#112233', darkValue: '#aabbcc' },
+    { id: 'b', name: 'B', value: '#445566' },
+  ]
+  const styles = { ...defaultSiteStyles(LOOK), colors }
+  const tint = { style: 'a', alpha: 0.5 }
+  const mix = { mix: [{ style: 'a' }, { style: 'b' }, 5] }
+  const TINT = 'color-mix(in oklab,var(--s-c-a) 50%,transparent)'
+  const MIX = 'color-mix(in oklab,var(--s-c-a),var(--s-c-b) 5%)'
+  const paint = (c: unknown) => ({ mark: { color: c }, input: { bg: c } })
+  // a dark state layer and the disabled layer take a mark's colour, and no input
+  const markOnly = (c: unknown) => ({ mark: { color: c } })
+  const style = {
+    base: {
+      mark: { color: tint },
+      input: { bg: tint, color: mix, border: tint },
+    },
+    hover: paint(mix),
+    focus: { ...paint(tint), outline: { color: tint } },
+    checked: paint(mix),
+    dark: paint(mix),
+    darkHover: markOnly(tint),
+    darkFocus: markOnly(mix),
+    disabled: markOnly(tint),
+  }
+  for (const input of ['checkbox', 'radio', 'switch'] as const) {
+    const props = { input, ...(input === 'radio' ? { options: OPTS } : {}) }
+    const s = (
+      input === 'switch'
+        ? style
+        : { ...style, base: { ...style.base, appearance: 'none' } }
+    ) as { base: object }
+    const doc = { ...docOf(field(props, s)), styles }
+    assert.deepEqual(
+      validateSite(doc, reg).filter(p => p.nodeId === 'f'),
+      [],
+      input,
+    )
+    const { css, html } = compiled(field(props, s), 'live', { styles })
+    const { ctl, mark } = classesOf(html)
+    const M = (tail: string) => `.${mark}${tail}::before`
+    const C = (tail: string) => `.${ctl}${tail}`
+    const dark = ':where(.s-site.s-scheme-dark) '
+    // the mark on ::before
+    assert.ok(css.includes(`${M('')}{background-color:${TINT}}`), input)
+    assert.ok(css.includes(`${M(':where(:hover)')}{background-color:${MIX}}`))
+    assert.ok(
+      css.includes(`${M(':where(:focus-visible)')}{background-color:${TINT}}`),
+    )
+    assert.ok(css.includes(`${M(':where(:checked)')}{background-color:${MIX}}`))
+    assert.ok(css.includes(`${dark}${M('')}{background-color:${MIX}}`))
+    assert.ok(
+      css.includes(`${dark}${M(':where(:hover)')}{background-color:${TINT}}`),
+    )
+    assert.ok(
+      css.includes(
+        `${dark}${M(':where(:focus-visible)')}{background-color:${MIX}}`,
+      ),
+    )
+    assert.ok(
+      css.includes(`${M(':where(:disabled)')}{background-color:${TINT}}`),
+    )
+    // the input's colours on the control
+    assert.ok(
+      css.includes(
+        `background-color:${TINT};color:${MIX};accent-color:${MIX};border-color:${TINT}`,
+      ),
+      `${input}: ${css}`,
+    )
+    assert.ok(css.includes(`${C(':where(:hover)')}{background-color:${MIX}}`))
+    assert.ok(css.includes(`${C(':where(:checked)')}{background-color:${MIX}}`))
+    assert.ok(css.includes(`${dark}${C('')}{background-color:${MIX}}`))
+    assert.ok(css.includes(`outline-color:${TINT}`), input)
+    // the page declares the variables they read, with the dark value
+    assert.ok(css.includes('--s-c-a:#112233'), input)
+    assert.ok(css.includes('--s-c-b:#445566'), input)
+    assert.ok(/s-scheme-dark\{[^}]*--s-c-a:#aabbcc/.test(css), input)
+    // a colour the site does not have is named, in a mark and in an input
+    for (const bad of [
+      { darkHover: { mark: { color: { style: 'gone', alpha: 0.5 } } } },
+      {
+        dark: {
+          input: { bg: { mix: [{ style: 'a' }, { style: 'gone' }, 5] } },
+        },
+      },
+    ]) {
+      const said = validateSite(
+        { ...docOf(field(props, { ...s, ...bad })), styles },
+        reg,
+      )
+        .filter(p => p.nodeId === 'f')
+        .map(p => p.message)
+      assert.deepEqual(
+        said.filter(m => m.includes('"gone"')).length,
+        1,
+        `${input} ${JSON.stringify(bad)}: ${JSON.stringify(said)}`,
+      )
+    }
+  }
+})
 
 test('the row keeps box, type and effects; the control takes paint, input and motion; appearance and mark are written for neither as plain keys', () => {
   const style = {
