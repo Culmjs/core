@@ -1580,6 +1580,21 @@ export const writes = (k: keyof Decl, v: unknown): boolean => {
   }
 }
 
+/** The CSS properties a key set to `v` writes where a later layer writes it: the name before each colon of what `declCss` answers. A key that sets only a marker (`--s-an`, `--s-pu`) names the marker. */
+export const propsOf = (k: keyof Decl, v: unknown): string[] => {
+  try {
+    return v === undefined
+      ? []
+      : declCss({ [k]: v } as Decl, FOUND, true)
+          .split(';')
+          .flatMap(d =>
+            d.includes(':') ? [d.slice(0, d.indexOf(':')).trim()] : [],
+          )
+  } catch {
+    return []
+  }
+}
+
 /** `later`: the declaration is on a layer after base, where `false` on a flag is written as its off value. */
 export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
   const out: string[] = []

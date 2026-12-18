@@ -45,7 +45,7 @@ const setsLayer = (o: unknown) =>
     o.style.base.backdrop !== undefined) ||
     (isObj(o.props) && o.props.closedby !== undefined))
 
-export type Say = (message: string, path: string) => void
+type Say = (message: string, path: string) => void
 
 /**
  * Judges what a node of the style compile applies: a tree of a page, header or footer, with every instance unrolled (master, looks, `set`, overrides)

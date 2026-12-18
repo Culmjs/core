@@ -388,90 +388,111 @@ test('the kit snippets play: a shape spinner turns about its own centre, a skele
   })
 })
 
-const FADE_IN = {
-  what: 'opacity',
-  ms: 1200,
-  ease: 'smooth',
-  opening: true,
-} as const
+/** The turn of a computed `transform`, in degrees (`none` is 0). */
+const matrixAngle = (t: string) => {
+  if (t === 'none') return 0
+  const [a, b] = /^matrix\((.+)\)$/.exec(t)![1]!.split(',').map(Number)
+  return Math.round(Math.atan2(b!, a!) * (180 / Math.PI))
+}
 
-test('what a loop does beside what else moves the block, as measured: a CSS motion on the block stops it, a follow with rotate sets where a spin starts, a pulse hides an opacity fade', async () => {
-  // a CSS motion writes `animation` after the loop's rule: only the motion plays
-  const moved: Node = {
-    ...box('a', { animate: 'spin' }),
-    motion: {
-      trigger: 'load',
-      steps: [
-        {
-          target: 'self',
-          from: { opacity: 0, yPx: 16 },
-          to: { opacity: 1, yPx: 0 },
-          durationMs: 400,
-          ease: 'ease-out',
-        },
-      ],
-    },
+test('a loop beside what else drives its block is refused by the compiler, so none of the three measured clashes reaches a page', () => {
+  const refusal = (n: Node) => {
+    const r = compilePage(siteWith([n]), 'home', {
+      registry: sampleRegistry(),
+      mode: 'live',
+    })
+    assert.ok(!r.ok)
+    return r.problems.map(p => p.path)
   }
-  await open([moved], async p => {
-    const names = await p.evaluate<string[]>(
-      `${EL(0)}.getAnimations().map(a => a.animationName)`,
-    )
-    assert.ok(!names.includes('s-lp-spin'), JSON.stringify(names))
-  })
-  // a follow's rotate is the same property: the turn starts at the follow's angle, so it is not a clean turn from 0
+  // a CSS motion on the same block
+  assert.deepEqual(
+    refusal({
+      ...box('a', { animate: 'spin' }),
+      motion: {
+        trigger: 'load',
+        steps: [
+          {
+            target: 'self',
+            from: { opacity: 0 },
+            to: { opacity: 1 },
+            durationMs: 400,
+            ease: 'ease-out',
+          },
+        ],
+      },
+    }),
+    ['motion.steps.0'],
+  )
+  // a follow that turns beside a spin
   const kid = box('k', { animate: 'spin', follow: { rotate: 30 } })
-  const track: Node = { ...node('w', 'box', [kid]), props: { track: true } }
-  await open([track], async p => {
-    await p.pointer(10, 10)
-    const seen = await watch<string>(
-      p,
-      `() => getComputedStyle(${EL(0)}.children[0]).rotate`,
-      `o => o.length >= 40`,
-    )
-    assert.ok(
-      seen.some(r => angle(r) < 0),
-      `a turn that starts below 0: ${seen.slice(0, 3)}`,
-    )
-  })
-  // a pulse on the block that fades in: the fade is not seen, the block is at the pulse's opacity from its first frame
-  for (const [animate, hidesFade] of [
-    ['pulse', true],
-    ['spin', false],
-  ] as const) {
-    const shown: Node = {
+  assert.deepEqual(
+    refusal({ ...node('w', 'box', [kid]), props: { track: true } }),
+    ['style.base.animate'],
+  )
+  // a pulse on a block that fades in
+  assert.deepEqual(
+    refusal({
       ...node('s', 'box'),
       style: {
         base: {
           ...SIZE,
           hidden: true,
           opacity: 0,
-          animate,
-          transition: FADE_IN,
+          animate: 'pulse',
+          transition: {
+            what: 'opacity',
+            ms: 1200,
+            ease: 'smooth',
+            opening: true,
+          },
         },
         when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
       },
-    }
-    const wrap: Node = {
-      ...node('wrap', 'column', [
-        {
-          ...node('tg', 'button'),
-          props: { label: 'Show' },
-          on: [{ on: 'click', do: { toggle: 'e' } }],
-        },
-        shown,
-      ]),
       state: [{ name: 'e', values: 'on-off', initial: 'off' }],
-    }
-    await open([wrap], async p => {
-      await p.evaluate(`document.querySelector('button').focus()`)
-      await p.key('Enter', true)
-      await p.key('Enter', false)
-      const seen = await watch<number>(
-        p,
-        `() => parseFloat(getComputedStyle(${EL(0)}.children[1]).opacity)`,
-        `o => o.length >= 12`,
-      )
-      assert.equal(seen[0]! > 0.9, hidesFade, `${animate}: ${seen.slice(0, 6)}`)
-    })
-  }
+    }),
+    ['style.base.animate'],
+  )
+})
+
+test('what stays accepted beside a loop composes with it: a spin turns while a hover rotate decl transitions the transform, and a pulse dips from its own opacity and comes back to it', async () => {
+  const hovered: Node = box('a', {
+    animate: 'spin',
+    transition: { what: 'transform', ms: 800, ease: 'linear' },
+  })
+  hovered.style = { ...hovered.style, hover: { rotate: 90 } }
+  await open([hovered], async p => {
+    const r = await p.evaluate<{ x: number; y: number }>(
+      `(() => { const r = ${EL(0)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`,
+    )
+    await p.pointer(r.x, r.y)
+    const seen = await watch<{ t: string; r: string }>(
+      p,
+      `() => { const s = getComputedStyle(${EL(0)}); return { t: s.transform, r: s.rotate } }`,
+      `o => o.length >= 20 && o.at(-1).t !== 'none' && o.at(-3).t === o.at(-1).t`,
+    )
+    const turned = seen.map(x => matrixAngle(x.t))
+    // the decl rotate goes from 0 to 90 over the transition, through values between
+    assert.equal(turned.at(-1), 90, JSON.stringify(turned))
+    assert.ok(
+      turned.some(a => a > 5 && a < 85),
+      JSON.stringify(turned),
+    )
+    // and the loop's rotate property did not stop for it
+    assert.ok(
+      distinct(seen.map(x => angle(x.r))) >= 6,
+      JSON.stringify(seen.map(x => x.r)),
+    )
+    assert.deepEqual(await p.evaluate(NAMES(0)), ['s-lp-spin'])
+  })
+  await open([box('a', { animate: 'pulse', opacity: 0.8 })], async p => {
+    const seen = await watch<number>(
+      p,
+      `() => parseFloat(getComputedStyle(${EL(0)}).opacity)`,
+      `o => { const lo = o.findIndex(v => v < 0.55); return lo >= 0 && o.slice(lo).some(v => v > 0.79) }`,
+    )
+    // it starts at its own opacity, is never above it, goes to the half and comes back to it
+    assert.ok(Math.abs(seen[0]! - 0.8) < 0.02, `${seen[0]}`)
+    assert.ok(Math.max(...seen) <= 0.801, `${Math.max(...seen)}`)
+    assert.ok(Math.min(...seen) >= 0.49 && Math.min(...seen) < 0.55)
+  })
 })

@@ -136,6 +136,7 @@ export function checkMotion(c: Ctx, e: Entry): void {
       checkTargets(e.w, steps, say)
       checkBlur(e.w, steps, say)
       checkFollowMotion(e.w, steps, say)
+      checkLoopMotion(e.w, steps, say)
       // Internal composition copy: retain the preset name (its declared tier is a floor)
       // alongside the exact checked steps, so the ordinary ID maps retarget them.
       c.effects.set(e.w, { ...e.w.motion!, steps })
@@ -150,6 +151,7 @@ export function checkMotion(c: Ctx, e: Entry): void {
     checkTargets(e.w, m.steps as Step[], say)
     checkBlur(e.w, m.steps as Step[], say)
     checkFollowMotion(e.w, m.steps as Step[], say)
+    checkLoopMotion(e.w, m.steps as Step[], say)
   }
 }
 
@@ -240,6 +242,27 @@ function checkFollowMotion(owner: Node, steps: Step[], say: Say) {
         "This step animates a translate, rotate or scale that the target's follow sets, and a motion keeps its last frame after it ends.",
         `motion.steps.${i}`,
       )
+  })
+}
+
+/** What a motion step is refused with where its target (`target`) has its own loop. */
+const moves = (target: string, loop: string) =>
+  `This step moves ${target}, which has animate ${loop}, and a motion would replace or hold what the loop draws: put the ${loop} on a block inside it, or the motion on a block around it.`
+
+/** A motion's `animation` replaces a loop's, and a script's step runs above it, so a step whose target has an `animate` of its own is refused.
+ * A `path` target and the split units are other elements than the block. */
+function checkLoopMotion(owner: Node, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    const t = s.target
+    if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
+    for (const n of stepTargets(owner, s)) {
+      const loop = n?.style?.base?.animate
+      if (n && loop)
+        say(
+          moves(n === owner ? 'the block itself' : `"${n.id}"`, loop),
+          `motion.steps.${i}`,
+        )
+    }
   })
 }
 
@@ -382,6 +405,7 @@ export function checkComposedMotions(
         }
         checkBlur(w, m.steps, once)
         checkFollowMotion(w, m.steps, once)
+        checkLoopMotion(w, m.steps, once)
       }
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)

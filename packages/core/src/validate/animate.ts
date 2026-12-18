@@ -1,6 +1,7 @@
-import type { Component, Node } from '../document/index.ts'
-import { declsOf } from '../document/layers.ts'
+import type { Component, Decl, Node } from '../document/index.ts'
+import { declPaths, declsOf } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
+import { propsOf } from '../style/decl.ts'
 import { judge } from './opening.ts'
 import type { Ctx, Tree } from './common.ts'
 
@@ -12,6 +13,21 @@ export const SHIMMER_ONLY =
 export const keepOne = (other: string) =>
   `Its animate and its ${other} both animate or paint the block: keep one.`
 
+/** What a loop drives on its block, in a plain word, and the CSS properties it owns besides `animation`, which every loop owns. */
+const OWNS = {
+  spin: { what: 'rotation', owns: (p: string) => p === 'rotate' },
+  pulse: { what: 'opacity', owns: (p: string) => p === 'opacity' },
+  shimmer: {
+    what: 'background',
+    owns: (p: string) =>
+      /^(-webkit-)?background(-|$)/.test(p) || p === '-webkit-text-fill-color',
+  },
+} as const
+
+/** What an `animate` is refused with where `paths` (style keys of the same block) also write what its loop drives, and `what` names it. */
+const drives = (loop: string, what: string, paths: string[]) =>
+  `Its animate ${loop} drives the block's ${what}, which its ${paths.join(', ')} also set${paths.length === 1 ? 's' : ''}, so one of them would not show: remove one, or put the ${loop} on a block inside it or around it.`
+
 /** A node, or the patch of a look or an instance, that sets an `animate`. */
 const sets = (o: unknown) =>
   isObj(o) &&
@@ -21,7 +37,8 @@ const sets = (o: unknown) =>
 
 /**
  * `animate` on the composed trees (a part of a component is judged where it is used): a `shimmer` on a block that is no text or button,
- * and an `animate` beside a `pulse` (on any layer), an `appearAfter` or a `textFill`, which write the same `animation` or the letters' background.
+ * an `animate` beside a `pulse` (on any layer), an `appearAfter` or a `textFill`, which write the same `animation` or the letters' background,
+ * and one sentence for every style key of any layer that compiles to a property the loop owns (the compiler is asked per key, `propsOf`).
  */
 export function checkAnimates(
   c: Ctx,
@@ -43,5 +60,27 @@ export function checkAnimates(
       base?.textFill !== undefined && 'textFill',
     ]
     for (const r of rivals) if (r) say(keepOne(r), 'style.base.animate')
+    const paths: string[] = []
+    const what = new Set<string>()
+    for (const [layer, d] of declPaths(style as never))
+      for (const k of Object.keys(d)) {
+        // a base opacity is the pulse's resting value
+        if (
+          k === 'animate' ||
+          (loop === 'pulse' && layer === 'style.base' && k === 'opacity')
+        )
+          continue
+        const props = propsOf(k as keyof Decl, d[k as keyof Decl])
+        const hit = props.some(p => /^animation(-|$)/.test(p))
+          ? 'animation'
+          : props.some(OWNS[loop].owns)
+            ? OWNS[loop].what
+            : undefined
+        if (!hit) continue
+        paths.push(`${layer}.${k}`)
+        what.add(hit)
+      }
+    if (paths.length)
+      say(drives(loop, [...what].join(' and '), paths), 'style.base.animate')
   })
 }

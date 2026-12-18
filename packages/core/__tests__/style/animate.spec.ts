@@ -4,7 +4,13 @@ import { type Look, type Node } from '../../src/document/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
-import { checkStyle, EASES, hint, PROPS } from '../../src/style/decl.ts'
+import {
+  checkStyle,
+  declCss,
+  EASES,
+  hint,
+  PROPS,
+} from '../../src/style/decl.ts'
 import { restated } from '../../src/style/openingPlan.ts'
 import { DECL_SCHEMAS } from '../../src/style/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
@@ -15,7 +21,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { node } from '../kit.ts'
+import { node, projectsList, sampleRegistry, siteWith } from '../kit.ts'
 import { SKELETON, SPINNER, TITLE } from '../animateKit.ts'
 import {
   comp,
@@ -82,7 +88,9 @@ const GRADIENT =
 const shimmerRule = (c: string) =>
   `${c}{background-image:${GRADIENT};background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite}`
 // the keyframes of every loop a page uses are in the first reduced-motion block; the shimmer's rule is nested under its three guards
-const SHIMMER = `${REDUCED}{${SHIMMER_FRAMES}}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){${REDUCED}{${shimmerRule('.c1')}}}}`
+const shimmered = (c: string) =>
+  `${REDUCED}{${SHIMMER_FRAMES}}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){${REDUCED}{${shimmerRule(c)}}}}`
+const SHIMMER = shimmered('.c1')
 
 // --- the decl
 
@@ -117,12 +125,7 @@ test('animate is a base-layer decl: every other layer refuses it, and a dark sta
     checkStyle('box', {
       when: [{ state: 'e', is: 'on', decl: { animate: 'spin' } }],
     }).problems,
-    [
-      'style.when[0].animate applies on the base layer only'.replace(
-        '[0].',
-        '[0].decl.',
-      ),
-    ],
+    ['style.when[0].decl.animate applies on the base layer only'],
   )
   // the base-layer rule is read before the dark layers' own (paint only), so a dark state layer names the base layer
   assert.deepEqual(where('darkHover'), [
@@ -522,47 +525,469 @@ test('compilePage of a live page plays the loop; the editor and a measured page 
   }
 })
 
-// --- what a loop does beside what else moves the block (measured in the browser spec as well)
+// --- what a loop owns: nothing else on the block may write it
 
-test('a CSS motion on the same block writes its animation after the loop, so the loop does not play; a follow with rotate and a spin write the same rotate property', () => {
-  const live = (style: object, more: object = {}) =>
-    compilePage(
-      put({ ...n('x', 'box', { style }), slot: fs(), ...more }),
-      'home',
-      { registry: reg, mode: 'live' },
-    )
-  const m = live(base('spin'), {
-    motion: {
-      trigger: 'load',
-      steps: [
-        {
-          target: 'self',
-          from: { opacity: 0 },
-          to: { opacity: 1 },
-          durationMs: 400,
-          ease: 'ease-out',
-        },
-      ],
-    },
-  })
-  assert.ok(m.ok, JSON.stringify(!m.ok && m.problems))
-  const loop = m.css.indexOf('.c1{animation:s-lp-spin')
-  const motion = m.css.search(/\.cm-t1\{animation:cm-k1-0/)
-  assert.ok(loop >= 0 && motion > loop, m.css)
-  const f = compilePage(
+const px = (v: number) => ({ n: v, unit: 'px' as const })
+/** The sentence a block is refused with when a loop's own property is also written (`what`: the word for it). */
+const DRIVES = (loop: string, what: string, paths: string[]) =>
+  `Its animate ${loop} drives the block's ${what}, which its ${paths.join(', ')} also set${paths.length === 1 ? 's' : ''}, so one of them would not show: remove one, or put the ${loop} on a block inside it or around it.`
+/** A block `x` (inside a tracked box, so a `follow` is allowed) holding `style` and `props`: what the document is refused with, as [node, path, message]. */
+const held = (
+  kind: string,
+  style: unknown,
+  props: object = {},
+  more: object = {},
+) =>
+  validateSite(
     put({
-      ...n('w', 'box', {
-        props: { track: true },
-        children: [
-          n('k', 'box', { style: base('spin', { follow: { rotate: 30 } }) }),
-        ],
-      }),
+      id: 'w',
+      kind: 'box',
+      name: 'w',
       slot: fs(),
+      props: { track: true },
+      state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+      children: [{ id: 'x', kind, name: 'x', slot: {}, props, style, ...more }],
     }),
-    'home',
-    { registry: reg, mode: 'live' },
+    reg,
+  ).map(p => [p.nodeId, p.path, p.message])
+const TEXT = { level: 'p', runs: [{ text: 'a' }] }
+const BUTTON = { label: 'Go' }
+const FILL = {
+  angle: 90,
+  stops: [
+    { color: 'brand', at: 0 },
+    { color: 'ink', at: 100 },
+  ],
+}
+const refused = (
+  kind: string,
+  loop: string,
+  style: unknown,
+  what: string,
+  paths: string[],
+  props: object = {},
+) =>
+  assert.deepEqual(
+    held(kind, style, props),
+    [['x', 'style.base.animate', DRIVES(loop, what, paths)]],
+    `${kind} ${loop} ${paths}`,
   )
-  assert.ok(f.ok, JSON.stringify(!f.ok && f.problems))
-  assert.ok(f.css.includes('rotate:calc(var(--pdx,0)*30deg)'), f.css)
-  assert.ok(f.css.includes(SPIN_FRAMES), f.css)
+
+test('a shimmer is refused beside a fill, a gradient, an image or a text stroke, in any layer: its background is the letters', () => {
+  // the whole sentence once, as an author reads it
+  assert.deepEqual(held('button', base('shimmer', { bg: 'brand' }), BUTTON), [
+    [
+      'x',
+      'style.base.animate',
+      "Its animate shimmer drives the block's background, which its style.base.bg also sets, so one of them would not show: remove one, or put the shimmer on a block inside it or around it.",
+    ],
+  ])
+  refused(
+    'text',
+    'shimmer',
+    base('shimmer', { gradient: FILL }),
+    'background',
+    ['style.base.gradient'],
+    TEXT,
+  )
+  refused(
+    'button',
+    'shimmer',
+    { ...base('shimmer'), hover: { bg: 'ink' } },
+    'background',
+    ['style.hover.bg'],
+    BUTTON,
+  )
+  refused(
+    'text',
+    'shimmer',
+    { ...base('shimmer'), dark: { bg: 'ink' } },
+    'background',
+    ['style.dark.bg'],
+    TEXT,
+  )
+  refused(
+    'text',
+    'shimmer',
+    base('shimmer', { textStroke: { width: 1, color: 'ink' } }),
+    'background',
+    ['style.base.textStroke'],
+    TEXT,
+  )
+  // every key that clashes is named, in the order of the layers
+  refused(
+    'button',
+    'shimmer',
+    {
+      ...base('shimmer', { bg: 'brand' }),
+      hover: { bg: 'ink' },
+      phone: { gradient: FILL },
+      when: [{ state: 'e', is: 'on', decl: { bg: 'line' } }],
+    },
+    'background',
+    [
+      'style.base.bg',
+      'style.phone.gradient',
+      'style.hover.bg',
+      'style.when[0].decl.bg',
+    ],
+    BUTTON,
+  )
+})
+
+test('a pulse is refused beside an opacity of any layer or state but its own resting one in base', () => {
+  const dims = (layer: object) => ({ ...base('pulse'), ...layer })
+  for (const [layer, path] of [
+    [{ hover: { opacity: 0.2 } }, 'style.hover.opacity'],
+    [{ open: { opacity: 0.2 } }, 'style.open.opacity'],
+    [{ tablet: { opacity: 0.2 } }, 'style.tablet.opacity'],
+    [{ phone: { opacity: 0.2 } }, 'style.phone.opacity'],
+    [{ dark: { opacity: 0.2 } }, 'style.dark.opacity'],
+    [
+      { when: [{ state: 'e', is: 'on', decl: { opacity: 0 } }] },
+      'style.when[0].decl.opacity',
+    ],
+  ] as const)
+    refused('box', 'pulse', dims(layer), 'opacity', [path])
+  // a block that a state shows with an opacity of 1 and base hides at 0: the open look is the clash
+  const shown = {
+    base: {
+      hidden: true,
+      opacity: 0,
+      animate: 'pulse',
+      transition: { what: 'opacity', ms: 200, ease: 'sine', opening: true },
+    },
+    when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
+  }
+  refused('box', 'pulse', shown, 'opacity', ['style.when[0].decl.opacity'], {})
+})
+
+test('a spin is refused beside a follow that turns, in any layer, and a loop beside a key that writes its own property in a layer is named by the key', () => {
+  refused('box', 'spin', base('spin', { follow: { rotate: 30 } }), 'rotation', [
+    'style.base.follow',
+  ])
+  refused(
+    'box',
+    'spin',
+    { ...base('spin'), hover: { follow: { x: 10, rotate: 30 } } },
+    'rotation',
+    ['style.hover.follow'],
+  )
+})
+
+test('what stays accepted beside a loop: a base opacity under a pulse, a rotate, scale or move under a spin, a follow that only moves, a fill under a pulse or a spin, a colour under a shimmer, a transition', () => {
+  const ok = (kind: string, style: unknown, props: object = {}) =>
+    assert.deepEqual(held(kind, style, props), [], JSON.stringify(style))
+  for (const o of [0.8, 0.3]) ok('box', base('pulse', { opacity: o }))
+  ok('box', {
+    ...base('spin', { rotate: 45, scale: 1.2 }),
+    hover: { rotate: 90, scale: 1.5 },
+  })
+  ok('box', base('spin', { move: { x: px(4), y: px(0) } }))
+  ok('box', { ...base('spin'), hover: { move: { x: px(4), y: px(0) } } })
+  ok('box', base('spin', { follow: { x: 10, y: 5, scale: 0.5 } }))
+  ok('box', { ...base('spin'), phone: { follow: { x: 10 } } })
+  for (const loop of ['pulse', 'spin']) {
+    ok('box', { ...base(loop, { bg: 'brand' }), hover: { bg: 'ink' } })
+    ok('box', base(loop, { gradient: FILL }))
+  }
+  ok('box', base('spin', { opacity: 0.5 }))
+  ok(
+    'text',
+    { ...base('shimmer', { color: 'ink' }), dark: { color: 'brand' } },
+    TEXT,
+  )
+  ok('button', base('shimmer', { surface: 'button' }), BUTTON)
+  for (const loop of ['pulse', 'spin'])
+    ok(
+      'box',
+      base(loop, { transition: { what: 'all', ms: 200, ease: 'smooth' } }),
+    )
+})
+
+test('a loop is judged where it is used: a part, its override and its look, each refused at the instance with the composed path', () => {
+  const verdict = (m: Node, instance: object = {}, extra: object = {}) =>
+    validateSite(
+      withComps([using(instance)], comp('card', m, extra as never)),
+      reg,
+    )
+      .filter(p => /animate/.test(`${p.path}`))
+      .map(p => [p.nodeId, p.path, p.message])
+  // the master has a pulse and the use's override dims it in hover
+  assert.deepEqual(
+    verdict(master(base('pulse')), {
+      overrides: { p: { style: { hover: { opacity: 0.1 } } } },
+    }),
+    [
+      [
+        'i1',
+        'parts.p.style.base.animate',
+        DRIVES('pulse', 'opacity', ['style.hover.opacity']),
+      ],
+    ],
+  )
+  // the master has a shimmer and the override gives the part a fill in hover
+  assert.deepEqual(
+    verdict(master(base('shimmer'), 'text'), {
+      overrides: { p: { style: { hover: { bg: 'brand' } } } },
+    }),
+    [
+      [
+        'i1',
+        'parts.p.style.base.animate',
+        DRIVES('shimmer', 'background', ['style.hover.bg']),
+      ],
+    ],
+  )
+  // a look gives the part the opacity
+  const props = [
+    {
+      key: 'look',
+      label: 'Look',
+      type: 'choice' as const,
+      options: ['a', 'b'],
+    },
+  ]
+  const variants = [
+    {
+      when: { look: 'a' },
+      patch: { p: { style: { hover: { opacity: 0.4 } } } },
+    },
+  ]
+  const looked = (look: string) =>
+    validateSite(
+      withComps(
+        [using({ set: { look } })],
+        comp('card', master(base('pulse')), { props, variants } as never),
+      ),
+      reg,
+    )
+      .filter(p => /animate/.test(`${p.path}`))
+      .map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(looked('a'), [
+    [
+      'i1',
+      'parts.p.style.base.animate',
+      DRIVES('pulse', 'opacity', ['style.hover.opacity']),
+    ],
+  ])
+  assert.deepEqual(looked('b'), [])
+})
+
+// --- a motion on the block
+
+const MOVE = (target: unknown, more: object = {}) => ({
+  trigger: 'load',
+  steps: [
+    {
+      target,
+      from: { opacity: 0 },
+      to: { opacity: 1 },
+      durationMs: 400,
+      ease: 'ease-out',
+    },
+  ],
+  ...more,
+})
+const MOVED = (target: string, loop: string) =>
+  `This step moves ${target}, which has animate ${loop}, and a motion would replace or hold what the loop draws: put the ${loop} on a block inside it, or the motion on a block around it.`
+const motionAt = (root: Node) =>
+  validateSite(put({ ...root, slot: fs() }), reg)
+    .filter(p => /^motion/.test(`${p.path}`))
+    .map(p => [p.nodeId, p.path, p.message])
+
+test('a motion step on a block that loops is refused at motion.steps.<i>, CSS-driven or script-driven, for each loop; on its parent or its child it is accepted', () => {
+  for (const [loop, kind, props] of [
+    ['spin', 'box', {}],
+    ['pulse', 'box', {}],
+    ['shimmer', 'text', TEXT],
+  ] as const) {
+    // the block holds the motion, and targets itself
+    for (const [how, extra] of [
+      ['CSS', {}],
+      ['script', { host: true }],
+    ] as const)
+      assert.deepEqual(
+        motionAt(
+          n('x', kind, {
+            props,
+            style: base(loop),
+            motion: MOVE('self', extra),
+          }),
+        ),
+        [['x', 'motion.steps.0', MOVED('the block itself', loop)]],
+        `${loop} ${how}`,
+      )
+    // a parent holds the motion and targets the block by id, or all its children
+    const kid = n('k', kind, { props, style: base(loop) })
+    assert.deepEqual(
+      motionAt(n('x', 'box', { children: [kid], motion: MOVE({ id: 'k' }) })),
+      [['x', 'motion.steps.0', MOVED('"k"', loop)]],
+      `${loop} by id`,
+    )
+    assert.deepEqual(
+      motionAt(n('x', 'box', { children: [kid], motion: MOVE('children') })),
+      [['x', 'motion.steps.0', MOVED('"k"', loop)]],
+      `${loop} by children`,
+    )
+    // the parent itself as the target, the block beside it, or a child of the block
+    assert.deepEqual(
+      motionAt(n('x', 'box', { children: [kid], motion: MOVE('self') })),
+      [],
+      `${loop} parent`,
+    )
+    const inner = n('x', kind, {
+      props,
+      style: base(loop),
+      children: [n('c', 'box', { motion: MOVE('self') })],
+    })
+    assert.deepEqual(motionAt(inner), [], `${loop} child`)
+  }
+  // a block that loops under a motion that targets only its letters is not the one the motion moves
+  assert.deepEqual(
+    motionAt(
+      n('x', 'text', {
+        props: TEXT,
+        style: base('shimmer'),
+        motion: MOVE('letters'),
+      }),
+    ),
+    [],
+  )
+})
+
+test('a motion of a component that reaches a part an override makes loop is refused at the instance, with the composed path', () => {
+  const m = { ...master(undefined), motion: MOVE({ id: 'p' }) } as Node
+  const found = (instance: object) =>
+    validateSite(withComps([using(instance)], comp('card', m)), reg)
+      .filter(p => /motion/.test(`${p.path}`))
+      .map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(found({ overrides: { p: { style: base('spin') } } }), [
+    ['i1', 'motion.steps.0', MOVED('"i1.p"', 'spin')],
+  ])
+  assert.deepEqual(found({}), [])
+})
+
+// --- every key
+
+const PLACES: [string, object][] = [
+  ['text', TEXT],
+  ['button', BUTTON],
+  ['box', {}],
+  ['column', {}],
+  ['grid', {}],
+  ['image', { alt: 'a' }],
+  ['menu', {}],
+  ['box', { layer: 'dialog' }],
+  ['field', { name: 'email', label: 'Email' }],
+]
+/** The CSS properties a key's compiled text writes: the names before each colon, read without the compiler's own helper. */
+const WRITTEN = (key: string, value: unknown): string[] =>
+  declCss(
+    { [key]: value } as never,
+    { fileUrl: () => '/f', fontFamily: () => 'x' },
+    true,
+  )
+    .split(';')
+    .map(d => d.slice(0, d.indexOf(':')).trim())
+/** Another value of a key whose example does not write what a loop owns: a follow that turns writes the `rotate` property. */
+const MORE: Record<string, unknown[]> = { follow: [{ rotate: 30 }] }
+const OWNED = {
+  spin: (p: string) => p === 'rotate',
+  pulse: (p: string) => p === 'opacity',
+  shimmer: (p: string) =>
+    /^(-webkit-)?background(-|$)/.test(p) || p === '-webkit-text-fill-color',
+} as const
+const owned = (loop: keyof typeof OWNED, key: string, value: unknown) =>
+  WRITTEN(key, value).some(p => /^animation(-|$)/.test(p) || OWNED[loop](p))
+
+test('every style key beside every loop, in base and in hover: the verdict is what the key compiles to, and the keys that clash are the three lists', () => {
+  const clashes: Record<string, string[]> = { spin: [], pulse: [], shimmer: [] }
+  const untested: string[] = []
+  for (const loop of ['spin', 'pulse', 'shimmer'] as const) {
+    for (const key of Object.keys(PROPS)) {
+      if (key === 'animate') continue
+      const { example } = (PROPS as Record<string, { example: unknown }>)[key]!
+      for (const value of [example, ...(MORE[key] ?? [])]) {
+        let tested = false
+        for (const layer of ['base', 'hover'] as const) {
+          const style: unknown =
+            layer === 'base'
+              ? { base: { animate: loop, [key]: value } }
+              : { base: { animate: loop }, hover: { [key]: value } }
+          // the first place that takes the key and the loop and is refused for nothing else
+          for (const [kind, props] of PLACES) {
+            if (loop === 'shimmer' && kind !== 'text' && kind !== 'button')
+              continue
+            const problems = held(kind, style, props)
+            if (problems.some(p => p[1] !== 'style.base.animate')) continue
+            const drove = problems.some(p =>
+              /^Its animate \w+ drives the block's/.test(`${p[2]}`),
+            )
+            const expect =
+              owned(loop, key, value) &&
+              !(loop === 'pulse' && layer === 'base' && key === 'opacity')
+            assert.equal(
+              drove,
+              expect,
+              `${loop} ${layer}.${key} on ${kind}: ${JSON.stringify(problems)}`,
+            )
+            if (drove && !clashes[loop]!.includes(key)) clashes[loop]!.push(key)
+            tested = true
+            break
+          }
+        }
+        if (!tested && owned(loop, key, value)) untested.push(`${loop} ${key}`)
+      }
+    }
+  }
+  // a field takes an input and no shimmer (it shows no letters of its own)
+  assert.deepEqual(untested, ['shimmer input'])
+  assert.deepEqual(clashes, {
+    spin: ['follow'],
+    pulse: ['opacity'],
+    shimmer: ['bg', 'bgImage', 'gradient', 'textStroke'],
+  })
+})
+
+// --- two places a page is made
+
+test('a block in the site header plays its loop as one in the page does', () => {
+  const header = node('hdr', 'row', [
+    n('ht', 'text', { props: TEXT, style: base('shimmer', { color: 'ink' }) }),
+  ])
+  const page = compilePage(siteWith([], { header }), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
+  const c = /\.(c\d+)\{[^}]*--s-an:shimmer/.exec(page.css)?.[1]
+  assert.ok(c, page.css)
+  assert.ok(page.css.includes(shimmered(`.${c}`)), page.css)
+})
+
+test('a block in a row of a live list is accepted and plays its loop, as the rule of its class says', () => {
+  const list: Node = {
+    ...projectsList(),
+    live: { source: 'items', load: 'view', rows: 'rows' },
+  }
+  list.children![0]!.children![0]!.style = base('pulse', {
+    opacity: 0.8,
+  }) as Node['style']
+  const doc = siteWith([list], {
+    backends: [{ name: 'api', url: 'https://api.example.com' }],
+    liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+  })
+  assert.deepEqual(validateSite(doc, sampleRegistry()), [])
+  const page = compilePage(doc, 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
+  const c = /\.(c\d+)\{[^}]*opacity:0\.8;--s-an:pulse\}/.exec(page.css)?.[1]
+  assert.ok(c, page.css)
+  assert.ok(
+    page.css.includes(`${REDUCED}{${PULSE_FRAMES}${pulseRule(`.${c}`)}}`),
+    page.css,
+  )
 })
