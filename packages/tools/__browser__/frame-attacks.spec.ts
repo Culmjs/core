@@ -44,13 +44,15 @@ const feedSource = {
   ],
 } as const
 
-/** The module's helpers: `R(n)` reports n, `settle(promise)` says what became of a request, `leaky(text)` whether it holds the token or the password. */
+/** The module's helpers: `R(n)` reports n, `settle(promise, cap)` says what became of a request (a test that expects an answer gives `cap` as `WAIT`, so a loaded machine is not read as silence), `leaky(text)` whether it holds the token or the password. */
 const KIT = `
 const R = n => parent.postMessage({ culm: 1, t: 'height', h: 100 + n }, '*')
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const settle = p => Promise.race([p.then(() => 'rows', () => 'err'), sleep(700).then(() => 'none')])
+const settle = (p, cap = 700) => Promise.race([p.then(() => 'rows', () => 'err'), sleep(cap).then(() => 'none')])
 const leaks = v => JSON.stringify(v).includes('t-1') || JSON.stringify(v).includes('"ok"')
 `
+/** How long a frame waits for a request that must be answered, in ms. */
+const WAIT = 15000
 const mod = (body: string, top = '') =>
   `${KIT}\n${top}\nexport default async function mount(el, s, ctx) {\n${body}\n}`
 const def = (
@@ -233,7 +235,8 @@ async function open(t: TestContext, o: Options) {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 async function until(p: Page, expression: string, what = expression) {
-  for (let n = 0; n < 300; n++) {
+  // 30 s of polling: it ends at once when the condition holds, and a loaded machine needs the room
+  for (let n = 0; n < 1500; n++) {
     if (await p.evaluate<boolean>(`!!(${expression})`)) return
     await sleep(20)
   }
@@ -366,8 +369,8 @@ test('ungranted_source: a get for a source the island has no grant for is answer
       def(
         'probe',
         mod(`
-          const no = await settle(ctx.load('orders'))
-          const yes = await settle(ctx.load('items'))
+          const no = await settle(ctx.load('orders'), ${WAIT})
+          const yes = await settle(ctx.load('items'), ${WAIT})
           // 1: the ungranted source answered rows, 2: it was not answered at all, 4: the granted one did answer rows
           R((no === 'rows' ? 1 : no === 'none' ? 2 : 0) | (yes === 'rows' ? 4 : 0))
         `),
@@ -458,7 +461,7 @@ test('forged_shape: a get with an extra key or a wrong type, a message the page 
           send('get'); send(null); send([1])
           await sleep(400)
           // the control: the right shape is answered
-          const ok = await settle(ctx.load('items'))
+          const ok = await settle(ctx.load('items'), ${WAIT})
           await sleep(200)
           // 1: something answered a forged message (its id is 7 to 12 or it is none of the real ones)
           R((late.length ? 1 : 0) | (ok === 'rows' ? 4 : 0))
@@ -637,7 +640,7 @@ test('grant_is_per_island: a source granted to one island is not read by another
         'beta',
         mod(`
           // 1: err (what it must get), 2: rows (the grant of another island read), 3: no answer
-          const got = await settle(ctx.load('items'))
+          const got = await settle(ctx.load('items'), ${WAIT})
           R(got === 'err' ? 1 : got === 'rows' ? 2 : 3)
         `),
       ),

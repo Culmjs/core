@@ -47,6 +47,8 @@ test('the client entry does not bundle the outline decoder', () => {
     conditions: ['@culmjs/source'],
     metafile: true,
     write: false,
+    // the metafile names inputs from here, whatever directory the test runs in
+    absWorkingDir: fileURLToPath(new URL('../../..', import.meta.url)),
   })
   const inputs = Object.keys(built.metafile.inputs)
   assert.ok(inputs.some(f => f.endsWith('surface/src/create.ts')))

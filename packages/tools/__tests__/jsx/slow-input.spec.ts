@@ -137,19 +137,19 @@ test('tree: nodes with the same words get the ids base, base2, base3 and so on, 
 
 test('tree: a write of thousands of elements with the same words is answered in seconds', () => {
   // Before, each of these took from 6 seconds to over a minute, and four times as long for twice the elements.
-  const n = 20_000
+  // The bound is a ratio against a tenth of the elements measured in the same run: wall time fails on a loaded machine.
   const text = { kind: 'text', text: 'a' }
-  const cases: Record<string, () => unknown> = {
-    html: () =>
+  const cases: Record<string, (n: number) => unknown> = {
+    html: n =>
       buildWrite(doc(), reg, { page: 'home', html: '<p>a</p>'.repeat(n) }),
-    jsx: () =>
+    jsx: n =>
       buildWrite(doc(), reg, { page: 'home', jsx: '<Text>a</Text>'.repeat(n) }),
-    'jsx in a column': () =>
+    'jsx in a column': n =>
       buildWrite(doc(), reg, {
         page: 'home',
         jsx: `<Column>${'<Text>a</Text>'.repeat(n)}</Column>`,
       }),
-    'one insert': () =>
+    'one insert': n =>
       buildRequest(
         doc(),
         reg,
@@ -165,11 +165,24 @@ test('tree: a write of thousands of elements with the same words is answered in 
         { convert: true },
       ),
   }
+  // CPU time of this process, not the clock: other work on the machine stretches the clock, not this.
+  const took = (run: (n: number) => unknown, n: number) => {
+    const started = process.cpuUsage()
+    run(n)
+    const used = process.cpuUsage(started)
+    return (used.user + used.system) / 1000
+  }
   for (const [name, run] of Object.entries(cases)) {
-    const started = performance.now()
-    run()
-    const took = performance.now() - started
-    assert.ok(took < 3000, `${name}: ${Math.round(took)} ms`)
+    took(run, 2000)
+    const small = Math.min(took(run, 2000), took(run, 2000), took(run, 2000))
+    // a second try only when the first is over, so a pause for garbage collection does not fail the test
+    let big = took(run, 20_000)
+    if (big >= small * 40) big = Math.min(big, took(run, 20_000))
+    // ten times the elements costs about ten times as much (up to 18 measured); the old cost was a hundred times or more
+    assert.ok(
+      big < small * 40,
+      `${name}: ${Math.round(big)} ms for 20,000 elements, ${Math.round(small)} ms for 2,000`,
+    )
   }
 })
 

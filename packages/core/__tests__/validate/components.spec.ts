@@ -648,28 +648,39 @@ test('a state across a component boundary is refused when the page already has i
 })
 
 test('a wide chain of components is checked in bounded time', () => {
-  const N = 50
-  const W = 1000
-  const comps = Array.from({ length: N }, (_, i) =>
-    comp(
-      `c${i}`,
-      i + 1 < N
-        ? node(
-            'root',
-            'column',
-            Array.from({ length: W }, (_, k) => inst(`k${k}`, `c${i + 1}`)),
-          )
-        : master([txt('t')]),
-      { props: [] },
-    ),
+  const chain = (N: number, W: number) =>
+    Array.from({ length: N }, (_, i) =>
+      comp(
+        `c${i}`,
+        i + 1 < N
+          ? node(
+              'root',
+              'column',
+              Array.from({ length: W }, (_, k) => inst(`k${k}`, `c${i + 1}`)),
+            )
+          : master([txt('t')]),
+        { props: [] },
+      ),
+    )
+  const took = (N: number, W: number) => {
+    const comps = chain(N, W)
+    const t0 = performance.now()
+    const ps = validateSite(
+      withComps([using({ component: 'c0' })], ...comps),
+      reg,
+    )
+    const ms = performance.now() - t0
+    assert.deepEqual(ps, [])
+    return ms
+  }
+  // The check grows with the number of uses (5 times as many here), not with the chain's expansion, so a ratio against a small chain measured in the same run holds on a loaded machine; wall time does not.
+  took(10, 1000)
+  const small = Math.min(took(10, 1000), took(10, 1000))
+  const big = took(50, 1000)
+  assert.ok(
+    big < small * 15,
+    `the long chain took ${Math.round(big)} ms, the short one ${Math.round(small)} ms`,
   )
-  const t0 = performance.now()
-  const ps = validateSite(
-    withComps([using({ component: 'c0' })], ...comps),
-    reg,
-  )
-  assert.deepEqual(ps, [])
-  assert.ok(performance.now() - t0 < 2000, `took ${performance.now() - t0}ms`)
 })
 
 test("an instance's list limit stops at the rows a list can show", () => {

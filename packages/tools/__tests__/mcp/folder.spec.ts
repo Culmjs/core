@@ -250,6 +250,17 @@ test('CUJ 2 on a folder', async () => {
 // ---- fetched fonts (a local fake of the Google Fonts endpoints; no network)
 const fake = await startFake()
 after(() => fake.close())
+// a request to anything but this machine fails here, so no test in the file can depend on the network
+const realFetch = globalThis.fetch
+globalThis.fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input))
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
+    return Promise.reject(new Error(`a unit test reached the network: ${url}`))
+  return realFetch(input, init)
+}
+after(() => {
+  globalThis.fetch = realFetch
+})
 const slabOps = (look: Record<string, unknown>, extra: object = {}) => [
   { op: 'setFonts', fonts: [{ google: 'Roboto Slab', ...extra }] },
   { op: 'setLook', look: { ...look, headingFont: 'up:roboto-slab' } },

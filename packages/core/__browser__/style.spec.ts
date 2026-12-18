@@ -641,9 +641,14 @@ test("a field's control takes time to change its fill on focus", async () => {
         const fill = () => getComputedStyle(e).backgroundColor
         const out = [fill()]
         e.focus()
-        await new Promise(r => setTimeout(r, 400))
+        fill()
+        // the transition is held and set to a time, so a slow machine cannot move it between two reads
+        const tr = e.getAnimations().find(a => a.transitionProperty === 'background-color')
+        if (!tr) throw new Error('the fill does not transition')
+        tr.pause()
+        tr.currentTime = 400
         out.push(fill())
-        await new Promise(r => setTimeout(r, 1500))
+        tr.finish()
         out.push(fill())
         return JSON.stringify(out)
       })()`),
