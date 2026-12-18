@@ -42,8 +42,8 @@ import {
   checkSize,
   checkStyle,
   declsOf,
-  STATES,
 } from '../style/decl.ts'
+import { declPaths } from '../document/layers.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import {
@@ -68,6 +68,7 @@ import {
   type Tree,
   type Which,
 } from './common.ts'
+import { checkComposedQuery } from './query.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
@@ -414,6 +415,7 @@ export function checkTrees(
   checkAnimates(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
+  checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
     const authored = new Map<string, Node>()
@@ -907,12 +909,8 @@ export function styleBad(
     path: /^style(?:\.[A-Za-z0-9_]+|\[\d+\])*/.exec(p)?.[0] ?? 'style',
   }))
   // `opening` is the base layer's: the decl's own check does not know which layer it is in
-  const layers = [
-    ...STATES.filter(k => k !== 'base').map(k => [`style.${k}`, r.style?.[k]]),
-    ...(r.style?.when ?? []).map((x, i) => [`style.when[${i}].decl`, x.decl]),
-  ] as [string, Decl | undefined][]
-  for (const [path, d] of layers)
-    if (d?.transition?.opening)
+  for (const [path, d] of declPaths(r.style))
+    if (path !== 'style.base' && d.transition?.opening)
       out.push({
         message:
           'Its transition opening applies on the base layer only: move it to base.',
@@ -1564,16 +1562,7 @@ function checkTickStyle(
     (isObj(style.base) && style.base.appearance === 'none')
   const pick = p.input === 'select'
   const range = p.input === 'range'
-  const layers: [string, unknown][] = [
-    ...STATES.map(k => [`style.${k}`, style[k]] as [string, unknown]),
-    ...(Array.isArray(style.when) ? style.when : []).map(
-      (x, i) =>
-        [`style.when[${i}].decl`, isObj(x) ? x.decl : undefined] as [
-          string,
-          unknown,
-        ],
-    ),
-  ]
+  const layers: [string, unknown][] = declPaths(style as Style)
   const only = (k: string) =>
     k === 'appearance'
       ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
@@ -2092,16 +2081,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   checkPlacement(w, parent, say)
 }
 
-/** The layers of a style with their paths: the states, then each `when` layer's decl. */
-const styleLayers = (st: unknown): [string, unknown][] =>
-  isObj(st)
-    ? [
-        ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
-        ...(Array.isArray(st.when) ? st.when : []).map(
-          (x, i) => [`style.when[${i}].decl`, x?.decl] as [string, unknown],
-        ),
-      ]
-    : []
+/** The layers of a style with their paths: the states, then each `when`, `atWidth` and `has` entry's decl. */
+const styleLayers = (st: unknown): [string, unknown][] => declPaths(st as Style)
 
 /** A tip, a spotlight (in any layer) and a pattern that follows the pointer each draw in the node's `::after`, so a node takes one of them. */
 function checkAfterEffects(

@@ -245,6 +245,7 @@ export const DECL_SCHEMAS = {
   ),
   textFill: obj(textFillParts, ['from', 'to', 'angle']),
   fitWidth: bool,
+  queryWidth: { const: true },
   upper: bool,
   textAlign: word('textAlign'),
   order: num(-50, 50),

@@ -688,6 +688,83 @@ test('focusWithin is a style layer of every container and of no leaf, and takes 
   assert.ok(!('decl.button.focusWithin' in schema.$defs))
 })
 
+test('queryWidth, atWidth and has are in the schema of the kinds that take them, with their limits, and a bad entry fails at its path', () => {
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<string, { properties: { style: { properties: object } } }>
+  }
+  const keys = (kind: string) =>
+    Object.keys(schema.$defs[`kind.${kind}`]!.properties.style.properties)
+  for (const kind of [
+    'box',
+    'row',
+    'column',
+    'grid',
+    'form',
+    'text',
+    'button',
+  ]) {
+    assert.ok(keys(kind).includes('atWidth'), kind)
+    assert.ok(keys(kind).includes('has'), kind)
+  }
+  const base = (kind: string) =>
+    Object.keys(
+      (
+        schema.$defs[`decl.${kind}`] as unknown as {
+          properties: Record<string, unknown>
+        }
+      ).properties,
+    )
+  for (const kind of ['box', 'row', 'column', 'grid', 'form'])
+    assert.ok(base(kind).includes('queryWidth'), kind)
+  for (const kind of ['text', 'button', 'image'])
+    assert.ok(!base(kind).includes('queryWidth'), kind)
+  const ok = check(createRegistry())
+  const q = { kind: 'box', style: { base: { queryWidth: true } } }
+  assert.ok(ok(page(q)).ok)
+  assert.ok(
+    ok(
+      page({ kind: 'box', style: { base: { queryWidth: false } } }),
+    ).errors.some(e => e.instancePath === '/root/style/base/queryWidth'),
+  )
+  const at = (list: unknown) =>
+    ok(page({ kind: 'box', style: { atWidth: list } }))
+  assert.ok(at([{ min: 448, decl: { padding: 4 } }]).ok)
+  assert.ok(
+    at([{ min: 119 }]).errors.some(
+      e => e.instancePath === '/root/style/atWidth/0/min',
+    ),
+  )
+  assert.ok(
+    at([{ min: 2001 }]).errors.some(
+      e => e.instancePath === '/root/style/atWidth/0/min',
+    ),
+  )
+  assert.ok(
+    at([{ min: 448.5 }]).errors.some(
+      e => e.instancePath === '/root/style/atWidth/0/min',
+    ),
+  )
+  const five = Array(5).fill({ min: 300, decl: {} })
+  assert.ok(at(five).errors.some(e => e.instancePath === '/root/style/atWidth'))
+  assert.ok(
+    at([{ min: 300, decl: { padding: 'x' } }]).errors.some(
+      e => e.instancePath === '/root/style/atWidth/0/decl/padding',
+    ),
+  )
+  const has = (list: unknown) => ok(page({ kind: 'box', style: { has: list } }))
+  assert.ok(has([{ before: 'row', decl: { padding: [4, 12, 4, 8] } }]).ok)
+  assert.ok(
+    has([{ child: 5, decl: {} }]).errors.some(
+      e => e.instancePath === '/root/style/has/0/child',
+    ),
+  )
+  assert.ok(
+    has(Array(9).fill({ child: 'text', decl: {} })).errors.some(
+      e => e.instancePath === '/root/style/has',
+    ),
+  )
+})
+
 test('a field takes disabled, checked and value, and a disabled layer of paint and opacity only; no other kind has the layer', () => {
   const schema = authoringSchema(createRegistry()) as {
     $defs: Record<

@@ -545,6 +545,31 @@ function kindDef(kind: string, spec: KindSpec): Schema {
               properties: { decl },
             },
           },
+          // width layers that follow the nearest block above with `queryWidth`, and layers that follow the siblings and children of the block
+          atWidth: {
+            type: 'array',
+            maxItems: 4,
+            items: {
+              type: 'object',
+              properties: {
+                min: { type: 'integer', minimum: 120, maximum: 2000 },
+                decl,
+              },
+            },
+          },
+          has: {
+            type: 'array',
+            maxItems: 8,
+            items: {
+              type: 'object',
+              properties: {
+                child: str,
+                before: str,
+                after: str,
+                decl,
+              },
+            },
+          },
         },
       },
     },

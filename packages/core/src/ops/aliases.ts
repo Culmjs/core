@@ -95,12 +95,15 @@ function fixNode(n0: Node): Node {
   let style = s
   if (isObj(s)) {
     for (const [k, v] of Object.entries(s)) {
-      if (k === 'when' && Array.isArray(v)) {
+      if (
+        (k === 'when' || k === 'atWidth' || k === 'has') &&
+        Array.isArray(v)
+      ) {
         const w = v.map(x => {
           const f = isObj(x) ? fixLayer(x.decl, textual) : undefined
           return f === undefined ? x : { ...(x as object), decl: f }
         })
-        if (w.some((x, i) => x !== v[i])) style = { ...style, when: w }
+        if (w.some((x, i) => x !== v[i])) style = { ...style, [k]: w }
       } else {
         const f = fixLayer(v, textual)
         if (f !== undefined) style = { ...style, [k]: f }

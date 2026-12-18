@@ -1,8 +1,8 @@
 import { isObj } from './rules.ts'
-import type { Decl, Layout, Style } from './types.ts'
+import type { Decl, Layout, Style, StyleLayer } from './types.ts'
 
 /** Every style layer. Some apply to every kind; the rest need the kind to list them in `states`. */
-export const STATES: readonly Exclude<keyof Style, 'when'>[] = Object.freeze([
+export const STATES: readonly StyleLayer[] = Object.freeze([
   'base',
   'tablet',
   'md',
@@ -22,7 +22,7 @@ export const STATES: readonly Exclude<keyof Style, 'when'>[] = Object.freeze([
   'disabled',
 ] as const)
 
-/** Every declaration a style holds with its path: its layers, then the layers that react to a state. */
+/** Every declaration a style holds with its path: its layers, then the layers that react to a state, then the `atWidth` and `has` entries. */
 export const declPaths = (s: Style | undefined): [string, Decl][] =>
   isObj(s)
     ? [
@@ -34,10 +34,18 @@ export const declPaths = (s: Style | undefined): [string, Decl][] =>
             ? [[`style.when[${i}].decl`, x.decl as Decl] as [string, Decl]]
             : [],
         ),
+        ...(['atWidth', 'has'] as const).flatMap(k =>
+          (Array.isArray(s[k]) ? (s[k] as { decl?: unknown }[]) : []).flatMap(
+            (x, i) =>
+              isObj(x) && isObj(x.decl)
+                ? [[`style.${k}[${i}].decl`, x.decl as Decl] as [string, Decl]]
+                : [],
+          ),
+        ),
       ]
     : []
 
-/** Every declaration a style holds: its layers, then the layers that react to a state. */
+/** Every declaration a style holds: its layers, the layers that react to a state, and the `atWidth` and `has` entries. */
 export const declsOf = (s: Style | undefined): Decl[] =>
   declPaths(s).map(([, d]) => d)
 

@@ -556,6 +556,8 @@ export function nodeFonts(
     if (f) fonts.push(f)
   }
   for (const x of s?.when ?? []) if (x.decl.font) fonts.push(x.decl.font)
+  for (const x of [...(s?.atWidth ?? []), ...(s?.has ?? [])])
+    if (x.decl.font) fonts.push(x.decl.font)
   const ts =
     w.kind === 'text'
       ? doc.styles?.text.find(x => x.id === w.props?.textStyle)?.decl.font

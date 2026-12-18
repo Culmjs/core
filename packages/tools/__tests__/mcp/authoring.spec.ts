@@ -1050,3 +1050,79 @@ test('a compact layered style and explicit states merge, in either order; one la
   assert.equal(twice.error, true)
   assert.match(JSON.stringify(twice.json), /focus/)
 })
+
+const QW = { base: { queryWidth: true } }
+const QW_INNER = {
+  atWidth: [{ min: 448, decl: { direction: 'row', align: 'center' } }],
+  has: [{ child: 'text', decl: { padding: 2 } }],
+}
+const innerOf = async (store: Awaited<ReturnType<typeof connect>>['store']) => {
+  const head = (await store.head('s')) as unknown as { doc: SiteDocument }
+  const q = head.doc.pages[0]!.root.children?.[0]
+  return [q?.style, q?.children?.[0]?.style]
+}
+
+test('a compact insert keeps queryWidth, atWidth and has, and refuses an atWidth with no container above it', async () => {
+  const { call, store } = await connect([], true)
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'column',
+          id: 'q',
+          style: QW,
+          children: [
+            {
+              kind: 'column',
+              id: 'w',
+              style: QW_INNER,
+              children: [{ kind: 'text', id: 'tt', text: 'x' }],
+            },
+          ],
+        },
+      },
+    ],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  assert.equal(written.json.warning, undefined, written.json.warning)
+  assert.deepEqual(await innerOf(store), [QW, QW_INNER])
+  const orphan = await call('write', {
+    baseRevision: 1,
+    ops: [
+      { op: 'insert', node: { kind: 'column', id: 'lone', style: QW_INNER } },
+    ],
+  })
+  assert.equal(orphan.error, true)
+  assert.equal(
+    orphan.json.problems[0].message,
+    'Its atWidth has no block above it with queryWidth, so it never applies: set queryWidth on the block it should follow.',
+  )
+})
+
+test('JSX carries atWidth and has in states, reads them back, and a rewrite of the page keeps them', async () => {
+  const { call, store } = await connect()
+  const jsx =
+    '<Page path="/"><Column id="q" style={{ queryWidth: true }}><Column id="w" states={{ atWidth: [{ min: 448, decl: { direction: "row", align: "center" } }], has: [{ child: "text", decl: { padding: 2 } }] }}><Text id="tt" level="p">x</Text></Column></Column></Page>'
+  const written = await call('write', { baseRevision: 0, jsx })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  assert.deepEqual(await innerOf(store), [QW, QW_INNER])
+  const read = await call('read', { what: 'page', page: 'home', format: 'jsx' })
+  const text = String(read.json.jsx)
+  assert.match(text, /atWidth: \[/)
+  assert.match(text, /has: \[/)
+  const again = await call('write', {
+    baseRevision: 1,
+    jsx: `<Page path="/">${text}</Page>`,
+  })
+  assert.equal(again.error, false, JSON.stringify(again.json))
+  assert.deepEqual(await innerOf(store), [QW, QW_INNER])
+  // a list that is no list of objects is refused where states is
+  const bad = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    jsx: '<Page path="/"><Column id="q" states={{ atWidth: 5 }} /></Page>',
+  })
+  assert.equal(bad.error, true)
+  assert.match(JSON.stringify(bad.json), /states\.atWidth/)
+})

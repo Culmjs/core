@@ -28,6 +28,8 @@ const LAYERS: Record<string, string> = {
 export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
   k => !Object.values(LAYERS).includes(k),
 )
+/** The style keys that hold a list of entries, which `states` carries beside the layers: a state's `when`, a container's `atWidth` and a block's `has`. */
+export const STYLE_LISTS = ['when', 'atWidth', 'has']
 const EXTRAS = [
   'slot',
   'placement',
@@ -229,10 +231,10 @@ function attribute(
   } else if (name === 'states') {
     need(a, name, isObj(v), 'an object: {{ pressed: {...} }}')
     for (const [k, x] of Object.entries(v as Obj)) {
-      if (k === 'when')
+      if (STYLE_LISTS.includes(k))
         need(
           a,
-          'states.when',
+          `states.${k}`,
           Array.isArray(x) && x.every(isObj),
           'a list of objects',
         )
@@ -240,7 +242,7 @@ function attribute(
         need(a, `states.${k}`, isObj(x), 'an object')
       else
         throw new JsxError(
-          `states has no "${k}". It has: ${STATE_LAYERS.join(', ')}, when.`,
+          `states has no "${k}". It has: ${STATE_LAYERS.join(', ')}, ${STYLE_LISTS.join(', ')}.`,
           a.at,
         )
       w.layers[k] = x
@@ -470,7 +472,7 @@ export function emit(n: Node, ind = '', registry?: Registry): string {
   for (const [a, layer] of Object.entries(LAYERS))
     if (s[layer as 'base']) attrs.push(attr(a, s[layer as 'base']))
   const states: Obj = {}
-  for (const k of [...STATE_LAYERS, 'when'])
+  for (const k of [...STATE_LAYERS, ...STYLE_LISTS])
     if (s[k as 'open']) states[k] = s[k as 'open']
   if (Object.keys(states).length) attrs.push(attr('states', states))
   for (const k of EXTRAS) {

@@ -126,6 +126,7 @@ const WHERE: Record<string, string> = {
   checked: 'when checked',
   invalid: 'when invalid',
   when: 'in a state a `when` rule sets',
+  atWidth: 'in a container at a width an `atWidth` entry sets',
 }
 
 /** A native tick box's `input.border` is the browser box's edge colour: it is never written on the row, where the ring is, so it is no key of the ring. A drawn control's is written beside its border, and is one. */
@@ -158,6 +159,11 @@ function layersOf(
       when.forEach((w, i) => {
         if (isObj(w) && isObj(w.decl))
           layer(name, `style.when[${i}].decl`, w.decl)
+      })
+      // the container queries are written in the same slot, after the `when` rules
+      ;(Array.isArray(style.atWidth) ? style.atWidth : []).forEach((w, i) => {
+        if (isObj(w) && isObj(w.decl))
+          layer('atWidth', `style.atWidth[${i}].decl`, w.decl)
       })
     } else if (isObj(style[name]))
       layer(name, `style.${name}`, style[name] as Decl)

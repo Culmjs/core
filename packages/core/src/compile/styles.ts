@@ -179,6 +179,35 @@ function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
   )
 }
 
+/** A node counts as a neighbour of its kind unless its base layer hides it: `display:none` draws nothing, so nothing is made of it. */
+const counts = (x: Node, kind: string) =>
+  x.kind === kind && !x.style?.base?.hidden
+
+/** The style with each `has` entry that matches this block's place in the tree merged over its base layer, in order, so a later entry wins. */
+function withHas(
+  st: NonNullable<Node['style']>,
+  w: Node,
+  p: Node | null,
+): NonNullable<Node['style']> {
+  if (!st.has?.length) return st
+  const sibs = p?.children ?? []
+  const at = sibs.indexOf(w)
+  const base = st.has.reduce<Decl>(
+    (d, h) =>
+      (
+        h.child !== undefined
+          ? w.children?.some(c => counts(c, h.child!))
+          : h.before !== undefined
+            ? sibs.slice(0, Math.max(at, 0)).some(c => counts(c, h.before!))
+            : at >= 0 && sibs.slice(at + 1).some(c => counts(c, h.after!))
+      )
+        ? { ...d, ...h.decl }
+        : d,
+    st.base ?? {},
+  )
+  return { ...st, base }
+}
+
 export function prepareStyles(
   t: Node,
   ctx: {
@@ -331,7 +360,7 @@ export function prepareStyles(
     const checked =
       checkStyle(w.kind, withTextStyle(w, textStyles), siteStyles, ctx.kinds)
         .style ?? {}
-    const st = (rtl ? mirrorStyle(checked) : checked) ?? {}
+    const st = withHas((rtl ? mirrorStyle(checked) : checked) ?? {}, w, p)
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
       boxes.set(w.id, phoneBoxes(w))
@@ -891,6 +920,42 @@ export function prepareStyles(
         ]
       })
     const whens = whenRules(keysOf, true)
+    // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport. A layer that sets part of a transform restates the parts it inherits from base.
+    const atRules = (
+      keys: readonly (keyof Decl)[],
+      on?: 'mark',
+    ): { min: number; css: string; on?: 'summary' | 'mark' }[] =>
+      (Array.isArray(st.atWidth) ? st.atWidth : []).flatMap(x => {
+        const d = pick(x.decl, keys)
+        delete d.z
+        delete d.hidden
+        if (TF.some(k => d[k] !== undefined))
+          Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
+        let css = declCss(d, declStyle, true)
+        if (ownList(d) && holds) css = holds(css)
+        // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
+        if (props.input === 'switch' && d.input?.height !== undefined)
+          css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
+        const sum =
+          w.kind === 'details' && !on
+            ? declCss(pick(x.decl, ['summary']), declStyle, true)
+            : ''
+        return [
+          ...(css ? [{ min: x.min, css, ...(on && { on }) }] : []),
+          ...(sum ? [{ min: x.min, css: sum, on: 'summary' as const }] : []),
+        ]
+      })
+    const atFn = (list: ReturnType<typeof atRules>) =>
+      list.length
+        ? (cls: string) =>
+            list
+              .map(
+                x =>
+                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}}`,
+              )
+              .join('')
+        : undefined
+    const ats = atRules(keysOf)
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
       return own.length
@@ -1168,9 +1233,14 @@ export function prepareStyles(
             .join('')
       : undefined
     const extra: Extra | undefined =
-      ownAll || whens.length || st.dark?.hidden || hold || backdrop
+      ownAll ||
+      whens.length ||
+      ats.length ||
+      st.dark?.hidden ||
+      hold ||
+      backdrop
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}`,
             dark: !!st.dark?.hidden,
             restoresInline: whens.some(
               x => x.late && x.css === 'display:inline',
@@ -1183,9 +1253,11 @@ export function prepareStyles(
                     (backdrop?.(cls) ?? '')
                 : undefined,
             when:
-              openCss || whenFn(whens, false)
+              openCss || whenFn(whens, false) || ats.length
                 ? (cls: string) =>
-                    (whenFn(whens, false)?.(cls) ?? '') + (openCss?.(cls) ?? '')
+                    (whenFn(whens, false)?.(cls) ?? '') +
+                    (openCss?.(cls) ?? '') +
+                    (atFn(ats)?.(cls) ?? '')
                 : undefined,
             show: whenFn(whens, true),
           }
@@ -1341,6 +1413,7 @@ export function prepareStyles(
       }
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
+      const ca = atRules(ctlKeys)
       add(
         `${w.id}:control`,
         drawn
@@ -1355,8 +1428,12 @@ export function prepareStyles(
                 : 'field-range'
               : 'field-control',
         control,
-        cw.length
-          ? { key: JSON.stringify(cw), when: whenFn(cw, false) }
+        cw.length || ca.length
+          ? {
+              key: ca.length ? JSON.stringify([cw, ca]) : JSON.stringify(cw),
+              when: (cls: string) =>
+                (whenFn(cw, false)?.(cls) ?? '') + (atFn(ca)?.(cls) ?? ''),
+            }
           : undefined,
       )
       if (icon) {
@@ -1396,6 +1473,7 @@ export function prepareStyles(
           ...x,
           on: 'mark' as const,
         }))
+        const ma = atRules(['mark'], 'mark')
         // the thumb slides with the node's transition, only where the visitor has not asked for less motion: the page's own reduced-motion rule matches `*`, which is never a pseudo-element
         const slide = isSwitch ? st.base?.transition : undefined
         add(
@@ -1406,10 +1484,17 @@ export function prepareStyles(
               ? 'field-dot'
               : 'field-mark',
           mark,
-          mw.length || slide
+          mw.length || ma.length || slide
             ? {
-                key: JSON.stringify([mw, slide]),
-                when: mw.length ? whenFn(mw, false) : undefined,
+                key: ma.length
+                  ? JSON.stringify([mw, slide, ma])
+                  : JSON.stringify([mw, slide]),
+                when:
+                  mw.length || ma.length
+                    ? (cls: string) =>
+                        (whenFn(mw, false)?.(cls) ?? '') +
+                        (atFn(ma)?.(cls) ?? '')
+                    : undefined,
                 base: slide
                   ? (cls: string) =>
                       `@media (prefers-reduced-motion: no-preference){.${cls}::before{${declCss({ transition: slide }, declStyle).replace(/transition-property:[^;]*/, `transition-property:${slide.what === 'all' ? 'all' : 'margin-inline-start,background-color'}`)}}}`

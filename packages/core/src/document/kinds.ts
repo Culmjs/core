@@ -87,8 +87,8 @@ export const STYLE_GROUPS: Record<
   TYPE_MORE: ['fluidSize', 'textColumns', 'clampLines', 'balance'],
   // Lettering effects, for a text and a button only (not for the containers that hold TYPE_MORE).
   TEXT_FX: ['textStroke', 'textFill', 'fitWidth'],
-  // Surface effects, for the layout containers only.
-  BOX_FX: ['grain', 'pulse', 'reveal', 'side', 'spotlight'],
+  // Surface effects, for the layout containers only; `queryWidth` makes the container the blocks inside ask about with `atWidth`.
+  BOX_FX: ['grain', 'pulse', 'reveal', 'side', 'spotlight', 'queryWidth'],
   POSITION: ['position', 'inset', 'z'],
   TRANSFORM: ['move', 'rotate', 'scale', 'skew', 'flip', 'origin'],
   EFFECTS: [
@@ -720,7 +720,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       formId: { type: 'text', maxLength: 60 },
     },
-    styles: [...LAYOUT, ...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
+    styles: [
+      ...LAYOUT,
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      'queryWidth',
+    ],
     bindable: [],
     label: 'Form',
     icon: 'mail',

@@ -12,7 +12,10 @@ import {
   type KindSpec,
   type SiteShadowValue,
   type SiteStyles,
+  type AtWidth,
+  type Has,
   type Style,
+  type StyleLayer,
   type When,
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
@@ -1049,6 +1052,13 @@ export const PROPS = {
   },
   // The size itself (a share of the parent's width, from the number of characters) is written by compile.ts, which knows the words.
   fitWidth: flag('white-space:nowrap'),
+  // The named container the `atWidth` rules of the blocks inside ask about; it is the same name for every block, so the nearest one above is the one asked.
+  queryWidth: {
+    forms: 'true',
+    example: true,
+    check: (v: unknown) => (v === true ? true : undefined),
+    css: () => 'container:s-q/inline-size',
+  },
   upper: flag('text-transform:uppercase'),
   textAlign: map('text-align', {
     start: 'start',
@@ -1765,7 +1775,7 @@ export function escapeCss(s: string): string {
 
 /** The layers an `outline` may sit in: at rest it would imitate focus, and in a later layer it can only hide it. */
 const FOCUS_LAYERS = ['style.focus', 'style.darkFocus']
-const UNIVERSAL: readonly Exclude<keyof Style, 'when'>[] = [
+const UNIVERSAL: readonly StyleLayer[] = [
   'base',
   'tablet',
   'md',
@@ -1780,7 +1790,15 @@ const UNIVERSAL: readonly Exclude<keyof Style, 'when'>[] = [
 const BAND_WHAT: Partial<Record<keyof Decl, string>> = {
   z: 'stack a block',
   clampLines: 'clamp lines',
+  hidden: 'hide or show a block',
 }
+/** The decls an `atWidth` or a `has` entry refuses: what `md` and `sm` refuse, and `hidden`, which a width layer of a container or a sibling cannot answer for the layouts (`hidden` is written beside the layout's own display). */
+const ENTRY_REFUSED: readonly (keyof Decl)[] = [...BAND_REFUSED, 'hidden']
+/** The most entries of `atWidth` and of `has`. */
+export const MAX_AT_WIDTH = 4
+export const MAX_HAS = 8
+/** The widest and narrowest container width an `atWidth` entry asks about, in whole px. */
+export const AT_WIDTH_RANGE = [120, 2000] as const
 
 /** Names every site style a clean declaration points at that `styles` does not have. */
 export function missingRefs(
@@ -1809,6 +1827,8 @@ export function missingRefs(
     else walk(v, k)
   return out
 }
+
+const HAS_KEYS = ['child', 'before', 'after'] as const
 
 /** A state's name or value: lower case, digits and dashes, so nothing typed can reach an attribute or selector. */
 export const STATE_NAME = /^[a-z0-9-]{1,32}$/
@@ -1840,7 +1860,12 @@ export function checkStyle(
   if (!spec) return { problems: [`${kind} is not a known kind`] }
   const allowed = new Set<string>(spec.styles)
   for (const key of Object.keys(s))
-    if (key !== 'when' && !(STATES as readonly string[]).includes(key))
+    if (
+      key !== 'when' &&
+      key !== 'atWidth' &&
+      key !== 'has' &&
+      !(STATES as readonly string[]).includes(key)
+    )
       problems.push(`style.${key} is not a style state`)
   const BASE_ONLY = new Set([
     'appearance',
@@ -1851,6 +1876,7 @@ export function checkStyle(
     'side',
     'fitWidth',
     'unitHover',
+    'queryWidth',
   ])
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
@@ -1897,6 +1923,13 @@ export function checkStyle(
       )
         problems.push(
           `${label}.${k} is not allowed: the ${label.slice(6)} layer cannot ${BAND_WHAT[k as keyof Decl]} in a band of widths; set ${k} in style.base, style.tablet or style.phone`,
+        )
+      else if (
+        /^style\.(atWidth|has)\[/.test(label) &&
+        ENTRY_REFUSED.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: this layer cannot ${BAND_WHAT[k as keyof Decl]}; set ${k} in style.base, style.tablet or style.phone`,
         )
       else if (
         label === 'style.disabled' &&
@@ -1978,6 +2011,66 @@ export function checkStyle(
         })
       })
       style.when = when
+    }
+  }
+  if (s.atWidth !== undefined) {
+    if (!Array.isArray(s.atWidth) || s.atWidth.length > MAX_AT_WIDTH)
+      problems.push(
+        `style.atWidth must be a list of at most ${MAX_AT_WIDTH} layers`,
+      )
+    else {
+      const list: AtWidth[] = []
+      s.atWidth.forEach((w, i) => {
+        const label = `style.atWidth[${i}]`
+        if (
+          !isObj(w) ||
+          Object.keys(w).some(k => k !== 'min' && k !== 'decl') ||
+          !Number.isInteger(w.min) ||
+          (w.min as number) < AT_WIDTH_RANGE[0] ||
+          (w.min as number) > AT_WIDTH_RANGE[1] ||
+          !isObj(w.decl)
+        )
+          return void problems.push(
+            `${label} is not a width from ${AT_WIDTH_RANGE[0]} to ${AT_WIDTH_RANGE[1]} px and a style`,
+          )
+        list.push({
+          min: w.min as number,
+          decl: layer(`${label}.decl`, w.decl),
+        })
+      })
+      style.atWidth = list
+    }
+  }
+  if (s.has !== undefined) {
+    if (!Array.isArray(s.has) || s.has.length > MAX_HAS)
+      problems.push(`style.has must be a list of at most ${MAX_HAS} layers`)
+    else {
+      const list: Has[] = []
+      s.has.forEach((w, i) => {
+        const label = `style.has[${i}]`
+        const on = isObj(w) ? HAS_KEYS.filter(k => Object.hasOwn(w, k)) : []
+        if (
+          !isObj(w) ||
+          on.length !== 1 ||
+          Object.keys(w).some(k => k !== 'decl' && k !== on[0]) ||
+          typeof w[on[0]!] !== 'string' ||
+          w[on[0]!] === '' ||
+          !isObj(w.decl)
+        )
+          return void problems.push(
+            `${label} is not one of child, before or after naming a kind, and a style`,
+          )
+        const name = w[on[0]!] as string
+        if (!kindSpec(name as Kind, extraKinds))
+          return void problems.push(
+            `${label} names a kind this site does not have`,
+          )
+        list.push({
+          [on[0]!]: name,
+          decl: layer(`${label}.decl`, w.decl),
+        } as unknown as Has)
+      })
+      style.has = list
     }
   }
   return problems.length ? { problems } : { style, problems }

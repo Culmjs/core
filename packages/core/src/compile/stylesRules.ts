@@ -571,7 +571,7 @@ export const mirrorStyle = (s: Node['style']): Node['style'] =>
   Object.fromEntries(
     Object.entries(s).map(([k, v]) => [
       k,
-      k === 'when' && Array.isArray(v)
+      (k === 'when' || k === 'atWidth' || k === 'has') && Array.isArray(v)
         ? v.map(x => ({ ...x, decl: mirror(x.decl) }))
         : typeof v === 'object'
           ? mirror(v as Decl)

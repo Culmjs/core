@@ -46,6 +46,8 @@ const setsLayer = (o: unknown) =>
     (isObj(o.props) && o.props.closedby !== undefined))
 
 type Say = (message: string, path: string) => void
+/** `parent` is the node's parent in the tree judged, or null at the root. */
+type Visit = (w: Node, spec: KindSpec, say: Say, parent: Node | null) => void
 
 /**
  * Judges what a node of the style compile applies: a tree of a page, header or footer, with every instance unrolled (master, looks, `set`, overrides)
@@ -59,7 +61,7 @@ export function judge(
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
   sets: (o: unknown) => boolean,
-  visit: (w: Node, spec: KindSpec, say: Say) => void,
+  visit: Visit,
 ): void {
   const memo = new Map<Tree, boolean>()
   const compNeeds = (comp: Component | undefined) =>
@@ -98,13 +100,17 @@ export function judge(
     }
     const before = c.out.length
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
-    walk(tree, w => {
+    walk(tree, (w, parent) => {
       const spec = specOf(c, w.kind)
       if (!spec) return
-      visit(w, spec, (message, path) =>
-        tree === t.root
-          ? add(c, w, message, path)
-          : addComposed(c, t, authored, tree, w, message, path),
+      visit(
+        w,
+        spec,
+        (message, path) =>
+          tree === t.root
+            ? add(c, w, message, path)
+            : addComposed(c, t, authored, tree, w, message, path),
+        parent,
       )
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)

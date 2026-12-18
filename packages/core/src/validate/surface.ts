@@ -415,7 +415,9 @@ export function surfaceProblems(
     let cursor = p.track !== undefined
     if (isObj(w.style))
       for (const [layer, v] of Object.entries(w.style))
-        for (const decl of layer === 'when'
+        for (const decl of layer === 'when' ||
+        layer === 'atWidth' ||
+        layer === 'has'
           ? objects(v).map(x => x.decl)
           : [v]) {
           if (followsPointer(decl)) cursor = true

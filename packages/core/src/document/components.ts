@@ -75,7 +75,7 @@ export function runChange(
   return { props: { runs: copy } }
 }
 
-/** Lays an override (an instance's, or a look's patch) onto a part: props merge, `hide` merges, style layers merge by layer and `when` layers are appended. Words set by it are the owner's. */
+/** Lays an override (an instance's, or a look's patch) onto a part: props merge, `hide` merges, style layers merge by layer and the `when`, `atWidth` and `has` lists are appended. Words set by it are the owner's. */
 export function applyOverride(w: Node, o: Override) {
   if (o.props) w.props = { ...w.props, ...structuredClone(o.props) }
   // Words the owner set on a use are the owner's, whatever the master's text was.
@@ -90,7 +90,7 @@ export function applyOverride(w: Node, o: Override) {
     const style = (w.style ??= {}) as Record<string, object>
     for (const [layer, decl] of Object.entries(structuredClone(o.style))) {
       if (UNSAFE_FIELDS.includes(layer)) continue
-      if (layer === 'when') {
+      if (layer === 'when' || layer === 'atWidth' || layer === 'has') {
         const prev = Array.isArray(style[layer])
           ? (style[layer] as unknown[])
           : []

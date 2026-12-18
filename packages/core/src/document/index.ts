@@ -144,4 +144,6 @@ export type {
   TriggerDo,
   TriggerEvent,
   When,
+  AtWidth,
+  Has,
 } from './types.ts'

@@ -340,6 +340,8 @@ export type Decl = Partial<{
   }
   // Text and button only. One line that scales to the width of its parent (CSS only, a close estimate from the number of characters).
   fitWidth: boolean
+  // Box, row, column, grid, free and form, base layer only. The block becomes a width container that the blocks inside it ask about with `atWidth` (a named inline-size container, `s-q`). It needs a width that does not come from its content.
+  queryWidth: true
   // Containers only (box, row, column, grid, free). `grain`: a fine noise over the fill (0 to 1).
   grain: number
   // Containers only. A looping pulse of `ms` (600 to 4000): `ping`, a halo in the block's text colour that grows and fades; `beat`, a swell. CSS only; still for reduced motion.
@@ -494,8 +496,21 @@ export type Trigger = { on: TriggerEvent; do: TriggerDo }
 /** A layer that applies while a state held by this block or an ancestor has the value `is`. */
 export type When = { state: string; is: string; decl: Decl }
 
+/** A layer that applies while the nearest block above with `queryWidth` is at least `min` px wide (120 to 2000, a whole number). Later entries win. */
+export type AtWidth = { min: number; decl: Decl }
+/** A layer that applies while this block has, in the tree, a direct child (`child`), an earlier sibling (`before`) or a later sibling (`after`) of that kind; a node hidden on its base layer does not count. Merged over the base layer when compiled. */
+export type Has = (
+  | { child: string; before?: never; after?: never }
+  | { before: string; child?: never; after?: never }
+  | { after: string; child?: never; before?: never }
+) & { decl: Decl }
+
 export type Style = {
   when?: When[]
+  /** 1 to 4 width layers that follow the nearest block above with `queryWidth`, after the state layers and before `tablet`. */
+  atWidth?: AtWidth[]
+  /** 1 to 8 layers that follow this block's siblings and children, merged over `base`. */
+  has?: Has[]
   base?: Decl
   tablet?: Decl
   /** Up to 767 px (Tailwind's `md:` starts at 768), after `tablet`. Every decl but `z` and `clampLines`. */
@@ -521,8 +536,8 @@ export type Style = {
   disabled?: Decl
 }
 
-/** The named layers of a style: everything but `when`. */
-export type StyleLayer = Exclude<keyof Style, 'when'>
+/** The named layers of a style: everything but the lists (`when`, `atWidth` and `has`). */
+export type StyleLayer = Exclude<keyof Style, 'when' | 'atWidth' | 'has'>
 
 export type Box = { x: number; y: number; w: number; h: number; z: number }
 export type FreeSlot = Box & { tablet?: Box; phone?: Box }

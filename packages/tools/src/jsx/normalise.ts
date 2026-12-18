@@ -1145,10 +1145,11 @@ export function normalise(wants: Want[], c: Cx): void {
       const d = w.layers[L]
       if (isObj(d)) w.layers[L] = layer(w, c, L, d, say)
     }
-    if (Array.isArray(w.layers.when))
-      w.layers.when = (w.layers.when as Obj[]).map(e =>
-        isObj(e.decl) ? { ...e, decl: layer(w, c, 'when', e.decl, say) } : e,
-      )
+    for (const k of ['when', 'atWidth', 'has'])
+      if (Array.isArray(w.layers[k]))
+        w.layers[k] = (w.layers[k] as Obj[]).map(e =>
+          isObj(e.decl) ? { ...e, decl: layer(w, c, k, e.decl, say) } : e,
+        )
     // marks inside a Text
     const spec = kindDef(w.kind, c.registry)
     if (spec)

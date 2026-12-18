@@ -186,7 +186,7 @@ function* sizesOf(
   if (num(max)) yield { size: max, path: `${at}.fluidSize.max` }
 }
 
-/** The `size` and `fluidSize.min` of a node's style layers (including `when`) and of the styles of its runs; `path` is relative to the node. */
+/** The `size` and `fluidSize.min` of a node's style layers (including `when`, `atWidth` and `has`) and of the styles of its runs; `path` is relative to the node. */
 export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
   const style: Record<string, unknown> = isObj(n.style) ? n.style : {}
   const decls: [string, unknown][] = [
@@ -197,6 +197,15 @@ export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
           string,
           unknown,
         ],
+    ),
+    ...(['atWidth', 'has'] as const).flatMap(k =>
+      arr(style[k]).map(
+        (w, i) =>
+          [`style.${k}.${i}.decl`, isObj(w) ? w.decl : undefined] as [
+            string,
+            unknown,
+          ],
+      ),
     ),
     ...arr(isObj(n.props) ? n.props.runs : undefined).map(
       (r, i) =>
@@ -210,7 +219,7 @@ export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
 }
 
 /**
- * Every text size of the document: `size` and the `min` of a `fluidSize` in a node's style layers (including `when`), in the
+ * Every text size of the document: `size` and the `min` of a `fluidSize` in a node's style layers (including `when`, `atWidth` and `has`), in the
  * styles of the runs in its `runs` prop, and in a named text style. A node's `path` is relative to the node.
  */
 export function* textSizes(

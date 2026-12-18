@@ -591,7 +591,8 @@ function layersOf(style: unknown): Record<string, unknown> | undefined {
     const d = style[k]
     if (isObj(d) && Object.keys(d).length) out[k] = d
   }
-  if (Array.isArray(style.when) && style.when.length) out.when = style.when
+  for (const k of ['when', 'atWidth', 'has'])
+    if (Array.isArray(style[k]) && style[k].length) out[k] = style[k]
   return Object.keys(out).length ? out : undefined
 }
 
