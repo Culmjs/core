@@ -1536,10 +1536,11 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
     key: keyof typeof PROPS,
     base: unknown,
     open: unknown,
+    more: object = {},
   ) => {
     const spec = KINDS[kind as keyof typeof KINDS]
     const style = {
-      base: { hidden: true, [key]: base, transition: OPEN },
+      base: { hidden: true, [key]: base, transition: OPEN, ...more },
       when: showWhen({ [key]: open }),
     }
     // a style the save check refuses never reaches the plan
@@ -1548,7 +1549,7 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
     const css = written(
       n('d', kind, { props, style, state: STATE, children: [] }),
     )
-    const what = `${kind}.${key}=${JSON.stringify(base)}`
+    const what = `${kind}.${key}=${JSON.stringify(base)}${JSON.stringify(props)}${JSON.stringify(more)}`
     tried.push(what)
     if (p.plays)
       assert.ok(
@@ -1573,6 +1574,23 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
       check(kind, {}, key, ex, ex)
       // a switch: off in base, on in the open look
       if (typeof ex === 'boolean') check(kind, {}, key, false, true)
+      // a tick field in each of its forms: native, drawn (appearance none) and a switch, which is always drawn
+      if (kind === 'field')
+        for (const [props, more] of [
+          [{ input: 'checkbox' }, {}],
+          [{ input: 'checkbox' }, { appearance: 'none' }],
+          [{ input: 'radio', options: [{ value: 'a', label: 'A' }] }, {}],
+          [
+            { input: 'radio', options: [{ value: 'a', label: 'A' }] },
+            { appearance: 'none' },
+          ],
+          [{ input: 'switch' }, {}],
+        ] as [object, object][]) {
+          if (key === 'appearance') continue
+          check(kind, props, key, ex, ex, more)
+          if (typeof ex === 'boolean')
+            check(kind, props, key, false, true, more)
+        }
     }
   assert.ok(tried.length > 200, String(tried.length))
   // a layer, once: the open look and the base share each key, and the hold is the overlay one
@@ -1613,6 +1631,37 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
   }
   // one that has an off value is counted
   assert.equal(check('column', {}, 'italic', false, true), true)
+})
+
+test("the plan of a tick field counts the paint keys as the label's only when the control is native: a drawn checkbox or radio and a switch leave them to the control", () => {
+  const plan = (props: object, base: object, key = 'bg') =>
+    openingPlan(
+      'field',
+      props,
+      {
+        base: { hidden: true, [key]: 'brand', transition: OPEN, ...base },
+        when: showWhen({ [key]: 'ink' }),
+      } as never,
+      KINDS.field.styles,
+      false,
+    )
+  const NOTHING = { plays: false, why: 'nothing' }
+  const radio = { input: 'radio', options: [{ value: 'a', label: 'A' }] }
+  for (const props of [{ input: 'checkbox' }, radio]) {
+    assert.equal(plan(props, {}).plays, true, JSON.stringify(props))
+    assert.deepEqual(
+      plan(props, { appearance: 'none' }),
+      NOTHING,
+      JSON.stringify(props),
+    )
+  }
+  assert.deepEqual(plan({ input: 'switch' }, {}), NOTHING)
+  assert.deepEqual(plan({}, {}), NOTHING)
+  // the keys the row keeps are the row's in every form; mark and appearance are never the label's
+  for (const props of [{ input: 'checkbox' }, { input: 'switch' }]) {
+    assert.equal(plan(props, { appearance: 'none' }, 'opacity').plays, true)
+    assert.deepEqual(plan(props, { appearance: 'none' }, 'mark'), NOTHING)
+  }
 })
 
 test('a field whose open look changes only padding is refused under centreMaxWidth by every entry point, as compile writes nothing for it', () => {

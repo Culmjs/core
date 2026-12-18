@@ -1537,3 +1537,125 @@ test('compile never drops a style because the guard refuses it', () => {
   assert.ok(css.includes(`.${k}{`) && css.includes('padding:8px'), css)
   assert.ok(css.includes(`.${k}:where(:focus-visible){outline:none}`), css)
 })
+
+// ---- a tick control that is drawn (Task 1.5)
+
+const DRAWN = { appearance: 'none' as const }
+/** A tick field in the three forms: a checkbox or radio with appearance none, and a switch (always drawn). */
+const drawnTick = (input: 'checkbox' | 'radio' | 'switch', style: object) =>
+  tick(
+    {
+      ...style,
+      base: {
+        ...(input === 'switch' ? {} : DRAWN),
+        ...((style as { base?: object }).base ?? {}),
+      },
+    },
+    input,
+  )
+const verdict = (w: Node) =>
+  validateSite(pageOf(w), reg).map(p => [p.nodeId, p.path, p.message])
+
+test("a drawn tick control's focus ring sits on the control, so the guard's verdicts are as for any field: the mark passes in light and dark, and a later layer that sets the ring takes it", () => {
+  for (const input of ['checkbox', 'radio', 'switch'] as const) {
+    // the ring in light, and a ring of its own in dark
+    assert.deepEqual(verdict(drawnTick(input, { focus: ringed })), [], input)
+    assert.deepEqual(
+      verdict(drawnTick(input, { focus: ringed, darkFocus: ringed })),
+      [],
+      input,
+    )
+    // the border form of the mark
+    assert.deepEqual(verdict(drawnTick(input, { focus: edge })), [], input)
+    // the note's own example sets only bg and mark in checked: accepted
+    assert.deepEqual(
+      verdict(
+        drawnTick(input, {
+          focus: ringed,
+          checked: { bg: 'brand', mark: { color: 'bg' } },
+        }),
+      ),
+      [],
+      input,
+    )
+    // a checked layer is written after focus, so a shadow there takes the ring
+    assert.deepEqual(
+      verdict(drawnTick(input, { focus: ringed, checked: { shadow: 'soft' } })),
+      [
+        [
+          'go',
+          'style.checked.shadow',
+          'Its style.checked.shadow replaces the focus ring when checked, and the focus outline is removed, so keyboard focus has no mark there; draw the focus mark with a border in style.focus that style.checked leaves alone, or keep the outline.',
+        ],
+      ],
+      input,
+    )
+    assert.deepEqual(
+      verdict(
+        drawnTick(input, { focus: edge, checked: { border: BORDER } }),
+      ).map(x => x[1]),
+      ['style.checked.border'],
+      input,
+    )
+    // a mark and a colour of the mark are no ring
+    assert.deepEqual(
+      verdict(
+        drawnTick(input, {
+          focus: ringed,
+          checked: { mark: { color: 'ink', size: 9 }, bg: 'ink' },
+          dark: { mark: { color: 'bg' }, bg: 'ink' },
+        }),
+      ),
+      [],
+      input,
+    )
+  }
+})
+
+test("input.border on a tick control: a native box's edge colour is the browser's and never takes the row's ring; a drawn control's border-color is written where the ring is, and does", () => {
+  const key = (
+    style: object,
+    input: 'checkbox' | 'radio' | 'switch',
+    drawn: boolean,
+  ) =>
+    verdict(
+      tick({ ...style, base: drawn && input !== 'switch' ? DRAWN : {} }, input),
+    ).map(x => x[1])
+  const dark = { focus: edge, dark: { input: { border: 'line' } } }
+  for (const input of ['checkbox', 'radio'] as const) {
+    // native: the border ring is on the row, input.border on the box
+    assert.deepEqual(key(dark, input, false), [], `${input} native`)
+    assert.deepEqual(
+      key(dark, input, true),
+      ['style.dark.input.border'],
+      `${input} drawn`,
+    )
+  }
+  assert.deepEqual(
+    key(dark, 'switch', false),
+    ['style.dark.input.border'],
+    'switch',
+  )
+  // a clear input.border cannot clear the row's border, and does clear a drawn control's
+  const clearIt = { focus: { ...edge, input: { border: '#00000000' } } }
+  assert.deepEqual(key(clearIt, 'checkbox', false), [], 'native')
+  assert.deepEqual(
+    key(clearIt, 'checkbox', true),
+    ['style.focus.border'],
+    'drawn',
+  )
+  // another key of input takes no ring on a drawn control either
+  assert.deepEqual(
+    key(
+      { focus: edge, dark: { input: { bg: 'bg', radius: 3 } } },
+      'checkbox',
+      true,
+    ),
+    [],
+  )
+  // a text field is as it was
+  assert.deepEqual(
+    refused({ focus: edge, dark: { input: { border: 'line' } } }, 'field'),
+    [['go', 'style.dark.input.border']],
+  )
+})

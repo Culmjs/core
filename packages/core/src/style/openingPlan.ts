@@ -20,23 +20,39 @@ export const FIELD_INPUT = [
   'padding',
 ] as const
 
+/** Whether a field is a tick control (checkbox, radio or switch) and how it is drawn: the browser's own box, or from its own style (a switch always, a checkbox or radio with `appearance: none` on its base layer). */
+export const tickOf = (
+  props: unknown,
+  style: Style | undefined,
+): { tick: boolean; drawn: boolean } => {
+  const input = isObj(props) ? props.input : undefined
+  const tick = input === 'checkbox' || input === 'radio' || input === 'switch'
+  return {
+    tick,
+    drawn: input === 'switch' || (tick && style?.base?.appearance === 'none'),
+  }
+}
+
 /**
- * The style keys of a field's label, the element `hidden` hides: its own, but for the control's (a tick box's or radio group's wrapper takes them all).
- * Under `centreMaxWidth` the input's sizing keys belong to the control too.
+ * The style keys of a field's label, the element `hidden` hides: its own, but for the control's (a tick box's or radio group's wrapper takes them all, bar the paint of a drawn one).
+ * Under `centreMaxWidth` the input's sizing keys belong to the control too. `appearance` and `mark` are the control's and its pseudo-element's, never the label's.
  */
 export const labelKeys = (
   props: unknown,
   centre: boolean | undefined,
+  style?: Style,
 ): (keyof Decl)[] => {
-  const input = isObj(props) ? props.input : undefined
-  const ticked = input === 'checkbox' || input === 'radio'
+  const { tick, drawn } = tickOf(props, style)
   return KINDS.field.styles.filter(
     k =>
       k !== 'input' &&
       k !== 'outline' &&
-      (ticked ||
-        (!STYLE_GROUPS.PAINT.includes(k) &&
-          !(centre && FIELD_INPUT.some(f => f === k)))),
+      k !== 'appearance' &&
+      k !== 'mark' &&
+      (tick
+        ? !(drawn && STYLE_GROUPS.PAINT.includes(k))
+        : !STYLE_GROUPS.PAINT.includes(k) &&
+          !(centre && FIELD_INPUT.some(f => f === k))),
   )
 }
 
@@ -86,7 +102,7 @@ export function openingPlan(
     isObj(props) &&
     typeof props.layer === 'string' &&
     LAYERS.includes(props.layer)
-  const keys = kind === 'field' ? labelKeys(props, centre) : styles
+  const keys = kind === 'field' ? labelKeys(props, centre, style) : styles
   const whens = keys.includes('hidden')
     ? (Array.isArray(style?.when) ? style.when : []).flatMap((x, i) =>
         isObj(x) && isObj(x.decl) && x.decl.hidden !== undefined

@@ -222,6 +222,7 @@ export function postNameProblems(
       any ||=
         w.props?.input === 'checkbox' ||
         w.props?.input === 'radio' ||
+        w.props?.input === 'switch' ||
         w.props?.post !== undefined ||
         (w.kind === 'instance' && tick([w.overrides, w.set]))
     })

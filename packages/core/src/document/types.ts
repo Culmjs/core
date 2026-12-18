@@ -423,8 +423,19 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
-  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px). The field's other styles stay on its label.
-  input: { bg?: Color; color?: Color; border?: Color; radius?: number }
+  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio or switch also takes its size, in whole px from 8 to 96. The field's other styles stay on its label.
+  input: {
+    bg?: Color
+    color?: Color
+    border?: Color
+    radius?: number
+    width?: number
+    height?: number
+  }
+  // Checkbox, radio and switch fields, base layer only. `none` draws the control from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row. A switch is always drawn.
+  appearance: 'none'
+  // Checkbox, radio and switch fields. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64).
+  mark: { color?: Color; size?: number }
   // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
   unitHover: { yPx: number; color?: Color }
   // `spotlight`, on a container: a soft radial glow of `color` at `strength` (0.05 to 1) and `size` px, centred on the pointer (on the middle without it).

@@ -1512,6 +1512,46 @@ const boundOk = (v: unknown) =>
       // `toJSON` is null for a month or day no date has, where `toISOString` throws
       !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
+const TICK_MARK =
+  'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
+/** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio or a switch. A checkbox or radio takes a mark only when `appearance` is `none`: the browser's own box draws no mark. */
+function checkTickStyle(
+  style: unknown,
+  p: Record<string, unknown>,
+  say: (message: string, path?: string) => void,
+) {
+  if (!isObj(style)) return
+  const tick =
+    p.input === 'checkbox' || p.input === 'radio' || p.input === 'switch'
+  const drawn =
+    p.input === 'switch' ||
+    (isObj(style.base) && style.base.appearance === 'none')
+  const layers: [string, unknown][] = [
+    ...STATES.map(k => [`style.${k}`, style[k]] as [string, unknown]),
+    ...(Array.isArray(style.when) ? style.when : []).map(
+      (x, i) =>
+        [`style.when[${i}].decl`, isObj(x) ? x.decl : undefined] as [
+          string,
+          unknown,
+        ],
+    ),
+  ]
+  const only = (k: string) =>
+    `Its ${k} applies to a checkbox, radio or switch field only: remove it, or set input to one of them.`
+  for (const [at, d] of layers) {
+    if (!isObj(d)) continue
+    for (const k of ['appearance', 'mark'])
+      if (d[k] !== undefined) {
+        if (!tick) say(only(k), `${at}.${k}`)
+        else if (k === 'mark' && !drawn) say(TICK_MARK, `${at}.mark`)
+      }
+    if (isObj(d.input))
+      for (const k of ['width', 'height'])
+        if (d.input[k] !== undefined && !tick)
+          say(only(`input.${k}`), `${at}.input.${k}`)
+  }
+}
+
 /** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number (for a date, a whole number of days). The names a static form posts are checked on the composed page (`postNameProblems`). */
 function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const w = e.w
@@ -1547,13 +1587,14 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   )
     say('Its step is a whole number of days.', 'props.step')
   const choice = p.input === 'radio' || p.input === 'select'
-  if (p.checked !== undefined && p.input !== 'checkbox')
+  if (p.checked !== undefined && p.input !== 'checkbox' && p.input !== 'switch')
     say(
       choice
         ? 'A radio or a select field names the choice it starts with in value, not checked: use value, and remove checked.'
-        : 'Only a checkbox field takes checked. Remove checked, or make the input a checkbox.',
+        : 'Only a checkbox or a switch field takes checked. Remove checked, or make the input a checkbox or a switch.',
       'props.checked',
     )
+  checkTickStyle(w.style, p, say)
   if (p.value !== undefined) {
     if (!choice)
       say(

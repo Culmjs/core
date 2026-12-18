@@ -344,6 +344,8 @@ export function surfaceProblems(
     const runs = objects(p.runs)
     if (kind === 'field' && p.input === 'password')
       no('password', 'a password field')
+    // a switch is a checkbox with a track: `surface.control` keeps its frozen message, which does not name one
+    if (kind === 'field' && p.input === 'switch') no('switch', 'a switch field')
     // the surface host draws no select, fieldset or option, and takes no value, min, max or step
     if (
       kind === 'field' &&

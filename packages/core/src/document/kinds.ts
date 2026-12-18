@@ -177,6 +177,7 @@ export const DARK_STATE_STYLES: readonly (keyof Decl)[] = Object.freeze([
   'underlineColor',
   'textShadow',
   'markerColor',
+  'mark',
 ] as (keyof Decl)[])
 /** The decls the `disabled` layer takes (each only where the kind's base layer takes it): paint and `opacity`, a look that moves or resizes nothing. */
 export const DISABLED_STYLES: readonly (keyof Decl)[] = Object.freeze([
@@ -745,15 +746,19 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'select',
         'checkbox',
         'radio',
+        'switch',
       ]),
       // the choices of a `select` or `radio` (1 to 50, each { value, label }), and the bounds of a `number` or `date`: checked with `input` in validate/tree.ts
       options: { type: 'options', hint: 'a list of {"value","label"}' },
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
-      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox ticked; `value` is the option a radio or a select starts on: all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on: all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
-      checked: { type: 'switch', hint: 'a checkbox only: starts ticked' },
+      checked: {
+        type: 'switch',
+        hint: 'a checkbox or a switch only: starts ticked',
+      },
       value: {
         type: 'text',
         maxLength: 64,
@@ -768,6 +773,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TYPE_MORE,
       'input',
       'outline',
+      'appearance',
+      'mark',
+      'gap',
     ],
     states: ['focus', 'checked', 'invalid', 'disabled'],
     bindable: [],

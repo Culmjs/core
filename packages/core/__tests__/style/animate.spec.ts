@@ -1045,6 +1045,8 @@ const PLACES: [string, object][] = [
   ['box', { layer: 'dialog' }],
   ['details', { summary: 'Question' }],
   ['field', { name: 'email', label: 'Email' }],
+  // a switch takes the keys only a tick control does (a drawn control's mark and appearance)
+  ['field', { name: 'email', label: 'Email', input: 'switch' }],
 ]
 /** The CSS properties a key's compiled text writes: the names before each colon, read without the compiler's own helper. */
 const WRITTEN = (key: string, value: unknown): string[] =>
@@ -1115,8 +1117,12 @@ test('every style key beside every loop, in base, in hover and (on a field) in d
       }
     }
   }
-  // a field takes an input and a details a summary, and neither takes a shimmer (it shows no letters of its own); markerColor writes --s-mc only
-  assert.deepEqual(untested, ['shimmer input', 'shimmer summary'])
+  // a field takes an input and a mark and a details a summary, and none takes a shimmer (it shows no letters of its own; a mark paints a thumb or a check on ::before, never the field's own background); markerColor writes --s-mc only
+  assert.deepEqual(untested, [
+    'shimmer input',
+    'shimmer mark',
+    'shimmer summary',
+  ])
   // a pulse beside the disabled opacity is the one clash a field's disabled layer can hold: a spin owns only `rotate`, which no paint key writes
   assert.deepEqual(inDisabled, ['pulse opacity'])
   assert.deepEqual(clashes, {

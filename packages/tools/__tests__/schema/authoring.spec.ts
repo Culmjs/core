@@ -697,6 +697,89 @@ test('a field takes disabled, checked and value, and a disabled layer of paint a
     )
 })
 
+test('a field takes a switch input, appearance, mark, gap and the size of an input, and the layers that paint only take the colour of a mark', () => {
+  const schema = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<
+      string,
+      {
+        properties: Record<string, unknown> & {
+          props?: { properties: Record<string, unknown> }
+        }
+      }
+    >
+  }
+  const field = schema.$defs['kind.field']!.properties
+  assert.deepEqual(field.props!.properties.input, {
+    enum: [
+      'text',
+      'email',
+      'password',
+      'search',
+      'number',
+      'date',
+      'select',
+      'checkbox',
+      'radio',
+      'switch',
+    ],
+  })
+  const decl = schema.$defs['decl.field']!.properties
+  for (const k of ['appearance', 'mark', 'gap', 'input'])
+    assert.ok(k in decl, k)
+  assert.deepEqual(
+    (schema.$defs['style.appearance'] as unknown as { enum: string[] }).enum,
+    ['none'],
+  )
+  const input = schema.$defs['style.input'] as unknown as {
+    properties: Record<string, unknown>
+  }
+  assert.ok('width' in input.properties && 'height' in input.properties)
+  const ok = check(createRegistry())
+  const form = (style: object, props: object = {}) =>
+    page({
+      kind: 'form',
+      children: [
+        {
+          id: 'f',
+          kind: 'field',
+          props: { name: 'name', input: 'switch', ...props },
+          style,
+        },
+      ],
+    })
+  assert.ok(
+    ok(
+      form({
+        base: {
+          appearance: 'none',
+          mark: { color: 'bg', size: 14 },
+          input: { width: 32, height: 18 },
+          gap: 12,
+        },
+        checked: { mark: { size: 12 } },
+        darkHover: { mark: { color: 'ink' } },
+        darkFocus: { mark: { color: 'ink' } },
+        disabled: { mark: { color: 'ink' } },
+      }),
+    ).ok,
+  )
+  for (const bad of [
+    { base: { appearance: 'auto' } },
+    { base: { mark: {} } },
+    { base: { mark: { size: 3 } } },
+    { base: { input: { width: 7 } } },
+  ])
+    assert.equal(ok(form(bad)).ok, false, JSON.stringify(bad))
+  // paint only: a mark's size is refused in the layers that take colour alone, which name the colour's own definition
+  for (const layer of ['darkHover', 'darkFocus', 'disabled'])
+    assert.ok(
+      ok(form({ [layer]: { mark: { size: 12 } } })).errors.some(e =>
+        e.instancePath.startsWith(`/root/children/0/style/${layer}/mark`),
+      ),
+      layer,
+    )
+})
+
 test('a transition takes opening: true as an optional key, and nothing else in its place', () => {
   const ok = check(createRegistry())
   const t = { what: 'all', ms: 200, ease: 'smooth' }

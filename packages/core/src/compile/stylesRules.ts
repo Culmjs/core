@@ -8,13 +8,28 @@ import {
   type SiteStyles,
 } from '../document/index.ts'
 import { LIGHT_STATES } from '../document/layers.ts'
+import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
 import { PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Opening } from './opening.ts'
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
 export type CompileKind =
-  Kind | 'field-control' | 'field-check' | 'pattern' | 'run' | 'code'
+  | Kind
+  | 'field-control'
+  | 'field-check'
+  | 'field-tick'
+  | 'field-switch'
+  | 'field-mark'
+  | 'field-dot'
+  | 'field-thumb'
+  | 'pattern'
+  | 'run'
+  | 'code'
+/** lucide `check` as a mask: the shape of a drawn checkbox's mark, painted in the mark's colour. */
+const CHECK_MASK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E${ICONS.check.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}%3C/svg%3E") center/contain no-repeat`
+/** The mark's size is `--s-mk` (the `mark` decl) or the kind's own; the thumb also follows the track's height (`--s-mh`, written by the control's `input.height`). */
+const MARK_SIZE = 'width:var(--s-mk,.75em);height:var(--s-mk,.75em)'
 export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   free: 'display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate',
   row: 'display:flex',
@@ -35,6 +50,17 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   // the tick box of a checkbox or radio: its own size, tinted by the brand (or by `input.color`)
   'field-check':
     'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)',
+  // a drawn checkbox or radio (`appearance: none`): the same box, with nothing of the browser's, laid out so its mark sits in the middle
+  'field-tick':
+    'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;appearance:none;-webkit-appearance:none;display:grid;place-content:center',
+  // a switch: a track the thumb slides along; the paint is the author's, with a quiet one while they set none
+  'field-switch':
+    'flex:none;box-sizing:border-box;display:flex;align-items:center;width:2em;height:1.15em;margin:0;padding:1px;appearance:none;-webkit-appearance:none;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:999px;background-color:color-mix(in srgb,var(--s-ink) 20%,var(--s-bg))',
+  // the `::before` of a drawn control: a check, a dot or a thumb (see `PSEUDO`, and `KIND_AFTER` for the rule that shows it)
+  'field-mark': `content:"";${MARK_SIZE};background-color:var(--s-bg);-webkit-mask:${CHECK_MASK};mask:${CHECK_MASK};visibility:hidden`,
+  'field-dot': `content:"";${MARK_SIZE};border-radius:50%;background-color:var(--s-brand);visibility:hidden`,
+  'field-thumb':
+    'content:"";--s-mz:var(--s-mk,var(--s-mh,calc(1.15em - 4px)));width:var(--s-mz);height:var(--s-mz);flex:none;border-radius:50%;background-color:var(--s-bg);margin-inline-start:0',
   menu: 'display:flex;flex-wrap:wrap;gap:16px',
   table: 'border-collapse:collapse',
   image: 'display:block',
@@ -48,6 +74,35 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   // the aspect ratio is --s-ar (set from the geometry); a width, height or aspect style on the node wins
   shape: 'display:block;width:100%;height:auto;aspect-ratio:var(--s-ar,auto)',
   divider: 'border:0;border-top:1px solid var(--s-line);margin:0',
+}
+/** The kinds whose rules are written on the control's `::before`. */
+export const PSEUDO: Partial<Record<CompileKind, string>> = {
+  'field-mark': '::before',
+  'field-dot': '::before',
+  'field-thumb': '::before',
+}
+/** The kinds of a field's control element (a rule of a state it is in, not its row's): the native box, a drawn one, a switch, and their marks. */
+export const ON_CONTROL = new Set<CompileKind>([
+  'field-control',
+  'field-check',
+  'field-tick',
+  'field-switch',
+  'field-mark',
+  'field-dot',
+  'field-thumb',
+])
+/** What follows a kind's rule once per page, for the classes that use it: a control shows its mark and a switch moves its thumb while it is `:checked`. */
+export const KIND_AFTER: Partial<
+  Record<CompileKind, (classes: string[]) => string>
+> = {
+  'field-switch': cs =>
+    `${cs.map(c => `.${c}:where(:checked)`).join(',')}{background-color:var(--s-brand);border-color:var(--s-brand)}`,
+  'field-mark': cs =>
+    `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{visibility:visible}`,
+  'field-dot': cs =>
+    `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{visibility:visible}`,
+  'field-thumb': cs =>
+    `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{margin-inline-start:calc(100% - var(--s-mz))}`,
 }
 export const CODE_HEX = /^#[0-9a-f]{6}$/i
 export const FLEX = new Set<Kind>(['row', 'column', 'list', 'form'])

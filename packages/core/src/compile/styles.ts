@@ -17,7 +17,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
-import { FIELD_INPUT, labelKeys } from '../style/openingPlan.ts'
+import { FIELD_INPUT, labelKeys, tickOf } from '../style/openingPlan.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import {
   effectivePlacement,
@@ -59,9 +59,12 @@ import {
   CODE_HEX,
   FLEX,
   GRAIN,
+  KIND_AFTER,
   KIND_CSS,
   MARKERS,
+  ON_CONTROL,
   PRESSED_SEL,
+  PSEUDO,
   STATE_SEL,
   TF,
   LOOPS,
@@ -126,6 +129,8 @@ const classStart = (p: string) => {
   return `p${p.replace(/\./g, '_').replace(/~/g, '-')}-`
 }
 
+/** Where a rule of an `on` list sits relative to the class: after a details' summary, or on the control's `::before`. */
+const ON = { summary: '>summary', mark: '::before' } as const
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
 const FIELD_WRAPS = new Set<CompileKind>(['field', 'field-row', 'field-group'])
 const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
@@ -243,6 +248,8 @@ export function prepareStyles(
     toTop = false
   // the spotlight blocks
   const spotty: string[] = []
+  // the drawn tick controls (a switch is a drawn one), which forced colours give back to the browser
+  const drawnTicks: { id: string; sw: boolean }[] = []
   // the pulsing blocks, and the pulses they use (one set of keyframes per kind)
   const pulsing: string[] = [],
     pulseKinds = new Set<'ping' | 'beat'>()
@@ -474,14 +481,15 @@ export function prepareStyles(
 
     if (w.hide?.desktop || w.hide?.tablet)
       r.phone.push(`display:${displayOf(spec, w)}`)
-    // A field's paint and (under `centre`) its sizing belong to its control; a tick box is 1.25em, so its row or group takes them all.
-    const ticked =
-      w.kind === 'field' &&
-      (props.input === 'checkbox' || props.input === 'radio')
+    // A field's paint and (under `centre`) its sizing belong to its control; a native tick box is 1.25em, so its row or group takes them all. A drawn one (a switch, or `appearance: none`) takes its own paint, like any control.
+    const { tick, drawn: drawnTick } =
+      w.kind === 'field' ? tickOf(props, st) : { tick: false, drawn: false }
+    const ticked = tick
+    const drawn = drawnTick
     // a details' summary and outline are written on the summary, not on the item
     const keysOf =
       w.kind === 'field'
-        ? labelKeys(props, ctx.centre)
+        ? labelKeys(props, ctx.centre, st)
         : w.kind === 'details'
           ? spec.styles.filter(k => k !== 'summary' && k !== 'outline')
           : spec.styles
@@ -765,7 +773,7 @@ export function prepareStyles(
       css: string
       late?: true
       site?: true
-      on?: 'summary'
+      on?: 'summary' | 'mark'
     }[] =>
       (Array.isArray(st.when) ? st.when : []).flatMap(x => {
         const where = whenAt(x)
@@ -821,7 +829,7 @@ export function prepareStyles(
                     ? INLINE_DISPLAY
                     : x.css
                 const at = whenSels(x.at, !!x.site, cls)
-                return `${(x.on ? at.map(a => `${a}>summary`) : at).join(',')}{${css}}`
+                return `${(x.on ? at.map(a => `${a}${ON[x.on!]}`) : at).join(',')}{${css}}`
               })
               .join('')
         : undefined
@@ -899,6 +907,7 @@ export function prepareStyles(
     if (
       w.kind === 'field' &&
       props.input === 'radio' &&
+      !drawn &&
       declsOf(st).some(
         d =>
           d.surface ||
@@ -1139,7 +1148,8 @@ export function prepareStyles(
       w.id,
       isCode
         ? 'code'
-        : w.kind === 'field' && props.input === 'checkbox'
+        : w.kind === 'field' &&
+            (props.input === 'checkbox' || props.input === 'switch')
           ? 'field-row'
           : w.kind === 'field' && props.input === 'radio'
             ? 'field-group'
@@ -1190,23 +1200,37 @@ export function prepareStyles(
 
     if (w.kind === 'field') {
       const control = noRules()
-      if (props.input === 'radio') add(`${w.id}:opt`, 'field-opt', noRules())
+      if (props.input === 'radio') {
+        // a radio's own gap, between its dot and its words, follows the field's `gap` on the three width layers
+        const opt = noRules()
+        for (const v of ['base', 'tablet', 'phone'] as const) {
+          const s = declCss(pick(st[v], ['gap']), declStyle, v !== 'base')
+          if (s) opt[v].push(s)
+        }
+        add(`${w.id}:opt`, 'field-opt', opt)
+      }
       // A transition is written on the label and on the control: each has its own properties that change (the label's box, the control's paint). A loop is the label's only: the control sits inside it, and a pulse on both would multiply.
       const motion = STYLE_GROUPS.MOTION.filter(k => k !== 'animate')
       const ctlKeys = (
-        ticked
-          ? ['input', 'outline', ...motion]
-          : [
-              ...STYLE_GROUPS.PAINT,
-              'nowrap',
-              ...(ctx.centre ? FIELD_INPUT : []),
-              'input',
-              'outline',
-              ...motion,
-            ]
+        drawn
+          ? [...STYLE_GROUPS.PAINT, 'input', 'outline', ...motion]
+          : ticked
+            ? ['input', 'outline', ...motion]
+            : [
+                ...STYLE_GROUPS.PAINT,
+                'nowrap',
+                ...(ctx.centre ? FIELD_INPUT : []),
+                'input',
+                'outline',
+                ...motion,
+              ]
       ) as (keyof Decl)[]
+      const isSwitch = props.input === 'switch'
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
+        // a drawn radio is a circle until the author's own corners say otherwise
+        if (drawn && v === 'base' && props.input === 'radio')
+          control.base.push('border-radius:50%')
         // an author's background and no line of its own: no border, as in a reset stylesheet
         if (
           !ticked &&
@@ -1226,19 +1250,64 @@ export function prepareStyles(
           st.base?.height !== undefined
         )
           control[v].push('min-height:0')
-        const s = declCss(pick(st[v], ctlKeys), declStyle, v !== 'base')
+        const d = pick(st[v], ctlKeys)
+        const s = declCss(d, declStyle, v !== 'base')
         if (s) control[v].push(s)
+        // the thumb is the track's height less its edge and padding unless `mark.size` says (`--s-mh`, read by the thumb's rule)
+        if (isSwitch && d.input?.height !== undefined)
+          control[v].push(`--s-mh:${d.input.height - 4}px`)
       }
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
       add(
         `${w.id}:control`,
-        ticked ? 'field-check' : 'field-control',
+        drawn
+          ? isSwitch
+            ? 'field-switch'
+            : 'field-tick'
+          : ticked
+            ? 'field-check'
+            : 'field-control',
         control,
         cw.length
           ? { key: JSON.stringify(cw), when: whenFn(cw, false) }
           : undefined,
       )
+      if (drawn) {
+        // the check, dot or thumb is the control's `::before`, with a class of its own so each layer of `mark` is written by the one machinery
+        const mark = noRules()
+        for (const v of VARIANTS) {
+          if (!OWN(spec, v)) continue
+          const s = declCss(pick(st[v], ['mark']), declStyle, v !== 'base')
+          if (s) mark[v].push(s)
+        }
+        const mw = whenRules(['mark'], false).map(x => ({
+          ...x,
+          on: 'mark' as const,
+        }))
+        // the thumb slides with the node's transition, only where the visitor has not asked for less motion: the page's own reduced-motion rule matches `*`, which is never a pseudo-element
+        const slide = isSwitch ? st.base?.transition : undefined
+        add(
+          `${w.id}:mark`,
+          isSwitch
+            ? 'field-thumb'
+            : props.input === 'radio'
+              ? 'field-dot'
+              : 'field-mark',
+          mark,
+          mw.length || slide
+            ? {
+                key: JSON.stringify([mw, slide]),
+                when: mw.length ? whenFn(mw, false) : undefined,
+                base: slide
+                  ? (cls: string) =>
+                      `@media (prefers-reduced-motion: no-preference){.${cls}::before{${declCss({ transition: slide }, declStyle).replace(/transition-property:[^;]*/, `transition-property:${slide.what === 'all' ? 'all' : 'margin-inline-start,background-color'}`)}}}`
+                  : undefined,
+              }
+            : undefined,
+        )
+        drawnTicks.push({ id: w.id, sw: isSwitch })
+      }
     }
 
     if (pattern) {
@@ -1333,7 +1402,7 @@ export function prepareStyles(
         .map(
           e =>
             (e.r[v]
-              ? `${sel(e.cls, e.kind, e.pressed)}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
+              ? `${sel(e.cls, e.kind, e.pressed)}${PSEUDO[e.kind] ?? ''}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
               : '') +
             (summary && e.sum?.[v] ? `${summary(e.cls)}{${e.sum[v]}}` : '') +
             (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : ''),
@@ -1342,7 +1411,7 @@ export function prepareStyles(
     // Every variant selector weighs 0,1,0 like the base, so source order decides: base, the states, dark, tablet, phone.
     let css = ''
     for (const [k, cs] of byKind)
-      css += `${cs.map(c => `.${c}`).join(',')}{${KIND_CSS[k]}}`
+      css += `${cs.map(c => `.${c}${PSEUDO[k] ?? ''}`).join(',')}{${KIND_CSS[k]}}${KIND_AFTER[k]?.(cs) ?? ''}`
     // grain sits in a ::before under the content (the block becomes its own stacking context, positioned unless something else positions it: `:where` has no weight)
     if (grainy.length) {
       const g = clsOf(grainy)
@@ -1433,9 +1502,7 @@ export function prepareStyles(
     // After every state layer and both dark ones, so a disabled look wins in either scheme. A control is `:disabled`, its label and a tick field's row or group hold one; the editor writes `disabled` on every control, so there the layer follows the marker of a field whose prop is on.
     const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
     css += rules('disabled', (c, k) =>
-      k === 'field-control' || k === 'field-check'
-        ? `.${c}:where(${off})`
-        : `.${c}:where(:has(${off}))`,
+      ON_CONTROL.has(k) ? `.${c}:where(${off})` : `.${c}:where(:has(${off}))`,
     )
     if (codeColors.size) {
       const all = [...codeColors.values()]
@@ -1576,6 +1643,13 @@ export function prepareStyles(
         .join('')}}`
     if (looping.has('shimmer'))
       css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${rule('shimmer')}}}}`
+    // forced colours: a drawn control gives the browser's own, system-coloured one back (its paint is overridden there, and a mark painted as a background can vanish); a switch is a plain box again
+    if (drawnTicks.length) {
+      const all = clsOf(drawnTicks.map(t => `${t.id}:control`))
+      const marks = clsOf(drawnTicks.map(t => `${t.id}:mark`))
+      const sw = clsOf(drawnTicks.filter(t => t.sw).map(t => `${t.id}:control`))
+      css += `@media (forced-colors:active){${all.map(c => `.${c}`).join(',')}{appearance:auto;-webkit-appearance:auto}${sw.length ? `${sw.map(c => `.${c}`).join(',')}{width:1.25em;height:1.25em;padding:0}` : ''}${marks.map(c => `.${c}::before`).join(',')}{display:none}}`
+    }
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')

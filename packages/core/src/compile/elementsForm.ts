@@ -269,12 +269,19 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =
-    p.input === 'select' || p.input === 'checkbox' || p.input === 'radio'
+    p.input === 'select' ||
+    p.input === 'checkbox' ||
+    p.input === 'radio' ||
+    p.input === 'switch'
       ? p.input
       : undefined
   const input: Attrs = {
     name,
-    class: ctx.classOf.get(`${w.id}:control`),
+    // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`
+    class:
+      [ctx.classOf.get(`${w.id}:control`), ctx.classOf.get(`${w.id}:mark`)]
+        .filter(Boolean)
+        .join(' ') || undefined,
     placeholder: choice ? undefined : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
@@ -307,13 +314,14 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
         ),
       ]),
     ])
-  if (choice === 'checkbox')
+  if (choice === 'checkbox' || choice === 'switch')
     return el('label', attrs, [
       {
         tag: 'input',
         attrs: {
           ...input,
           type: 'checkbox',
+          role: choice === 'switch' ? 'switch' : undefined,
           checked: p.checked === true ? '' : undefined,
         },
       },

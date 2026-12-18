@@ -3,6 +3,7 @@ import type { Component, Node } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
 import { CLEAR_RE } from '../style/decl.ts'
+import { tickOf } from '../style/openingPlan.ts'
 import { add, addComposed, type Ctx, type Tree } from './common.ts'
 
 type Decl = Record<string, unknown>
@@ -124,15 +125,29 @@ const WHERE: Record<string, string> = {
   when: 'in a state a `when` rule sets',
 }
 
+/** A native tick box's `input.border` is the browser box's edge colour: it is never written on the row, where the ring is, so it is no key of the ring. A drawn control's is written beside its border, and is one. */
+const noInputBorder = (d: Decl): Decl => {
+  if (!isObj(d.input) || d.input.border === undefined) return d
+  const input = { ...d.input }
+  delete input.border
+  return { ...d, input }
+}
+
 /** Every layer of a style the scheme paints, in the order the compiler writes them. */
 function layersOf(
   style: Decl,
   scheme: 'light' | 'dark',
   details: boolean,
+  native: boolean,
 ): Layer[] {
   const out: Layer[] = []
   const layer = (name: string, path: string, raw: Decl) =>
-    out.push({ name, path, raw, decl: details ? summaryView(raw) : raw })
+    out.push({
+      name,
+      path,
+      raw,
+      decl: details ? summaryView(raw) : native ? noInputBorder(raw) : raw,
+    })
   for (const name of WRITE_ORDER) {
     if (scheme === 'light' && DARK.has(name)) continue
     if (name === 'when') {
@@ -163,6 +178,7 @@ export const removesOutline = (style: unknown): boolean =>
 export function focusMarkProblems(
   style: unknown,
   kind?: string,
+  props?: unknown,
 ): { path: string; message: string }[] {
   if (!isObj(style) || !removesOutline(style)) return []
   const out: { path: string; message: string }[] = []
@@ -171,6 +187,8 @@ export function focusMarkProblems(
     if (!out.some(p => p.path === path)) out.push({ path, message })
   }
   const details = kind === 'details'
+  const t = kind === 'field' ? tickOf(props, style as never) : undefined
+  const native = !!t && t.tick && !t.drawn
   const ringsOf = details ? [DETAILS_RING] : RINGS
   /** `.summary` for a details: where the ring's key sits inside the layer. */
   const tail = details ? '.summary' : ''
@@ -178,7 +196,7 @@ export function focusMarkProblems(
   if ([...DARK].some(l => isObj(style[l]))) schemes.push('dark')
   let lightNoMark = false
   for (const scheme of schemes) {
-    const layers = layersOf(style, scheme, details)
+    const layers = layersOf(style, scheme, details, native)
     const isFocus = (l: Layer) => FOCUS[scheme].includes(l.name)
     const focus = layers.filter(isFocus)
     // only an outline with a width writes the whole `outline` again; a colour or an offset leaves `none` in place
@@ -329,7 +347,7 @@ export function checkFocusMarks(
     }
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
     walk(tree, w => {
-      for (const p of focusMarkProblems(w.style, w.kind)) {
+      for (const p of focusMarkProblems(w.style, w.kind, w.props)) {
         if (tree === t.root) add(c, w, p.message, p.path)
         else addComposed(c, t, authored, tree, w, p.message, p.path)
       }

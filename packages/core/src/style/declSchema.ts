@@ -153,7 +153,16 @@ export const DECL_SCHEMAS = {
     ...box4(999),
     obj({ n: any(...box4(100)), unit: { const: '%' } }),
   ),
-  input: some({ bg: color, color, border: color, radius: num(0, 999) }),
+  input: some({
+    bg: color,
+    color,
+    border: color,
+    radius: num(0, 999),
+    width: num(8, 96),
+    height: num(8, 96),
+  }),
+  appearance: oneOf(['none']),
+  mark: some({ color, size: num(4, 64) }),
   gradient: obj(
     {
       angle: num(0, 360),

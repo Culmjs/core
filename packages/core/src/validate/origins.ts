@@ -171,7 +171,9 @@ export function sharedPostNames(
   const page = compose(doc, registry, pageId)
   if (!page) return []
   const tick = (n: Node) =>
-    n.props?.input === 'checkbox' || n.props?.input === 'radio'
+    n.props?.input === 'checkbox' ||
+    n.props?.input === 'radio' ||
+    n.props?.input === 'switch'
   const out: Node[] = []
   for (const form of page.spots) {
     if (form.node.kind !== 'form' || isObj(form.node.live)) continue
@@ -280,7 +282,7 @@ const passwordBy = (spot: Spot, spots: Spot[]) =>
 // a checkbox or radio is ticked by a visitor: a tool's `fill` would only write its value
 const choiceBy = (spot: Spot, spots: Spot[]) =>
   fieldsBy(spot, spots, chain(spot).findLast(isFormSpot)).find(s =>
-    ['checkbox', 'radio'].includes(s.node.props?.input as string),
+    ['checkbox', 'radio', 'switch'].includes(s.node.props?.input as string),
   )?.node
 /** A password first, then a checkbox or radio, in the form around a node. */
 const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {

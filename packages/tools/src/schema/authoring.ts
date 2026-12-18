@@ -461,12 +461,17 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                   : {}
 
 // one definition for each kind, which every layer of it names
-const declDef = (spec: KindSpec): Schema => ({
+const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
   type: 'object',
   properties: Object.fromEntries(
     spec.styles.map(k => [
       k,
-      Object.hasOwn(DECL_SCHEMAS, k) ? ref(`style.${k}`) : {},
+      // a mark's size resizes the control: the layers that paint only take its colour
+      paintOnly && k === 'mark'
+        ? ref('style.mark.color')
+        : Object.hasOwn(DECL_SCHEMAS, k)
+          ? ref(`style.${k}`)
+          : {},
     ]),
   ),
 })
@@ -476,7 +481,7 @@ const listedDeclDef = (
   spec: KindSpec,
   allowed: (k: keyof Decl) => boolean,
 ): Schema => ({
-  ...declDef({ ...spec, styles: spec.styles.filter(allowed) }),
+  ...declDef({ ...spec, styles: spec.styles.filter(allowed) }, true),
   additionalProperties: false,
 })
 const darkDeclDef = (spec: KindSpec, outline: boolean): Schema =>
@@ -1053,6 +1058,13 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
   }
   for (const [k, schema] of Object.entries(declSchemas()))
     defs[`style.${k}`] = schema
+  // the colour of a mark alone: what a dark layer of a state and the disabled layer take of it
+  defs['style.mark.color'] = {
+    ...(DECL_SCHEMAS.mark as Schema),
+    properties: {
+      color: (DECL_SCHEMAS.mark as { properties: Schema }).properties.color,
+    },
+  }
   for (const [k, spec] of kinds) {
     defs[`kind.${k}`] = kindDef(k, spec)
     defs[`decl.${k}`] = declDef(spec)

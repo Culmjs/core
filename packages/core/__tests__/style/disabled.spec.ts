@@ -77,13 +77,14 @@ test('disabled is a switch beside required on every input, and a value that is n
   )
 })
 
-test('checked is accepted on a checkbox only, and every other input is refused at props.checked with the prop to use', () => {
+test('checked is accepted on a checkbox and a switch only, and every other input is refused at props.checked with the prop to use', () => {
   assert.deepEqual(said({ input: 'checkbox', checked: true }), [])
   assert.deepEqual(said({ input: 'checkbox', checked: false }), [])
+  assert.deepEqual(said({ input: 'switch', checked: true }), [])
   const RADIO =
     'A radio or a select field names the choice it starts with in value, not checked: use value, and remove checked.'
   const OTHER =
-    'Only a checkbox field takes checked. Remove checked, or make the input a checkbox.'
+    'Only a checkbox or a switch field takes checked. Remove checked, or make the input a checkbox or a switch.'
   for (const [props, message] of [
     [{ input: 'radio', options: OPTS }, RADIO],
     [{ input: 'select', options: OPTS }, RADIO],

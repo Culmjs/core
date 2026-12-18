@@ -89,8 +89,8 @@ const CONTROL = new Set([
   'checked',
   'value',
 ])
-/** The `field.input` choices a surface refuses: a password (`surface.password`), and a select, checkbox or radio (`surface.control`). */
-const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio'])
+/** The `field.input` choices a surface refuses: a password (`surface.password`), a select, checkbox or radio (`surface.control`), and a switch (`surface.switch`). */
+const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio', 'switch'])
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
 /** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`); a details' `summaryIcon` and a field's `disabled` are not taught (a surface takes them, the text does not say so). */

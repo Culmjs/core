@@ -224,7 +224,7 @@ const map = <T extends string>(name: string, values: Record<T, string>) => ({
   css: (v: T) => `${name}:${values[v]}`,
 })
 
-const INPUT_KEYS = ['bg', 'color', 'border', 'radius']
+const INPUT_KEYS = ['bg', 'color', 'border', 'radius', 'width', 'height']
 const SUMMARY_KEYS = [
   'padding',
   'radius',
@@ -611,10 +611,10 @@ export const PROPS = {
     css: (v: number | number[] | { n: number | number[]; unit: '%' }) =>
       `border-radius:${typeof v === 'object' && !Array.isArray(v) ? (Array.isArray(v.n) ? v.n : [v.n]).map(n => `${n}%`).join(' ') : box4Css(v as number | number[])}`,
   },
-  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox or radio.
+  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox or radio. A tick control also takes its size.
   input: {
     forms:
-      '{"bg"?,"color"?,"border"?,"radius"?:0 to 999}, at least one; a field only',
+      '{"bg"?,"color"?,"border"?,"radius"?:0 to 999,"width"?:8 to 96,"height"?:8 to 96}, at least one; a field only',
     example: { bg: 'bg', border: 'brand', radius: 8 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
@@ -622,19 +622,69 @@ export const PROPS = {
       const out: Record<string, unknown> = {}
       for (const k of INPUT_KEYS) {
         if (v[k] === undefined) continue
-        const x = k === 'radius' ? num(v[k], 0, 999) : color(v[k])
+        const x =
+          k === 'radius'
+            ? num(v[k], 0, 999)
+            : k === 'width' || k === 'height'
+              ? int(v[k], 8, 96)
+              : color(v[k])
         if (x === undefined) return undefined
         out[k] = x
       }
       return out
     },
-    css: (v: { bg?: C; color?: C; border?: C; radius?: number }) =>
+    css: (v: {
+      bg?: C
+      color?: C
+      border?: C
+      radius?: number
+      width?: number
+      height?: number
+    }) =>
       [
         v.bg && `background-color:${colorCss(v.bg)}`,
         v.color &&
           `color:${colorCss(v.color)};accent-color:${colorCss(v.color)}`,
         v.border && `border-color:${colorCss(v.border)}`,
         v.radius !== undefined && `border-radius:${v.radius}px`,
+        v.width !== undefined && `width:${v.width}px`,
+        v.height !== undefined && `height:${v.height}px`,
+      ]
+        .filter(Boolean)
+        .join(';'),
+  },
+  // Written on the control by compile/styles.ts: the browser's own box is dropped, and the control's paint draws it.
+  appearance: {
+    forms: '"none"',
+    example: 'none',
+    check: oneOf('none'),
+    css: () => 'appearance:none;-webkit-appearance:none',
+  },
+  // Written on the control's `::before` (its own class, `field-mark` and the others): the colour of the check, dot or thumb, and its size as a variable the kind rule reads.
+  mark: {
+    forms:
+      '{"color"?,"size"?:4 to 64}, at least one; a checkbox, radio or switch field only',
+    example: { color: 'bg', size: 14 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, ['color', 'size']))
+        return undefined
+      const out: Record<string, unknown> = {}
+      if (v.color !== undefined) {
+        const c = color(v.color)
+        if (c === undefined) return undefined
+        out.color = c
+      }
+      if (v.size !== undefined) {
+        const z = num(v.size, 4, 64)
+        if (z === undefined) return undefined
+        out.size = z
+      }
+      return out
+    },
+    css: (v: { color?: C; size?: number }) =>
+      [
+        v.color && `background-color:${colorCss(v.color)}`,
+        v.size !== undefined && `--s-mk:${v.size}px`,
       ]
         .filter(Boolean)
         .join(';'),
@@ -1735,6 +1785,7 @@ export function checkStyle(
     if (key !== 'when' && !(STATES as readonly string[]).includes(key))
       problems.push(`style.${key} is not a style state`)
   const BASE_ONLY = new Set([
+    'appearance',
     'backdrop',
     'animate',
     'appearAfter',
@@ -1787,6 +1838,19 @@ export function checkStyle(
         if (ok === undefined)
           problems.push(
             `${label}.${k} has a value that is not allowed; it takes ${hint(k as keyof Decl)}`,
+          )
+        // a mark's size resizes the control's own box: the layers that change paint only take its colour
+        else if (
+          k === 'mark' &&
+          (ok as { size?: number }).size !== undefined &&
+          (label === 'style.darkHover' ||
+            label === 'style.darkFocus' ||
+            label === 'style.disabled')
+        )
+          problems.push(
+            label === 'style.disabled'
+              ? `${label}.mark.size is not allowed: the disabled layer changes paint and opacity only; set mark.size in style.base`
+              : `${label}.mark.size is not allowed: a dark layer of a state changes paint only; set it in ${label === 'style.darkHover' ? 'style.hover' : 'style.focus'}, which applies in dark too`,
           )
         else clean[k] = ok
       }

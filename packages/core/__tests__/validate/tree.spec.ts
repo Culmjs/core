@@ -1539,7 +1539,7 @@ test('a checkbox or radio in a static form is refused when another field posts u
   )
 })
 
-test('the input style takes a background, text colour, edge colour and radius on a field, and nothing else', () => {
+test('the input style takes a background, text colour, edge colour, radius and (on a tick control) a size on a field, and nothing else', () => {
   const style = (input: unknown, kind = 'field') =>
     codes(
       put(
@@ -1566,7 +1566,7 @@ test('the input style takes a background, text colour, edge colour and radius on
     )
   assert.deepEqual(style({ bg: 'bg', radius: 999 }), [])
   assert.deepEqual(style({ radius: 1000 }), ['INVALID_NODE'])
-  assert.deepEqual(style({ width: 3 }), ['INVALID_NODE'])
+  assert.deepEqual(style({ size: 3 }), ['INVALID_NODE'])
   assert.deepEqual(style({}), ['INVALID_NODE'])
   assert.deepEqual(style({ bg: 'mauve' }), ['INVALID_NODE'])
   assert.deepEqual(style({ bg: 'bg' }, 'divider'), ['INVALID_NODE'])
