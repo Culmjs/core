@@ -891,6 +891,23 @@ test('a button that sets a gap writes its icon without a margin of its own; one 
   assert.match(other, /<svg[^>]*style="margin-inline-start:0\.5em;flex:none"/)
 })
 
+test('a button with an iconSize marks its icon with s-bi and keeps its margin or its gap as before; one without writes no class', () => {
+  const props = { label: 'Go', icon: 'home', link: { url: '/a' } }
+  assert.match(
+    html(btn(props, { style: { base: { iconSize: 16 } } } as Partial<Node>)),
+    /<svg[^>]*class="s-bi"[^>]*style="margin-inline-end:0\.5em;flex:none"/,
+  )
+  assert.match(
+    html(
+      btn(props, {
+        style: { base: { gap: 8 }, hover: { iconSize: 20 } },
+      } as Partial<Node>),
+    ),
+    /<svg[^>]*class="s-bi"[^>]*style="flex:none"/,
+  )
+  assert.ok(!html(btn(props)).includes('s-bi'))
+})
+
 test('a goTo-only button is a button type="button", alone and inside a form, and one with a link stays an <a>', () => {
   const go = (more: Partial<Node> = {}, props: Node['props'] = {}) =>
     btn(

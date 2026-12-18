@@ -1,5 +1,6 @@
 import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
 import { COMMANDS } from '../document/kinds.ts'
+import { declsOf } from '../document/layers.ts'
 import { isObj, urlOk } from '../document/rules.ts'
 import { submits } from '../validate/surface.ts'
 import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
@@ -318,15 +319,20 @@ function button(b: Build): HtmlNode {
   // A button whose base layer sets a `gap` spaces its icon with that gap alone, so the icon carries no margin of its own;
   // a gap set only in another layer (phone, tablet, a state) leaves the margin, so the icon and label never touch.
   const gapped = w.style?.base?.gap !== undefined
+  // an `iconSize` in any layer: the button's rules size the icon by this class
+  const sized = declsOf(w.style).some(d => d.iconSize !== undefined)
   const svg = glyph(
     p.icon,
-    only
-      ? {}
-      : gapped
-        ? { style: 'flex:none' }
-        : {
-            style: `${p.iconAfter === true ? 'margin-inline-start' : 'margin-inline-end'}:0.5em;flex:none`,
-          },
+    {
+      ...(sized ? { class: 's-bi' } : {}),
+      ...(only
+        ? {}
+        : gapped
+          ? { style: 'flex:none' }
+          : {
+              style: `${p.iconAfter === true ? 'margin-inline-start' : 'margin-inline-end'}:0.5em;flex:none`,
+            }),
+    },
     ctx.icons,
   )
   // A button with words to show once it has done its job, or while it works (scripts/toolsHost.ts), holds its label in a span the

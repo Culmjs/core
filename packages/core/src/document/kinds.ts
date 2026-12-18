@@ -604,6 +604,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'justify',
       'align',
       'gap',
+      'iconSize',
       ...PAINT,
       ...TYPE,
       ...FX,

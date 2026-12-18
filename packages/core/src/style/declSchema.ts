@@ -218,6 +218,7 @@ export const DECL_SCHEMAS = {
     ),
   }),
   markerColor: color,
+  iconSize: num(4, 128),
   // A whole number or a step is only bounded here (also weight, order, z, textStroke.width and the like): `check` takes a
   // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.
   opacity: num(0, 1),

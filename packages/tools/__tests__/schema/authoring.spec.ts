@@ -579,6 +579,34 @@ test('a details takes a summaryIcon, a summary decl, a markerColor and the focus
   assert.ok('focus' in style.properties)
 })
 
+test('a button takes an iconSize of 4 to 128 px in the authoring schema, and no other kind offers it', () => {
+  const ok = check(createRegistry())
+  const button = (style: object) =>
+    page({ kind: 'button', props: { label: 'Go', icon: 'star' }, style })
+  for (const good of [
+    { base: { iconSize: 16 } },
+    {
+      base: { iconSize: 16 },
+      hover: { iconSize: 20 },
+      phone: { iconSize: 12 },
+    },
+  ])
+    assert.ok(ok(button(good)).ok, JSON.stringify(good))
+  for (const bad of [3, 129, '16', null, {}])
+    assert.ok(
+      ok(button({ base: { iconSize: bad } })).errors.some(
+        e => e.instancePath === '/root/style/base/iconSize',
+      ),
+      JSON.stringify(bad),
+    )
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<string, { properties: Record<string, unknown> }>
+  }
+  assert.ok('iconSize' in schema.$defs['decl.button']!.properties)
+  for (const kind of ['box', 'text', 'icon', 'field'])
+    assert.ok(!('iconSize' in schema.$defs[`decl.${kind}`]!.properties), kind)
+})
+
 test('darkHover is a style layer of every kind and darkFocus of the kinds that take focus, and each takes paint only', () => {
   const schema = authoringSchema(createRegistry()) as {
     $defs: Record<string, { properties: { style: { properties: object } } }>

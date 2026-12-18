@@ -305,6 +305,8 @@ export type Decl = Partial<{
   }
   // Details only. The colour of the marker: the drawn plus, chevron or end chevron, or the browser's own marker. Not with `marker: "none"`.
   markerColor: Color
+  // Button only. The width and height of its icon, in px (4 to 128); absent, the icon is 1em.
+  iconSize: number
   // `shape` absent: linear. A radial gradient ignores `angle` and sits at `at` (absent: centre). A stop's `alpha` (0 to 1, absent: 1) fades its colour to transparent, so a token colour can melt away.
   gradient: {
     angle: number

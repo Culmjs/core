@@ -171,3 +171,73 @@ test('a button with a gap puts exactly that gap between its icon and its label, 
     await p.close()
   }
 })
+
+test('a button with an iconSize draws its icon at that size, on hover too, with the gap beside it unchanged', async () => {
+  const withIcon = (id: string, style: object, props: object = {}): Node => ({
+    ...node(id, 'button'),
+    props: { label: 'Save', icon: 'home', ...props },
+    style,
+  })
+  const r = compilePage(
+    siteWith([
+      withIcon('sized', {
+        base: { gap: 8, iconSize: 16 },
+        hover: { iconSize: 24 },
+      }),
+      withIcon('only', { base: { iconSize: 20 } }, { iconOnly: true }),
+      withIcon('hoveronly', { hover: { iconSize: 30 } }),
+      withIcon('plain', {}),
+    ]),
+    'home',
+    { registry: sampleRegistry(), mode: 'live' },
+  )
+  assert.ok(r.ok, JSON.stringify(r.problems))
+  const p = await browser.newPage()
+  try {
+    await p.answer(async u =>
+      u === url
+        ? { type: 'text/html', body: r.html }
+        : u === url + 'favicon.ico'
+          ? { type: 'image/x-icon', body: '' }
+          : undefined,
+    )
+    await p.setViewport(800, 600)
+    assert.ok((await p.goto(url, 15000)).ok)
+    const read = async () =>
+      JSON.parse(
+        await p.evaluate<string>(`JSON.stringify([...document.querySelectorAll('button')].map(b => {
+          const svg = b.querySelector('svg'), box = svg.getBoundingClientRect()
+          return { w: box.width, h: box.height, font: parseFloat(getComputedStyle(b).fontSize) }
+        }))`),
+      ) as { w: number; h: number; font: number }[]
+    const [sized, only, hoverOnly, plain] = await read()
+    assert.deepEqual([sized.w, sized.h], [16, 16])
+    assert.deepEqual([only.w, only.h], [20, 20])
+    // a layer that sets none keeps the icon at 1em, and so does a button with no iconSize
+    assert.deepEqual(
+      [hoverOnly.w, hoverOnly.h],
+      [hoverOnly.font, hoverOnly.font],
+    )
+    assert.deepEqual([plain.w, plain.h], [plain.font, plain.font])
+    // the gap is still the whole space between the icon and the label
+    assert.equal(
+      await p.evaluate<number>(
+        `(() => { const b = document.querySelector('button'), r = document.createRange(); r.selectNodeContents([...b.childNodes].find(n => n.nodeType === 3)); return Math.round(r.getBoundingClientRect().left - b.querySelector('svg').getBoundingClientRect().right) })()`,
+      ),
+      8,
+    )
+    // the hover layer's size is read while the pointer is on the button
+    const box = JSON.parse(
+      await p.evaluate<string>(
+        `JSON.stringify((() => { const b = document.querySelector('button').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } })())`,
+      ),
+    ) as { x: number; y: number }
+    await p.pointer(box.x, box.y)
+    const after = await read()
+    assert.deepEqual([after[0].w, after[0].h], [24, 24])
+    assert.deepEqual([after[1].w, after[1].h], [20, 20])
+    assert.deepEqual(p.errors, [])
+  } finally {
+    await p.close()
+  }
+})

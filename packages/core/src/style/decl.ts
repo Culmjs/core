@@ -941,6 +941,8 @@ export const PROPS = {
     check: color,
     css: (v: C) => `--s-mc:${colorCss(v)}`,
   },
+  // The button's icon reads it (`--s-bi`); compile/styles.ts writes the rule that sizes the icon.
+  iconSize: px('--s-bi', 4, 128, 16),
   opacity: {
     forms: '0 to 1 in steps of 0.05',
     example: 0.5,

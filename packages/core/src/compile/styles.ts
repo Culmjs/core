@@ -1044,6 +1044,13 @@ export function prepareStyles(
         key: 'legend',
         rules: cls => `.${cls}>legend{padding-inline:.25em}`,
       })
+    // the icon of a button reads `--s-bi` where any layer sets `iconSize`, and is 1em where none has
+    if (w.kind === 'button' && declsOf(st).some(d => d.iconSize !== undefined))
+      more.push({
+        key: 'button|icon',
+        rules: cls =>
+          `.${cls}>.s-bi{width:var(--s-bi,1em);height:var(--s-bi,1em)}`,
+      })
     if (w.kind === 'details') {
       const mk =
         props.marker === 'plus' || props.marker === 'chevron'
