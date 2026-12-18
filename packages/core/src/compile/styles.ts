@@ -788,6 +788,9 @@ export function prepareStyles(
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
         let css = declCss(d, declStyle, true)
         if (ownList(d) && holds) css = holds(css)
+        // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
+        if (props.input === 'switch' && d.input?.height !== undefined)
+          css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         const sum =
           w.kind === 'details'

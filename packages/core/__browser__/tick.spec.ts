@@ -243,6 +243,45 @@ for (const scheme of ['light', 'dark'] as const)
   })
 
 for (const scheme of ['light', 'dark'] as const)
+  test(`a bare drawn checkbox and radio show their box, and a ticked one shows it: the brand fill of a checkbox, the brand edge of a radio, in ${scheme}`, async () => {
+    const bare = { base: { appearance: 'none' as const } }
+    const nodes = [
+      forms(field('box', 'checkbox', bare), field('rad', 'radio', bare)),
+    ]
+    await open(nodes, scheme, async p => {
+      const brand = (await js<string>(
+        p,
+        `(() => { const s = document.createElement('i'); s.style.color = 'var(--s-brand)'; ${CTL('box')}.parentNode.append(s); const c = getComputedStyle(s).color; s.remove(); return c })()`,
+      )) as string
+      const PAINT = ['backgroundColor', 'borderTopColor', 'borderTopWidth']
+      const CLEAR = 'rgba(0, 0, 0, 0)'
+      for (const [name, nth] of [
+        ['box', 0],
+        ['rad', 1],
+      ] as const) {
+        const off = await css(p, CTL(name, nth), PAINT)
+        // unticked: an edge that shows against the page, no fill
+        assert.equal(off.borderTopWidth, '1px', `${name} unticked`)
+        assert.notEqual(off.borderTopColor, CLEAR, `${name} unticked edge`)
+        assert.notEqual(off.borderTopColor, brand, `${name} unticked edge`)
+        assert.equal(off.backgroundColor, CLEAR, `${name} unticked fill`)
+        await click(p, CTL(name, nth))
+        assert.equal(await js(p, `${CTL(name, nth)}.checked`), true)
+        const on = await css(p, CTL(name, nth), PAINT)
+        assert.equal(on.borderTopColor, brand, `${name} ticked edge`)
+        // a checkbox fills; a radio's brand dot is its fill
+        assert.equal(
+          on.backgroundColor,
+          name === 'box' ? brand : CLEAR,
+          `${name} ticked fill`,
+        )
+        const dot = await css(p, CTL(name, nth), ['visibility'], '::before')
+        assert.equal(dot.visibility, 'visible', `${name} mark`)
+      }
+    })
+  })
+
+for (const scheme of ['light', 'dark'] as const)
   test(`a switch with no style is a track with a thumb that moves to the far end when ticked, in ${scheme}`, async () => {
     await open([forms(field('sw', 'switch'))], scheme, async p => {
       const read = async () => {

@@ -734,6 +734,13 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
     properties: Record<string, unknown>
   }
   assert.ok('width' in input.properties && 'height' in input.properties)
+  // whole pixels only, as validation says
+  for (const k of ['width', 'height'])
+    assert.deepEqual(input.properties[k], {
+      type: 'integer',
+      minimum: 8,
+      maximum: 96,
+    })
   const ok = check(createRegistry())
   const form = (style: object, props: object = {}) =>
     page({

@@ -465,7 +465,7 @@ test('a drawn checkbox: its paint goes to the control, its mark to ::before, and
   // the kind rules, once per page: the control, then the mark's own
   assert.ok(
     css.includes(
-      `.${ctl}{flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;appearance:none;-webkit-appearance:none;display:grid;place-content:center}`,
+      `.${ctl}{flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;appearance:none;-webkit-appearance:none;display:grid;place-content:center;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))}.${ctl}:where([type=checkbox]:checked){background-color:var(--s-brand);border-color:var(--s-brand)}.${ctl}:where([type=radio]:checked){border-color:var(--s-brand)}`,
     ),
     css,
   )
@@ -652,6 +652,65 @@ test('a switch sets its thumb from the track height unless mark.size says, and t
     one(css, `:where(.s-site--live) .${ctl}`),
     'height:24px;--s-mh:20px',
   )
+})
+
+test("a switch's when layer that sets input.height sets the thumb with it", () => {
+  const doc = siteWith([
+    {
+      id: 'box',
+      kind: 'box',
+      name: 'b',
+      slot: {},
+      state: [{ name: 'tone', values: 'on-off', initial: 'off' }],
+      children: [
+        formOf(
+          field(
+            { input: 'switch' },
+            {
+              when: [
+                { state: 'tone', is: 'on', decl: { input: { height: 30 } } },
+              ],
+            },
+          ),
+        ),
+      ],
+    } as Node,
+  ])
+  const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const { ctl } = classesOf(r.html)
+  assert.ok(
+    r.css.includes(
+      `.${ctl}:where([data-s-tone="on"]){height:30px;--s-mh:26px}`,
+    ),
+    r.css,
+  )
+})
+
+test('a bare drawn checkbox or radio has an edge, and a ticked checkbox the brand fill and a ticked radio the brand edge', () => {
+  for (const input of ['checkbox', 'radio'] as const) {
+    const { css, html } = compiled(
+      field(
+        { input, ...(input === 'radio' ? { options: OPTS } : {}) },
+        {
+          base: { appearance: 'none' },
+        },
+      ),
+    )
+    const { ctl } = classesOf(html)
+    assert.match(
+      rulesFor(css, `.${ctl}`)[0]!,
+      /border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\)$/,
+    )
+    assert.equal(
+      one(css, `.${ctl}:where([type=checkbox]:checked)`),
+      'background-color:var(--s-brand);border-color:var(--s-brand)',
+    )
+    assert.equal(
+      one(css, `.${ctl}:where([type=radio]:checked)`),
+      'border-color:var(--s-brand)',
+    )
+  }
 })
 
 // ---- the states and the schemes

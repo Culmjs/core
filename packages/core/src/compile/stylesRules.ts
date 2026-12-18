@@ -50,9 +50,9 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   // the tick box of a checkbox or radio: its own size, tinted by the brand (or by `input.color`)
   'field-check':
     'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)',
-  // a drawn checkbox or radio (`appearance: none`): the same box, with nothing of the browser's, laid out so its mark sits in the middle
+  // a drawn checkbox or radio (`appearance: none`): the same box, with nothing of the browser's but a quiet edge (the control's own, see `KIND_AFTER` for its ticked look), laid out so its mark sits in the middle
   'field-tick':
-    'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;appearance:none;-webkit-appearance:none;display:grid;place-content:center',
+    'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;appearance:none;-webkit-appearance:none;display:grid;place-content:center;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))',
   // a switch: a track the thumb slides along; the paint is the author's, with a quiet one while they set none
   'field-switch':
     'flex:none;box-sizing:border-box;display:flex;align-items:center;width:2em;height:1.15em;margin:0;padding:1px;appearance:none;-webkit-appearance:none;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:999px;background-color:color-mix(in srgb,var(--s-ink) 20%,var(--s-bg))',
@@ -95,6 +95,9 @@ export const ON_CONTROL = new Set<CompileKind>([
 export const KIND_AFTER: Partial<
   Record<CompileKind, (classes: string[]) => string>
 > = {
+  // a checkbox fills with the brand when ticked, a radio draws its brand dot and only its edge changes
+  'field-tick': cs =>
+    `${cs.map(c => `.${c}:where([type=checkbox]:checked)`).join(',')}{background-color:var(--s-brand);border-color:var(--s-brand)}${cs.map(c => `.${c}:where([type=radio]:checked)`).join(',')}{border-color:var(--s-brand)}`,
   'field-switch': cs =>
     `${cs.map(c => `.${c}:where(:checked)`).join(',')}{background-color:var(--s-brand);border-color:var(--s-brand)}`,
   'field-mark': cs =>
