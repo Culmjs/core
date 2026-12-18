@@ -60,7 +60,7 @@ const REDUCE =
   '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}'
 /** What a dialog with opening writes for its backdrop, after the hold of its own transition. */
 const FADE =
-  `@media (prefers-reduced-motion:no-preference){.c1::backdrop{opacity:0;transition-property:opacity;${TIMING}}` +
+  `@media (prefers-reduced-motion:no-preference){.c1::backdrop{opacity:0;transition-property:opacity;transition-duration:inherit;transition-timing-function:inherit;transition-delay:inherit}` +
   '@supports (overlay:auto){.c1::backdrop{transition-property:opacity,display,overlay;transition-behavior:allow-discrete}}' +
   '.c1[open]::backdrop{opacity:1}@starting-style{.c1[open]::backdrop{opacity:0}}}'
 const HOLD =
@@ -265,7 +265,7 @@ test('a dialog with opening and no backdrop fades the browser dim: opacity 0 to 
   )
 })
 
-test('a backdrop with opening writes its fill first, then the fade, with the ms, ease and delay of the transition', () => {
+test('a backdrop with opening writes its fill first, then the fade, which takes its ms, ease and delay from the dialog', () => {
   const r = rules(
     dialog(
       {
@@ -281,20 +281,55 @@ test('a backdrop with opening writes its fill first, then the fade, with the ms,
       true,
     ),
   )
-  const out = 'cubic-bezier(0,0,0.2,1)'
+  assert.ok(r.includes('.c1::backdrop{background:#00000080}' + FADE), r)
+  // the dialog's own rule carries the 350 ms the backdrop takes
   assert.ok(
     r.includes(
-      '.c1::backdrop{background:#00000080}@media (prefers-reduced-motion:no-preference){' +
-        `.c1::backdrop{opacity:0;transition-property:opacity;transition-duration:350ms;transition-timing-function:${out};transition-delay:40ms}`,
+      'transition-duration:350ms;transition-timing-function:cubic-bezier(0,0,0.2,1);transition-delay:40ms}',
     ),
     r,
   )
+  // the backdrop holds no timing of its own
+  assert.ok(!/::backdrop\{[^}]*transition-duration:\d/.test(r), r)
   // the fade sits inside the reduced-motion query, so a visitor who asked for less motion has the fill at once
   const fade = r.indexOf(
     '@media (prefers-reduced-motion:no-preference){.c1::backdrop',
   )
   assert.ok(fade > r.indexOf('.c1::backdrop{background:#00000080}'))
   assert.ok(!r.slice(0, fade).includes('.c1::backdrop{opacity'))
+})
+
+test('a layer that sets its own transition moves the dialog and takes the backdrop with it: the backdrop writes its fade once, with no timing, and no layer writes it again', () => {
+  const r = rules(
+    dialog({ backdrop: '#00000080' }, true, {
+      phone: { transition: { what: 'all', ms: 80, ease: 'out' } },
+      when: [
+        {
+          state: 'tab',
+          is: 'b',
+          decl: {
+            transition: { what: 'all', ms: 500, ease: 'linear', delay: 20 },
+          },
+        },
+      ],
+    }),
+  )
+  const HOLD_OWN =
+    '@supports (overlay:auto){.c1{transition-property:all,display,overlay;transition-behavior:allow-discrete;--s-hold:,display,overlay}}'
+  const out = 'cubic-bezier(0,0,0.2,1)'
+  assert.equal(
+    r,
+    '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
+      PANEL +
+      HOLD_OWN +
+      '.c1::backdrop{background:#00000080}' +
+      FADE +
+      OPEN.replace(/@starting-style.*$/, '') +
+      ':where([data-s-tab="b"]) .c1,.c1:where([data-s-tab="b"]){transition-property:all var(--s-hold,);transition-duration:500ms;transition-timing-function:linear;transition-delay:20ms}' +
+      OPEN.slice(OPEN.indexOf('@starting-style')) +
+      `@media (max-width: 600px){:where(.s-site--live) .c1{;transition-property:all var(--s-hold,);transition-duration:80ms;transition-timing-function:${out};transition-delay:0ms}}` +
+      REDUCE,
+  )
 })
 
 test('a popover, a details and a block a state shows write no ::backdrop; a dialog without opening and without backdrop writes none', () => {
@@ -313,6 +348,21 @@ test('a popover, a details and a block a state shows write no ::backdrop; a dial
       }),
     ).includes('::backdrop'),
   )
+  // hidden in base and shown by a state, with opening: the hold and the starting rule are written (the control), the dim is not
+  const shown = rules(
+    n('d', 'column', {
+      style: {
+        base: {
+          hidden: true,
+          opacity: 0,
+          transition: MS('opacity', { opening: true }),
+        },
+        when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
+      },
+    }),
+  )
+  assert.ok(shown.includes('@starting-style'), shown)
+  assert.ok(!shown.includes('::backdrop'), shown)
 })
 
 test('the fade follows the one plan: a dialog whose opening plays nothing writes no fade, the fill still stands', () => {
@@ -354,10 +404,23 @@ test('a backdrop that names a style id points at its variable, which the page de
     shadows: [],
   }
   const r = sheet('live', { styles }, dialog({ backdrop: { style: 'scrim' } }))
+  // the variable reaches ::backdrop by inheritance from the dialog, so the light value is the fallback where a browser has none
   assert.ok(
-    r.rules.includes('.c1::backdrop{background:var(--s-c-scrim)}'),
+    r.rules.includes('.c1::backdrop{background:var(--s-c-scrim,#112233)}'),
     r.rules,
   )
+  // no other colour's text changes: the same style id on a block's colour is the bare variable
+  const other = sheet(
+    'live',
+    { styles },
+    n('t', 'text', {
+      props: { level: 'p', runs: [{ text: 'a' }] },
+      style: { base: { color: { style: 'scrim' } } },
+    }),
+  )
+  assert.ok(other.rules.includes('color:var(--s-c-scrim)'), other.rules)
+  assert.ok(!other.rules.includes('var(--s-c-scrim,'), other.rules)
+  assert.ok(other.css.includes('--s-c-scrim:#112233'), other.css)
   assert.ok(
     r.css.includes('.s-site{') && r.css.includes('--s-c-scrim:#112233'),
     r.css,
@@ -423,7 +486,7 @@ const DIALOG_ONLY =
 const CLOSEDBY_ONLY =
   'Its closedby says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
 const TRAP =
-  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it (a button whose command is close, pointing at the dialog), or use closerequest.'
+  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden (a button whose command is close, pointing at the dialog), or use closerequest.'
 
 test('a backdrop on a dialog is accepted; on a popover or a block with no layer it is refused at style.base.backdrop', () => {
   const style = { base: { backdrop: '#00000080' } }
@@ -497,8 +560,8 @@ test('closedby takes any, closerequest or none on a dialog; a wrong word or a bl
     )
   for (const bad of ['all', 'Any', '', 1, true])
     assert.deepEqual(
-      at('box', { layer: 'dialog', closedby: bad }, undefined).map(x => x[1]),
-      ['props.closedby'],
+      at('box', { layer: 'dialog', closedby: bad }, undefined),
+      [['x', 'props.closedby', 'Its closedby is not one of the choices.']],
       JSON.stringify(bad),
     )
   for (const props of [
@@ -521,29 +584,31 @@ test('closedby takes any, closerequest or none on a dialog; a wrong word or a bl
   })
 })
 
+const none = { layer: 'dialog', closedby: 'none' }
+/** A `closedby: none` dialog `x` holding `children`, beside `page`: what the site says about it. */
+const make = (children: unknown[], ...page: unknown[]) =>
+  validateSite(
+    put(
+      {
+        id: 'x',
+        kind: 'box',
+        name: 'x',
+        slot: fs(),
+        props: none,
+        children: [heading, ...children],
+      },
+      ...page,
+    ),
+    reg,
+  ).map(p => [p.nodeId, p.path, p.message])
+const trap = [['x', 'props.closedby', TRAP]]
+
 test('closedby none is refused unless the dialog holds a button that closes it: a command or a click trigger, drawn, pointing at this dialog', () => {
-  const none = { layer: 'dialog', closedby: 'none' }
   const other = n('other', 'box', {
     slot: fs(),
     props: { layer: 'dialog' },
     children: [{ ...heading, id: 'hd2' }],
   })
-  const make = (children: unknown[], ...page: unknown[]) =>
-    validateSite(
-      put(
-        {
-          id: 'x',
-          kind: 'box',
-          name: 'x',
-          slot: fs(),
-          props: none,
-          children: [heading, ...children],
-        },
-        ...page,
-      ),
-      reg,
-    ).map(p => [p.nodeId, p.path, p.message])
-  const trap = [['x', 'props.closedby', TRAP]]
   assert.deepEqual(make([]), trap)
   assert.deepEqual(make([closeBtn()]), [])
   // a click trigger that closes it is the same command
@@ -589,6 +654,141 @@ test('closedby none is refused unless the dialog holds a button that closes it: 
   assert.deepEqual(
     at('box', { layer: 'dialog', closedby: 'closerequest' }, undefined),
     [],
+  )
+})
+
+test('a close button counts only when a visitor can always reach it: never hidden on a layout, in a state or by style, and in no other layer', () => {
+  const btn = (extra: object = {}) => ({ ...closeBtn(), ...extra })
+  const hid = (layer: string, hidden = true) =>
+    btn({ style: { [layer]: { hidden } } })
+  // a block around the button holds the state its `when` reads
+  const when = (decl: object, base?: object) =>
+    n('held', 'column', {
+      state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+      children: [
+        btn({
+          style: {
+            ...(base ? { base } : {}),
+            when: [{ state: 'tab', is: 'b', decl }],
+          },
+        }),
+      ],
+    })
+  const refused: [string, unknown][] = [
+    ['hide on phone', btn({ hide: { phone: true } })],
+    ['hide on tablet', btn({ hide: { tablet: true } })],
+    ['hide on desktop', btn({ hide: { desktop: true } })],
+    ['base hidden', hid('base')],
+    ['phone hidden', hid('phone')],
+    ['tablet hidden', hid('tablet')],
+    ['dark hidden', hid('dark')],
+    ['hover hidden', hid('hover')],
+    [
+      'a when decl shows it, base hides it',
+      when({ hidden: false }, { hidden: true }),
+    ],
+    ['a when decl hides it', when({ hidden: true })],
+    [
+      'the parent is hidden on a layout',
+      n('wrap', 'column', { hide: { phone: true }, children: [closeBtn()] }),
+    ],
+    [
+      'the parent is hidden by style',
+      n('wrap', 'column', {
+        style: { base: { hidden: true } },
+        children: [closeBtn()],
+      }),
+    ],
+    [
+      'a nested popover',
+      n('pop', 'box', {
+        props: { layer: 'popover-auto' },
+        children: [closeBtn()],
+      }),
+    ],
+    [
+      'a nested dialog',
+      n('inner', 'box', {
+        props: { layer: 'dialog' },
+        children: [heading && { ...heading, id: 'hd2' }, closeBtn()],
+      }),
+    ],
+  ]
+  for (const [what, child] of refused)
+    assert.deepEqual(make([child]), trap, what)
+  // one that is hidden is no help beside one that is not: the plain one counts
+  assert.deepEqual(
+    make([btn({ hide: { phone: true } }), closeBtn('x', 'cb2')]),
+    [],
+  )
+  // reachable by keyboard one step away: a details, and a layer that only says it is shown
+  assert.deepEqual(
+    make([
+      n('det', 'details', {
+        props: { summary: 'More' },
+        children: [closeBtn()],
+      }),
+    ]),
+    [],
+  )
+  assert.deepEqual(make([closeBtn()]), [])
+  assert.deepEqual(make([hid('base', false)]), [])
+  // a tab panel is hidden in base and shown by a `when`: any one hiding disqualifies, so a close button inside one is refused (the stated limit)
+  assert.deepEqual(
+    make([
+      n('held', 'column', {
+        state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+        children: [
+          n('tl', 'row', {
+            props: { tabs: 'list' },
+            children: [
+              n('tb', 'button', {
+                props: { label: 'a', tabs: 'tab' },
+                on: [{ on: 'click', do: { set: 'tab', to: 'a' } }],
+              }),
+            ],
+          }),
+          n('panel', 'box', {
+            props: { tabs: 'panel' },
+            style: {
+              base: { hidden: true },
+              when: [{ state: 'tab', is: 'a', decl: { hidden: false } }],
+            },
+            children: [closeBtn()],
+          }),
+        ],
+      }),
+    ]),
+    trap,
+    'a tab panel',
+  )
+})
+
+test('a close button an instance hides with its override is not counted, and the same button shown is', () => {
+  const dlg = (...children: Node[]) =>
+    ({
+      ...node('dlg', 'box', [{ ...heading, id: 'hd1' } as Node, ...children]),
+      props: { layer: 'dialog', closedby: 'none' },
+    }) as Node
+  const root = (...kids: Node[]) =>
+    node('root', 'box', [txt('title'), txt('badge'), ...kids])
+  const verdict = (instance: object) =>
+    validateSite(
+      withComps(
+        [using(instance)],
+        comp('card', root(dlg(closeBtn('dlg', 'cb')))),
+      ),
+      reg,
+    )
+      .filter(p => /closedby/.test(`${p.path}`))
+      .map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(verdict({}), [])
+  assert.deepEqual(verdict({ overrides: { cb: { hide: { phone: true } } } }), [
+    ['i1', 'parts.dlg.props.closedby', TRAP],
+  ])
+  assert.deepEqual(
+    verdict({ overrides: { cb: { style: { base: { hidden: true } } } } }),
+    [['i1', 'parts.dlg.props.closedby', TRAP]],
   )
 })
 
@@ -657,9 +857,9 @@ test('closedby writes the attribute on the dialog; with no prop nothing is writt
   assert.ok(!/<dialog/.test(edit), edit)
 })
 
-// --- the authoring schema
+// --- the decl schemas
 
-test('the authoring schema lists backdrop, maxHeight and closedby', () => {
+test('the decl schemas hold backdrop and maxHeight', () => {
   assert.deepEqual(DECL_SCHEMAS.maxHeight, DECL_SCHEMAS.maxWidth)
   const s = DECL_SCHEMAS.backdrop as { anyOf: Record<string, unknown>[] }
   assert.ok(

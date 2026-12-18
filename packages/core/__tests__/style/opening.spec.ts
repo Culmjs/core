@@ -58,7 +58,7 @@ const REDUCE =
   '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}'
 /** What a dialog with opening writes for the dim behind it (the fade of its ::backdrop, which backdrop.spec.ts pins in full), right after the hold of its own transition. */
 const FADE =
-  `@media (prefers-reduced-motion:no-preference){.c1::backdrop{opacity:0;transition-property:opacity;${TIMING}}` +
+  `@media (prefers-reduced-motion:no-preference){.c1::backdrop{opacity:0;transition-property:opacity;transition-duration:inherit;transition-timing-function:inherit;transition-delay:inherit}` +
   '@supports (overlay:auto){.c1::backdrop{transition-property:opacity,display,overlay;transition-behavior:allow-discrete}}' +
   '.c1[open]::backdrop{opacity:1}@starting-style{.c1[open]::backdrop{opacity:0}}}'
 

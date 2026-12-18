@@ -153,7 +153,7 @@ function siteVars(
     light.push(`--s-shd-${x.id}:${dropShadowText(x.value)}`)
   const colorIds = ids(
     body + [...shadows, ...drops].map(x => shadowText(x.value)).join(''),
-    /var\(--s-c-([a-z0-9-]+)\)/g,
+    /var\(--s-c-([a-z0-9-]+)[,)]/g,
   )
   if (Array.isArray(s.colors))
     for (const c of s.colors as unknown[]) {
@@ -492,7 +492,7 @@ export const LOOK_FAMILIES: readonly string[] = [
   'Friendly',
 ]
 
-const SITE_HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i
+export const SITE_HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i
 export const HEX = /^#[0-9a-f]{6}$/i
 
 /** The optional tokens a look can carry, in one place for the type's other readers (the save check, the catalog import, the merge of an edited look). */

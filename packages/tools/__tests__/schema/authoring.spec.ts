@@ -843,3 +843,41 @@ test('the authoring schema types options and bound fields, and has an islands/*.
     )
   }
 })
+
+test('the schema names closedby with its three words on a layer kind, and backdrop and maxHeight among the style keys of the kinds that take them', () => {
+  const defs = (
+    authoringSchema(createRegistry()) as {
+      $defs: Record<
+        string,
+        { properties: Record<string, unknown> } & Record<string, never>
+      >
+    }
+  ).$defs
+  for (const k of ['free', 'box', 'row', 'column']) {
+    const props = (
+      defs[`kind.${k}`]!.properties.props as {
+        properties: Record<string, unknown>
+      }
+    ).properties
+    assert.deepEqual(
+      props.closedby,
+      { enum: ['any', 'closerequest', 'none'] },
+      k,
+    )
+    assert.ok('backdrop' in defs[`decl.${k}`]!.properties, k)
+    assert.ok('maxHeight' in defs[`decl.${k}`]!.properties, k)
+  }
+  // a text takes maxHeight and no backdrop; a kind that is no layer takes no closedby
+  assert.ok('maxHeight' in defs['decl.text']!.properties)
+  assert.ok(!('backdrop' in defs['decl.text']!.properties))
+  assert.ok(
+    !(
+      'closedby' in
+      (
+        (defs['kind.text']!.properties.props ?? { properties: {} }) as {
+          properties: object
+        }
+      ).properties
+    ),
+  )
+})

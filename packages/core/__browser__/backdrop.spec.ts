@@ -514,3 +514,117 @@ test('half way through the fade the corners of the window are dimmed, on opening
     { scheme: 'light' },
   )
 })
+
+/** A dialog whose base transition is 100 ms and whose phone layer sets 300 ms: the panel holds the top layer for the time in force, and the backdrop must fade as long. */
+const layered = (): Node[] => {
+  const [opener, d] = dialog(
+    'lay',
+    {
+      width: { n: 300, unit: 'px' },
+      bg: '#ffffff',
+      opacity: 0,
+      backdrop: SCRIM,
+      transition: { what: 'all', ms: 100, ease: 'linear', opening: true },
+    },
+    { closedby: 'any' },
+    { open: { opacity: 1 } },
+  ) as [Node, Node]
+  const style = {
+    ...d.style,
+    phone: { transition: { what: 'all', ms: 300, ease: 'linear' } },
+  } as Node['style']
+  return [opener, { ...d, style }]
+}
+
+/** Closes the dialog with a real key press and reads, a frame at a time and from the first frame it is no longer open, how long its backdrop stays drawn and where it is half way. */
+async function closing(p: Page, id: string) {
+  await press(p, BTN(id, 'o'))
+  assert.ok(await until(p, `${DLG(id)}.open`))
+  await until(p, `getComputedStyle(${DLG(id)}, '::backdrop').opacity === '1'`)
+  await frames(p, 5)
+  await p.evaluate(`(() => {
+    const d = ${DLG(id)}, out = []
+    let t0
+    const loop = () => {
+      if (t0 === undefined && !d.open) t0 = performance.now()
+      const b = getComputedStyle(d, '::backdrop')
+      if (t0 !== undefined)
+        out.push({
+          t: performance.now() - t0,
+          o: parseFloat(b.opacity),
+          drawn: getComputedStyle(d).display !== 'none',
+          full: b.width === innerWidth + 'px' && b.height === innerHeight + 'px',
+          dur: b.transitionDuration,
+          own: getComputedStyle(d).transitionDuration,
+        })
+      if (t0 === undefined || getComputedStyle(d).display !== 'none') requestAnimationFrame(loop)
+      else window.__done = out
+    }
+    window.__done = undefined
+    loop()
+  })()`)
+  await press(p, BTN(id, 'x'))
+  assert.ok(await until(p, `window.__done !== undefined`), 'it went')
+  return p.evaluate<
+    {
+      t: number
+      o: number
+      drawn: boolean
+      full: boolean
+      dur: string
+      own: string
+    }[]
+  >(`window.__done`)
+}
+
+test('the backdrop fades with the timing in force: a phone layer that sets a longer transition keeps it dimmed for that long, a desktop one follows base', async () => {
+  await open(layered(), async p => {
+    await p.setViewport(400, H)
+    await frames(p, 3)
+    const frames_ = await closing(p, 'lay')
+    // the backdrop takes the dialog's own timing at this width
+    assert.ok(
+      frames_.every(f => f.dur === '0.3s' && f.own === '0.3s'),
+      JSON.stringify(frames_[0]),
+    )
+    // 150 ms in (past base's 100 ms), it is part way down and still covers the window
+    const mid = frames_.filter(f => f.t > 120 && f.t < 220 && f.drawn)
+    assert.ok(mid.length > 0, JSON.stringify(frames_.map(f => f.t)))
+    for (const f of mid)
+      assert.ok(between(f.o, 0, 1) && f.full, JSON.stringify(f))
+    // and it is drawn until the layer's time has passed
+    assert.ok(frames_.at(-1)!.t > 250, JSON.stringify(frames_.at(-1)))
+  })
+  await open(layered(), async p => {
+    await p.setViewport(W, H)
+    await frames(p, 3)
+    const frames_ = await closing(p, 'lay')
+    assert.ok(
+      frames_.every(f => f.dur === '0.1s' && f.own === '0.1s'),
+      JSON.stringify(frames_[0]),
+    )
+    // base's time: the backdrop is gone with the dialog, well before 300 ms
+    assert.ok(frames_.at(-1)!.t < 250, JSON.stringify(frames_.at(-1)))
+    assert.ok(
+      frames_.filter(f => f.drawn).some(f => between(f.o, 0, 1)),
+      JSON.stringify(frames_.map(f => f.o)),
+    )
+  })
+})
+
+test('under reduced motion a layer that sets a transition changes nothing: the backdrop goes at once at a phone width too', async () => {
+  await open(
+    layered(),
+    async p => {
+      await p.setViewport(400, H)
+      await frames(p, 3)
+      const frames_ = await closing(p, 'lay')
+      assert.ok(
+        frames_.every(f => !between(f.o, 0, 1)),
+        JSON.stringify(frames_.map(f => f.o)),
+      )
+      assert.ok(frames_.at(-1)!.t < 120, JSON.stringify(frames_.at(-1)))
+    },
+    { reduced: true },
+  )
+})

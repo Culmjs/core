@@ -37,7 +37,7 @@ export function checkDialogName(
 
 /** What a dialog with `closedby: 'none'` is refused with when nothing in it closes it: Escape does nothing, so a keyboard visitor has no way out. */
 export const CLOSEDBY_TRAP =
-  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it (a button whose command is close, pointing at the dialog), or use closerequest.'
+  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden (a button whose command is close, pointing at the dialog), or use closerequest.'
 
 /** Whether a button closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
 const closes = (k: Node, id: string) =>
@@ -52,10 +52,21 @@ const closes = (k: Node, id: string) =>
           t.do.close === id,
       )))
 
-/** A button of the dialog's own, drawn on some layout, that closes it. A close button outside a modal is no way out: the page behind it is inert. */
+/** Whether a block can be left out of the page by its `hide` map, a `hidden: true` in any layer or `when` decl, or by being a layer itself: any one is enough, with no cascade arithmetic. */
+const mayVanish = (k: Node): boolean =>
+  Object.values(k.hide ?? {}).some(Boolean) ||
+  k.props?.layer !== undefined ||
+  Object.entries(k.style ?? {}).some(([layer, v]) =>
+    layer === 'when'
+      ? Array.isArray(v) &&
+        v.some(x => isObj(x) && isObj(x.decl) && x.decl.hidden === true)
+      : isObj(v) && v.hidden === true,
+  )
+
+/** A button of the dialog's own that closes it and a visitor can always reach: it, and every block down to it, is never hidden and no layer. A close button outside a modal is no way out: the page behind it is inert. */
 const holdsCloser = (w: Node, id: string): boolean =>
   (w.children ?? []).some(
-    k => !hiddenEverywhere(k) && (closes(k, id) || holdsCloser(k, id)),
+    k => !mayVanish(k) && (closes(k, id) || holdsCloser(k, id)),
   )
 
 /** A dialog that Escape cannot close, with no control of its own that does: site-only (`SITE`), asked of the composed dialog, whose ids and targets an instance has already pointed at the new ids. */

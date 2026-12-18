@@ -2,7 +2,6 @@ import type { Decl } from '../document/index.ts'
 import { restated } from '../style/openingPlan.ts'
 import {
   EASES,
-  PROPS,
   TRANSITIONS,
   colorCss,
   declCss,
@@ -73,17 +72,19 @@ export const slideRules = (cls: string, t: Opening) => {
 }
 
 /**
- * A dialog's `::backdrop`: the fill its `backdrop` decl names (`none` is no dim), and, where the dialog's own opening plays, a fade of the backdrop's opacity over the same ms, ease and delay.
+ * A dialog's `::backdrop`: the fill its `backdrop` decl names (`none` is no dim), and, where the dialog's own opening plays, a fade of the backdrop's opacity that takes its ms, ease and delay from the dialog (`inherit`), so a layer that sets its own `transition` moves the backdrop with the panel.
  * The fade is held and stopped as the panel's is (the held names under the same `@supports`), and sits inside the reduced-motion query, since `:where(.s-site) *` does not match a pseudo-element: with less motion asked for, the fill shows at once.
+ * A style id's variable reaches the backdrop only by inheriting it from the dialog, so its light value is the fallback where a browser does not.
  */
 export const backdropRules = (
   cls: string,
   fill: NonNullable<Decl['backdrop']> | undefined,
-  fade: Opening | undefined,
+  fade: boolean,
+  light?: string,
 ) =>
   (fill === undefined
     ? ''
-    : `.${cls}::backdrop{background:${fill === 'none' ? 'transparent' : colorCss(fill)}}`) +
+    : `.${cls}::backdrop{background:${fill === 'none' ? 'transparent' : typeof fill === 'object' && light ? `var(--s-c-${fill.style},${light})` : colorCss(fill)}}`) +
   (fade
-    ? `@media (prefers-reduced-motion:no-preference){.${cls}::backdrop{opacity:0;${PROPS.transition.css({ ...fade, what: 'opacity' })}}@supports (overlay:auto){.${cls}::backdrop{transition-property:opacity${HELD_LAYER};transition-behavior:allow-discrete}}.${cls}[open]::backdrop{opacity:1}@starting-style{.${cls}[open]::backdrop{opacity:0}}}`
+    ? `@media (prefers-reduced-motion:no-preference){.${cls}::backdrop{opacity:0;transition-property:opacity;transition-duration:inherit;transition-timing-function:inherit;transition-delay:inherit}@supports (overlay:auto){.${cls}::backdrop{transition-property:opacity${HELD_LAYER};transition-behavior:allow-discrete}}.${cls}[open]::backdrop{opacity:1}@starting-style{.${cls}[open]::backdrop{opacity:0}}}`
     : '')
