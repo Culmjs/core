@@ -16,6 +16,7 @@ export const STATES: readonly Exclude<keyof Style, 'when'>[] = Object.freeze([
   'dark',
   'darkHover',
   'darkFocus',
+  'disabled',
 ] as const)
 
 /** Every declaration a style holds with its path: its layers, then the layers that react to a state. */
@@ -55,6 +56,7 @@ export const WRITE_ORDER = [
   'dark',
   'darkHover',
   'darkFocus',
+  'disabled',
   'when',
   'tablet',
   'phone',

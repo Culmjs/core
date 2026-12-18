@@ -699,6 +699,35 @@ test('a close button counts only when a visitor can always reach it: never hidde
         children: [closeBtn()],
       }),
     ],
+    // with the field empty the block is not drawn, so a button under a condition is no way out
+    [
+      'a showIf on the button',
+      btn({ showIf: { from: 'site', field: 'title' } }),
+    ],
+    [
+      'a showIfAny on the button',
+      btn({
+        showIfAny: [
+          { from: 'site', field: 'title' },
+          { from: 'site', field: 'tagline' },
+        ],
+      }),
+    ],
+    [
+      'a showIf on a block above the button',
+      n('wrap', 'column', {
+        showIf: { from: 'site', field: 'title' },
+        children: [closeBtn()],
+      }),
+    ],
+    // no rows, no button: a repeat draws one copy of what is inside per row
+    [
+      'the button is in a row of a repeat',
+      n('rows', 'list', {
+        repeat: { source: 'projects' },
+        children: [n('row', 'box', { children: [closeBtn()] })],
+      }),
+    ],
     [
       'a nested popover',
       n('pop', 'box', {
@@ -716,6 +745,31 @@ test('a close button counts only when a visitor can always reach it: never hidde
   ]
   for (const [what, child] of refused)
     assert.deepEqual(make([child]), trap, what)
+  // a live list is a repeat whose rows the page fetches: with none, no button
+  const liveRows = n('rows', 'list', {
+    repeat: { source: 'projects' },
+    live: { source: 'read', load: 'view' },
+    children: [n('row', 'box', { children: [closeBtn()] })],
+  })
+  assert.deepEqual(
+    validateSite(
+      {
+        ...put({
+          id: 'x',
+          kind: 'box',
+          name: 'x',
+          slot: fs(),
+          props: none,
+          children: [heading, liveRows],
+        }),
+        backends: [{ name: 'api', url: 'https://api.example.com' }],
+        liveSources: [{ name: 'read', backend: 'api', path: '/r' }],
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message]),
+    trap,
+    'a live list',
+  )
   // one that is hidden is no help beside one that is not: the plain one counts
   assert.deepEqual(
     make([btn({ hide: { phone: true } }), closeBtn('x', 'cb2')]),

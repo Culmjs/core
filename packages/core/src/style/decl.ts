@@ -1,5 +1,6 @@
 import {
   DARK_STATE_STYLES,
+  DISABLED_STYLES,
   kindSpec,
   type AssetId,
   type Decl,
@@ -731,7 +732,7 @@ export const PROPS = {
   },
   // The focus mark, kept to the focus layers (checkStyle). A colour alone recolours the outline the element already has (core's on a button, the browser's ring on a link or a field). Width starts at 1 so a 0 can't be a hidden none; offset may be negative like a shadow's spread. Whether a node that removes it keeps a mark is judged on the applied style (validate/focusMark.ts).
   outline: {
-    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100} (a colour whose alpha is not 00), in the focus or darkFocus layer of a button, icon, field or details (a details writes it on its summary); "none" needs a shadow or a border the focus layer draws and no later layer replaces, and on a details the shadow of its summary`,
+    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100} (a colour whose alpha is not 00), in the focus or darkFocus layer of a button, icon, field or details (a details writes it on its summary); "none" needs one focus layer to write a shadow that draws or a whole border, border: { width, color }, that no later layer replaces (on a details, the shadow of its summary)`,
     example: { color: 'brand' },
     check: (v: unknown) => {
       if (v === 'none') return v
@@ -1773,6 +1774,13 @@ export function checkStyle(
       )
         problems.push(
           `${label}.${k} is not allowed: a dark layer of a state changes paint only; set it in ${label === 'style.darkHover' ? 'style.hover' : 'style.focus'}, which applies in dark too`,
+        )
+      else if (
+        label === 'style.disabled' &&
+        !DISABLED_STYLES.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: the disabled layer changes paint and opacity only; set ${k} in style.base`,
         )
       else {
         const ok = PROPS[k as keyof Decl].check(v)

@@ -352,7 +352,10 @@ function originOf(
   if (kind === 'liveForm' && on.some(t => t.on === 'submit'))
     return { reason: 'secondTrigger' }
 
-  const shown = inForm.filter(s => !hidden(s)).map(s => s.node)
+  // a disabled field is not read: the browser leaves it out of a post and the live script out of a send
+  const shown = inForm
+    .filter(s => !hidden(s) && s.node.props?.disabled !== true)
+    .map(s => s.node)
   const sent = Object.values(node.live?.send ?? {})
   const read = shown.filter(
     f =>

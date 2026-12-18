@@ -798,3 +798,22 @@ test('contrast leaves out the text of a block marked data-culm-skip (another row
   assert.ok((await rows('')).t! < 2)
   assert.ok((await rows(' data-culm-skip')).t! > 15)
 })
+
+test('contrast leaves out the label of a field whose control is disabled, as it leaves out the control, and keeps the label of an enabled one', async () => {
+  const faint = 'style="color:#eee;display:block"'
+  const r = await contrastIn(
+    `<label data-id=on ${faint}>Enabled <input></label>` +
+      `<label data-id=off ${faint}>Disabled <input disabled></label>` +
+      `<label data-id=tick ${faint}><input type=checkbox disabled>Ticked</label>` +
+      `<fieldset><legend data-id=group ${faint}>Group</legend><label data-id=opt ${faint}><input type=radio disabled>One</label></fieldset>` +
+      `<fieldset><legend data-id=live ${faint}>Live</legend><label data-id=liveopt ${faint}><input type=radio>Two</label></fieldset>` +
+      `<label for=far data-id=far ${faint}>Far</label><input id=far disabled>`,
+  )
+  // the enabled field's label is measured: pale on white; nothing else is
+  assert.deepEqual(
+    Object.keys(r).sort(),
+    ['live', 'liveopt', 'on'],
+    JSON.stringify(r),
+  )
+  assert.ok(r.on! < 2 && r.live! < 2 && r.liveopt! < 2, JSON.stringify(r))
+})

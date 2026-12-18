@@ -17,7 +17,10 @@ import { openProject } from '../../src/folder/project.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
 import { authoringSchema } from '../../src/schema/authoring.ts'
 import { FIXTURES } from '../../../core/__tests__/compile/fixtures.ts'
-import { DARK_STATE_STYLES } from '../../../core/src/document/kinds.ts'
+import {
+  DARK_STATE_STYLES,
+  DISABLED_STYLES,
+} from '../../../core/src/document/kinds.ts'
 import { SCHEMES } from '../../../core/src/document/listTools.ts'
 import { LOOK_VOCAB } from '../../../core/src/style/look.ts'
 import { MARKERS } from '../../../core/src/validate/data.ts'
@@ -575,7 +578,7 @@ test('a details takes a summaryIcon, a summary decl, a markerColor and the focus
   assert.ok('focus' in style.properties)
 })
 
-test('darkHover is a style layer of every kind and darkFocus of the kinds that take focus, with the decls of the light layer', () => {
+test('darkHover is a style layer of every kind and darkFocus of the kinds that take focus, and each takes paint only', () => {
   const schema = authoringSchema(createRegistry()) as {
     $defs: Record<string, { properties: { style: { properties: object } } }>
   }
@@ -638,6 +641,60 @@ test('darkHover is a style layer of every kind and darkFocus of the kinds that t
       ).properties
     ),
   )
+})
+
+test('a field takes disabled, checked and value, and a disabled layer of paint and opacity only; no other kind has the layer', () => {
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<
+      string,
+      {
+        properties: Record<string, unknown> & {
+          props?: { properties: Record<string, unknown> }
+          style?: { properties: Record<string, unknown> }
+        }
+        additionalProperties?: boolean
+      }
+    >
+  }
+  const field = schema.$defs['kind.field']!.properties
+  assert.deepEqual(field.props!.properties.disabled, { type: 'boolean' })
+  assert.deepEqual(field.props!.properties.checked, { type: 'boolean' })
+  assert.deepEqual(field.props!.properties.value, { type: 'string' })
+  assert.ok('disabled' in field.style!.properties)
+  for (const kind of ['box', 'text', 'button', 'icon', 'details', 'image'])
+    assert.ok(
+      !(
+        'disabled' in schema.$defs[`kind.${kind}`]!.properties.style!.properties
+      ),
+      kind,
+    )
+  const def = schema.$defs['decl.field.disabled']!
+  assert.equal(def.additionalProperties, false)
+  for (const k of Object.keys(def.properties))
+    assert.ok([...DISABLED_STYLES].includes(k as never), k)
+  assert.ok(
+    'bg' in def.properties && 'opacity' in def.properties,
+    'paint and opacity',
+  )
+  assert.ok(
+    !('padding' in def.properties) &&
+      !('scale' in def.properties) &&
+      !('outline' in def.properties),
+  )
+  const ok = check(createRegistry())
+  const form = (style: object) =>
+    page({
+      kind: 'form',
+      children: [{ id: 'f', kind: 'field', props: { name: 'name' }, style }],
+    })
+  assert.ok(ok(form({ disabled: { opacity: 0.5, bg: 'ink' } })).ok)
+  for (const bad of [{ padding: 4 }, { scale: 1.1 }, { opacity: 2 }])
+    assert.ok(
+      ok(form({ disabled: bad })).errors.some(e =>
+        e.instancePath.startsWith('/root/children/0/style/disabled'),
+      ),
+      JSON.stringify(bad),
+    )
 })
 
 test('a transition takes opening: true as an optional key, and nothing else in its place', () => {

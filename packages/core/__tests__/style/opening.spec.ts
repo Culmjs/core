@@ -343,6 +343,46 @@ test('opening in any layer but base is refused at that layer, and darkHover and 
     )
 })
 
+test('the disabled layer is no opening look: a field restates what its state shows and never what disabled sets, and a transition in it is refused by the layer', () => {
+  const style = (more: object = {}) => ({
+    base: {
+      hidden: true,
+      opacity: 0,
+      transition: MS('opacity', { opening: true }),
+    },
+    when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
+    ...more,
+  })
+  const plan = (st: object) =>
+    openingPlan('field', {}, st as never, KINDS.field.styles, false)
+  assert.deepEqual(
+    plan(style({ disabled: { opacity: 0.5, bg: 'ink' } })),
+    plan(style()),
+  )
+  const p = plan(style({ disabled: { opacity: 0.5 } }))
+  assert.equal(p.plays, true)
+  assert.deepEqual(p.plays && p.looks.map(l => l.keys), [['opacity']])
+  const css = sheet(
+    n('f', 'field', {
+      props: { name: 'name', label: 'F' },
+      style: style({ disabled: { opacity: 0.5 } }),
+      state: STATE,
+    }),
+  ).css
+  // the starting rule holds the base's closed value; disabled's opacity is written once, in its own rule after the states
+  assert.ok(/@starting-style\{[^{]*\{opacity:0\}\}/.test(css), css)
+  assert.equal(css.match(/opacity:0\.5/g)?.length, 1, css)
+  assert.ok(css.includes(':where(:has(:disabled)){opacity:0.5}'), css)
+  // a transition (with opening or without) belongs to base, and disabled's own sentence says so
+  for (const t of [MS('all', { opening: true }), MS('all')])
+    assert.deepEqual(
+      checkStyle('field', { base: {}, disabled: { transition: t } }).problems,
+      [
+        'style.disabled.transition is not allowed: the disabled layer changes paint and opacity only; set transition in style.base',
+      ],
+    )
+})
+
 test("a dialog: the starting rule restates the base of the open layer's keys, and a layer closes only where overlay is known", () => {
   assert.equal(
     rules(dialog(true)),

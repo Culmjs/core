@@ -11,6 +11,7 @@ const PUBLIC_NAMES = [
   'CODES',
   'DARK_STATE_STYLES',
   'DECL_SCHEMAS',
+  'DISABLED_STYLES',
   'EMAIL_SCRIPT',
   'EMBEDS',
   'EMBED_ORIGINS',
@@ -217,4 +218,7 @@ test('LAYER_NAMES is frozen, so a caller cannot change the layers core reads', (
   assert.ok(Object.isFrozen(core.DARK_STATE_STYLES))
   assert.ok(core.DARK_STATE_STYLES.includes('bg'))
   assert.ok(!core.DARK_STATE_STYLES.includes('scale'))
+  assert.ok(Object.isFrozen(core.DISABLED_STYLES))
+  assert.ok(core.DISABLED_STYLES.includes('opacity'))
+  assert.ok(!core.DISABLED_STYLES.includes('scale'))
 })

@@ -168,8 +168,16 @@ function textItems(): Item[] {
       )
         return // covered
     }
-    // WCAG 1.4.3 leaves inactive controls out.
+    // WCAG 1.4.3 leaves inactive controls out, and so the words that name one: a label, and the legend of a group of them.
     if (el.closest(':disabled')) return
+    const named = el.closest('label,legend')
+    const holder =
+      named && (named.localName === 'legend' ? named.parentElement : named)
+    if (
+      holder?.querySelector(':disabled') ||
+      (named as HTMLLabelElement | null)?.control?.matches(':disabled')
+    )
+      return
     const isSvg = el.namespaceURI === 'http://www.w3.org/2000/svg'
     const fgc = isSvg
       ? cs.fill === 'none'

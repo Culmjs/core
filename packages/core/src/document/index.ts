@@ -32,6 +32,7 @@ export type {
 } from './app.ts'
 export {
   DARK_STATE_STYLES,
+  DISABLED_STYLES,
   KINDS,
   MAX_DEPTH,
   MAX_NODES,

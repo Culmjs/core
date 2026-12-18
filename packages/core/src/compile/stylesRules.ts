@@ -64,6 +64,7 @@ export const VARIANTS = [
   'dark',
   'darkHover',
   'darkFocus',
+  'disabled',
   'phone',
 ] as const
 export type Variant = (typeof VARIANTS)[number]

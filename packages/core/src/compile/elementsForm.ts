@@ -279,12 +279,16 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
     required: p.required ? '' : undefined,
-    disabled: ctx.mode === 'edit' ? '' : undefined,
+    // the editor disables every control; `data-off` marks the one whose prop is on, which the `disabled` layer follows there
+    disabled: ctx.mode === 'edit' || p.disabled === true ? '' : undefined,
+    'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
   const label = bare ? '' : str(p.label, UI[role])
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
+  // `value` names the option a radio or a select starts on
+  const start = (v: unknown) => typeof p.value === 'string' && p.value === v
   if (choice === 'select')
     return el('label', attrs, [
       label,
@@ -292,13 +296,27 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       el('select', input, [
         el('option', { value: '' }, [str(p.placeholder)]),
         ...options.map(o =>
-          el('option', { value: str(o.value) }, [str(o.label)]),
+          el(
+            'option',
+            {
+              value: str(o.value),
+              selected: start(o.value) ? '' : undefined,
+            },
+            [str(o.label)],
+          ),
         ),
       ]),
     ])
   if (choice === 'checkbox')
     return el('label', attrs, [
-      { tag: 'input', attrs: { ...input, type: 'checkbox' } },
+      {
+        tag: 'input',
+        attrs: {
+          ...input,
+          type: 'checkbox',
+          checked: p.checked === true ? '' : undefined,
+        },
+      },
       label,
     ])
   if (choice === 'radio')
@@ -313,6 +331,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
               'aria-label': undefined,
               type: 'radio',
               value: str(o.value),
+              checked: start(o.value) ? '' : undefined,
             },
           },
           str(o.label),

@@ -52,9 +52,12 @@ const closes = (k: Node, id: string) =>
           t.do.close === id,
       )))
 
-/** Whether a block can be left out of the page by its `hide` map, a `hidden: true` in any layer or `when` decl, or by being a layer itself: any one is enough, with no cascade arithmetic. */
+/** Whether a block can be left out of the page by its `hide` map, a `showIf` or `showIfAny` (an empty field draws nothing), a `repeat` or live list (no rows, no block), a `hidden: true` in any layer or `when` decl, or by being a layer itself: any one is enough, with no cascade arithmetic. */
 const mayVanish = (k: Node): boolean =>
   Object.values(k.hide ?? {}).some(Boolean) ||
+  k.showIf !== undefined ||
+  k.showIfAny !== undefined ||
+  k.repeat !== undefined ||
   k.props?.layer !== undefined ||
   Object.entries(k.style ?? {}).some(([layer, v]) =>
     layer === 'when'

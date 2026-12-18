@@ -442,6 +442,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
       'dark',
       'darkHover',
       'darkFocus',
+      'disabled',
       'when',
       'tablet',
       'phone',
@@ -453,7 +454,12 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
   const style = {
     ...Object.fromEntries(
       WRITE_ORDER.filter(
-        l => l !== 'when' && l !== 'open' && l !== 'checked' && l !== 'invalid',
+        l =>
+          l !== 'when' &&
+          l !== 'open' &&
+          l !== 'checked' &&
+          l !== 'invalid' &&
+          l !== 'disabled',
       ).map(l => [l, decl(order[l]!)]),
     ),
     when: [{ state: 'tab', is: 'on', decl: decl(order.when!) }],
@@ -469,7 +475,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     { look, mode: 'live', style: ctx },
   )
   const seen = WRITE_ORDER.filter(
-    l => !['open', 'checked', 'invalid'].includes(l),
+    l => !['open', 'checked', 'invalid', 'disabled'].includes(l),
   ).map(l => css.indexOf(`radius:${order[l]! + 1}px`))
   assert.ok(
     seen.every(i => i >= 0),
@@ -479,6 +485,40 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     [...seen].sort((a, b) => a - b),
     seen,
     'written in WRITE_ORDER',
+  )
+  // the layers only a field takes (checked, invalid, disabled) are written in their places too: every layer a field has, in one sheet
+  const own = WRITE_ORDER.filter(
+    l => !['pressed', 'current', 'open'].includes(l),
+  )
+  const fieldStyle = {
+    ...Object.fromEntries(
+      own.filter(l => l !== 'when').map(l => [l, decl(order[l]!)]),
+    ),
+    when: [{ state: 'tab', is: 'on', decl: decl(order.when!) }],
+  }
+  const field = {
+    ...go(fieldStyle, 'field'),
+    slot: {},
+  } as Node
+  const sheetOfField = compileStyles(
+    page({
+      id: 'fm',
+      kind: 'form',
+      name: 'Fm',
+      slot: {},
+      children: [field],
+    } as Node),
+    { look, mode: 'live', style: ctx },
+  ).css
+  const placed = own.map(l => sheetOfField.indexOf(`radius:${order[l]! + 1}px`))
+  assert.ok(
+    placed.every(i => i >= 0),
+    JSON.stringify(placed),
+  )
+  assert.deepEqual(
+    [...placed].sort((a, b) => a - b),
+    placed,
+    'a field writes its layers in WRITE_ORDER',
   )
 })
 
@@ -791,7 +831,7 @@ test('documents that drew nothing are refused in the scheme where nothing is dra
   )
   // a tick field's border is on its row and input.border on its box: input.border never gives the row's border a colour
   assert.deepEqual(
-    paths(
+    validateSite(
       pageOf(
         tick({
           focus: {
@@ -801,8 +841,15 @@ test('documents that drew nothing are refused in the scheme where nothing is dra
           },
         }),
       ),
-    ),
-    [['go', 'style.focus.border']],
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message]),
+    [
+      [
+        'go',
+        'style.focus.border',
+        'Its style.focus.border is not counted as a focus mark, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in style.focus, give style.focus a shadow that draws, or keep the outline.',
+      ],
+    ],
   )
   // surface writes a border and a box-shadow, so a later surface takes either ring
   assert.deepEqual(said({ focus: ringed, dark: { surface: 'card' } }), [
@@ -993,6 +1040,40 @@ test('each sentence the guard says is true of its document, and the edit it advi
     [],
   )
   assert.deepEqual(said({ focus: edge, phone: { bg: 'bg' } }), [])
+})
+
+test('a taker whose other ring is already a mark does not advise that ring: neither sentence offers it', () => {
+  const both = { ...NONE, shadow: RING, border: BORDER }
+  const style = {
+    focus: both,
+    invalid: { shadow: 'soft' },
+    phone: { borderColor: 'ink' },
+  }
+  assert.deepEqual(said(style, 'field'), [
+    [
+      'style.invalid.shadow',
+      'Its style.invalid.shadow replaces the focus ring when invalid, and the focus outline is removed, so keyboard focus has no mark there; remove shadow from style.invalid, or keep the outline.',
+    ],
+    [
+      'style.phone.borderColor',
+      'Its style.phone.borderColor replaces the focus ring on a phone, and the focus outline is removed, so keyboard focus has no mark there; remove borderColor from style.phone, or keep the outline.',
+    ],
+  ])
+  // the advice is taken: with both takers' keys gone it passes
+  assert.deepEqual(said({ focus: both, invalid: {}, phone: {} }, 'field'), [])
+  // a ring that is no mark is still offered where the taker leaves it alone
+  assert.deepEqual(
+    said(
+      { focus: { ...NONE, shadow: RING }, phone: { shadow: 'soft' } },
+      'field',
+    ),
+    [
+      [
+        'style.phone.shadow',
+        'Its style.phone.shadow replaces the focus ring on a phone, and the focus outline is removed, so keyboard focus has no mark there; draw the focus mark with a border in style.focus that style.phone leaves alone, or keep the outline.',
+      ],
+    ],
+  )
 })
 
 test('a whole mark in one focus layer still passes, and so does the shape the UI kit writes on its inputs', () => {

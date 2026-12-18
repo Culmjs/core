@@ -11,6 +11,8 @@ type Layer = { name: string; path: string; decl: Decl; raw: Decl }
 const DARK = new Set(['dark', 'darkHover', 'darkFocus'])
 /** The layers a focused node is drawn by in each scheme: dark paints over what light wrote, so `focus` still applies. */
 const FOCUS = { light: ['focus'], dark: ['focus', 'darkFocus'] }
+/** Layers that never take the mark: `pressed` is momentary, and a disabled control cannot take focus. */
+const MOMENTARY = new Set(['pressed', 'disabled'])
 const clear = (c: unknown) => typeof c === 'string' && CLEAR_RE.test(c)
 const num = (v: unknown) => (typeof v === 'number' ? v : 0)
 /** A shadow draws when a layer of it has a blur, a spread above 0 or an offset, in a colour that is not fully clear; a site shadow is not read here. */
@@ -204,7 +206,7 @@ export function focusMarkProblems(
           ? layers
               .slice(i + 1)
               .filter(
-                l => !isFocus(l) && l.name !== 'pressed' && sets(r, l.decl),
+                l => !isFocus(l) && !MOMENTARY.has(l.name) && sets(r, l.decl),
               )
           : [],
       }
@@ -261,7 +263,7 @@ export function focusMarkProblems(
       }
       const other = rings.find(o => o !== x)!
       // the other property is a way out only when the taker leaves it alone (surface sets both) and no focus layer already sets it without drawing it
-      const alt = !sets(other.r, last.decl) && (!other.m || other.mark)
+      const alt = !sets(other.r, last.decl) && !other.m
       const way =
         last.name === 'dark' || last.name === 'darkHover'
           ? `set the ring again in style.darkFocus${alt ? `, or give style.focus or style.darkFocus a ${x.r.other} that ${last.path} leaves alone` : ''}`

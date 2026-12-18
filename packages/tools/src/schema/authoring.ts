@@ -1,5 +1,6 @@
 import {
   DARK_STATE_STYLES,
+  DISABLED_STYLES,
   DECL_SCHEMAS,
   declSchemas,
   HOST_LIMITS,
@@ -8,7 +9,7 @@ import {
   SCHEMA_VERSION,
   TOOL_NAME,
 } from '@culmjs/core'
-import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
+import type { BlockDef, Decl, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
 import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
@@ -470,16 +471,19 @@ const declDef = (spec: KindSpec): Schema => ({
   ),
 })
 
-// the dark state layers take paint only (and `darkFocus` an outline), so their definition names those keys and no other
-const darkDeclDef = (spec: KindSpec, outline: boolean): Schema => {
-  const keys = spec.styles.filter(
+// the layers that take a short list (the dark state layers paint only, and `darkFocus` an outline; `disabled` paint and opacity), so their definition names those keys and no other
+const listedDeclDef = (
+  spec: KindSpec,
+  allowed: (k: keyof Decl) => boolean,
+): Schema => ({
+  ...declDef({ ...spec, styles: spec.styles.filter(allowed) }),
+  additionalProperties: false,
+})
+const darkDeclDef = (spec: KindSpec, outline: boolean): Schema =>
+  listedDeclDef(
+    spec,
     k => DARK_STATE_STYLES.includes(k) || (outline && k === 'outline'),
   )
-  return {
-    ...declDef({ ...spec, styles: keys }),
-    additionalProperties: false,
-  }
-}
 
 function kindDef(kind: string, spec: KindSpec): Schema {
   const decl = ref(`decl.${kind}`)
@@ -507,7 +511,7 @@ function kindDef(kind: string, spec: KindSpec): Schema {
           ...Object.fromEntries(
             layers.map(l => [
               l,
-              l === 'darkHover' || l === 'darkFocus'
+              l === 'darkHover' || l === 'darkFocus' || l === 'disabled'
                 ? ref(`decl.${kind}.${l}`)
                 : decl,
             ]),
@@ -1055,6 +1059,10 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
     defs[`decl.${k}.darkHover`] = darkDeclDef(spec, false)
     if (spec.states.includes('focus'))
       defs[`decl.${k}.darkFocus`] = darkDeclDef(spec, true)
+    if (spec.states.includes('disabled'))
+      defs[`decl.${k}.disabled`] = listedDeclDef(spec, k =>
+        DISABLED_STYLES.includes(k),
+      )
   }
   for (const b of blocks) defs[`short.${b.id}`] = shortDef(b)
   return {

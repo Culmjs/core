@@ -1430,6 +1430,13 @@ export function prepareStyles(
       (c, k) => stateSel('focus', c, k),
       c => summaryOf('focus', c),
     )
+    // After every state layer and both dark ones, so a disabled look wins in either scheme. A control is `:disabled`, its label and a tick field's row or group hold one; the editor writes `disabled` on every control, so there the layer follows the marker of a field whose prop is on.
+    const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
+    css += rules('disabled', (c, k) =>
+      k === 'field-control' || k === 'field-check'
+        ? `.${c}:where(${off})`
+        : `.${c}:where(:has(${off}))`,
+    )
     if (codeColors.size) {
       const all = [...codeColors.values()]
       css += all

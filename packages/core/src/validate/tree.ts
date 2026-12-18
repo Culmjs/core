@@ -1545,6 +1545,36 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     !Number.isInteger(p.step)
   )
     say('Its step is a whole number of days.', 'props.step')
+  const choice = p.input === 'radio' || p.input === 'select'
+  if (p.checked !== undefined && p.input !== 'checkbox')
+    say(
+      choice
+        ? 'A radio or a select field names the choice it starts with in value, not checked: use value, and remove checked.'
+        : 'Only a checkbox field takes checked. Remove checked, or make the input a checkbox.',
+      'props.checked',
+    )
+  if (p.value !== undefined) {
+    if (!choice)
+      say(
+        'A radio or a select field takes value, the choice it starts with. Remove value, or make the input a radio or a select.',
+        'props.value',
+      )
+    else if (typeof p.value === 'string' && Array.isArray(p.options)) {
+      const values = (p.options as unknown[]).flatMap(o =>
+        isObj(o) && typeof o.value === 'string' ? [o.value] : [],
+      )
+      if (values.length && !values.includes(p.value))
+        say(
+          `Its value is not one of its options. It takes one of: ${values
+            .slice(0, 10)
+            .map(v => `"${v}"`)
+            .join(
+              ', ',
+            )}${values.length > 10 ? `, and ${values.length - 10} more` : ''}.`,
+          'props.value',
+        )
+    }
+  }
 }
 
 export function listBad(

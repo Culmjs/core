@@ -546,7 +546,20 @@ const held = (
       slot: fs(),
       props: { track: true },
       state: [{ name: 'e', values: 'on-off', initial: 'off' }],
-      children: [{ id: 'x', kind, name: 'x', slot: {}, props, style, ...more }],
+      children: [
+        // a field has to be inside a form: without one every place below is refused for that alone
+        kind === 'field'
+          ? {
+              id: 'fm',
+              kind: 'form',
+              name: 'fm',
+              slot: {},
+              children: [
+                { id: 'x', kind, name: 'x', slot: {}, props, style, ...more },
+              ],
+            }
+          : { id: 'x', kind, name: 'x', slot: {}, props, style, ...more },
+      ],
     }),
     reg,
   ).map(p => [p.nodeId, p.path, p.message])
@@ -1024,24 +1037,28 @@ const OWNED = {
 const owned = (loop: keyof typeof OWNED, key: string, value: unknown) =>
   WRITTEN(key, value).some(p => /^animation(-|$)/.test(p) || OWNED[loop](p))
 
-test('every style key beside every loop, in base and in hover: the verdict is what the key compiles to, and the keys that clash are the three lists', () => {
+test('every style key beside every loop, in base, in hover and (on a field) in disabled: the verdict is what the key compiles to, and the keys that clash are the three lists', () => {
   const clashes: Record<string, string[]> = { spin: [], pulse: [], shimmer: [] }
   const untested: string[] = []
+  // what a loop clashes with in the disabled layer, which takes paint and opacity only
+  const inDisabled: string[] = []
   for (const loop of ['spin', 'pulse', 'shimmer'] as const) {
     for (const key of Object.keys(PROPS)) {
       if (key === 'animate') continue
       const { example } = (PROPS as Record<string, { example: unknown }>)[key]!
       for (const value of [example, ...(MORE[key] ?? [])]) {
         let tested = false
-        for (const layer of ['base', 'hover'] as const) {
+        for (const layer of ['base', 'hover', 'disabled'] as const) {
           const style: unknown =
             layer === 'base'
               ? { base: { animate: loop, [key]: value } }
-              : { base: { animate: loop }, hover: { [key]: value } }
+              : { base: { animate: loop }, [layer]: { [key]: value } }
           // the first place that takes the key and the loop and is refused for nothing else
           for (const [kind, props] of PLACES) {
             if (loop === 'shimmer' && kind !== 'text' && kind !== 'button')
               continue
+            // the disabled layer is a field's alone
+            if (layer === 'disabled' && kind !== 'field') continue
             const problems = held(kind, style, props)
             if (problems.some(p => p[1] !== 'style.base.animate')) continue
             const drove = problems.some(p =>
@@ -1056,6 +1073,7 @@ test('every style key beside every loop, in base and in hover: the verdict is wh
               `${loop} ${layer}.${key} on ${kind}: ${JSON.stringify(problems)}`,
             )
             if (drove && !clashes[loop]!.includes(key)) clashes[loop]!.push(key)
+            if (drove && layer === 'disabled') inDisabled.push(`${loop} ${key}`)
             tested = true
             break
           }
@@ -1066,6 +1084,8 @@ test('every style key beside every loop, in base and in hover: the verdict is wh
   }
   // a field takes an input and a details a summary, and neither takes a shimmer (it shows no letters of its own); markerColor writes --s-mc only
   assert.deepEqual(untested, ['shimmer input', 'shimmer summary'])
+  // a pulse beside the disabled opacity is the one clash a field's disabled layer can hold: a spin owns only `rotate`, which no paint key writes
+  assert.deepEqual(inDisabled, ['pulse opacity'])
   assert.deepEqual(clashes, {
     spin: ['follow'],
     pulse: ['opacity'],

@@ -673,6 +673,78 @@ test('a submission reports the visible keyed inputs, typed', async () => {
   assert.equal('later' in last.input, false)
 })
 
+test('a patch that turns disabled on and off disables and enables the same control, keeps its text, and a submission leaves a disabled one out', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode(
+        [
+          field('note', 'note'),
+          field('body', 'body', { name: 'message' }),
+          send,
+        ],
+        'save',
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const state = () =>
+    p.page.evaluate<[boolean, boolean, string, boolean, boolean]>(
+      `(() => { const i = window.root.querySelector('[data-id="note"] [data-key]'), b = window.root.querySelector('[data-id="body"] [data-key]')
+        return [i.disabled, i === window.input, i.value, b.disabled, i.matches(':disabled')] })()`,
+    )
+  await p.page.evaluate(
+    `window.input = window.root.querySelector('[data-id="note"] [data-key]')`,
+  )
+  await setValue('note', 'kept')
+  await setValue('body', 'b')
+  assert.deepEqual(await state(), [false, true, 'kept', false, false])
+  // on: the text control is disabled, still the same element with its text
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id: 'note', props: { disabled: true } },
+      ]),
+    ).patch,
+  )
+  assert.deepEqual(await state(), [true, true, 'kept', false, true])
+  // the textarea next to it is untouched; a submission carries the enabled field only
+  await click('send')
+  assert.deepEqual(
+    (await p.events()).map(e => (e as { input?: object }).input),
+    [{ body: 'b' }],
+  )
+  // off again: enabled, the same element, the same text, and the key is back
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id: 'note', props: { disabled: false } },
+      ]),
+    ).patch,
+  )
+  assert.deepEqual(await state(), [false, true, 'kept', false, false])
+  await click('send')
+  assert.deepEqual(
+    (await p.events()).map(e => (e as { input?: object }).input).at(-1),
+    { note: 'kept', body: 'b' },
+  )
+  // a textarea too
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id: 'body', props: { disabled: true } },
+      ]),
+    ).patch,
+  )
+  await click('send')
+  assert.deepEqual(
+    (await p.events()).map(e => (e as { input?: object }).input).at(-1),
+    { note: 'kept' },
+  )
+})
+
 test('every submit is cancelled; a form with no action reports nothing', async () => {
   const s = make()
   ok(s.apply([formNode([field('note', 'note'), send], 'save')] as never))

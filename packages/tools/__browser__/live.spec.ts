@@ -337,6 +337,58 @@ test('save_shows_result: the form posts JSON and the then state shows', async t 
   )
 })
 
+test('a live send leaves a disabled field out: the request holds nothing for its key, and the radio group and checkbox of a disabled field too', async t => {
+  const off = (id: string, key: string, more: object = {}): Node => ({
+    ...field(id, key),
+    props: { key, disabled: true, ...more },
+  })
+  const r = await open(t, [
+    {
+      id: 'saveform',
+      kind: 'form',
+      name: 'saveform',
+      slot: {},
+      live: {
+        source: 'save',
+        load: 'submit',
+        send: {
+          title: { field: 'title' },
+          note: { field: 'note' },
+          agree: { field: 'agree' },
+          pick: { field: 'pick' },
+          n: { text: 3 },
+        },
+      },
+      children: [
+        field('tf', 'title'),
+        // the only field of its key is disabled
+        off('nf', 'note'),
+        off('af', 'agree', { input: 'checkbox', checked: true }),
+        off('pf', 'pick', {
+          input: 'radio',
+          options: [{ value: 'a', label: 'A' }],
+          value: 'a',
+        }),
+      ],
+    },
+  ])
+  // the disabled checkbox is checked and the disabled radio is chosen; a script that read them would send true and "a"
+  assert.equal(
+    await r.p.evaluate(
+      `document.querySelector('[data-key=agree]').checked && document.querySelector('[data-key=pick]').checked`,
+    ),
+    true,
+  )
+  await r.p.evaluate(
+    `${fill('title', 'hello')};${fill('note', 'typed')};${submit('title')}`,
+  )
+  await until(r.p, `${state('save')}==='ready'`)
+  const [save] = r.calls('/save')
+  // nothing for note, agree or pick: the keys are absent, not empty
+  assert.deepEqual(save!.body, { title: 'hello', n: 3 })
+  assert.equal(r.calls('/save').length, 1)
+})
+
 test('an enter-view trigger and a site-value query on one element keep both working', async t => {
   const spacer: Node = {
     ...node('gap', 'box'),

@@ -495,6 +495,8 @@ export type Style = {
   darkHover?: Decl
   /** The focus layer in the dark scheme, after `darkHover`: paint only, and `outline`. */
   darkFocus?: Decl
+  /** While the control is disabled (a field's `disabled` prop): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
+  disabled?: Decl
 }
 
 /** The named layers of a style: everything but `when`. */

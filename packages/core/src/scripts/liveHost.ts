@@ -93,14 +93,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   }
 
   const read = (f: Element | null, k: string, noPass?: 1): J => {
-    // a radio group is read from its chosen radio; a checkbox gives true or false
+    // a radio group is read from its chosen radio; a checkbox gives true or false; a disabled control is left out, as a form leaves it out of a post
     const i =
       f &&
       (
         [
           ...cm(f, 'querySelectorAll', '[data-key=' + k + ']'),
         ] as HTMLInputElement[]
-      ).find(x => x.type != 'radio' || x.checked)
+      ).find(x => !x.disabled && (x.type != 'radio' || x.checked))
     if (!i) return
     const t = i.type,
       v = i.value

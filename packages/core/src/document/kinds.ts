@@ -178,6 +178,11 @@ export const DARK_STATE_STYLES: readonly (keyof Decl)[] = Object.freeze([
   'textShadow',
   'markerColor',
 ] as (keyof Decl)[])
+/** The decls the `disabled` layer takes (each only where the kind's base layer takes it): paint and `opacity`, a look that moves or resizes nothing. */
+export const DISABLED_STYLES: readonly (keyof Decl)[] = Object.freeze([
+  ...DARK_STATE_STYLES,
+  'opacity',
+] as (keyof Decl)[])
 /** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
 const FX = [
   ...POSITION,
@@ -746,6 +751,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox ticked; `value` is the option a radio or a select starts on: all checked with `input` in validate/tree.ts; unlisted, so the one-line kind listings (and the surface's describe text, which is pinned) stay as they were
+      disabled: { type: 'switch', unlisted: true },
+      checked: { type: 'switch', unlisted: true },
+      value: { type: 'text', maxLength: 64, unlisted: true },
     },
     styles: [
       ...BOX,
@@ -756,7 +765,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'input',
       'outline',
     ],
-    states: ['focus', 'checked', 'invalid'],
+    states: ['focus', 'checked', 'invalid', 'disabled'],
     bindable: [],
     label: 'Field',
     icon: 'text-cursor',
