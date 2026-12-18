@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type Look, type Node } from '../../src/document/index.ts'
+import { type Look, type Node, type Problem } from '../../src/document/index.ts'
+import { plan } from '../../src/ops/index.ts'
+import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import { checkStyle, hint, PROPS } from '../../src/style/decl.ts'
@@ -148,6 +150,10 @@ const at = (kind: string, props: object, style: unknown, more = {}) =>
 
 const NOTHING =
   'Its transition opening has nothing to play: the open look changes no value the base layer sets. Give base the closed value of what the open look changes, or remove opening.'
+const ONLY =
+  'Its transition opening plays only on a layer, a details or a block a state shows and hides: remove opening, or give the block one of them.'
+const HIDES =
+  'Its transition opening plays on a block that the base layer hides and a state shows; this block is shown in base and a state hides it. Hide it in base and show it with the state, which can start on, or remove opening.'
 const STATE = [{ name: 'e', values: 'on-off' as const, initial: 'off' }]
 
 test('opening is accepted on a layer, a details and a block a state shows and hides, where there is a value to play', () => {
@@ -251,7 +257,11 @@ test("opening on a block that has none of the three is refused at style.base.tra
     assert.deepEqual(
       at(
         kind,
-        kind === 'text' ? { level: 'p', runs: [{ text: 'a' }] } : {},
+        kind === 'text'
+          ? { level: 'p', runs: [{ text: 'a' }] }
+          : kind === 'button'
+            ? { label: 'Go' }
+            : {},
         style,
       ).filter(x => x[1] !== undefined && String(x[1]).startsWith('style')),
       [
@@ -791,7 +801,7 @@ test('a layer that a state also hides is held by its overlay rule alone, and sho
   )
 })
 
-test('an instance override that puts opening on a part that cannot open is refused at the override, and on one that can it is taken', () => {
+test('an instance override that puts opening on a part that cannot open is refused at the instance, and on one that can it is taken', () => {
   const master = node('root', 'box', [
     txt('title'),
     {
@@ -803,9 +813,11 @@ test('an instance override that puts opening on a part that cannot open is refus
     validateSite(
       withComps([using({ overrides })], comp('card', master)),
       reg,
-    ).map(p => [p.nodeId, p.path])
+    ).map(p => [p.nodeId, p.path, p.message])
   const style = { base: { transition: MS('all', { opening: true }) } }
-  assert.deepEqual(at({ title: { style } }), [['i1', 'overrides.title']])
+  assert.deepEqual(at({ title: { style } }), [
+    ['i1', 'parts.title.style.base.transition', ONLY],
+  ])
   assert.deepEqual(at({ acc: { style } }), [])
   // a change that gives the part a state that shows it makes it one that can
   assert.deepEqual(
@@ -816,18 +828,17 @@ test('an instance override that puts opening on a part that cannot open is refus
           when: [{ state: 'e', is: 'on', decl: { hidden: false } }],
         },
       },
-    }).filter(x => x[1] === 'overrides.title'),
-    [],
+    }).filter(x => x[1] === 'parts.title.style.base.transition'),
+    [['i1', 'parts.title.style.base.transition', NOTHING]],
   )
-  // and in a layer but base it is refused as on a block
+  // and in a layer but base it is refused as on a block, at the override
   assert.deepEqual(
     at({
       acc: { style: { hover: { transition: MS('all', { opening: true }) } } },
-    }),
+    }).map(x => [x[0], x[1]]),
     [['i1', 'overrides.acc']],
   )
 })
-
 test('a layer that sets its own transition keeps its what, ms and ease and holds display (and overlay) itself, and the base hold comes before every layer', () => {
   const r = rules(
     n('d', 'box', {
@@ -937,15 +948,15 @@ test('in the dark scheme a starting rule restates the dark layer where it sets a
   )
   assert.ok(
     r.includes(
-      `@starting-style{:where(.s-site.s-scheme-dark) ${sel}{background-color:#111111;opacity:0}}` +
-        `@media (prefers-color-scheme: dark){@starting-style{:where(.s-site.s-scheme-auto) ${sel}{background-color:#111111;opacity:0}}}`,
+      `@starting-style{${sel}:where(.s-site.s-scheme-dark *){background-color:#111111;opacity:0}}` +
+        `@media (prefers-color-scheme: dark){@starting-style{${sel}:where(.s-site.s-scheme-auto *){background-color:#111111;opacity:0}}}`,
     ),
     r,
   )
   // the dark starting rules come after the light one and after the dark layer, which wins at one weight
   assert.ok(
     r.indexOf('s-scheme-dark) .c1{background-color:#111111}') <
-      r.indexOf('@starting-style{:where(.s-site.s-scheme-dark)'),
+      r.indexOf(`@starting-style{${sel}:where(.s-site.s-scheme-dark *)`),
     r,
   )
   // a dark layer that sets no restated key writes no more than the light starting rule
@@ -967,7 +978,7 @@ test('in the dark scheme a starting rule restates the dark layer where it sets a
   )
   assert.ok(
     shownDark.includes(
-      '@starting-style{:where(.s-site.s-scheme-dark) :where([data-s-e="on"]) .c1,:where(.s-site.s-scheme-dark) .c1:where([data-s-e="on"]){opacity:0.2}}',
+      '@starting-style{:where([data-s-e="on"]) .c1:where(.s-site.s-scheme-dark *),.c1:where([data-s-e="on"]):where(.s-site.s-scheme-dark *){opacity:0.2}}',
     ),
     shownDark,
   )
@@ -1026,47 +1037,370 @@ test('the editor draws a layer with opening open, and write nothing that plays; 
   assert.ok(live.css.includes('@starting-style'), 'live')
 })
 
-test('an override that adds opening is judged on the part as compile builds it: the master, the looks and the change merged by layer', () => {
-  const when = [{ state: 'e', is: 'on', decl: { hidden: false } }]
-  const hiding = {
-    ...node('shown', 'column', [txt('inside')]),
-    style: { base: { hidden: true }, when },
-  }
+// ---- one judge: validation asks `openingPlan`, the function compile writes from, of the style compile applies
+
+const verdict = (doc: unknown) =>
+  validateSite(doc as never, reg).map(p => [p.nodeId, p.path, p.message])
+const OPEN = MS('opacity', { opening: true })
+const showWhen = (decl: object) => [
+  { state: 'e', is: 'on', decl: { hidden: false, ...decl } },
+]
+const live = (doc: unknown) => {
+  const r = compilePage(doc as never, 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r.css
+}
+
+test('an override that adds opening where the merged style plays nothing is refused at the instance with the fourth sentence, and where it plays is accepted and compiled', () => {
   const master = {
-    ...node('root', 'box', [txt('title'), txt('badge'), hiding, txt('plain')]),
+    ...node('root', 'box', [
+      txt('title'),
+      {
+        ...node('shown', 'column', [txt('inside')]),
+        style: { base: { hidden: true }, when: showWhen({}) },
+      },
+    ]),
     state: STATE,
   }
-  const at = (overrides: object, ...variants: object[]) =>
-    validateSite(
-      withComps(
-        [using({ overrides })],
-        comp('card', master, { variants } as never),
-      ),
-      reg,
-    ).map(p => [p.nodeId, p.path])
-  const t = MS('opacity', { opening: true })
-  // a master whose `when` shows it, and a change that adds opening and its own `when` without `hidden`: eligible, as the merged style keeps the master's `when`
+  const doc = (shown: object) =>
+    withComps([using({ overrides: { shown } })], comp('card', master))
+  // the override adds opening and a state layer that restates nothing the base sets
   assert.deepEqual(
-    at({
-      shown: {
-        style: {
-          base: { transition: t },
-          when: [{ state: 'e', is: 'on', decl: { opacity: 1 } }],
-        },
-      },
-    }),
+    verdict(
+      doc({
+        style: { base: { transition: OPEN }, when: showWhen({ opacity: 1 }) },
+      }),
+    ),
+    [['i1', 'parts.shown.style.base.transition', NOTHING]],
+  )
+  // the same, with base setting opacity: there is a value to play, and compile writes the starting rule
+  const plays = doc({
+    style: {
+      base: { opacity: 0, transition: OPEN },
+      when: showWhen({ opacity: 1 }),
+    },
+  })
+  assert.deepEqual(verdict(plays), [])
+  assert.match(
+    live(plays),
+    /@starting-style\{:where\(\[data-s-e="on"\]\) \.c\d+,\.c\d+:where\(\[data-s-e="on"\]\)\{opacity:0\}\}/,
+  )
+})
+
+test('a look is judged where an instance uses it: on the look that gives the part its open look it plays, on the other it is refused; a component nothing uses is not judged', () => {
+  const master = {
+    ...node('root', 'box', [txt('plain')]),
+    state: STATE,
+  }
+  const props = [
+    {
+      key: 'look',
+      label: 'Look',
+      type: 'choice' as const,
+      options: ['a', 'b'],
+    },
+  ]
+  const hideShow = {
+    base: { hidden: true, opacity: 0 },
+    when: showWhen({ opacity: 1 }),
+  }
+  const withLooks = (variants: object[], instance: object = {}) =>
+    withComps(
+      Object.keys(instance).length ? [using(instance)] : [],
+      comp('card', master, { props, variants } as never),
+    )
+  const override = {
+    overrides: { plain: { style: { base: { transition: OPEN } } } },
+  }
+  // look A makes the part one a state shows; look B leaves it a plain block
+  const variants = [
+    { when: { look: 'a' }, patch: { plain: { style: hideShow } } },
+  ]
+  assert.deepEqual(
+    verdict(withLooks(variants, { ...override, set: { look: 'a' } })),
     [],
   )
-  // a part that no layer, details or state makes eligible is still refused
-  assert.deepEqual(at({ plain: { style: { base: { transition: t } } } }), [
-    ['i1', 'overrides.plain'],
-  ])
-  // a part a look's patch makes eligible takes an instance change that adds opening
   assert.deepEqual(
-    at(
-      { plain: { style: { base: { transition: t } } } },
-      { when: {}, patch: { plain: { style: { when } } } },
+    verdict(withLooks(variants, { ...override, set: { look: 'b' } })),
+    [['i1', 'parts.plain.style.base.transition', ONLY]],
+  )
+  // a look that adds opening itself is refused at the instance that picks it
+  const adds = [
+    {
+      when: { look: 'b' },
+      patch: { plain: { style: { base: { transition: OPEN } } } },
+    },
+  ]
+  assert.deepEqual(verdict(withLooks(adds, { set: { look: 'a' } })), [])
+  assert.deepEqual(verdict(withLooks(adds, { set: { look: 'b' } })), [
+    ['i1', 'parts.plain.style.base.transition', ONLY],
+  ])
+  // a component that nothing uses is not judged
+  assert.deepEqual(verdict(withLooks(adds)), [])
+})
+
+test('a field whose only shared key is a paint key has nothing to play: it is refused with the fourth sentence, and compile writes no starting rule', () => {
+  const field = (id: string, base: object, show: object, props = {}) => ({
+    ...node(id, 'field', []),
+    required: false,
+    props: { key: 'k', label: 'K', ...props },
+    style: { base: { hidden: true, ...base }, when: showWhen(show) },
+  })
+  const wrap = (f: Node) => ({
+    ...node('wrap', 'form', [f]),
+    slot: fs(),
+    state: STATE,
+  })
+  const paint = field(
+    'f1',
+    { bg: '#ffffff', transition: OPEN },
+    { bg: '#eeeeee' },
+  )
+  assert.deepEqual(verdict(put(wrap(paint))), [
+    ['f1', 'style.base.transition', NOTHING],
+  ])
+  // compile, asked of the same node, writes no starting rule and holds nothing
+  const written = rules(paint)
+  assert.ok(!/starting-style|allow-discrete/.test(written), written)
+  // an opacity sits on the label, so it plays
+  const label = field('f2', { opacity: 0, transition: OPEN }, { opacity: 1 })
+  assert.deepEqual(verdict(put(wrap(label))), [])
+  assert.ok(rules(label).includes('@starting-style'), rules(label))
+  // a tick box's wrapper takes every key, paint included
+  const tick = field(
+    'f3',
+    { bg: '#ffffff', transition: OPEN },
+    { bg: '#eeeeee' },
+    { input: 'checkbox' },
+  )
+  assert.deepEqual(verdict(put(wrap(tick))), [])
+})
+
+test('a block that a state hides is refused with its own sentence, and the document turned round plays both ways', () => {
+  const hides = (base: object, decl: object, is = 'on', initial = 'off') => ({
+    ...node('wrap', 'column', [
+      {
+        ...node('blk', 'column', [txt('t')]),
+        style: {
+          base: { transition: OPEN, ...base },
+          when: [{ state: 'e', is, decl }],
+        },
+      },
+    ]),
+    slot: fs(),
+    state: [{ name: 'e', values: 'on-off' as const, initial }],
+  })
+  // shown in base, hidden by a state
+  assert.deepEqual(
+    verdict(put(hides({ opacity: 1 }, { hidden: true, opacity: 0 }))),
+    [['blk', 'style.base.transition', HIDES]],
+  )
+  // hidden in base, shown by the state, which starts on
+  const flipped = put(
+    hides(
+      { hidden: true, opacity: 0 },
+      { hidden: false, opacity: 1 },
+      'on',
+      'on',
     ),
-    [],
+  )
+  assert.deepEqual(verdict(flipped), [])
+  const css = live(flipped)
+  assert.ok(
+    css.includes(
+      '@starting-style{:where([data-s-e="on"]) .c2,.c2:where([data-s-e="on"]){opacity:0}}',
+    ) || /@starting-style\{:where\(\[data-s-e="on"\]\) \.c\d+,/.test(css),
+    css,
+  )
+  assert.ok(
+    /transition-property:opacity,display;transition-behavior:allow-discrete/.test(
+      css,
+    ),
+    css,
+  )
+  // the holder itself starts on
+  const page = compilePage(flipped as never, 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(page.ok && /data-s-e="on"/.test(page.html))
+})
+
+test("a plug-in block's part is judged where the block is placed, at the part", () => {
+  const r = createRegistry()
+  r.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [
+      {
+        id: 'bt',
+        version: 1,
+        name: 'Bt',
+        category: 'utility',
+        settings: [],
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: node('root', 'box', [
+              {
+                ...node('go', 'column', [txt('t')]),
+                style: { base: { transition: OPEN } },
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  })
+  const res = plan(siteWith([]), r, {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [
+      {
+        op: 'insertBlock',
+        tree: { page: 'home' },
+        parent: 'homeroot',
+        index: 0,
+        block: 'bt',
+        look: 'default',
+        id: 'b1',
+      },
+    ] as never[],
+  })
+  assert.ok(!res.ok)
+  assert.deepEqual(
+    (res as { problems: Problem[] }).problems.map(p => [
+      p.nodeId,
+      p.path,
+      p.message,
+    ]),
+    [['b1.go', 'style.base.transition', ONLY]],
+  )
+})
+
+// ---- the dark starting rule: the scheme is tested on the block's own compound
+
+test('the dark starting rule carries the scheme test on the block, for a layer, a state held in the page, a site value and a state on the site wrapper', () => {
+  const block = (when: object) =>
+    n('d', 'column', {
+      style: {
+        base: {
+          hidden: true,
+          opacity: 0,
+          transition: MS('opacity', { opening: true }),
+        },
+        dark: { opacity: 0.2 },
+        when: [{ ...when, decl: { hidden: false, opacity: 1 } }],
+      },
+    })
+  const dark = (css: string) =>
+    css.match(/@starting-style\{[^}]*s-scheme-dark \*\)[^}]*\{[^}]*\}\}/)?.[0]
+  assert.equal(
+    dark(rules(block({ state: 'e', is: 'on' }))),
+    '@starting-style{:where([data-s-e="on"]) .c1:where(.s-site.s-scheme-dark *),.c1:where([data-s-e="on"]):where(.s-site.s-scheme-dark *){opacity:0.2}}',
+  )
+  // a site value is the root's: the block sits inside it, and inside the scheme wrapper below it
+  const site = rules(block({ state: 'site.plan', is: 'pro' }))
+  assert.equal(
+    dark(site),
+    '@starting-style{:root[data-v-plan="pro"] .c1:where(.s-site.s-scheme-dark *){opacity:0.2}}',
+  )
+  assert.ok(
+    site.includes(
+      '@media (prefers-color-scheme: dark){@starting-style{:root[data-v-plan="pro"] .c1:where(.s-site.s-scheme-auto *){opacity:0.2}}}',
+    ),
+    site,
+  )
+  // a layer
+  const layer = rules(dialog(true, { dark: { opacity: 0.3 } }))
+  assert.ok(
+    layer.includes(
+      '@starting-style{.c1:where([open], :popover-open):where(.s-site.s-scheme-dark *){opacity:0.3;scale:0.95}}',
+    ) ||
+      /@starting-style\{\.c1:where\(\[open\], :popover-open\):where\(\.s-site\.s-scheme-dark \*\)\{[^}]*opacity:0\.3/.test(
+        layer,
+      ),
+    layer,
+  )
+  // the weight is the light rule's: 0,1,0 for the block, nothing for the scheme test
+  assert.ok(!/s-scheme-dark\) /.test(dark(site)!))
+})
+
+test('a surface root carries the scheme class of a page, so the same dark starting rules match there', () => {
+  const shown = n('shown', 'column', {
+    style: {
+      base: {
+        hidden: true,
+        opacity: 0,
+        transition: MS('opacity', { opening: true }),
+      },
+      dark: { opacity: 0.2 },
+      when: showWhen({ opacity: 1 }),
+    },
+    children: [
+      n('t2', 'text', { props: { level: 'p', runs: [{ text: 'b' }] } }),
+    ],
+  })
+  const doc = surfaceDoc(
+    n('root', 'column', { state: STATE, children: [shown] }),
+  )
+  assert.deepEqual(found(doc), [])
+  const r = compileSurface(doc, {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+    links: { page: s => s, file: () => '' },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.equal(r.tree.attrs?.class, 's-site s-scheme-auto s-site--live')
+  assert.ok(/@starting-style\{[^}]*\{opacity:0\}\}/.test(r.css), r.css)
+  assert.ok(
+    /@starting-style\{[^}]*s-scheme-dark \*\)[^}]*\{opacity:0\.2\}\}/.test(
+      r.css,
+    ),
+    r.css,
+  )
+})
+
+// ---- `follow.lag` writes a transition-property of its own before the transition's
+
+test('a layer with a follow lag and a transition holds the transition-property that wins: the last', () => {
+  const css = rules(
+    n('d', 'column', {
+      style: {
+        base: {
+          hidden: true,
+          opacity: 0,
+          follow: { x: 4, lag: 0.5 },
+          transition: MS('opacity', { opening: true }),
+        },
+        hover: { follow: { x: 8, lag: 0.2 }, transition: MS('transform') },
+        when: showWhen({ opacity: 1 }),
+      },
+    }),
+  )
+  // base: the hold rule after it names the transition's property list, which wins over both declarations in the base rule
+  assert.ok(
+    css.includes(
+      '.c1{transition-property:opacity,display;transition-behavior:allow-discrete}',
+    ),
+    css,
+  )
+  // hover: the transition's own property list (the last) holds display; the lag's is left alone
+  assert.ok(
+    /\.c1:hover\{[^}]*transition-property:translate;[^}]*transition-property:transform,display;/.test(
+      css,
+    ) ||
+      /:hover[^{]*\{[^}]*transition-property:translate;[^}]*transition-property:transform,display;/.test(
+        css,
+      ),
+    css,
   )
 })

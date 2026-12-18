@@ -664,3 +664,111 @@ test('undeclared_origin_refused: a request from the page to another origin raise
   assert.match(v[0]!, /^connect-src http:\/\/127\.0\.0\.1:\d+/)
   assert.equal(r.api.calls.filter(c => c.path === '/items').length, 1)
 })
+
+// A row of a live list is drawn again from its template on every load, so a block that plays a starting rule would play it again: validation refuses `opening` on a block a state shows there. A details has no starting rule and is not refused.
+const REC = `(read) => { const out = []; let on = true; const f = () => { if (!on) return; out.push(read()); requestAnimationFrame(f) }; f(); return () => { on = false; return out } }`
+test('an open details with opening in a live row does not slide again when the list loads again, and a block a state shows there is refused', async t => {
+  const MS = 1200
+  const opening = {
+    what: 'all',
+    ms: MS,
+    ease: 'smooth',
+    opening: true,
+  } as const
+  const list = feed('items', 'orders', {
+    live: { source: 'orders', load: 'trigger', rows: 'rows' },
+  })
+  const acc: Node = {
+    ...node('acc', 'details', [text('acct', 'Answer')]),
+    props: { summary: 'Q', open: true },
+    style: { base: { transition: opening } },
+  }
+  list.children = [node('itemsrow', 'column', [text('itemsrowt', 'Row'), acc])]
+  const holder: Node = node('holder', 'column', [
+    button('load', 'Load', [{ on: 'click', do: { load: 'items' } }]),
+    list,
+  ])
+  const r = await open(t, [holder], {
+    liveSources: [{ name: 'orders', backend: 'api', path: '/orders' }],
+  })
+  const det = `document.querySelector('[data-l] li details')`
+  const frames = (ms: number) =>
+    r.p.evaluate(
+      `new Promise(res => { const t0 = performance.now(); const f = () => performance.now() - t0 > ${ms} ? res(true) : requestAnimationFrame(f); requestAnimationFrame(f) })`,
+    )
+  const height = `(() => { const d = ${det}; return d ? parseFloat(getComputedStyle(d, '::details-content').height) : -1 })()`
+  await r.p.evaluate(click('Load'))
+  await until(r.p, `${state('orders')}==='ready'`)
+  await frames(MS + 300)
+  const settled = await r.p.evaluate<number>(height)
+  assert.ok(settled > 0, `the open details has its height: ${settled}`)
+  // mark the drawn row, load again, and sample the new row's content height each frame
+  await r.p.evaluate(
+    `${det}.__old = 1; window.__stop = (${REC})(() => ${height})`,
+  )
+  await r.p.evaluate(click('Load'))
+  await until(r.p, `${det} && !${det}.__old`)
+  await frames(MS + 300)
+  const seen = await r.p.evaluate<number[]>('window.__stop()')
+  assert.ok(seen.length > 10, `frames sampled: ${seen.length}`)
+  assert.ok(
+    seen.every(h => h === settled),
+    `the redrawn details never slid: ${JSON.stringify([...new Set(seen)])}`,
+  )
+  // the measure sees a slide when there is one: the same details closed and opened again
+  await r.p.evaluate(`${det}.open = false`)
+  await frames(MS + 300)
+  await r.p.evaluate(
+    `window.__stop = (${REC})(() => ${height}); ${det}.open = true`,
+  )
+  await frames(MS + 300)
+  const slid = await r.p.evaluate<number[]>('window.__stop()')
+  assert.ok(
+    slid.some(h => h < settled),
+    `a details that opens does slide: ${JSON.stringify([...new Set(slid)])}`,
+  )
+  // a block a state shows is refused in the same row
+  const shown: Node = {
+    ...node('rowshown', 'column', [text('rst', 'Shown by a state')]),
+    style: {
+      base: {
+        hidden: true,
+        opacity: 0,
+        transition: { ...opening, what: 'opacity' as const },
+      },
+      when: [{ state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } }],
+    },
+  }
+  const bad = feed('items', 'orders', {
+    live: { source: 'orders', load: 'trigger', rows: 'rows' },
+  })
+  bad.children = [node('itemsrow', 'column', [text('itemsrowt', 'Row'), shown])]
+  const doc = siteWith(
+    [
+      {
+        ...node('holder', 'column', [bad]),
+        state: [{ name: 'e', values: 'on-off', initial: 'on' }],
+      },
+    ],
+    {
+      backends: [{ name: 'api', url: r.api.url }],
+      liveSources: [{ name: 'orders', backend: 'api', path: '/orders' }],
+    },
+  )
+  const refused = compilePage(doc, 'home', {
+    registry,
+    links,
+    data: { rows: { feed: [] } },
+  })
+  assert.ok(!refused.ok)
+  assert.deepEqual(
+    refused.problems.map(p => [p.nodeId, p.path, p.message]),
+    [
+      [
+        'rowshown',
+        'style.base.transition',
+        'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.',
+      ],
+    ],
+  )
+})

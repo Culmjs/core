@@ -83,6 +83,8 @@ export type SiteChecks = {
 export type Ctx = {
   reg: Registry
   site?: SiteChecks
+  /** The site's `centreMaxWidth`, which a surface does not honour. */
+  centre: boolean
   effects: Map<Node, Motion>
   gpuSettings: ReadonlyMap<string, ShaderSettings>
   kinds: ReadonlyMap<string, KindSpec>

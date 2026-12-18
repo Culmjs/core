@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node } from '../src/index.ts'
+import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
 import { node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -129,10 +129,16 @@ const IDLE = `(el, ms) => new Promise(res => {
 
 async function open(
   run: (p: Page) => Promise<void>,
-  o: { reduced?: boolean; nodes?: Node[]; width?: number; dark?: boolean } = {},
+  o: {
+    reduced?: boolean
+    nodes?: Node[]
+    width?: number
+    dark?: boolean
+    doc?: Partial<SiteDocument>
+  } = {},
 ) {
   const r = compilePage(
-    siteWith(o.nodes ?? [...blocks('a'), ...blocks('b')]),
+    siteWith(o.nodes ?? [...blocks('a'), ...blocks('b')], o.doc),
     'home',
     {
       registry: sampleRegistry(),
@@ -215,7 +221,7 @@ const until = (p: Page, cond: string) =>
   })`)
 
 /** A block of one set: how to switch it on and off, what to read, and what holds at the end of each. */
-const parts = (s: 'a' | 'b') => ({
+const parts = (s: string) => ({
   dialog: {
     el: DLG(s),
     on: `document.querySelector('button[command=show-modal][commandfor=w-dlg${s}]')`,
@@ -558,6 +564,27 @@ test('at a width where a layer sets its own transition, a state-shown block and 
   const own = { what: 'all' as const, ms: MS, ease: 'out' as const }
   const nodes: Node[] = [
     {
+      ...node('openw', 'button'),
+      props: { label: 'Open w', opens: 'dlgw', command: 'show-modal' },
+    },
+    {
+      ...node('dlgw', 'box', [
+        text('dlgwh', 'Title', {
+          props: { level: 'h2', runs: [{ text: 'Title' }] },
+        }),
+        {
+          ...node('closew', 'button'),
+          props: { label: 'Close w', opens: 'dlgw', command: 'close' },
+        },
+      ]),
+      props: { layer: 'dialog' },
+      style: {
+        base: { opacity: 0, scale: 0.95, transition: transition(true) },
+        phone: { transition: { ...own, what: 'opacity' } },
+        open: { opacity: 1, scale: 1 },
+      },
+    },
+    {
       ...node('wrapw', 'column', [
         {
           ...node('tgw', 'button'),
@@ -602,6 +629,22 @@ test('at a width where a layer sets its own transition, a state-shown block and 
         JSON.stringify(closing.map(x => [x.o, x.d])),
       )
       assert.equal(closing.at(-1)!.d, 'none')
+      // and the dialog, whose own transition at this width reads its held names from `--s-hold`, fades out displayed all the while
+      const dlg = await cycle(p, parts('w').dialog)
+      assert.ok(
+        dlg.opening.some(x => shown(x) && between(x.o, 0, 1)),
+        JSON.stringify(dlg.opening.map(x => [x.o, x.d])),
+      )
+      assert.ok(
+        dlg.closing.some(x => shown(x) && between(x.o, 0, 1)),
+        JSON.stringify(dlg.closing.map(x => [x.o, x.d])),
+      )
+      assert.equal(dlg.closing.at(-1)!.d, 'none')
+      assert.ok(
+        dlg.closing.every(
+          x => x.d !== 'none' || x.o <= 0.01 || x.open === false,
+        ),
+      )
     },
     { nodes, width: 500 },
   )
@@ -645,5 +688,170 @@ test('in the dark scheme a dialog opens from the dark layer, not from the light 
         assert.equal(x.bg, 'rgb(17, 17, 17)', `opacity ${x.o}`)
     },
     { nodes, dark: true },
+  )
+})
+
+/** A block a state or a site value shows, with a light base fill and a dark one: no frame of its opening shows the light fill in dark. */
+const darkShown = (
+  id: string,
+  label: string,
+  when: { state: string; is: string },
+): Node => ({
+  ...node(id, 'column', [text(`${id}t`, label)]),
+  style: {
+    base: {
+      hidden: true,
+      opacity: 0,
+      bg: '#ffffff',
+      transition: transition(true),
+    },
+    dark: { bg: '#111111' },
+    when: [{ ...when, decl: { hidden: false, opacity: 1, bg: '#f4f4f4' } }],
+  },
+})
+const blockOf = (label: string) =>
+  `[...document.querySelectorAll('p')].find(x => x.textContent === '${label}').parentElement`
+const FILL = (el: string) =>
+  `() => ({ bg: getComputedStyle(${el}).backgroundColor, o: parseFloat(getComputedStyle(${el}).opacity), d: getComputedStyle(${el}).display })`
+const red = (bg: string) => Number(/rgb\((\d+)/.exec(bg)![1])
+
+test('in the dark scheme a block a site value shows starts from the dark fill: no frame shows the light one', async () => {
+  const doc: Partial<SiteDocument> = {
+    values: [{ name: 'plan', type: 'text', initial: 'free', keep: 'view' }],
+  }
+  await open(
+    async p => {
+      const el = blockOf('Shown by value')
+      await p.evaluate(`window.__stop = (${REC})(${FILL(el)})`)
+      await p.evaluate(
+        `document.documentElement.setAttribute('data-v-plan', 'pro')`,
+      )
+      await until(p, `getComputedStyle(${el}).display !== 'none'`)
+      await idle(p, el, MS + 200)
+      const seen = await stopped<{ bg: string; o: number; d: string }>(p)
+      const on = seen.filter(x => x.d !== 'none')
+      assert.ok(
+        on.some(x => between(x.o, 0, 1)),
+        'it fades',
+      )
+      // the fill goes from the dark one to the open look's, and never past it to the light base
+      assert.ok(
+        on.every(x => red(x.bg) <= 244),
+        JSON.stringify(on.map(x => [x.o, x.bg])),
+      )
+      assert.ok(red(on[0]!.bg) < 100, on[0]!.bg)
+    },
+    {
+      nodes: [
+        darkShown('sv', 'Shown by value', { state: 'site.plan', is: 'pro' }),
+      ],
+      doc,
+      dark: true,
+    },
+  )
+})
+
+test('in the dark scheme a header block a header-root state shows starts from the dark fill, the phone-menu pattern', async () => {
+  const header: Node = {
+    ...node('hdr', 'row', [
+      {
+        ...node('menutg', 'button'),
+        props: { label: 'Menu' },
+        on: [{ on: 'click', do: { toggle: 'menu' } }],
+      },
+      darkShown('hsh', 'Shown by header', { state: 'menu', is: 'on' }),
+    ]),
+    state: [{ name: 'menu', values: 'on-off', initial: 'off' }],
+  }
+  await open(
+    async p => {
+      // the state sits on the site wrapper itself, which also carries the scheme
+      assert.equal(
+        await p.evaluate(
+          `document.querySelector('.s-site').getAttribute('data-s-menu')`,
+        ),
+        'off',
+      )
+      const el = blockOf('Shown by header')
+      await p.evaluate(`window.__stop = (${REC})(${FILL(el)})`)
+      await press(
+        p,
+        `[...document.querySelectorAll('button')].find(b => b.textContent === 'Menu')`,
+      )
+      await until(p, `getComputedStyle(${el}).display !== 'none'`)
+      await idle(p, el, MS + 200)
+      const seen = await stopped<{ bg: string; o: number; d: string }>(p)
+      const on = seen.filter(x => x.d !== 'none')
+      assert.ok(
+        on.some(x => between(x.o, 0, 1)),
+        'it fades',
+      )
+      assert.ok(
+        on.every(x => red(x.bg) <= 244),
+        JSON.stringify(on.map(x => [x.o, x.bg])),
+      )
+      assert.ok(red(on[0]!.bg) < 100, on[0]!.bg)
+    },
+    { nodes: [], doc: { header }, dark: true },
+  )
+})
+
+test('a block hidden in base and shown by a state that starts on fades in as the page loads, out when the state goes off and in again when it comes back', async () => {
+  const nodes: Node[] = [
+    {
+      ...node('wrapf', 'column', [
+        {
+          ...node('tgf', 'button'),
+          props: { label: 'Toggle f' },
+          on: [{ on: 'click', do: { toggle: 'e' } }],
+        },
+        {
+          ...node('shf', 'column', [text('sf', 'Shown by a state')]),
+          style: {
+            base: {
+              hidden: true,
+              opacity: 0,
+              transition: { ...transition(true), what: 'opacity' },
+            },
+            when: [
+              { state: 'e', is: 'on', decl: { hidden: false, opacity: 1 } },
+            ],
+          },
+        },
+      ]),
+      state: [{ name: 'e', values: 'on-off', initial: 'on' }],
+    },
+  ]
+  const el = `document.querySelector('[data-s-e] > div')`
+  const tg = `[...document.querySelectorAll('button')].find(b => b.textContent === 'Toggle f')`
+  const mode = (v: string) =>
+    `document.querySelector('[data-s-e]').getAttribute('data-s-e') === '${v}'`
+  await open(
+    async p => {
+      // loaded on: it has faded in by now, or is on its way
+      await idle(p, el, MS + 200)
+      assert.equal(await p.evaluate(`getComputedStyle(${el}).opacity`), '1')
+      await record(p, el)
+      await press(p, tg)
+      assert.ok(await until(p, mode('off')))
+      await idle(p, el, MS + 200)
+      const out = await stopped(p)
+      assert.ok(
+        out.some(x => shown(x) && between(x.o, 0, 1)),
+        JSON.stringify(out.map(x => [x.o, x.d])),
+      )
+      assert.equal(out.at(-1)!.d, 'none')
+      await record(p, el)
+      await press(p, tg)
+      assert.ok(await until(p, mode('on')))
+      await idle(p, el, MS + 200)
+      const back = await stopped(p)
+      assert.ok(
+        back.some(x => shown(x) && between(x.o, 0, 1)),
+        JSON.stringify(back.map(x => [x.o, x.d])),
+      )
+      assert.equal(back.at(-1)!.o, 1)
+    },
+    { nodes },
   )
 })

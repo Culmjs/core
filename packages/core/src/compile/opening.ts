@@ -1,6 +1,5 @@
 import type { Decl } from '../document/index.ts'
-import { STYLE_GROUPS } from '../document/kinds.ts'
-import { NOT_RESTATED } from '../document/layers.ts'
+import { restated } from '../document/openingPlan.ts'
 import { EASES, TRANSITIONS, declCss, type StyleCtx } from '../style/decl.ts'
 
 /** The rules of `transition.opening` (docs/overview.md): a block that goes from `display:none` to shown plays its transition on the way in and on the way out. */
@@ -21,17 +20,9 @@ export function starting(
   ctx: StyleCtx,
   over?: Decl,
 ): string {
-  const set = Object.keys(layer ?? {}).filter(
-    k => keys.includes(k as keyof Decl) && !NOT_RESTATED.includes(k),
-  ) as (keyof Decl)[]
-  const moved = set.some(k => STYLE_GROUPS.TRANSFORM.includes(k))
   const at = { ...base, ...over } as Decl
   const from: Record<string, unknown> = {}
-  for (const k of [
-    ...set.filter(k => !STYLE_GROUPS.TRANSFORM.includes(k)),
-    ...(moved ? STYLE_GROUPS.TRANSFORM : []),
-  ])
-    if (at[k] !== undefined) from[k] = at[k]
+  for (const k of restated(at, layer, keys)) from[k] = at[k]
   return declCss(from as Decl, ctx, true)
 }
 
@@ -53,13 +44,14 @@ export const holdRules = (
     ? `@supports (overlay:auto){.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD_LAYER};transition-behavior:allow-discrete${own ? `;--s-hold:${HELD_LAYER}` : ''}}}`
     : `.${cls}{transition-property:${TRANSITIONS[t.what]}${HELD};transition-behavior:allow-discrete}`
 
-/** A layer's own transition, with the held names added to its property list. */
-export const held = (css: string, layer: boolean) =>
-  css.replace(
-    /transition-property:([^;]+)/,
-    (_, p: string) =>
-      `transition-property:${p}${layer ? ' var(--s-hold,)' : HELD}`,
-  )
+/** A layer's own transition, with the held names added to its property list: the last `transition-property`, since a `follow` with a `lag` writes one of its own before it. */
+export const held = (css: string, layer: boolean) => {
+  const at = css.lastIndexOf('transition-property:')
+  if (at < 0) return css
+  const end = css.indexOf(';', at)
+  const to = end < 0 ? css.length : end
+  return `${css.slice(0, to)}${layer ? ' var(--s-hold,)' : HELD}${css.slice(to)}`
+}
 
 /**
  * A details: its content's height slides from 0 to the content's, and the content stays drawn while it closes (`content-visibility` has the transition's delay too, so it is not skipped before the height reaches 0).

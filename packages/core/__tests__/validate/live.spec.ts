@@ -1126,6 +1126,75 @@ test("a live list's row refuses a code run bound to a row field; a paragraph run
   )
 })
 
+test("a live list's row refuses a block a state shows with opening, because every load draws it anew; a static list, a details and a block without opening are accepted", () => {
+  const opening = { what: 'opacity', ms: 200, ease: 'smooth', opening: true }
+  const shownBy = (state: string): Node =>
+    ({
+      ...node('shown', 'column', [text('t', 'x')]),
+      style: {
+        base: { hidden: true, opacity: 0, transition: opening },
+        when: [{ state, is: 'on', decl: { hidden: false, opacity: 1 } }],
+      },
+    }) as never
+  const plan = {
+    name: 'plan',
+    type: 'text' as const,
+    initial: 'on',
+    keep: 'view' as const,
+  }
+  const STATE = [{ name: 'e', values: 'on-off', initial: 'off' }]
+  const REFUSED =
+    'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
+  const verdict = (doc: SiteDocument) =>
+    validateSite(doc, reg).map(p => [p.code, p.nodeId, p.path, p.message])
+  const refused = [[UNSUPPORTED, 'shown', 'style.base.transition', REFUSED]]
+  // a state held outside the list
+  const outer = {
+    ...node('wrap', 'box', [
+      liveList({ children: [node('row', 'column', [shownBy('e')])] }),
+    ]),
+    state: STATE,
+  } as Node
+  assert.deepEqual(verdict(site([outer])), refused)
+  // a site value
+  assert.deepEqual(
+    verdict(inRow(shownBy('site.plan'), { values: [TOKEN, plan] })),
+    refused,
+  )
+  // a block with no opening, a details with it, and a static list are not refused
+  const plain = shownBy('e')
+  plain.style!.base!.transition = { ...opening, opening: undefined } as never
+  assert.deepEqual(
+    verdict(
+      site([
+        {
+          ...node('wrap', 'box', [
+            liveList({ children: [node('row', 'column', [plain])] }),
+          ]),
+          state: STATE,
+        } as Node,
+      ]),
+    ),
+    [],
+  )
+  const details = {
+    ...node('acc', 'details', [text('t2', 'y')]),
+    props: { summary: 'Q' },
+    style: { base: { transition: opening } },
+  } as Node
+  assert.deepEqual(verdict(inRow(details)), [])
+  const staticList = {
+    ...node('wrap', 'box', [
+      {
+        ...projectsList('pl'),
+        children: [node('row', 'column', [shownBy('e')])],
+      },
+    ]),
+    state: STATE,
+  } as Node
+  assert.deepEqual(verdict(site([staticList])), [])
+})
+
 test("a live list's row refuses its own state and a trigger that sets state", () => {
   const state = [{ name: 'pane', values: 'on-off', initial: 'off' }]
   const toggle = { on: 'click', do: { toggle: 'pane' } }

@@ -26,7 +26,6 @@ import {
   hasControl,
   urlOk,
 } from '../document/rules.ts'
-import { opens, playsOnOpen } from '../document/layers.ts'
 import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
@@ -64,6 +63,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkFocusMarks } from './focusMark.ts'
+import { checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
@@ -305,6 +305,7 @@ export function checkTrees(
   const c: Ctx = {
     reg,
     site,
+    centre: !!site && doc.centreMaxWidth === true,
     effects: new Map(),
     gpuSettings,
     kinds: reg.kinds(),
@@ -400,6 +401,7 @@ export function checkTrees(
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
   checkFocusMarks(c, trees, composed, components)
+  checkOpenings(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
@@ -881,28 +883,6 @@ export function linkBad(v: unknown): string | null {
       : 'has an email address that is not valid.'
   return shape
 }
-
-/** What `transition.opening` is refused with on a block that has no layer, no details and no state that shows it. */
-export const OPENING_ONLY =
-  'Its transition opening plays only on a layer, a details or a block a state shows and hides: remove opening, or give the block one of them.'
-
-/** What `transition.opening` is refused with on a layer or a state-shown block whose open look changes nothing the base layer sets. */
-export const OPENING_NOTHING =
-  'Its transition opening has nothing to play: the open look changes no value the base layer sets. Give base the closed value of what the open look changes, or remove opening.'
-
-/** The refusal of a base `transition.opening` on a node, or undefined: the block must be one that opens (a layer, a details, a block a state shows and hides) and, but for a details, have a value to play. */
-export const openingBad = (
-  kind: string,
-  props: unknown,
-  style: Style | undefined,
-): { message: string; path: string } | undefined =>
-  !style?.base?.transition?.opening
-    ? undefined
-    : !opens(kind, props, style)
-      ? { message: OPENING_ONLY, path: 'style.base.transition' }
-      : kind !== 'details' && !playsOnOpen(props, style)
-        ? { message: OPENING_NOTHING, path: 'style.base.transition' }
-        : undefined
 
 /** The problems with a style, each with the path of its field. */
 export function styleBad(
@@ -1852,8 +1832,6 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     )
       say("Side belongs on the header's top blocks only.", 'style')
     for (const b of sb) say(b.message, b.path)
-    const ob = sb.length ? undefined : openingBad(w.kind, props, w.style)
-    if (ob) say(ob.message, ob.path)
     if (!sb.length) checkFollowStyle(t, e, say)
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))

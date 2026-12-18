@@ -6,20 +6,14 @@ import {
   type Node,
 } from '../document/index.ts'
 import { MAX_ROWS } from '../document/kinds.ts'
-import { opens } from '../document/layers.ts'
 import {
   BIND_KEY,
-  applyOverride,
   CONTROL_FIELDS,
   changeFor,
   runChange,
 } from '../document/components.ts'
 import { resolvePart } from '../document/tree.ts'
-import {
-  type ControlField,
-  type Override,
-  type Style,
-} from '../document/types.ts'
+import { type ControlField } from '../document/types.ts'
 import { isObj } from '../document/rules.ts'
 import {
   bad,
@@ -37,7 +31,7 @@ import {
   type Refs,
   type Tree,
 } from './common.ts'
-import { OPENING_ONLY, hideOk, linkBad, propBad, styleBad } from './tree.ts'
+import { hideOk, linkBad, propBad, styleBad } from './tree.ts'
 import { lookup, refsFor } from './data.ts'
 
 /** The ids of components that use themselves, or use one that does. One search over the list, so a check never repeats work per use. */
@@ -118,22 +112,12 @@ export function slotPart(c: Ctx, comp: Component): Node | undefined {
   }
 }
 
-/** The change each look of a component makes to one part. */
-const patchesFor = (comp: Component, id: string): unknown[] =>
-  (comp.variants as unknown[]).flatMap(v =>
-    isObj(v) && isObj(v.patch) && v.patch[id] !== undefined
-      ? [v.patch[id]]
-      : [],
-  )
-
 /** A change to one part, as a look or an instance holds it. */
 export function overrideBad(
   c: Checks,
   o: unknown,
   kind: Kind,
   refs: Refs,
-  part?: Node,
-  looks: readonly unknown[] = [],
 ): string | null {
   const spec = specOf(c, kind)
   if (!spec) return 'is for a part this site does not know.'
@@ -152,23 +136,6 @@ export function overrideBad(
   if (o.style !== undefined) {
     const p = styleBad(c, kind, o.style)
     if (p.length) return `has a style that is not allowed: ${p[0].message}`
-    // The part as compile builds it: the looks' patches and this change laid over the master part, as `applyOverride` does. A part a look makes eligible counts, since an instance may pick that look.
-    if (part && (o.style as Style).base?.transition?.opening) {
-      const applied: Node = {
-        ...part,
-        props: structuredClone(part.props),
-        style: structuredClone(part.style),
-      }
-      for (const x of [...looks, o])
-        if (
-          isObj(x) &&
-          (x.props === undefined || isObj(x.props)) &&
-          (x.style === undefined || isObj(x.style))
-        )
-          applyOverride(applied, x as Override)
-      if (!opens(kind, applied.props, applied.style))
-        return `has a style that is not allowed: ${OPENING_ONLY}`
-    }
   }
   if (o.hide !== undefined && !hideOk(o.hide))
     return 'has a hide setting that is not valid.'
@@ -252,7 +219,7 @@ export function onPart(
     p.run !== undefined
       ? runChange(part.props?.runs, p.run, p.field!, v)
       : changeFor(p.field!, v, true)
-  return change ? overrideBad(c, change, part.kind, refs, part) : null
+  return change ? overrideBad(c, change, part.kind, refs) : null
 }
 
 /** A layer in a component used inside a repeat: the hazards the direct rules guard against, found through the master and any nested ones. */
@@ -343,7 +310,7 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
       // A part the master has lost is dropped when the page renders, so only the shape is checked.
       const part = resolvePart(c.comps, comp, id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs, part, patchesFor(comp, id))
+        ? overrideBad(c, o, part.kind, refs)
         : 'names a part the component does not have.'
       if (m)
         return bad(
@@ -545,7 +512,7 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
     for (const [id, o] of Object.entries(v.patch)) {
       const part = parts.get(id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs, part, patchesFor(comp, id))
+        ? overrideBad(c, o, part.kind, refs)
         : 'is not a part of the component.'
       if (m) push(`A look's change to "${id.slice(0, 40)}" ${m}`, 'variants')
     }

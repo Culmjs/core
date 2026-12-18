@@ -16,8 +16,9 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
-import { LAYERS, STYLE_GROUPS } from '../document/kinds.ts'
-import { opens } from '../document/layers.ts'
+import { STYLE_GROUPS } from '../document/kinds.ts'
+import { FIELD_INPUT, labelKeys } from '../document/openingPlan.ts'
+import { openingPlan } from '../document/openingPlan.ts'
 import {
   effectivePlacement,
   floating,
@@ -123,10 +124,8 @@ const classStart = (p: string) => {
   return `p${p.replace(/\./g, '_').replace(/~/g, '-')}-`
 }
 
-/** The styles of a field that sit on its input, not the label round it (under `centreMaxWidth`). */
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
 const FIELD_WRAPS = new Set<CompileKind>(['field', 'field-row', 'field-group'])
-const FIELD_INPUT = ['height', 'minHeight', 'padding'] as const
 const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
 /** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
 function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
@@ -470,14 +469,8 @@ export function prepareStyles(
     const ticked =
       w.kind === 'field' &&
       (props.input === 'checkbox' || props.input === 'radio')
-    const labelKeys = KINDS.field.styles.filter(
-      k =>
-        k !== 'input' &&
-        k !== 'outline' &&
-        (ticked ||
-          (!STYLE_GROUPS.PAINT.includes(k) &&
-            !(ctx.centre && FIELD_INPUT.some(f => f === k)))),
-    )
+    const keysOf =
+      w.kind === 'field' ? labelKeys(props, ctx.centre) : spec.styles
     // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
     const whenAt = (x: NonNullable<typeof st.when>[number]) => {
       const site = siteStateOk(x?.state)
@@ -497,37 +490,25 @@ export function prepareStyles(
         : [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
     const whenSel = (at: string, site: boolean, cls: string) =>
       whenSels(at, site, cls).join(',')
-    // `transition.opening` (docs/overview.md): a layer, a details or a block a state shows and hides plays its transition as it opens and closes.
+    // `transition.opening` (docs/overview.md), as `openingPlan` decides it: the one answer validation refuses by.
     // Only on a live page: the editor draws the open look at once (a layer is drawn open in place), with nothing playing.
-    const opening =
-      ctx.mode === 'live' &&
-      st.base?.transition?.opening &&
-      opens(w.kind, props, st)
-        ? st.base.transition
+    const plan =
+      ctx.mode === 'live' && st.base?.transition?.opening
+        ? openingPlan(w.kind, props, st, spec.styles, ctx.centre)
         : undefined
-    const openKeys = w.kind === 'field' ? labelKeys : spec.styles
-    const isLayer = LAYERS.includes(props.layer as string)
-    const fadeFrom = (d: Decl | undefined, over?: Decl) =>
-      starting(st.base, d, openKeys, declStyle, over)
-    // each `when` layer that sets `hidden`, and where it applies
-    const shows = opening
-      ? (Array.isArray(st.when) ? st.when : []).flatMap(x => {
-          const where = whenAt(x)
-          const d = where && pick(x.decl, openKeys)
-          return where && d?.hidden !== undefined
-            ? [{ ...where, hides: d.hidden, decl: x.decl }]
+    const opening = plan?.plays ? st.base!.transition : undefined
+    const isLayer = !!plan?.plays && plan.layer
+    // the looks a block opens to (each with where it applies) and what each starts from
+    const looks = plan?.plays
+      ? plan.looks.flatMap(l => {
+          const where =
+            l.when === undefined ? undefined : whenAt(st.when![l.when]!)
+          return l.when === undefined || where
+            ? [{ decl: l.decl, sel: where }]
             : []
         })
       : []
-    // the looks a block opens to, and what each starts from; with nothing to start from there is nothing to play, and nothing is held
-    const looks = [
-      ...(isLayer ? [{ decl: st.open, sel: undefined }] : []),
-      ...shows.filter(x => !x.hides).map(x => ({ decl: x.decl, sel: x })),
-    ]
-    const plays =
-      !!opening &&
-      (isLayer || shows.length > 0) &&
-      looks.some(l => fadeFrom(l.decl))
+    const plays = !!opening && looks.length > 0
     // a layer that sets its own `transition` holds `display` (and `overlay`) in its own property list
     const holds =
       plays && !isLayer
@@ -539,7 +520,7 @@ export function prepareStyles(
       plays && declsOf(st).some(d => d !== st.base && d.transition)
     for (const v of VARIANTS) {
       if (!OWN(spec, v)) continue
-      const d = pick(st[v], w.kind === 'field' ? labelKeys : spec.styles)
+      const d = pick(st[v], keysOf)
       // The three layouts write z-index themselves, below.
       if (v === 'base' || v === 'tablet' || v === 'phone') delete d.z
       // Dark's hiding is written late (see `Extra.dark`), after the tablet and phone display restores that would otherwise show it again.
@@ -784,7 +765,7 @@ export function prepareStyles(
               ]),
         ]
       })
-    const whens = whenRules(w.kind === 'field' ? labelKeys : spec.styles, true)
+    const whens = whenRules(keysOf, true)
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
       return own.length
@@ -1013,11 +994,12 @@ export function prepareStyles(
               const sels = l.sel
                 ? whenSels(l.sel.at, l.sel.site, cls)
                 : [`.${cls}${OPEN}`]
-              const light = fadeFrom(l.decl)
+              const light = starting(st.base, l.decl, keysOf, declStyle)
               // in the dark scheme the block starts from the dark layer's value where it sets one
-              const dark = fadeFrom(l.decl, st.dark)
+              const dark = starting(st.base, l.decl, keysOf, declStyle, st.dark)
+              // the scheme is tested on the block's own compound, so a holder that is the page root or the `.s-site` wrapper itself still matches
               const scheme = (name: string) =>
-                `@starting-style{${sels.map(x => `:where(.s-site.s-scheme-${name}) ${x}`).join(',')}{${dark}}}`
+                `@starting-style{${sels.map(x => `${x}:where(.s-site.s-scheme-${name} *)`).join(',')}{${dark}}}`
               return (
                 (light ? `@starting-style{${sels.join(',')}{${light}}}` : '') +
                 (dark && dark !== light

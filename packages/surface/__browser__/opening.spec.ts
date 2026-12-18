@@ -273,7 +273,6 @@ test('a patch that changes an open details and a shown block does not replay the
     nodes: changed(entries(c.tree), entries(next.tree)),
   }
   assert.notEqual(next.css, c.css, 'the CSS is replaced too')
-  assert.notEqual(next.css, c.css, 'the CSS is replaced too')
   assert.ok(
     Object.keys(patch.nodes).length >= 1,
     JSON.stringify(Object.keys(patch.nodes)),

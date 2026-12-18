@@ -1,10 +1,18 @@
 import type { Component, Node, Problem } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
+import { openingPlan } from '../document/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
 import { partsOf } from './components.ts'
 import { TOGGLE } from './surface.ts'
-import { add, addComposed, type Ctx, type Tree, type Which } from './common.ts'
+import {
+  add,
+  addComposed,
+  specOf,
+  type Ctx,
+  type Tree,
+  type Which,
+} from './common.ts'
 
 /**
  * What a published page cannot honour, refused at the edit rather than dropped when it is written. Site-only (`SITE`), so these sentences
@@ -87,6 +95,8 @@ const WIRED_ONCE = [
   'play',
   'pause',
 ]
+const ROW_OPENING =
+  'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
 const rowTrigger = (verb: string) =>
   `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
 const rowBind = (k: string) =>
@@ -358,6 +368,13 @@ export function checkComposedRows(
             say(w, ROW_CODE, 'props.runs', 'row-code')
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
+          // a block a state shows is drawn anew with each load, and a block that is new starts from its starting rule; a details has none, and a layer opens only when told to
+          const spec = specOf(c, w.kind)
+          const play = spec
+            ? openingPlan(w.kind, w.props, w.style, spec.styles, c.centre)
+            : undefined
+          if (play?.plays && !play.layer && w.kind !== 'details')
+            say(w, ROW_OPENING, 'style.base.transition', 'row-opening')
           if (Array.isArray(w.on))
             w.on.forEach((x, i) => {
               const d = isObj(x) ? x.do : undefined
