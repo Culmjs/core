@@ -1,5 +1,5 @@
 import type { Decl } from '../document/index.ts'
-import { restated } from '../document/openingPlan.ts'
+import { restated } from '../style/openingPlan.ts'
 import { EASES, TRANSITIONS, declCss, type StyleCtx } from '../style/decl.ts'
 
 /** The rules of `transition.opening` (docs/overview.md): a block that goes from `display:none` to shown plays its transition on the way in and on the way out. */

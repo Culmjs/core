@@ -17,8 +17,8 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
-import { FIELD_INPUT, labelKeys } from '../document/openingPlan.ts'
-import { openingPlan } from '../document/openingPlan.ts'
+import { FIELD_INPUT, labelKeys } from '../style/openingPlan.ts'
+import { openingPlan } from '../style/openingPlan.ts'
 import {
   effectivePlacement,
   floating,
@@ -516,8 +516,10 @@ export function prepareStyles(
         : plays
           ? (css: string) => held(css, true)
           : undefined
+    // a layer writes a `transition-property` of its own with a `transition` or a `follow` that has a `lag`
+    const ownList = (d: Decl) => !!(d.transition || d.follow?.lag)
     const ownTransition =
-      plays && declsOf(st).some(d => d !== st.base && d.transition)
+      plays && declsOf(st).some(d => d !== st.base && ownList(d))
     for (const v of VARIANTS) {
       if (!OWN(spec, v)) continue
       const d = pick(st[v], keysOf)
@@ -534,7 +536,7 @@ export function prepareStyles(
       if (w.kind === 'divider' && d.border)
         d.border = { ...d.border, sides: undefined }
       let s = declCss(d, declStyle, v !== 'base')
-      if (v !== 'base' && d.transition && holds) s = holds(s)
+      if (v !== 'base' && ownList(d) && holds) s = holds(s)
       // A divider is one rule: its border is the top edge only, or an hr draws it twice as thick.
       if (w.kind === 'divider')
         s = s.replace(/(^|;)border:/, '$1border:0;border-top:')
@@ -749,7 +751,7 @@ export function prepareStyles(
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
         let css = declCss(d, declStyle, true)
-        if (d.transition && holds) css = holds(css)
+        if (ownList(d) && holds) css = holds(css)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         return [
           ...(css ? [{ at, css, ...(site && { site: true as const }) }] : []),

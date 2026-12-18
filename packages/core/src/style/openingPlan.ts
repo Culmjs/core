@@ -1,6 +1,7 @@
-import { KINDS, LAYERS, STYLE_GROUPS } from './kinds.ts'
-import { isObj } from './rules.ts'
-import type { Decl, Style } from './types.ts'
+import { KINDS, LAYERS, STYLE_GROUPS } from '../document/kinds.ts'
+import { isObj } from '../document/rules.ts'
+import type { Decl, Style } from '../document/types.ts'
+import { writes } from './decl.ts'
 
 /** What an opening never restates: the block's own display and stacking, and the transition itself. */
 const NOT_RESTATED: readonly string[] = ['z', 'hidden', 'transition']
@@ -28,7 +29,7 @@ export const labelKeys = (
   )
 }
 
-/** The keys a starting rule restates for one open look: the keys it sets that the kind has and the base sets too, and, when it sets part of a transform, the rest of base's. */
+/** The keys a starting rule restates for one open look: the keys it sets that the kind has and the base sets to a value that writes CSS, and, when it sets part of a transform, the rest of base's. */
 export function restated(
   base: Decl | undefined,
   look: Decl | undefined,
@@ -41,7 +42,9 @@ export function restated(
   return [
     ...set.filter(k => !TRANSFORM.includes(k)),
     ...(moved ? TRANSFORM : []),
-  ].filter(k => base?.[k as keyof Decl] !== undefined) as (keyof Decl)[]
+  ].filter(k =>
+    writes(k as keyof Decl, base?.[k as keyof Decl]),
+  ) as (keyof Decl)[]
 }
 
 /** One look a block opens to: the `open` layer of a layer, or the `when` layer (at `when`) that shows it, and the keys its starting rule restates. */

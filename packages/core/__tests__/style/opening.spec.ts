@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type Look, type Node, type Problem } from '../../src/document/index.ts'
+import { KINDS } from '../../src/document/kinds.ts'
+import { openingPlan } from '../../src/style/openingPlan.ts'
 import { plan } from '../../src/ops/index.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
@@ -1288,7 +1290,7 @@ test("a plug-in block's part is judged where the block is placed, at the part", 
 
 // ---- the dark starting rule: the scheme is tested on the block's own compound
 
-test('the dark starting rule carries the scheme test on the block, for a layer, a state held in the page, a site value and a state on the site wrapper', () => {
+test('the dark starting rule carries the scheme test on the block, for a layer, a state held in the page, a site value and a state the header root holds', () => {
   const block = (when: object) =>
     n('d', 'column', {
       style: {
@@ -1323,14 +1325,36 @@ test('the dark starting rule carries the scheme test on the block, for a layer, 
   const layer = rules(dialog(true, { dark: { opacity: 0.3 } }))
   assert.ok(
     layer.includes(
-      '@starting-style{.c1:where([open], :popover-open):where(.s-site.s-scheme-dark *){opacity:0.3;scale:0.95}}',
-    ) ||
-      /@starting-style\{\.c1:where\(\[open\], :popover-open\):where\(\.s-site\.s-scheme-dark \*\)\{[^}]*opacity:0\.3/.test(
-        layer,
-      ),
+      '@starting-style{.c1:where([open], :popover-open):where(.s-site.s-scheme-dark *){opacity:0.3;transform:scale(0.95)}}',
+    ),
     layer,
   )
-  // the weight is the light rule's: 0,1,0 for the block, nothing for the scheme test
+  // a state the header root holds sits on the `.s-site` wrapper, which is an ancestor of the block and also carries the scheme
+  const header = {
+    ...node('hdr', 'row', [
+      { ...block({ state: 'menu', is: 'on' }), id: 'hsh' } as Node,
+    ]),
+    state: [{ name: 'menu', values: 'on-off' as const, initial: 'off' }],
+  }
+  const page = compilePage(siteWith([], { header }), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
+  const cls = /@starting-style\{:where\(\[data-s-menu="on"\]\) \.(c\d+),/.exec(
+    page.css,
+  )![1]
+  assert.ok(
+    page.css.includes(
+      `@starting-style{:where([data-s-menu="on"]) .${cls}:where(.s-site.s-scheme-dark *),.${cls}:where([data-s-menu="on"]):where(.s-site.s-scheme-dark *){opacity:0.2}}@media (prefers-color-scheme: dark){@starting-style{:where([data-s-menu="on"]) .${cls}:where(.s-site.s-scheme-auto *),.${cls}:where([data-s-menu="on"]):where(.s-site.s-scheme-auto *){opacity:0.2}}}`,
+    ),
+    page.css,
+  )
+  assert.match(
+    page.html,
+    /<div class="s-site s-scheme-auto[^"]*" data-s-menu="off"/,
+  )
+  // the scheme test is a `:where`, so a dark starting rule keeps the weight of its light rule (a site value's is 0,3,0 either way)
   assert.ok(!/s-scheme-dark\) /.test(dark(site)!))
 })
 
@@ -1402,5 +1426,186 @@ test('a layer with a follow lag and a transition holds the transition-property t
         css,
       ),
     css,
+  )
+})
+
+// ---- accepted means written
+
+test('for every kind and every style key: when the plan accepts a state-shown block, compile writes a starting rule that is not empty and the hold, and when it refuses, compile writes neither', () => {
+  const tried: string[] = []
+  // a file that exists, so an image key writes
+  const written = (d: Node) =>
+    compileStyles(
+      { id: 'root', kind: 'free', name: 'P', slot: {}, children: [d] } as Node,
+      {
+        look,
+        mode: 'live',
+        style: { fileUrl: id => `/f/${id}`, fontFamily: () => 'x' },
+      },
+    ).rules
+  const check = (
+    kind: string,
+    props: object,
+    key: keyof typeof PROPS,
+    base: unknown,
+    open: unknown,
+  ) => {
+    const spec = KINDS[kind as keyof typeof KINDS]
+    const style = {
+      base: { hidden: true, [key]: base, transition: OPEN },
+      when: showWhen({ [key]: open }),
+    }
+    // a style the save check refuses never reaches the plan
+    if (checkStyle(kind as 'box', style).problems.length) return false
+    const p = openingPlan(kind, props, style as never, spec.styles, false)
+    const css = written(
+      n('d', kind, { props, style, state: STATE, children: [] }),
+    )
+    const what = `${kind}.${key}=${JSON.stringify(base)}`
+    tried.push(what)
+    if (p.plays)
+      assert.ok(
+        /@starting-style\{[^{]*\{[^}]+\}\}/.test(css) &&
+          /transition-property:opacity,display;transition-behavior:allow-discrete/.test(
+            css,
+          ),
+        `${what} is accepted and written: ${css}`,
+      )
+    else
+      assert.ok(
+        !/starting-style|allow-discrete/.test(css),
+        `${what} is refused and writes nothing: ${css}`,
+      )
+    return p.plays
+  }
+  for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[])
+    for (const key of KINDS[kind].styles) {
+      if (['hidden', 'z', 'transition'].includes(key)) continue
+      const ex = (PROPS[key] as { example: unknown }).example
+      check(kind, {}, key, ex, ex)
+      // a switch: off in base, on in the open look
+      if (typeof ex === 'boolean') check(kind, {}, key, false, true)
+    }
+  assert.ok(tried.length > 200, String(tried.length))
+  // a layer, once: the open look and the base share each key, and the hold is the overlay one
+  for (const key of KINDS.box.styles) {
+    if (['hidden', 'z', 'transition'].includes(key)) continue
+    const ex = (PROPS[key] as { example: unknown }).example
+    const style = {
+      base: { [key]: ex, transition: OPEN },
+      open: { [key]: ex },
+    }
+    const props = { layer: 'dialog' }
+    if (checkStyle('box', style).problems.length) continue
+    const p = openingPlan('box', props, style as never, KINDS.box.styles, false)
+    const css = written(n('d', 'box', { props, style, children: [] }))
+    assert.equal(p.plays, true, key)
+    assert.ok(
+      /@starting-style\{[^{]*\{[^}]+\}\}/.test(css) &&
+        css.includes(
+          '@supports (overlay:auto){.c1{transition-property:opacity,display,overlay;transition-behavior:allow-discrete}}',
+        ),
+      `${key}: ${css}`,
+    )
+  }
+  // a flag that writes nothing when off is no key the plan counts, so the block has nothing to play, and compile writes no hold for it
+  for (const key of ['reveal', 'fitWidth'] as const) {
+    const style = {
+      base: { hidden: true, [key]: false, transition: OPEN },
+      when: showWhen({ [key]: true }),
+    }
+    const p = openingPlan(
+      'column',
+      {},
+      style as never,
+      KINDS.column.styles,
+      false,
+    )
+    assert.deepEqual(p, { plays: false, why: 'nothing' }, key)
+  }
+  // one that has an off value is counted
+  assert.equal(check('column', {}, 'italic', false, true), true)
+})
+
+test('a field whose open look changes only padding is refused under centreMaxWidth by every entry point, as compile writes nothing for it', () => {
+  const field = n('f', 'field', {
+    required: false,
+    props: { key: 'k', label: 'K' },
+    style: {
+      base: {
+        hidden: true,
+        padding: [0, 0, 0, 0],
+        transition: MS('all', { opening: true }),
+      },
+      when: showWhen({ padding: [8, 8, 8, 8] }),
+    },
+  })
+  const form = n('form', 'form', { state: STATE, children: [field] })
+  const doc = surfaceDoc(n('root', 'column', { children: [form] }))
+  doc.centreMaxWidth = true
+  const refusal = [['f', 'style.base.transition', NOTHING]]
+  const said = (ps: { nodeId?: string; path?: string; message: string }[]) =>
+    ps.map(p => [p.nodeId, p.path, p.message])
+  // the surface's two entry points
+  assert.deepEqual(said(validateSite(doc, surfaceRegistry(), PROFILE)), refusal)
+  const r = compileSurface(doc, {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+    links: { page: s => s, file: () => '' },
+  })
+  assert.ok(!r.ok)
+  assert.deepEqual(said(r.problems), refusal)
+  // a site says the same
+  const site = siteWith([form], {
+    centreMaxWidth: true,
+  })
+  assert.deepEqual(said(validateSite(site, reg)), refusal)
+  // and without centreMaxWidth the padding is the label's, and it plays
+  doc.centreMaxWidth = false
+  assert.deepEqual(validateSite(doc, surfaceRegistry(), PROFILE), [])
+})
+
+test('a layer that writes a transition-property only for a follow lag holds display too', () => {
+  const css = rules(
+    n('d', 'column', {
+      style: {
+        base: {
+          hidden: true,
+          opacity: 0,
+          transition: MS('opacity', { opening: true }),
+        },
+        hover: { follow: { x: 8, lag: 0.2 } },
+        when: showWhen({ opacity: 1, follow: { x: 4, lag: 0.5 } }),
+      },
+    }),
+  )
+  assert.ok(
+    css.includes(
+      '.c1:where(:hover){translate:calc(var(--pdx,0)*8px) calc(var(--pdy,0)*0px);transition-property:translate,display;transition-duration:140ms;transition-timing-function:ease-out;transition-delay:0ms}',
+    ),
+    css,
+  )
+  assert.ok(
+    css.includes(
+      '{opacity:1;translate:calc(var(--pdx,0)*4px) calc(var(--pdy,0)*0px);transition-property:translate,display;transition-duration:350ms;',
+    ),
+    css,
+  )
+  // on a layer the held names come from `--s-hold`, which the base rule writes because some layer has a list of its own
+  const dlg = rules(
+    n('d', 'box', {
+      props: { layer: 'dialog' },
+      style: {
+        base: { opacity: 0, transition: MS('opacity', { opening: true }) },
+        open: { opacity: 1 },
+        hover: { follow: { x: 8, lag: 0.2 } },
+      },
+    }),
+  )
+  assert.ok(
+    dlg.includes(
+      '@supports (overlay:auto){.c1{transition-property:opacity,display,overlay;transition-behavior:allow-discrete;--s-hold:,display,overlay}}.c1:where(:hover){translate:calc(var(--pdx,0)*8px) calc(var(--pdy,0)*0px);transition-property:translate var(--s-hold,);',
+    ),
+    dlg,
   )
 })

@@ -8,6 +8,7 @@ import type {
   SiteDocument,
   SiteValue,
 } from '../../src/index.ts'
+import { card } from './helpers.ts'
 import {
   node,
   projectsList,
@@ -1193,6 +1194,50 @@ test("a live list's row refuses a block a state shows with opening, because ever
     state: STATE,
   } as Node
   assert.deepEqual(verdict(site([staticList])), [])
+})
+
+test("a block a site value shows inside a component that a live list's row uses is refused at the use", () => {
+  const part: Node = {
+    ...node('shown', 'column', [text('t', 'x')]),
+    style: {
+      base: {
+        hidden: true,
+        opacity: 0,
+        transition: { what: 'opacity', ms: 200, ease: 'smooth', opening: true },
+      },
+      when: [
+        {
+          state: 'site.plan',
+          is: 'on',
+          decl: { hidden: false, opacity: 1 },
+        },
+      ],
+    },
+  } as never
+  const use = { ...node('i1', 'instance'), component: 'card' } as Node
+  const plan = {
+    name: 'plan',
+    type: 'text' as const,
+    initial: 'on',
+    keep: 'view' as const,
+  }
+  const ps = validateSite(
+    inRow(use, {
+      values: [TOKEN, plan],
+      components: [
+        card('card', node('root', 'box', [text('title', 'x'), part])),
+      ],
+    } as never),
+    reg,
+  )
+  assert.deepEqual(
+    ps.map(p => [p.code, p.nodeId, p.path]),
+    [[UNSUPPORTED, 'i1', 'parts.shown.style.base.transition']],
+  )
+  assert.match(
+    ps[0]!.message,
+    /^Its transition opening would play again each time the list reloads/,
+  )
 })
 
 test("a live list's row refuses its own state and a trigger that sets state", () => {

@@ -1,5 +1,5 @@
 import type { Component, Node } from '../document/index.ts'
-import { openingPlan } from '../document/openingPlan.ts'
+import { openingPlan } from '../style/openingPlan.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
 import { add, addComposed, specOf, type Ctx, type Tree } from './common.ts'

@@ -1,7 +1,7 @@
 import type { Component, Node, Problem } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
-import { openingPlan } from '../document/openingPlan.ts'
+import { openingPlan } from '../style/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
 import { partsOf } from './components.ts'
 import { TOGGLE } from './surface.ts'

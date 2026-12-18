@@ -1551,6 +1551,18 @@ const FLAG_OFF: Partial<Record<keyof Decl, string>> = {
   balance: 'text-wrap-style:auto',
 }
 
+/** A context in which every file and font resolves, so `writes` asks only whether the key has CSS of its own. */
+const FOUND: StyleCtx = { fileUrl: () => '/f', fontFamily: () => 'x' }
+
+/** Whether a key set to `v` writes any CSS where a later layer writes it: a flag set to `false` has none without an off value, and `appearAfter`, `reveal`, `side`, `unitHover` and the like are written elsewhere. */
+export const writes = (k: keyof Decl, v: unknown): boolean => {
+  try {
+    return v !== undefined && declCss({ [k]: v } as Decl, FOUND, true) !== ''
+  } catch {
+    return false
+  }
+}
+
 /** `later`: the declaration is on a layer after base, where `false` on a flag is written as its off value. */
 export function declCss(d: Decl, ctx: StyleCtx, later = false): string {
   const out: string[] = []
