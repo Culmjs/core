@@ -18,6 +18,7 @@ import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
 import type {
   checkComposedDialogs,
+  checkClosedby,
   checkDialogName,
   checkRawDialog,
 } from './dialogs.ts'
@@ -76,6 +77,7 @@ export type SiteChecks = {
   postNameProblems?: typeof postNameProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
+  checkClosedby?: typeof checkClosedby
   checkDialogName?: typeof checkDialogName
   checkRawDialog?: typeof checkRawDialog
   checkComposedDialogs?: typeof checkComposedDialogs

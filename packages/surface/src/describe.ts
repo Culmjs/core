@@ -70,8 +70,15 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`). */
-const REFUSED = new Set(['layer', 'opens', 'command', 'tabs', 'src'])
+/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`). `closedby` goes with `layer`. */
+const REFUSED = new Set([
+  'layer',
+  'closedby',
+  'opens',
+  'command',
+  'tabs',
+  'src',
+])
 /** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`); a plug-in kind keeps its own of these names. */
 const CONTROL = new Set(['options', 'min', 'max', 'step', 'post'])
 /** The `field.input` choices a surface refuses: a password (`surface.password`), and a select, checkbox or radio (`surface.control`). */

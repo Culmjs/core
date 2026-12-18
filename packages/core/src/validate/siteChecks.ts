@@ -1,5 +1,6 @@
 import { checkApp, imageOriginProblems } from './app.ts'
 import {
+  checkClosedby,
   checkComposedDialogs,
   checkDialogName,
   checkRawDialog,
@@ -20,6 +21,7 @@ export const SITE: SiteChecks = {
   postNameProblems,
   checkApp,
   imageOriginProblems,
+  checkClosedby,
   checkDialogName,
   checkRawDialog,
   checkComposedDialogs,

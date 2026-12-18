@@ -429,6 +429,7 @@ export const PROPS = {
   maxWidth: sz('max-width'),
   height: sz('height'),
   minHeight: sz('min-height'),
+  maxHeight: sz('max-height'),
   aspect: {
     forms: 'a number from 0.25 to 4',
     example: 1.5,
@@ -489,6 +490,13 @@ export const PROPS = {
     example: 'brand',
     check: color,
     css: (v: C) => `background-color:${colorCss(v)}`,
+  },
+  // Written on the dialog's `::backdrop` by compile/styles.ts, never in the block's own rule.
+  backdrop: {
+    forms: `${COLOR_FORMS}, or "none" for no dim`,
+    example: '#00000080',
+    check: (v: unknown) => (v === 'none' ? v : color(v)),
+    css: () => '',
   },
   bgImage: {
     forms: 'an asset id',
@@ -1664,6 +1672,7 @@ export function checkStyle(
     if (key !== 'when' && !(STATES as readonly string[]).includes(key))
       problems.push(`style.${key} is not a style state`)
   const BASE_ONLY = new Set([
+    'backdrop',
     'appearAfter',
     'reveal',
     'side',

@@ -63,7 +63,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkFocusMarks } from './focusMark.ts'
-import { checkOpenings } from './opening.ts'
+import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
@@ -402,6 +402,7 @@ export function checkTrees(
   checkComposedLive(c, trees, composed)
   checkFocusMarks(c, trees, composed, components)
   checkOpenings(c, trees, composed, components)
+  checkLayerDecls(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
@@ -2002,6 +2003,9 @@ export function checkSettings(
         break
       }
   if (pr.layer === 'dialog') c.site?.checkRawDialog?.(c, t, w, say)
+  // a part of a component may be given its layer by an instance; the composed pass judges it there
+  const spec = t.which === 'component' ? undefined : specOf(c, w.kind)
+  if (spec) checkLayerOnly(w, spec, say)
   if (pr.layer === 'dialog' && parent?.kind === 'list')
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',

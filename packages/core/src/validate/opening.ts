@@ -1,4 +1,4 @@
-import type { Component, Node } from '../document/index.ts'
+import type { Component, KindSpec, Node } from '../document/index.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
@@ -30,16 +30,36 @@ const sets = (o: unknown) =>
   isObj(o.style.base.transition) &&
   o.style.base.transition.opening !== undefined
 
+/** What `backdrop` is refused with on a block that is no dialog: the dim it paints is the browser's dim behind a modal dialog. */
+export const BACKDROP_ONLY =
+  'Its backdrop paints the dim behind a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
+/** What `props.closedby` is refused with on a block that is no dialog. */
+export const CLOSEDBY_ONLY =
+  'Its closedby says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
+
+/** A node, or the patch of a look or an instance, that sets a `backdrop` or a `closedby`. */
+const setsLayer = (o: unknown) =>
+  isObj(o) &&
+  ((isObj(o.style) &&
+    isObj(o.style.base) &&
+    o.style.base.backdrop !== undefined) ||
+    (isObj(o.props) && o.props.closedby !== undefined))
+
+type Say = (message: string, path: string) => void
+
 /**
- * Judges `transition.opening` on the style compile applies: a tree of a page, header or footer, with every instance unrolled (master, looks, `set`, overrides)
- * and `openingPlan`, the same answer the compiler writes from, asked of each node. One problem is reported at the authored node that holds the
- * `opening`, or at the instance that causes it (`parts.<id>.style.base.transition`); a component that nothing uses is not judged, since a look an instance picks may be what gives a part its open look.
+ * Judges what a node of the style compile applies: a tree of a page, header or footer, with every instance unrolled (master, looks, `set`, overrides)
+ * and `visit` asked of each node. One problem is reported at the authored node that holds what is judged, or at the instance that causes it
+ * (`parts.<id>.<path>`); a component that nothing uses is not judged, since a look an instance picks may be what gives a part its layer or its open look.
+ * `sets` says which nodes and patches are worth the unrolling.
  */
-export function checkOpenings(
+function judge(
   c: Ctx,
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
+  sets: (o: unknown) => boolean,
+  visit: (w: Node, spec: KindSpec, say: Say) => void,
 ): void {
   const memo = new Map<Tree, boolean>()
   const compNeeds = (comp: Component | undefined) =>
@@ -80,21 +100,69 @@ export function checkOpenings(
     const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
     walk(tree, w => {
       const spec = specOf(c, w.kind)
-      if (!spec || !isObj(w.style)) return
-      const p = openingPlan(w.kind, w.props, w.style, spec.styles, c.centre)
-      if (p.plays || !p.why) return
-      if (tree === t.root) add(c, w, WHY[p.why], 'style.base.transition')
-      else
-        addComposed(
-          c,
-          t,
-          authored,
-          tree,
-          w,
-          WHY[p.why],
-          'style.base.transition',
-        )
+      if (!spec) return
+      visit(w, spec, (message, path) =>
+        tree === t.root
+          ? add(c, w, message, path)
+          : addComposed(c, t, authored, tree, w, message, path),
+      )
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
+}
+
+/** Judges `transition.opening` on the style compile applies, with `openingPlan`, the same answer the compiler writes from. */
+export function checkOpenings(
+  c: Ctx,
+  trees: Tree[],
+  composed: (t: Tree) => { tree: Node; over: boolean },
+  components: Component[],
+): void {
+  judge(c, trees, composed, components, sets, (w, spec, say) => {
+    if (!isObj(w.style)) return
+    const p = openingPlan(w.kind, w.props, w.style, spec.styles, c.centre)
+    if (!p.plays && p.why) say(WHY[p.why], 'style.base.transition')
+  })
+}
+
+/**
+ * A `backdrop` or a `closedby` on a block that is no dialog. Asked of a block of a page, header or footer as it is written (a part of a component is no dialog until an instance says so)
+ * and of every node of a composed tree (a look or an override may give a part its layer, its backdrop or its closedby).
+ */
+export function checkLayerOnly(w: Node, spec: KindSpec, say: Say): void {
+  if (isObj(w.props) && w.props.layer === 'dialog') return
+  if (
+    spec.styles.includes('backdrop') &&
+    isObj(w.style) &&
+    isObj(w.style.base) &&
+    w.style.base.backdrop !== undefined
+  )
+    say(BACKDROP_ONLY, 'style.base.backdrop')
+  if (
+    'closedby' in spec.props &&
+    isObj(w.props) &&
+    w.props.closedby !== undefined
+  )
+    say(CLOSEDBY_ONLY, 'props.closedby')
+}
+
+/**
+ * Judges the two things only a dialog has, on the composed trees: its `backdrop` (the dim behind it) and its `closedby`. A block that is no dialog is refused
+ * (`checkLayerOnly`), and a dialog Escape does not close (`closedby: 'none'`) is a site rule (`checkClosedby`: it must hold the control that closes it, which an instance may bring).
+ */
+export function checkLayerDecls(
+  c: Ctx,
+  trees: Tree[],
+  composed: (t: Tree) => { tree: Node; over: boolean },
+  components: Component[],
+): void {
+  judge(c, trees, composed, components, setsLayer, (w, spec, say) => {
+    checkLayerOnly(w, spec, say)
+    if (
+      isObj(w.props) &&
+      w.props.layer === 'dialog' &&
+      w.props.closedby === 'none'
+    )
+      c.site?.checkClosedby?.(w, say)
+  })
 }

@@ -7,7 +7,12 @@ import { writes } from './decl.ts'
 const NOT_RESTATED: readonly string[] = ['z', 'hidden', 'transition']
 const TRANSFORM = STYLE_GROUPS.TRANSFORM as readonly string[]
 /** The styles of a field that sit on its input, not the label round it (under `centreMaxWidth`). */
-export const FIELD_INPUT = ['height', 'minHeight', 'padding'] as const
+export const FIELD_INPUT = [
+  'height',
+  'minHeight',
+  'maxHeight',
+  'padding',
+] as const
 
 /**
  * The style keys of a field's label, the element `hidden` hides: its own, but for the control's (a tick box's or radio group's wrapper takes them all).

@@ -33,6 +33,7 @@ export const STYLE_GROUPS: Record<
     'maxWidth',
     'height',
     'minHeight',
+    'maxHeight',
     'aspect',
     'padding',
     'margin',
@@ -207,6 +208,8 @@ const ANY = { min: 0, max: Infinity }
 const AS = ['div', 'section', 'article', 'aside']
 
 export const LAYERS = ['popover-auto', 'popover-manual', 'dialog']
+/** How a visitor may close a dialog: by a click outside or Escape, by Escape only, or by nothing but a control of its own. */
+export const CLOSEDBY = ['any', 'closerequest', 'none']
 export const COMMANDS = [
   'toggle-popover',
   'show-popover',
@@ -218,7 +221,10 @@ export const COMMANDS = [
 const LAYER_PROPS: Record<string, PropField> = {
   layer: sel(LAYERS),
   open: { type: 'switch' },
+  closedby: sel(CLOSEDBY),
 }
+/** The style of a dialog layer: the dim behind it. Only the kinds that can be a layer take it. */
+const LAYER_STYLES: (keyof Decl)[] = ['backdrop']
 const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 
 /** A flow container: its tag comes from `as`, or `layer: dialog`, and a List's item is an `li`. */
@@ -279,7 +285,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       track,
       ...LAYER_PROPS,
     },
-    styles: [...BOX, ...PAINT, ...EFFECTS, ...MOTION, 'cursor', ...BOX_FX],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...EFFECTS,
+      ...MOTION,
+      'cursor',
+      ...BOX_FX,
+      ...LAYER_STYLES,
+    ],
     states: ['open'],
     bindable: [],
     label: 'Free',
@@ -299,7 +313,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, ...BOX_FX],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      ...BOX_FX,
+      ...LAYER_STYLES,
+    ],
     states: ['open'],
     bindable: ['tag'],
     label: 'Box',
@@ -334,6 +356,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...FX,
       ...TYPE_MORE,
       ...BOX_FX,
+      ...LAYER_STYLES,
     ],
     states: ['open'],
     bindable: ['tag'],
@@ -362,6 +385,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...FX,
       ...TYPE_MORE,
       ...BOX_FX,
+      ...LAYER_STYLES,
     ],
     states: ['open'],
     bindable: ['tag'],

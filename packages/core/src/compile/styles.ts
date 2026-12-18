@@ -46,7 +46,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import { lookCss } from '../style/look.ts'
 
 import { shapeRefs } from './elementsShape.ts'
-import { OPEN, held, holdRules, starting } from './opening.ts'
+import { OPEN, backdropRules, held, holdRules, starting } from './opening.ts'
 import {
   DENSITY,
   drifting,
@@ -989,6 +989,14 @@ export function prepareStyles(
       plays && opening
         ? (cls: string) => holdRules(cls, opening, isLayer, ownTransition)
         : undefined
+    // a dialog's `::backdrop`: its `backdrop` fill, and a fade that follows the plan above (the one judge of whether `opening` plays); the editor draws a layer in place, which has none
+    const dialog = ctx.mode === 'live' && props.layer === 'dialog'
+    const dim = dialog ? st.base?.backdrop : undefined
+    const fade = dialog && plays ? opening : undefined
+    const backdrop =
+      dim !== undefined || fade
+        ? (cls: string) => backdropRules(cls, dim, fade)
+        : undefined
     const openCss = plays
       ? (cls: string) =>
           looks
@@ -1012,17 +1020,19 @@ export function prepareStyles(
             .join('')
       : undefined
     const extra: Extra | undefined =
-      ownAll || whens.length || st.dark?.hidden || hold
+      ownAll || whens.length || st.dark?.hidden || hold || backdrop
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}`,
             dark: !!st.dark?.hidden,
             restoresInline: whens.some(
               x => x.late && x.css === 'display:inline',
             ),
             base:
-              ownAll || hold
+              ownAll || hold || backdrop
                 ? (cls: string) =>
-                    (ownAll?.rules(cls) ?? '') + (hold?.(cls) ?? '')
+                    (ownAll?.rules(cls) ?? '') +
+                    (hold?.(cls) ?? '') +
+                    (backdrop?.(cls) ?? '')
                 : undefined,
             when:
               openCss || whenFn(whens, false)

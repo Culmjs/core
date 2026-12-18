@@ -7,7 +7,7 @@ import {
   type Node,
   type Pattern,
 } from '../document/index.ts'
-import { LAYERS } from '../document/kinds.ts'
+import { CLOSEDBY, LAYERS } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
 import {
@@ -605,6 +605,12 @@ function container(b: Build, spec: KindSpec): HtmlNode {
         popover: layer === 'dialog' ? undefined : layer.slice(8),
         'data-s-open':
           layer === 'popover-manual' && p.open === true ? '' : undefined,
+        closedby:
+          layer === 'dialog' &&
+          typeof p.closedby === 'string' &&
+          CLOSEDBY.includes(p.closedby)
+            ? p.closedby
+            : undefined,
       }
     : drawnOpen
       ? { open: '' }

@@ -38,9 +38,9 @@ export type Page = {
   /** Move focus with the browser's normal sequential keyboard navigation. */
   tab(): Promise<void>
   /** Send one trusted activation-key transition, allowing observation while held. */
-  key(key: 'Enter' | ' ', down: boolean): Promise<void>
-  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it. */
-  pointer(x: number, y: number): Promise<void>
+  key(key: 'Enter' | ' ' | 'Escape', down: boolean): Promise<void>
+  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too. */
+  pointer(x: number, y: number, click?: boolean): Promise<void>
   /** Actual browser accessibility names, in tree order. */
   names(role: string): Promise<string[]>
   /** Every console error, uncaught exception and failed request the page logged, in order. */
@@ -750,18 +750,23 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       await s('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
     },
     key(key, down) {
+      // Escape makes no text, so it goes as a raw key down
+      const text = key === 'Escape' ? undefined : key === 'Enter' ? '\r' : ' '
       return s('Input.dispatchKeyEvent', {
-        type: down ? 'keyDown' : 'keyUp',
-        ...(down && { text: key === 'Enter' ? '\r' : ' ' }),
+        type: down ? (text === undefined ? 'rawKeyDown' : 'keyDown') : 'keyUp',
+        ...(down && text !== undefined && { text }),
         key,
         code: key === ' ' ? 'Space' : key,
-        windowsVirtualKeyCode: key === ' ' ? 32 : 13,
+        windowsVirtualKeyCode: key === ' ' ? 32 : key === 'Escape' ? 27 : 13,
       })
     },
-    pointer: (x, y) =>
-      s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }).then(
-        () => {},
-      ),
+    async pointer(x, y, click) {
+      await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      if (!click) return
+      const at = { x, y, button: 'left', clickCount: 1 }
+      await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
+      await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
+    },
     async answer(fn) {
       owner.fn = fn
       hub.last = owner

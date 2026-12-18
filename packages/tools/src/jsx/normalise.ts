@@ -160,6 +160,7 @@ const SIZE_KEYS = new Set([
   'minWidth',
   'maxWidth',
   'minHeight',
+  'maxHeight',
 ])
 
 /** The aliases of CSS and React-style names. */
@@ -192,6 +193,7 @@ const ALIAS: Record<string, string> = {
   'max-width': 'maxWidth',
   'min-width': 'minWidth',
   'min-height': 'minHeight',
+  'max-height': 'maxHeight',
   'justify-content': 'justify',
   'align-items': 'align',
   'flex-direction': 'direction',

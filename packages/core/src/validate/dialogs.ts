@@ -35,6 +35,37 @@ export function checkDialogName(
   )
 }
 
+/** What a dialog with `closedby: 'none'` is refused with when nothing in it closes it: Escape does nothing, so a keyboard visitor has no way out. */
+export const CLOSEDBY_TRAP =
+  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it (a button whose command is close, pointing at the dialog), or use closerequest.'
+
+/** Whether a button closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
+const closes = (k: Node, id: string) =>
+  k.kind === 'button' &&
+  ((isObj(k.props) && k.props.command === 'close' && k.props.opens === id) ||
+    (Array.isArray(k.on) &&
+      k.on.some(
+        t =>
+          t.on === 'click' &&
+          isObj(t.do) &&
+          'close' in t.do &&
+          t.do.close === id,
+      )))
+
+/** A button of the dialog's own, drawn on some layout, that closes it. A close button outside a modal is no way out: the page behind it is inert. */
+const holdsCloser = (w: Node, id: string): boolean =>
+  (w.children ?? []).some(
+    k => !hiddenEverywhere(k) && (closes(k, id) || holdsCloser(k, id)),
+  )
+
+/** A dialog that Escape cannot close, with no control of its own that does: site-only (`SITE`), asked of the composed dialog, whose ids and targets an instance has already pointed at the new ids. */
+export function checkClosedby(
+  w: Node,
+  say: (message: string, path: string) => void,
+) {
+  if (!holdsCloser(w, w.id)) say(CLOSEDBY_TRAP, 'props.closedby')
+}
+
 const hasInstanceDescendant = (w: Node): boolean =>
   (w.children ?? []).some(
     k => k.kind === 'instance' || hasInstanceDescendant(k),

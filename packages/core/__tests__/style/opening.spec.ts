@@ -56,6 +56,11 @@ const SMOOTH = 'cubic-bezier(0.4,0,0.2,1)'
 const TIMING = `transition-duration:200ms;transition-timing-function:${SMOOTH};transition-delay:0ms`
 const REDUCE =
   '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}'
+/** What a dialog with opening writes for the dim behind it (the fade of its ::backdrop, which backdrop.spec.ts pins in full), right after the hold of its own transition. */
+const FADE =
+  `@media (prefers-reduced-motion:no-preference){.c1::backdrop{opacity:0;transition-property:opacity;${TIMING}}` +
+  '@supports (overlay:auto){.c1::backdrop{transition-property:opacity,display,overlay;transition-behavior:allow-discrete}}' +
+  '.c1[open]::backdrop{opacity:1}@starting-style{.c1[open]::backdrop{opacity:0}}}'
 
 /** The example of the design note: a dialog that fades and zooms in. */
 const dialog = (opening: boolean, over: object = {}): Node =>
@@ -346,6 +351,7 @@ test("a dialog: the starting rule restates the base of the open layer's keys, an
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
       `.c1{opacity:0;transform:scale(0.95);transition-property:all;${TIMING}}` +
       '@supports (overlay:auto){.c1{transition-property:all,display,overlay;transition-behavior:allow-discrete}}' +
+      FADE +
       '.c1:where([open], :popover-open){opacity:1;transform:scale(1)}' +
       '@starting-style{.c1:where([open], :popover-open){opacity:0;transform:scale(0.95)}}' +
       REDUCE,
@@ -601,7 +607,8 @@ test('a document with no opening compiles as before, and two blocks that differ 
     )
   const r = rules(dialog(true), { ...dialog(false), id: 'e' })
   assert.ok(r.includes('.c1{') && r.includes('.c2{'), r)
-  assert.equal((r.match(/@starting-style/g) ?? []).length, 1)
+  // the one with opening: its own starting rule and the one of its backdrop
+  assert.equal((r.match(/@starting-style/g) ?? []).length, 2)
   // the decl's text is the one the transition wrote
   assert.ok(
     rules(dialog(false)).includes(
@@ -963,7 +970,7 @@ test('in the dark scheme a starting rule restates the dark layer where it sets a
   )
   // a dark layer that sets no restated key writes no more than the light starting rule
   const none = dlg({ color: '#222222' })
-  assert.equal((none.match(/@starting-style/g) ?? []).length, 1, none)
+  assert.equal((none.match(/@starting-style/g) ?? []).length, 2, none)
   // and a state-shown block starts from the dark layer's value under its own selector
   const shownDark = rules(
     n('d', 'column', {
@@ -1604,7 +1611,9 @@ test('a layer that writes a transition-property only for a follow lag holds disp
   )
   assert.ok(
     dlg.includes(
-      '@supports (overlay:auto){.c1{transition-property:opacity,display,overlay;transition-behavior:allow-discrete;--s-hold:,display,overlay}}.c1:where(:hover){translate:calc(var(--pdx,0)*8px) calc(var(--pdy,0)*0px);transition-property:translate var(--s-hold,);',
+      '@supports (overlay:auto){.c1{transition-property:opacity,display,overlay;transition-behavior:allow-discrete;--s-hold:,display,overlay}}' +
+        FADE +
+        '.c1:where(:hover){translate:calc(var(--pdx,0)*8px) calc(var(--pdy,0)*0px);transition-property:translate var(--s-hold,);',
     ),
     dlg,
   )

@@ -254,6 +254,7 @@ export type Decl = Partial<{
   maxWidth: Size
   height: Size
   minHeight: Size
+  maxHeight: Size
   aspect: number
   padding: SpaceBox
   margin: SpaceBox
@@ -264,6 +265,8 @@ export type Decl = Partial<{
   justify: 'start' | 'center' | 'end' | 'between' | 'around'
   align: 'start' | 'center' | 'end' | 'stretch' | 'baseline'
   bg: Color
+  /** The dim behind a dialog layer (its `::backdrop`): a colour, or `none` for no dim. Base layer only; the dialog's own rule is untouched. */
+  backdrop: Color | 'none'
   bgImage: AssetId
   color: Color
   border: {

@@ -1,6 +1,13 @@
 import type { Decl } from '../document/index.ts'
 import { restated } from '../style/openingPlan.ts'
-import { EASES, TRANSITIONS, declCss, type StyleCtx } from '../style/decl.ts'
+import {
+  EASES,
+  PROPS,
+  TRANSITIONS,
+  colorCss,
+  declCss,
+  type StyleCtx,
+} from '../style/decl.ts'
 
 /** The rules of `transition.opening` (docs/overview.md): a block that goes from `display:none` to shown plays its transition on the way in and on the way out. */
 export type Opening = NonNullable<Decl['transition']>
@@ -64,3 +71,19 @@ export const slideRules = (cls: string, t: Opening) => {
   const slide = `height ${t.ms}ms ${EASES[t.ease]} ${delay}ms,content-visibility ${t.ms}ms allow-discrete ${delay}ms`
   return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.${cls}{interpolate-size:allow-keywords}.${cls}::details-content{display:flow-root;height:0;overflow:clip;transition:${slide}}.${cls}[open]::details-content{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}}}`
 }
+
+/**
+ * A dialog's `::backdrop`: the fill its `backdrop` decl names (`none` is no dim), and, where the dialog's own opening plays, a fade of the backdrop's opacity over the same ms, ease and delay.
+ * The fade is held and stopped as the panel's is (the held names under the same `@supports`), and sits inside the reduced-motion query, since `:where(.s-site) *` does not match a pseudo-element: with less motion asked for, the fill shows at once.
+ */
+export const backdropRules = (
+  cls: string,
+  fill: NonNullable<Decl['backdrop']> | undefined,
+  fade: Opening | undefined,
+) =>
+  (fill === undefined
+    ? ''
+    : `.${cls}::backdrop{background:${fill === 'none' ? 'transparent' : colorCss(fill)}}`) +
+  (fade
+    ? `@media (prefers-reduced-motion:no-preference){.${cls}::backdrop{opacity:0;${PROPS.transition.css({ ...fade, what: 'opacity' })}}@supports (overlay:auto){.${cls}::backdrop{transition-property:opacity${HELD_LAYER};transition-behavior:allow-discrete}}.${cls}[open]::backdrop{opacity:1}@starting-style{.${cls}[open]::backdrop{opacity:0}}}`
+    : '')
