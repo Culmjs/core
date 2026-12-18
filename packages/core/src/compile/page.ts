@@ -6,6 +6,7 @@ import {
   type SurfaceProfile,
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
+import { resolveHas } from '../document/has.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
@@ -533,13 +534,14 @@ export function prepare(
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
   if (r.mode === 'live') for (const d of done) d.tree = dropSamples(d.tree)
-  const shell: Node = {
+  // a `has` entry is resolved once here, over the whole page, so every reader of the tree sees one base layer
+  const shell = resolveHas({
     id: SHELL,
     kind: 'box',
     name: 'Shell',
     slot: {},
     children: done.map(d => d.tree),
-  }
+  })
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -560,7 +562,7 @@ export function prepare(
     ...r,
     surface: !!surface,
     shell,
-    trees: done.map(d => d.tree),
+    trees: shell.children!,
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
     over: done.some(d => d.over),

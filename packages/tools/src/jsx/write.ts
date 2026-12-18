@@ -968,6 +968,7 @@ export function buildWrite(
       a.append ? { ...sp.root, children: [] } : sp.root,
       sp.raw.wants,
       used,
+      errs,
     )
     const shift = a.append ? (sp.root.children?.length ?? 0) : sp.raw.tgt?.shift
     if (shift)

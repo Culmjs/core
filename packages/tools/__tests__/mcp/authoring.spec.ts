@@ -1126,3 +1126,103 @@ test('JSX carries atWidth and has in states, reads them back, and a rewrite of t
   assert.equal(bad.error, true)
   assert.match(JSON.stringify(bad.json), /states\.atWidth/)
 })
+
+const SAID =
+  'atWidth cannot be changed on a block that is on the page: remove the block and add it again with the atWidth you want.'
+const SAID_HAS = SAID.replaceAll('atWidth', 'has')
+const qwPage = (inner: string) =>
+  `<Page path="/"><Column id="q" style={{ queryWidth: true }}><Column id="w"${inner}><Text id="tt" level="p">x</Text></Column></Column></Page>`
+const withStates = (at: string, has = '') =>
+  ` states={{ atWidth: [{ min: ${at}, decl: { gap: 4 } }]${has} }}`
+
+test('a rewrite that changes, adds or drops the atWidth or has list of a block on the page is refused where the block is, and nothing is written', async () => {
+  const { call, store } = await connect()
+  const first = await call('write', {
+    baseRevision: 0,
+    jsx: qwPage(
+      withStates('448', ', has: [{ child: "text", decl: { padding: 2 } }]'),
+    ),
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const stored = await innerOf(store)
+  const refuse = async (jsx: string, said: string) => {
+    const r = await call('write', { baseRevision: 1, jsx })
+    assert.equal(r.error, true, jsx)
+    assert.ok(
+      JSON.stringify(r.json).includes(said),
+      JSON.stringify(r.json).slice(0, 400),
+    )
+    assert.equal(r.json.warning, undefined)
+    assert.deepEqual(await innerOf(store), stored, jsx)
+    assert.equal((await call('describe')).json.revision, 1, jsx)
+  }
+  const has = ', has: [{ child: "text", decl: { padding: 2 } }]'
+  // a new width, a new entry, and the whole list dropped
+  await refuse(qwPage(withStates('600', has)), SAID)
+  await refuse(
+    qwPage(
+      ' states={{ atWidth: [{ min: 448, decl: { gap: 4 } }, { min: 600, decl: { gap: 8 } }]' +
+        has +
+        ' }}',
+    ),
+    SAID,
+  )
+  await refuse(qwPage(` states={{${has.slice(1)} }}`), SAID)
+  // the same for has, which merges into the base layer
+  await refuse(
+    qwPage(
+      ' states={{ atWidth: [{ min: 448, decl: { gap: 4 } }], has: [{ child: "text", decl: { padding: 6 } }] }}',
+    ),
+    SAID_HAS,
+  )
+  await refuse(qwPage(withStates('448')), SAID_HAS)
+  // a list on a block that had none cannot be stored either
+  const bare = await call('write', {
+    baseRevision: 1,
+    jsx: qwPage(''),
+  })
+  assert.equal(bare.error, true, JSON.stringify(bare.json))
+})
+
+test('a compact update that sets atWidth or has on a block is refused with what to do, and is no longer answered as dropped', async () => {
+  const { call, store } = await connect([], true)
+  const made = await call('write', {
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'column',
+          id: 'q',
+          style: QW,
+          children: [
+            { kind: 'column', id: 'w', style: QW_INNER, children: [] },
+          ],
+        },
+      },
+    ],
+  })
+  assert.equal(made.error, false, JSON.stringify(made.json))
+  const stored = await innerOf(store)
+  for (const [key, said] of [
+    ['atWidth', SAID],
+    ['has', SAID_HAS],
+  ] as const)
+    for (const layer of ['style', 'tablet']) {
+      const r = await call('write', {
+        baseRevision: 1,
+        ops: [
+          {
+            op: 'update',
+            id: 'w',
+            [layer]: { [key]: [{ min: 700, child: 'text', decl: { gap: 4 } }] },
+          },
+        ],
+      })
+      assert.equal(r.error, true, `${key} ${layer} ${JSON.stringify(r.json)}`)
+      assert.equal(r.json.problems[0].message, said)
+      assert.equal(r.json.problems[0].path, `ops[0].${layer}.${key}`)
+      assert.ok(!JSON.stringify(r.json).includes('dropped'))
+      assert.deepEqual(await innerOf(store), stored)
+    }
+})

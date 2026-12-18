@@ -1,4 +1,5 @@
-import type { Component, Node } from '../document/index.ts'
+import type { Component, Decl, Node } from '../document/index.ts'
+import { baseWithHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { judge } from './opening.ts'
 import type { Ctx, Tree } from './common.ts'
@@ -19,8 +20,8 @@ const sets = (o: unknown) =>
     (isObj(o.style.base) && o.style.base.queryWidth === true))
 
 /** Whether a node lays its children out in a line: a row (unless its direction says column) or a column whose direction says row. */
-const inLine = (p: Node) => {
-  const dir = isObj(p.style?.base) ? p.style.base.direction : undefined
+const inLine = (p: Node, base: Decl | undefined) => {
+  const dir = isObj(base) ? base.direction : undefined
   return (
     (p.kind === 'row' && dir !== 'column') ||
     ((p.kind === 'column' || p.kind === 'list' || p.kind === 'form') &&
@@ -29,14 +30,12 @@ const inLine = (p: Node) => {
 }
 
 /** Whether a flex item has a size of its own: a base width that is not `fit` (the width of its content), a grow or a basis. */
-const sized = (w: Node) => {
+const sized = (w: Node, base: Decl | undefined) => {
   const slot = isObj(w.slot)
     ? (w.slot as { grow?: unknown; basis?: unknown })
     : {}
   return (
-    (isObj(w.style?.base) &&
-      w.style.base.width !== undefined &&
-      w.style.base.width !== 'fit') ||
+    (isObj(base) && base.width !== undefined && base.width !== 'fit') ||
     (typeof slot.grow === 'number' && slot.grow > 0) ||
     slot.basis !== undefined
   )
@@ -54,13 +53,22 @@ export function checkComposedQuery(
 ): void {
   // the nodes that have a container at or above them; a node is judged against its parent's answer, so the container it is not its own
   const held = new WeakSet<Node>()
+  // a `has` entry that matches merges into the base layer the compiler writes, so the checks read it merged
+  const parents = new WeakMap<Node, Node | null>()
   judge(c, trees, composed, components, sets, (w, _spec, say, parent) => {
+    parents.set(w, parent)
+    const base = baseWithHas(w, parent)
     const above = !!parent && held.has(parent)
-    const own = isObj(w.style?.base) && w.style.base.queryWidth === true
+    const own = isObj(base) && base.queryWidth === true
     if (above || own) held.add(w)
     if (Array.isArray(w.style?.atWidth) && w.style.atWidth.length && !above)
       say(NO_CONTAINER, 'style.atWidth')
-    if (own && parent && inLine(parent) && !sized(w))
+    if (
+      own &&
+      parent &&
+      inLine(parent, baseWithHas(parent, parents.get(parent) ?? null)) &&
+      !sized(w, base)
+    )
       say(NO_ROOM, 'style.base.queryWidth')
   })
 }

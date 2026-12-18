@@ -30,6 +30,10 @@ export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
 )
 /** The style keys that hold a list of entries, which `states` carries beside the layers: a state's `when`, a container's `atWidth` and a block's `has`. */
 export const STYLE_LISTS = ['when', 'atWidth', 'has']
+/** The lists no operation can change on a block that is on the page, and what a write that would change one is told. */
+export const FIXED_LISTS = ['atWidth', 'has'] as const
+export const listSaid = (k: string) =>
+  `${k} cannot be changed on a block that is on the page: remove the block and add it again with the ${k} you want.`
 const EXTRAS = [
   'slot',
   'placement',
@@ -524,7 +528,13 @@ function delta(from: Obj, to: Obj): Obj {
 }
 const some = (o: Obj) => Object.keys(o).length > 0
 
-function update(tree: unknown, o: Node, w: Want, out: Entry[]) {
+function update(
+  tree: unknown,
+  o: Node,
+  w: Want,
+  out: Entry[],
+  errs: JsxError[],
+) {
   const at = { tree, id: o.id }
   const push = (op: Obj) => out.push({ op: { ...op, ...at }, want: w })
   const oldProps = Object.fromEntries(
@@ -539,6 +549,10 @@ function update(tree: unknown, o: Node, w: Want, out: Entry[]) {
     const decl = delta((s[L] as Obj) ?? {}, (w.layers[L] as Obj) ?? {})
     if (some(decl)) push({ op: 'setStyle', layer: L, decl })
   }
+  // `setStyle` has no layer form for these two lists, so a different list would be answered and stored nowhere
+  for (const k of FIXED_LISTS)
+    if (canon(s[k] ?? []) !== canon(w.layers[k] ?? []))
+      errs.push(new JsxError(listSaid(k), w.at, w.path))
   const oldWhen = (s.when as Obj[] | undefined) ?? []
   const newWhen = (w.layers.when as Obj[] | undefined) ?? []
   const same = (a: Obj, b: Obj) => a.state === b.state && a.is === b.is
@@ -640,6 +654,7 @@ export function reconcile(
   root: Node,
   wants: Want[],
   used: Set<string>,
+  errs: JsxError[] = [],
 ): Plan {
   const old = new Map<string, Node>()
   const oldParent = new Map<string, string>()
@@ -780,7 +795,7 @@ export function reconcile(
             want: w,
           })
         }
-        update(tree, m, w, entries)
+        update(tree, m, w, entries, errs)
         place(m.id, w.children)
       }
       prev = w.id

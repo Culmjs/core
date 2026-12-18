@@ -1,4 +1,4 @@
-import { STATES } from './layers.ts'
+import { STATES, declPaths } from './layers.ts'
 import type {
   Component,
   Layout,
@@ -7,7 +7,6 @@ import type {
   SiteDocument,
   SiteStyles,
   Style,
-  StyleLayer,
 } from './types.ts'
 
 /** Whether the node must stay in the site: marked `true`, or a form or field not marked `false` (a field also needs its form not marked `false`). With `explicitOnly`, only marked `true`. */
@@ -34,19 +33,16 @@ const off = (d: Style['base'], f: (typeof FIELDS)[number]) =>
 const hiddenIn = (
   s: Style | undefined,
   motion: boolean,
-):
-  | { where: StyleLayer | 'when'; field: (typeof FIELDS)[number]; i: number }
-  | undefined => {
-  if (!s || typeof s !== 'object') return undefined
+): { where: string; field: (typeof FIELDS)[number]; i: number } | undefined => {
   // opacity 0 is the start of an entrance, so a node with motion is exempt from it
   for (const field of FIELDS) {
     if (field === 'opacity' && motion) continue
-    const where = STATES.find(k => off(s[k], field))
-    if (where) return { where, field, i: -1 }
-    const i = Array.isArray(s.when)
-      ? s.when.findIndex(w => off(w?.decl, field))
-      : -1
-    if (i >= 0) return { where: 'when', field, i }
+    // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
+    for (const [path, d] of declPaths(s)) {
+      if (!off(d, field)) continue
+      const m = /^style\.(\w+)(?:\[(\d+)\]\.decl)?$/.exec(path)!
+      return { where: m[1]!, field, i: m[2] === undefined ? -1 : +m[2] }
+    }
   }
   return undefined
 }

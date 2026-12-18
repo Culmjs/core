@@ -14,7 +14,7 @@ import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, type FontNeed } from './normalise.ts'
-import type { Want } from './tree.ts'
+import { FIXED_LISTS, listSaid, type Want } from './tree.ts'
 import {
   buildWrite,
   italicFonts,
@@ -462,7 +462,16 @@ export function buildRequest(
           continue
         }
         if (k === 'props') w.props = { ...p[k] }
-        else w.layers[k === 'style' ? 'base' : k] = { ...p[k] }
+        else {
+          const { ...layer } = p[k]
+          // the two lists have no operation on a block that exists: say so, and leave them out of the layer
+          for (const list of FIXED_LISTS)
+            if (list in layer) {
+              error(`${path}.${k}.${list}`, listSaid(list))
+              delete layer[list]
+            }
+          w.layers[k === 'style' ? 'base' : k] = layer
+        }
       }
     const needs = new Map<string, FontNeed | 'cat'>()
     const inheritedLevel =

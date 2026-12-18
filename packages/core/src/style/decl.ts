@@ -1790,10 +1790,7 @@ const UNIVERSAL: readonly StyleLayer[] = [
 const BAND_WHAT: Partial<Record<keyof Decl, string>> = {
   z: 'stack a block',
   clampLines: 'clamp lines',
-  hidden: 'hide or show a block',
 }
-/** The decls an `atWidth` or a `has` entry refuses: what `md` and `sm` refuse, and `hidden`, which a width layer of a container or a sibling cannot answer for the layouts (`hidden` is written beside the layout's own display). */
-const ENTRY_REFUSED: readonly (keyof Decl)[] = [...BAND_REFUSED, 'hidden']
 /** The most entries of `atWidth` and of `has`. */
 export const MAX_AT_WIDTH = 4
 export const MAX_HAS = 8
@@ -1923,13 +1920,6 @@ export function checkStyle(
       )
         problems.push(
           `${label}.${k} is not allowed: the ${label.slice(6)} layer cannot ${BAND_WHAT[k as keyof Decl]} in a band of widths; set ${k} in style.base, style.tablet or style.phone`,
-        )
-      else if (
-        /^style\.(atWidth|has)\[/.test(label) &&
-        ENTRY_REFUSED.includes(k as keyof Decl)
-      )
-        problems.push(
-          `${label}.${k} is not allowed: this layer cannot ${BAND_WHAT[k as keyof Decl]}; set ${k} in style.base, style.tablet or style.phone`,
         )
       else if (
         label === 'style.disabled' &&

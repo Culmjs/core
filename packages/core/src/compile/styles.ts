@@ -179,35 +179,6 @@ function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
   )
 }
 
-/** A node counts as a neighbour of its kind unless its base layer hides it: `display:none` draws nothing, so nothing is made of it. */
-const counts = (x: Node, kind: string) =>
-  x.kind === kind && !x.style?.base?.hidden
-
-/** The style with each `has` entry that matches this block's place in the tree merged over its base layer, in order, so a later entry wins. */
-function withHas(
-  st: NonNullable<Node['style']>,
-  w: Node,
-  p: Node | null,
-): NonNullable<Node['style']> {
-  if (!st.has?.length) return st
-  const sibs = p?.children ?? []
-  const at = sibs.indexOf(w)
-  const base = st.has.reduce<Decl>(
-    (d, h) =>
-      (
-        h.child !== undefined
-          ? w.children?.some(c => counts(c, h.child!))
-          : h.before !== undefined
-            ? sibs.slice(0, Math.max(at, 0)).some(c => counts(c, h.before!))
-            : at >= 0 && sibs.slice(at + 1).some(c => counts(c, h.after!))
-      )
-        ? { ...d, ...h.decl }
-        : d,
-    st.base ?? {},
-  )
-  return { ...st, base }
-}
-
 export function prepareStyles(
   t: Node,
   ctx: {
@@ -360,7 +331,7 @@ export function prepareStyles(
     const checked =
       checkStyle(w.kind, withTextStyle(w, textStyles), siteStyles, ctx.kinds)
         .style ?? {}
-    const st = withHas((rtl ? mirrorStyle(checked) : checked) ?? {}, w, p)
+    const st = (rtl ? mirrorStyle(checked) : checked) ?? {}
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
       boxes.set(w.id, phoneBoxes(w))
@@ -956,6 +927,18 @@ export function prepareStyles(
               .join('')
         : undefined
     const ats = atRules(keysOf)
+    // Like a `when` layer, an entry that shows or hides the block goes after the phone block, so it wins on every layout.
+    const atVis = (Array.isArray(st.atWidth) ? st.atWidth : []).flatMap(x => {
+      const v = pick(x.decl, keysOf).hidden
+      return v === undefined
+        ? []
+        : [
+            {
+              min: x.min,
+              css: v ? 'display:none' : `display:${displayOf(spec, w)}`,
+            },
+          ]
+    })
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
       return own.length
@@ -1236,15 +1219,16 @@ export function prepareStyles(
       ownAll ||
       whens.length ||
       ats.length ||
+      atVis.length ||
       st.dark?.hidden ||
       hold ||
       backdrop
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}`,
             dark: !!st.dark?.hidden,
-            restoresInline: whens.some(
-              x => x.late && x.css === 'display:inline',
-            ),
+            restoresInline:
+              whens.some(x => x.late && x.css === 'display:inline') ||
+              atVis.some(x => x.css === 'display:inline'),
             base:
               ownAll || hold || backdrop
                 ? (cls: string) =>
@@ -1259,7 +1243,17 @@ export function prepareStyles(
                     (openCss?.(cls) ?? '') +
                     (atFn(ats)?.(cls) ?? '')
                 : undefined,
-            show: whenFn(whens, true),
+            show:
+              whenFn(whens, true) || atVis.length
+                ? (cls: string, motionInline = false) =>
+                    (whenFn(whens, true)?.(cls, motionInline) ?? '') +
+                    atVis
+                      .map(
+                        x =>
+                          `@container s-q (min-width:${x.min}px){.${cls}{${motionInline && x.css === 'display:inline' ? INLINE_DISPLAY : x.css}}}`,
+                      )
+                      .join('')
+                : undefined,
           }
         : undefined
     if (isCode)

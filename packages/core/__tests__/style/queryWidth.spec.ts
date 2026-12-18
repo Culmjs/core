@@ -10,6 +10,7 @@ import type { Node, SiteDocument } from '../../src/index.ts'
 import { STATES, WRITE_ORDER, declPaths } from '../../src/document/layers.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import { fontsOf, prepare } from '../../src/compile/page.ts'
+import { unrolledTrees } from '../../src/measure/unrolled.ts'
 import { PROPS, checkStyle } from '../../src/style/decl.ts'
 import {
   found,
@@ -256,22 +257,72 @@ test('the decl of an atWidth or a has entry is held to the kind, each key at its
   }
 })
 
-test('an atWidth or a has entry refuses hidden, z and clampLines, which it cannot write, with what to do', () => {
-  for (const key of ['atWidth', 'has'] as const)
-    for (const [k, v, what] of [
-      ['hidden', true, 'hide or show a block'],
-      ['z', 2, 'stack a block'],
-      ['clampLines', 3, 'clamp lines'],
-    ] as const) {
-      const e = key === 'atWidth' ? { min: 448 } : { child: 'text' }
-      assert.deepEqual(
-        check('box', { [key]: [{ ...e, decl: { [k]: v } }] }).problems,
-        [
-          `style.${key}[0].decl.${k} is not allowed: this layer cannot ${what}; set ${k} in style.base, style.tablet or style.phone`,
+test('an atWidth or a has entry takes hidden, z and clampLines as a when decl does, and refuses them where a when decl does', () => {
+  const when = (kind: string, decl: unknown) =>
+    check(kind, { when: [{ state: 's', is: 'on', decl }] }).problems
+  const entry = (kind: string, key: 'atWidth' | 'has', decl: unknown) =>
+    check(kind, {
+      [key]: [key === 'atWidth' ? { min: 448, decl } : { child: 'text', decl }],
+    }).problems
+  for (const kind of ['box', 'text', 'button'])
+    for (const decl of [{ hidden: true }, { z: 2 }, { clampLines: 3 }])
+      for (const key of ['atWidth', 'has'] as const)
+        assert.deepEqual(
+          entry(kind, key, decl),
+          when(kind, decl).map(m =>
+            m.replace('style.when[0]', `style.${key}[0]`),
+          ),
+          `${kind} ${key} ${JSON.stringify(decl)}`,
+        )
+  for (const key of ['atWidth', 'has'] as const) {
+    assert.deepEqual(entry('box', key, { hidden: true, z: 2 }), [])
+    assert.deepEqual(entry('text', key, { clampLines: 3 }), [])
+  }
+})
+
+test('an atWidth entry that sets hidden writes the display after the phone block as a when layer does, z writes nothing, and clampLines is written', () => {
+  const phoneAt = (css: string) => css.indexOf('@media (max-width: 600px)')
+  const hid = cssOf([
+    colq('q', [
+      el('w', 'column', {
+        phone: { padding: 2 },
+        atWidth: [
+          { min: 300, decl: { hidden: true, z: 2, gap: 4 } },
+          { min: 600, decl: { hidden: false } },
         ],
-        `${key} ${k}`,
-      )
-    }
+      }),
+    ]),
+  ])
+  assert.ok(hid.includes('@container s-q (min-width:300px){.c2{gap:4px}}'), hid)
+  assert.ok(!/\.c2\{[^}]*z-index/.test(hid), hid)
+  const showAt = hid.indexOf(
+    '@container s-q (min-width:300px){.c2{display:none}}@container s-q (min-width:600px){.c2{display:flex}}',
+  )
+  assert.ok(showAt > phoneAt(hid) && phoneAt(hid) > 0, hid)
+  const clamp = cssOf([
+    colq('q', [tx('t', { atWidth: [{ min: 300, decl: { clampLines: 3 } }] })]),
+  ])
+  assert.match(
+    clamp,
+    /@container s-q \(min-width:300px\)\{\.c2\{[^}]*line-clamp:3/,
+  )
+})
+
+test('a has entry that sets hidden, z or clampLines is merged over the base as a plain value is', () => {
+  const nodes = (decl: unknown, kind = 'box') => [
+    el('r1', 'row'),
+    el('f', kind, { base: {}, has: [{ before: 'row', decl }] }),
+  ]
+  const clsOf = (css: string, html: string) =>
+    /class="(c\d+)"[^>]*data-id="f"|data-id="f"[^>]*class="(c\d+)"/.exec(html)
+  const body = (decl: unknown, kind = 'box') => {
+    const r = compiled(nodes(decl, kind), 'edit')
+    const m = clsOf(r.css, r.html)!
+    return ruleOf(r.css, (m[1] ?? m[2])!) ?? ''
+  }
+  assert.match(body({ hidden: true }), /display:none/)
+  assert.match(body({ z: 2 }), /z-index:2/)
+  assert.match(body({ clampLines: 3 }, 'text'), /line-clamp:3/)
 })
 
 test('declPaths and the decls a style holds list the atWidth and has decls after the when ones, so every reader of a style sees them', () => {
@@ -394,13 +445,37 @@ test('queryWidth on a child of a row needs a width, a grow or a basis, since a w
     )
 })
 
+test('the width check reads a block with its has entries merged: a has width gives the container its size, and a has direction makes its parent a line', () => {
+  const q = (more: unknown = {}) =>
+    el('q', 'column', { base: { queryWidth: true }, ...(more as object) })
+  const w300 = { n: 300, unit: 'px' }
+  // a has entry that matches gives the container a width of its own
+  const row = (sibs: Node[], more?: unknown) =>
+    siteWith([el('rw', 'row', {}, [...sibs, q(more)])])
+  const sized = { has: [{ before: 'text', decl: { width: w300 } }] }
+  assert.deepEqual(said(row([tx('s')], sized)), [])
+  assert.deepEqual(said(row([], sized)), [['q', 'style.base.queryWidth', ROOM]])
+  // a has entry that matches makes a column a line, so its child needs a width
+  const column = (kids: Node[]) =>
+    siteWith([
+      el(
+        'p',
+        'column',
+        { has: [{ child: 'column', decl: { direction: 'row' } }] },
+        kids,
+      ),
+    ])
+  assert.deepEqual(said(column([q()])), [['q', 'style.base.queryWidth', ROOM]])
+  assert.deepEqual(said(column([tx('s')])), [])
+})
+
 test('a validated site names the node and the path of an atWidth or a has entry it refuses', () => {
   assert.deepEqual(
     said(
       siteWith([
         colq('q', [
           el('b', 'box', {
-            atWidth: [{ min: 448, decl: { hidden: true } }],
+            atWidth: [{ min: 448, decl: { queryWidth: true } }],
             has: [
               { child: 'nope', decl: {} },
               { child: 'text', decl: 5 },
@@ -410,7 +485,7 @@ test('a validated site names the node and the path of an atWidth or a has entry 
       ]),
     ).map(x => [x[0], x[1]]),
     [
-      ['b', 'style.atWidth[0].decl.hidden'],
+      ['b', 'style.atWidth[0].decl.queryWidth'],
       ['b', 'style.has[0]'],
       ['b', 'style.has[1]'],
     ],
@@ -593,8 +668,8 @@ test('a surface refuses what a site refuses in an atWidth or a has entry, at the
       PROFILE,
     ).map(p => [p.nodeId, p.path])
   assert.deepEqual(
-    refused({ atWidth: [{ min: 448, decl: { hidden: true } }] }),
-    [['b', 'style.atWidth[0].decl.hidden']],
+    refused({ atWidth: [{ min: 448, decl: { queryWidth: true } }] }),
+    [['b', 'style.atWidth[0].decl.queryWidth']],
   )
   assert.deepEqual(refused({ has: [{ child: 'nope', decl: {} }] }), [
     ['b', 'style.has[0]'],
@@ -720,6 +795,56 @@ test('a node hidden on its base layer does not count, and one hidden on a width 
   assert.equal(padWith([holder]), '9px')
 })
 
+test('a key table: every key a has entry accepts compiles as the same key set on the base layer, for every reader of the base', () => {
+  const place = (kind: string, style: unknown) => {
+    const w = el('w', kind, style, kind === 'text' ? undefined : [tx('in')])
+    const r = compilePage(
+      siteWith([
+        el('q', 'row', { base: { queryWidth: true } }, [tx('sib'), w]),
+      ]),
+      'home',
+      { registry: reg, mode: 'edit' },
+    )
+    return r.ok ? [r.css, r.html] : r.problems
+  }
+  let compared = 0
+  const widthKeys = new Set<string>()
+  for (const kind of ['box', 'row', 'column', 'grid', 'text', 'button'])
+    for (const key of KINDS[kind as 'box'].styles) {
+      const example = (PROPS as Record<string, { example?: unknown }>)[key]
+        ?.example
+      if (example === undefined) continue
+      const entry = [{ before: 'text', decl: { [key]: example } }]
+      if (check(kind, { has: entry }).problems.length) continue
+      const asBase = place(kind, { base: { [key]: example } })
+      if (!Array.isArray(asBase) || typeof asBase[0] !== 'string') continue
+      assert.deepEqual(
+        place(kind, { has: entry }),
+        asBase,
+        `${kind}.${key} through has`,
+      )
+      compared++
+      if (key === 'width' || key === 'snap') widthKeys.add(`${kind}.${key}`)
+    }
+  // the readers that took the raw base layer: a width that stops a flex item shrinking, and a snap its children align to
+  assert.ok(widthKeys.has('box.width') && widthKeys.has('box.snap'))
+  assert.ok(compared > 100, String(compared))
+})
+
+test('the trees the measure reads hold the resolved base layer of a has entry, and no has list', () => {
+  const doc = siteWith([
+    el('r1', 'row'),
+    el('f', 'box', {
+      base: { padding: 9 },
+      has: [{ before: 'row', decl: { padding: 1, font: 'sys:serif' } }],
+    }),
+  ])
+  const f = unrolledTrees(doc, 'home', reg)[0]!.children!.find(
+    c => c.id === 'f',
+  )!
+  assert.deepEqual(f.style, { base: { padding: 1, font: 'sys:serif' } })
+})
+
 test('has keeps what the entry does not set, and a block no entry matches compiles as one with no has', () => {
   const plain = cssOf([el('f', 'box', { base: { padding: 9, bg: 'ink' } })])
   const kept = cssOf([
@@ -823,7 +948,9 @@ test('a font an atWidth or a has entry names is loaded with the page', () => {
     el('b', 'box', {
       atWidth: [{ min: 300, decl: { font: 'cat:inter' } }],
     }),
-    el('c', 'box', { has: [{ child: 'text', decl: { font: 'cat:lora' } }] }),
+    el('c', 'box', { has: [{ child: 'text', decl: { font: 'cat:lora' } }] }, [
+      tx('t'),
+    ]),
   ])
   doc.fonts = ['sys:serif', 'sys:sans', 'cat:inter', 'cat:lora']
   const names = fontsOf(

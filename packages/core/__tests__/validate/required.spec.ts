@@ -1917,6 +1917,47 @@ test('a required node with opacity 0 in any layer is refused; motion exempts it'
   )
 })
 
+test('a required node hidden by an atWidth or a has entry is refused at the entry, for opacity 0 and for hidden', () => {
+  const entry = {
+    atWidth: { min: 200 },
+    has: { before: 'row' },
+  } as const
+  for (const list of ['atWidth', 'has'] as const)
+    for (const [field, value] of [
+      ['opacity', 0],
+      ['hidden', true],
+    ] as const) {
+      const d = put(
+        n({
+          id: 'b',
+          kind: 'box',
+          name: 'b',
+          slot: fs(),
+          style: { base: { queryWidth: true } },
+          children: [
+            text('t', {
+              slot: {},
+              required: true,
+              style: { [list]: [{ ...entry[list], decl: { [field]: value } }] },
+            }),
+          ],
+        }),
+      )
+      assert.deepEqual(
+        validateSite(d, reg).map(x => [x.code, x.rule, x.nodeId, x.path]),
+        [
+          [
+            'POLICY_VIOLATION',
+            'required',
+            't',
+            `style.${list}.0.decl.${field}`,
+          ],
+        ],
+        `${list} ${field}`,
+      )
+    }
+})
+
 test('fluidSize.max is held to the text range', () => {
   const d = (displayMax?: number) => {
     const w = withRange(
