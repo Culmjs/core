@@ -70,7 +70,7 @@ A `details` takes `props.summaryIcon`, `style.<layer>.summary` and `style.<layer
 
 `darkHover` and `darkFocus` are style layers on a surface as on a site, validated and drawn the same way (`darkHover` on every kind, `darkFocus` on a `button`, `icon`, `field` or `details`, refused elsewhere as `style.darkFocus does not apply to <kind>`; both take paint only, and any other key is refused at its path, as on a site). The text `describeSurface` writes does not teach them.
 
-`md` and `sm` are style layers on a surface as on a site, validated and drawn the same way (every kind takes both; `z` and `clampLines` are refused at their own path, as on a site). A surface answers the width of its layout, 1,200, 800 or 390 px, so a `desktop` or a `tablet` surface holds neither band and a `phone` surface writes both, `md` first and `sm` over it. The text `describeSurface` writes does not teach them.
+`md` (below 768 px) and `sm` (below 640 px) are style layers on a surface as on a site, validated and drawn the same way (every kind takes both; `z` and `clampLines` are refused at their own path, as on a site). A surface answers the width of its layout, 1,200, 800 or 390 px, so a `desktop` or a `tablet` surface holds neither band and a `phone` surface writes both, `md` first and `sm` over it. The text `describeSurface` writes does not teach them.
 
 A `field` takes the `disabled` style layer on a surface as on a site (paint and `opacity` only, any other key refused at its path), and a text field or a textarea takes `props.disabled`; a submission leaves a disabled one out. The text `describeSurface` writes does not teach either.
 
