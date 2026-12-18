@@ -1072,3 +1072,19 @@ test('catalogue looks lists a plug-in look by id and name, and id gives the whol
   assert.equal(r.ok, false)
   assert.match(r.problems[0]!.message, /No look "nope"/)
 })
+
+test('a kind detail lists focusWithin among the states of every container and of no leaf', () => {
+  for (const [k, spec] of Object.entries(KINDS)) {
+    const d = ok(catalogue(kitRegistry(), { what: 'kinds', id: k }))
+    const states = (d.states ?? []) as string[]
+    assert.equal(
+      states.includes('focusWithin'),
+      spec.role === 'container',
+      `${k}: ${JSON.stringify(states)}`,
+    )
+  }
+  const box = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'box' }))
+  assert.deepEqual(box.states, ['open', 'focusWithin'])
+  const details = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'details' }))
+  assert.deepEqual(details.states, ['open', 'focus', 'focusWithin'])
+})

@@ -150,7 +150,7 @@ export type KindSpec = {
   inner?: string[]
   props: Record<string, PropField>
   styles: (keyof Decl)[]
-  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`; `focusWithin` is every container's and is not listed here, see `takesLayer`). */
+  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`; `focusWithin` is every container's and is not in this array, see `takesLayer`; the catalogue lists it). */
   states: StyleLayer[]
   bindable: string[]
   repeatable: boolean

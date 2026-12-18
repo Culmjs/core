@@ -8,7 +8,7 @@ import {
   targetProblem,
 } from '../validate/motionTargets.ts'
 import { STATES } from '../document/layers.ts'
-import { ID_RE, STYLE_GROUPS } from '../document/kinds.ts'
+import { ID_RE, STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import type { KindSpec, PropField, Problem } from '../document/index.ts'
 import type {
   BlockDef,
@@ -216,7 +216,14 @@ function kindView(kind: string, spec: KindSpec): Entryview {
   const shown = props.filter(([, f]) => f.unlisted !== true)
   const header = () => {
     const styles = listed(styleNames(spec.styles), LISTED, x => str(x))
-    const states = listed(spec.states, LISTED, x => trim(x))
+    const states = listed(
+      [
+        ...spec.states,
+        ...(takesLayer(spec, 'focusWithin') ? ['focusWithin'] : []),
+      ],
+      LISTED,
+      x => trim(x),
+    )
     const bindable = listed(spec.bindable, LISTED, x => str(x))
     const parents =
       spec.parents === 'any'
