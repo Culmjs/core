@@ -3,6 +3,7 @@ import { shownOn } from '../document/visibility.ts'
 
 export { shownOn }
 
+export const PLACEMENT_EDGES = ['start', 'end'] as const
 export const PLACEMENT_MODES = [
   'normal',
   'front',
@@ -25,6 +26,7 @@ export function effectivePlacement(
     mode: p?.mode ?? (w.origin?.block === 'pattern' ? 'behind' : 'normal'),
     ...(p?.x !== undefined ? { x: p.x } : {}),
     ...(p?.y !== undefined ? { y: p.y } : {}),
+    ...(p?.from !== undefined ? { from: p.from } : {}),
     ...(layout ? p?.tablet : {}),
     ...(layout === true ? p?.phone : {}),
   }

@@ -27,7 +27,11 @@ import {
   hasControl,
   urlOk,
 } from '../document/rules.ts'
-import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
+import {
+  PLACEMENT_EDGES,
+  PLACEMENT_MODES,
+  effectivePlacement,
+} from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
 import { checkSiteStyles } from '../style/index.ts'
@@ -2255,12 +2259,32 @@ export function checkPlacement(
     isObj(v) &&
     only(
       v,
-      partial ? ['mode', 'x', 'y'] : ['mode', 'x', 'y', 'tablet', 'phone'],
+      partial
+        ? ['mode', 'x', 'y', 'from']
+        : ['mode', 'x', 'y', 'from', 'tablet', 'phone'],
     ) &&
     ((partial && v.mode === undefined) || oneOf(v.mode, PLACEMENT_MODES)) &&
     (v.x === undefined || isNum(v.x, -2000, 2000)) &&
-    (v.y === undefined || isNum(v.y, -2000, 2000))
+    (v.y === undefined || isNum(v.y, -2000, 2000)) &&
+    (v.from === undefined || oneOf(v.from, PLACEMENT_EDGES))
   const p = placement as Obj
+  // a bad `from` is named at its own path; the rest of a bad placement is one sentence at `placement`
+  let badFrom = false
+  for (const [v, where] of isObj(p)
+    ? ([
+        [p, 'placement'],
+        [p.tablet, 'placement.tablet'],
+        [p.phone, 'placement.phone'],
+      ] as const)
+    : [])
+    if (isObj(v) && v.from !== undefined && !oneOf(v.from, PLACEMENT_EDGES)) {
+      badFrom = true
+      say(
+        `Its ${where}.from is not "start" or "end"; use "end" to place it from the end edge, or leave it out for the start.`,
+        `${where}.from`,
+      )
+    }
+  if (badFrom) return
   if (
     !parent ||
     !valid(p) ||
@@ -2272,6 +2296,24 @@ export function checkPlacement(
     const v = effectivePlacement(w, layout)
     if (v.mode !== 'front' && v.mode !== 'behind' && (v.x || v.y))
       say('Only floating placement can have offsets.', 'placement')
+    // reported where a layer sets the mode or the edge, not again on the layers that only inherit them
+    const own = layout === false ? p : layout === 'tablet' ? p.tablet : p.phone
+    if (
+      v.from === 'end' &&
+      v.mode !== 'front' &&
+      v.mode !== 'behind' &&
+      (layout === false || (isObj(own) && (own.mode ?? own.from) !== undefined))
+    ) {
+      const where =
+        layout === false
+          ? 'placement'
+          : `placement.${layout === true ? 'phone' : 'tablet'}`
+      const sets = isObj(own) && own.from !== undefined
+      say(
+        `Its ${where}${sets ? '.from' : ''} places it from the end edge, but its mode is not front or behind; set mode to front or behind, or set from to "start".`,
+        `${where}${sets ? '.from' : ''}`,
+      )
+    }
     if (
       v.mode.startsWith('wrap-') &&
       (!(w.kind === 'image' || w.kind === 'video') ||

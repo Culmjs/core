@@ -1375,3 +1375,29 @@ test('a shape fill and a stroke colour of "currentColor" pass the authoring sche
   )
   assert.ok(r.ok, JSON.stringify(r.errors))
 })
+
+test('a placement from the end edge passes the authoring schema, in the base, tablet and phone layers', () => {
+  const ok = check(createRegistry())
+  const r = ok({
+    id: 'p',
+    title: 'P',
+    slug: '/p',
+    root: {
+      kind: 'column',
+      children: [
+        {
+          kind: 'shape',
+          props: { geometry: { type: 'ellipse' } },
+          placement: {
+            mode: 'behind',
+            x: 12,
+            from: 'end',
+            tablet: { from: 'start' },
+            phone: { from: 'end', x: 4 },
+          },
+        },
+      ],
+    },
+  })
+  assert.ok(r.ok, JSON.stringify(r.errors))
+})

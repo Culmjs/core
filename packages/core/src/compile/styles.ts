@@ -676,11 +676,18 @@ export function prepareStyles(
       if (!p || (tablet && !w.placement?.tablet)) continue
       const placement = effectivePlacement(w, layout),
         mode = placement.mode
+      // the edge `x` counts from, written logically so a right-to-left page mirrors it
+      const edge = (l: LayoutFlag) =>
+        effectivePlacement(w, l).from === 'end' ? 'end' : 'start'
+      const other = (e: 'start' | 'end') => (e === 'end' ? 'start' : 'end')
       if (mode === 'front' || mode === 'behind') {
         const z = p.kind === 'free' ? fin(geo.get(p.id)?.get(w.id)?.z) : 0
         target.push(
-          `position:absolute;z-index:${(mode === 'front' ? 20000 : -20000) + z};inset-inline-start:${fin(placement.x)}px;top:${fin(placement.y)}px`,
+          `position:absolute;z-index:${(mode === 'front' ? 20000 : -20000) + z};inset-inline-${edge(layout)}:${fin(placement.x)}px;top:${fin(placement.y)}px`,
         )
+        // a layer that moves the edge clears the one the layer above wrote
+        if (layout && floating(w, prev) && edge(layout) !== edge(prev))
+          target.push(`inset-inline-${other(edge(layout))}:auto`)
         if (
           (p.kind === 'free' && !['image', 'video'].includes(w.kind)) ||
           w.kind === 'shape'
@@ -697,7 +704,7 @@ export function prepareStyles(
       if (layout && mode !== effectivePlacement(w, prev).mode) {
         if (!floating(w, layout))
           target.push(
-            `position:relative;inset-inline-start:auto;top:auto;z-index:${p.kind === 'free' ? fin(geo.get(p.id)?.get(w.id)?.z) : 'auto'}`,
+            `position:relative;inset-inline-start:auto;${floating(w, prev) && edge(prev) === 'end' ? 'inset-inline-end:auto;' : ''}top:auto;z-index:${p.kind === 'free' ? fin(geo.get(p.id)?.get(w.id)?.z) : 'auto'}`,
           )
         if (
           floating(w, prev) &&

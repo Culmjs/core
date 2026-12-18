@@ -818,8 +818,14 @@ export type Props = Record<string, PropValue>
 
 export type PlacementMode =
   'normal' | 'front' | 'behind' | 'wrap-start' | 'wrap-end'
-export type PlacementValue = { mode: PlacementMode; x?: number; y?: number }
-/** Pixel offsets apply only to front/behind. Phone overrides inherit omitted values. */
+export type PlacementValue = {
+  mode: PlacementMode
+  x?: number
+  y?: number
+  /** The edge `x` counts from, in the reading direction: `start` (the default) or `end`. Front and behind only. */
+  from?: 'start' | 'end'
+}
+/** Pixel offsets and `from` apply only to front/behind. Phone overrides inherit omitted values. */
 export type Placement = PlacementValue & {
   tablet?: Partial<PlacementValue>
   phone?: Partial<PlacementValue>
