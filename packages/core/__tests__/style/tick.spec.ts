@@ -204,10 +204,10 @@ test('appearance, mark and input.width or input.height apply to a checkbox, a ra
     )
   const S = (k: string) =>
     k === 'appearance'
-      ? 'Its appearance applies to a checkbox, radio, switch or select field only: remove it, or set input to one of them.'
+      ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
       : k === 'mark'
-        ? 'Its mark applies to a checkbox, radio or switch field, or to a select with an icon: remove it, or set input to one of them.'
-        : `Its ${k} applies to a checkbox, radio or switch field only: remove it, or set input to one of them.`
+        ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+        : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
   for (const input of [undefined, 'text', 'email', 'select', 'number'])
     for (const [key, path] of [
       ['appearance', 'style.base.appearance'],
@@ -290,7 +290,7 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
       JSON.stringify(mark),
     )
   // the colour names its forms as a border's does, the alpha and the mix with them
-  const SENTENCE = `style.base.mark has a value that is not allowed; it takes {"color"?:${COLOUR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field, or a select with an icon, for example {"color":"bg","size":14}`
+  const SENTENCE = `style.base.mark has a value that is not allowed; it takes {"color"?:${COLOUR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio, switch or range field, or a select with an icon, for example {"color":"bg","size":14}`
   for (const mark of [
     {},
     { size: 3 },
@@ -373,9 +373,9 @@ test('the dark state layers and the disabled layer take a mark colour and refuse
   )
 })
 
-test('input takes a width and a height of whole pixels from 8 to 96 beside its colours', () => {
+test('input takes a width and a height of whole pixels from 4 to 96 beside its colours', () => {
   for (const input of [
-    { width: 8 },
+    { width: 4 },
     { height: 96 },
     { width: 16, height: 16, bg: 'bg', radius: 4 },
   ])
@@ -384,9 +384,9 @@ test('input takes a width and a height of whole pixels from 8 to 96 beside its c
       [],
       JSON.stringify(input),
     )
-  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:8 to 96,"height"?:8 to 96}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
+  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
   for (const input of [
-    { width: 7 },
+    { width: 3 },
     { height: 97 },
     { width: 16.5 },
     { width: '16' },

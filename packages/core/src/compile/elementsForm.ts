@@ -76,6 +76,7 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   search: { type: 'search' },
   number: { type: 'number' },
   date: { type: 'date' },
+  range: { type: 'range' },
 }
 
 const TOGGLES = ['icon', 'box', 'outline']
@@ -278,12 +279,20 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       : undefined
   const input: Attrs = {
     name,
-    // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`
+    // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`; a drawn range the classes of its thumb, one for each vendor's pseudo-element
     class:
-      [ctx.classOf.get(`${w.id}:control`), ctx.classOf.get(`${w.id}:mark`)]
+      [
+        ctx.classOf.get(`${w.id}:control`),
+        ctx.classOf.get(`${w.id}:mark`),
+        ctx.classOf.get(`${w.id}:mark2`),
+      ]
         .filter(Boolean)
         .join(' ') || undefined,
-    placeholder: choice ? undefined : str(p.placeholder) || undefined,
+    // a range takes no placeholder
+    placeholder:
+      choice || p.input === 'range'
+        ? undefined
+        : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
     required: p.required ? '' : undefined,
@@ -363,7 +372,9 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       ? INPUT[p.input]
       : undefined
   const bound = (k: string) =>
-    kind && (p.input === 'number' || p.input === 'date') && p[k] !== undefined
+    kind &&
+    (p.input === 'number' || p.input === 'date' || p.input === 'range') &&
+    p[k] !== undefined
       ? str(p[k])
       : undefined
   return el('label', attrs, [
@@ -379,6 +390,8 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
             min: bound('min'),
             max: bound('max'),
             step: bound('step'),
+            // where a range starts: a number (validate/tree.ts)
+            value: p.input === 'range' ? bound('value') : undefined,
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined

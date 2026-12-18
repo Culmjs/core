@@ -1500,6 +1500,11 @@ export function propBad(
           )
     case 'bound':
       return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
+    case 'scalar':
+      return (typeof v === 'number' && Number.isFinite(v)) ||
+        (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
+        ? null
+        : bad('is not text or a number, or is too long.')
     case 'list':
       return listBad(c, f, v, key, refs, code)
     default:
@@ -1517,11 +1522,15 @@ const boundOk = (v: unknown) =>
 
 const TICK_MARK =
   'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
+const RANGE_MARK =
+  'Its mark is the thumb, drawn only when the control is: set style.base.appearance to "none".'
+const RANGE_CHECKED_MARK =
+  'A range has no checked state, so its thumb has no checked look: remove style.checked.mark.'
 const SELECT_MARK =
   'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
 const SELECT_CHECKED_MARK =
   'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
-/** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio or a switch; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox or radio takes a mark only when `appearance` is `none`: the browser's own box draws no mark. */
+/** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio, a switch or a range; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox, radio or range takes a mark only when `appearance` is `none`: the browser's own box and slider draw no mark. */
 function checkTickStyle(
   style: unknown,
   p: Record<string, unknown>,
@@ -1534,6 +1543,7 @@ function checkTickStyle(
     p.input === 'switch' ||
     (isObj(style.base) && style.base.appearance === 'none')
   const pick = p.input === 'select'
+  const range = p.input === 'range'
   const layers: [string, unknown][] = [
     ...STATES.map(k => [`style.${k}`, style[k]] as [string, unknown]),
     ...(Array.isArray(style.when) ? style.when : []).map(
@@ -1546,10 +1556,10 @@ function checkTickStyle(
   ]
   const only = (k: string) =>
     k === 'appearance'
-      ? 'Its appearance applies to a checkbox, radio, switch or select field only: remove it, or set input to one of them.'
+      ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
       : k === 'mark'
-        ? 'Its mark applies to a checkbox, radio or switch field, or to a select with an icon: remove it, or set input to one of them.'
-        : `Its ${k} applies to a checkbox, radio or switch field only: remove it, or set input to one of them.`
+        ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+        : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
   for (const [at, d] of layers) {
     if (!isObj(d)) continue
     for (const k of ['appearance', 'mark'])
@@ -1559,12 +1569,16 @@ function checkTickStyle(
             say(SELECT_CHECKED_MARK, `${at}.mark`)
           else if (k === 'mark' && p.icon === undefined)
             say(SELECT_MARK, `${at}.mark`)
+        } else if (range) {
+          if (k === 'mark' && at === 'style.checked')
+            say(RANGE_CHECKED_MARK, `${at}.mark`)
+          else if (k === 'mark' && !drawn) say(RANGE_MARK, `${at}.mark`)
         } else if (!tick) say(only(k), `${at}.${k}`)
         else if (k === 'mark' && !drawn) say(TICK_MARK, `${at}.mark`)
       }
     if (isObj(d.input))
       for (const k of ['width', 'height'])
-        if (d.input[k] !== undefined && !tick)
+        if (d.input[k] !== undefined && !tick && !range)
           say(only(`input.${k}`), `${at}.input.${k}`)
   }
 }
@@ -1582,7 +1596,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       'props.options',
     )
   const want = (k: string) =>
-    p.input === 'number'
+    p.input === 'number' || p.input === 'range'
       ? 'number'
       : p.input === 'date'
         ? k === 'step'
@@ -1632,9 +1646,29 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       )
   }
   if (p.value !== undefined) {
-    if (!choice)
+    if (p.input === 'range') {
+      if (typeof p.value === 'string')
+        say(
+          'A range field takes value as a number, the position it starts at: write it without quotes, for example 50.',
+          'props.value',
+        )
+      else if (typeof p.value === 'number' && Number.isFinite(p.value)) {
+        // a range with no bounds runs from 0 to 100
+        const [lo, hi] = [p.min, p.max].map((b, i) =>
+          typeof b === 'number' ? b : i ? 100 : 0,
+        )
+        if (p.value < lo!) say('Its value is below its min.', 'props.value')
+        else if (p.value > hi!)
+          say('Its value is above its max.', 'props.value')
+      }
+    } else if (!choice)
       say(
-        'A radio or a select field takes value, the choice it starts with. Remove value, or make the input a radio or a select.',
+        'A radio, a select or a range field takes value, the choice or the position it starts with. Remove value, or make the input a radio, a select or a range.',
+        'props.value',
+      )
+    else if (typeof p.value === 'number')
+      say(
+        'A radio or a select field takes value as the text of the option it starts on: write it in quotes.',
         'props.value',
       )
     else if (typeof p.value === 'string' && Array.isArray(p.options)) {

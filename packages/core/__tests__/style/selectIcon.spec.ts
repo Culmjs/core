@@ -142,7 +142,7 @@ test('an icon needs appearance none on the base layer, or the browser draws its 
 test('a select takes appearance none with or without an icon; any other input that is not a tick control is refused in words that name the select', () => {
   assert.deepEqual(said(SELECT, { base: NONE }), [])
   const S =
-    'Its appearance applies to a checkbox, radio, switch or select field only: remove it, or set input to one of them.'
+    'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
   for (const input of [undefined, 'text', 'email', 'number'])
     assert.deepEqual(
       said(input ? { input } : {}, { base: NONE }),
@@ -193,7 +193,7 @@ test("mark is the colour and size of a select's icon: allowed in every layer a t
   assert.deepEqual(said({}, { base: { mark: { size: 9 } } }), [
     [
       'style.base.mark',
-      'Its mark applies to a checkbox, radio or switch field, or to a select with an icon: remove it, or set input to one of them.',
+      'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.',
     ],
   ])
   // the rules of a mark's layers hold on a select as on a tick control

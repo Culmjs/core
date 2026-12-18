@@ -426,7 +426,7 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
-  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio or switch also takes its size, in whole px from 8 to 96. The field's other styles stay on its label.
+  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio, switch or range also takes its size (a range's track), in whole px from 4 to 96. The field's other styles stay on its label.
   input: {
     bg?: Color
     color?: Color
@@ -435,9 +435,9 @@ export type Decl = Partial<{
     width?: number
     height?: number
   }
-  // Checkbox, radio, switch and select fields, base layer only. `none` draws a tick control from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row (a switch is always drawn); on a select it drops the browser's arrow.
+  // Checkbox, radio, switch, range and select fields, base layer only. `none` draws a tick control or a range from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row (a switch is always drawn); on a range the control is the track and `mark` is the thumb; on a select it drops the browser's arrow.
   appearance: 'none'
-  // Checkbox, radio and switch fields, and a select with an icon. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64); on a select, the colour and size (default 16) of its icon.
+  // Checkbox, radio, switch and range fields, and a select with an icon. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64); the thumb of a drawn range, always; on a select, the colour and size (default 16) of its icon.
   mark: { color?: Color; size?: number }
   // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
   unitHover: { yPx: number; color?: Color }

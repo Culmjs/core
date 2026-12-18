@@ -126,6 +126,7 @@ export type PropField = {
     | 'track'
     | 'options'
     | 'bound'
+    | 'scalar'
   min?: number
   max?: number
   int?: boolean
@@ -752,22 +753,23 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'checkbox',
         'radio',
         'switch',
+        'range',
       ]),
-      // the choices of a `select` or `radio` (1 to 50, each { value, label }), and the bounds of a `number` or `date`: checked with `input` in validate/tree.ts
+      // the choices of a `select` or `radio` (1 to 50, each { value, label }), and the bounds of a `number`, `date` or `range`: checked with `input` in validate/tree.ts
       options: { type: 'options', hint: 'a list of {"value","label"}' },
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
-      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on: all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text) or the number a range starts at: all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
         type: 'switch',
         hint: 'a checkbox or a switch only: starts ticked',
       },
       value: {
-        type: 'text',
+        type: 'scalar',
         maxLength: 64,
-        hint: 'a radio or a select only: the option it starts on',
+        hint: 'a radio or a select: the option it starts on; a range: the number it starts at',
       },
       // a name from core's icon table, drawn at the end of a select that sets `style.base.appearance` to none: checked with `input` in validate/tree.ts
       icon: {

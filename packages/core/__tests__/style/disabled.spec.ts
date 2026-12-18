@@ -118,7 +118,7 @@ test('value is the choice a radio or a select starts with: one of its options, a
         `${input} ${JSON.stringify(value)}`,
       )
   const OTHER =
-    'A radio or a select field takes value, the choice it starts with. Remove value, or make the input a radio or a select.'
+    'A radio, a select or a range field takes value, the choice or the position it starts with. Remove value, or make the input a radio, a select or a range.'
   for (const props of [
     {},
     { input: 'text' },

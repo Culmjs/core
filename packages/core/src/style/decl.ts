@@ -659,9 +659,9 @@ export const PROPS = {
     css: (v: number | number[] | { n: number | number[]; unit: '%' }) =>
       `border-radius:${typeof v === 'object' && !Array.isArray(v) ? (Array.isArray(v.n) ? v.n : [v.n]).map(n => `${n}%`).join(' ') : box4Css(v as number | number[])}`,
   },
-  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox or radio. A tick control also takes its size.
+  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox, radio or range. A tick control or a range also takes its size.
   input: {
-    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:8 to 96,"height"?:8 to 96}, at least one; a field only`,
+    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96}, at least one; a field only`,
     example: { bg: 'bg', border: 'brand', radius: 8 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
@@ -673,7 +673,7 @@ export const PROPS = {
           k === 'radius'
             ? num(v[k], 0, 999)
             : k === 'width' || k === 'height'
-              ? int(v[k], 8, 96)
+              ? int(v[k], 4, 96)
               : color(v[k])
         if (x === undefined) return undefined
         out[k] = x
@@ -707,9 +707,9 @@ export const PROPS = {
     check: oneOf('none'),
     css: () => 'appearance:none;-webkit-appearance:none',
   },
-  // Written on the control's `::before` (its own class, `field-mark` and the others): the colour of the check, dot or thumb, and its size as a variable the kind rule reads. A select's icon takes the colour as `color` and the size as `--s-mk` on its holder (compile/styles.ts).
+  // Written on the control's `::before` (its own class, `field-mark` and the others): the colour of the check, dot or thumb, and its size as a variable the kind rule reads; on a range it is written on the thumb of each vendor (`::-webkit-slider-thumb`, `::-moz-range-thumb`). A select's icon takes the colour as `color` and the size as `--s-mk` on its holder (compile/styles.ts).
   mark: {
-    forms: `{"color"?:${COLOR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field, or a select with an icon`,
+    forms: `{"color"?:${COLOR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio, switch or range field, or a select with an icon`,
     example: { color: 'bg', size: 14 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, ['color', 'size']))

@@ -462,7 +462,7 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                     required: ['value', 'label'],
                   },
                 }
-              : f.type === 'bound'
+              : f.type === 'bound' || f.type === 'scalar'
                 ? { anyOf: [num, str] }
                 : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
                       f.type,

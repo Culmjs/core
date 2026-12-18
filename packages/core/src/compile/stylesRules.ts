@@ -23,12 +23,19 @@ export type CompileKind =
   | 'field-mark'
   | 'field-dot'
   | 'field-thumb'
+  | 'field-range'
+  | 'field-slider'
+  | 'field-rthumb'
+  | 'field-gthumb'
   | 'field-pick'
   | 'pattern'
   | 'run'
   | 'code'
 /** lucide `check` as a mask: the shape of a drawn checkbox's mark, painted in the mark's colour. */
 const CHECK_MASK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E${ICONS.check.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}%3C/svg%3E") center/contain no-repeat`
+/** The thumb of a drawn range: a ring in the brand colour round the page's own, `mark.color` painting the fill and `mark.size` the width and height. */
+const THUMB =
+  '-webkit-appearance:none;appearance:none;box-sizing:border-box;width:var(--s-mk,1em);height:var(--s-mk,1em);border-radius:50%;background-color:var(--s-bg);border:2px solid var(--s-brand)'
 /** The mark's size is `--s-mk` (the `mark` decl) or the kind's own; the thumb also follows the track's height (`--s-mh`, written by the control's `input.height`). */
 const MARK_SIZE = 'width:var(--s-mk,.75em);height:var(--s-mk,.75em)'
 export const KIND_CSS: Partial<Record<CompileKind, string>> = {
@@ -62,6 +69,15 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   'field-dot': `content:"";${MARK_SIZE};border-radius:50%;background-color:var(--s-brand);visibility:hidden`,
   'field-thumb':
     'content:"";--s-mz:var(--s-mk,var(--s-mh,calc(1.15em - 4px)));width:var(--s-mz);height:var(--s-mz);flex:none;border-radius:50%;background-color:var(--s-bg);margin-inline-start:0',
+  // a range: the browser's own slider, tinted by the brand (or by `input.color`), in the width of its row
+  'field-range':
+    'box-sizing:border-box;width:100%;min-width:0;margin:0;accent-color:var(--s-brand)',
+  // a drawn range (`appearance: none`): the control is the track, a quiet one unless the author paints it; its thumb is `field-rthumb` and `field-gthumb`
+  'field-slider':
+    'box-sizing:border-box;width:100%;min-width:0;height:.375em;margin:0;padding:0;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;background-color:color-mix(in srgb,var(--s-ink) 20%,var(--s-bg))',
+  // the thumb of a drawn range, once for each vendor: a selector list with a pseudo-element a browser does not know is dropped whole, so the two cannot share a rule
+  'field-rthumb': THUMB,
+  'field-gthumb': THUMB,
   // the holder of a select and its icon: the icon is placed against it, and takes its text colour (a quiet half ink unless a `mark` says)
   'field-pick':
     'position:relative;display:flex;align-items:center;color:color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))',
@@ -84,6 +100,8 @@ export const PSEUDO: Partial<Record<CompileKind, string>> = {
   'field-mark': '::before',
   'field-dot': '::before',
   'field-thumb': '::before',
+  'field-rthumb': '::-webkit-slider-thumb',
+  'field-gthumb': '::-moz-range-thumb',
 }
 /** The kinds of a field's control element (a rule of a state it is in, not its row's): the native box, a drawn one, a switch, and their marks. */
 export const ON_CONTROL = new Set<CompileKind>([
@@ -94,6 +112,10 @@ export const ON_CONTROL = new Set<CompileKind>([
   'field-mark',
   'field-dot',
   'field-thumb',
+  'field-range',
+  'field-slider',
+  'field-rthumb',
+  'field-gthumb',
 ])
 /** What follows a kind's rule once per page, for the classes that use it: a control shows its mark and a switch moves its thumb while it is `:checked`. */
 export const KIND_AFTER: Partial<

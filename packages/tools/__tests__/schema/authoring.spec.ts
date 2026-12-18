@@ -660,7 +660,10 @@ test('a field takes disabled, checked and value, and a disabled layer of paint a
   const field = schema.$defs['kind.field']!.properties
   assert.deepEqual(field.props!.properties.disabled, { type: 'boolean' })
   assert.deepEqual(field.props!.properties.checked, { type: 'boolean' })
-  assert.deepEqual(field.props!.properties.value, { type: 'string' })
+  // a radio or a select starts on a text, a range on a number
+  assert.deepEqual(field.props!.properties.value, {
+    anyOf: [{ type: 'number' }, { type: 'string' }],
+  })
   assert.ok('disabled' in field.style!.properties)
   for (const kind of ['box', 'text', 'button', 'icon', 'details', 'image'])
     assert.ok(
@@ -722,6 +725,7 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
       'checkbox',
       'radio',
       'switch',
+      'range',
     ],
   })
   const decl = schema.$defs['decl.field']!.properties
@@ -739,7 +743,7 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
   for (const k of ['width', 'height'])
     assert.deepEqual(input.properties[k], {
       type: 'integer',
-      minimum: 8,
+      minimum: 4,
       maximum: 96,
     })
   const ok = check(createRegistry())
@@ -775,9 +779,24 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
     { base: { appearance: 'auto' } },
     { base: { mark: {} } },
     { base: { mark: { size: 3 } } },
-    { base: { input: { width: 7 } } },
+    { base: { input: { width: 3 } } },
   ])
     assert.equal(ok(form(bad)).ok, false, JSON.stringify(bad))
+  // a range: its bounds and value are numbers, and its track and thumb take the same forms (a 6 px track is an input.height of 6)
+  const slider = ok(
+    form(
+      {
+        base: {
+          appearance: 'none',
+          input: { height: 6 },
+          mark: { color: 'bg', size: 16 },
+        },
+        hover: { mark: { color: 'ink' } },
+      },
+      { input: 'range', min: 0, max: 100, step: 5, value: 40 },
+    ),
+  )
+  assert.ok(slider.ok, JSON.stringify(slider.errors))
   // paint only: a mark's size is refused in the layers that take colour alone, which name the colour's own definition
   for (const layer of ['darkHover', 'darkFocus', 'disabled'])
     assert.ok(
@@ -972,7 +991,7 @@ test("md and sm of a field take a tick control's mark, the size of its input, a 
       }),
     )
     assert.ok(r.ok, JSON.stringify(r.errors))
-    for (const bad of [{ mark: { size: 3 } }, { input: { width: 7 } }])
+    for (const bad of [{ mark: { size: 3 } }, { input: { width: 3 } }])
       assert.equal(
         ok(form({ [layer]: bad })).ok,
         false,

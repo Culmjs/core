@@ -1604,6 +1604,8 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
             { appearance: 'none' },
           ],
           [{ input: 'switch' }, {}],
+          [{ input: 'range' }, {}],
+          [{ input: 'range' }, { appearance: 'none' }],
         ] as [object, object][]) {
           if (key === 'appearance') continue
           check(kind, props, key, ex, ex, more)

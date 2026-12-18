@@ -135,8 +135,13 @@ const classStart = (p: string) => {
   return `p${p.replace(/\./g, '_').replace(/~/g, '-')}-`
 }
 
-/** Where a rule of an `on` list sits relative to the class: after a details' summary, or on the control's `::before`. */
-const ON = { summary: '>summary', mark: '::before' } as const
+/** Where a rule of an `on` list sits relative to the class: after a details' summary, on the control's `::before`, or on the thumb of a range in either vendor's pseudo-element. */
+const ON = {
+  summary: '>summary',
+  mark: '::before',
+  thumbWk: '::-webkit-slider-thumb',
+  thumbMz: '::-moz-range-thumb',
+} as const
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
 const FIELD_WRAPS = new Set<CompileKind>([
   'field',
@@ -261,6 +266,8 @@ export function prepareStyles(
   const spotty: string[] = []
   // the drawn tick controls (a switch is a drawn one), which forced colours give back to the browser
   const drawnTicks: { id: string; sw: boolean }[] = []
+  // the drawn ranges, which forced colours give back to the browser as well
+  const drawnRanges: string[] = []
   // the pulsing blocks, and the pulses they use (one set of keyframes per kind)
   const pulsing: string[] = [],
     pulseKinds = new Set<'ping' | 'beat'>()
@@ -501,6 +508,9 @@ export function prepareStyles(
       w.kind === 'field' ? tickOf(props, st) : { tick: false, drawn: false }
     const ticked = tick
     const drawn = drawnTick
+    // a range is drawn from its own style by `appearance: none`, its thumb by `mark`
+    const range = w.kind === 'field' && props.input === 'range'
+    const rdrawn = range && st.base?.appearance === 'none'
     // a details' summary and outline are written on the summary, not on the item
     const keysOf =
       w.kind === 'field'
@@ -826,7 +836,7 @@ export function prepareStyles(
       css: string
       late?: true
       site?: true
-      on?: 'summary' | 'mark'
+      on?: keyof typeof ON
     }[] =>
       (Array.isArray(st.when) ? st.when : []).flatMap(x => {
         const where = whenAt(x)
@@ -1278,8 +1288,8 @@ export function prepareStyles(
                 'input',
                 'outline',
                 ...motion,
-                // a select drops the browser's arrow with it
-                ...(props.input === 'select' ? ['appearance'] : []),
+                // a select drops the browser's arrow with it, a range its native track
+                ...(props.input === 'select' || range ? ['appearance'] : []),
               ]
       ) as (keyof Decl)[]
       const icon = selectIcon(props)
@@ -1292,6 +1302,7 @@ export function prepareStyles(
         // an author's background and no line of its own: no border, as in a reset stylesheet
         if (
           !ticked &&
+          !range &&
           ctx.centre &&
           v === 'base' &&
           st.base?.bg !== undefined &&
@@ -1303,6 +1314,7 @@ export function prepareStyles(
           control[v].push('border:0')
         if (
           !ticked &&
+          !range &&
           ctx.centre &&
           v === 'base' &&
           st.base?.height !== undefined
@@ -1330,7 +1342,11 @@ export function prepareStyles(
             : 'field-tick'
           : ticked
             ? 'field-check'
-            : 'field-control',
+            : range
+              ? rdrawn
+                ? 'field-slider'
+                : 'field-range'
+              : 'field-control',
         control,
         cw.length
           ? { key: JSON.stringify(cw), when: whenFn(cw, false) }
@@ -1395,6 +1411,31 @@ export function prepareStyles(
             : undefined,
         )
         drawnTicks.push({ id: w.id, sw: isSwitch })
+      }
+      if (rdrawn) {
+        // the thumb has no element, only a pseudo-element for each vendor, so it is two classes (the input carries both) written by the one machinery
+        const mw = whenRules(['mark'], false)
+        for (const [id, kind, on] of [
+          [`${w.id}:mark`, 'field-rthumb', 'thumbWk'],
+          [`${w.id}:mark2`, 'field-gthumb', 'thumbMz'],
+        ] as const) {
+          const mark = noRules()
+          for (const v of VARIANTS) {
+            if (!OWN(spec, v)) continue
+            const s = declCss(pick(st[v], ['mark']), declStyle, v !== 'base')
+            if (s) mark[v].push(s)
+          }
+          const own = mw.map(x => ({ ...x, on }))
+          add(
+            id,
+            kind,
+            mark,
+            own.length
+              ? { key: JSON.stringify(own), when: whenFn(own, false) }
+              : undefined,
+          )
+        }
+        drawnRanges.push(w.id)
       }
     }
 
@@ -1761,6 +1802,12 @@ export function prepareStyles(
       const sw = clsOf(drawnTicks.filter(t => t.sw).map(t => `${t.id}:control`))
       css += `@media (forced-colors:active){${all.map(c => `.${c}`).join(',')}{appearance:auto;-webkit-appearance:auto}${sw.length ? `${sw.map(c => `.${c}`).join(',')}{width:1.25em;height:1.25em;padding:0}` : ''}${marks.map(c => `.${c}::before`).join(',')}{display:none}}`
     }
+    if (drawnRanges.length)
+      css += `@media (forced-colors:active){${clsOf(
+        drawnRanges.map(id => `${id}:control`),
+      )
+        .map(c => `.${c}`)
+        .join(',')}{appearance:auto;-webkit-appearance:auto}}`
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')
