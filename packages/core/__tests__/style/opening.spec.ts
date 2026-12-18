@@ -305,6 +305,8 @@ test('opening in any layer but base is refused at that layer, and darkHover and 
     'open',
     'dark',
     'tablet',
+    'md',
+    'sm',
     'phone',
   ] as const)
     assert.deepEqual(
@@ -931,9 +933,26 @@ test('a layer that sets its own transition keeps its what, ms and ease and holds
         base: { opacity: 0, transition: MS('all', { opening: true }) },
         open: { opacity: 1, transition: MS('transform', { ms: 50 }) },
         hover: { transition: MS('opacity', { ms: 60 }) },
+        md: { transition: MS('opacity', { ms: 72 }) },
+        sm: { transition: MS('opacity', { ms: 71 }) },
         phone: { transition: MS('opacity', { ms: 70 }) },
       },
     }),
+  )
+  // md and sm hold display as phone does, each in its own media block and in the order tablet, md, sm, phone
+  for (const ms of [72, 71])
+    assert.ok(
+      r.includes(
+        `{transition-property:opacity var(--s-hold,);transition-duration:${ms}ms`,
+      ),
+      r,
+    )
+  assert.ok(
+    r.indexOf('transition-duration:72ms') <
+      r.indexOf('transition-duration:71ms') &&
+      r.indexOf('transition-duration:71ms') <
+        r.indexOf('transition-duration:70ms'),
+    r,
   )
   // the hold names are set where the browser knows overlay, and read by each layer's own list
   assert.ok(

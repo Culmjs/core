@@ -1,7 +1,10 @@
 import type { Decl, Layout, Look, Node, Style } from '../document/index.ts'
+import { WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
 import { shownOn, wrapping, type LayoutFlag } from './placement.ts'
 
-type Layer = 'base' | 'tablet' | 'phone'
+export type Layer = 'base' | WidthLayer
+/** The layers from the widest down: each inherits the one before it. */
+const DOWN: readonly Layer[] = ['base', ...WIDTH_LAYERS]
 type Align = NonNullable<Decl['align']>
 
 export const interactiveLayers = [
@@ -22,15 +25,16 @@ export function listDisplay(
 ): { display: 'grid' | 'flex'; align: Align } | undefined {
   if (w.kind !== 'list' && !(w.kind === 'column' && w.repeat)) return
   const at = <K extends 'align' | 'direction'>(v: Layer, k: K): Decl[K] =>
-    style[v]?.[k] ??
-    (v === 'phone' ? style.tablet?.[k] : undefined) ??
-    style.base?.[k]
+    DOWN.slice(0, DOWN.indexOf(v) + 1)
+      .reverse()
+      .map(l => style[l]?.[k])
+      .find(x => x !== undefined)
   const grid = (v: Layer) =>
     (at(v, 'align') === 'center' || at(v, 'align') === 'end') &&
     at(v, 'direction') !== 'row'
   const align = at(layer, 'align') ?? 'stretch'
   if (grid(layer)) return { display: 'grid', align }
-  if (layer !== 'base' && grid(layer === 'phone' ? 'tablet' : 'base'))
+  if (layer !== 'base' && grid(DOWN[DOWN.indexOf(layer) - 1]!))
     return { display: 'flex', align }
 }
 
@@ -40,7 +44,10 @@ export const orderedBox = (w: Node, layout: LayoutFlag): boolean =>
   !!w.children?.some(
     c =>
       c.style?.tablet?.order !== undefined ||
-      (layout === true && c.style?.phone?.order !== undefined),
+      (layout === true &&
+        (c.style?.md?.order !== undefined ||
+          c.style?.sm?.order !== undefined ||
+          c.style?.phone?.order !== undefined)),
   )
 
 /** A change in the placement/order of children can write a visible display for their parent. */
@@ -72,8 +79,15 @@ export function layoutDisplays(
 ): Record<Layout, boolean> {
   const s = w.style,
     base = s?.base?.hidden,
-    tablet = s?.tablet?.hidden,
-    phone = s?.phone?.hidden
+    tablet = s?.tablet?.hidden
+  // the phone layout is inside sm and md too: the nearest of them that says, and what the layers above it say
+  const bands = ['phone', 'sm', 'md'] as const
+  const own = bands.findIndex(l => s?.[l]?.hidden !== undefined)
+  const phone = own < 0 ? undefined : s![bands[own]!]!.hidden
+  const above =
+    [...bands.slice(own + 1), 'tablet' as const]
+      .map(l => s?.[l]?.hidden)
+      .find(h => h !== undefined) ?? base
   let visible = !base && !w.hide?.desktop
   // State layers precede dark and the breakpoint rules. Clamping supplies its own display.
   // :hover can change an existing box, but it can't supply the very first
@@ -111,7 +125,7 @@ export function layoutDisplays(
     (tablet !== undefined ? tablet : s?.dark?.hidden !== false && base)
   )
     visible = false
-  else if (phone === false && (tablet ?? base)) visible = true
+  else if (phone === false && above) visible = true
   return { desktop, tablet: onTablet, phone: visible && !w.hide?.phone }
 }
 

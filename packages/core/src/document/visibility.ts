@@ -1,3 +1,4 @@
+import { CHAIN } from './layers.ts'
 import type { Layout, Node, Style } from './index.ts'
 
 /** Whether a block is drawn on a layout by its `hide` map: desktop hide reaches tablet too, and phone shows it again. */
@@ -13,10 +14,12 @@ export function styleHidden(
   const desktop = dark
     ? (st?.dark?.hidden ?? st?.base?.hidden) === true
     : st?.base?.hidden === true
-  if (layout === 'desktop') return desktop
-  const tablet = st?.tablet?.hidden !== undefined ? st.tablet.hidden : desktop
-  if (layout === 'tablet') return tablet
-  return st?.phone?.hidden !== undefined ? st.phone.hidden : tablet
+  // the nearest layer of the layout that says; the base layer's own answer is `desktop`
+  for (const l of CHAIN[layout].slice(0, -1)) {
+    const h = st?.[l]?.hidden
+    if (h !== undefined) return h
+  }
+  return desktop
 }
 
 /** Whether a node can be shown on `layout` (respecting `hide`, light/dark `style.hidden`, and `when` reveals). */

@@ -1,10 +1,12 @@
 import { isObj } from './rules.ts'
-import type { Decl, Style } from './types.ts'
+import type { Decl, Layout, Style } from './types.ts'
 
 /** Every style layer. Some apply to every kind; the rest need the kind to list them in `states`. */
 export const STATES: readonly Exclude<keyof Style, 'when'>[] = Object.freeze([
   'base',
   'tablet',
+  'md',
+  'sm',
   'phone',
   'hover',
   'pressed',
@@ -49,7 +51,7 @@ export const LIGHT_STATES = [
   'invalid',
 ] as const
 
-/** Every layer in the order the compiler writes its rules; at one weight a later layer wins, so this is the cascade. `when` is every `when` decl, and `tablet` and `phone` are the width layers (written last, so they win). */
+/** Every layer in the order the compiler writes its rules; at one weight a later layer wins, so this is the cascade. `when` is every `when` decl, and `tablet`, `md`, `sm` and `phone` are the width layers (written last, widest first, so the narrower wins). */
 export const WRITE_ORDER = [
   'base',
   ...LIGHT_STATES,
@@ -59,5 +61,18 @@ export const WRITE_ORDER = [
   'disabled',
   'when',
   'tablet',
+  'md',
+  'sm',
   'phone',
 ] as const
+
+/** The width layers, widest first. Each is a media block that holds up to its width (`max-width`, so 1,024 px is still tablet): `md` to 767 px and `sm` to 639 px, the widths below Tailwind's `md:` and `sm:`, which start at 768 and 640 px. */
+export const WIDTH_LAYERS = ['tablet', 'md', 'sm', 'phone'] as const
+export type WidthLayer = (typeof WIDTH_LAYERS)[number]
+
+/** The layers a layout reads, nearest first: phone (390 px) is inside every width layer, tablet (834 px) is inside tablet only, since `md` and `sm` end below it. */
+export const CHAIN: Record<Layout, ('base' | WidthLayer)[]> = {
+  desktop: ['base'],
+  tablet: ['tablet', 'base'],
+  phone: ['phone', 'sm', 'md', 'tablet', 'base'],
+}

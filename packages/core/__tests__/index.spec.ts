@@ -6,6 +6,7 @@ import * as core from '../src/index.ts'
 const PUBLIC_NAMES = [
   'ACT_EVENT',
   'API_VERSION',
+  'BAND_REFUSED',
   'BASE_SCRIPT',
   'BUDGETS',
   'CODES',
@@ -218,6 +219,8 @@ test('LAYER_NAMES is frozen, so a caller cannot change the layers core reads', (
   assert.ok(Object.isFrozen(core.DARK_STATE_STYLES))
   assert.ok(core.DARK_STATE_STYLES.includes('bg'))
   assert.ok(!core.DARK_STATE_STYLES.includes('scale'))
+  assert.ok(Object.isFrozen(core.BAND_REFUSED))
+  assert.deepEqual([...core.BAND_REFUSED], ['z', 'clampLines'])
   assert.ok(Object.isFrozen(core.DISABLED_STYLES))
   assert.ok(core.DISABLED_STYLES.includes('opacity'))
   assert.ok(!core.DISABLED_STYLES.includes('scale'))

@@ -17,6 +17,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
+import { WIDTH_LAYERS } from '../document/layers.ts'
 import { FIELD_INPUT, labelKeys, tickOf } from '../style/openingPlan.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import {
@@ -385,7 +386,7 @@ export function prepareStyles(
     }
     const isCode = w.kind === 'text' && props.level === 'code'
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
-    const widths = [st.base, st.tablet, st.phone]
+    const widths = [st.base, st.tablet, st.md, st.sm, st.phone]
       .map(x => x?.width)
       .filter(v => v !== undefined)
     if (ctx.centre && isCode)
@@ -434,13 +435,9 @@ export function prepareStyles(
           `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : '0%'}`,
         )
       // a row that folds to a column on a phone has no width left to share: a grow child sizes by its content or its height, not from 0
-      if (
-        ctx.centre &&
-        grow &&
-        !basis &&
-        p.style?.phone?.direction === 'column'
-      )
-        r.phone.push('flex-basis:auto')
+      if (ctx.centre && grow && !basis)
+        for (const v of ['md', 'sm', 'phone'] as const)
+          if (p.style?.[v]?.direction === 'column') r[v].push('flex-basis:auto')
       const wd = w.style?.base?.width
       if (typeof wd === 'object' && wd.unit === 'px')
         r.base.push('flex-shrink:0')
@@ -476,7 +473,15 @@ export function prepareStyles(
       // A tablet cap would otherwise carry down to a phone with more columns than the tablet.
       else if (gc && pc && tc && gc > tc) r.phone.push(`grid-column:span ${gc}`)
     }
-    for (const v of ['base', 'tablet', 'hover', 'dark', 'phone'] as const)
+    for (const v of [
+      'base',
+      'tablet',
+      'md',
+      'sm',
+      'hover',
+      'dark',
+      'phone',
+    ] as const)
       if (p?.style?.[v]?.snap) r[v].push('scroll-snap-align:start')
 
     if (w.hide?.desktop || w.hide?.tablet)
@@ -548,12 +553,17 @@ export function prepareStyles(
       if (!OWN(spec, v)) continue
       const d = pick(st[v], keysOf)
       // The three layouts write z-index themselves, below.
-      if (v === 'base' || v === 'tablet' || v === 'phone') delete d.z
+      if (v === 'base' || (WIDTH_LAYERS as readonly string[]).includes(v))
+        delete d.z
       // Dark's hiding is written late (see `Extra.dark`), after the tablet and phone display restores that would otherwise show it again.
       if (v === 'dark') delete d.hidden
-      // A transform is one declaration, so a layer that sets any part restates the parts it inherits (state layers and dark take base; phone takes base then tablet).
+      // A transform is one declaration, so a layer that sets any part restates the parts it inherits (state layers and dark take base; a width layer takes base then each wider width layer).
       if (v !== 'base' && TF.some(k => d[k] !== undefined)) {
-        const from = v === 'phone' ? [st.base, st.tablet] : [st.base]
+        const wide = (WIDTH_LAYERS as readonly string[]).indexOf(v)
+        const from = [
+          st.base,
+          ...(wide < 0 ? [] : WIDTH_LAYERS.slice(0, wide).map(l => st[l])),
+        ]
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
       // The divider's border is its top edge, so a `sides` list has no meaning there.
@@ -604,7 +614,14 @@ export function prepareStyles(
     // A list (or a repeating column) laid out as a column and aligned centre or end moves its rows as one block: they share the widest row's width and
     // left edge, instead of each row shrinking to its own text and sitting at its own place (a ragged left edge). One grid column sized to the widest
     // row, never wider than the list, does that; a layout that drops the alignment goes back to the flex column.
-    for (const v of ['base', 'tablet', 'phone'] as const) {
+    for (const v of ['base', 'tablet', 'md', 'sm', 'phone'] as const) {
+      // a band written only where it aligns or lays out the list itself
+      if (
+        (v === 'md' || v === 'sm') &&
+        st[v]?.align === undefined &&
+        st[v]?.direction === undefined
+      )
+        continue
       const list = listDisplay(w, v, st)
       if (list)
         r[v].push(
@@ -623,7 +640,7 @@ export function prepareStyles(
       const geo = phone ? boxes : tablet ? tabletBoxes : desktopBoxes
       const size = (k: 'width' | 'height') =>
         (phone
-          ? (st.phone?.[k] ?? st.tablet?.[k])
+          ? (st.phone?.[k] ?? st.sm?.[k] ?? st.md?.[k] ?? st.tablet?.[k])
           : tablet
             ? st.tablet?.[k]
             : undefined) ?? st.base?.[k]
@@ -677,6 +694,13 @@ export function prepareStyles(
         }
       }
     }
+    // A box orders its children by CSS only as a flex column: in a band where one of them has its own order, it is one.
+    for (const v of ['md', 'sm'] as const)
+      if (
+        w.kind === 'box' &&
+        w.children?.some(c => c.style?.[v]?.order !== undefined)
+      )
+        r[v].push('display:flex;flex-direction:column')
     // `z` adds to the z-index written above for Free slots and front/behind blocks; with none, it is the z-index and needs a position.
     if (VARIANTS.some(v => st[v]?.z !== undefined)) {
       const zOf = (l: LayoutFlag) =>
@@ -728,32 +752,51 @@ export function prepareStyles(
     // Hidden in the base and shown in dark (the dark half of a light/dark pair): the dark layer restates the display.
     if (st.base?.hidden && st.dark?.hidden === false)
       r.dark.push(`display:${displayOf(spec, w)}`)
-    // Hidden in the base and shown on tablet: the tablet layer restates the display, and phone (inside tablet's range) inherits it.
-    // It goes first, so the layout's own tablet display (an ordered box, a wrapping child) wins; else it restates the base layout's display.
-    if (st.base?.hidden && st.tablet?.hidden === false) {
-      const own = r.base.findLast(
-        x => x.startsWith('display:') && x !== 'display:none',
+    // What hides the block at a width layer: the nearest layer at or above it that says (tablet, md, sm, phone: widest first).
+    const hiddenAt = (v: (typeof WIDTH_LAYERS)[number]) =>
+      WIDTH_LAYERS.slice(0, WIDTH_LAYERS.indexOf(v) + 1)
+        .reverse()
+        .map(l => st[l]?.hidden)
+        .find(h => h !== undefined)
+    // Hidden in the base and shown on tablet (or in md, or in sm, after a layer above that hides): the layer restates the display, and the layers inside its range inherit it.
+    // It goes first, so the layout's own display (an ordered box, a wrapping child) wins; else it restates the base layout's display.
+    for (const [v, above] of [
+      ['tablet', undefined],
+      ['md', 'tablet'],
+      ['sm', 'md'],
+    ] as const)
+      if (
+        st[v]?.hidden === false &&
+        (above ? (hiddenAt(above) ?? st.base?.hidden) : st.base?.hidden)
+      ) {
+        const own = r.base.findLast(
+          x => x.startsWith('display:') && x !== 'display:none',
+        )
+        r[v].unshift(
+          w.children?.some(c => wrapping(c, 'tablet'))
+            ? 'display:flow-root'
+            : (own ?? `display:${displayOf(spec, w)}`),
+        )
+      }
+    // A band's own display (an ordered box, an aligned list) would show a block that its layers hide: the hiding is written after it.
+    for (const v of ['md', 'sm'] as const)
+      if (
+        (hiddenAt(v) ??
+          (st.dark?.hidden === false ? undefined : st.base?.hidden)) &&
+        r[v].some(x => /(^|;)display:(?!none)/.test(x))
       )
-      r.tablet.unshift(
-        w.children?.some(c => wrapping(c, 'tablet'))
-          ? 'display:flow-root'
-          : (own ?? `display:${displayOf(spec, w)}`),
-      )
-    }
+        r[v].push('display:none')
     // (the base rule already hides it at every width, so no phone copy that would beat the dark show rule)
     if (
       st.phone?.hidden ??
-      (st.tablet?.hidden !== undefined
-        ? st.tablet.hidden
+      (hiddenAt('sm') !== undefined
+        ? hiddenAt('sm')
         : st.dark?.hidden === false
           ? undefined
           : st.base?.hidden)
     )
       r.phone.push('display:none')
-    else if (
-      st.phone?.hidden === false &&
-      (st.tablet?.hidden ?? st.base?.hidden)
-    )
+    else if (st.phone?.hidden === false && (hiddenAt('sm') ?? st.base?.hidden))
       r.phone.push(
         `display:${w.children?.some(c => wrapping(c, true)) ? 'flow-root' : orderedBox(w, true) ? 'flex' : displayOf(spec, w)}`,
       )
@@ -981,21 +1024,24 @@ export function prepareStyles(
       props.divide === true &&
       ['row', 'column', 'grid', 'list'].includes(w.kind)
     ) {
-      const dir = (v: 'base' | 'tablet' | 'phone') =>
-        (v === 'phone'
-          ? (st.phone?.direction ?? st.tablet?.direction)
-          : v === 'tablet'
-            ? st.tablet?.direction
-            : undefined) ??
+      type Down = 'base' | (typeof WIDTH_LAYERS)[number]
+      const dir = (v: Down) =>
+        (v === 'base'
+          ? undefined
+          : WIDTH_LAYERS.slice(0, WIDTH_LAYERS.indexOf(v) + 1)
+              .reverse()
+              .map(l => st[l]?.direction)
+              .find(x => x !== undefined)) ??
         st.base?.direction ??
         (w.kind === 'row' ? 'row' : 'column')
-      const colsAt = (v: 'base' | 'tablet' | 'phone') =>
+      // the column counts are those of the layouts (`tabletCols`, `phoneCols`): md and sm keep the tablet's until the phone's
+      const colsAt = (v: Down) =>
         (v === 'phone'
           ? (posInt(props.phoneCols) ?? posInt(props.tabletCols))
-          : v === 'tablet'
-            ? posInt(props.tabletCols)
-            : undefined) ?? n(props.cols, 1)
-      const sig = (v: 'base' | 'tablet' | 'phone') =>
+          : v === 'base'
+            ? undefined
+            : posInt(props.tabletCols)) ?? n(props.cols, 1)
+      const sig = (v: Down) =>
         w.kind === 'grid'
           ? `g${colsAt(v)}`
           : // a Row folds on a phone unless the site keeps CSS semantics
@@ -1007,9 +1053,11 @@ export function prepareStyles(
             : dir(v) === 'row'
               ? 'x'
               : 'y'
-      const sigs: [string, string, string] = [
+      const sigs: [string, string, string, string, string] = [
         sig('base'),
         sig('tablet'),
+        sig('md'),
+        sig('sm'),
         sig('phone'),
       ]
       more.push({
@@ -1529,6 +1577,18 @@ export function prepareStyles(
       css +=
         ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:normal;word-break:normal;hyphens:manual}'
     if (tablet) css += `@media (max-width: 1024px){${tablet}}`
+    // md and sm end below Tailwind's `md:` and `sm:` (768 and 640 px): 767 and 639, a whole number as the surface's width answer reads (`forLayout`).
+    for (const [v, width] of [
+      ['md', 767],
+      ['sm', 639],
+    ] as const) {
+      const band = rules(
+        v,
+        c => `:where(.s-site--live) .${c}`,
+        c => `:where(.s-site--live) .${c}>summary`,
+      )
+      if (band) css += `@media (max-width: ${width}px){${band}}`
+    }
     const phone = rules(
       'phone',
       c => `:where(.s-site--live) .${c}`,
@@ -1541,6 +1601,17 @@ export function prepareStyles(
           'tablet',
           c => `:where(.s-site--tablet, .s-site--phone) .${c}`,
           c => `:where(.s-site--tablet, .s-site--phone) .${c}>summary`,
+        ) +
+        // the tablet view is 834 px wide, wider than md and sm
+        rules(
+          'md',
+          c => `:where(.s-site--phone) .${c}`,
+          c => `:where(.s-site--phone) .${c}>summary`,
+        ) +
+        rules(
+          'sm',
+          c => `:where(.s-site--phone) .${c}`,
+          c => `:where(.s-site--phone) .${c}>summary`,
         ) +
         rules(
           'phone',

@@ -496,6 +496,10 @@ export type Style = {
   when?: When[]
   base?: Decl
   tablet?: Decl
+  /** Up to 767 px (Tailwind's `md:` starts at 768), after `tablet`. Every decl but `z` and `clampLines`. */
+  md?: Decl
+  /** Up to 639 px (Tailwind's `sm:` starts at 640), after `md`. Every decl but `z` and `clampLines`. */
+  sm?: Decl
   phone?: Decl
   hover?: Decl
   pressed?: Decl

@@ -149,7 +149,7 @@ export type KindSpec = {
   inner?: string[]
   props: Record<string, PropField>
   styles: (keyof Decl)[]
-  /** Interaction layers beyond base, tablet, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`). */
+  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`). */
   states: StyleLayer[]
   bindable: string[]
   repeatable: boolean
@@ -183,6 +183,11 @@ export const DARK_STATE_STYLES: readonly (keyof Decl)[] = Object.freeze([
 export const DISABLED_STYLES: readonly (keyof Decl)[] = Object.freeze([
   ...DARK_STATE_STYLES,
   'opacity',
+] as (keyof Decl)[])
+/** The decls the `md` and `sm` layers refuse (every other decl is written in their media block): a z-index is summed with a slot's or a placement's per layout, and clamped lines supply a display of their own, and neither is read for a band between two layouts. */
+export const BAND_REFUSED: readonly (keyof Decl)[] = Object.freeze([
+  'z',
+  'clampLines',
 ] as (keyof Decl)[])
 /** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
 const FX = [

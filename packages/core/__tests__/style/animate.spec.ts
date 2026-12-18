@@ -1072,7 +1072,7 @@ const OWNED = {
 const owned = (loop: keyof typeof OWNED, key: string, value: unknown) =>
   WRITTEN(key, value).some(p => /^animation(-|$)/.test(p) || OWNED[loop](p))
 
-test('every style key beside every loop, in base, in hover and (on a field) in disabled: the verdict is what the key compiles to, and the keys that clash are the three lists', () => {
+test('every style key beside every loop, in base, in hover, in md and sm and (on a field) in disabled: the verdict is what the key compiles to, and the keys that clash are the three lists', () => {
   const clashes: Record<string, string[]> = { spin: [], pulse: [], shimmer: [] }
   const untested: string[] = []
   // what a loop clashes with in the disabled layer, which takes paint and opacity only
@@ -1083,7 +1083,13 @@ test('every style key beside every loop, in base, in hover and (on a field) in d
       const { example } = (PROPS as Record<string, { example: unknown }>)[key]!
       for (const value of [example, ...(MORE[key] ?? [])]) {
         let tested = false
-        for (const layer of ['base', 'hover', 'disabled'] as const) {
+        for (const layer of [
+          'base',
+          'hover',
+          'md',
+          'sm',
+          'disabled',
+        ] as const) {
           const style: unknown =
             layer === 'base'
               ? { base: { animate: loop, [key]: value } }

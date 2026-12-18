@@ -2348,8 +2348,8 @@ test('divide selectors keep every `of` clause inside the :nth-child parentheses'
   const { divideRules } = await import('../../src/compile/stylesRules.ts')
   const css =
     ['x', 'y', 'g1', 'g2', 'g3']
-      .map(g => divideRules([g, g, g])('c'))
-      .join('') + divideRules(['g2', 'g3', 'y'])('c')
+      .map(g => divideRules([g, g, g, g, g])('c'))
+      .join('') + divideRules(['g2', 'g3', 'g3', 'y', 'y'])('c')
   const ofs = [...css.matchAll(/ of /g)]
   assert.ok(ofs.length > 0)
   for (const m of ofs) {

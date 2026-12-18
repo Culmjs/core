@@ -1,4 +1,5 @@
 import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
+import { WIDTH_LAYERS } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
@@ -112,7 +113,9 @@ export function isAccent(c: Color, doc: SiteDocument): boolean {
 }
 
 const layers = (n: Node): Decl[] =>
-  [n.style?.base, n.style?.tablet, n.style?.phone].filter((d): d is Decl => !!d)
+  (['base', ...WIDTH_LAYERS] as const)
+    .map(k => n.style?.[k])
+    .filter((d): d is Decl => !!d)
 const kindName = (n: Node) => `${n.kind[0]!.toUpperCase()}${n.kind.slice(1)}`
 const label = (n: Node) => `${kindName(n)} "${n.name}"`
 const wordsOf = (n: Node): string => {

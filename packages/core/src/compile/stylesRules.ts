@@ -112,6 +112,8 @@ export const FLEX = new Set<Kind>(['row', 'column', 'list', 'form'])
 export const VARIANTS = [
   'base',
   'tablet',
+  'md',
+  'sm',
   'hover',
   'pressed',
   'focus',
@@ -154,6 +156,8 @@ export const TOOLS_CSS =
 export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'base' ||
   v === 'tablet' ||
+  v === 'md' ||
+  v === 'sm' ||
   v === 'phone' ||
   v === 'hover' ||
   v === 'dark' ||
@@ -422,9 +426,9 @@ export const dropdownRules =
     (toggle
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`
       : '')
-/** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns); a layer is written only where it differs from the one before. */
+/** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer, widest first (base, tablet, md, sm, phone): `x` (side by side), `y` (stacked) or `gN` (a grid of N columns); a layer is written only where it differs from the one before. */
 export const divideRules =
-  (sigs: [string, string, string]) => (cls: string) => {
+  (sigs: [string, string, string, string, string]) => (cls: string) => {
     const item = ':not([data-cm-m])'
     const line = (g: string) =>
       g === 'x'
@@ -433,10 +437,14 @@ export const divideRules =
           ? `.${cls}>${item}+${item}{border-top-width:1px}`
           : `.${cls}>:nth-child(n+${+g.slice(1) + 1} of ${item}){border-top-width:1px}${g === 'g1' ? '' : `.${cls}>:not(:nth-child(${g.slice(1)}n+1 of ${item})){border-inline-start-width:1px}`}`
     let css = `.${cls}>${item}{border:0 solid var(--s-line)}${line(sigs[0])}`
-    if (sigs[1] !== sigs[0])
-      css += `@media (max-width:1024px){.${cls}>${item}{border-width:0}${line(sigs[1])}}`
-    if (sigs[2] !== sigs[1])
-      css += `@media (max-width:600px){.${cls}>${item}{border-width:0}${line(sigs[2])}}`
+    for (const [i, width] of [
+      [1, 1024],
+      [2, 767],
+      [3, 639],
+      [4, 600],
+    ] as const)
+      if (sigs[i] !== sigs[i - 1])
+        css += `@media (max-width:${width}px){.${cls}>${item}{border-width:0}${line(sigs[i])}}`
     return css
   }
 /** The links of a menu answering a pointer or focus (style `linkHover`; the layers write the --s-lh-* values this reads). Radius and room are on every link, so nothing shifts on hover. */

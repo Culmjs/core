@@ -445,6 +445,8 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
       'disabled',
       'when',
       'tablet',
+      'md',
+      'sm',
       'phone',
     ],
   )

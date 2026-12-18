@@ -117,6 +117,8 @@ const WHERE: Record<string, string> = {
   dark: 'in the dark scheme',
   darkHover: 'in the dark scheme on hover',
   tablet: 'on a tablet',
+  md: 'on a screen narrower than 768 px',
+  sm: 'on a screen narrower than 640 px',
   phone: 'on a phone',
   current: 'on the current page',
   open: 'when open',

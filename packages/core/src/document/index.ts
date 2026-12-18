@@ -31,6 +31,7 @@ export type {
   SiteValue,
 } from './app.ts'
 export {
+  BAND_REFUSED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
   KINDS,

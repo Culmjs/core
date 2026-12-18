@@ -1,4 +1,5 @@
 import {
+  BAND_REFUSED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
   kindSpec,
@@ -1766,11 +1767,19 @@ const FOCUS_LAYERS = ['style.focus', 'style.darkFocus']
 const UNIVERSAL: readonly Exclude<keyof Style, 'when'>[] = [
   'base',
   'tablet',
+  'md',
+  'sm',
   'phone',
   'hover',
   'dark',
   'darkHover',
 ]
+
+/** What each decl `md` and `sm` refuse would do (`BAND_REFUSED`). */
+const BAND_WHAT: Partial<Record<keyof Decl, string>> = {
+  z: 'stack a block',
+  clampLines: 'clamp lines',
+}
 
 /** Names every site style a clean declaration points at that `styles` does not have. */
 export function missingRefs(
@@ -1873,6 +1882,13 @@ export function checkStyle(
       )
         problems.push(
           `${label}.${k} is not allowed: a dark layer of a state changes paint only; set it in ${label === 'style.darkHover' ? 'style.hover' : 'style.focus'}, which applies in dark too`,
+        )
+      else if (
+        (label === 'style.md' || label === 'style.sm') &&
+        BAND_REFUSED.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: the ${label.slice(6)} layer cannot ${BAND_WHAT[k as keyof Decl]} in a band of widths; set ${k} in style.base, style.tablet or style.phone`,
         )
       else if (
         label === 'style.disabled' &&

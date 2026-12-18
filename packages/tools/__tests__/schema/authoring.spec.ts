@@ -18,6 +18,7 @@ import { parseFile } from '../../src/folder/jsonc.ts'
 import { authoringSchema } from '../../src/schema/authoring.ts'
 import { FIXTURES } from '../../../core/__tests__/compile/fixtures.ts'
 import {
+  BAND_REFUSED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
 } from '../../../core/src/document/kinds.ts'
@@ -830,6 +831,56 @@ test("a mark's colour and an input's colours take an alpha and a mix in the sche
     { base: { input: { border: { style: 'a', alpha: 0.5, extra: 1 } } } },
   ])
     assert.equal(ok(form('checkbox', bad)).ok, false, JSON.stringify(bad))
+})
+
+test('md and sm are style layers of every kind, between tablet and phone, and take every decl but z and clampLines', () => {
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<
+      string,
+      {
+        properties: { style?: { properties: Record<string, unknown> } }
+        additionalProperties?: boolean
+      }
+    >
+  }
+  const layers = (kind: string) =>
+    Object.keys(schema.$defs[`kind.${kind}`]!.properties.style!.properties)
+  for (const kind of ['box', 'text', 'button', 'icon', 'field', 'details']) {
+    const l = layers(kind)
+    assert.deepEqual(
+      l.slice(0, 5),
+      ['base', 'tablet', 'md', 'sm', 'phone'],
+      kind,
+    )
+  }
+  for (const band of ['md', 'sm']) {
+    const def = schema.$defs[`decl.row.${band}`] as unknown as {
+      additionalProperties: boolean
+      properties: Record<string, unknown>
+    }
+    assert.equal(def.additionalProperties, false)
+    assert.ok(!('z' in def.properties) && !('clampLines' in def.properties))
+    assert.ok(
+      'hidden' in def.properties &&
+        'order' in def.properties &&
+        'gap' in def.properties,
+    )
+    for (const k of BAND_REFUSED) assert.ok(!(k in def.properties), k)
+  }
+  const ok = check(createRegistry())
+  const text = (style: object) => page({ kind: 'text', style })
+  assert.ok(
+    ok(text({ md: { padding: 8, hidden: true }, sm: { textAlign: 'center' } }))
+      .ok,
+  )
+  for (const layer of ['md', 'sm'])
+    for (const bad of [{ z: 1 }, { clampLines: 2 }, { padding: 'x' }])
+      assert.ok(
+        ok(text({ [layer]: bad })).errors.some(e =>
+          e.instancePath.startsWith(`/root/style/${layer}`),
+        ),
+        `${layer} ${JSON.stringify(bad)}`,
+      )
 })
 
 test('a transition takes opening: true as an optional key, and nothing else in its place', () => {

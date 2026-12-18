@@ -9,6 +9,7 @@ import type {
 } from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
 import { droppedSampleText } from '../document/names.ts'
+import { CHAIN } from '../document/layers.ts'
 import { isRequired } from '../document/required.ts'
 import { orderedChildren, walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
@@ -333,11 +334,7 @@ export function runChecks(input: Input): Finding[] {
   // Centred on purpose: the block's style places or aligns it in the centre, or its parent centres its children.
   const declOn = (id: string, l: Layout) => {
     const st = widgets.get(id)?.style
-    return {
-      ...st?.base,
-      ...(l !== 'desktop' ? st?.tablet : {}),
-      ...(l === 'phone' ? st?.phone : {}),
-    }
+    return Object.assign({}, ...CHAIN[l].toReversed().map(x => st?.[x]))
   }
   // A row's children sit along it, so its `justify` centres them across and its `align` only up and down. A row stacks on phone unless it is a nav
   // or breadcrumb or says its phone direction.

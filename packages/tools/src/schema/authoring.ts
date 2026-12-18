@@ -1,4 +1,5 @@
 import {
+  BAND_REFUSED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
   DECL_SCHEMAS,
@@ -31,7 +32,16 @@ const declaration = (properties: Schema): Schema => ({
   required: Object.keys(properties),
   additionalProperties: false,
 })
-const STYLE_LAYERS = ['base', 'tablet', 'phone', 'hover', 'dark', 'darkHover']
+const STYLE_LAYERS = [
+  'base',
+  'tablet',
+  'md',
+  'sm',
+  'phone',
+  'hover',
+  'dark',
+  'darkHover',
+]
 const ID = '^[a-z0-9]{1,20}$'
 
 export const shaderSchema = (folder: boolean): Schema => {
@@ -516,7 +526,11 @@ function kindDef(kind: string, spec: KindSpec): Schema {
           ...Object.fromEntries(
             layers.map(l => [
               l,
-              l === 'darkHover' || l === 'darkFocus' || l === 'disabled'
+              l === 'darkHover' ||
+              l === 'darkFocus' ||
+              l === 'disabled' ||
+              l === 'md' ||
+              l === 'sm'
                 ? ref(`decl.${kind}.${l}`)
                 : decl,
             ]),
@@ -1068,6 +1082,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
   for (const [k, spec] of kinds) {
     defs[`kind.${k}`] = kindDef(k, spec)
     defs[`decl.${k}`] = declDef(spec)
+    for (const band of ['md', 'sm'])
+      defs[`decl.${k}.${band}`] = listedDeclDef(
+        spec,
+        d => !BAND_REFUSED.includes(d),
+      )
     defs[`decl.${k}.darkHover`] = darkDeclDef(spec, false)
     if (spec.states.includes('focus'))
       defs[`decl.${k}.darkFocus`] = darkDeclDef(spec, true)

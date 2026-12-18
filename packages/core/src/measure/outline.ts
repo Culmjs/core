@@ -1,4 +1,5 @@
 import type { Box, Layout, Node } from '../document/index.ts'
+import { CHAIN } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
@@ -26,12 +27,6 @@ export type Outline = {
   overlaps: { a: string; b: string; layout: Layout }[]
 }
 
-/** The layers a layout reads, nearest first: phone inherits tablet, and tablet inherits the base. */
-const CHAIN: Record<Layout, ('base' | 'tablet' | 'phone')[]> = {
-  desktop: ['base'],
-  tablet: ['tablet', 'base'],
-  phone: ['phone', 'tablet', 'base'],
-}
 const orderRank = (w: Node, layout: Layout): number =>
   CHAIN[layout].map(l => w.style?.[l]?.order).find(o => o !== undefined) ?? 0
 /** A Box orders its blocks by CSS only on a layout where one of them has its own order (or one above it, for phone). */
