@@ -500,6 +500,31 @@ test('the icon’s turn is a transition only when markerMs asks for one; without
   )
 })
 
+test('a focus layer that sets only an outline writes it on the summary, in light and in both dark paths', () => {
+  assert.equal(
+    rules(
+      dt({
+        focus: { outline: { color: 'brand', width: 2, offset: 2 } },
+        darkFocus: { outline: { color: 'ink', width: 3 } },
+      }),
+    ),
+    '.c1>summary:where(:focus-visible){outline:2px solid var(--s-brand);outline-offset:2px}:where(.s-site.s-scheme-dark) .c1>summary:where(:focus-visible){outline:3px solid var(--s-ink)}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c1>summary:where(:focus-visible){outline:3px solid var(--s-ink)}}',
+  )
+})
+
+test('a name that fits the icon grammar and is no icon passes validation and draws nothing: the summary has no icon element and the rules for it stay', () => {
+  const props = {
+    marker: 'none',
+    markerMs: 200,
+    summaryIcon: { name: 'no-such-icon', turn: true },
+  }
+  assert.deepEqual(said(inPage(dt(undefined, props))), [])
+  const r = live(inPage(dt(undefined, props)))
+  assert.ok(/<summary>Q<\/summary>/.test(r.html))
+  assert.ok(!r.html.includes('class="s-si"'))
+  assert.ok(r.css.includes('.c1>summary>.s-si{'))
+})
+
 test('markerColor writes --s-mc where a layer sets it, and each marker reads it in place of its own colour', () => {
   const mc = { base: { markerColor: 'brand' }, hover: { markerColor: 'ink' } }
   const one = (props: object, style: object = mc) => rules(dt(style, props))

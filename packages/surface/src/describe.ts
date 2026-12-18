@@ -85,10 +85,11 @@ const CONTROL = new Set(['options', 'min', 'max', 'step', 'post'])
 const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio'])
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
-/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`). */
+/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`); a details' `summaryIcon` is not taught (a surface takes it, the text does not say so). */
 const left = (key: string, keys: string[], kind: string) =>
   REFUSED.has(key) ||
   (kind === 'text' && key === 'dir') ||
+  (kind === 'details' && key === 'summaryIcon') ||
   (kind === 'field' && CONTROL.has(key)) ||
   (key === 'open' && keys.includes('layer'))
 
