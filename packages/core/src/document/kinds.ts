@@ -769,6 +769,12 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         maxLength: 64,
         hint: 'a radio or a select only: the option it starts on',
       },
+      // a name from core's icon table, drawn at the end of a select that sets `style.base.appearance` to none: checked with `input` in validate/tree.ts
+      icon: {
+        type: 'text',
+        maxLength: 40,
+        hint: 'a select only: an icon of core, drawn at its end (needs style.base.appearance none)',
+      },
     },
     styles: [
       ...BOX,

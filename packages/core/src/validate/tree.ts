@@ -14,6 +14,7 @@ import {
 } from '../document/index.ts'
 import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
+import { ICONS } from '../document/icons.ts'
 import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
@@ -1516,7 +1517,9 @@ const boundOk = (v: unknown) =>
 
 const TICK_MARK =
   'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
-/** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio or a switch. A checkbox or radio takes a mark only when `appearance` is `none`: the browser's own box draws no mark. */
+const SELECT_MARK =
+  'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+/** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio or a switch; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox or radio takes a mark only when `appearance` is `none`: the browser's own box draws no mark. */
 function checkTickStyle(
   style: unknown,
   p: Record<string, unknown>,
@@ -1528,6 +1531,7 @@ function checkTickStyle(
   const drawn =
     p.input === 'switch' ||
     (isObj(style.base) && style.base.appearance === 'none')
+  const pick = p.input === 'select'
   const layers: [string, unknown][] = [
     ...STATES.map(k => [`style.${k}`, style[k]] as [string, unknown]),
     ...(Array.isArray(style.when) ? style.when : []).map(
@@ -1539,12 +1543,19 @@ function checkTickStyle(
     ),
   ]
   const only = (k: string) =>
-    `Its ${k} applies to a checkbox, radio or switch field only: remove it, or set input to one of them.`
+    k === 'appearance'
+      ? 'Its appearance applies to a checkbox, radio, switch or select field only: remove it, or set input to one of them.'
+      : k === 'mark'
+        ? 'Its mark applies to a checkbox, radio or switch field, or to a select with an icon: remove it, or set input to one of them.'
+        : `Its ${k} applies to a checkbox, radio or switch field only: remove it, or set input to one of them.`
   for (const [at, d] of layers) {
     if (!isObj(d)) continue
     for (const k of ['appearance', 'mark'])
       if (d[k] !== undefined) {
-        if (!tick) say(only(k), `${at}.${k}`)
+        if (pick) {
+          if (k === 'mark' && p.icon === undefined)
+            say(SELECT_MARK, `${at}.mark`)
+        } else if (!tick) say(only(k), `${at}.${k}`)
         else if (k === 'mark' && !drawn) say(TICK_MARK, `${at}.mark`)
       }
     if (isObj(d.input))
@@ -1597,6 +1608,25 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       'props.checked',
     )
   checkTickStyle(w.style, p, say)
+  // a value that is no text is refused with every other prop's type
+  if (typeof p.icon === 'string') {
+    const base = isObj(w.style) && isObj(w.style.base) ? w.style.base : {}
+    if (p.input !== 'select')
+      say(
+        'Only a select field takes icon. Remove icon, or make the input a select.',
+        'props.icon',
+      )
+    else if (!Object.hasOwn(ICONS, p.icon))
+      say(
+        'Its icon is not an icon core has: use a name from its icon table, for example "chevron-down".',
+        'props.icon',
+      )
+    else if (base.appearance !== 'none')
+      say(
+        'Its icon would be drawn beside the browser\'s own arrow: set style.base.appearance to "none", or remove icon.',
+        'props.icon',
+      )
+  }
   if (p.value !== undefined) {
     if (!choice)
       say(

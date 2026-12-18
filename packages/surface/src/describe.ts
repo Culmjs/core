@@ -79,7 +79,7 @@ const REFUSED = new Set([
   'tabs',
   'src',
 ])
-/** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`), and `checked` and `value` belong to the checkbox, radio and select it refuses; a plug-in kind keeps its own of these names. */
+/** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`), and `checked`, `value` and `icon` belong to the checkbox, radio and select it refuses; a plug-in kind keeps its own of these names. */
 const CONTROL = new Set([
   'options',
   'min',
@@ -88,6 +88,7 @@ const CONTROL = new Set([
   'post',
   'checked',
   'value',
+  'icon',
 ])
 /** The `field.input` choices a surface refuses: a password (`surface.password`), a select, checkbox or radio (`surface.control`), and a switch (`surface.switch`). */
 const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio', 'switch'])

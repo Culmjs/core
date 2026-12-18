@@ -14,6 +14,7 @@ import {
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { href } from './links.ts'
+import { selectIcon } from '../style/openingPlan.ts'
 
 /** The kinds that gather others: embed, menu, form, field and details. */
 export function formElement(b: Build): HtmlNode | null {
@@ -296,23 +297,34 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
   // `value` names the option a radio or a select starts on
   const start = (v: unknown) => typeof p.value === 'string' && p.value === v
+  const picked = selectIcon(p)
+  const withIcon = (select: HtmlNode): HtmlNode | string =>
+    picked
+      ? el('span', { class: ctx.classOf.get(`${w.id}:icon`) }, [
+          select,
+          glyph(picked, {}, ctx.icons),
+        ])
+      : select
   if (choice === 'select')
     return el('label', attrs, [
       label,
-      // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
-      el('select', input, [
-        el('option', { value: '' }, [str(p.placeholder)]),
-        ...options.map(o =>
-          el(
-            'option',
-            {
-              value: str(o.value),
-              selected: start(o.value) ? '' : undefined,
-            },
-            [str(o.label)],
+      // the icon (if any) is drawn beside the select, in a holder that places it
+      withIcon(
+        // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
+        el('select', input, [
+          el('option', { value: '' }, [str(p.placeholder)]),
+          ...options.map(o =>
+            el(
+              'option',
+              {
+                value: str(o.value),
+                selected: start(o.value) ? '' : undefined,
+              },
+              [str(o.label)],
+            ),
           ),
-        ),
-      ]),
+        ]),
+      ),
     ])
   if (choice === 'checkbox' || choice === 'switch')
     return el('label', attrs, [

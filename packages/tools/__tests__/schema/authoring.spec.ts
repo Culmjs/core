@@ -788,6 +788,45 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
     )
 })
 
+test('a field takes an icon as text, and a select takes appearance and a mark beside it', () => {
+  const schema = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<
+      string,
+      { properties: { props?: { properties: Record<string, unknown> } } }
+    >
+  }
+  const icon = schema.$defs['kind.field']!.properties.props!.properties.icon
+  assert.equal((icon as { type: string }).type, 'string')
+  const ok = check(createRegistry())
+  const form = (style: object, props: object = {}) =>
+    page({
+      kind: 'form',
+      children: [
+        {
+          id: 'f',
+          kind: 'field',
+          props: {
+            name: 'name',
+            input: 'select',
+            options: [{ value: 'a', label: 'A' }],
+            icon: 'chevron-down',
+            ...props,
+          },
+          style,
+        },
+      ],
+    })
+  const r = ok(
+    form({
+      base: { appearance: 'none', mark: { color: '#71717a80', size: 16 } },
+      hover: { mark: { color: 'ink' } },
+    }),
+  )
+  assert.ok(r.ok, JSON.stringify(r.errors))
+  assert.equal(ok(form({ base: { appearance: 'auto' } })).ok, false)
+  assert.equal(ok(form({ base: { mark: { size: 3 } } })).ok, false)
+})
+
 test("a mark's colour and an input's colours take an alpha and a mix in the schema, and their description names both forms", () => {
   const schema = authoringSchema(createRegistry()) as unknown as {
     $defs: Record<string, { description?: string }>

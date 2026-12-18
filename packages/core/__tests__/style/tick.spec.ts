@@ -191,7 +191,7 @@ test('appearance takes "none" on the base layer of a field, and a field only', (
   )
 })
 
-test('appearance, mark and input.width or input.height apply to a checkbox, a radio or a switch field: any other input is refused at the key with what to do', () => {
+test('appearance, mark and input.width or input.height apply to a checkbox, a radio or a switch field (a select takes appearance and, with an icon, mark: selectIcon.spec.ts): any other input is refused at the key with what to do', () => {
   const put = (key: string, input?: string) =>
     said(
       {
@@ -203,18 +203,25 @@ test('appearance, mark and input.width or input.height apply to a checkbox, a ra
         : { base: { [key]: key === 'mark' ? { size: 8 } : 'none' } },
     )
   const S = (k: string) =>
-    `Its ${k} applies to a checkbox, radio or switch field only: remove it, or set input to one of them.`
+    k === 'appearance'
+      ? 'Its appearance applies to a checkbox, radio, switch or select field only: remove it, or set input to one of them.'
+      : k === 'mark'
+        ? 'Its mark applies to a checkbox, radio or switch field, or to a select with an icon: remove it, or set input to one of them.'
+        : `Its ${k} applies to a checkbox, radio or switch field only: remove it, or set input to one of them.`
   for (const input of [undefined, 'text', 'email', 'select', 'number'])
     for (const [key, path] of [
       ['appearance', 'style.base.appearance'],
       ['mark', 'style.base.mark'],
       ['input', 'style.base.input.width'],
-    ] as const)
+    ] as const) {
+      // a select takes appearance, and mark with an icon (selectIcon.spec.ts)
+      if (input === 'select' && key !== 'input') continue
       assert.deepEqual(
         put(key, input),
         [[path, S(path.replace('style.base.', ''))]],
         `${key} on ${input}`,
       )
+    }
   // the three tick inputs take each
   for (const input of ['checkbox', 'radio', 'switch'])
     for (const key of ['appearance', 'mark', 'input'])
@@ -283,7 +290,7 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
       JSON.stringify(mark),
     )
   // the colour names its forms as a border's does, the alpha and the mix with them
-  const SENTENCE = `style.base.mark has a value that is not allowed; it takes {"color"?:${COLOUR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field only, for example {"color":"bg","size":14}`
+  const SENTENCE = `style.base.mark has a value that is not allowed; it takes {"color"?:${COLOUR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field, or a select with an icon, for example {"color":"bg","size":14}`
   for (const mark of [
     {},
     { size: 3 },

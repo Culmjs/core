@@ -1,3 +1,4 @@
+import { ICONS } from '../document/icons.ts'
 import { KINDS, LAYERS, STYLE_GROUPS } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import type { Decl, Style } from '../document/types.ts'
@@ -32,6 +33,15 @@ export const tickOf = (
     drawn: input === 'switch' || (tick && style?.base?.appearance === 'none'),
   }
 }
+
+/** The icon of a select field: a name from core's table, or undefined (a select with none, another input, or a name core lacks draws no icon). */
+export const selectIcon = (props: unknown): string | undefined =>
+  isObj(props) &&
+  props.input === 'select' &&
+  typeof props.icon === 'string' &&
+  Object.hasOwn(ICONS, props.icon)
+    ? props.icon
+    : undefined
 
 /**
  * The style keys of a field's label, the element `hidden` hides: its own, but for the control's (a tick box's or radio group's wrapper takes them all, bar the paint of a drawn one).

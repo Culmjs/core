@@ -18,7 +18,12 @@ import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
 import { WIDTH_LAYERS } from '../document/layers.ts'
-import { FIELD_INPUT, labelKeys, tickOf } from '../style/openingPlan.ts'
+import {
+  FIELD_INPUT,
+  labelKeys,
+  selectIcon,
+  tickOf,
+} from '../style/openingPlan.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import {
   effectivePlacement,
@@ -133,7 +138,12 @@ const classStart = (p: string) => {
 /** Where a rule of an `on` list sits relative to the class: after a details' summary, or on the control's `::before`. */
 const ON = { summary: '>summary', mark: '::before' } as const
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
-const FIELD_WRAPS = new Set<CompileKind>(['field', 'field-row', 'field-group'])
+const FIELD_WRAPS = new Set<CompileKind>([
+  'field',
+  'field-row',
+  'field-group',
+  'field-pick',
+])
 const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
 /** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
 function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
@@ -1268,8 +1278,11 @@ export function prepareStyles(
                 'input',
                 'outline',
                 ...motion,
+                // a select drops the browser's arrow with it
+                ...(props.input === 'select' ? ['appearance'] : []),
               ]
       ) as (keyof Decl)[]
+      const icon = selectIcon(props)
       const isSwitch = props.input === 'switch'
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
@@ -1297,6 +1310,11 @@ export function prepareStyles(
           control[v].push('min-height:0')
         const d = pick(st[v], ctlKeys)
         const s = declCss(d, declStyle, v !== 'base')
+        // room for the icon at the end of the text, ahead of the author's own padding
+        if (icon && v === 'base')
+          control.base.push(
+            'padding-inline-end:calc(.8em + 14px + var(--s-mk,16px))',
+          )
         if (s) control[v].push(s)
         // the thumb is the track's height less its edge and padding unless `mark.size` says (`--s-mh`, read by the thumb's rule)
         if (isSwitch && d.input?.height !== undefined)
@@ -1318,6 +1336,31 @@ export function prepareStyles(
           ? { key: JSON.stringify(cw), when: whenFn(cw, false) }
           : undefined,
       )
+      if (icon) {
+        // the icon is an svg beside the select (a select has no `::before`), in a holder of its own: the `mark` colour is the holder's text colour, which the icon draws in, and its size is `--s-mk`
+        const holder = noRules()
+        const asColour = (css: string) =>
+          css.replace('background-color:', 'color:')
+        for (const v of VARIANTS) {
+          if (!OWN(spec, v)) continue
+          const s = asColour(
+            declCss(pick(st[v], ['mark']), declStyle, v !== 'base'),
+          )
+          if (s) holder[v].push(s)
+        }
+        const hw = whenRules(['mark'], false).map(x => ({
+          ...x,
+          css: asColour(x.css),
+        }))
+        add(
+          `${w.id}:icon`,
+          'field-pick',
+          holder,
+          hw.length
+            ? { key: JSON.stringify(hw), when: whenFn(hw, false) }
+            : undefined,
+        )
+      }
       if (drawn) {
         // the check, dot or thumb is the control's `::before`, with a class of its own so each layer of `mark` is written by the one machinery
         const mark = noRules()
@@ -1497,7 +1540,7 @@ export function prepareStyles(
               (k === 'field-row' || k === 'field-group')
             ? `.${c}:where(:has(input${tails.get(v)!.slice(7, -1)}))`
             : // a text field's label is never invalid itself: its control inside is
-              v === 'invalid' && k === 'field'
+              v === 'invalid' && (k === 'field' || k === 'field-pick')
               ? `.${c}:where(:has(:user-invalid))`
               : v === 'focus' && FIELD_WRAPS.has(k)
                 ? `.${c}:where(:focus-within)`

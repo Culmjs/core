@@ -707,9 +707,9 @@ export const PROPS = {
     check: oneOf('none'),
     css: () => 'appearance:none;-webkit-appearance:none',
   },
-  // Written on the control's `::before` (its own class, `field-mark` and the others): the colour of the check, dot or thumb, and its size as a variable the kind rule reads.
+  // Written on the control's `::before` (its own class, `field-mark` and the others): the colour of the check, dot or thumb, and its size as a variable the kind rule reads. A select's icon takes the colour as `color` and the size as `--s-mk` on its holder (compile/styles.ts).
   mark: {
-    forms: `{"color"?:${COLOR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field only`,
+    forms: `{"color"?:${COLOR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio or switch field, or a select with an icon`,
     example: { color: 'bg', size: 14 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, ['color', 'size']))

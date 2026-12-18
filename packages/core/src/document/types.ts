@@ -435,9 +435,9 @@ export type Decl = Partial<{
     width?: number
     height?: number
   }
-  // Checkbox, radio and switch fields, base layer only. `none` draws the control from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row. A switch is always drawn.
+  // Checkbox, radio, switch and select fields, base layer only. `none` draws a tick control from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row (a switch is always drawn); on a select it drops the browser's arrow.
   appearance: 'none'
-  // Checkbox, radio and switch fields. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64).
+  // Checkbox, radio and switch fields, and a select with an icon. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64); on a select, the colour and size (default 16) of its icon.
   mark: { color?: Color; size?: number }
   // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
   unitHover: { yPx: number; color?: Color }

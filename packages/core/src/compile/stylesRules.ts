@@ -23,6 +23,7 @@ export type CompileKind =
   | 'field-mark'
   | 'field-dot'
   | 'field-thumb'
+  | 'field-pick'
   | 'pattern'
   | 'run'
   | 'code'
@@ -61,6 +62,9 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   'field-dot': `content:"";${MARK_SIZE};border-radius:50%;background-color:var(--s-brand);visibility:hidden`,
   'field-thumb':
     'content:"";--s-mz:var(--s-mk,var(--s-mh,calc(1.15em - 4px)));width:var(--s-mz);height:var(--s-mz);flex:none;border-radius:50%;background-color:var(--s-bg);margin-inline-start:0',
+  // the holder of a select and its icon: the icon is placed against it, and takes its text colour (a quiet half ink unless a `mark` says)
+  'field-pick':
+    'position:relative;display:flex;align-items:center;color:color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))',
   menu: 'display:flex;flex-wrap:wrap;gap:16px',
   table: 'border-collapse:collapse',
   image: 'display:block',
@@ -106,6 +110,9 @@ export const KIND_AFTER: Partial<
     `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{visibility:visible}`,
   'field-thumb': cs =>
     `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{margin-inline-start:calc(100% - var(--s-mz))}`,
+  // the icon sits at the inline end of its select, 16 px unless `mark.size` says, and lets the click through to the select
+  'field-pick': cs =>
+    `${cs.map(c => `.${c}>svg`).join(',')}{position:absolute;inset-inline-end:14px;width:var(--s-mk,16px);height:var(--s-mk,16px);pointer-events:none}`,
 }
 export const CODE_HEX = /^#[0-9a-f]{6}$/i
 export const FLEX = new Set<Kind>(['row', 'column', 'list', 'form'])
