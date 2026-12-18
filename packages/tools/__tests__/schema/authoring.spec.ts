@@ -1357,3 +1357,21 @@ test('a colour at an alpha and a mix of two pass in a decl, a site text style an
   ])
     assert.equal(ok(page({ bg: bad })).ok, false, JSON.stringify(bad))
 })
+
+test('a shape fill and a stroke colour of "currentColor" pass the authoring schema', () => {
+  const ok = check(createRegistry())
+  const page = (props: object) => ({
+    id: 'p',
+    title: 'P',
+    slug: '/p',
+    root: { kind: 'column', children: [{ kind: 'shape', props }] },
+  })
+  const r = ok(
+    page({
+      geometry: { type: 'ellipse' },
+      fill: 'currentColor',
+      stroke: { color: 'currentColor', width: 2 },
+    }),
+  )
+  assert.ok(r.ok, JSON.stringify(r.errors))
+})

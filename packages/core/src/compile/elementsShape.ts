@@ -108,6 +108,7 @@ function paint(
   }
   const f = p.fill === undefined ? defaultFill : p.fill
   if (line || f === 'none') out.push('fill:none')
+  else if (f === 'currentColor') out.push('fill:currentColor')
   else if (
     typeof f === 'object' &&
     f !== null &&
@@ -196,7 +197,7 @@ function paint(
   const stroke = s ?? (line ? { color: 'brand', width: 2 } : undefined)
   if (stroke) {
     out.push(
-      `stroke:${css(asColor(stroke.color) ?? 'brand')}`,
+      `stroke:${stroke.color === 'currentColor' ? 'currentColor' : css(asColor(stroke.color) ?? 'brand')}`,
       `stroke-width:${typeof stroke.width === 'number' && Number.isFinite(stroke.width) && stroke.width >= 0 ? stroke.width : 1}`,
     )
     if (Array.isArray(stroke.dash)) {

@@ -841,11 +841,11 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       },
       fill: {
         type: 'paint',
-        hint: 'Site colour, #rrggbb, {from,to,angle?,radial?:[cx,cy,r]}, {stops:[{color,at,alpha?}],angle?,radial?}, or "none".',
+        hint: 'Site colour, #rrggbb, "currentColor" (the text colour around the shape), {from,to,angle?,radial?:[cx,cy,r]}, {stops:[{color,at,alpha?}],angle?,radial?}, or "none".',
       },
       stroke: {
         type: 'stroke',
-        hint: '{color, width 0-200, dash?:[on,off]}',
+        hint: '{color (or "currentColor"), width 0-200, dash?:[on,off]}',
       },
       marks: {
         type: 'marks',

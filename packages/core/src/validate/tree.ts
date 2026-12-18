@@ -1143,6 +1143,8 @@ const colorBad = (c: Checks, v: unknown): boolean => {
   )
 }
 
+const CURRENT = 'currentColor'
+
 const paintBad = (c: Checks, v: unknown): string | null => {
   if (v === 'none') return null
   if (isObj(v) && !Object.hasOwn(v, 'style') && !Object.hasOwn(v, 'mix')) {
@@ -1174,10 +1176,12 @@ const paintBad = (c: Checks, v: unknown): string | null => {
       radialOk
     )
       return null
-    return 'is not a valid gradient; it takes {"from":<colour>,"to":<colour>,"angle"?:0 to 360,"radial"?:[cx,cy,r]} or {"stops":[...]}, for example {"from":"brand","to":"ink","angle":135}'
+    return JSON.stringify(v).includes('"currentColor"')
+      ? 'is a gradient with a colour of "currentColor"; only a whole fill or stroke follows the text colour, so name a site colour or a #rrggbb in each stop.'
+      : 'is not a valid gradient; it takes {"from":<colour>,"to":<colour>,"angle"?:0 to 360,"radial"?:[cx,cy,r]} or {"stops":[...]}, for example {"from":"brand","to":"ink","angle":135}'
   }
   return colorBad(c, v)
-    ? 'is not a paint; it takes a site colour name, a #rrggbb colour, a gradient or "none", for example "brand", "#1f2937", {"from":"brand","to":"ink","angle":135} or "none"'
+    ? 'is not a paint; it takes a site colour name, a #rrggbb colour, "currentColor" (the text colour around the shape), a gradient or "none", for example "brand", "#1f2937", {"from":"brand","to":"ink","angle":135}, "currentColor" or "none"'
     : null
 }
 
@@ -1324,6 +1328,14 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         (!m.font.startsWith('sys:') && !c.fonts.has(m.font)))
     )
       return bad(`mark ${i} names a font the site does not have.`)
+    if (m.fill === CURRENT)
+      return bad(
+        `mark ${i} cannot be filled "currentColor"; only the shape's own fill and stroke follow the text colour, so give the mark a colour or leave its fill out to take the shape's.`,
+      )
+    if (isObj(m.stroke) && m.stroke.color === CURRENT)
+      return bad(
+        `mark ${i} cannot be stroked "currentColor"; only the shape's own fill and stroke follow the text colour, so give the mark a colour or leave its stroke out to take the shape's.`,
+      )
     if (m.fill !== undefined) {
       const pb = paintBad(c, m.fill)
       if (pb) return bad(`mark ${i} ${pb}`)
@@ -1461,14 +1473,18 @@ export function propBad(
       return null
     }
     case 'paint': {
-      const m = paintBad(c, v)
+      // only a shape's own fill follows the text colour: a mark, a gradient stop and a series name theirs
+      const m = v === CURRENT ? null : paintBad(c, v)
       return m ? bad(m) : null
     }
     case 'stroke':
-      return !strokeBad(c, v)
+      return !strokeBad(
+        c,
+        isObj(v) && v.color === CURRENT ? { ...v, color: 'ink' } : v,
+      )
         ? null
         : bad(
-            'is not a valid stroke; it takes {"color":<colour>,"width":0 to 200,"dash"?:[on,off]}, for example {"color":"ink","width":2}',
+            'is not a valid stroke; it takes {"color":<colour or "currentColor">,"width":0 to 200,"dash"?:[on,off]}, for example {"color":"ink","width":2}',
           )
     case 'marks':
       return marksBad(c, v)
