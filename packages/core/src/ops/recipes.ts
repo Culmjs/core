@@ -208,13 +208,6 @@ export const RECIPES: readonly Recipe[] = [
                 slot: { grow: 1, basis: pct(56) },
                 style: { base: { gap: 20, align: 'start' } },
                 children: [
-                  text('p', 'Your eyebrow', {
-                    size: 13,
-                    weight: 700,
-                    upper: true,
-                    letterSpacing: 0.16,
-                    color: 'bg',
-                  }),
                   text('h1', 'Say the one big thing', {
                     size: 72,
                     weight: 800,
