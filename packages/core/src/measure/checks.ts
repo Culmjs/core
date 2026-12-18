@@ -78,11 +78,14 @@ export const THRESHOLDS = {
   longForm: 0.7,
 } as const
 const T = THRESHOLDS
-/** What no plug-in exception lowers: contrast ratio, and the smaller side of a tap target in px (WCAG 2.2 AA). */
+/** The contrast ratio no plug-in exception lowers, and the smaller side of a tap target in px (WCAG 2.2 AA) an entry without a `floor` keeps; a `floor` goes down to 16. */
 const FLOOR = { contrast: 3, tapSide: 24 } as const
 
 /** Whether a finding clears the floor an exception can't go below; an observed value that doesn't read as a number never does. */
-export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
+export function meetsFloor(
+  f: Pick<Finding, 'check' | 'observed'>,
+  tapSide: number = FLOOR.tapSide,
+): boolean {
   // only the forms the checks write: a finite ratio, and "<w> x <h>" in whole or decimal px
   if (f.check === 'contrast')
     return (
@@ -97,9 +100,7 @@ export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
   if (!m) return false
   const w = Number(m[1]),
     h = Number(m[2])
-  return (
-    Number.isFinite(w) && Number.isFinite(h) && Math.min(w, h) >= FLOOR.tapSide
-  )
+  return Number.isFinite(w) && Number.isFinite(h) && Math.min(w, h) >= tapSide
 }
 
 /** The window width each layout is measured at. */
@@ -1528,8 +1529,8 @@ function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
 /**
  * Marks the findings a plug-in allows: every node the finding names lies in a block of the same plug-in (below the nearest node with an
  * origin), its `rule` and `part` match an entry of `registry.allowed` for that node's block, and each block's root is still as inserted.
- * Class 1 never. Two floors no exception lowers: a `contrast` finding is allowed only at 3:1 or more, a `tap-target` one only when its
- * smaller side is 24 px or more (WCAG 2.2 AA), so a site edit that makes the text or the target worse than the plug-in drew it is a finding.
+ * Class 1 never. Two floors: a `contrast` finding is allowed only at 3:1 or more, a `tap-target` one only when its
+ * smaller side is 24 px or more (WCAG 2.2 AA) unless the entry that covers it sets a lower `floor` (16 to 24), so a site edit that makes the text or the target worse than the plug-in drew it is a finding.
  */
 function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   const rootOf = new Map<string, Node>()
@@ -1540,7 +1541,7 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   }
   for (const t of trees) mark(t)
   const asIs = new Map<Node, boolean>()
-  const covered = (id: string, check: string) => {
+  const covered = (id: string, f: Finding) => {
     const root = rootOf.get(id)
     const block = root?.origin?.block
     const by = block && registry.pluginOf(block)
@@ -1549,11 +1550,12 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
       .allowed(block)
       .some(
         a =>
-          a.rule === check &&
+          a.rule === f.check &&
           (a.part === undefined ||
             (a.part === '$root'
               ? id === root.id
-              : id === `${root.id}.${a.part}`)),
+              : id === `${root.id}.${a.part}`)) &&
+          meetsFloor(f, a.floor),
       )
     if (!hit) return undefined
     if (!asIs.has(root)) asIs.set(root, isAsInserted(registry, root))
@@ -1561,8 +1563,7 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   }
   for (const f of out) {
     if (f.class === 1 || !f.nodes.length) continue
-    if (!meetsFloor(f)) continue
-    const by = f.nodes.map(id => covered(id, f.check))
+    const by = f.nodes.map(id => covered(id, f))
     if (by[0] && by.every(x => x === by[0])) f.allowedBy = by[0]
   }
 }

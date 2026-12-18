@@ -50,7 +50,7 @@ export type Plugin = Declaration & {
   /** Looks (themes) that set this plug-in's colours and shadows. Each id starts with the namespace and a hyphen, so a plug-in that ships looks declares `styles.namespace`. A site picks one with `setLook`. */
   looks?: Look[]
   /**
-   * Check rules this plug-in's own blocks may break while still as inserted, for example `{rule:'tap-target'}` for 36 px buttons. `culm check`
+   * Check rules this plug-in's own blocks may break while still as inserted, for example `{rule:'tap-target'}` for 36 px buttons, or `{rule:'tap-target', floor:20}` for links 20 px tall. `culm check`
    * still reports such a finding, marked as allowed by the plug-in, and does not fail on it. Never a class 1 rule; `contrast` names a block and a part.
    */
   allow?: PluginAllow[]
@@ -485,9 +485,15 @@ export function createRegistry({
     const out: PluginAllow[] = []
     for (const x of field as unknown[]) {
       if (!isObj(x)) return refuse('an allow entry must be an object.')
-      if (Object.keys(x).some(k => !['rule', 'block', 'part'].includes(k)))
-        return refuse('an allow entry may hold only rule, block and part.')
-      const { rule, block, part } = x
+      if (
+        Object.keys(x).some(
+          k => !['rule', 'block', 'part', 'floor'].includes(k),
+        )
+      )
+        return refuse(
+          'an allow entry may hold only rule, block, part and floor.',
+        )
+      const { rule, block, part, floor } = x
       if (
         typeof rule !== 'string' ||
         (block !== undefined && typeof block !== 'string') ||
@@ -514,10 +520,20 @@ export function createRegistry({
         return refuse(`allow "${rule}" names a part, which needs a block.`)
       if (part !== undefined && !part.trim())
         return refuse(`allow "${rule}" part must not be empty.`)
+      if (floor !== undefined && rule !== 'tap-target')
+        return refuse(`allow "${rule}" takes no floor; only "tap-target" does.`)
+      if (
+        floor !== undefined &&
+        !(typeof floor === 'number' && floor >= 16 && floor <= 24)
+      )
+        return refuse(
+          'allow "tap-target" floor must be a number from 16 to 24 (px).',
+        )
       out.push({
         rule: rule as PluginAllow['rule'],
         ...(block !== undefined && { block }),
         ...(part !== undefined && { part }),
+        ...(floor !== undefined && { floor }),
       })
     }
     return out

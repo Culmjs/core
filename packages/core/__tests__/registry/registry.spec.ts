@@ -571,7 +571,7 @@ test('an unknown rule, a block the plug-in does not have, a contrast allow witho
   refused([null], /Plug-in "k": an allow entry must be an object\./)
   refused(
     [{ rule: 'tap-target', why: 'x' }],
-    /an allow entry may hold only rule, block and part/,
+    /an allow entry may hold only rule, block, part and floor/,
   )
   refused([{ rule: 'tap-target', block: 3 }], /block and part must be text/)
   refused(
@@ -590,6 +590,43 @@ test('an unknown rule, a block the plug-in does not have, a contrast allow witho
   sparse[1] = { rule: 'tap-target' }
   refused(sparse, /Plug-in "k": an allow entry must be an object\./)
   refused(new Array(1), /Plug-in "k": an allow entry must be an object\./)
+})
+
+test('a tap-target allow takes a floor of 16 to 24 px, kept as written; any other floor is refused and nothing registers', () => {
+  for (const floor of [16, 20, 24, 16.5, 23.9]) {
+    const r = createRegistry()
+    r.use(
+      allowing([{ rule: 'tap-target', block: 'kit.btn', part: 'a', floor }]),
+    )
+    assert.deepEqual(r.allowed('kit.btn'), [
+      { rule: 'tap-target', block: 'kit.btn', part: 'a', floor },
+    ])
+  }
+  const r = createRegistry()
+  r.use(allowing([{ rule: 'tap-target', floor: 20 }, { rule: 'tap-target' }]))
+  assert.deepEqual(r.allowed('kit.card'), [
+    { rule: 'tap-target', floor: 20 },
+    { rule: 'tap-target' },
+  ])
+  const refused = (allow: unknown, re: RegExp) => {
+    const q = createRegistry()
+    assert.throws(() => q.use(allowing(allow)), re)
+    assert.deepEqual(q.plugins(), [])
+    assert.deepEqual(q.allowed('kit.btn'), [])
+  }
+  for (const floor of [15.9, 24.1, 0, -20, 44, '20', null, NaN, Infinity, [20]])
+    refused(
+      [{ rule: 'tap-target', floor }],
+      /Plug-in "k": allow "tap-target" floor must be a number from 16 to 24 \(px\)\./,
+    )
+  refused(
+    [{ rule: 'overflow', floor: 20 }],
+    /Plug-in "k": allow "overflow" takes no floor; only "tap-target" does\./,
+  )
+  refused(
+    [{ rule: 'contrast', block: 'kit.btn', part: 'x', floor: 20 }],
+    /Plug-in "k": allow "contrast" takes no floor; only "tap-target" does\./,
+  )
 })
 
 test('allow accepts $root as the part for contrast on a block root', () => {

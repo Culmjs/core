@@ -210,13 +210,15 @@ export type PluginStyles = {
 }
 /**
  * A check rule a plug-in's own blocks may break. `block` names one block of the plug-in (absent: every block of it); `part` names one node
- * below the block's root, the id after `<root id>.` (absent: every node of the block). `contrast` names both.
+ * below the block's root, the id after `<root id>.` (absent: every node of the block). `contrast` names both. `floor` (`tap-target` only,
+ * 16 to 24, default 24) is the least smaller side in px the entry covers; the 16 px lower bound is the one no entry goes under.
  */
 /** A core check id, or a plug-in's `<namespace>.<rule>`. */
 export type PluginAllow = {
   rule: CheckId | `${string}.${string}`
   block?: string
   part?: string
+  floor?: number
 }
 /** a FileRef id */
 export type AssetId = string
