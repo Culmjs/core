@@ -21,3 +21,22 @@ test('states={{ md, sm }} is the style.md and style.sm of the node, and emit wri
   const out = emit(node, '', registry)
   assert.match(out, /states=\{\{ md: \{ gap: 12 \}, sm: \{ gap: 6 \} \}\}/)
 })
+
+test('states={{ focusWithin }} is the style.focusWithin of a container, and emit writes it back the same way', () => {
+  const doc = emptySite('S', LOOK)
+  const registry = createRegistry()
+  const b = buildWrite(doc, registry, {
+    page: 'home',
+    jsx: '<Column id="c" states={{ focusWithin: { borderColor: "brand" } }}><Text id="t">Hi</Text></Column>',
+  })
+  assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+  assert.deepEqual(b.warnings, [])
+  const node = b.ops.find(o => o.op === 'add')!.node as Node
+  assert.deepEqual((node.style as Record<string, unknown>).focusWithin, {
+    borderColor: 'brand',
+  })
+  assert.match(
+    emit(node, '', registry),
+    /states=\{\{ focusWithin: \{ borderColor: "brand" \} \}\}/,
+  )
+})

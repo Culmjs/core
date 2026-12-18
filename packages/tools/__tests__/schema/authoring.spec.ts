@@ -644,6 +644,50 @@ test('darkHover is a style layer of every kind and darkFocus of the kinds that t
   )
 })
 
+test('focusWithin is a style layer of every container and of no leaf, and takes paint only', () => {
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<string, { properties: { style: { properties: object } } }>
+  }
+  const layers = (kind: string) =>
+    Object.keys(schema.$defs[`kind.${kind}`]!.properties.style.properties)
+  for (const kind of [
+    'box',
+    'row',
+    'column',
+    'grid',
+    'list',
+    'form',
+    'details',
+  ])
+    assert.ok(layers(kind).includes('focusWithin'), kind)
+  for (const kind of ['text', 'image', 'button', 'icon', 'field', 'menu'])
+    assert.ok(!layers(kind).includes('focusWithin'), kind)
+  const ok = check(createRegistry())
+  const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }
+  assert.ok(ok(page({ kind: 'box', style: { focusWithin: ring } })).ok)
+  assert.ok(
+    ok(page({ kind: 'box', style: { focusWithin: { bg: 7 } } })).errors.some(
+      e => e.instancePath === '/root/style/focusWithin/bg',
+    ),
+  )
+  // paint only: a key outside the allowlist fails at the layer, and the definition names the allowlist's keys and no others
+  assert.ok(
+    ok(
+      page({ kind: 'box', style: { focusWithin: { scale: 1.1 } } }),
+    ).errors.some(e => e.instancePath === '/root/style/focusWithin'),
+  )
+  const def = schema.$defs['decl.box.focusWithin'] as unknown as {
+    properties: object
+    additionalProperties: boolean
+  }
+  assert.equal(def.additionalProperties, false)
+  for (const k of Object.keys(def.properties))
+    assert.ok(DARK_STATE_STYLES.includes(k as never), k)
+  assert.ok('shadow' in def.properties && 'borderColor' in def.properties)
+  assert.ok(!('outline' in def.properties) && !('opacity' in def.properties))
+  assert.ok(!('decl.button.focusWithin' in schema.$defs))
+})
+
 test('a field takes disabled, checked and value, and a disabled layer of paint and opacity only; no other kind has the layer', () => {
   const schema = authoringSchema(createRegistry()) as {
     $defs: Record<

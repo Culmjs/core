@@ -842,7 +842,7 @@ test('a JSX rewrite emits setTool for a changed tool only', () => {
   )
 })
 
-test('compact insert and update keep current, invalid, focus, checked, pressed, open, darkHover and darkFocus', async () => {
+test('compact insert and update keep current, invalid, focus, checked, pressed, open, darkHover, darkFocus and focusWithin', async () => {
   const { call, store } = await connect([], true)
   // Each interactive layer on a kind that lists it in `states`.
   const nodes = [
@@ -856,7 +856,9 @@ test('compact insert and update keep current, invalid, focus, checked, pressed, 
       { kind: 'field', name: 'email' },
       ['focus', 'checked', 'invalid', 'darkHover', 'darkFocus'],
     ],
-    ['more', { kind: 'details', summary: 'More' }, ['open']],
+    ['more', { kind: 'details', summary: 'More' }, ['open', 'focusWithin']],
+    // a container's own layer
+    ['card', { kind: 'box' }, ['focusWithin']],
   ] as const
   const layerOf = (id: string, doc: Awaited<ReturnType<typeof store.get>>) => {
     const find = (n: Node): Node | undefined =>

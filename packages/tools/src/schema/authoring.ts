@@ -508,6 +508,7 @@ function kindDef(kind: string, spec: KindSpec): Schema {
       ...STYLE_LAYERS,
       ...spec.states,
       ...(spec.states.includes('focus') ? ['darkFocus'] : []),
+      ...(spec.role === 'container' ? ['focusWithin'] : []),
     ]),
   ]
   return {
@@ -529,6 +530,7 @@ function kindDef(kind: string, spec: KindSpec): Schema {
               l,
               l === 'darkHover' ||
               l === 'darkFocus' ||
+              l === 'focusWithin' ||
               l === 'disabled' ||
               l === 'md' ||
               l === 'sm'
@@ -1091,6 +1093,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         false,
       )
     defs[`decl.${k}.darkHover`] = darkDeclDef(spec, false)
+    if (spec.role === 'container')
+      defs[`decl.${k}.focusWithin`] = darkDeclDef(spec, false)
     if (spec.states.includes('focus'))
       defs[`decl.${k}.darkFocus`] = darkDeclDef(spec, true)
     if (spec.states.includes('disabled'))

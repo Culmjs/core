@@ -150,7 +150,7 @@ export type KindSpec = {
   inner?: string[]
   props: Record<string, PropField>
   styles: (keyof Decl)[]
-  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`). */
+  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`; `focusWithin` is every container's and is not listed here, see `takesLayer`). */
   states: StyleLayer[]
   bindable: string[]
   repeatable: boolean
@@ -916,3 +916,9 @@ export function kindSpec(
 ): KindSpec | undefined {
   return Object.hasOwn(KINDS, kind) ? KINDS[kind as CoreKind] : extra?.get(kind)
 }
+
+/** Whether a kind takes a layer beyond the ones every kind has: it lists the layer in `states` (`darkFocus` goes with `focus`), or the layer is `focusWithin` and the kind is a container. */
+export const takesLayer = (spec: KindSpec, layer: StyleLayer): boolean =>
+  layer === 'focusWithin'
+    ? spec.role === 'container'
+    : spec.states.includes(layer === 'darkFocus' ? 'focus' : layer)

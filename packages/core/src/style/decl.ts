@@ -18,6 +18,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import { STATES, declsOf } from '../document/layers.ts'
+import { takesLayer } from '../document/kinds.ts'
 
 export { STATES, declsOf }
 
@@ -1876,6 +1877,13 @@ export function checkStyle(
           `${label}.outline does not belong in this layer: an outline is the focus mark, so set it in style.focus (or style.darkFocus for the dark scheme)`,
         )
       else if (
+        label === 'style.focusWithin' &&
+        !DARK_STATE_STYLES.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: a focusWithin layer changes paint only; set ${k} in style.base`,
+        )
+      else if (
         (label === 'style.darkHover' || label === 'style.darkFocus') &&
         k !== 'outline' &&
         !DARK_STATE_STYLES.includes(k as keyof Decl)
@@ -1909,11 +1917,12 @@ export function checkStyle(
           (ok as { size?: number }).size !== undefined &&
           (label === 'style.darkHover' ||
             label === 'style.darkFocus' ||
+            label === 'style.focusWithin' ||
             label === 'style.disabled')
         )
           problems.push(
-            label === 'style.disabled'
-              ? `${label}.mark.size is not allowed: the disabled layer changes paint and opacity only; set mark.size in style.base`
+            label === 'style.disabled' || label === 'style.focusWithin'
+              ? `${label}.mark.size is not allowed: the ${label.slice(6)} layer changes paint${label === 'style.disabled' ? ' and opacity' : ''} only; set mark.size in style.base`
               : `${label}.mark.size is not allowed: a dark layer of a state changes paint only; set it in ${label === 'style.darkHover' ? 'style.hover' : 'style.focus'}, which applies in dark too`,
           )
         else clean[k] = ok
@@ -1928,10 +1937,7 @@ export function checkStyle(
     const d = s[st]
     if (d === undefined) continue
     // darkFocus goes with the focus layer: a kind that cannot take focus has nothing for it to restyle
-    if (
-      !UNIVERSAL.includes(st) &&
-      !spec.states.includes(st === 'darkFocus' ? 'focus' : st)
-    ) {
+    if (!UNIVERSAL.includes(st) && !takesLayer(spec, st)) {
       problems.push(`style.${st} does not apply to ${kind}`)
       continue
     }

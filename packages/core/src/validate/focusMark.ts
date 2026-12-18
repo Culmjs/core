@@ -116,6 +116,7 @@ const DETAILS_WAY_OUT = ' a shadow that draws, or keep the outline.'
 const WHERE: Record<string, string> = {
   dark: 'in the dark scheme',
   darkHover: 'in the dark scheme on hover',
+  focusWithin: 'while anything inside the block has focus',
   tablet: 'on a tablet',
   md: 'on a screen narrower than 768 px',
   sm: 'on a screen narrower than 640 px',

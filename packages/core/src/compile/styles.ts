@@ -1590,7 +1590,7 @@ export function prepareStyles(
             : // a text field's label is never invalid itself: its control inside is
               v === 'invalid' && (k === 'field' || k === 'field-pick')
               ? `.${c}:where(:has(:user-invalid))`
-              : v === 'focus' && FIELD_WRAPS.has(k)
+              : (v === 'focus' && FIELD_WRAPS.has(k)) || v === 'focusWithin'
                 ? `.${c}:where(:focus-within)`
                 : v === 'focus' && k === 'details'
                   ? `.${c}:where(:has(>summary:focus-visible))`
@@ -1635,6 +1635,8 @@ export function prepareStyles(
       (c, k) => stateSel('focus', c, k),
       c => summaryOf('focus', c),
     )
+    // A container's own state: the block or anything inside it has focus. After both dark layers, so it holds in either scheme; a container has no disabled layer, which follows.
+    css += rules('focusWithin', (c, k) => stateSel('focusWithin', c, k))
     // After every state layer and both dark ones, so a disabled look wins in either scheme. A control is `:disabled`, its label and a tick field's row or group hold one; the editor writes `disabled` on every control, so there the layer follows the marker of a field whose prop is on.
     const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
     css += rules('disabled', (c, k) =>

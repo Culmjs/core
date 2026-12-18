@@ -442,6 +442,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
       'dark',
       'darkHover',
       'darkFocus',
+      'focusWithin',
       'disabled',
       'when',
       'tablet',
@@ -461,6 +462,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
           l !== 'open' &&
           l !== 'checked' &&
           l !== 'invalid' &&
+          l !== 'focusWithin' &&
           l !== 'disabled',
       ).map(l => [l, decl(order[l]!)]),
     ),
@@ -477,7 +479,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     { look, mode: 'live', style: ctx },
   )
   const seen = WRITE_ORDER.filter(
-    l => !['open', 'checked', 'invalid', 'disabled'].includes(l),
+    l => !['open', 'checked', 'invalid', 'focusWithin', 'disabled'].includes(l),
   ).map(l => css.indexOf(`radius:${order[l]! + 1}px`))
   assert.ok(
     seen.every(i => i >= 0),
@@ -490,7 +492,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
   )
   // the layers only a field takes (checked, invalid, disabled) are written in their places too: every layer a field has, in one sheet
   const own = WRITE_ORDER.filter(
-    l => !['pressed', 'current', 'open'].includes(l),
+    l => !['pressed', 'current', 'open', 'focusWithin'].includes(l),
   )
   const fieldStyle = {
     ...Object.fromEntries(
@@ -522,6 +524,55 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     placed,
     'a field writes its layers in WRITE_ORDER',
   )
+  // the layer only a container takes: a box with every layer it has
+  const held = WRITE_ORDER.filter(
+    l =>
+      ![
+        'pressed',
+        'focus',
+        'current',
+        'checked',
+        'invalid',
+        'darkFocus',
+        'disabled',
+      ].includes(l),
+  )
+  // a radius the look's own `--s-radius` cannot match
+  const wide = (i: number) => ({ radius: i + 31 })
+  const boxSheet = compileStyles(
+    {
+      id: 'root',
+      kind: 'free',
+      name: 'P',
+      slot: {},
+      children: [
+        {
+          id: 'bx',
+          kind: 'box',
+          name: 'bx',
+          slot: {},
+          style: {
+            ...Object.fromEntries(
+              held.filter(l => l !== 'when').map(l => [l, wide(order[l]!)]),
+            ),
+            when: [{ state: 'tab', is: 'on', decl: wide(order.when!) }],
+          },
+        },
+      ],
+    } as Node,
+    { look, mode: 'live', style: ctx },
+  ).css
+  const boxed = held.map(l => boxSheet.indexOf(`radius:${order[l]! + 31}px`))
+  assert.ok(
+    boxed.every(i => i >= 0),
+    JSON.stringify(boxed),
+  )
+  assert.deepEqual(
+    [...boxed].sort((a, b) => a - b),
+    boxed,
+    'a box writes its layers in WRITE_ORDER',
+  )
+  assert.ok(held.includes('focusWithin'))
 })
 
 test('a state layer that replaces the ring says which property to use instead, with one "while" at most', () => {

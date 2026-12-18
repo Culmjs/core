@@ -9,7 +9,7 @@ import {
 } from '../document/index.ts'
 import { LIGHT_STATES } from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
-import { STYLE_GROUPS } from '../document/kinds.ts'
+import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Opening } from './opening.ts'
 
@@ -153,6 +153,7 @@ export const VARIANTS = [
   'dark',
   'darkHover',
   'darkFocus',
+  'focusWithin',
   'disabled',
   'phone',
 ] as const
@@ -191,7 +192,7 @@ export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'hover' ||
   v === 'dark' ||
   v === 'darkHover' ||
-  spec.states.includes(v === 'darkFocus' ? 'focus' : v)
+  takesLayer(spec, v)
 
 /** More rules for a class, besides its own; `key` puts what they depend on in the dedup key. `base` follows the class's base rule, `when` sits after the state layers. */
 export type Extra = {

@@ -74,6 +74,8 @@ A node's `placement.from` (`"start"` or `"end"`, in the base, `tablet` and `phon
 
 `darkHover` and `darkFocus` are style layers on a surface as on a site, validated and drawn the same way (`darkHover` on every kind, `darkFocus` on a `button`, `icon`, `field` or `details`, refused elsewhere as `style.darkFocus does not apply to <kind>`; both take paint only, and any other key is refused at its path, as on a site). The text `describeSurface` writes does not teach them.
 
+`focusWithin` is a style layer of every container on a surface as on a site, validated and drawn the same way (`:focus-within`, after the dark layers; a leaf kind refuses it as `style.focusWithin does not apply to <kind>`, and any key but paint is refused at its path). The text `describeSurface` writes does not teach it.
+
 `md` (below 768 px) and `sm` (below 640 px) are style layers on a surface as on a site, validated and drawn the same way (every kind takes both; `z` and `clampLines` are refused at their own path, as on a site). A surface answers the width of its layout, 1,200, 800 or 390 px, so a `desktop` or a `tablet` surface holds neither band and a `phone` surface writes both, `md` first and `sm` over it. The text `describeSurface` writes does not teach them.
 
 A select's `icon` and `appearance: "none"` are a site's: a surface refuses the select itself (`surface.control`), so it refuses them with it, and the text `describeSurface` writes does not teach them.

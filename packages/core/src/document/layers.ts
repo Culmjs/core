@@ -18,6 +18,7 @@ export const STATES: readonly Exclude<keyof Style, 'when'>[] = Object.freeze([
   'dark',
   'darkHover',
   'darkFocus',
+  'focusWithin',
   'disabled',
 ] as const)
 
@@ -58,6 +59,7 @@ export const WRITE_ORDER = [
   'dark',
   'darkHover',
   'darkFocus',
+  'focusWithin',
   'disabled',
   'when',
   'tablet',
