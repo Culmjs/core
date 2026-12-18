@@ -60,6 +60,7 @@ export type PageStats = {
     wasmBytes: number
     wasmTransportBytes: number
   }
+  // the ceiling figure: Culm's skip link and cookie prompt are not counted
   elements: number
   depth: number
 }

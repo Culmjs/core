@@ -909,10 +909,11 @@ export function build(
       ? lowerLive(
           site,
           doc,
-          // the document as sent: html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
+          // the document as sent (the skip link and the prompt included, they are real elements at run time): html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
           8 +
             Number(!!favicon) +
             siteCount +
+            exemptElements +
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +

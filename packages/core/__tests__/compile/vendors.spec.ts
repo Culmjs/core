@@ -462,8 +462,8 @@ test('the cookie prompt and the skip link do not count toward the 2,000-element 
   // the skip link, the section, its paragraph and its two buttons
   const added = bodyElements(first.html) - first.stats.elements
   assert.equal(added, 5)
-  while (compileHome(asking).stats.elements < 2000)
-    kids.push(node(`f${kids.length}`, 'box'))
+  for (let i = first.stats.elements; i < 2000; i++)
+    kids.push(node(`f${i}`, 'box'))
   const full = compileHome(asking)
   assert.ok(full.ok)
   assert.equal(full.stats.elements, 2000)

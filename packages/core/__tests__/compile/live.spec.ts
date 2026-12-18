@@ -368,6 +368,32 @@ test('row_budget: the page passes the whole document, so a full page leaves exac
   assert.ok(outside + (max + 1) * inside > BUDGETS.elements)
 })
 
+test('row_budget: the skip link and the cookie prompt stay inside the document the cap keeps at the ceiling', () => {
+  const doc = withApp([liveList()])
+  doc.header = { ...doc.header, children: [node('mn', 'menu')] }
+  const r = compilePage(doc, 'home', {
+    registry,
+    links,
+    mode: 'live',
+    analytics: { vendors: { ga4: 'G-ABCD123456' }, widenPolicy: true },
+    data: { rows: { projects: [] as never } },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.html.includes('s-skip') && r.html.includes('s-consent'))
+  const max = Number(attr(r.html, 'data-l-max')[0])
+  const dom = (html: string) =>
+    (html.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
+  const tplOnly = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  const inside = (tplOnly.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
+  const outside = dom(r.html) - inside
+  assert.ok(max >= 1)
+  assert.ok(
+    outside + max * inside <= BUDGETS.elements,
+    `${outside}+${max}*${inside}`,
+  )
+  assert.ok(outside + (max + 1) * inside > BUDGETS.elements)
+})
+
 test('secret_never_in_html', () => {
   const gate: Node = {
     ...text('gate', 'Members'),
