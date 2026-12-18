@@ -34,6 +34,7 @@ import {
 import { checkSiteStyles } from '../style/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import {
+  checkColor,
   checkStyle,
   declCss,
   declsOf,
@@ -220,6 +221,8 @@ export function prepareStyles(
       inline?: Partial<Record<Variant, string>>
       extra?: Extra
       pressed?: boolean
+      /** A details' summary rule of each layer, written right after the layer's own rule. */
+      sum?: Record<Variant, string>
     }
   >()
   const byKind = new Map<CompileKind, string[]>()
@@ -255,12 +258,13 @@ export function prepareStyles(
     rules: Rules,
     extra?: Extra,
     pressed = false,
+    sum?: Record<Variant, string>,
   ) => {
     const r = Object.fromEntries(
       VARIANTS.map(v => [v, rules[v].join(';')]),
     ) as Record<Variant, string>
     const defaults = Object.hasOwn(KIND_CSS, kind)
-    if (!defaults && !extra && VARIANTS.every(v => !r[v])) return
+    if (!defaults && !extra && !sum && VARIANTS.every(v => !r[v])) return
     // Kind is part of the key so each class gets one kind's defaults.
     const key = JSON.stringify([
       kind,
@@ -268,6 +272,7 @@ export function prepareStyles(
       extra?.key ?? '',
       // only a class that has a current layer differs by it
       pressed && !!r.current,
+      ...(sum ? [sum] : []),
     ])
     let e = classes.get(key)
     if (!e) {
@@ -277,6 +282,7 @@ export function prepareStyles(
         r,
         extra,
         pressed: pressed && !!r.current,
+        sum,
       }
       // Keep explicit show/restore declarations in their original cascade positions.
       // An actual inline motion target can opt into an atomic box at these points.
@@ -472,8 +478,17 @@ export function prepareStyles(
     const ticked =
       w.kind === 'field' &&
       (props.input === 'checkbox' || props.input === 'radio')
+    // a details' summary and outline are written on the summary, not on the item
     const keysOf =
-      w.kind === 'field' ? labelKeys(props, ctx.centre) : spec.styles
+      w.kind === 'field'
+        ? labelKeys(props, ctx.centre)
+        : w.kind === 'details'
+          ? spec.styles.filter(k => k !== 'summary' && k !== 'outline')
+          : spec.styles
+    const sumCss = Object.fromEntries(VARIANTS.map(v => [v, ''])) as Record<
+      Variant,
+      string
+    >
     // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
     const whenAt = (x: NonNullable<typeof st.when>[number]) => {
       const site = siteStateOk(x?.state)
@@ -491,8 +506,6 @@ export function prepareStyles(
       site
         ? [`${at} .${cls}`]
         : [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
-    const whenSel = (at: string, site: boolean, cls: string) =>
-      whenSels(at, site, cls).join(',')
     // `transition.opening` (docs/overview.md), as `openingPlan` decides it: the one answer validation refuses by.
     // Only on a live page: the editor draws the open look at once (a layer is drawn open in place), with nothing playing.
     const plan =
@@ -544,6 +557,12 @@ export function prepareStyles(
       if (w.kind === 'divider')
         s = s.replace(/(^|;)border:/, '$1border:0;border-top:')
       if (s) r[v].push(s)
+      if (w.kind === 'details')
+        sumCss[v] = declCss(
+          pick(st[v], ['outline', 'summary']),
+          declStyle,
+          v !== 'base',
+        )
       // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
       if (w.kind === 'menu' && st[v]?.overflow === 'scroll-x')
         r[v].push('flex-wrap:nowrap')
@@ -741,7 +760,13 @@ export function prepareStyles(
     const whenRules = (
       keys: readonly (keyof Decl)[],
       shows: boolean,
-    ): { at: string; css: string; late?: true; site?: true }[] =>
+    ): {
+      at: string
+      css: string
+      late?: true
+      site?: true
+      on?: 'summary'
+    }[] =>
       (Array.isArray(st.when) ? st.when : []).flatMap(x => {
         const where = whenAt(x)
         if (!where) return []
@@ -756,8 +781,22 @@ export function prepareStyles(
         let css = declCss(d, declStyle, true)
         if (ownList(d) && holds) css = holds(css)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
+        const sum =
+          w.kind === 'details'
+            ? declCss(pick(x.decl, ['summary']), declStyle, true)
+            : ''
         return [
           ...(css ? [{ at, css, ...(site && { site: true as const }) }] : []),
+          ...(sum
+            ? [
+                {
+                  at,
+                  css: sum,
+                  on: 'summary' as const,
+                  ...(site && { site: true as const }),
+                },
+              ]
+            : []),
           ...(vis === undefined
             ? []
             : [
@@ -781,7 +820,8 @@ export function prepareStyles(
                   motionInline && x.css === 'display:inline'
                     ? INLINE_DISPLAY
                     : x.css
-                return `${whenSel(x.at, !!x.site, cls)}{${css}}`
+                const at = whenSels(x.at, !!x.site, cls)
+                return `${(x.on ? at.map(a => `${a}>summary`) : at).join(',')}{${css}}`
               })
               .join('')
         : undefined
@@ -890,10 +930,24 @@ export function prepareStyles(
           ? props.foldOn
           : undefined
       const slide = opening
-      if (mk || fold || slide)
+      // a `markerColor` in any layer, and an icon after the summary's words
+      const mc = declsOf(st).some(d => d.markerColor !== undefined)
+      const si = props.summaryIcon
+      const icon =
+        si && typeof si === 'object'
+          ? {
+              turn: (si as { turn?: unknown }).turn === true,
+              color: checkColor((si as { color?: unknown }).color),
+            }
+          : undefined
+      if (mk || fold || slide || mc || icon)
         more.push({
-          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}`,
-          rules: detailsRules(mk, ms, fold, slide),
+          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}${mc ? `|mc|${props.marker}` : ''}${icon ? `|icon|${JSON.stringify(icon)}` : ''}`,
+          rules: detailsRules(mk, ms, fold, slide, {
+            markerColor: mc,
+            marker: props.marker,
+            icon,
+          }),
         })
     }
     if (
@@ -1095,6 +1149,7 @@ export function prepareStyles(
       // a filter or scheme button the tools script marks aria-pressed
       w.kind === 'button' &&
         !!w.on?.some(t => 'filter' in t.do || 'scheme' in t.do),
+      VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
     )
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
@@ -1268,16 +1323,20 @@ export function prepareStyles(
   // knows which of those elements actually received transform motion.
   // The write order below is `WRITE_ORDER` (document/layers.ts), which validate/focusMark.ts reads the cascade from.
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
+    // `summary` is the selector of a details' summary rule for the layer, written right after the layer's own rule
     const rules = (
       v: Variant,
       sel: (c: string, kind: CompileKind, pressed?: boolean) => string,
+      summary?: (c: string) => string,
     ) =>
       all
         .map(
           e =>
             (e.r[v]
               ? `${sel(e.cls, e.kind, e.pressed)}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
-              : '') + (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : ''),
+              : '') +
+            (summary && e.sum?.[v] ? `${summary(e.cls)}{${e.sum[v]}}` : '') +
+            (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : ''),
         )
         .join('')
     // Every variant selector weighs 0,1,0 like the base, so source order decides: base, the states, dark, tablet, phone.
@@ -1294,10 +1353,20 @@ export function prepareStyles(
       css += `:has(${clsOf(fitted)
         .map(c => `>.${c}`)
         .join(',')}){container-type:inline-size}`
-    css += rules('base', c => `.${c}`)
+    const tails = new Map(STATE_SEL)
+    // a details' summary: the state is the summary's own, except `open`, which is the item's
+    const summaryOf = (v: Variant, c: string) =>
+      v === 'open'
+        ? `.${c}${tails.get(v)}>summary`
+        : `.${c}>summary${v === 'hover' || v === 'focus' ? tails.get(v) : ''}`
+    css += rules(
+      'base',
+      c => `.${c}`,
+      c => summaryOf('base', c),
+    )
     // A menu's current layer styles its current link, the one place a menu renders aria-current.
     // A Form field's wrapper is never focused itself: its focus layer applies while the control inside has focus.
-    const tails = new Map(STATE_SEL)
+    // A details' focus layer applies while its summary has focus; the summary's own rule is written on the summary.
     const stateSel = (
       v: Variant,
       c: string,
@@ -1318,27 +1387,49 @@ export function prepareStyles(
               ? `.${c}:where(:has(:user-invalid))`
               : v === 'focus' && FIELD_WRAPS.has(k)
                 ? `.${c}:where(:focus-within)`
-                : `.${c}${tails.get(v)}`
+                : v === 'focus' && k === 'details'
+                  ? `.${c}:where(:has(>summary:focus-visible))`
+                  : `.${c}${tails.get(v)}`
     for (const [v] of STATE_SEL)
-      css += rules(v, (c, k, p) => stateSel(v, c, k, p))
+      css += rules(
+        v,
+        (c, k, p) => stateSel(v, c, k, p),
+        c => summaryOf(v, c),
+      )
     // A layer for the dark scheme: the saved scheme's selector, then the system's under its media query.
     const darkRules = (
       v: Variant,
       tail: (c: string, k: CompileKind) => string,
+      summary?: (c: string) => string,
     ) => {
+      const under = (scheme: string) => (c: string, k: CompileKind) =>
+        `:where(.s-site.s-scheme-${scheme}) ${tail(c, k)}`
       const saved = rules(
         v,
-        (c, k) => `:where(.s-site.s-scheme-dark) ${tail(c, k)}`,
+        under('dark'),
+        summary && (c => `:where(.s-site.s-scheme-dark) ${summary(c)}`),
       )
       return saved
         ? saved +
-            `@media (prefers-color-scheme: dark){${rules(v, (c, k) => `:where(.s-site.s-scheme-auto) ${tail(c, k)}`)}}`
+            `@media (prefers-color-scheme: dark){${rules(
+              v,
+              under('auto'),
+              summary && (c => `:where(.s-site.s-scheme-auto) ${summary(c)}`),
+            )}}`
         : ''
     }
-    css += darkRules('dark', c => `.${c}`)
+    css += darkRules(
+      'dark',
+      c => `.${c}`,
+      c => summaryOf('dark', c),
+    )
     // After `dark`, hover then focus, with the state selectors of the light layers: a property `dark` sets can still change on hover or focus.
     css += darkRules('darkHover', (c, k) => stateSel('hover', c, k))
-    css += darkRules('darkFocus', (c, k) => stateSel('focus', c, k))
+    css += darkRules(
+      'darkFocus',
+      (c, k) => stateSel('focus', c, k),
+      c => summaryOf('focus', c),
+    )
     if (codeColors.size) {
       const all = [...codeColors.values()]
       css += all
@@ -1357,18 +1448,34 @@ export function prepareStyles(
     }
     // Layers that react to a state come after every state layer and before the tablet and phone blocks.
     css += all.map(e => e.extra?.when?.(e.cls) ?? '').join('')
-    const tablet = rules('tablet', c => `:where(.s-site--live) .${c}`)
+    const tablet = rules(
+      'tablet',
+      c => `:where(.s-site--live) .${c}`,
+      c => `:where(.s-site--live) .${c}>summary`,
+    )
     // A word is never split across lines: `anywhere` and `break-word` break "Permissions" in a narrow track, so the word stays whole and a word too wide for its box overflows (the overflow and off-screen checks report it).
     if (ctx.centre)
       css +=
         ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:normal;word-break:normal;hyphens:manual}'
     if (tablet) css += `@media (max-width: 1024px){${tablet}}`
-    const phone = rules('phone', c => `:where(.s-site--live) .${c}`)
+    const phone = rules(
+      'phone',
+      c => `:where(.s-site--live) .${c}`,
+      c => `:where(.s-site--live) .${c}>summary`,
+    )
     if (phone) css += `@media (max-width: 600px){${phone}}`
     if (ctx.mode === 'edit')
       css +=
-        rules('tablet', c => `:where(.s-site--tablet, .s-site--phone) .${c}`) +
-        rules('phone', c => `:where(.s-site--phone) .${c}`)
+        rules(
+          'tablet',
+          c => `:where(.s-site--tablet, .s-site--phone) .${c}`,
+          c => `:where(.s-site--tablet, .s-site--phone) .${c}>summary`,
+        ) +
+        rules(
+          'phone',
+          c => `:where(.s-site--phone) .${c}`,
+          c => `:where(.s-site--phone) .${c}>summary`,
+        )
     // A dark layer that hides follows the tablet and phone blocks too: they restore display at the same weight.
     const darkHid = all.filter(e => e.extra?.dark)
     if (darkHid.length) {

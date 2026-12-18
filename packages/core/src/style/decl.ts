@@ -224,6 +224,14 @@ const map = <T extends string>(name: string, values: Record<T, string>) => ({
 })
 
 const INPUT_KEYS = ['bg', 'color', 'border', 'radius']
+const SUMMARY_KEYS = [
+  'padding',
+  'radius',
+  'bg',
+  'color',
+  'underline',
+  'shadow',
+] as const
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
@@ -723,7 +731,7 @@ export const PROPS = {
   },
   // The focus mark, kept to the focus layers (checkStyle). A colour alone recolours the outline the element already has (core's on a button, the browser's ring on a link or a field). Width starts at 1 so a 0 can't be a hidden none; offset may be negative like a shadow's spread. Whether a node that removes it keeps a mark is judged on the applied style (validate/focusMark.ts).
   outline: {
-    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100} (a colour whose alpha is not 00), in the focus or darkFocus layer of a button, icon or field; "none" needs a shadow or a border the focus layer draws and no later layer replaces`,
+    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100} (a colour whose alpha is not 00), in the focus or darkFocus layer of a button, icon, field or details (a details writes it on its summary); "none" needs a shadow or a border the focus layer draws and no later layer replaces, and on a details the shadow of its summary`,
     example: { color: 'brand' },
     check: (v: unknown) => {
       if (v === 'none') return v
@@ -758,6 +766,33 @@ export const PROPS = {
           ]
             .filter(Boolean)
             .join(';'),
+  },
+  // Written on the summary by compile/styles.ts, never in the details' own rule: each key goes through its own decl's check and CSS (`declCss` below), so the summary's `shadow` is a ring the focus guard reads (validate/focusMark.ts).
+  summary: {
+    forms:
+      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?}, each in the form of its own decl, at least one; a details only',
+    example: { padding: 16, shadow: 'soft' },
+    check: (v: unknown): Record<string, unknown> | undefined => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, [...SUMMARY_KEYS]))
+        return undefined
+      const out: Record<string, unknown> = {}
+      for (const k of SUMMARY_KEYS) {
+        if (v[k] === undefined) continue
+        const x = PROPS[k].check(v[k])
+        if (x === undefined) return undefined
+        out[k] = x
+      }
+      return out
+    },
+    css: (v: NonNullable<Decl['summary']>, c: StyleCtx) =>
+      declCss(v as Decl, c),
+  },
+  // The drawn marker and the native one read it (`--s-mc`); compile/stylesRules.ts writes their rules.
+  markerColor: {
+    forms: COLOR_FORMS,
+    example: 'brand',
+    check: color,
+    css: (v: C) => `--s-mc:${colorCss(v)}`,
   },
   opacity: {
     forms: '0 to 1 in steps of 0.05',
@@ -1659,7 +1694,10 @@ export function missingRefs(
     }
     for (const x of Object.values(v)) walk(x)
   }
-  for (const [k, v] of Object.entries(d)) walk(v, k)
+  for (const [k, v] of Object.entries(d))
+    if (k === 'summary' && isObj(v))
+      for (const [k2, v2] of Object.entries(v)) walk(v2, k2)
+    else walk(v, k)
   return out
 }
 

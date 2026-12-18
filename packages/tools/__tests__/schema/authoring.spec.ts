@@ -526,6 +526,55 @@ test('outline is a style of a button, an icon and a field, in its forms, in the 
         )
 })
 
+test('a details takes a summaryIcon, a summary decl, a markerColor and the focus layers in the authoring schema, and the dark state layers take its markerColor but not its summary', () => {
+  const ok = check(createRegistry())
+  const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }
+  const details = (style: object, props: object = {}) =>
+    page({
+      kind: 'details',
+      props: { summary: 'Q', ...props },
+      style,
+      children: [],
+    })
+  const good = details(
+    {
+      base: { summary: { padding: [16, 0, 16, 0], radius: 6 } },
+      hover: { summary: { underline: true }, markerColor: 'ink' },
+      focus: { outline: 'none', summary: { shadow: ring.shadow } },
+      open: { summary: { color: 'ink' } },
+      darkHover: { markerColor: 'ink' },
+      darkFocus: { outline: 'none', markerColor: 'brand' },
+    },
+    {
+      marker: 'chevron',
+      summaryIcon: { name: 'chevron-down', size: 16, turn: true },
+    },
+  )
+  const r = ok(good)
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors))
+  for (const bad of [
+    { base: { summary: {} } },
+    { base: { summary: { width: 4 } } },
+    { base: { summary: { bg: 'red' } } },
+    { base: { markerColor: 'red' } },
+    { darkFocus: { summary: { bg: 'ink' } } },
+    { darkHover: { summary: { bg: 'ink' } } },
+  ])
+    assert.equal(ok(details(bad)).ok, false, JSON.stringify(bad))
+  // the decl is offered to a details alone
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<string, { properties: Record<string, unknown> }>
+  }
+  for (const key of ['summary', 'markerColor']) {
+    assert.ok(key in schema.$defs['decl.details']!.properties, key)
+    assert.ok(!(key in schema.$defs['decl.box']!.properties), key)
+  }
+  const style = schema.$defs['kind.details']!.properties.style as {
+    properties: object
+  }
+  assert.ok('focus' in style.properties)
+})
+
 test('darkHover is a style layer of every kind and darkFocus of the kinds that take focus, with the decls of the light layer', () => {
   const schema = authoringSchema(createRegistry()) as {
     $defs: Record<string, { properties: { style: { properties: object } } }>

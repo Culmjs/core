@@ -176,6 +176,7 @@ export const DARK_STATE_STYLES: readonly (keyof Decl)[] = Object.freeze([
   'color',
   'underlineColor',
   'textShadow',
+  'markerColor',
 ] as (keyof Decl)[])
 /** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
 const FX = [
@@ -770,11 +771,25 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       summary: { type: 'text', maxLength: 200 },
       marker: sel(['default', 'none', 'chevron-end', 'chevron', 'plus']),
       markerMs: { type: 'number', min: 0, max: 1000, int: true },
+      // an icon after the summary's words, turned over while open when `turn` is set: checked with the summary in validate/tree.ts
+      summaryIcon: {
+        type: 'record',
+        hint: '{"name","size"?:8-64,"color"?,"turn"?:true}',
+      },
       foldOn: sel(['phone', 'always', 'never']),
       sample: { type: 'switch' },
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
-    states: ['open'],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      'summary',
+      'markerColor',
+      'outline',
+    ],
+    states: ['open', 'focus'],
     bindable: ['summary'],
     label: 'Details',
     icon: 'chevron-down',

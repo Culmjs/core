@@ -9,7 +9,7 @@ import {
 } from '../document/index.ts'
 import { LIGHT_STATES } from '../document/layers.ts'
 import { STYLE_GROUPS } from '../document/kinds.ts'
-import { PROPS } from '../style/decl.ts'
+import { PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Opening } from './opening.ts'
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
@@ -298,19 +298,40 @@ export const detailsRules =
     ms: number,
     fold: 'phone' | 'never' | undefined,
     slide?: Opening,
+    more: SummaryMore = {},
   ) =>
   (cls: string) => {
     const t = ms
       ? `;transition-property:transform;transition-duration:${ms}ms`
       : ''
     const bare = `.${cls}>summary{list-style:none}.${cls}>summary::-webkit-details-marker{display:none}`
+    const flex = `.${cls}>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}`
+    // `--s-mc` is the marker's colour where a layer sets `markerColor`; without it each marker keeps its own
+    const mc = more.markerColor
     let css = ''
     if (marker)
       css +=
-        `${bare}.${cls}>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}` +
+        `${bare}${flex}` +
         (marker === 'plus'
-          ? `.${cls}>summary::after{content:"+";flex:none;font-weight:300;font-size:1.4em;line-height:1${t}}.${cls}[open]>summary::after{transform:rotate(45deg)}`
-          : `.${cls}>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)${t}}.${cls}[open]>summary::after{transform:rotate(225deg)}`)
+          ? `.${cls}>summary::after{content:"+";flex:none;${mc ? 'color:var(--s-mc,currentColor);' : ''}font-weight:300;font-size:1.4em;line-height:1${t}}.${cls}[open]>summary::after{transform:rotate(45deg)}`
+          : `.${cls}>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid ${mc ? 'var(--s-mc,currentColor)' : 'currentColor'};border-width:0 2px 2px 0;transform:rotate(45deg)${t}}.${cls}[open]>summary::after{transform:rotate(225deg)}`)
+    // the native marker, and the end marker the base sheet draws
+    if (mc && !marker && more.marker === 'chevron-end')
+      css += `.${cls}.s-mk-end>summary::after{color:var(--s-mc,var(--s-brand))}`
+    else if (
+      mc &&
+      !marker &&
+      (more.marker === undefined || more.marker === 'default')
+    )
+      css += `.${cls}>summary::marker{color:var(--s-mc,currentColor)}`
+    const icon = more.icon
+    if (icon) {
+      // an icon after the words: the summary is a flex row, so the native marker is gone with its display
+      if (!marker) css += `${bare}${flex}`
+      css += `.${cls}>summary>.s-si{flex:none${icon.color ? `;color:${colorCss(icon.color)}` : ''}${icon.turn && ms ? `;transition-property:transform;transition-duration:${ms}ms` : ''}}`
+      if (icon.turn)
+        css += `.${cls}[open]>summary>.s-si{transform:rotate(180deg)}`
+    }
     // before the fold, so a fold wins
     if (slide) css += slideRules(cls, slide)
     if (fold) {
@@ -319,6 +340,12 @@ export const detailsRules =
     }
     return css
   }
+/** What a details writes beyond its marker, its fold and its slide: a `markerColor` anywhere in its style, the `marker` it has, and its `summaryIcon`. */
+export type SummaryMore = {
+  markerColor?: boolean
+  marker?: unknown
+  icon?: { turn: boolean; color?: Parameters<typeof colorCss>[0] }
+}
 /** A menu folded into a native disclosure: the panel hangs under the summary, or above it with data-up. */
 export const dropdownRules =
   (fold?: 'phone', fix = false, toggle?: string) =>
@@ -420,6 +447,7 @@ export function mirror<D extends Decl | undefined>(d: D): D {
     'x' in l ? { ...l, x: neg(l.x as number) } : l
   if (Array.isArray(o.shadow)) o.shadow = o.shadow.map(flip)
   else if (typeof o.shadow === 'object') o.shadow = flip(o.shadow)
+  if (o.summary) o.summary = mirror(o.summary as Decl) as Decl['summary']
   if (o.textShadow) o.textShadow = { ...o.textShadow, x: neg(o.textShadow.x) }
   if (o.gradient?.at)
     o.gradient = {

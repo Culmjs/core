@@ -354,7 +354,21 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   ])
 }
 
-function details({ p, attrs, cls, kids }: Build): HtmlNode {
+function details({ p, attrs, cls, kids, ctx }: Build): HtmlNode {
+  // the icon after the words (an unknown name draws nothing); `s-si` is what the details' rules turn and colour
+  const si = isObj(p.summaryIcon) ? p.summaryIcon : undefined
+  const icon = si
+    ? glyph(
+        si.name,
+        {
+          ...(typeof si.size === 'number'
+            ? { width: String(si.size), height: String(si.size) }
+            : {}),
+          class: 's-si',
+        },
+        ctx.icons,
+      )
+    : null
   return el(
     'details',
     {
@@ -372,6 +386,6 @@ function details({ p, attrs, cls, kids }: Build): HtmlNode {
           ? p.name
           : undefined,
     },
-    [el('summary', {}, [str(p.summary)]), ...kids()],
+    [el('summary', {}, [str(p.summary), icon]), ...kids()],
   )
 }

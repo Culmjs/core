@@ -64,6 +64,7 @@ import {
 } from './common.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
+import { checkSummary } from './summary.ts'
 import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
@@ -1797,7 +1798,9 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         refs,
         w.kind === 'text' && pr.level === 'code',
       )
-      if (p) say(`Its ${k} ${p.message}`, `props.${k}`, p.code)
+      // a details' summaryIcon has its own sentences (validate/summary.ts)
+      if (p && !(w.kind === 'details' && k === 'summaryIcon'))
+        say(`Its ${k} ${p.message}`, `props.${k}`, p.code)
     }
     for (const [k, f] of Object.entries(spec.props))
       if (f.required && pr[k] === undefined)
@@ -2023,6 +2026,7 @@ export function checkSettings(
     say('Its id is not a valid id for that provider.', 'props.id')
   if (w.kind === 'details' && typeof pr.summary !== 'string')
     say('Its summary is missing.', 'props.summary')
+  checkSummary(c, w, pr, say)
   if (w.kind === 'button') {
     if (
       pr.label === undefined &&

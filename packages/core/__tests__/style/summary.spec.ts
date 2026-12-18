@@ -1,0 +1,1000 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Look, Node } from '../../src/document/index.ts'
+import { KINDS } from '../../src/document/kinds.ts'
+import { WRITE_ORDER } from '../../src/document/layers.ts'
+import { compilePage, compileSurface } from '../../src/compile/index.ts'
+import { compileStyles } from '../../src/compile/styles.ts'
+import { checkStyle, hint, PROPS } from '../../src/style/decl.ts'
+import { DECL_SCHEMAS } from '../../src/style/declSchema.ts'
+import { openingPlan } from '../../src/style/openingPlan.ts'
+import { validateSite } from '../../src/validate/index.ts'
+import {
+  found,
+  n,
+  PROFILE,
+  surfaceDoc,
+  surfaceRegistry,
+} from '../surfaceKit.ts'
+import { BEFORE_MARKED, BEFORE_PLAIN } from '../summaryBefore.ts'
+import { ACCORDION, RING } from '../summaryKit.ts'
+import {
+  comp,
+  fs,
+  master,
+  own,
+  put,
+  reg,
+  using,
+  withComps,
+} from '../validate/helpers.ts'
+
+const look = {
+  id: 'l',
+  name: 'L',
+  family: 'Minimal',
+  brand: '#2244aa',
+  ink: '#111111',
+  bg: '#ffffff',
+  headingFont: 'cat:source-serif-4',
+  bodyFont: 'cat:inter',
+  corners: 6,
+  dark: 'auto',
+} as Look
+const ANSWER = (id = 'ans'): Node =>
+  n(id, 'text', { props: { level: 'p', runs: [{ text: 'Yes.' }] } })
+/** A details `d` with `style` and `props` and one answer inside. */
+const dt = (style?: unknown, props: object = {}, id = 'd'): Node =>
+  n(id, 'details', {
+    props: { summary: 'Q', ...props },
+    ...(style === undefined ? {} : { style }),
+    children: [ANSWER(`a${id}`)],
+  })
+const sheet = (mode: 'live' | 'edit', ...children: Node[]) =>
+  compileStyles(
+    { id: 'root', kind: 'free', name: 'P', slot: {}, children } as Node,
+    {
+      look,
+      mode,
+      style: { fileUrl: () => undefined, fontFamily: () => 'x' },
+    },
+  )
+/** The sheet of the nodes, without the root's own rules. */
+const rules = (...children: Node[]) =>
+  sheet('live', ...children).rules.replace(/\.c0\{[^}]*\}/g, '')
+const check = (kind: string, style: unknown) =>
+  checkStyle(kind as 'details', style)
+const refusedAt = (style: unknown, kind = 'details') =>
+  check(kind, style).problems
+const SUMMARY = { padding: 16, shadow: 'soft' }
+
+// --- the decls
+
+test('summary takes padding, radius, bg, color, underline and shadow, each in the form of its own decl, at least one', () => {
+  for (const summary of [
+    { padding: [16, 0, 16, 0] },
+    { padding: { step: 'm' } },
+    { radius: 6 },
+    { radius: { n: 50, unit: '%' } },
+    { bg: 'brand' },
+    { bg: { style: 'x' } },
+    { color: '#112233' },
+    { underline: true },
+    { underline: false },
+    { shadow: RING },
+    { shadow: 'soft' },
+    { shadow: [{ style: 'ring' }] },
+    {
+      padding: 8,
+      radius: 4,
+      bg: 'bg',
+      color: 'ink',
+      underline: true,
+      shadow: RING,
+    },
+  ])
+    assert.deepEqual(
+      refusedAt({ base: { summary } }),
+      [],
+      JSON.stringify(summary),
+    )
+  assert.equal(
+    hint('summary'),
+    '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?}, each in the form of its own decl, at least one; a details only, for example {"padding":16,"shadow":"soft"}',
+  )
+  for (const bad of [
+    {},
+    [],
+    'x',
+    1,
+    null,
+    { width: 4 },
+    { padding: 'a' },
+    { padding: 401 },
+    { radius: -1 },
+    { bg: 'red' },
+    { shadow: 'huge' },
+    { underline: 'yes' },
+    { padding: 8, extra: 1 },
+  ])
+    assert.deepEqual(
+      refusedAt({ hover: { summary: bad } }),
+      [
+        `style.hover.summary has a value that is not allowed; it takes ${hint('summary')}`,
+      ],
+      JSON.stringify(bad),
+    )
+})
+
+test('summary is in the layers base, hover, focus, open, dark, tablet, phone and a when layer; a dark state layer refuses it, as it refuses what is not paint', () => {
+  for (const layer of [
+    'base',
+    'hover',
+    'focus',
+    'open',
+    'dark',
+    'tablet',
+    'phone',
+  ])
+    assert.deepEqual(refusedAt({ [layer]: { summary: SUMMARY } }), [], layer)
+  assert.deepEqual(
+    refusedAt({
+      when: [{ state: 'tab', is: 'a', decl: { summary: SUMMARY } }],
+    }),
+    [],
+  )
+  assert.deepEqual(refusedAt({ darkHover: { summary: SUMMARY } }), [
+    'style.darkHover.summary is not allowed: a dark layer of a state changes paint only; set it in style.hover, which applies in dark too',
+  ])
+  assert.deepEqual(refusedAt({ darkFocus: { summary: SUMMARY } }), [
+    'style.darkFocus.summary is not allowed: a dark layer of a state changes paint only; set it in style.focus, which applies in dark too',
+  ])
+  // a details lists focus now, so darkFocus follows it; the layers it never had stay refused
+  assert.deepEqual(refusedAt({ pressed: { summary: SUMMARY } }), [
+    'style.pressed does not apply to details',
+  ])
+})
+
+test('markerColor is a colour, in every layer of a details including the dark state layers', () => {
+  for (const layer of [
+    'base',
+    'hover',
+    'focus',
+    'open',
+    'dark',
+    'darkHover',
+    'darkFocus',
+    'tablet',
+    'phone',
+  ])
+    for (const markerColor of ['brand', '#112233', { style: 'x' }])
+      assert.deepEqual(
+        refusedAt({ [layer]: { markerColor } }),
+        [],
+        `${layer} ${JSON.stringify(markerColor)}`,
+      )
+  assert.deepEqual(
+    refusedAt({
+      when: [{ state: 'tab', is: 'a', decl: { markerColor: 'brand' } }],
+    }),
+    [],
+  )
+  for (const bad of ['red', 3, {}, null, '#12'])
+    assert.deepEqual(
+      refusedAt({ base: { markerColor: bad } }),
+      [
+        `style.base.markerColor has a value that is not allowed; it takes ${hint('markerColor')}`,
+      ],
+      JSON.stringify(bad),
+    )
+  assert.equal(
+    hint('markerColor'),
+    'one of brand, ink, bg, muted, line, accent, on-accent, deep, on-deep, accentSoft, a "#rrggbb" or "#rrggbbaa", or {"style":"<site colour id>"}, for example "brand"',
+  )
+})
+
+test('summary and markerColor belong to a details alone; every other kind says so, and outline reaches a details in the focus layers only', () => {
+  for (const kind of [
+    'box',
+    'row',
+    'column',
+    'text',
+    'button',
+    'field',
+    'menu',
+    'list',
+  ])
+    for (const key of ['summary', 'markerColor'])
+      assert.deepEqual(
+        refusedAt(
+          { base: { [key]: key === 'summary' ? SUMMARY : 'brand' } },
+          kind,
+        ),
+        [`style.base.${key} does not apply to ${kind}`],
+        `${kind} ${key}`,
+      )
+  assert.deepEqual(refusedAt({ focus: { outline: { color: 'brand' } } }), [])
+  assert.deepEqual(refusedAt({ darkFocus: { outline: 'none' } }), [])
+  assert.deepEqual(refusedAt({ base: { outline: 'none' } }), [
+    'style.base.outline does not belong in this layer: an outline is the focus mark, so set it in style.focus (or style.darkFocus for the dark scheme)',
+  ])
+  assert.deepEqual(KINDS.details.states, ['open', 'focus'])
+})
+
+test('a site shadow named in a summary is a shadow the site must have, not a colour', () => {
+  const style = { base: { summary: { shadow: { style: 'ring' } } } }
+  const siteStyles = {
+    colors: [{ id: 'ring', name: 'Ring', value: '#3b82f6' as const }],
+    shadows: [],
+  }
+  assert.deepEqual(checkStyle('details', style, siteStyles).problems, [
+    'style.base uses a shadow style "ring" the site does not have',
+  ])
+  assert.deepEqual(
+    checkStyle('details', style, {
+      colors: [],
+      shadows: [{ id: 'ring', name: 'Ring', value: RING } as never],
+    }).problems,
+    [],
+  )
+})
+
+test('the authoring schema holds summary and markerColor and agrees with the check', () => {
+  assert.ok(PROPS.summary && PROPS.markerColor)
+  assert.equal(DECL_SCHEMAS.markerColor, DECL_SCHEMAS.color)
+  const s = DECL_SCHEMAS.summary as {
+    minProperties: number
+    additionalProperties: boolean
+    properties: Record<string, unknown>
+  }
+  assert.equal(s.minProperties, 1)
+  assert.equal(s.additionalProperties, false)
+  assert.deepEqual(Object.keys(s.properties), [
+    'padding',
+    'radius',
+    'bg',
+    'color',
+    'underline',
+    'shadow',
+  ])
+  assert.deepEqual(s.properties.padding, DECL_SCHEMAS.padding)
+  assert.deepEqual(s.properties.radius, DECL_SCHEMAS.radius)
+  assert.deepEqual(s.properties.shadow, DECL_SCHEMAS.shadow)
+  assert.deepEqual(s.properties.underline, DECL_SCHEMAS.underline)
+})
+
+// --- what compiles
+
+test('a details with none of the new names compiles byte for byte as it did before', () => {
+  const ans = (id: string) => ANSWER(id)
+  const d = (id: string, props: object, style?: object): Node => ({
+    ...n(id, 'details', {
+      props: { summary: `Q ${id}`, ...props },
+      ...(style ? { style } : {}),
+      children: [ans(`a${id}`)],
+    }),
+    slot: fs(),
+  })
+  const page = (r: ReturnType<typeof compilePage>) => {
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return {
+      html: r.html.match(/<main.*<\/main>/s)![0],
+      css: r.css.slice(r.css.indexOf('.c')),
+    }
+  }
+  const opts = { registry: reg, mode: 'live' as const }
+  assert.deepEqual(
+    page(compilePage(put(d('d1', {})), 'home', opts)),
+    BEFORE_PLAIN,
+  )
+  assert.deepEqual(
+    page(
+      compilePage(
+        put(
+          d(
+            'd1',
+            { marker: 'chevron', markerMs: 200, foldOn: 'phone' },
+            {
+              hover: { bg: 'bg' },
+              open: { bg: 'ink', color: 'bg' },
+              dark: { bg: 'ink' },
+              base: {
+                padding: 8,
+                transition: {
+                  what: 'all',
+                  ms: 200,
+                  ease: 'smooth',
+                  opening: true,
+                },
+              },
+            },
+          ),
+          d('d2', { marker: 'plus', markerMs: 100 }),
+          d('d3', { marker: 'chevron-end' }),
+          d('d4', { marker: 'none' }, { phone: { padding: 4 } }),
+        ),
+        'home',
+        opts,
+      ),
+    ),
+    BEFORE_MARKED,
+  )
+})
+
+const ICON = {
+  name: 'chevron-down',
+  size: 16,
+  color: 'muted',
+  turn: true,
+}
+const SVG16 =
+  '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="s-si"><path d="m6 9 6 6 6-6"/></svg>'
+const live = (doc: unknown, mode: 'live' | 'edit' | 'measure' = 'live') => {
+  const r = compilePage(doc as never, 'home', { registry: reg, mode })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r
+}
+const inPage = (d: Node) => put({ ...d, slot: fs() })
+
+test('the summary icon is an svg after the words, with its size, and nothing else changes in the summary', () => {
+  const html = (props: object) =>
+    live(inPage(dt(undefined, props))).html.match(/<summary>.*<\/summary>/)![0]
+  assert.equal(html({ summaryIcon: ICON }), `<summary>Q${SVG16}</summary>`)
+  // no size: the glyph's own 1em
+  assert.equal(
+    html({ summaryIcon: { name: 'chevron-down' } }),
+    '<summary>Q<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="s-si"><path d="m6 9 6 6 6-6"/></svg></summary>',
+  )
+  // a name no table holds draws nothing, as an icon block does
+  assert.equal(
+    html({ summaryIcon: { name: 'no-such-icon' } }),
+    '<summary>Q</summary>',
+  )
+  assert.equal(html({}), '<summary>Q</summary>')
+})
+
+test('the accordion trigger compiles to the summary rules of each layer, each right after the layer’s own rule', () => {
+  const d = dt(
+    {
+      base: { bg: 'bg', summary: { padding: [16, 0, 16, 0], radius: 6 } },
+      hover: { bg: 'line', summary: { underline: true } },
+      focus: { bg: 'accent', outline: 'none', summary: { shadow: RING } },
+      open: { color: 'ink', summary: { color: 'brand' } },
+      dark: { bg: 'ink', summary: { bg: 'ink' } },
+      darkFocus: { outline: 'none', bg: 'deep' },
+      tablet: { summary: { padding: 12 } },
+      phone: { summary: { padding: 8 } },
+      when: [{ state: 'a', is: 'b', decl: { summary: { color: 'brand' } } }],
+    },
+    { marker: 'none', markerMs: 200, summaryIcon: ICON },
+  )
+  const css = rules(d)
+  assert.equal(
+    css,
+    [
+      '.c1{background-color:var(--s-bg)}',
+      '.c1>summary{padding:16px 0px;border-radius:6px}',
+      '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}',
+      '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms}.c1[open]>summary>.s-si{transform:rotate(180deg)}',
+      // hover: the item's own keys keep the whole item, the summary's follow the summary
+      '.c1:where(:hover){background-color:var(--s-line)}',
+      '.c1>summary:where(:hover){text-decoration:underline}',
+      // focus: the item's keys while the summary has focus, the outline and the ring on the summary
+      '.c1:where(:has(>summary:focus-visible)){background-color:var(--s-accent,var(--s-brand))}',
+      '.c1>summary:where(:focus-visible){outline:none;box-shadow:0px 0px 0px 3px var(--s-brand)}',
+      '.c1:where([open], :popover-open){color:var(--s-ink)}',
+      '.c1:where([open], :popover-open)>summary{color:var(--s-brand)}',
+      ':where(.s-site.s-scheme-dark) .c1{background-color:var(--s-ink)}',
+      ':where(.s-site.s-scheme-dark) .c1>summary{background-color:var(--s-ink)}',
+      '@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c1{background-color:var(--s-ink)}:where(.s-site.s-scheme-auto) .c1>summary{background-color:var(--s-ink)}}',
+      ':where(.s-site.s-scheme-dark) .c1:where(:has(>summary:focus-visible)){background-color:var(--s-deep,var(--s-ink))}',
+      ':where(.s-site.s-scheme-dark) .c1>summary:where(:focus-visible){outline:none}',
+      '@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c1:where(:has(>summary:focus-visible)){background-color:var(--s-deep,var(--s-ink))}:where(.s-site.s-scheme-auto) .c1>summary:where(:focus-visible){outline:none}}',
+      ':where([data-s-a="b"]) .c1>summary,.c1:where([data-s-a="b"])>summary{color:var(--s-brand)}',
+      '@media (max-width: 1024px){:where(.s-site--live) .c1>summary{padding:12px}}',
+      '@media (max-width: 600px){:where(.s-site--live) .c1>summary{padding:8px}}',
+      '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+    ].join(''),
+  )
+  // the order is the cascade: WRITE_ORDER, with the summary after its layer
+  const at = (s: string) => css.indexOf(s)
+  const order = [
+    '.c1>summary{padding',
+    '.c1:where(:hover)',
+    '.c1>summary:where(:hover)',
+    '.c1:where(:has(',
+    '.c1>summary:where(:focus-visible)',
+    '.c1:where([open], :popover-open){',
+    '.c1:where([open], :popover-open)>summary',
+    '.s-scheme-dark) .c1{',
+    '.s-scheme-dark) .c1>summary{',
+    '.s-scheme-dark) .c1:where(:has(',
+    'data-s-a',
+    '1024px',
+    '600px',
+  ]
+  assert.deepEqual(
+    order.map(at),
+    order.map(at).toSorted((a, b) => a - b),
+  )
+  assert.ok(order.every(s => at(s) >= 0))
+  assert.deepEqual(
+    WRITE_ORDER.filter(l =>
+      [
+        'base',
+        'hover',
+        'focus',
+        'open',
+        'dark',
+        'darkFocus',
+        'when',
+        'tablet',
+        'phone',
+      ].includes(l),
+    ),
+    [
+      'base',
+      'hover',
+      'focus',
+      'open',
+      'dark',
+      'darkFocus',
+      'when',
+      'tablet',
+      'phone',
+    ],
+  )
+})
+
+test('hover on a details keeps the whole item: only the summary decl follows the summary', () => {
+  assert.equal(
+    rules(dt({ hover: { bg: 'line', summary: { underline: true } } })),
+    '.c1:where(:hover){background-color:var(--s-line)}.c1>summary:where(:hover){text-decoration:underline}',
+  )
+  // a hover with no summary decl is as it was
+  assert.equal(
+    rules(dt({ hover: { bg: 'line' } })),
+    '.c1:where(:hover){background-color:var(--s-line)}',
+  )
+})
+
+test('a summary decl alone still gets a class; the editor writes the same rules, and an edit page’s width layers reach the summary too', () => {
+  const d = dt({
+    base: { summary: { padding: 8 } },
+    tablet: { summary: { padding: 6 } },
+    phone: { summary: { padding: 4 } },
+  })
+  assert.equal(
+    rules(d),
+    '.c1>summary{padding:8px}@media (max-width: 1024px){:where(.s-site--live) .c1>summary{padding:6px}}@media (max-width: 600px){:where(.s-site--live) .c1>summary{padding:4px}}',
+  )
+  const edit = sheet('edit', d).rules.replace(/\.c0\{[^}]*\}/g, '')
+  assert.equal(
+    edit,
+    '.c1>summary{padding:8px}@media (max-width: 1024px){:where(.s-site--live) .c1>summary{padding:6px}}@media (max-width: 600px){:where(.s-site--live) .c1>summary{padding:4px}}:where(.s-site--tablet, .s-site--phone) .c1>summary{padding:6px}:where(.s-site--phone) .c1>summary{padding:4px}',
+  )
+})
+
+test('the icon’s turn is a transition only when markerMs asks for one; without it the icon still turns, at once', () => {
+  assert.equal(
+    rules(
+      dt(undefined, {
+        marker: 'none',
+        summaryIcon: { name: 'plus', turn: true },
+      }),
+    ),
+    '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary>.s-si{flex:none}.c1[open]>summary>.s-si{transform:rotate(180deg)}',
+  )
+  // no turn: the icon stays as it is drawn, whatever markerMs is
+  assert.equal(
+    rules(dt(undefined, { markerMs: 200, summaryIcon: { name: 'plus' } })),
+    '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary>.s-si{flex:none}',
+  )
+  // a page that has a transition carries the reduced-motion rule that stops the turn
+  assert.ok(
+    live(
+      inPage(dt(undefined, { markerMs: 200, summaryIcon: ICON })),
+    ).css.includes(
+      '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+    ),
+  )
+})
+
+test('markerColor writes --s-mc where a layer sets it, and each marker reads it in place of its own colour', () => {
+  const mc = { base: { markerColor: 'brand' }, hover: { markerColor: 'ink' } }
+  const one = (props: object, style: object = mc) => rules(dt(style, props))
+  // the drawn chevron's border, the plus's colour, the end marker's colour and the native marker
+  assert.equal(
+    one({ marker: 'chevron', markerMs: 200 }),
+    '.c1{--s-mc:var(--s-brand)}.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid var(--s-mc,currentColor);border-width:0 2px 2px 0;transform:rotate(45deg);transition-property:transform;transition-duration:200ms}.c1[open]>summary::after{transform:rotate(225deg)}.c1:where(:hover){--s-mc:var(--s-ink)}@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+  )
+  assert.equal(
+    one({ marker: 'plus' }),
+    '.c1{--s-mc:var(--s-brand)}.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary::after{content:"+";flex:none;color:var(--s-mc,currentColor);font-weight:300;font-size:1.4em;line-height:1}.c1[open]>summary::after{transform:rotate(45deg)}.c1:where(:hover){--s-mc:var(--s-ink)}',
+  )
+  assert.equal(
+    one({ marker: 'chevron-end' }),
+    '.c1{--s-mc:var(--s-brand)}.c1.s-mk-end>summary::after{color:var(--s-mc,var(--s-brand))}.c1:where(:hover){--s-mc:var(--s-ink)}',
+  )
+  for (const props of [{}, { marker: 'default' }])
+    assert.equal(
+      one(props),
+      '.c1{--s-mc:var(--s-brand)}.c1>summary::marker{color:var(--s-mc,currentColor)}.c1:where(:hover){--s-mc:var(--s-ink)}',
+    )
+  // markerColor only in the dark layers reaches the marker too, in both dark paths
+  assert.equal(
+    one(
+      {},
+      {
+        darkHover: { markerColor: 'ink' },
+        darkFocus: { markerColor: 'brand' },
+      },
+    ),
+    '.c1>summary::marker{color:var(--s-mc,currentColor)}:where(.s-site.s-scheme-dark) .c1:where(:hover){--s-mc:var(--s-ink)}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c1:where(:hover){--s-mc:var(--s-ink)}}:where(.s-site.s-scheme-dark) .c1:where(:has(>summary:focus-visible)){--s-mc:var(--s-brand)}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c1:where(:has(>summary:focus-visible)){--s-mc:var(--s-brand)}}',
+  )
+  // the marker none and a page with no markerColor write nothing of it
+  assert.ok(!rules(dt(undefined, { marker: 'chevron' })).includes('--s-mc'))
+})
+
+test('a details with an opening, a summary icon that turns, a summary decl and a markerColor writes every rule, none displacing another', () => {
+  const d = dt(
+    {
+      base: {
+        padding: 8,
+        summary: { padding: [16, 0, 16, 0] },
+        markerColor: 'brand',
+        transition: { what: 'all', ms: 200, ease: 'smooth', opening: true },
+      },
+      hover: { summary: { underline: true } },
+    },
+    { marker: 'chevron', markerMs: 200, summaryIcon: ICON },
+  )
+  const css = rules(d)
+  for (const part of [
+    '.c1{padding:8px;--s-mc:var(--s-brand);transition-property:all;',
+    '.c1>summary{padding:16px 0px}',
+    '.c1>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid var(--s-mc,currentColor)',
+    '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms}',
+    '.c1[open]>summary>.s-si{transform:rotate(180deg)}',
+    '.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;',
+    '.c1>summary:where(:hover){text-decoration:underline}',
+  ])
+    assert.ok(css.includes(part), `${part}\n${css}`)
+  // every rule once
+  for (const part of [
+    '.c1>summary>.s-si{flex:none',
+    '.c1[open]>summary>.s-si{',
+    '.c1>summary{padding:16px 0px}',
+  ])
+    assert.equal(css.split(part).length, 2, part)
+  // the plan of the opening reads only what is written on the item: the summary decl is not restated in a starting rule
+  const plan = openingPlan(
+    'details',
+    {},
+    {
+      base: {
+        hidden: true,
+        summary: { padding: 4 },
+        bg: 'bg',
+        transition: { what: 'all', ms: 1, ease: 'smooth', opening: true },
+      },
+      when: [
+        {
+          state: 'e',
+          is: 'on',
+          decl: { hidden: false, summary: { padding: 8 }, bg: 'ink' },
+        },
+      ],
+    },
+    KINDS.details.styles,
+    false,
+  )
+  assert.ok(plan.plays)
+  assert.deepEqual(plan.plays && plan.looks.map(l => l.keys), [['bg']])
+})
+
+test('a details shown by a state that changes only its summary still slides and writes no starting rule', () => {
+  const style = {
+    base: {
+      hidden: true,
+      summary: { padding: 4 },
+      transition: { what: 'opacity', ms: 200, ease: 'smooth', opening: true },
+    },
+    when: [
+      {
+        state: 'e',
+        is: 'on',
+        decl: { hidden: false, summary: { padding: 8 } },
+      },
+    ],
+  }
+  const plan = openingPlan(
+    'details',
+    {},
+    style as never,
+    KINDS.details.styles,
+    false,
+  )
+  assert.deepEqual(plan, { plays: true, layer: false, looks: [] })
+  const css = rules({
+    ...dt(style),
+    state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+  } as Node)
+  assert.ok(
+    css.includes('.c1::details-content{display:flow-root;height:0;'),
+    css,
+  )
+  assert.ok(!css.includes('@starting-style'), css)
+  assert.ok(css.includes('.c1>summary{padding:4px}'), css)
+  assert.ok(css.includes('[data-s-e="on"]'), css)
+})
+
+// --- validation of the icon and the marker colour
+
+const said = (doc: unknown, r = reg) =>
+  validateSite(doc as never, r).map(p => [p.nodeId, p.path, p.message])
+const ICON_SHAPE =
+  'Its summaryIcon is not an icon name with an optional size, colour and turn.'
+const ICON_NAME = 'Its summary icon is not an icon core or the site has.'
+const NO_MARKER =
+  'Its markerColor has no marker to paint: set a marker, or remove markerColor.'
+
+test('summaryIcon is { name, size?, color?, turn? }: each bad form is refused at props.summaryIcon, a name that fits no icon at its name', () => {
+  const at = (summaryIcon: unknown) =>
+    said(inPage(dt(undefined, { summaryIcon })))
+  for (const ok of [
+    ICON,
+    { name: 'chevron-down' },
+    { name: 'lucide:chevron-down', size: 8 },
+    { name: 'x', size: 64, turn: true },
+    { name: 'x', color: '#112233' },
+  ])
+    assert.deepEqual(at(ok), [], JSON.stringify(ok))
+  // a site colour the site has
+  assert.deepEqual(
+    said({
+      ...inPage(
+        dt(undefined, {
+          summaryIcon: { name: 'x', color: { style: 'accent' } },
+        }),
+      ),
+      styles: own(),
+    }),
+    [],
+  )
+  for (const bad of [
+    'chevron-down',
+    7,
+    true,
+    null,
+    [],
+    { name: 'x', extra: 1 },
+    { name: 'x', size: 7 },
+    { name: 'x', size: 65 },
+    { name: 'x', size: '16' },
+    { name: 'x', size: NaN },
+    { name: 'x', turn: false },
+    { name: 'x', turn: 'yes' },
+    { name: 'x', color: 'red' },
+    { name: 'x', color: { style: 'no-such' } },
+    { name: 'x', color: 3 },
+  ])
+    assert.deepEqual(
+      at(bad),
+      [['d', 'props.summaryIcon', ICON_SHAPE]],
+      JSON.stringify(bad),
+    )
+  for (const bad of [
+    {},
+    { name: 3 },
+    { name: '' },
+    { name: 'Chevron' },
+    { name: 'a b' },
+    { name: 'a:' },
+    { name: 'a:b:c' },
+    { size: 16 },
+  ])
+    assert.deepEqual(
+      at(bad),
+      [['d', 'props.summaryIcon.name', ICON_NAME]],
+      JSON.stringify(bad),
+    )
+  // summaryIcon belongs to a details
+  assert.deepEqual(
+    said(inPage(n('b', 'box', { props: { summaryIcon: ICON } }))).map(
+      p => p[1],
+    ),
+    ['props.summaryIcon'],
+  )
+})
+
+test('a markerColor beside marker none is refused at the layer that sets it, in any layer; with any other marker it is accepted', () => {
+  const style = {
+    base: { markerColor: 'brand' },
+    hover: { markerColor: 'ink' },
+    darkFocus: { markerColor: 'ink' },
+    when: [{ state: 'e', is: 'on', decl: { markerColor: 'ink' } }],
+  }
+  const doc = (props: object) =>
+    inPage({
+      ...dt(style, props),
+      state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+    } as Node)
+  assert.deepEqual(said(doc({ marker: 'none' })), [
+    ['d', 'style.base.markerColor', NO_MARKER],
+    ['d', 'style.hover.markerColor', NO_MARKER],
+    ['d', 'style.darkFocus.markerColor', NO_MARKER],
+    ['d', 'style.when[0].decl.markerColor', NO_MARKER],
+  ])
+  assert.deepEqual(said(doc({})), [])
+  for (const marker of ['default', 'chevron', 'plus', 'chevron-end'])
+    assert.deepEqual(said(doc({ marker })), [], marker)
+})
+
+// --- the focus mark of a details
+
+const NONE = { outline: 'none' }
+const ZERO = [{ x: 0, y: 0, blur: 0, spread: 0, color: 'brand' }]
+const trigger = (more: object = {}) => ({
+  focus: { ...NONE, summary: { shadow: RING } },
+  hover: { summary: { underline: true } },
+  open: { summary: { color: 'ink' } },
+  ...more,
+})
+const marks = (style: unknown) => said(inPage(dt(style, { marker: 'none' })))
+const NO_RING =
+  'Its style.focus.outline removes the focus outline and leaves keyboard focus with no mark; give style.focus.summary a shadow that draws, or keep the outline.'
+const OWN_RING =
+  'Its style.focus.outline removes the focus outline and leaves keyboard focus with no mark; a shadow or a border on the details itself is not a mark, so the ring must be on the summary: give style.focus.summary a shadow that draws, or keep the outline.'
+
+test('the accordion trigger passes: the outline is removed and the summary draws the ring; an open layer that leaves the shadow alone takes nothing', () => {
+  assert.deepEqual(marks(trigger()), [])
+  assert.deepEqual(marks(ACCORDION.style), [])
+  // a named shadow and a list of layers draw as well
+  for (const shadow of [
+    'soft',
+    [RING[0], { x: 0, y: 1, blur: 2, spread: 0, color: '#0000000d' }],
+  ])
+    assert.deepEqual(
+      marks({ focus: { ...NONE, summary: { shadow } } }),
+      [],
+      JSON.stringify(shadow),
+    )
+  assert.deepEqual(marks(trigger({ dark: { summary: { bg: 'ink' } } })), [])
+  assert.deepEqual(marks(trigger({ darkFocus: { outline: 'none' } })), [])
+  // an outline that is kept needs no ring
+  assert.deepEqual(marks({ focus: { outline: { color: 'brand' } } }), [])
+  assert.deepEqual(marks({ hover: { summary: { underline: true } } }), [])
+})
+
+test('an outline removed with no ring on the summary is refused at style.focus.outline, and the sentence says where the ring goes', () => {
+  assert.deepEqual(marks({ focus: NONE }), [
+    ['d', 'style.focus.outline', NO_RING],
+  ])
+  assert.deepEqual(
+    marks({ focus: { ...NONE, summary: { underline: true } } }),
+    [['d', 'style.focus.outline', NO_RING]],
+  )
+  // the dark scheme: removed only there, the light focus layer has none to show
+  assert.deepEqual(marks({ darkFocus: NONE }), [
+    [
+      'd',
+      'style.darkFocus.outline',
+      'Its style.darkFocus.outline removes the focus outline and leaves keyboard focus with no mark in the dark scheme; give style.focus.summary a shadow that draws, or keep the outline.',
+    ],
+  ])
+  // ...and a ring in the light focus layer is a mark in dark too
+  assert.deepEqual(
+    marks({ focus: { summary: { shadow: RING } }, darkFocus: NONE }),
+    [],
+  )
+})
+
+test('a ring that draws nothing is refused at style.focus.summary.shadow', () => {
+  const sentence =
+    'Its style.focus.summary.shadow draws no focus ring, and the focus outline is removed; give style.focus.summary a shadow that draws, or keep the outline.'
+  for (const shadow of [
+    ZERO,
+    [{ ...RING[0], spread: -3 }],
+    [{ ...RING[0], color: '#3b82f600' }],
+    [ZERO[0], { ...RING[0], color: '#00000000' }],
+  ])
+    assert.deepEqual(
+      marks({ focus: { ...NONE, summary: { shadow } } }),
+      [['d', 'style.focus.summary.shadow', sentence]],
+      JSON.stringify(shadow),
+    )
+})
+
+test('the details’ own shadow, border or surface in focus is drawn but is no mark: refused at style.focus.outline, with the sentence that says the ring goes on the summary', () => {
+  for (const own of [
+    { shadow: RING },
+    { border: { width: 2, color: 'brand' } },
+    { borderBottom: { width: 1, color: 'brand' } },
+    { surface: 'button' },
+    { shadow: 'soft', borderColor: 'brand' },
+  ])
+    assert.deepEqual(
+      marks({ focus: { ...NONE, ...own } }),
+      [['d', 'style.focus.outline', OWN_RING]],
+      JSON.stringify(own),
+    )
+  // it still compiles and is drawn
+  assert.ok(
+    rules(dt({ focus: { ...NONE, shadow: RING } })).includes(
+      '.c1:where(:has(>summary:focus-visible)){box-shadow:0px 0px 0px 3px var(--s-brand)}',
+    ),
+  )
+  // beside a summary ring the own ring is just drawn
+  assert.deepEqual(
+    marks({ focus: { ...NONE, shadow: RING, summary: { shadow: RING } } }),
+    [],
+  )
+})
+
+test('a layer written after focus that sets summary.shadow takes the ring: open, dark, a width layer and a when decl, each refused where it sets it', () => {
+  const taken = (layer: string, where: string, extra = '') =>
+    `Its ${layer}.summary.shadow replaces the focus ring ${where}, and the focus outline is removed, so keyboard focus has no mark there; the ring is style.focus.summary.shadow, so remove shadow from ${layer}.summary${extra}, or keep the outline.`
+  const a = (layer: string, where: string, extra = '') => [
+    ['d', `${layer}.summary.shadow`, taken(layer, where, extra)],
+  ]
+  assert.deepEqual(
+    marks(trigger({ open: { summary: { shadow: 'soft' } } })),
+    a('style.open', 'when open'),
+  )
+  assert.deepEqual(
+    marks(trigger({ dark: { summary: { shadow: 'soft' } } })),
+    a(
+      'style.dark',
+      'in the dark scheme',
+      ' (a ring in a site colour already has its dark value)',
+    ),
+  )
+  assert.deepEqual(
+    marks(trigger({ tablet: { summary: { shadow: 'soft' } } })),
+    a('style.tablet', 'on a tablet'),
+  )
+  assert.deepEqual(
+    marks(trigger({ phone: { summary: { shadow: 'soft' } } })),
+    a('style.phone', 'on a phone'),
+  )
+  const doc = inPage({
+    ...dt(
+      trigger({
+        when: [{ state: 'e', is: 'on', decl: { summary: { shadow: 'soft' } } }],
+      }),
+      { marker: 'none' },
+    ),
+    state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+  } as Node)
+  assert.deepEqual(
+    said(doc),
+    a('style.when[0].decl', 'in a state a `when` rule sets'),
+  )
+  // layers before focus, and the details' own shadow in any layer, take nothing
+  assert.deepEqual(
+    marks(
+      trigger({
+        base: { summary: { shadow: 'soft' } },
+        hover: { summary: { shadow: 'soft' } },
+      }),
+    ),
+    [],
+  )
+  assert.deepEqual(
+    marks(
+      trigger({
+        open: { shadow: 'soft', border: { width: 1, color: 'ink' } },
+        dark: { shadow: 'soft' },
+        phone: { surface: 'card' },
+      }),
+    ),
+    [],
+  )
+  // the sentence for dark never sends the author to darkFocus, which has no summary
+  for (const m of marks(trigger({ dark: { summary: { shadow: 'soft' } } })))
+    assert.ok(!String(m[2]).includes('darkFocus'), String(m[2]))
+})
+
+test('the dark scheme of a details: darkFocus holds the outline only, so a dark summary ring is removed, not set again', () => {
+  // a dark ring that is replaced, and one that is kept alone
+  assert.deepEqual(
+    marks({
+      focus: { ...NONE, summary: { shadow: RING } },
+      dark: { summary: { bg: 'ink', color: 'bg' } },
+    }),
+    [],
+  )
+  assert.deepEqual(
+    check('details', { darkFocus: { summary: { shadow: RING } } }).problems,
+    [
+      'style.darkFocus.summary is not allowed: a dark layer of a state changes paint only; set it in style.focus, which applies in dark too',
+    ],
+  )
+})
+
+test('a details that is a part of a component is judged as it is used: an override that takes the ring is refused at the instance', () => {
+  const card = (style: object, extra: object = {}) =>
+    comp(
+      'card',
+      master([{ ...dt(style, { marker: 'none' }, 'go'), slot: {} } as Node]),
+      {
+        props: [
+          { key: 'look', label: 'Look', type: 'choice', options: ['a', 'b'] },
+        ],
+        ...extra,
+      },
+    )
+  const used = (c: ReturnType<typeof card>, inst: object = {}) =>
+    validateSite(withComps([using(inst)], c), reg).map(p => [p.nodeId, p.path])
+  assert.deepEqual(used(card(trigger())), [])
+  assert.deepEqual(
+    used(card(trigger()), {
+      overrides: { go: { style: { open: { summary: { shadow: 'soft' } } } } },
+    }),
+    [['i1', 'parts.go.style.open.summary.shadow']],
+  )
+  assert.deepEqual(
+    used(card(trigger()), {
+      overrides: { go: { style: { dark: { summary: { shadow: 'soft' } } } } },
+    }),
+    [['i1', 'parts.go.style.dark.summary.shadow']],
+  )
+  // a ring the override draws as nothing
+  assert.deepEqual(
+    used(card(trigger()), {
+      overrides: { go: { style: { focus: { summary: { shadow: ZERO } } } } },
+    }),
+    [['i1', 'parts.go.style.focus.summary.shadow']],
+  )
+  // an override that adds the outline removal to a master with no ring is refused at the use
+  assert.deepEqual(
+    used(card({ hover: { bg: 'line' } }), {
+      overrides: { go: { style: { focus: NONE } } },
+    }),
+    [['i1', 'parts.go.style.focus.outline']],
+  )
+  // the master alone is judged in its own tree
+  assert.ok(
+    validateSite(withComps([], card({ focus: NONE })), reg).some(
+      p => p.path === 'style.focus.outline',
+    ),
+  )
+})
+
+// --- a surface
+
+test('a surface takes the details as a site does: the icon, the summary rules and the focus layer validate and compile there', () => {
+  const doc = surfaceDoc(n('col', 'column', { children: [ACCORDION] }))
+  assert.deepEqual(found(doc), [])
+  const r = compileSurface(doc, {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+    links: { page: s => s, file: () => '' },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  for (const part of [
+    '>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms}',
+    '>summary:where(:hover){text-decoration:underline}',
+    '>summary:where(:focus-visible){outline:none;box-shadow:0px 0px 0px 3px var(--s-brand)}',
+    '[open], :popover-open)>summary{color:var(--s-ink)}',
+  ])
+    assert.ok(r.css.includes(part), `${part}\n${r.css}`)
+  const tree = JSON.stringify(r.tree)
+  assert.ok(tree.includes('"class":"s-si"'), tree)
+  assert.ok(tree.includes('m6 9 6 6 6-6'), tree)
+  // the same refusals as a site: a ring-less outline is judged the same way
+  const bad = surfaceDoc(
+    n('col', 'column', {
+      children: [{ ...ACCORDION, style: { focus: NONE } }],
+    }),
+  )
+  assert.deepEqual(
+    validateSite(bad, surfaceRegistry(), PROFILE).map(p => [
+      p.nodeId,
+      p.path,
+      p.message,
+    ]),
+    [['acc', 'style.focus.outline', NO_RING]],
+  )
+})

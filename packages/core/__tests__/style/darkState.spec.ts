@@ -70,13 +70,13 @@ test('darkHover is a layer of every kind, darkFocus of the kinds that take focus
       [],
       kind,
     )
-  for (const kind of ['button', 'icon', 'field'])
+  for (const kind of ['button', 'icon', 'field', 'details'])
     assert.deepEqual(
       check(kind, { darkFocus: { bg: 'ink' } }).problems,
       [],
       kind,
     )
-  for (const kind of ['box', 'column', 'text', 'image', 'menu', 'details']) {
+  for (const kind of ['box', 'column', 'text', 'image', 'menu']) {
     assert.deepEqual(check(kind, { focus: { opacity: 0.5 } }).problems, [
       `style.focus does not apply to ${kind}`,
     ])

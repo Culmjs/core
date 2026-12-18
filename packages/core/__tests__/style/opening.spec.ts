@@ -311,9 +311,7 @@ test('opening in any layer but base is refused at that layer, and darkHover and 
       at('details', { summary: 'Q' }, { base: {}, [layer]: t }).filter(x =>
         String(x[1]).startsWith('style'),
       ),
-      layer === 'focus'
-        ? [['x', 'style.focus', 'Its style.focus does not apply to details.']]
-        : [['x', `style.${layer}.transition`, SAY]],
+      [['x', `style.${layer}.transition`, SAY]],
       layer,
     )
   // a when layer is a layer too
@@ -1529,7 +1527,8 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
   }
   for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[])
     for (const key of KINDS[kind].styles) {
-      if (['hidden', 'z', 'transition'].includes(key)) continue
+      // a details' `summary` is written on its summary, which no starting rule of the item restates: its own test is below
+      if (['hidden', 'z', 'transition', 'summary'].includes(key)) continue
       const ex = (PROPS[key] as { example: unknown }).example
       check(kind, {}, key, ex, ex)
       // a switch: off in base, on in the open look

@@ -177,6 +177,22 @@ export const DECL_SCHEMAS = {
     oneOf(['none']),
     obj({ color, width: num(1, 64), offset: num(-100, 100) }, ['color']),
   ),
+  summary: some({
+    padding: spaceBox(0, 400),
+    radius: any(
+      ...box4(999),
+      obj({ n: any(...box4(100)), unit: { const: '%' } }),
+    ),
+    bg: color,
+    color,
+    underline: bool,
+    shadow: any(
+      oneOf(Object.keys(SHADOWS)),
+      shadowLayer,
+      list(shadowLayer, 1, 4),
+    ),
+  }),
+  markerColor: color,
   // A whole number or a step is only bounded here (also weight, order, z, textStroke.width and the like): `check` takes a
   // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.
   opacity: num(0, 1),

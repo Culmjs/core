@@ -157,8 +157,8 @@ test('an outline belongs in the focus layer or the darkFocus layer, and any othe
   )
 })
 
-test('outline applies to a button, an icon and a field, and to no other kind', () => {
-  for (const kind of ['button', 'icon', 'field'])
+test('outline applies to a button, an icon, a field and a details, and to no other kind', () => {
+  for (const kind of ['button', 'icon', 'field', 'details'])
     assert.deepEqual(
       check(kind, { focus: { outline: BRAND } }).problems,
       [],
@@ -175,7 +175,6 @@ test('outline applies to a button, an icon and a field, and to no other kind', (
     'image',
     'divider',
     'menu',
-    'details',
     'video',
     'shape',
     'form',
