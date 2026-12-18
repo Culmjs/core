@@ -700,7 +700,7 @@ export const PROPS = {
         .filter(Boolean)
         .join(';'),
   },
-  // Written on the control by compile/styles.ts: the browser's own box is dropped, and the control's paint draws it.
+  // Written on the control by compile/styles.ts: the browser's own box (on a select, its arrow) is dropped, and the control's paint draws it.
   appearance: {
     forms: '"none"',
     example: 'none',

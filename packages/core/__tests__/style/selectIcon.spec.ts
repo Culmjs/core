@@ -181,6 +181,14 @@ test("mark is the colour and size of a select's icon: allowed in every layer a t
   assert.deepEqual(said(SELECT, { focus: { mark: { color: 'ink' } } }), [
     ['style.focus.mark', NEEDS],
   ])
+  // a select has no checked state, so a checked mark would be written and never match
+  const NO_CHECKED =
+    'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
+  for (const props of [{ ...SELECT, icon: 'chevron-down' }, SELECT])
+    assert.deepEqual(
+      said(props, { base: NONE, checked: { mark: { color: 'ink' } } }),
+      [['style.checked.mark', NO_CHECKED]],
+    )
   // a text field says what mark is for
   assert.deepEqual(said({}, { base: { mark: { size: 9 } } }), [
     [

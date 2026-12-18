@@ -1519,6 +1519,8 @@ const TICK_MARK =
   'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
 const SELECT_MARK =
   'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+const SELECT_CHECKED_MARK =
+  'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
 /** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio or a switch; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox or radio takes a mark only when `appearance` is `none`: the browser's own box draws no mark. */
 function checkTickStyle(
   style: unknown,
@@ -1553,7 +1555,9 @@ function checkTickStyle(
     for (const k of ['appearance', 'mark'])
       if (d[k] !== undefined) {
         if (pick) {
-          if (k === 'mark' && p.icon === undefined)
+          if (k === 'mark' && at === 'style.checked')
+            say(SELECT_CHECKED_MARK, `${at}.mark`)
+          else if (k === 'mark' && p.icon === undefined)
             say(SELECT_MARK, `${at}.mark`)
         } else if (!tick) say(only(k), `${at}.${k}`)
         else if (k === 'mark' && !drawn) say(TICK_MARK, `${at}.mark`)
