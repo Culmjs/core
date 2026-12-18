@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { validateSite } from '../../src/index.ts'
-import type { Node, SiteDocument, Style } from '../../src/index.ts'
+import type { Node, SiteDocument, SiteStyles, Style } from '../../src/index.ts'
 import { CHAIN, STATES, WRITE_ORDER } from '../../src/document/layers.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import {
@@ -19,7 +19,8 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { sampleRegistry, siteWith, text } from '../kit.ts'
+import { defaultSiteStyles } from '../../src/style/index.ts'
+import { LOOK, sampleRegistry, siteWith, text } from '../kit.ts'
 
 const reg = sampleRegistry()
 const MD = '@media (max-width: 767px)'
@@ -170,6 +171,8 @@ const PLACES: [string, object][] = [
   ['menu', {}],
   ['details', { summary: 'Question' }],
   ['field', { name: 'email', label: 'Email' }],
+  // a mark is drawn only on a tick control, and a switch always draws itself
+  ['field', { name: 'email', label: 'Email', input: 'switch' }],
 ]
 const placed = (kind: string, props: object, style: unknown): Node[] => {
   // a follow sits on a block inside a tracked box
@@ -569,6 +572,34 @@ test('a ring a later md or sm layer replaces counts as the later layer of a widt
 })
 
 // ---- a surface
+
+test('a site colour at an alpha and a mix of two compile inside the md and sm bands', () => {
+  const colors: SiteStyles['colors'] = [
+    { id: 'a', name: 'A', value: '#112233', darkValue: '#aabbcc' },
+    { id: 'b', name: 'B', value: '#445566' },
+  ]
+  const nodes = [
+    box('pad', {
+      md: { bg: { style: 'a', alpha: 0.5 } },
+      sm: { bg: { mix: [{ style: 'a' }, { style: 'b' }, 5] } },
+    }),
+  ]
+  const doc = { ...live(nodes), styles: { ...defaultSiteStyles(LOOK), colors } }
+  assert.deepEqual(validateSite(doc, reg), [])
+  const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  // the box's own class, read from the band, is a class of the page's markup
+  const c = /^:where\(\.s-site--live\) \.(c\w+)\{/.exec(block(r.css, MD))![1]!
+  assert.ok(r.html.includes(`class="${c}"`), r.html)
+  assert.equal(
+    block(r.css, MD),
+    `:where(.s-site--live) .${c}{background-color:color-mix(in oklab,var(--s-c-a) 50%,transparent)}`,
+  )
+  assert.equal(
+    block(r.css, SM),
+    `:where(.s-site--live) .${c}{background-color:color-mix(in oklab,var(--s-c-a),var(--s-c-b) 5%)}`,
+  )
+})
 
 test('a surface takes md and sm, and answers each at its layout: a phone surface holds both bands, a tablet surface neither', () => {
   const doc = surfaceDoc(

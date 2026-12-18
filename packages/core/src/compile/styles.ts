@@ -1246,9 +1246,9 @@ export function prepareStyles(
     if (w.kind === 'field') {
       const control = noRules()
       if (props.input === 'radio') {
-        // a radio's own gap, between its dot and its words, follows the field's `gap` on the three width layers
+        // a radio's own gap, between its dot and its words, follows the field's `gap` on base and the width layers
         const opt = noRules()
-        for (const v of ['base', 'tablet', 'phone'] as const) {
+        for (const v of ['base', ...WIDTH_LAYERS] as const) {
           const s = declCss(pick(st[v], ['gap']), declStyle, v !== 'base')
           if (s) opt[v].push(s)
         }

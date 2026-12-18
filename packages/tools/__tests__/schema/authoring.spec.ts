@@ -883,6 +883,65 @@ test('md and sm are style layers of every kind, between tablet and phone, and ta
       )
 })
 
+test("md and sm of a field take a tick control's mark, the size of its input, a gap and a site colour at an alpha, as tablet and phone do", () => {
+  const schema = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<
+      string,
+      {
+        $ref?: string
+        properties: Record<string, unknown> & {
+          style?: { properties: Record<string, { $ref?: string }> }
+        }
+      }
+    >
+  }
+  // tablet and phone are the field's whole decl; md and sm are that decl without the keys a band refuses
+  const layers = schema.$defs['kind.field']!.properties.style!.properties
+  for (const l of ['tablet', 'phone'])
+    assert.equal(layers[l]!.$ref, '#/$defs/decl.field', l)
+  const whole = Object.keys(schema.$defs['decl.field']!.properties)
+  for (const k of ['appearance', 'mark', 'input', 'gap'])
+    assert.ok(whole.includes(k), k)
+  for (const layer of ['md', 'sm'])
+    assert.deepEqual(
+      Object.keys(schema.$defs[`decl.field.${layer}`]!.properties),
+      whole.filter(k => !(BAND_REFUSED as readonly string[]).includes(k)),
+      layer,
+    )
+  const ok = check(createRegistry())
+  const form = (style: object) =>
+    page({
+      kind: 'form',
+      children: [
+        {
+          id: 'f',
+          kind: 'field',
+          props: { name: 'name', input: 'switch' },
+          style,
+        },
+      ],
+    })
+  const tint = { style: 'a', alpha: 0.5 }
+  for (const layer of ['md', 'sm']) {
+    const r = ok(
+      form({
+        [layer]: {
+          mark: { color: tint, size: 10 },
+          input: { bg: tint, width: 32, height: 18 },
+          gap: 8,
+        },
+      }),
+    )
+    assert.ok(r.ok, JSON.stringify(r.errors))
+    for (const bad of [{ mark: { size: 3 } }, { input: { width: 7 } }])
+      assert.equal(
+        ok(form({ [layer]: bad })).ok,
+        false,
+        `${layer} ${JSON.stringify(bad)}`,
+      )
+  }
+})
+
 test('a transition takes opening: true as an optional key, and nothing else in its place', () => {
   const ok = check(createRegistry())
   const t = { what: 'all', ms: 200, ease: 'smooth' }

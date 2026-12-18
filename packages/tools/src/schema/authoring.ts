@@ -490,8 +490,9 @@ const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
 const listedDeclDef = (
   spec: KindSpec,
   allowed: (k: keyof Decl) => boolean,
+  paintOnly = true,
 ): Schema => ({
-  ...declDef({ ...spec, styles: spec.styles.filter(allowed) }, true),
+  ...declDef({ ...spec, styles: spec.styles.filter(allowed) }, paintOnly),
   additionalProperties: false,
 })
 const darkDeclDef = (spec: KindSpec, outline: boolean): Schema =>
@@ -1083,9 +1084,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
     defs[`kind.${k}`] = kindDef(k, spec)
     defs[`decl.${k}`] = declDef(spec)
     for (const band of ['md', 'sm'])
+      // a band sizes as tablet and phone do, so its mark takes a size
       defs[`decl.${k}.${band}`] = listedDeclDef(
         spec,
         d => !BAND_REFUSED.includes(d),
+        false,
       )
     defs[`decl.${k}.darkHover`] = darkDeclDef(spec, false)
     if (spec.states.includes('focus'))

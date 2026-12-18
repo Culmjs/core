@@ -163,6 +163,8 @@ test('appearance takes "none" on the base layer of a field, and a field only', (
     'focus',
     'checked',
     'dark',
+    'md',
+    'sm',
     'phone',
     'disabled',
   ])
@@ -306,6 +308,8 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
   // every layer a field has takes it
   for (const layer of [
     'tablet',
+    'md',
+    'sm',
     'phone',
     'hover',
     'focus',
@@ -1131,6 +1135,152 @@ test('a field takes a gap: a checkbox row and a text field write it on the label
     ),
   )
   assert.ok(plain.css.includes('{display:flex;align-items:center;gap:.6em}'))
+})
+
+// ---- the width layers md and sm
+
+test('md and sm take mark, input and gap on a tick field and refuse what tablet and phone refuse, in the same words at their own path', () => {
+  const cases: [Record<string, unknown>, (l: string) => object][] = [
+    [{}, l => ({ [l]: { mark: { size: 8 } } })],
+    [{}, l => ({ [l]: { input: { width: 16 } } })],
+    [{ input: 'checkbox' }, l => ({ [l]: { mark: { size: 9 } } })],
+    [{ input: 'radio', options: OPTS }, l => ({ [l]: { mark: { size: 9 } } })],
+    [{ input: 'checkbox' }, l => ({ [l]: { appearance: 'none' } })],
+    [{ input: 'switch' }, l => ({ [l]: { mark: { size: 30 } } })],
+    [
+      { input: 'checkbox' },
+      l => ({
+        base: { appearance: 'none' },
+        [l]: {
+          mark: { color: 'ink', size: 10 },
+          input: { bg: 'bg', width: 20, height: 20 },
+          gap: 12,
+        },
+      }),
+    ],
+    [
+      { input: 'radio', options: OPTS },
+      l => ({ base: { appearance: 'none' }, [l]: { gap: 4 } }),
+    ],
+  ]
+  for (const [props, style] of cases) {
+    const tablet = said(props, style('tablet'))
+    for (const layer of ['md', 'sm'])
+      assert.deepEqual(
+        said(props, style(layer)),
+        tablet.map(([p, m]) => [
+          p!.replace('tablet', layer),
+          m!.replace('tablet', layer),
+        ]),
+        `${layer} ${JSON.stringify(style(layer))}`,
+      )
+  }
+  assert.ok(said({}, { md: { mark: { size: 8 } } }).length > 0)
+})
+
+test('a drawn checkbox writes the mark, the input and the gap of md and sm inside their bands, between tablet and phone', () => {
+  const { css, html } = compiled(
+    field(
+      { input: 'checkbox' },
+      {
+        base: { appearance: 'none' },
+        tablet: { mark: { size: 12 } },
+        md: {
+          mark: { size: 10, color: '#111111' },
+          input: { width: 20, height: 20 },
+          gap: 10,
+        },
+        sm: { mark: { size: 9 }, input: { bg: '#eeeeee' }, gap: 8 },
+        phone: { mark: { size: 8 } },
+      },
+    ),
+  )
+  const { row, ctl, mark } = classesOf(html)
+  const live = (c: string) => `:where(.s-site--live) .${c}`
+  const md = `@media (max-width: 767px){${live(row)}{gap:10px}${live(ctl)}{width:20px;height:20px}${live(mark)}::before{background-color:#111111;--s-mk:10px}}`
+  const sm = `@media (max-width: 639px){${live(row)}{gap:8px}${live(ctl)}{background-color:#eeeeee}${live(mark)}::before{--s-mk:9px}}`
+  const order = [
+    `@media (max-width: 1024px){${live(mark)}::before{--s-mk:12px}}`,
+    md,
+    sm,
+    `@media (max-width: 600px){${live(mark)}::before{--s-mk:8px}}`,
+  ].map(s => css.indexOf(s))
+  assert.ok(
+    order.every(i => i > 0),
+    `${JSON.stringify(order)}\n${css}`,
+  )
+  for (let i = 1; i < order.length; i++)
+    assert.ok(order[i]! > order[i - 1]!, `layer ${i}: ${JSON.stringify(order)}`)
+})
+
+test("a radio's own gap, between its dot and its words, follows md and sm as it follows tablet and phone", () => {
+  const { css, html } = compiled(
+    field(
+      { input: 'radio', options: OPTS },
+      {
+        base: { gap: 12 },
+        tablet: { gap: 10 },
+        md: { gap: 8 },
+        sm: { gap: 6 },
+        phone: { gap: 4 },
+      },
+    ),
+  )
+  const group = /<fieldset class="(c\d+)"/.exec(html)![1]!
+  const opt = /<label class="(c\d+)"><input/.exec(html)![1]!
+  const live = (c: string) => `:where(.s-site--live) .${c}`
+  for (const [head, gap] of [
+    ['@media (max-width: 1024px)', 10],
+    ['@media (max-width: 767px)', 8],
+    ['@media (max-width: 639px)', 6],
+    ['@media (max-width: 600px)', 4],
+  ] as const)
+    assert.ok(
+      css.includes(
+        `${head}{${live(group)}{gap:${gap}px}${live(opt)}{gap:${gap}px}}`,
+      ),
+      `${head}\n${css}`,
+    )
+  // in the editor md and sm follow the phone view, as every md and sm rule does
+  const edit = compiled(
+    field({ input: 'radio', options: OPTS }, { md: { gap: 8 } }),
+    'edit',
+  )
+  const eopt = /<label class="(c\d+)"><input/.exec(edit.html)![1]!
+  assert.ok(
+    edit.css.includes(`:where(.s-site--phone) .${eopt}{gap:8px}`),
+    edit.css,
+  )
+})
+
+test('the disabled layer of a drawn control comes before md and sm, as it comes before tablet and phone, so a band that sets the same key wins', () => {
+  for (const layer of ['tablet', 'md', 'sm'] as const) {
+    const { css, html } = compiled(
+      field(
+        { input: 'switch', disabled: true },
+        {
+          disabled: { bg: '#999999', mark: { color: '#bbbbbb' } },
+          [layer]: { bg: '#123456', mark: { color: '#654321' } },
+        },
+      ),
+    )
+    const { ctl, mark } = classesOf(html)
+    const head = {
+      tablet: '@media (max-width: 1024px)',
+      md: '@media (max-width: 767px)',
+      sm: '@media (max-width: 639px)',
+    }[layer]
+    const off = css.indexOf(
+      `.${ctl}:where(:disabled){background-color:#999999}`,
+    )
+    const offMark = css.indexOf(
+      `.${mark}:where(:disabled)::before{background-color:#bbbbbb}`,
+    )
+    const band = css.indexOf(
+      `${head}{:where(.s-site--live) .${ctl}{background-color:#123456}:where(.s-site--live) .${mark}::before{background-color:#654321}}`,
+    )
+    assert.ok(off > 0 && offMark > off && band > offMark, `${layer}\n${css}`)
+  }
 })
 
 // ---- a document that uses none of it
