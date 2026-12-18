@@ -751,10 +751,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
-      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox ticked; `value` is the option a radio or a select starts on: all checked with `input` in validate/tree.ts; unlisted, so the one-line kind listings (and the surface's describe text, which is pinned) stay as they were
-      disabled: { type: 'switch', unlisted: true },
-      checked: { type: 'switch', unlisted: true },
-      value: { type: 'text', maxLength: 64, unlisted: true },
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox ticked; `value` is the option a radio or a select starts on: all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
+      disabled: { type: 'switch', hint: 'left out of what the form sends' },
+      checked: { type: 'switch', hint: 'a checkbox only: starts ticked' },
+      value: {
+        type: 'text',
+        maxLength: 64,
+        hint: 'a radio or a select only: the option it starts on',
+      },
     },
     styles: [
       ...BOX,

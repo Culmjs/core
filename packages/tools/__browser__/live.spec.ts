@@ -337,6 +337,46 @@ test('save_shows_result: the form posts JSON and the then state shows', async t 
   )
 })
 
+test('the action that sets a site value from a field takes nothing from a disabled field, and an enabled one still sets it', async t => {
+  const r = await open(t, [
+    {
+      id: 'on',
+      kind: 'form',
+      name: 'on',
+      slot: {},
+      on: [{ on: 'submit', do: { value: 'q', from: 'q' } }],
+      children: [field('onf', 'q', 'search')],
+    },
+    {
+      id: 'off',
+      kind: 'form',
+      name: 'off',
+      slot: {},
+      on: [{ on: 'submit', do: { value: 'q', from: 'q' } }],
+      children: [
+        {
+          ...field('offf', 'q', 'search'),
+          props: { key: 'q', disabled: true },
+        },
+      ],
+    },
+  ])
+  const set = (i: number, v: string) =>
+    r.p.evaluate(
+      `(() => { const e = document.querySelectorAll('[data-key=q]')[${i}]; e.value = ${JSON.stringify(v)}; e.form.requestSubmit() })()`,
+    )
+  const q = () =>
+    r.p.evaluate<string>(`document.documentElement.getAttribute('data-v-q')`)
+  await set(1, 'from the disabled one')
+  await sleep(100)
+  assert.equal(await q(), '', 'a disabled field sets nothing')
+  await set(0, 'abc')
+  await until(r.p, `document.documentElement.getAttribute('data-v-q')==='abc'`)
+  await set(1, 'again')
+  await sleep(100)
+  assert.equal(await q(), 'abc', 'and does not clear what is set')
+})
+
 test('a live send leaves a disabled field out: the request holds nothing for its key, and the radio group and checkbox of a disabled field too', async t => {
   const off = (id: string, key: string, more: object = {}): Node => ({
     ...field(id, key),

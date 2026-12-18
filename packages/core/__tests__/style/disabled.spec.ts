@@ -195,11 +195,9 @@ test('checked writes the attribute on a checkbox, and value on a radio or a sele
   const select = compiled(
     field({ input: 'select', options: OPTS, value: 'a', placeholder: 'Pick' }),
   ).html
-  assert.ok(
-    select.endsWith(
-      '<option value="">Pick</option><option value="a" selected="">Alpha</option><option value="b b">Beta</option></select></label></form>',
-    ) || select.includes('<option value="a" selected="">Alpha</option>'),
-    select,
+  assert.equal(
+    /<select [^>]*>(.*?)<\/select>/.exec(select)![1],
+    '<option value="">Pick</option><option value="a" selected="">Alpha</option><option value="b b">Beta</option>',
   )
   // the blank placeholder is still written and is not the chosen one
   assert.ok(select.includes('<option value="">Pick</option>'), select)
@@ -328,7 +326,7 @@ test('every key the disabled layer does not take is refused at its path with the
   )
 })
 
-test('a disabled layer set where a field is used is held to the same list: an override and a variant patch refuse a key that is not paint or opacity', () => {
+test('a disabled layer on a plain field is held to the paint list and opacity: a key outside it is refused at its own path', () => {
   const doc = docOf(field({}, { disabled: { padding: 4 } }))
   assert.deepEqual(
     validateSite(doc, reg)
@@ -370,7 +368,12 @@ test('a text field writes the layer on its label and its control, after darkFocu
   )
   // the cascade: darkFocus, then disabled, then phone
   const at = (s: string) => css.indexOf(s)
-  assert.ok(at(`.${label}:where(:has(:disabled))`) > at('border-color'), css)
+  // the last of the control's two darkFocus rules (one per dark path), not any border-color of the sheet
+  const darkFocus = css.lastIndexOf(
+    `.${control}:where(:focus-visible){border-color`,
+  )
+  assert.ok(darkFocus > 0, css)
+  assert.ok(at(`.${label}:where(:has(:disabled))`) > darkFocus, css)
   assert.ok(
     at(`.${control}:where(:disabled)`) >
       at(`.${control}:where(:focus-visible)`),
