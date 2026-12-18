@@ -107,7 +107,7 @@ test('opening is one optional key of a transition: true, and nothing else', () =
     MS('all', { opening: true }),
   )
   const forms =
-    '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear","delay"?:0 to 2000,"opening"?:true}'
+    '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000,"opening"?:true}'
   assert.equal(PROPS.transition.forms, forms)
   for (const bad of [false, 1, 'yes', null, {}, [true]])
     assert.deepEqual(
@@ -840,13 +840,50 @@ test('an instance override that puts opening on a part that cannot open is refus
     }).filter(x => x[1] === 'parts.title.style.base.transition'),
     [['i1', 'parts.title.style.base.transition', NOTHING]],
   )
-  // and in a layer but base it is refused as on a block, at the override
+  // and in a layer but base it is refused as on a block, at the override, wrapped once
   assert.deepEqual(
     at({
       acc: { style: { hover: { transition: MS('all', { opening: true }) } } },
-    }).map(x => [x[0], x[1]]),
-    [['i1', 'overrides.acc']],
+    }),
+    [
+      [
+        'i1',
+        'overrides.acc',
+        'Its change to "acc" has a style that is not allowed: Its transition opening applies on the base layer only: move it to base.',
+      ],
+    ],
   )
+})
+
+test("a look's patch that puts opening in a layer but base is refused at the component's root, at variants, wrapped once", () => {
+  const master = node('root', 'box', [txt('plain')])
+  const props = [
+    {
+      key: 'look',
+      label: 'Look',
+      type: 'choice' as const,
+      options: ['a', 'b'],
+    },
+  ]
+  const variants = [
+    {
+      when: { look: 'a' },
+      patch: {
+        plain: { style: { hover: { transition: OPEN } } },
+      },
+    },
+  ]
+  const ps = validateSite(
+    withComps([], comp('card', master, { props, variants } as never)),
+    reg,
+  ).map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(ps, [
+    [
+      'root',
+      'variants',
+      'A look\'s change to "plain" has a style that is not allowed: Its transition opening applies on the base layer only: move it to base.',
+    ],
+  ])
 })
 test('a layer that sets its own transition keeps its what, ms and ease and holds display (and overlay) itself, and the base hold comes before every layer', () => {
   const r = rules(
@@ -1186,6 +1223,11 @@ test('a field whose only shared key is a paint key has nothing to play: it is re
     { input: 'checkbox' },
   )
   assert.deepEqual(verdict(put(wrap(tick))), [])
+  // and the compile of a tick box with opening holds on its wrapper
+  assert.equal(
+    rules(tick),
+    '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;align-items:center;gap:.6em}.c2{flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}.c1{background-color:#ffffff;display:none;transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms;display:none}.c1{transition-property:opacity,display;transition-behavior:allow-discrete}.c2{transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#eeeeee}@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#ffffff}}@media (max-width: 600px){:where(.s-site--live) .c1{;display:none}}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){display:flex}@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+  )
 })
 
 test('a block that a state hides is refused with its own sentence, and the document turned round plays both ways', () => {

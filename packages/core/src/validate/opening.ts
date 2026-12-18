@@ -45,7 +45,7 @@ const setsLayer = (o: unknown) =>
     o.style.base.backdrop !== undefined) ||
     (isObj(o.props) && o.props.closedby !== undefined))
 
-type Say = (message: string, path: string) => void
+export type Say = (message: string, path: string) => void
 
 /**
  * Judges what a node of the style compile applies: a tree of a page, header or footer, with every instance unrolled (master, looks, `set`, overrides)
@@ -53,7 +53,7 @@ type Say = (message: string, path: string) => void
  * (`parts.<id>.<path>`); a component that nothing uses is not judged, since a look an instance picks may be what gives a part its layer or its open look.
  * `sets` says which nodes and patches are worth the unrolling.
  */
-function judge(
+export function judge(
   c: Ctx,
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },

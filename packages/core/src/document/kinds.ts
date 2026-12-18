@@ -101,7 +101,7 @@ export const STYLE_GROUPS: Record<
     'mask',
     'appearAfter',
   ],
-  MOTION: ['transition'],
+  MOTION: ['transition', 'animate'],
 }
 
 export type PropField = {

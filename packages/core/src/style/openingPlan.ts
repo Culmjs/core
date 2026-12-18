@@ -3,8 +3,8 @@ import { isObj } from '../document/rules.ts'
 import type { Decl, Style } from '../document/types.ts'
 import { writes } from './decl.ts'
 
-/** What an opening never restates: the block's own display and stacking, and the transition itself. */
-const NOT_RESTATED: readonly string[] = ['z', 'hidden', 'transition']
+/** What an opening never restates: the block's own display and stacking, the transition itself, and a loop (an animation restated in a starting rule would restart it). */
+const NOT_RESTATED: readonly string[] = ['z', 'hidden', 'transition', 'animate']
 const TRANSFORM = STYLE_GROUPS.TRANSFORM as readonly string[]
 /** The styles of a field that sit on its input, not the label round it (under `centreMaxWidth`). */
 export const FIELD_INPUT = [

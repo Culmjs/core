@@ -255,6 +255,23 @@ export const PULSES = {
   ping: '@keyframes s-ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}75%,100%{box-shadow:0 0 0 10px transparent}}',
   beat: '@keyframes s-beat{0%,100%{scale:1;opacity:1}50%{scale:1.2;opacity:.65}}',
 }
+/** The three `animate` loops: their keyframes and what a block writes to play one (the `sine` ease of a transition is the curve of the pulse). */
+export const LOOPS = {
+  spin: {
+    frames: '@keyframes s-lp-spin{to{rotate:360deg}}',
+    anim: 'animation:s-lp-spin 1s linear infinite',
+  },
+  pulse: {
+    frames: '@keyframes s-lp-pulse{50%{opacity:.5}}',
+    anim: 'animation:s-lp-pulse 2s cubic-bezier(0.4,0,0.6,1) infinite',
+  },
+  shimmer: {
+    frames:
+      '@keyframes s-lp-shimmer{from{background-position:100% 0}to{background-position:0 0}}',
+    // a highlight band, its ends the block's own colour, that crosses the letters from left to right
+    anim: 'background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),color-mix(in oklab,currentColor 60%,transparent) calc(50% - 1.5ch - 20px),color-mix(in oklab,currentColor 20%,transparent) 50%,color-mix(in oklab,currentColor 60%,transparent) calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px));background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite',
+  },
+}
 /** The words a text or button shows, after bound data was filled in (expand), for sizing a line to its parent. */
 export const wordsOf = (w: Node) =>
   w.kind === 'button'

@@ -300,6 +300,7 @@ export const DECL_SCHEMAS = {
     },
     ['what', 'ms', 'ease'],
   ),
+  animate: oneOf(['pulse', 'spin', 'shimmer']),
   fit: word('fit'),
   focus: obj({ x: num(0, 100), y: num(0, 100) }),
   linkHover: some({

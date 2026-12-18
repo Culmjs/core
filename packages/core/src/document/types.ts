@@ -245,7 +245,7 @@ export type Blend =
   | 'color-dodge'
   | 'color-burn'
   | 'difference'
-export type Ease = 'smooth' | 'out' | 'in-out' | 'spring' | 'linear'
+export type Ease = 'smooth' | 'out' | 'in-out' | 'spring' | 'linear' | 'sine'
 export type Edge = 'top' | 'right' | 'bottom' | 'left'
 
 export type Decl = Partial<{
@@ -384,6 +384,8 @@ export type Decl = Partial<{
     /** Plays the transition as the block opens, shows, closes or hides (base layer only; a layer, a details or a block a state shows and hides). */
     opening?: true
   }
+  // Base layer only. A loop that plays for as long as the page is open: `spin` (1 s, a full turn), `pulse` (2 s, to half opacity and back), `shimmer` (2 s, a highlight sweeps the letters; a text or a button only). CSS only; still for reduced motion, the editor and a measured page. Not with `pulse`, `appearAfter` or `textFill` on the same block.
+  animate: 'pulse' | 'spin' | 'shimmer'
   fit: 'cover' | 'contain'
   focus: { x: number; y: number }
   cursor:

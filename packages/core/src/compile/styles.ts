@@ -63,6 +63,7 @@ import {
   PRESSED_SEL,
   STATE_SEL,
   TF,
+  LOOPS,
   PULSES,
   TIP_CSS,
   VARIANTS,
@@ -242,6 +243,8 @@ export function prepareStyles(
   // the pulsing blocks, and the pulses they use (one set of keyframes per kind)
   const pulsing: string[] = [],
     pulseKinds = new Set<'ping' | 'beat'>()
+  // the blocks that loop (`animate`), by loop: written once per page like the pulses
+  const looping = new Map<keyof typeof LOOPS, string[]>()
   const boxes = new Map<string, Map<string, Box>>()
   const desktopBoxes = new Map<string, Map<string, Box>>()
   const tabletBoxes = new Map<string, Map<string, Box>>()
@@ -1107,6 +1110,9 @@ export function prepareStyles(
       pulsing.push(w.id)
       for (const x of pulses) pulseKinds.add(x.kind)
     }
+    const loop = st.base?.animate
+    if (loop && moves && Object.hasOwn(LOOPS, loop))
+      looping.set(loop, [...(looping.get(loop) ?? []), w.id])
     const goesTop = (l: unknown) =>
       !!l && typeof l === 'object' && (l as { url?: unknown }).url === '#top'
     if (
@@ -1120,17 +1126,18 @@ export function prepareStyles(
     if (w.kind === 'field') {
       const control = noRules()
       if (props.input === 'radio') add(`${w.id}:opt`, 'field-opt', noRules())
-      // A transition is written on the label and on the control: each has its own properties that change (the label's box, the control's paint).
+      // A transition is written on the label and on the control: each has its own properties that change (the label's box, the control's paint). A loop is the label's only: the control sits inside it, and a pulse on both would multiply.
+      const motion = STYLE_GROUPS.MOTION.filter(k => k !== 'animate')
       const ctlKeys = (
         ticked
-          ? ['input', 'outline', ...STYLE_GROUPS.MOTION]
+          ? ['input', 'outline', ...motion]
           : [
               ...STYLE_GROUPS.PAINT,
               'nowrap',
               ...(ctx.centre ? FIELD_INPUT : []),
               'input',
               'outline',
-              ...STYLE_GROUPS.MOTION,
+              ...motion,
             ]
       ) as (keyof Decl)[]
       for (const v of VARIANTS) {
@@ -1430,6 +1437,17 @@ export function prepareStyles(
             `${cls.map(c => `.${c}`).join(',')}{animation:var(--s-pu,none),${appearTrack()};animation-timeline:auto,scroll(root);animation-range:normal,${appearRange(vh)}}`,
         )
         .join('')}}}`
+    // animate: each loop is written once, for the blocks that use it, only for visitors who have not asked for less motion. A shimmer paints the letters, so it holds only where the browser can clip a background to text and mix colours, and forced colours are off; elsewhere the plain colour shows.
+    const loops = (shimmer: boolean) =>
+      [...looping]
+        .filter(([k]) => (k === 'shimmer') === shimmer)
+        .map(([k, ids]) => [k, clsOf(ids).map(c => `.${c}`)] as const)
+    const plain = loops(false),
+      shimmers = loops(true)
+    if (plain.length)
+      css += `@media (prefers-reduced-motion: no-preference){${plain.map(([k]) => LOOPS[k].frames).join('')}${plain.map(([k, cls]) => `${cls.join(',')}{${LOOPS[k].anim}}`).join('')}}`
+    if (shimmers.length)
+      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none) and (prefers-reduced-motion: no-preference){${LOOPS.shimmer.frames}${shimmers.map(([k, cls]) => `${cls.join(',')}{${LOOPS[k].anim}}`).join('')}}}`
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')

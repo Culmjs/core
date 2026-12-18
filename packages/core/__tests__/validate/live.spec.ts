@@ -1234,9 +1234,9 @@ test("a block a site value shows inside a component that a live list's row uses 
     ps.map(p => [p.code, p.nodeId, p.path]),
     [[UNSUPPORTED, 'i1', 'parts.shown.style.base.transition']],
   )
-  assert.match(
+  assert.equal(
     ps[0]!.message,
-    /^Its transition opening would play again each time the list reloads/,
+    'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.',
   )
 })
 

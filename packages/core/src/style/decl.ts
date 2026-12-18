@@ -272,6 +272,8 @@ export const EASES: Record<Ease, string> = {
   'in-out': 'cubic-bezier(0.65,0,0.35,1)',
   spring: 'cubic-bezier(0.34,1.56,0.64,1)',
   linear: 'linear',
+  // the curve of the `animate` pulse, for a transition that should match it
+  sine: 'cubic-bezier(0.4,0,0.6,1)',
 }
 export const TRANSITIONS = {
   colour: 'color,background-color,border-color',
@@ -1390,7 +1392,7 @@ export const PROPS = {
   },
   transition: {
     forms:
-      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear","delay"?:0 to 2000,"opening"?:true}',
+      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000,"opening"?:true}',
     example: { what: 'all', ms: 200, ease: 'smooth' },
     check: (v: unknown) => {
       if (
@@ -1427,6 +1429,13 @@ export const PROPS = {
       delay?: number
     }) =>
       `transition-property:${TRANSITIONS[v.what]};transition-duration:${v.ms}ms;transition-timing-function:${EASES[v.ease]};transition-delay:${v.delay ?? 0}ms`,
+  },
+  // Only a marker is written here (so the block has a class); compile/styles.ts writes the animation in one shared rule per loop, for visitors who have not asked for less motion.
+  animate: {
+    forms: '"pulse", "spin" or "shimmer"',
+    example: 'spin',
+    check: oneOf('pulse', 'spin', 'shimmer'),
+    css: (v: 'pulse' | 'spin' | 'shimmer') => `--s-an:${v}`,
   },
   fit: map('object-fit', { cover: 'cover', contain: 'contain' }),
   focus: {
@@ -1673,6 +1682,7 @@ export function checkStyle(
       problems.push(`style.${key} is not a style state`)
   const BASE_ONLY = new Set([
     'backdrop',
+    'animate',
     'appearAfter',
     'reveal',
     'side',

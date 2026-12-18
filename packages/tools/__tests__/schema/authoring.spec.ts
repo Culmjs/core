@@ -620,6 +620,26 @@ test('a transition takes opening: true as an optional key, and nothing else in i
   assert.ok(!def.required.includes('opening'))
 })
 
+test('a style takes animate as pulse, spin or shimmer, and a transition takes the ease sine', () => {
+  const ok = check(createRegistry())
+  const base = (b: object) => page({ kind: 'box', style: { base: b } })
+  for (const v of ['pulse', 'spin', 'shimmer'])
+    assert.ok(ok(base({ animate: v })).ok, v)
+  for (const bad of ['loop', '', 1, true])
+    assert.ok(
+      ok(base({ animate: bad })).errors.some(
+        e => e.instancePath === '/root/style/base/animate',
+      ),
+      String(bad),
+    )
+  assert.ok(
+    ok(base({ transition: { what: 'opacity', ms: 200, ease: 'sine' } })).ok,
+  )
+  assert.ok(
+    !ok(base({ transition: { what: 'opacity', ms: 200, ease: 'bounce' } })).ok,
+  )
+})
+
 test('a bad style value, look, repeat or trigger fails at its path', () => {
   const ok = check(createRegistry())
   const bad: [unknown, string][] = [

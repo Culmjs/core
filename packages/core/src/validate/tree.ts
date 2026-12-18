@@ -63,6 +63,7 @@ import {
   type Which,
 } from './common.ts'
 import { checkFocusMarks } from './focusMark.ts'
+import { checkAnimates } from './animate.ts'
 import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
@@ -402,6 +403,7 @@ export function checkTrees(
   checkComposedLive(c, trees, composed)
   checkFocusMarks(c, trees, composed, components)
   checkOpenings(c, trees, composed, components)
+  checkAnimates(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
