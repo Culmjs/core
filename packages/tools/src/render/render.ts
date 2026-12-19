@@ -597,6 +597,7 @@ export async function renderImage(
       const f = await fetchFor(env.cwd, seedDoc, ops, {
         images: env.images,
         imageProvider: env.imageProvider,
+        registry,
       })
       if (!f.ok) return { ok: false, problems: f.problems }
       ops = f.ops as typeof ops
