@@ -1417,7 +1417,7 @@ test('summary takes a gap in the forms of a container’s gap and a transition i
   assert.equal(refusedAt({ darkHover: { summary: { gap: 8 } } }).length, 1)
 })
 
-test('summary.gap and summary.transition write on the summary, the gap after the row’s own default, in every layer; a document without them is as it was', () => {
+test('summary.gap and summary.transition write on the summary, the gap after the row’s own default, in the base and hover layers; a document without them is as it was', () => {
   const kit = (summary: object, props: object = {}) =>
     rules(
       dt(
@@ -1716,15 +1716,6 @@ test('every layer a summary takes writes its gap and transition on the summary, 
     atWidth: [{ min: 300, decl: at(11) }],
   }
   const css = rules(dt(style, { marker: 'none', summaryIcon: ICON }))
-  // a `has` entry writes no rule for any key of its decl (it is read by the required-children check, not the compiler), so a summary there loses nothing
-  assert.ok(
-    !rules(
-      dt(
-        { has: [{ child: 'text', decl: { padding: 12 } }] },
-        { marker: 'plus' },
-      ),
-    ).includes('padding:12px'),
-  )
   ;[...names, 'when', 'atWidth'].forEach((k, i) =>
     assert.ok(
       css.includes(`gap:${i + 1}px;transition-property:all`),
@@ -1770,4 +1761,24 @@ test('a summary transition with a what that is not one of the choices gets the u
     true,
     hint('summary'),
   )
+})
+
+test('a has entry writes a summary’s gap and transition when its child is there, and nothing when it is not', () => {
+  const css = (child: string) =>
+    live(
+      inPage(
+        dt(
+          {
+            has: [{ child, decl: { summary: { gap: 7, transition: TRANS } } }],
+          },
+          { marker: 'plus' },
+        ),
+      ),
+    ).css
+  assert.ok(
+    css('text').includes('gap:7px;transition-property:all'),
+    css('text'),
+  )
+  assert.ok(!css('image').includes('gap:7px'))
+  assert.ok(!css('image').includes('transition-duration:150ms'))
 })
