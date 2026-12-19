@@ -101,7 +101,7 @@ test('summary takes padding, radius, bg, color, underline and shadow, each in th
     )
   assert.equal(
     hint('summary'),
-    '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl (a transition takes no opening), at least one; a details only, for example {"padding":16,"shadow":"soft"}',
+    '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl, but a transition is {"what":"colour"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000} (it plays nothing else on a summary, and takes no opening); at least one; a details only, for example {"padding":16,"shadow":"soft"}',
   )
   for (const bad of [
     {},
@@ -1676,7 +1676,7 @@ test('a surface refuses a summary transition that plays nothing as a site does',
           style: {
             base: { summary: { transition: { ...TRANS, what: 'size' } } },
           },
-        } as Node,
+        } as unknown as Node,
       ],
     }),
   )
@@ -1697,24 +1697,77 @@ test('a drawn marker beside an icon keeps both centred: the first-line offset is
   )
 })
 
-test('every layer a summary takes writes its gap and transition on the summary', () => {
-  const layer = { gap: 3, transition: TRANS }
-  const css = rules(
-    dt(
-      {
-        base: { summary: layer },
-        hover: { summary: layer },
-        focus: { summary: layer },
-        open: { summary: layer },
-        dark: { summary: layer },
-        tablet: { summary: layer },
-        phone: { summary: layer },
-        when: [{ state: 'x', is: 'y', decl: { summary: layer } }],
-      },
-      { marker: 'none', summaryIcon: ICON },
+test('every layer a summary takes writes its gap and transition on the summary, each by name', () => {
+  const at = (gap: number) => ({ summary: { gap, transition: TRANS } })
+  const names = [
+    'base',
+    'hover',
+    'focus',
+    'open',
+    'dark',
+    'tablet',
+    'md',
+    'sm',
+    'phone',
+  ]
+  const style = {
+    ...Object.fromEntries(names.map((k, i) => [k, at(i + 1)])),
+    when: [{ state: 'x', is: 'y', decl: at(10) }],
+    atWidth: [{ min: 300, decl: at(11) }],
+  }
+  const css = rules(dt(style, { marker: 'none', summaryIcon: ICON }))
+  // a `has` entry writes no rule for any key of its decl (it is read by the required-children check, not the compiler), so a summary there loses nothing
+  assert.ok(
+    !rules(
+      dt(
+        { has: [{ child: 'text', decl: { padding: 12 } }] },
+        { marker: 'plus' },
+      ),
+    ).includes('padding:12px'),
+  )
+  ;[...names, 'when', 'atWidth'].forEach((k, i) =>
+    assert.ok(
+      css.includes(`gap:${i + 1}px;transition-property:all`),
+      `${k} is missing: ${css}`,
     ),
   )
-  const n3 = css.split('gap:3px;transition-property:all').length - 1
-  // base, hover, focus, open, dark (written twice: class and media), tablet, phone, when (two selectors)
-  assert.ok(n3 >= 8, `${n3} rules in ${css}`)
+})
+
+test('an end chevron beside an icon keeps its row centred, and a none-marker icon beside it on one page keeps its own rule, in either order', () => {
+  const FIRST = '@supports (height:1lh){.c'
+  const one = (marker: string) =>
+    rules(dt(undefined, { marker, summaryIcon: ICON }))
+  assert.ok(!one('chevron-end').includes('1lh'))
+  assert.ok(one('none').includes('1lh'))
+  const both = (a: string, b: string) =>
+    rules(
+      dt(undefined, { marker: a, summaryIcon: ICON }, 'd1'),
+      dt(undefined, { marker: b, summaryIcon: ICON }, 'd2'),
+    )
+  for (const [a, b] of [
+    ['none', 'chevron-end'],
+    ['chevron-end', 'none'],
+  ]) {
+    const css = both(a!, b!)
+    assert.equal(css.split(FIRST).length - 1, 1, `${a} then ${b}: ${css}`)
+  }
+})
+
+test('a summary transition with a what that is not one of the choices gets the usual answer, and only transform, opacity and size are told they play nothing', () => {
+  const at = (what: string) =>
+    said(
+      inPage(
+        dt(
+          { base: { summary: { transition: { ...TRANS, what } } } },
+          { marker: 'plus' },
+        ),
+      ),
+    ).map(x => [x[1], String(x[2]).includes('.what "')])
+  assert.deepEqual(at('bounce'), [['style.base.summary', false]])
+  assert.deepEqual(at('size'), [['style.base.summary.transition.what', true]])
+  assert.equal(
+    hint('summary').includes('"what":"colour"|"all"'),
+    true,
+    hint('summary'),
+  )
 })

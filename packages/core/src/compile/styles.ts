@@ -1118,7 +1118,7 @@ export function prepareStyles(
       const sg = declsOf(st).some(d => d.summary?.gap !== undefined)
       if (mk || fold || slide || mc || icon)
         more.push({
-          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}${mc ? `|mc|${props.marker}` : ''}${icon ? `|icon|${JSON.stringify(icon)}` : ''}${sg ? '|sg' : ''}`,
+          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}${mc ? `|mc|${props.marker}` : ''}${icon ? `|icon|${JSON.stringify(icon)}|${props.marker}` : ''}${sg ? '|sg' : ''}`,
           rules: detailsRules(mk, ms, fold, slide, {
             markerColor: mc,
             marker: props.marker,

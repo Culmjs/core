@@ -134,8 +134,11 @@ export function summaryProblems(w: Node): Problem[] {
         out.push({ message: NO_ROW(path), path: `${path}.summary.gap` })
   // a summary has no transform, opacity or size key, so those transitions would play nothing
   for (const [path, d] of declPaths(w.style)) {
-    const what = isObj(d.summary) ? d.summary.transition?.what : undefined
-    if (what !== undefined && what !== 'colour' && what !== 'all')
+    // authored data: the type lists only what plays, a document can hold anything
+    const what: unknown = isObj(d.summary)
+      ? d.summary.transition?.what
+      : undefined
+    if (what === 'transform' || what === 'opacity' || what === 'size')
       out.push({
         message: `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours or "all" for its colours and its ring.`,
         path: `${path}.summary.transition.what`,

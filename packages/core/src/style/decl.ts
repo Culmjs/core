@@ -984,7 +984,7 @@ export const PROPS = {
   // Written on the summary by compile/styles.ts, never in the details' own rule: each key goes through its own decl's check and CSS (`declCss` below), so the summary's `shadow` is a ring the focus guard reads (validate/focusMark.ts).
   summary: {
     forms:
-      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl (a transition takes no opening), at least one; a details only',
+      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl, but a transition is {"what":"colour"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000} (it plays nothing else on a summary, and takes no opening); at least one; a details only',
     example: { padding: 16, shadow: 'soft' },
     check: (v: unknown): Record<string, unknown> | undefined => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, [...SUMMARY_KEYS]))

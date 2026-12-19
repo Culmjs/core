@@ -316,7 +316,7 @@ export type Decl = Partial<{
     gap?: Space
     /** As a node's `transition`, without `opening`: the summary's colours and ring fade (`colour` or `all`; the other `what` values play nothing on a summary and are refused). An underline appears at once. */
     transition?: {
-      what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
+      what: 'colour' | 'all'
       ms: number
       ease: Ease
       delay?: number

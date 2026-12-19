@@ -68,6 +68,13 @@ const items = [
     { base: { summary: { gap: 24 } } },
   ),
   item('na', ONE, {}, {}),
+  // 5 an end chevron beside an icon, a tight line
+  item(
+    'ei',
+    ONE,
+    { marker: 'chevron-end', summaryIcon: ICON },
+    { base: { size: 40, lineHeight: 1 } },
+  ),
 ]
 
 async function open(
@@ -195,4 +202,13 @@ test('with reduced motion asked for, the summary does not fade', async () => {
     },
     true,
   )
+})
+
+test('an end chevron beside an icon keeps the icon centred on a tight line', async () => {
+  await open(1280, async p => {
+    const off = await p.evaluate<number>(
+      `(() => { const s = document.querySelectorAll('details')[5].firstElementChild.getBoundingClientRect(); const g = document.querySelectorAll('details')[5].querySelector('.s-si').getBoundingClientRect(); return (g.top + g.height / 2) - (s.top + s.height / 2) })()`,
+    )
+    assert.ok(Math.abs(off) <= 0.5, `the icon is ${off}px off the row's centre`)
+  })
 })
