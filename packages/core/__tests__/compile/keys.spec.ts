@@ -250,7 +250,7 @@ test('the keys script adds its bytes to stats.scriptBytes.base, and a page witho
   )
 })
 
-test("a document that uses no keys compiles as it did at beta.9, apart from the bytes of Culm's own scripts", () => {
+test("a document that uses no keys compiles as it did at beta.9, apart from the bytes of Culm's own scripts, but for the rules of one body Task 1.33 shares", () => {
   // the script bodies and their hashes are left out: this test is about keys, not about the scripts' text
   const r = compiled([menus(), stateful()])
   assert.equal(

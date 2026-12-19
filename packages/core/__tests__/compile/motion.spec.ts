@@ -81,7 +81,7 @@ const cssOnly = (trigger: Motion['trigger'], ...steps: Step[]) => {
   return p
 }
 
-test('the published plain page matches the captured c11f84f fixture byte for byte', () => {
+test('the published plain page matches the captured c11f84f fixture byte for byte, but for the rules of one body Task 1.33 shares', () => {
   const plainBaselineHtml = readFileSync(
     new URL('./motion-plain.html.txt', import.meta.url),
     'utf8',

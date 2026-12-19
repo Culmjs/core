@@ -52,6 +52,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import { SITE_HEX, lookCss } from '../style/look.ts'
 
 import { SAFE_ID, domId } from './elementsBase.ts'
+import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
 import { ANCHORED, anchorRules } from './anchor.ts'
 import { OPEN, backdropRules, held, holdRules, starting } from './opening.ts'
@@ -1770,26 +1771,41 @@ export function prepareStyles(
   // Classes are needed to render the elements. Finish the sheet once the page
   // knows which of those elements actually received transform motion.
   // The write order below is `WRITE_ORDER` (document/layers.ts), which validate/focusMark.ts reads the cascade from.
+  // the nodes whose elements carry each class: an element carries the classes of one node only (`id` or `id:<part>`), so two classes share no node, no element
+  const nodesOf = new Map<string, Set<string>>()
+  for (const [id, cls] of classOf) {
+    const s = nodesOf.get(cls) ?? new Set<string>()
+    nodesOf.set(cls, s.add(id.split(':')[0]!))
+  }
+  const apart = (a: string, b: string) =>
+    a !== b && ![...(nodesOf.get(a) ?? [])].some(x => nodesOf.get(b)?.has(x))
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
     // `summary` is the selector of a details' summary rule for the layer, written right after the layer's own rule
     const rules = (
       v: Variant,
       sel: (c: string, kind: CompileKind, pressed?: boolean) => string,
       summary?: (c: string) => string,
-    ) =>
-      all
-        .map(
-          e =>
-            (e.r[v]
-              ? `${sel(e.cls, e.kind, e.pressed)}${PSEUDO[e.kind] ?? ''}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
-              : '') +
-            (summary && e.sum?.[v] ? `${summary(e.cls)}{${e.sum[v]}}` : '') +
-            (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '') +
-            (v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'
-              ? (e.extra?.[v]?.(e.cls) ?? '')
-              : ''),
-        )
-        .join('')
+    ) => {
+      const items = all.flatMap((e): RuleItem[] => [
+        ...(e.r[v]
+          ? [
+              {
+                cls: e.cls,
+                tmpl: `${sel('\0', e.kind, e.pressed)}${PSEUDO[e.kind] ?? ''}`,
+                body: (inline?.has(e.cls) && e.inline?.[v]) || e.r[v],
+              },
+            ]
+          : []),
+        ...(summary && e.sum?.[v]
+          ? [{ cls: e.cls, tmpl: summary('\0'), body: e.sum[v] }]
+          : []),
+        v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '',
+        v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'
+          ? (e.extra?.[v]?.(e.cls) ?? '')
+          : '',
+      ])
+      return shareRules(items, apart)
+    }
     // Every variant selector weighs 0,1,0 like the base, so source order decides: base, the states, dark, tablet, phone.
     let css = ''
     for (const [k, cs] of byKind)

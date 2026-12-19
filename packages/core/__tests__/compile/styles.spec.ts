@@ -3110,8 +3110,11 @@ test("a field's transition is written on its label and on its control, in every 
     assert.ok(css.includes(`.${cls}{${own}${MOVE(150)}}`), `${cls} base`)
     assert.ok(css.includes(`.${cls}:where(:hover){`), `${cls} hover`)
     assert.ok(css.includes(MOVE(90)), 'hover time')
+    // the label and the control write the same phone rule, so they share it
     assert.ok(
-      css.includes(`:where(.s-site--live) .${cls}{${MOVE(60)}}`),
+      css.includes(
+        `:where(.s-site--live) .${k},:where(.s-site--live) .${c}{${MOVE(60)}}`,
+      ),
       `${cls} phone`,
     )
     assert.ok(

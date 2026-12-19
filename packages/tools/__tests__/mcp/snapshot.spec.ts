@@ -119,8 +119,8 @@ const plain = (h: string | undefined) =>
   (h ?? '').replace(/ data-id="[^"]*"/g, '')
 const SENTENCE = 'The folder changed while it was read; run it again.'
 
-// site-basic's home page is 2,945 B of CSS counted against the limit (3,145 B with the skip link rule, which the limit does not count): 2944 puts it, and only it, over
-const LOW = 2944
+// site-basic's home page is 2,868 B of CSS counted against the limit (3,068 B with the skip link rule, which the limit does not count; 2,945 B before Task 1.33 shared rules of one body): 2867 puts it, and only it, over
+const LOW = 2867
 
 for (const jsonOps of [true, false]) {
   const profile = jsonOps ? 'culm mcp' : 'culm mcp --full'

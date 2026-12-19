@@ -438,7 +438,7 @@ test('a linked block is judged on what a component use brings to it, and at the 
   )
 })
 
-test('a document that uses no link compiles as it did at beta.9, byte for byte', () => {
+test('a document that uses no link compiles as it did at beta.9, byte for byte, but for the rules of one body Task 1.33 shares', () => {
   const r = compiled(unlinked())
   const main = /<main[\s\S]*<\/main>/.exec(r.html)![0]
   assert.equal(

@@ -1513,7 +1513,7 @@ test('the colour-only outline writes outline-color and nothing else, on a link, 
   }
 })
 
-test('a node with no outline compiles the sheet it compiled before outline existed', () => {
+test('a node with no outline compiles the sheet it compiled before outline existed, but for the rules of one body Task 1.33 shares', () => {
   const ring = RING
   const nd = (id: string, kind: string, o: object = {}) =>
     ({ id, kind, name: id, slot: {}, ...o }) as Node

@@ -131,7 +131,7 @@ test('a tick field still takes height, min-height and padding on its row, with o
   }
 })
 
-test('with centreMaxWidth the control takes the size keys as before, and a field with no size key compiles byte for byte as before without it', () => {
+test('with centreMaxWidth the control takes the size keys as before, and a field with no size key compiles byte for byte as before without it, but for the two rules of one body Task 1.33 shares', () => {
   const r = compiled(field({}, SIZED), true)
   const { ctl, row } = classesOf(r.html)
   assert.match(
@@ -142,7 +142,7 @@ test('with centreMaxWidth the control takes the size keys as before, and a field
   const plain = compiled(field({}), false)
   assert.equal(
     plain.css.slice(plain.css.indexOf('.c0{')),
-    '.c0{display:flex;flex-direction:column}.c1{display:flex;flex-direction:column;gap:10px}.c2{display:flex;flex-direction:column;gap:4px}.c3{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:var(--s-radius,6px);background-color:var(--s-bg);color:var(--s-ink);font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit}.c1{min-width:0}.c2{min-width:0}',
+    '.c0{display:flex;flex-direction:column}.c1{display:flex;flex-direction:column;gap:10px}.c2{display:flex;flex-direction:column;gap:4px}.c3{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:var(--s-radius,6px);background-color:var(--s-bg);color:var(--s-ink);font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit}.c1,.c2{min-width:0}',
   )
 })
 

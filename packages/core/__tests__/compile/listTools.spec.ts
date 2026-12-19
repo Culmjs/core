@@ -60,7 +60,7 @@ const bar: Node = {
   on: [{ on: 'scroll', do: { progress: 'page' } }],
 }
 
-test('a page with no new action loads no tools script, and its HTML equals beta.2', () => {
+test('a page with no new action loads no tools script, and its HTML equals beta.2, but for the rules of one body Task 1.33 shares', () => {
   // captured from v0.0.1-beta.2 with the same document, rows and registry
   const before = readFileSync(
     new URL('./listTools-plain.html.txt', import.meta.url),

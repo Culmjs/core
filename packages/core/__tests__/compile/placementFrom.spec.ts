@@ -192,7 +192,7 @@ test("a chevron in a button is placed at the button's end edge", () => {
   assert.match(css, /inset-inline-end:12px;top:0px;width:100%;height:100%/)
 })
 
-test('a document that uses none of the new forms compiles byte for byte as at cf12ed2f', () => {
+test('a document that uses none of the new forms compiles byte for byte as at cf12ed2f, but for the rules of one body Task 1.33 shares', () => {
   assert.equal(
     compiled(),
     readFileSync(

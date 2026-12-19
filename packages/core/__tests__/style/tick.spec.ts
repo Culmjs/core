@@ -19,7 +19,7 @@ import {
   surfaceRegistry,
 } from '../surfaceKit.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
-import { LOOK, sampleRegistry, siteWith } from '../kit.ts'
+import { LOOK, ruleBodies, sampleRegistry, siteWith } from '../kit.ts'
 import { baselineSections } from './tickBaseline.ts'
 
 const reg = sampleRegistry()
@@ -73,19 +73,7 @@ const BOX = (extra: object = {}) => ({
   mark: { size: 14 },
   ...extra,
 })
-/** The declarations of every rule whose whole selector is `sel`, in the order they are written. */
-const rulesFor = (css: string, sel: string): string[] => {
-  const out: string[] = []
-  let at = 0
-  for (;;) {
-    const i = css.indexOf(`${sel}{`, at)
-    if (i < 0) return out
-    const ok = i === 0 || /[{};,]/.test(css[i - 1]!)
-    const end = css.indexOf('}', i)
-    if (ok) out.push(css.slice(i + sel.length + 1, end))
-    at = end
-  }
-}
+const rulesFor = ruleBodies
 const one = (css: string, sel: string) => {
   const r = rulesFor(css, sel)
   assert.equal(r.length, 1, `${sel}: ${JSON.stringify(r)}\n${css}`)
@@ -1243,9 +1231,7 @@ test("a radio's own gap, between its dot and its words, follows md and sm as it 
     ['@media (max-width: 600px)', 4],
   ] as const)
     assert.ok(
-      css.includes(
-        `${head}{${live(group)}{gap:${gap}px}${live(opt)}{gap:${gap}px}}`,
-      ),
+      css.includes(`${head}{${live(group)},${live(opt)}{gap:${gap}px}}`),
       `${head}\n${css}`,
     )
   // in the editor md and sm follow the phone view, as every md and sm rule does
@@ -1292,7 +1278,7 @@ test('the disabled layer of a drawn control comes before md and sm, as it comes 
 
 // ---- a document that uses none of it
 
-test('a document that uses none of the new forms compiles byte for byte as it did at adfa0969, but for the padding of a text field on a site without centreMaxWidth, which Task 1.25 moved from its label to its control: fields of every input type, live, edit and measured, with and without centreMaxWidth', () => {
+test('a document that uses none of the new forms compiles byte for byte as it did at adfa0969, but for the padding of a text field on a site without centreMaxWidth, which Task 1.25 moved from its label to its control, and the rules of one body Task 1.33 shares: fields of every input type, live, edit and measured, with and without centreMaxWidth', () => {
   const was = JSON.parse(
     readFileSync(
       new URL('./tick-baseline.adfa0969.json', import.meta.url),

@@ -17,7 +17,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { sampleRegistry, siteWith } from '../kit.ts'
+import { hasRule, ruleBodies, sampleRegistry, siteWith } from '../kit.ts'
 
 const reg = sampleRegistry()
 const OPTS = [
@@ -77,19 +77,7 @@ const compiled = (
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   return r
 }
-/** The declarations of every rule whose whole selector is `sel`, in the order they are written. */
-const rulesFor = (css: string, sel: string): string[] => {
-  const out: string[] = []
-  let at = 0
-  for (;;) {
-    const i = css.indexOf(`${sel}{`, at)
-    if (i < 0) return out
-    const end = css.indexOf('}', i)
-    if (i === 0 || /[{};,]/.test(css[i - 1]!))
-      out.push(css.slice(i + sel.length + 1, end))
-    at = end
-  }
-}
+const rulesFor = ruleBodies
 /** The classes of the field's label and of its control (the first of them, then the placeholder's if it has one), read from the markup. */
 const classesOf = (html: string) => {
   const m =
@@ -780,8 +768,10 @@ test("a text control's size, placeholder and scheme, and a textarea's fieldSizin
       x.c,
     )
     assert.ok(
-      band(phone).includes(
-        `${LIVE} .${x.c}{font-size:max(16px,var(--s-fs,1em))}`,
+      hasRule(
+        band(phone),
+        `${LIVE} .${x.c}`,
+        'font-size:max(16px,var(--s-fs,1em))',
       ),
       band(phone),
     )

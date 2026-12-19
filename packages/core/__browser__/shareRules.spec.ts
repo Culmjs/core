@@ -1,0 +1,153 @@
+// Task 1.33: rules of one body share a selector list. Every element of each page computes the same style with sharing on and off, in light and dark, at every width layer, at rest and with every state on.
+import assert from 'node:assert/strict'
+import test, { after, before } from 'node:test'
+import {
+  compilePage,
+  type CompileOptions,
+  type Node,
+  type SiteDocument,
+} from '../src/index.ts'
+import { sharing } from '../src/compile/shareRules.ts'
+import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
+import { FIXTURES } from '../__tests__/compile/fixtures.ts'
+import { baselineDoc } from '../__tests__/style/tickBaseline.ts'
+import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
+import { firstDifference, looks } from './sameStyles.ts'
+
+let browser: Browser
+before(async () => {
+  const b = await openBrowser()
+  assert.ok(b.ok, JSON.stringify(b))
+  browser = b.browser
+})
+after(() => browser?.close())
+
+const registry = sampleRegistry()
+const RING = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
+// three sizes of one button: every layer but the base is the same, as the kit's variants and sizes are
+const button = (id: string, padding: number): Node => ({
+  ...node(id, 'button'),
+  props: { label: id },
+  style: {
+    base: {
+      padding,
+      bg: 'brand',
+      color: 'bg',
+      transition: { what: 'colour', ms: 150, ease: 'smooth' },
+    },
+    hover: { bg: 'ink' },
+    focus: { shadow: [RING] },
+    dark: { bg: 'ink', color: 'bg' },
+    darkHover: { bg: 'brand' },
+    tablet: { padding: 6 },
+    md: { width: 'fill' },
+    sm: { padding: 2 },
+    phone: { width: 'fill' },
+  } as Node['style'],
+})
+const field = (id: string, input: string, pad: number): Node =>
+  ({
+    ...node(id, 'field'),
+    props: { name: 'name', label: id, post: id, input },
+    style: {
+      base: { padding: pad, bg: 'bg', border: { width: 1, color: 'line' } },
+      hover: { bg: 'muted' },
+      focus: { shadow: [RING], borderColor: 'brand' },
+      invalid: { borderColor: '#cc0000' },
+      dark: { bg: 'ink' },
+      phone: { padding: 4 },
+    },
+  }) as Node
+const details = (id: string, pad: number): Node =>
+  ({
+    ...node(id, 'details'),
+    props: { summary: `More ${id}` },
+    style: {
+      base: { padding: pad, border: { width: 1, color: 'line' } },
+      hover: { bg: 'muted' },
+      open: { bg: 'muted' },
+      focus: { summary: { shadow: [RING] } },
+      phone: { padding: 4 },
+    },
+  }) as Node
+const kit = (dark: 'auto' | 'dark'): SiteDocument => {
+  const doc = siteWith([
+    button('b1', 8),
+    button('b2', 12),
+    button('b3', 16),
+    node('fm', 'form', [
+      field('f1', 'text', 6),
+      field('f2', 'email', 8),
+      field('f3', 'checkbox', 4),
+    ]),
+    details('d1', 8),
+    details('d2', 12),
+  ])
+  doc.look = { ...doc.look, dark }
+  return doc
+}
+
+const twice = (doc: SiteDocument, o: CompileOptions) => {
+  sharing.on = false
+  const off = compilePage(doc, 'home', o)
+  sharing.on = true
+  const on = compilePage(doc, 'home', o)
+  assert.ok(off.ok && on.ok, JSON.stringify([off.problems, on.problems]))
+  return { off, on }
+}
+const noStyle = (html: string) =>
+  html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '<style></style>')
+
+async function same(doc: SiteDocument, o: CompileOptions, shares: boolean) {
+  const { off, on } = twice(doc, o)
+  assert.equal(noStyle(on.html), noStyle(off.html), 'the markup is as before')
+  if (shares) assert.ok(on.css.length < off.css.length, 'some rules share')
+  const a = await looks(browser, off.html, off.assets)
+  const b = await looks(browser, on.html, on.assets)
+  assert.equal(b.length, a.length)
+  for (let i = 0; i < a.length; i++) {
+    const at = a[i]!.hashes.findIndex((h, j) => h !== b[i]!.hashes[j])
+    if (at >= 0 || a[i]!.hashes.length !== b[i]!.hashes.length)
+      assert.fail(
+        await firstDifference(
+          browser,
+          [
+            { html: off.html, assets: off.assets },
+            { html: on.html, assets: on.assets },
+          ],
+          a[i]!.key,
+          Math.max(at, 0),
+        ),
+      )
+  }
+  return b
+}
+
+test('the kit-shaped page (three button sizes, three fields, two details) computes the same styles with rules shared, on a site that follows the system', async () => {
+  const read = await same(kit('auto'), { registry }, true)
+  // the pass with every state on reads other values than the pass at rest: the states were on
+  const rest = read.find(r => r.key === 'light 1280px at rest')!
+  const all = read.find(r => r.key === 'light 1280px every state on')!
+  assert.notDeepEqual(rest.hashes, all.hashes)
+})
+
+test('the kit-shaped page on a dark site computes the same styles with rules shared', async () => {
+  await same(kit('dark'), { registry }, true)
+})
+
+test('the kit-shaped page in the editor computes the same styles with rules shared', async () => {
+  await same(kit('auto'), { registry, mode: 'edit' }, true)
+})
+
+test('fields of every input type in every layer (the states page) compute the same styles with rules shared, with and without centreMaxWidth', async () => {
+  for (const centre of [false, true])
+    await same(baselineDoc(centre), { registry }, true)
+})
+
+test('every fixture page computes the same styles with rules shared', async () => {
+  for (const [name, doc, o] of FIXTURES) {
+    await same(doc, o, false).catch(e => {
+      throw new Error(`${name}: ${(e as Error).message}`)
+    })
+  }
+})

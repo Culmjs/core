@@ -19,6 +19,7 @@ import {
   node,
   projectsList,
   sampleRegistry,
+  selectorsOf,
   siteWith,
   text,
 } from '../kit.ts'
@@ -242,12 +243,14 @@ test('a validated site names the node and the path of a focusWithin key it refus
 // ---- the compiled rules
 
 /** Every `:focus-within` rule of a sheet, with its class and its declarations. */
+// a rule that several classes share names each of them in its selector list
 const within = (css: string) =>
-  [...css.matchAll(/\.(c\w+):where\(:focus-within\)\{([^}]*)\}/g)].map(m => ({
-    cls: m[1]!,
-    decl: m[2]!,
-    at: m.index!,
-  }))
+  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(m =>
+    selectorsOf(m[1]!).flatMap(sel => {
+      const c = /^\.(c\w+):where\(:focus-within\)$/.exec(sel)
+      return c ? [{ cls: c[1]!, decl: m[2]!, at: m.index! }] : []
+    }),
+  )
 
 test('a container with a focusWithin layer writes its rule on :focus-within, after dark, darkHover and darkFocus, before the width layers', () => {
   const r = compiled([
@@ -423,7 +426,7 @@ test('every container kind that draws a class rule writes the layer', () => {
     } as Node
     const r = compilePage(live([node]), 'home', { registry: reg, mode: 'live' })
     if (!r.ok) continue
-    if (r.css.includes(':where(:focus-within){background-color:var(--s-ink)}'))
+    if (within(r.css).some(x => x.decl === 'background-color:var(--s-ink)'))
       wrote.push(kind)
   }
   // a list over a source, and a table with its row and cell
@@ -525,9 +528,9 @@ test('a document that does not use the layer compiles as it did', () => {
       ],
     },
   ] as Node[]
-  // captured at the base of this task, before the layer existed
+  // captured at the base of this task, before the layer existed; since Task 1.33 the two hover rules of the same body share one
   const TAIL =
-    '.c0{display:flex;flex-direction:column}.c2{display:inline-flex;align-items:center;text-decoration:none}.c4{display:flex;flex-direction:column;gap:10px}.c5{display:flex;flex-direction:column;gap:4px}.c6{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:var(--s-radius,6px);background-color:var(--s-bg);color:var(--s-ink);font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit}.c1{min-width:0;padding:8px;box-shadow:0px 0px 0px 3px #3b82f680}.c2{background-color:var(--s-brand)}.c3{padding:4px}.c5{min-width:0}.c6{background-color:var(--s-ink)}.c1:where(:hover){background-color:var(--s-ink)}.c2:where(:hover){background-color:var(--s-ink)}.c2:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}.c3>summary:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}.c6:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}.c3:where([open], :popover-open){background-color:var(--s-ink)}:where(.s-site.s-scheme-dark) .c1{box-shadow:0px 0px 0px 3px #3b82f680}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c1{box-shadow:0px 0px 0px 3px #3b82f680}}:where(.s-site.s-scheme-dark) .c3:where(:hover){background-color:var(--s-ink)}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c3:where(:hover){background-color:var(--s-ink)}}:where(.s-site.s-scheme-dark) .c2:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c2:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}}.c5:where(:has(:disabled)){opacity:0.5}@media (max-width: 1024px){:where(.s-site--live) .c1{padding:4px}}@media (max-width: 600px){:where(.s-site--live) .c1{padding:2px}}'
+    '.c0{display:flex;flex-direction:column}.c2{display:inline-flex;align-items:center;text-decoration:none}.c4{display:flex;flex-direction:column;gap:10px}.c5{display:flex;flex-direction:column;gap:4px}.c6{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:.6em .8em;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:var(--s-radius,6px);background-color:var(--s-bg);color:var(--s-ink);font:inherit;font-size:max(16px,1em);letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-decoration:inherit}.c1{min-width:0;padding:8px;box-shadow:0px 0px 0px 3px #3b82f680}.c2{background-color:var(--s-brand)}.c3{padding:4px}.c5{min-width:0}.c6{background-color:var(--s-ink)}.c1:where(:hover),.c2:where(:hover){background-color:var(--s-ink)}.c2:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}.c3>summary:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}.c6:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}.c3:where([open], :popover-open){background-color:var(--s-ink)}:where(.s-site.s-scheme-dark) .c1{box-shadow:0px 0px 0px 3px #3b82f680}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c1{box-shadow:0px 0px 0px 3px #3b82f680}}:where(.s-site.s-scheme-dark) .c3:where(:hover){background-color:var(--s-ink)}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c3:where(:hover){background-color:var(--s-ink)}}:where(.s-site.s-scheme-dark) .c2:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}@media (prefers-color-scheme: dark){:where(.s-site.s-scheme-auto) .c2:where(:focus-visible){box-shadow:0px 0px 0px 3px #3b82f680}}.c5:where(:has(:disabled)){opacity:0.5}@media (max-width: 1024px){:where(.s-site--live) .c1{padding:4px}}@media (max-width: 600px){:where(.s-site--live) .c1{padding:2px}}'
   assert.ok(cssOf(nodes).endsWith(TAIL), cssOf(nodes))
   assert.ok(!cssOf(nodes).includes('focus-within'))
 })
