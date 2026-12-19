@@ -27,7 +27,7 @@ import {
   type SiteDocument,
   type SiteFont,
 } from '@culmjs/core'
-import { isObj } from '../shared.ts'
+import { isObj, withPluginStyles } from '../shared.ts'
 import { resolveImagesFor } from '../image/generate.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { walkFiles } from './files.ts'
@@ -869,14 +869,7 @@ export async function fetchFor(
   const said: string[] = []
   const data = { rows: await readRows(dir) }
   const base = doc.styles ?? defaultSiteStyles(doc.look)
-  const plugin = o.registry?.styles()
-  const styles = plugin
-    ? {
-        ...base,
-        colors: [...base.colors, ...plugin.colors],
-        shadows: [...base.shadows, ...plugin.shadows],
-      }
-    : base
+  const styles = o.registry ? withPluginStyles(base, o.registry.styles()) : base
   for (const r of [
     ...doc.pages.map(p => p.root),
     doc.header,

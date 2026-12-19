@@ -54,7 +54,13 @@ import {
   type Page,
 } from '../measure/browser.ts'
 import { contrastOf } from '../measure/contrast.ts'
-import { assetUrl, decodePathSegments, isObj, MIME } from '../shared.ts'
+import {
+  assetUrl,
+  decodePathSegments,
+  isObj,
+  MIME,
+  withPluginStyles,
+} from '../shared.ts'
 
 export const SIZE_PRESETS: Record<string, [number, number]> = {
   square: [1080, 1080],
@@ -385,24 +391,6 @@ function pickNode(
  * or under any instance inside it. The measurements name a repeated row's nodes by their template's id, so a row is held as its template
  * too; `renderImage` leaves the template's other rows out of the measurements, so those findings are the row's own.
  */
-/** Merges plugin colours and shadows into `site` styles for unrolling, without mutating `site`. */
-function withPluginStyles(
-  site: SiteStyles,
-  plugin: ReturnType<Registry['styles']>,
-): SiteStyles {
-  const merge = <T extends { id: string }>(own: T[], more: T[]): T[] => {
-    if (!Array.isArray(own) || !more.length) return own
-    const have = new Set(own.map(x => (x as Partial<T> | null)?.id))
-    const extra = more.filter(x => !have.has(x.id))
-    return extra.length ? [...own, ...extra] : own
-  }
-  const colors = merge(site.colors, plugin.colors)
-  const shadows = merge(site.shadows, plugin.shadows)
-  return colors === site.colors && shadows === site.shadows
-    ? site
-    : { ...site, colors, shadows }
-}
-
 export function nodesWithin(
   doc: SiteDocument,
   pageId: string,

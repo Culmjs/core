@@ -1,4 +1,4 @@
-import type { CompiledSite, Look } from '@culmjs/core'
+import type { CompiledSite, Look, Registry, SiteStyles } from '@culmjs/core'
 
 /** The deployment header applies to every output path, including navigable media.
  * An invalid site with no output grants no executable sources. */
@@ -135,4 +135,22 @@ export const MIME: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.pdf': 'application/pdf',
+}
+
+/** Merges plugin colours and shadows into `site` styles for unrolling, without mutating `site`. A list the site lacks is left out, for validation to report. */
+export function withPluginStyles(
+  site: SiteStyles,
+  plugin: ReturnType<Registry['styles']>,
+): SiteStyles {
+  const merge = <T extends { id: string }>(own: T[], more: T[]): T[] => {
+    if (!Array.isArray(own) || !more.length) return own
+    const have = new Set(own.map(x => (x as Partial<T> | null)?.id))
+    const extra = more.filter(x => !have.has(x.id))
+    return extra.length ? [...own, ...extra] : own
+  }
+  const colors = merge(site.colors, plugin.colors)
+  const shadows = merge(site.shadows, plugin.shadows)
+  return colors === site.colors && shadows === site.shadows
+    ? site
+    : { ...site, colors, shadows }
 }

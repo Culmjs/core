@@ -19,6 +19,7 @@ import {
   KINDS,
   checkSiteFont,
   createRegistry,
+  defaultSiteStyles,
   emptySite,
   validateSite,
 } from '@culmjs/core'
@@ -256,6 +257,40 @@ test('words an override or a look writes beside a colour or on a kind of a plug-
         /cyrillic/.test(f),
       ),
       what,
+    )
+  }
+})
+
+test('a stored site whose styles lack a list is fetched for, so its check can say what is wrong', async () => {
+  const registry = createRegistry()
+  registry.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-ink', name: 'Ink', value: '#112233' }],
+      shadows: [
+        {
+          id: 'kit-low',
+          name: 'Low',
+          value: { x: 0, y: 1, blur: 2, spread: 0, color: 'ink' },
+        },
+      ],
+    },
+  })
+  for (const list of ['colors', 'shadows'] as const) {
+    const { dir, doc, o } = await site()
+    const d = structuredClone(doc)
+    d.styles = structuredClone(defaultSiteStyles(d.look))
+    delete (d.styles as Partial<typeof d.styles>)[list]
+    const r = await fetchFor(dir, d, set(slab()), { ...o, registry })
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.ok(
+      validateSite(d, registry).some(p => p.path === 'styles'),
+      list,
     )
   }
 })
