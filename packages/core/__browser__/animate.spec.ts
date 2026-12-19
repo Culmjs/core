@@ -388,6 +388,39 @@ test('the kit snippets play: a shape spinner turns about its own centre, a skele
   })
 })
 
+test('the kit spinner as an icon: loader-circle with animate spin turns about its own centre', async () => {
+  const icon: Node = {
+    id: 'is',
+    kind: 'icon',
+    name: 'Spinner',
+    slot: {},
+    props: { name: 'loader-circle', label: 'Loading' },
+    style: { base: { size: 16, animate: 'spin' } },
+  }
+  await open([icon], async p => {
+    assert.deepEqual(await p.evaluate(NAMES(0)), ['s-lp-spin'])
+    const spin = await watch<{ r: string; cx: number; cy: number; w: number }>(
+      p,
+      `() => { const e = ${EL(0)}, r = e.getBoundingClientRect(); return { r: getComputedStyle(e).rotate, w: r.width, cx: Math.round((r.x + r.width / 2) * 10) / 10, cy: Math.round((r.y + r.height / 2) * 10) / 10 } }`,
+      `o => new Set(o.map(x => x.r)).size >= 6`,
+    )
+    assert.ok(distinct(spin.map(x => x.r)) >= 6)
+    // it turns about its own centre: the middle of its box stays where it is
+    assert.equal(distinct(spin.map(x => `${x.cx},${x.cy}`)), 1)
+    assert.equal(
+      await p.evaluate(`getComputedStyle(${EL(0)}).transformOrigin`),
+      await p.evaluate(
+        `(() => { const s = getComputedStyle(${EL(0)}); return parseFloat(s.width) / 2 + 'px ' + parseFloat(s.height) / 2 + 'px' })()`,
+      ),
+    )
+    // the glyph is drawn: the ring has ink in it
+    assert.equal(
+      await p.evaluate(`${EL(0)}.querySelector('path').getAttribute('d')`),
+      'M21 12a9 9 0 1 1-6.219-8.56',
+    )
+  })
+})
+
 /** The turn of a computed `transform`, in degrees (`none` is 0). */
 const matrixAngle = (t: string) => {
   if (t === 'none') return 0

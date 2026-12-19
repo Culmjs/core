@@ -1181,3 +1181,32 @@ test('a block in a row of a live list is accepted and plays its loop, as the rul
     page.css,
   )
 })
+
+// --- an icon block that spins
+
+/** The kit's spinner as an icon: lucide's loader-circle, turned by `animate`. */
+const ICON_SPINNER: Node = {
+  id: 'is',
+  kind: 'icon',
+  name: 'Spinner',
+  slot: {},
+  props: { name: 'loader-circle', label: 'Loading' },
+  style: { base: { size: 16, animate: 'spin' } },
+}
+
+test('an icon named loader-circle with animate spin compiles its playing rule, on the span that holds the glyph', () => {
+  const r = compilePage(siteWith([ICON_SPINNER]), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.html.includes(SPIN), r.html)
+  assert.ok(
+    r.html.includes(
+      '<span class="c1"><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg></span>',
+    ),
+    r.html,
+  )
+  // the block is a box the turn can use: inline-flex, so it has a centre of its own
+  assert.ok(r.html.includes('.c1{display:inline-flex;'), r.html)
+})
