@@ -565,14 +565,21 @@ function update(
       ...(part !== 'decl' && { layer: part }),
     },
   })
-  for (const nw of newWhen)
-    for (const part of WHEN_PARTS) {
-      const decl = delta(
-        (oldWhen.find(x => same(x, nw))?.[part] as Obj) ?? {},
-        (nw[part] as Obj) ?? {},
-      )
-      if (some(decl)) push({ op: 'setStyle', layer: whenAt(nw, part), decl })
-    }
+  for (const nw of newWhen) {
+    const was = oldWhen.find(x => same(x, nw))
+    const changes = WHEN_PARTS.map(part => ({
+      part,
+      decl: delta((was?.[part] as Obj) ?? {}, (nw[part] as Obj) ?? {}),
+    })).filter(x => some(x.decl))
+    // an entry with nothing left is removed, and one added again goes last, where it wins: what sets something goes before what only clears
+    const sets = (x: { decl: Obj }) =>
+      Object.values(x.decl).some(v => v !== null)
+    for (const { part, decl } of [
+      ...changes.filter(sets),
+      ...changes.filter(x => !sets(x)),
+    ])
+      push({ op: 'setStyle', layer: whenAt(nw, part), decl })
+  }
   for (const ow of oldWhen)
     if (!newWhen.some(x => same(x, ow)))
       for (const part of WHEN_PARTS) {

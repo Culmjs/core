@@ -18,7 +18,7 @@ type Mark = (typeof MARKS)[number]
 /**
  * The colour of a drawn control's mark where its author sets none and the kind's own (`own`) would not show on the fill the ticked control has: the
  * `checked` fill, or the `base` one, and in dark the `dark` one, which is written after both. `light` goes with the fill it is for, `dark` is for the
- * dark scheme; absent where the mark already shows. shortcut: a fill of another layer (a width, a `when`, hover) or a gradient is not read, read them if a kit tints a ticked box so.
+ * dark scheme; absent where the mark already shows. shortcut: a fill of another layer (a width, hover, an `atWidth` entry) or a gradient is not read; the caller asks again for the fill of a `when` entry, read them if a kit tints a ticked box so.
  */
 export function markColours(
   st: Style,

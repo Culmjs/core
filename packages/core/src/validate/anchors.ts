@@ -1,4 +1,5 @@
 import type { Node } from '../document/index.ts'
+import { openedBy } from '../document/kinds.ts'
 import { declPaths } from '../document/layers.ts'
 import { hiddenEverywhere } from '../document/names.ts'
 import { isObj } from '../document/rules.ts'
@@ -31,21 +32,6 @@ const WIDTH_FIGHTS = {
 
 /** The decls that place a layer: the anchor writes the layer's place, so each of these would fight it. `margin` has a sentence of its own. */
 const PLACES = ['pin', 'inset', 'position'] as const
-
-/** The popovers a click on `b` opens: the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
-const openedBy = (b: Node): unknown[] => {
-  if (b.kind !== 'button') return []
-  const p = isObj(b.props) ? b.props : {}
-  if (p.command !== undefined && p.opens !== undefined)
-    return p.command === 'toggle-popover' || p.command === 'show-popover'
-      ? [p.opens]
-      : []
-  return (Array.isArray(b.on) ? b.on : []).flatMap(t =>
-    isObj(t) && t.on === 'click' && isObj(t.do) && 'open' in t.do
-      ? [t.do.open]
-      : [],
-  )
-}
 
 type Counts = Map<unknown, number>
 /** The composed trees a button can open a block from: `shared` is drawn on every page the block is on, and one of `pages` beside it. `counts` keeps what each was counted to hold for the length of one validation, so a tree is read once however many layers ask. */

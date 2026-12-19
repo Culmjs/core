@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createRegistry, emptySite, type Node } from '@culmjs/core'
+import {
+  createRegistry,
+  emptySite,
+  find,
+  plan,
+  type Node,
+  type SiteDocument,
+} from '@culmjs/core'
 import { LOOK } from '../../src/cli/blank.ts'
 import { buildWrite } from '../../src/jsx/write.ts'
 import { emit } from '../../src/jsx/tree.ts'
@@ -107,4 +114,56 @@ test('states={{ expanded }} is the style.expanded of a button that opens a layer
     emit(node, '', registry),
     /states=\{\{ expanded: \{ bg: "muted" \} \}\}/,
   )
+})
+
+test('a write onto a block that is on the page keeps the order of its when entries, whatever moves between their parts', () => {
+  const registry = createRegistry()
+  // a small seeded source, so a failure can be run again
+  let seed = 1
+  const rnd = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const PARTS = ['decl', 'hover', 'dark', 'darkHover']
+  const BG = ['ink', 'line', 'muted', 'brand']
+  /** Three entries, each with one part or more that sets something. */
+  const entries = () =>
+    ['a', 'b', 'c'].map(is => {
+      const sure = PARTS[Math.floor(rnd() * 4)]
+      const e: Record<string, unknown> = { state: 's', is, decl: {} }
+      for (const part of PARTS)
+        if (part === sure || rnd() < 0.3)
+          e[part] = { bg: BG[Math.floor(rnd() * 4)] }
+      return e
+    })
+  const jsx = (when: unknown) =>
+    `<Box id="c" state={[{ name: "s", values: ["a", "b", "c"], initial: "a" }]} states={{ when: ${JSON.stringify(when)} }}><Text id="t">Hi</Text></Box>`
+  const put = (doc: SiteDocument, when: unknown, more: object) => {
+    const b = buildWrite(doc, registry, {
+      page: 'home',
+      jsx: jsx(when),
+      ...more,
+    } as never)
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    if (!b.ops.length) return doc
+    const r = plan(doc, registry, {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: b.ops as never[],
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.doc
+  }
+  for (let i = 0; i < 300; i++) {
+    const [from, to] = [entries(), entries()]
+    const first = put(emptySite('S', LOOK), from, {})
+    const second = put(first, to, { target: 'c' })
+    const when = (doc: SiteDocument) =>
+      find(doc.pages[0]!.root, 'c')!.style!.when
+    assert.deepEqual(when(first), from)
+    assert.deepEqual(when(second), to, JSON.stringify({ i, from }))
+  }
 })

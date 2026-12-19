@@ -139,3 +139,15 @@ test('in the editor, which draws a layer in place, nothing lights the button', (
   assert.ok(r.ok)
   assert.doesNotMatch(r.html, / id="w-pop"/)
 })
+
+test('a button that opens its layer by a click trigger takes it too, as an anchor counts that button', () => {
+  const by = (verb: 'open' | 'close'): Node => ({
+    ...node('go', 'button'),
+    props: { label: 'go' },
+    on: [{ on: 'click', do: { [verb]: 'pop' } as never }],
+    style: lit,
+  })
+  assert.deepEqual(said(by('open'), pop()), [])
+  assert.match(cssOf([by('open'), pop()]), /:root:has\(#w-pop:where/)
+  assert.deepEqual(said(by('close'), pop()), [['go', 'style.expanded', NONE]])
+})

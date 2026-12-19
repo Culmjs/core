@@ -2140,6 +2140,10 @@ export function checkStyle(
       const when: When[] = []
       s.when.forEach((w, i) => {
         const label = `style.when[${i}]`
+        if (isObj(w) && w.decl === undefined && whenDecls(w).length)
+          return void problems.push(
+            `${label} has no decl: give it one, which may be empty, as "decl": {}`,
+          )
         if (
           !isObj(w) ||
           Object.keys(w).some(

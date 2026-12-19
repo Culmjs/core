@@ -20,7 +20,7 @@ import {
   STYLE_GROUPS,
   isLinked,
   isOff,
-  opensLayer,
+  openedBy,
   specFor,
 } from '../document/kinds.ts'
 import {
@@ -422,10 +422,7 @@ export function prepareStyles(
       for (const d of declsOf(st)) if (d.cursor === 'pointer') delete d.cursor
     }
     // the layer a button opens; its `expanded` layer has nothing to follow without one
-    const opens =
-      w.kind === 'button' && opensLayer(props) && SAFE_ID.test(props.opens)
-        ? props.opens
-        : undefined
+    const opens = openedBy(w).find(id => SAFE_ID.test(id))
     if (opens === undefined) delete st.expanded
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
@@ -2044,12 +2041,8 @@ export function prepareStyles(
       if (drawn) {
         // the check, dot or thumb is the control's `::before`, with a class of its own so each layer of `mark` is written by the one machinery
         const mark = noRules()
-        const seen = markColours(
-          st,
-          props.input === 'radio' ? 'brand' : 'bg',
-          ctx.look,
-          siteStyles.colors,
-        )
+        const own = props.input === 'radio' ? 'brand' : 'bg'
+        const seen = markColours(st, own, ctx.look, siteStyles.colors)
         // written before every layer of the author's, so a `mark.color` in any of them wins; a fill of the base goes with its mark, one of `checked` only while ticked
         const onTick =
           st.checked?.bg || st.checked?.input?.bg ? ':where(:checked)' : ''
@@ -2057,6 +2050,47 @@ export function prepareStyles(
           c ? declCss({ mark: { color: c } }, declStyle) : ''
         const [light, dark] = [colour(seen.light), colour(seen.dark)]
         if (light && !onTick) mark.base.push(light)
+        // the same for the fill of a `when` entry: it is the checked one while the entry holds, in dark too unless its own `dark` says
+        const fillOf = (d: Decl | undefined) => d?.input?.bg ?? d?.bg
+        let moved = !!(light || dark)
+        const onEntries = (Array.isArray(st.when) ? st.when : []).flatMap(x => {
+          const where = whenAt(x)
+          const [fill, inDark] = [fillOf(x.decl), fillOf(x.dark)]
+          if (!where || (!fill && !inDark)) return []
+          const at = markColours(
+            {
+              ...st,
+              ...(fill && { checked: { mark: st.checked?.mark, bg: fill } }),
+              dark: {
+                mark: st.dark?.mark,
+                bg: inDark ?? fill ?? fillOf(st.dark),
+              } as Decl,
+            },
+            own,
+            ctx.look,
+            siteStyles.colors,
+          )
+          const rest = at.light ?? own
+          // a mark that a rule before this one moved is said again, also where it is the kind's own
+          const says: { part: WhenPart; c: typeof rest }[] = []
+          if (fill && (moved || at.light)) says.push({ part: 'decl', c: rest })
+          if (at.dark || (moved && !fill))
+            says.push({ part: 'dark', c: at.dark ?? rest })
+          moved ||= says.length > 0
+          return says.map(
+            ({ part, c }) =>
+              (cls: string) =>
+                partRule(
+                  part,
+                  'field-control',
+                  where.site
+                    ? [`:where(${where.at}) .${cls}`]
+                    : whenSels(where.at, false, cls, 'hover'),
+                  ON.mark,
+                  sels => `${sels.join(',')}{${colour(c)}}`,
+                ),
+          )
+        })
         const chosen = (cls: string) => {
           const inDark = (scheme: string) =>
             `:where(.s-site.s-scheme-${scheme}) .${cls}::before{${dark}}`
@@ -2064,7 +2098,8 @@ export function prepareStyles(
             (light && onTick ? `.${cls}${onTick}::before{${light}}` : '') +
             (dark
               ? `${inDark('dark')}@media (prefers-color-scheme: dark){${inDark('auto')}}`
-              : '')
+              : '') +
+            onEntries.map(x => x(cls)).join('')
           )
         }
         for (const v of VARIANTS) {

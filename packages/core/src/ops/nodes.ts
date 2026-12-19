@@ -414,11 +414,9 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
         ? l
         : undefined
     // the declaration of the entry the op writes: its own `decl`, or the layer named beside the state
-    const part =
-      when && isObj(l) && isObj(l.when) && l.when.layer !== undefined
-        ? l.when.layer
-        : 'decl'
-    if (part !== 'decl' && !WHEN_LAYERS.includes(part as 'hover'))
+    const named = when && isObj(l) && isObj(l.when) ? l.when.layer : undefined
+    const part = named ?? 'decl'
+    if (named !== undefined && !WHEN_LAYERS.includes(named as 'hover'))
       return bad('A when entry has no such layer.', {
         nodeId: id,
         path: 'layer.when.layer',

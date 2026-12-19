@@ -64,7 +64,9 @@ test('decl is required and may be empty; each other part is optional, an object,
     checkStyle('button', {
       when: [{ state: 's', is: 'on', dark: { bg: 'ink' } }],
     }).problems,
-    ['style.when[0] is not a state, a value and a style'],
+    [
+      'style.when[0] has no decl: give it one, which may be empty, as "decl": {}',
+    ],
   )
   assert.deepEqual(said('button', { pressed: { bg: 'ink' } }), [
     'style.when[0] is not a state, a value and a style',
@@ -213,6 +215,8 @@ test('setStyle writes and clears one part of an entry, and an entry with nothing
     { ...e, dark: { bg: 'ink' } },
   ])
   assert.equal(set('dark', { bg: null }), undefined)
+  // `decl` is what the form without a layer writes, so it is no name here
+  assert.ok(!run(doc, 'decl', { bg: 'ink' }).ok)
   const bad = run(doc, 'focus', { bg: 'ink' })
   assert.ok(!bad.ok)
   assert.equal(bad.problems[0]!.message, 'A when entry has no such layer.')

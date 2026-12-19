@@ -710,3 +710,103 @@ test('an authored mark colour of any layer wins over the one chosen for a fill: 
         })
       }
 })
+
+for (const scheme of ['light', 'dark'] as const)
+  test(`the mark shows on a fill that a when entry sets, and is its own again where it shows, in ${scheme}`, async () => {
+    const entries: Record<string, [Style, NonNullable<Style['when']>[0][]]> = {
+      decl: [{}, [{ state: 's', is: 'on', decl: { bg: 'bg' } }]],
+      brand: [{}, [{ state: 's', is: 'on', decl: { bg: 'brand' } }]],
+      dark: [{}, [{ state: 's', is: 'on', decl: {}, dark: { bg: 'brand' } }]],
+      both: [
+        {},
+        [
+          {
+            state: 's',
+            is: 'on',
+            decl: { bg: 'ink' },
+            dark: { bg: 'bg' },
+          },
+        ],
+      ],
+      over: [
+        { base: { bg: 'bg' }, dark: { bg: 'bg' } },
+        [{ state: 's', is: 'on', decl: { bg: 'brand' } }],
+      ],
+      later: [
+        {},
+        [
+          { state: 's', is: 'on', decl: { bg: 'bg' } },
+          { state: 's', is: 'on', decl: { bg: 'brand' } },
+        ],
+      ],
+    }
+    for (const [name, [look, when]] of Object.entries(entries)) {
+      const nodes: Node[] = [
+        {
+          ...node('q', 'column', [
+            forms(
+              ...INPUTS.map(i =>
+                field(
+                  i,
+                  i,
+                  {
+                    ...look,
+                    base: {
+                      ...(i === 'switch'
+                        ? {}
+                        : { appearance: 'none' as const }),
+                      ...look.base,
+                    },
+                    when,
+                  },
+                  i === 'radio' ? { value: 'a' } : { checked: true },
+                ),
+              ),
+            ),
+          ]),
+          state: [{ name: 's', values: 'on-off', initial: 'on' }],
+        },
+      ]
+      await open(nodes, scheme, async p => {
+        for (const input of INPUTS) {
+          const got = await markContrast(p, CTL(input))
+          assert.ok(got >= 3, `${name} ${input}: ${got}`)
+        }
+      })
+    }
+  })
+
+test('an authored mark colour wins over the one chosen for the fill of an entry', async () => {
+  const mine = { mark: { color: '#00ff00' as const } }
+  for (const layer of [
+    { base: mine },
+    { hover: mine },
+    { checked: mine },
+    { phone: mine },
+  ] as Style[]) {
+    const style: Style = {
+      ...layer,
+      base: { appearance: 'none', ...layer.base },
+      when: [{ state: 's', is: 'on', decl: { bg: 'bg' } }],
+    }
+    const nodes: Node[] = [
+      {
+        ...node('q', 'column', [
+          forms(field('checkbox', 'checkbox', style, { checked: true })),
+        ]),
+        state: [{ name: 's', values: 'on-off', initial: 'on' }],
+      },
+    ]
+    await open(nodes, 'light', async p => {
+      if (layer.phone) await p.setViewport(390, 900)
+      const [x, y] = await centre(p, CTL('checkbox'))
+      if (layer.hover) await p.pointer(x, y)
+      assert.equal(
+        (await css(p, CTL('checkbox'), ['backgroundColor'], '::before'))
+          .backgroundColor,
+        'rgb(0, 255, 0)',
+        JSON.stringify(layer),
+      )
+    })
+  }
+})

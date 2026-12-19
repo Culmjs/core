@@ -1,6 +1,6 @@
 import type { Component, KindSpec, Node } from '../document/index.ts'
 import { openingPlan } from '../style/openingPlan.ts'
-import { opensLayer } from '../document/kinds.ts'
+import { openedBy } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
 import type { Scope } from './anchors.ts'
@@ -190,7 +190,7 @@ export function checkLayerOnly(w: Node, spec: KindSpec, say: Say): void {
     spec.states.includes('expanded') &&
     isObj(w.style) &&
     w.style.expanded !== undefined &&
-    !opensLayer(w.props)
+    !openedBy(w).length
   )
     say(EXPANDED_ONLY, 'style.expanded')
   if (

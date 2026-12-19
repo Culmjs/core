@@ -127,3 +127,33 @@ test('it follows hover and comes before dark, darkHover and the width layers', a
     },
   )
 })
+
+test('a button that opens a popover or a dialog by a click trigger is lit while it is open', async () => {
+  const by = (id: string, open: string): Node => ({
+    ...node(id, 'button'),
+    props: { label: id },
+    on: [{ on: 'click', do: { open } }],
+    style,
+  })
+  const at = async (p: Page, id: string) =>
+    (await css(p, B(id), ['backgroundColor'])).backgroundColor
+  await openDoc(
+    browser,
+    [
+      by('one', 'pop'),
+      by('two', 'dlg'),
+      layer('pop', 'popover-auto'),
+      layer('dlg', 'dialog'),
+    ],
+    {},
+    async p => {
+      for (const id of ['one', 'two']) {
+        assert.equal(await at(p, id), 'rgb(1, 1, 1)')
+        await click(p, id)
+        assert.equal(await at(p, id), 'rgb(5, 5, 5)', id)
+        await escape(p)
+        assert.equal(await at(p, id), 'rgb(1, 1, 1)')
+      }
+    },
+  )
+})

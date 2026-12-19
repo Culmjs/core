@@ -573,7 +573,7 @@ export type Style = {
   focus?: Decl
   current?: Decl
   open?: Decl
-  /** While the popover or dialog a button opens (`props.opens` with `toggle-popover`, `show-popover` or `show-modal`) is open: a button's layer, after `hover` and before `dark`. */
+  /** While the popover or dialog a button opens (by `props.opens` and its command, or a click trigger) is open: a button's layer, after `hover` and before `dark`. */
   expanded?: Decl
   checked?: Decl
   invalid?: Decl

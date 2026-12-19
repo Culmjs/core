@@ -249,11 +249,24 @@ export const COMMANDS = [
   'show-modal',
   'close',
 ]
-/** Whether a button's settings open a layer: it names one, with a command that opens it. */
-export const opensLayer = (p: unknown): p is { opens: string } =>
-  isObj(p) &&
-  typeof p.opens === 'string' &&
-  ['toggle-popover', 'show-popover', 'show-modal'].includes(`${p.command}`)
+/** The layers a click on `b` opens: the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
+export const openedBy = (b: Pick<Node, 'kind' | 'props' | 'on'>): string[] => {
+  if (b.kind !== 'button') return []
+  const p: Record<string, unknown> = isObj(b.props) ? b.props : {}
+  const ids: unknown[] =
+    p.command !== undefined && p.opens !== undefined
+      ? ['toggle-popover', 'show-popover', 'show-modal'].includes(
+          `${p.command as string}`,
+        )
+        ? [p.opens]
+        : []
+      : (Array.isArray(b.on) ? b.on : []).map(t =>
+          isObj(t) && t.on === 'click' && isObj(t.do) && 'open' in t.do
+            ? t.do.open
+            : undefined,
+        )
+  return ids.filter(id => typeof id === 'string')
+}
 /** Native layers: `layer` makes a container a popover or a `dialog`; `open` shows a popover when the page loads (a cookie bar). */
 const LAYER_PROPS: Record<string, PropField> = {
   layer: sel(LAYERS),
