@@ -1027,7 +1027,10 @@ test('the row keeps box, type and effects; the control takes paint, input and mo
       !ctlRule.includes('appearance') && !rowRule.includes('appearance'),
     )
     assert.ok(!rowRule.includes('--s-mk') && !ctlRule.includes('--s-mk'))
-    assert.equal(rulesFor(css, `.${mark}::before`)[1], '--s-mk:10px')
+    assert.equal(
+      rulesFor(css, `.${mark}::before`)[1],
+      'background-color:var(--s-brand);--s-mk:10px',
+    )
   }
   // a checkbox that is not drawn keeps today's split: all the paint on the row
   const native = compiled(
@@ -1274,6 +1277,58 @@ test('the disabled layer of a drawn control comes before md and sm, as it comes 
     )
     assert.ok(off > 0 && offMark > off && band > offMark, `${layer}\n${css}`)
   }
+})
+
+test('a drawn control with a fill of its own gets a mark that shows on it, in base, checked or dark, and none where its own shows or the author set one', () => {
+  const marks = (input: string, style: object) => {
+    const { css, html } = compiled(
+      field(
+        { input, ...(input === 'radio' ? { options: OPTS } : {}) },
+        {
+          ...style,
+          base: {
+            ...(input === 'switch' ? {} : { appearance: 'none' }),
+            ...(style as { base?: object }).base,
+          },
+        },
+      ),
+    )
+    const { mark } = classesOf(html)
+    return [
+      ...css.matchAll(
+        new RegExp(
+          `\\.${mark}(?::where\\(:checked\\))?::before\\{background-color:[^}]*`,
+          'g',
+        ),
+      ),
+    ].map(m => m[0].replace(`.${mark}`, ''))
+  }
+  const base = '::before{background-color:var(--s-brand)'
+  assert.deepEqual(marks('checkbox', { base: { bg: 'bg' } }), [base])
+  assert.deepEqual(marks('switch', { base: { bg: 'bg' } }), [base])
+  // a radio's dot is the brand already
+  assert.deepEqual(marks('radio', { base: { bg: 'bg' } }), [])
+  assert.deepEqual(marks('radio', { base: { bg: 'brand' } }), [
+    '::before{background-color:var(--s-bg)',
+  ])
+  assert.deepEqual(marks('checkbox', { base: { bg: 'brand' } }), [])
+  assert.deepEqual(marks('checkbox', {}), [])
+  assert.deepEqual(
+    marks('checkbox', { base: { bg: 'bg' }, checked: { bg: 'brand' } }),
+    [],
+  )
+  assert.deepEqual(marks('checkbox', { checked: { bg: 'bg' } }), [
+    ':where(:checked)::before{background-color:var(--s-brand)',
+  ])
+  // the dark layer follows the checked one, so its fill is the one the mark has to show on: once for a saved scheme, once for the system's
+  assert.deepEqual(
+    marks('checkbox', { checked: { bg: 'brand' }, dark: { bg: 'bg' } }),
+    [base, base],
+  )
+  assert.deepEqual(
+    marks('checkbox', { base: { bg: 'bg', mark: { color: '#fefefe' } } }),
+    ['::before{background-color:#fefefe'],
+  )
 })
 
 // ---- a document that uses none of it

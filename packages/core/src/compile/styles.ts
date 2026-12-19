@@ -53,6 +53,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import { SITE_HEX, lookCss } from '../style/look.ts'
 
 import { SAFE_ID, domId } from './elementsBase.ts'
+import { markColours } from './tickMark.ts'
 import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
 import { ANCHORED, anchorRules } from './anchor.ts'
@@ -1750,6 +1751,18 @@ export function prepareStyles(
       if (drawn) {
         // the check, dot or thumb is the control's `::before`, with a class of its own so each layer of `mark` is written by the one machinery
         const mark = noRules()
+        const seen = markColours(
+          st,
+          props.input === 'radio' ? 'brand' : 'bg',
+          ctx.look,
+          siteStyles.colors,
+        )
+        if (seen.light)
+          mark[
+            st.checked?.bg || st.checked?.input?.bg ? 'checked' : 'base'
+          ].push(declCss({ mark: { color: seen.light } }, declStyle))
+        if (seen.dark)
+          mark.dark.push(declCss({ mark: { color: seen.dark } }, declStyle))
         for (const v of VARIANTS) {
           if (!OWN(spec, v)) continue
           const s = declCss(pick(st[v], ['mark']), declStyle, v !== 'base')

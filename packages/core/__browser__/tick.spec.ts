@@ -555,3 +555,88 @@ for (const scheme of ['light', 'dark'] as const)
       })
     })
   })
+
+/** The contrast of what a ticked control shows against its own fill: the `::before` and the control. */
+const markContrast = (p: Page, el: string) =>
+  js<number>(
+    p,
+    `(() => {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+      // what is seen: the colours laid over the page's own in order
+      const over = (...colours) => { c.clearRect(0, 0, 1, 1); for (const x of colours) { c.fillStyle = x; c.fillRect(0, 0, 1, 1) } return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3) }
+      const lum = v => { const [r, g, b] = v.map(x => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+      const page = getComputedStyle(document.querySelector('.s-site')).backgroundColor
+      const fill = getComputedStyle(${el}).backgroundColor, mark = getComputedStyle(${el}, '::before').backgroundColor
+      const [a, b] = [lum(over(page, fill)), lum(over(page, fill, mark))].sort((x, y) => y - x)
+      return (a + 0.05) / (b + 0.05)
+    })()`,
+  )
+
+for (const scheme of ['light', 'dark'] as const)
+  test(`a ticked checkbox, radio and switch with a fill of its own shows its mark, whatever the fill, in ${scheme}`, async () => {
+    const looks: Record<string, Style> = {
+      bg: { base: { bg: 'bg' } },
+      brand: { base: { bg: 'brand' } },
+      ink: { base: { bg: 'ink' } },
+      line: { base: { bg: 'line' } },
+      accent: { base: { bg: 'accentSoft' } },
+      white: { base: { bg: '#ffffff' } },
+      black: { base: { bg: '#000000' } },
+      faint: { base: { bg: '#ffffff26' } },
+      // a dark fill hides the checked one, so the mark has to show on it
+      darkfill: {
+        base: { bg: 'line' },
+        checked: { bg: 'brand' },
+        dark: { bg: 'bg' },
+      },
+      checked: { base: { bg: 'brand' }, checked: { bg: 'bg' } },
+    }
+    for (const [name, look] of Object.entries(looks)) {
+      const nodes = [
+        forms(
+          ...INPUTS.map(i =>
+            field(
+              i,
+              i,
+              {
+                ...look,
+                base: {
+                  ...(i === 'switch' ? {} : { appearance: 'none' as const }),
+                  ...look.base,
+                },
+              },
+              i === 'radio' ? { value: 'a' } : { checked: true },
+            ),
+          ),
+        ),
+      ]
+      await open(nodes, scheme, async p => {
+        for (const input of INPUTS) {
+          const got = await markContrast(p, CTL(input))
+          assert.ok(got >= 3, `${name} ${input}: ${got}`)
+        }
+      })
+    }
+  })
+
+test('an authored mark colour wins over the default one, in base, checked and dark', async () => {
+  const style = (more: Style): Style => ({
+    ...more,
+    base: { appearance: 'none', bg: 'bg', ...more.base },
+  })
+  for (const [scheme, look] of [
+    ['light', { base: { mark: { color: '#fefefe' } } }],
+    ['light', { checked: { mark: { color: '#fefefe' } } }],
+    ['dark', { dark: { mark: { color: '#fefefe' } } }],
+    ['dark', { base: { mark: { color: '#fefefe' } }, dark: { bg: 'ink' } }],
+  ] as [Scheme, Style][])
+    await open(
+      [forms(field('checkbox', 'checkbox', style(look), { checked: true }))],
+      scheme,
+      async p =>
+        assert.deepEqual(
+          await css(p, CTL('checkbox'), ['backgroundColor'], '::before'),
+          { backgroundColor: 'rgb(254, 254, 254)' },
+        ),
+    )
+})
