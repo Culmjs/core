@@ -299,15 +299,20 @@ const sizeValue = (x: Ctx, k: string, v: unknown): Out => {
     }
   } else if (typeof v === 'string') {
     const t = v.trim().toLowerCase()
-    if (t === 'auto' || /^(fit|min|max)-content$/.test(t))
+    const max = k.startsWith('max')
+    if (!max && (t === 'auto' || /^(fit|min|max)-content$/.test(t)))
       return k === 'width' || k === 'height' ? 'fit' : DROP
-    // a maximum takes `none` and `calc(100% - npx)` as forms of its own
-    if (k.startsWith('max')) {
-      if (t === 'none') return 'none'
-      const m = /^calc\(\s*100%\s*-\s*(\d+)px\s*\)$/.exec(t)
+    // a maximum takes `none` and `calc(100% - npx)` as forms of its own; `initial` and `unset` compute to `none`
+    if (max) {
+      if (t === 'none' || t === 'initial' || t === 'unset') return 'none'
+      const m = /^calc\(\s*100%\s+-\s+(\d+)px\s*\)$/.exec(t)
       if (m && +m[1]! <= 2000) return { fillLess: +m[1]! }
-    }
-    if (t === 'none' || t === 'initial' || t === 'inherit' || t === 'unset')
+    } else if (
+      t === 'none' ||
+      t === 'initial' ||
+      t === 'inherit' ||
+      t === 'unset'
+    )
       return DROP
     l = len(t)
   } else return undefined

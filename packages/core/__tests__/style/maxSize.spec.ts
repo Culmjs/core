@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compileSurface } from '../../src/compile/index.ts'
+import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import type { Look, Node } from '../../src/document/index.ts'
 import { checkStyle, EASES, hint } from '../../src/style/decl.ts'
 import { DECL_SCHEMAS } from '../../src/style/index.ts'
 import { validateSite } from '../../src/validate/index.ts'
+import { sampleRegistry } from '../kit.ts'
+import { comp, master, txt, using, withComps } from '../validate/helpers.ts'
+import { node } from '../kit.ts'
 import { n, PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const look = {
@@ -169,4 +172,58 @@ test('a surface takes fillLess and none exactly as a site does', () => {
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   assert.ok(r.css.includes('max-width:calc(100% - 32px)'), r.css)
   assert.ok(r.css.includes('max-height:none'), r.css)
+})
+
+test('a component override replaces the maximum of a part with fillLess or none, on both keys', () => {
+  const part = (style: object) =>
+    ({ ...node('pln', 'box', [txt('x1')]), style }) as Node
+  const html = (over: object) => {
+    const r = compilePage(
+      withComps(
+        [using({ overrides: { pln: { style: over } } })],
+        comp(
+          'card',
+          master([
+            txt('title'),
+            txt('badge'),
+            part({ base: { maxWidth: { n: 5, unit: 'px' } } }),
+          ]),
+        ),
+      ),
+      'home',
+      { registry: sampleRegistry(), mode: 'live' },
+    )
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.html
+  }
+  const a = html({ base: { maxWidth: { fillLess: 32 }, maxHeight: 'none' } })
+  assert.ok(a.includes('max-width:calc(100% - 32px)'), a)
+  assert.ok(a.includes('max-height:none'), a)
+  assert.ok(!a.includes('max-width:5px'), a)
+  const b = html({ base: { maxWidth: 'none', maxHeight: { fillLess: 8 } } })
+  assert.ok(
+    b.includes('max-width:none') && b.includes('max-height:calc(100% - 8px)'),
+    b,
+  )
+  assert.ok(!b.includes('max-width:5px'), b)
+})
+
+test('a phone surface draws the phone layer of a maximum', () => {
+  const reg = surfaceRegistry()
+  const doc = surfaceDoc(
+    n('x', 'box', {
+      style: {
+        base: { maxWidth: { fillLess: 32 } },
+        phone: { maxWidth: 'none', maxHeight: { fillLess: 8 } },
+      },
+    }),
+  )
+  const r = compileSurface(doc, {
+    registry: reg,
+    profile: { ...PROFILE, layout: 'phone' },
+    links: { page: x => x, file: () => '' },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.css.includes('max-width:none'), r.css)
+  assert.ok(r.css.includes('max-height:calc(100% - 8px)'), r.css)
 })

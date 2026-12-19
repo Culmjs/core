@@ -786,3 +786,46 @@ test('a maximum of none or one that fills less is kept in CSS, in a patch and th
     assert.deepEqual(back.phone, want)
   }
 })
+
+test('only a valid calc fills less, and an unset maximum is none; inherit and max-content on a maximum are dropped with a note', () => {
+  const run = (decl: string) => {
+    const b = buildWrite(doc, registry, {
+      page: 'home',
+      jsx: `<Column style={{ ${decl} }} />`,
+    })
+    assert.ok(b.ok)
+    const add = b.ops.find(o => o.op === 'add')!.node as Obj
+    return {
+      base: add.style?.base as Obj | undefined,
+      notes: b.warnings.map(w => w.message).join(),
+    }
+  }
+  for (const bad of [
+    'calc(100%-32px)',
+    'calc(100% -32px)',
+    'calc(100%- 32px)',
+  ]) {
+    const r = run(`maxWidth: "${bad}"`)
+    assert.equal(r.base?.maxWidth, undefined, bad)
+    assert.match(r.notes, /is not a length Culm has/, bad)
+  }
+  assert.deepEqual(run('maxWidth: "calc(100%  -  32px)"').base?.maxWidth, {
+    fillLess: 32,
+  })
+  for (const k of ['maxWidth', 'maxHeight'])
+    for (const v of ['initial', 'unset'])
+      assert.equal(run(`${k}: "${v}"`).base?.[k], 'none', `${k} ${v}`)
+  for (const k of ['maxWidth', 'maxHeight'])
+    for (const v of ['inherit', 'max-content']) {
+      const r = run(`${k}: "${v}"`)
+      assert.equal(r.base?.[k], undefined, `${k} ${v}`)
+      assert.match(
+        r.notes,
+        new RegExp(`${k} "${v}" is not a length Culm has`),
+        `${k} ${v}`,
+      )
+    }
+  // other size keys keep today's answers
+  assert.equal(run('width: "unset"').base?.width, undefined)
+  assert.equal(run('minWidth: "initial"').base?.minWidth, undefined)
+})
