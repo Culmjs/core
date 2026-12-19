@@ -120,6 +120,13 @@ import {
 
 const DISPLAY = /^[a-z]+(-[a-z]+)*( [a-z]+(-[a-z]+)*)?$/
 /** A plug-in kind's display value, written only if it is a display keyword (or two); anything else is `block`. The plug-in is outside code. */
+/** The widths a style layer sets of its own, for the anchor to leave alone. */
+const ownWidths = (d: Decl | undefined) =>
+  [
+    d?.width !== undefined && 'width',
+    d?.minWidth !== undefined && 'min-width',
+  ].filter(x => x !== false)
+
 const displayOf = (spec: KindSpec, w: Node) => {
   const d = spec.display(w)
   return typeof d === 'string' && DISPLAY.test(d) ? d : 'block'
@@ -1213,11 +1220,21 @@ export function prepareStyles(
       SAFE_ID.test(w.id)
     const anchored =
       popover && (st.base?.anchor || st.tablet?.anchor || st.phone?.anchor)
-        ? anchorRules(domId(w.id), w.id, {
-            base: st.base?.anchor,
-            tablet: st.tablet?.anchor,
-            phone: st.phone?.anchor,
-          })
+        ? anchorRules(
+            domId(w.id),
+            w.id,
+            {
+              base: st.base?.anchor,
+              tablet: st.tablet?.anchor,
+              phone: st.phone?.anchor,
+            },
+            {
+              tablet: ownWidths(st.tablet),
+              md: ownWidths(st.md),
+              sm: ownWidths(st.sm),
+              phone: ownWidths(st.phone),
+            },
+          )
         : undefined
     const openCss = plays
       ? (cls: string) =>

@@ -356,6 +356,57 @@ test("each width layer's anchor is written right after that layer's own rule, so
   assert.ok(r.indexOf('width:300px', anchor) > anchor, r)
 })
 
+test('a width reset of a narrower anchor is not written after a width the layer sets itself, in its own layer or a wider one', () => {
+  const px = { n: 300, unit: 'px' }
+  const F = { side: 'bottom', width: 'button' }
+  const S = { side: 'bottom' }
+  const reset = (r: string) => r.includes('width:auto')
+  // own phone width with a phone anchor that leaves the width out
+  const a = rules(
+    opener(),
+    layer({ base: { anchor: F }, phone: { anchor: S, width: px } }),
+  )
+  assert.ok(!reset(a), a)
+  // an own width of each wider layer, then the phone anchor
+  for (const own of ['tablet', 'md', 'sm'] as const) {
+    const b = rules(
+      opener(),
+      layer({
+        base: { anchor: F },
+        [own]: { width: px },
+        phone: { anchor: S },
+      }),
+    )
+    assert.ok(!reset(b), `${own}: ${b}`)
+  }
+  // the tablet anchor with its own tablet width
+  const c = rules(
+    opener(),
+    layer({ base: { anchor: F }, tablet: { anchor: S, width: px } }),
+  )
+  assert.ok(!reset(c), c)
+  // min-width: only the width that is set is left alone
+  const d = rules(
+    opener(),
+    layer({
+      base: { anchor: { side: 'bottom', width: 'min-button' } },
+      phone: { anchor: S, minWidth: px },
+    }),
+  )
+  assert.ok(!d.includes('min-width:auto'), d)
+  const e = rules(
+    opener(),
+    layer({
+      base: { anchor: { side: 'bottom', width: 'min-button' } },
+      phone: { anchor: S, width: px },
+    }),
+  )
+  assert.ok(
+    e.includes('min-width:auto') && !reset(e.replace('min-width:auto', '')),
+    e,
+  )
+})
+
 test("the anchor names its opener by the layer's own id, so two layers and a component used twice never share a name", () => {
   const r = rules(
     opener('b1', 'p1'),

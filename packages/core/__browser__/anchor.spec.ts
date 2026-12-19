@@ -593,6 +593,48 @@ test("a phone anchor width beats the layer's own width of a wider layer, whichev
   )
 })
 
+test('a narrower anchor that leaves the width out does not take back a width the layer sets itself, in its own layer or a wider one: 300 px at 390', async () => {
+  const cases = [
+    { phone: { anchor: { side: 'bottom' }, width: px(300), height: px(30) } },
+    {
+      tablet: { width: px(300), height: px(30) },
+      phone: { anchor: { side: 'bottom' } },
+    },
+    {
+      md: { width: px(300), height: px(30) },
+      phone: { anchor: { side: 'bottom' } },
+    },
+  ] satisfies NonNullable<Node['style']>[]
+  const nodes: Node[] = []
+  cases.forEach((own, i) => {
+    nodes.push(
+      opener(`ob${i}`, `ol${i}`, fixedAt(20, 100 + i * 100, 200, 40)),
+      {
+        ...layer(`ol${i}`, {}),
+        style: {
+          base: {
+            padding: 0,
+            border: { width: 0, color: 'line' },
+            anchor: { side: 'bottom', width: 'button', gap: 4 },
+          },
+          ...own,
+        },
+      },
+    )
+  })
+  await open(
+    nodes,
+    async p => {
+      for (const i of cases.keys()) {
+        const m = await shown(p, `ob${i}`, `ol${i}`)
+        assert.equal(m.l.w, 300, `case ${i}`)
+        await hide(p, `ol${i}`)
+      }
+    },
+    { w: 390, h: 800 },
+  )
+})
+
 test('a layer with an anchor and a transition opening is against its button from the first frame it is drawn, and stays there while it fades out', async () => {
   const MS = 1200
   const nodes: Node[] = [

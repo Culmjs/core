@@ -25,16 +25,35 @@ const WIDTH = { button: 'width', 'min-button': 'min-width' } as const
 type Anchor = NonNullable<Decl['anchor']>
 /** The anchor of each layer that may hold one. */
 export type Anchors = { base?: Anchor; tablet?: Anchor; phone?: Anchor }
+/** The widths a layer's own style sets (`width`, `min-width`) in each width layer: a width reset never overrides one of these. */
+export type OwnWidths = Partial<
+  Record<'tablet' | 'md' | 'sm' | 'phone', readonly string[]>
+>
+const REACH = {
+  tablet: ['tablet'],
+  phone: ['tablet', 'md', 'sm', 'phone'],
+} as const
 
 /** The custom name of a layer's anchor: its page-unique id, with the dots of an unrolled id and the tilde of a repeat made safe for a name (neither is in an id, so two ids never meet). */
 const nameOf = (id: string) =>
   `--s-a-${id.replace(/\./g, '_').replace(/~/g, '-')}`
 
-/** The one rule of one layer: all four margins, the area, the flips, and what the width follows (a wider layer's width is taken back first). */
-const rule = (cls: string, id: string, a: Anchor, wider: readonly Anchor[]) => {
+/** The one rule of one layer: all four margins, the area, the flips, and what the width follows (a wider layer's width is taken back first, unless an own width of this layer or a wider one sets it). */
+const rule = (
+  cls: string,
+  id: string,
+  a: Anchor,
+  wider: readonly Anchor[],
+  owned: readonly string[],
+) => {
   const own = a.width && WIDTH[a.width]
   const back = (['button', 'min-button'] as const)
-    .filter(w => w !== a.width && wider.some(x => x.width === w))
+    .filter(
+      w =>
+        w !== a.width &&
+        wider.some(x => x.width === w) &&
+        !owned.includes(WIDTH[w]),
+    )
     .map(w => `${WIDTH[w]}:auto`)
   const [side, ...ends] = AREAS[a.side]
   const align = a.align === 'start' ? ends[0] : a.align === 'end' ? ends[1] : ''
@@ -53,7 +72,12 @@ const support = (a: Anchor | undefined) =>
  * beats a wider layer's own `width` and a wider layer's anchor loses to a narrower layer's own.
  * The opener is every button that opens the layer by `toggle-popover` or `show-popover` (validation leaves one), found by its `commandfor`, which the compiler writes beside the layer's DOM id.
  */
-export function anchorRules(domId: string, id: string, a: Anchors) {
+export function anchorRules(
+  domId: string,
+  id: string,
+  a: Anchors,
+  own: OwnWidths = {},
+) {
   const name = `[commandfor="${domId}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:${nameOf(id)}}`
   const at = (layer: 'tablet' | 'phone') => (cls: string) => {
     const x = a[layer]
@@ -65,13 +89,14 @@ export function anchorRules(domId: string, id: string, a: Anchors) {
           [a.base, ...(layer === 'phone' ? [a.tablet] : [])].filter(
             y => y !== undefined,
           ),
+          REACH[layer].flatMap(l => own[l] ?? []),
         )}}`
       : ''
   }
   return {
-    key: JSON.stringify([id, a.base, a.tablet, a.phone]),
+    key: JSON.stringify([id, a.base, a.tablet, a.phone, own]),
     base: (cls: string) =>
-      `${support(a.base)}{${name}${a.base ? rule(cls, id, a.base, []) : ''}}`,
+      `${support(a.base)}{${name}${a.base ? rule(cls, id, a.base, [], []) : ''}}`,
     tablet: at('tablet'),
     phone: at('phone'),
   }
