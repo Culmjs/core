@@ -745,6 +745,66 @@ test('a patch that turns disabled on and off disables and enables the same contr
   )
 })
 
+test('a patch that turns disabled on and off a button keeps the element, and a disabled one reports no press and submits nothing', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode([field('note', 'note'), send], 'save'),
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'go',
+          kind: 'button',
+          props: { label: 'Go', icon: 'star' },
+          action: act('done'),
+        },
+      },
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const set = async (disabled: boolean) => {
+    for (const id of ['go', 'send'])
+      await p.send(
+        ok(
+          s.apply([
+            { op: 'setProps', tree: home, id, props: { disabled } },
+          ] as never),
+        ).patch,
+      )
+  }
+  const GO = `window.root.querySelector('[data-id="go"]')`
+  await p.page.evaluate(`window.go = ${GO}`)
+  // a trusted click: on the words, then on the icon inside the button
+  const at = async (expr: string) => {
+    const [x, y] = await p.page.evaluate<[number, number]>(
+      `(r => [r.x + r.width / 2, r.y + r.height / 2])(${expr}.getBoundingClientRect())`,
+    )
+    await p.page.pointer(x, y, true)
+  }
+  const all = async () => {
+    await at(GO)
+    await at(`${GO}.querySelector('svg')`)
+    await click('go')
+    await click('send')
+    await pressInto('note')
+    return (await p.events()).length
+  }
+  await set(true)
+  assert.equal(await p.page.evaluate(`${GO}.disabled`), true)
+  assert.equal(await all(), 0)
+  await set(false)
+  assert.equal(
+    await p.page.evaluate(`${GO} === window.go && !${GO}.disabled`),
+    true,
+  )
+  assert.equal(await all(), 5)
+})
+
 test("a text field's value is drawn, a patch changes it on a control nobody typed in, and a submission sends it; typed text is kept", async () => {
   const s = make()
   ok(

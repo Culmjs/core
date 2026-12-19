@@ -8,7 +8,7 @@ import {
   type SiteDocument,
   type Tool,
 } from '../document/index.ts'
-import { LAYERS } from '../document/kinds.ts'
+import { LAYERS, isOff } from '../document/kinds.ts'
 import { nameOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import { fieldType, postedName, settingType } from '../document/tools.ts'
@@ -40,6 +40,9 @@ export type Reason =
   | 'fireSecondTrigger'
   | 'fireInRepeat'
   | 'fireHidden'
+  /** It is a disabled button, or the button that loads it is. */
+  | 'off'
+  | 'fireOff'
   /** Two fields of a static form post under one name; `field` is the second. */
   | 'sharedName'
   /** Two parameters fill one field (the tool table gives them one key); `field` is the second's. */
@@ -346,6 +349,7 @@ function originOf(
   const kind = kinds[0]
   if (!kind) return { reason: on.length ? 'notOffered' : 'noOrigin' }
 
+  if (kind === 'clickTrigger' && isOff(node)) return { reason: 'off' }
   if (kind === 'clickTrigger')
     return clicks.length > 1 || alsoActs(node, clicks[0]!.do)
       ? { reason: 'secondTrigger' }
@@ -393,6 +397,7 @@ function originOf(
     if (repeated(fires[0]!) && !repeated(spot))
       return { reason: 'fireInRepeat' }
     if (hidden(fires[0]!) && !hidden(spot)) return { reason: 'fireHidden' }
+    if (isOff(fire)) return { reason: 'fireOff' }
     const source = doc.liveSources?.find(s => s.name === node.live!.source)
     const quiet = ![
       ...(node.live!.then ?? []),

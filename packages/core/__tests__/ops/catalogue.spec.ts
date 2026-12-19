@@ -1093,7 +1093,7 @@ test('a kind detail lists focusWithin among the states of every container and of
     )
   }
   const box = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'box' }))
-  assert.deepEqual(box.states, ['open', 'focusWithin'])
+  assert.deepEqual(box.states, ['open', 'disabled', 'focusWithin'])
   const details = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'details' }))
   assert.deepEqual(details.states, ['open', 'focus', 'focusWithin'])
 })

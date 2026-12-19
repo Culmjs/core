@@ -486,7 +486,7 @@ const DIALOG_ONLY =
 const CLOSEDBY_ONLY =
   'Its closedby says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
 const TRAP =
-  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden (a button whose command is close, pointing at the dialog), or use closerequest.'
+  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
 
 test('a backdrop on a dialog is accepted; on a popover or a block with no layer it is refused at style.base.backdrop', () => {
   const style = { base: { backdrop: '#00000080' } }

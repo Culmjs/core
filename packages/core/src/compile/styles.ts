@@ -1906,12 +1906,16 @@ export function prepareStyles(
       (c, k) => stateSel('focus', c, k),
       c => summaryOf('focus', c),
     )
-    // A container's own state: the block or anything inside it has focus. After both dark layers, so it holds in either scheme; a container has no disabled layer, which follows.
+    // A container's own state: the block or anything inside it has focus. After both dark layers, so it holds in either scheme; only the disabled layer follows.
     css += rules('focusWithin', (c, k) => stateSel('focusWithin', c, k))
-    // After every state layer and both dark ones, so a disabled look wins in either scheme. A control is `:disabled`, its label and a tick field's row or group hold one; the editor writes `disabled` on every control, so there the layer follows the marker of a field whose prop is on.
+    // After every state layer and both dark ones, so a disabled look wins in either scheme. A control and a button are `:disabled`, a field's label and a tick field's row or group hold one, and a text or a block carries the marker; the editor writes `disabled` on every control and button, so there the layer follows the marker alone.
     const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
     css += rules('disabled', (c, k) =>
-      ON_CONTROL.has(k) ? `.${c}:where(${off})` : `.${c}:where(:has(${off}))`,
+      k === 'button' || ON_CONTROL.has(k)
+        ? `.${c}:where(${off})`
+        : FIELD_WRAPS.has(k)
+          ? `.${c}:where(:has(${off}))`
+          : `.${c}:where([data-off])`,
     )
     if (codeColors.size) {
       const all = [...codeColors.values()]

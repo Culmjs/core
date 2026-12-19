@@ -1185,7 +1185,7 @@ const OWNED = {
 const owned = (loop: keyof typeof OWNED, key: string, value: unknown) =>
   WRITTEN(key, value).some(p => /^animation(-|$)/.test(p) || OWNED[loop](p))
 
-test('every style key beside every loop, in base, in hover, in md and sm and (on a field) in disabled: the verdict is what the key compiles to, and the keys that clash are the three lists', () => {
+test('every style key beside every loop, in base, in hover, in md and sm and (on the kinds that take it) in disabled: the verdict is what the key compiles to, and the keys that clash are the three lists', () => {
   const clashes: Record<string, string[]> = { spin: [], pulse: [], shimmer: [] }
   const untested: string[] = []
   // what a loop clashes with in the disabled layer, which takes paint and opacity only
@@ -1211,8 +1211,11 @@ test('every style key beside every loop, in base, in hover, in md and sm and (on
           for (const [kind, props] of PLACES) {
             if (loop === 'shimmer' && kind !== 'text' && kind !== 'button')
               continue
-            // the disabled layer is a field's alone
-            if (layer === 'disabled' && kind !== 'field') continue
+            if (
+              layer === 'disabled' &&
+              !KINDS[kind as 'box'].states.includes('disabled')
+            )
+              continue
             const problems = held(kind, style, props)
             if (problems.some(p => p[1] !== 'style.base.animate')) continue
             const drove = problems.some(p =>
@@ -1242,8 +1245,14 @@ test('every style key beside every loop, in base, in hover, in md and sm and (on
     'shimmer mark',
     'shimmer summary',
   ])
-  // a pulse beside the disabled opacity is the one clash a field's disabled layer can hold: a spin owns only `rotate`, which no paint key writes
-  assert.deepEqual(inDisabled, ['pulse opacity'])
+  // a pulse beside the disabled opacity, and on a text or a button a shimmer beside a disabled background: a spin owns only `rotate`, which no paint key writes
+  assert.deepEqual(inDisabled, [
+    'pulse opacity',
+    'shimmer bg',
+    'shimmer bgImage',
+    'shimmer bgClip',
+    'shimmer gradient',
+  ])
   assert.deepEqual(clashes, {
     // edgeFade writes `animation` (its scroll-driven fade), so a loop beside it is refused
     spin: ['edgeFade', 'follow'],

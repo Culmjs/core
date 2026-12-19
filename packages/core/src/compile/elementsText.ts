@@ -338,7 +338,7 @@ function button(b: Build): HtmlNode {
   const { w, p, ctx, attrs, parent } = b
   const { mode } = ctx
   const name = str(p.label)
-  const disabled = mode === 'edit' ? '' : undefined
+  const disabled = mode === 'edit' || p.disabled === true ? '' : undefined
   const only = p.iconOnly === true
   // A button whose base layer sets a `gap` spaces its icon with that gap alone, so the icon carries no margin of its own;
   // a gap set only in another layer (phone, tablet, a state) leaves the margin, so the icon and label never touch.

@@ -563,7 +563,7 @@ export type Style = {
   darkFocus?: Decl
   /** While the block or anything inside it has focus (`:focus-within`): a container's layer, paint only (`DARK_STATE_STYLES`), written after the dark layers so it applies in both schemes. */
   focusWithin?: Decl
-  /** While the control is disabled (a field's `disabled` prop): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
+  /** While `disabled` is on (a field's control, a button, a text, a row, column, box or grid): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
   disabled?: Decl
 }
 

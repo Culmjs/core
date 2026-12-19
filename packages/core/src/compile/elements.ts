@@ -7,7 +7,7 @@ import {
   type Node,
   type Pattern,
 } from '../document/index.ts'
-import { CLOSEDBY, LAYERS, isLinked } from '../document/kinds.ts'
+import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
 import {
@@ -195,6 +195,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
         ? (t.do as Record<string, unknown>)
         : undefined
     if (!d) continue
+    // the browser holds back a disabled button's click and nothing else: its other triggers are not written
+    if (w.kind === 'button' && isOff(w) && t.on !== 'click') continue
     if (
       t.on === 'click' &&
       w.kind === 'button' &&
@@ -369,6 +371,9 @@ function draw(
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
     // editor only: a sample line is marked on the canvas, since the published page leaves it out until the owner writes over it
     'data-sample': mode === 'edit' && isSample(w) ? '' : undefined,
+    // what the `disabled` layer and the contrast check read; a live button has the attribute itself, which the editor writes on every button
+    'data-off':
+      isOff(w) && (w.kind !== 'button' || mode === 'edit') ? '' : undefined,
     id:
       (ctx.targets?.has(w.id) || ctx.stableIds) && SAFE_ID.test(w.id)
         ? domId(w.id)
@@ -389,8 +394,8 @@ function draw(
       !['box', 'row', 'column', 'list'].includes(w.kind)
         ? undefined
         : true,
-    // a surface host reads which action was pressed here; only validated surfaces have one
-    'data-a': ctx.surface ? w.action?.name : undefined,
+    // a surface host reads which action was pressed here; only validated surfaces have one, and a disabled button none
+    'data-a': ctx.surface && !isOff(w) ? w.action?.name : undefined,
     'data-t': ctx.tools?.get(w.id),
     'data-tf': ctx.fires?.get(w.id),
     // a tooltip (CSS only) and the words a screen reader reads as the node's description
@@ -643,6 +648,15 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           role: attrs.role ?? (tag === 'div' ? 'group' : undefined),
         }
       : {}
+  // A disabled block is a group a screen reader hears as disabled. One with a tag or role of its own keeps it, and ARIA takes `aria-disabled` on a group or a tab list only.
+  const role = named.role ?? attrs.role ?? (tag === 'div' ? 'group' : undefined)
+  const off: Attrs = isOff(w)
+    ? {
+        role,
+        'aria-disabled':
+          role === 'group' || role === 'tablist' ? 'true' : undefined,
+      }
+    : {}
   return el(
     tag,
     {
@@ -657,6 +671,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           ? labelOf(ctx, 'breadcrumb')
           : undefined,
       ...named,
+      ...off,
       ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
       'data-track': ctx.surface

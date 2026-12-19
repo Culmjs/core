@@ -853,7 +853,7 @@ test('a button takes type button or submit, the one that lets a close button pre
   )
 })
 
-test('a field takes disabled, checked and value, and a disabled layer of paint and opacity only; no other kind has the layer', () => {
+test('a field takes disabled, checked and value, and it, a text, a block and a button take disabled with a layer of paint and opacity only', () => {
   const schema = authoringSchema(createRegistry()) as {
     $defs: Record<
       string,
@@ -874,17 +874,28 @@ test('a field takes disabled, checked and value, and a disabled layer of paint a
     anyOf: [{ type: 'number' }, { type: 'string' }],
   })
   assert.ok('disabled' in field.style!.properties)
-  for (const kind of ['box', 'text', 'button', 'icon', 'details', 'image'])
-    assert.ok(
-      !(
-        'disabled' in schema.$defs[`kind.${kind}`]!.properties.style!.properties
-      ),
+  const kindOf = (kind: string) => schema.$defs[`kind.${kind}`]!.properties
+  for (const kind of ['icon', 'details', 'image', 'list', 'free']) {
+    assert.ok(!('disabled' in kindOf(kind).style!.properties), kind)
+    assert.ok(!('disabled' in kindOf(kind).props!.properties), kind)
+  }
+  for (const kind of ['text', 'row', 'column', 'box', 'grid', 'button'])
+    assert.deepEqual(
+      [
+        kindOf(kind).props!.properties.disabled,
+        kindOf(kind).style!.properties.disabled,
+      ],
+      [{ type: 'boolean' }, { $ref: `#/$defs/decl.${kind}.disabled` }],
       kind,
     )
+  for (const kind of ['text', 'row', 'grid', 'button', 'field']) {
+    const { additionalProperties, properties } =
+      schema.$defs[`decl.${kind}.disabled`]!
+    assert.equal(additionalProperties, false)
+    for (const k of Object.keys(properties))
+      assert.ok([...DISABLED_STYLES].includes(k as never), `${kind} ${k}`)
+  }
   const def = schema.$defs['decl.field.disabled']!
-  assert.equal(def.additionalProperties, false)
-  for (const k of Object.keys(def.properties))
-    assert.ok([...DISABLED_STYLES].includes(k as never), k)
   assert.ok(
     'bg' in def.properties && 'opacity' in def.properties,
     'paint and opacity',

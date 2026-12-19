@@ -10,6 +10,7 @@ import {
   droppedSampleText,
   hiddenEverywhere,
 } from '../document/names.ts'
+import { isOff } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { add, addComposed, type Ctx, type TCtx, type Tree } from './common.ts'
 import { unrollInstances } from './unroll.ts'
@@ -37,11 +38,12 @@ export function checkDialogName(
 
 /** What a dialog with `closedby: 'none'` is refused with when nothing in it closes it: Escape does nothing, so a keyboard visitor has no way out. */
 export const CLOSEDBY_TRAP =
-  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden (a button whose command is close, pointing at the dialog), or use closerequest.'
+  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
 
-/** Whether a button closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
+/** Whether a button that is not disabled closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
 const closes = (k: Node, id: string) =>
   k.kind === 'button' &&
+  !isOff(k) &&
   // a close button with a link closes only while a script runs, and one with `type: "submit"` only when its form is valid: neither is a sure way out
   ((isObj(k.props) &&
     k.props.command === 'close' &&

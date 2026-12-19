@@ -12,7 +12,7 @@ type Layer = { name: string; path: string; decl: Decl; raw: Decl }
 const DARK = new Set(['dark', 'darkHover', 'darkFocus'])
 /** The layers a focused node is drawn by in each scheme: dark paints over what light wrote, so `focus` still applies. */
 const FOCUS = { light: ['focus'], dark: ['focus', 'darkFocus'] }
-/** Layers that never take the mark: `pressed` is momentary, and a disabled control cannot take focus. */
+/** Layers that never take the mark: `pressed` is momentary, and a disabled control or button cannot take focus. */
 const MOMENTARY = new Set(['pressed', 'disabled'])
 const clear = isClear
 const num = (v: unknown) => (typeof v === 'number' ? v : 0)

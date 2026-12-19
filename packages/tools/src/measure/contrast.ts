@@ -226,8 +226,8 @@ function textItems(): Item[] {
       )
         return // covered
     }
-    // WCAG 1.4.3 leaves inactive controls out, and so the words that name one: a label, and the legend of a group of them.
-    if (el.closest(':disabled')) return
+    // WCAG 1.4.3 leaves inactive controls out, with what a disabled block or text (`data-off`) holds, and so the words that name one: a label, and the legend of a group of them.
+    if (el.closest(':disabled,[data-off]')) return
     const named = el.closest('label,legend')
     const holder =
       named && (named.localName === 'legend' ? named.parentElement : named)

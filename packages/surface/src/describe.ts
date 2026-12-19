@@ -101,7 +101,17 @@ const NO_INPUT = new Set([
 ])
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
-/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`); a details' `summaryIcon`, a row, column or box's `link`, a button's `current` and `type` and a field's `disabled` are not taught (a surface takes them, the text does not say so). */
+/** The kinds whose `disabled` the text leaves out; a plug-in kind keeps its own. */
+const DISABLED_LEFT = new Set([
+  'field',
+  'button',
+  'text',
+  'row',
+  'column',
+  'box',
+  'grid',
+])
+/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`); a details' `summaryIcon`, a row, column or box's `link`, a button's `current` and `type` and a field's or a button's `disabled` are not taught (a surface takes them, the text does not say so); it refuses a text's or a block's `disabled` (`surface.disabled`). */
 const left = (key: string, keys: string[], kind: string) =>
   REFUSED.has(key) ||
   (kind === 'text' && key === 'dir') ||
@@ -109,7 +119,8 @@ const left = (key: string, keys: string[], kind: string) =>
   (['row', 'column', 'box'].includes(kind) && key === 'link') ||
   (['row', 'column', 'box', 'list'].includes(kind) && key === 'keys') ||
   (kind === 'button' && (key === 'current' || key === 'type')) ||
-  (kind === 'field' && (key === 'disabled' || key === 'rows')) ||
+  (key === 'disabled' && DISABLED_LEFT.has(kind)) ||
+  (kind === 'field' && key === 'rows') ||
   (kind === 'field' && CONTROL.has(key)) ||
   (key === 'open' && keys.includes('layer'))
 

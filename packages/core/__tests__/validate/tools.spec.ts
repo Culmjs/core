@@ -543,6 +543,22 @@ test('a tool in a repeat, in a component used twice, or hidden on every layout i
   assert.deepEqual(found(some), [])
 })
 
+test('a disabled button refuses the tool it would press, and the one it would load', () => {
+  const off = { label: 'Go', disabled: true }
+  const says = (...kids: Node[]) =>
+    validateSite(site(kids), reg).map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(says(press('b', { props: off })), [
+    ['b', 'tool', 'It is a disabled button, so a tool has nothing to press.'],
+  ])
+  assert.deepEqual(says(lazy(), button('g', { on: [loads], props: off })), [
+    [
+      'out',
+      'tool',
+      'The button that loads it is disabled, so a tool has nothing to press.',
+    ],
+  ])
+})
+
 test('a firing node that repeats or is never shown refuses the tool', () => {
   const g = (x: Partial<Node> = {}) => button('g', { on: [loads], ...x })
   const around = (x: Partial<Node>, kid = g()) => ({

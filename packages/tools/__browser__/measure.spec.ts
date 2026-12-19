@@ -818,6 +818,57 @@ test('contrast leaves out the label of a field whose control is disabled, as it 
   assert.ok(r.on! < 2 && r.live! < 2 && r.liveopt! < 2, JSON.stringify(r))
 })
 
+test('contrast leaves out a disabled text, a disabled block with everything in it and a disabled button, and keeps the same ones enabled', async () => {
+  const faint = { base: { color: '#eeeeee' } }
+  const pale = (id: string, props: object = {}) => ({
+    id,
+    kind: 'text',
+    name: id,
+    slot: {},
+    props: { runs: [{ text: 'Faint words' }], ...props },
+    style: faint,
+  })
+  const run = async (props: object) => {
+    const d = clone()
+    d.pages[0]!.root.children!.push(
+      pale('xt', props) as never,
+      {
+        id: 'xg',
+        kind: 'row',
+        name: 'g',
+        slot: {},
+        props,
+        children: [
+          {
+            id: 'xi',
+            kind: 'box',
+            name: 'i',
+            slot: {},
+            children: [pale('xw')],
+          },
+        ],
+      } as never,
+      {
+        id: 'xb',
+        kind: 'button',
+        name: 'b',
+        slot: {},
+        props: { label: 'Faint', ...props },
+        style: { base: { color: '#eeeeee', bg: '#ffffff' } },
+      } as never,
+    )
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280], themes: ['light'] }),
+    )
+    return r.findings
+      .filter(x => x.check === 'contrast' && /^x/.test(x.nodes[0]!))
+      .map(x => x.nodes[0])
+      .sort()
+  }
+  assert.deepEqual(await run({}), ['xb', 'xt', 'xw'])
+  assert.deepEqual(await run({ disabled: true }), [])
+})
+
 test('contrast reads a colour written as color-mix in oklab, as an alpha or a mix of site colours computes, in the text and in the background', async () => {
   // Chrome computes these as oklab(); read as nothing, the first was judged on the white page under it (1.2:1) and the second not judged at all
   const r = await contrastIn(

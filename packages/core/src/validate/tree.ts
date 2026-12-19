@@ -16,7 +16,7 @@ import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
-import { ID_RE, SHAPE_LIMITS, isLinked } from '../document/kinds.ts'
+import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
@@ -73,6 +73,7 @@ import { checkComposedQuery } from './query.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
+import { checkDisabled } from './disabled.ts'
 import { checkLinked } from './linked.ts'
 import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
@@ -424,6 +425,7 @@ export function checkTrees(
   checkAnimates(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)
   checkLinked(c, trees, composed, components)
+  checkDisabled(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
   checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
@@ -783,6 +785,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
     const bp = isObj(e.w.props) ? e.w.props : {}
     if (
       e.w.kind === 'button' &&
+      !isOff(e.w) &&
       (bp.command === 'hide-popover' || bp.command === 'toggle-popover')
     )
       closers.add(bp.opens)

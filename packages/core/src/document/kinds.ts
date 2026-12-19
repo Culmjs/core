@@ -196,6 +196,11 @@ export const BAND_REFUSED: readonly (keyof Decl)[] = Object.freeze([
   'z',
   'clampLines',
 ] as (keyof Decl)[])
+/** Marks a text, a block or a button as not available (a field has its own): `isOff` reads it. A button is switched off by the browser; a block's mark switches off nothing inside it. */
+const disabled: PropField = {
+  type: 'switch',
+  hint: 'shown as not available; a block may hold no control that still works, and a link cannot be disabled',
+}
 /** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
 const FX = [
   ...POSITION,
@@ -339,6 +344,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabs: sel(['list', 'panel']),
       keys,
       labelledBy: { type: 'id' },
+      disabled,
       ...LAYER_PROPS,
     },
     styles: [
@@ -350,7 +356,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...BOX_FX,
       ...LAYER_STYLES,
     ],
-    states: ['open'],
+    states: ['open', 'disabled'],
     bindable: ['tag'],
     label: 'Box',
     icon: 'square',
@@ -376,6 +382,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabs: sel(['list', 'panel']),
       keys,
       labelledBy: { type: 'id' },
+      disabled,
       ...LAYER_PROPS,
     },
     styles: [
@@ -388,7 +395,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...BOX_FX,
       ...LAYER_STYLES,
     ],
-    states: ['open'],
+    states: ['open', 'disabled'],
     bindable: ['tag'],
     label: 'Side by side',
     icon: 'columns',
@@ -407,6 +414,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabs: sel(['list', 'panel']),
       keys,
       labelledBy: { type: 'id' },
+      disabled,
       ...LAYER_PROPS,
     },
     styles: [
@@ -419,7 +427,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...BOX_FX,
       ...LAYER_STYLES,
     ],
-    states: ['open'],
+    states: ['open', 'disabled'],
     bindable: ['tag'],
     label: 'Stack',
     icon: 'rows',
@@ -435,6 +443,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       divide: { type: 'switch' },
       track,
       tag,
+      disabled,
     },
     styles: [
       'gap',
@@ -449,6 +458,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'areas',
       ...BOX_FX,
     ],
+    states: ['disabled'],
     bindable: ['tag'],
     label: 'Grid',
     icon: 'grid',
@@ -535,6 +545,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       runs: { type: 'list', max: 50, maxLength: 5000 },
       textStyle: { type: 'text', maxLength: 32 },
       current: { type: 'switch' },
+      disabled,
       // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
       dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
@@ -550,6 +561,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TEXT_FX,
       'unitHover',
     ],
+    states: ['disabled'],
     bindable: ['text', 'link'],
     label: 'Text',
     icon: 'type',
@@ -611,6 +623,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       iconAfter: { type: 'switch' },
       // marks the button as the open page (aria-current="page"), which its `current` layer dresses
       current: { type: 'switch' },
+      disabled,
       // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
       type: {
         ...sel(['button', 'submit']),
@@ -638,7 +651,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'outline',
       'colorScheme',
     ],
-    states: ['pressed', 'focus', 'current'],
+    states: ['pressed', 'focus', 'current', 'disabled'],
     bindable: ['label', 'link', 'tag'],
     label: 'Button',
     icon: 'mouse-pointer',
@@ -977,6 +990,18 @@ export const LINKABLE: readonly Kind[] = ['row', 'column', 'box']
 /** Whether a node of a linkable kind carries a `link`: it is a link, so it takes keyboard focus. */
 export const isLinked = (w: Pick<Node, 'kind' | 'props'>): boolean =>
   LINKABLE.includes(w.kind) && w.props?.link !== undefined
+
+const OFF_KINDS: readonly Kind[] = [
+  'text',
+  'row',
+  'column',
+  'box',
+  'grid',
+  'button',
+]
+/** Whether a text, a row, column, box or grid, or a button has `disabled` on (a field's is its control's own). */
+export const isOff = (w: Pick<Node, 'kind' | 'props'>): boolean =>
+  OFF_KINDS.includes(w.kind) && w.props?.disabled === true
 
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**

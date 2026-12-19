@@ -12,7 +12,7 @@ const hasLink = (w: Node) =>
   w.props?.link !== undefined || w.bind?.link !== undefined
 
 /** What a node is, when it is a link or a control of its own (a `a` or `button` cannot hold one), else undefined. */
-function control(w: Node): string | undefined {
+export function control(w: Node): string | undefined {
   const p = isObj(w.props) ? w.props : {}
   // a press owner that is not a button or link gets tabindex="0" (compile/motion.ts keyboardOwner)
   if (w.motion?.trigger === 'press') return 'a pressed motion'
@@ -40,7 +40,9 @@ function control(w: Node): string | undefined {
     case 'text':
       return hasLink(w) ||
         (Array.isArray(p.runs) &&
-          p.runs.some(r => (r as { link?: unknown }).link !== undefined))
+          p.runs.some(
+            r => (r as { link?: unknown } | null)?.link !== undefined,
+          ))
         ? 'a link'
         : undefined
   }

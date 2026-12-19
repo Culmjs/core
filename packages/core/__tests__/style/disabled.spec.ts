@@ -417,7 +417,7 @@ test('the editor writes disabled on every control and a marker on the one whose 
 // ---- the layer
 
 const paint = { bg: 'ink', color: 'brand', shadow: 'soft' }
-test('the disabled layer is a layer of a field and of no other kind yet, and holds a decl that is an object', () => {
+test('the disabled layer is a layer of a field, a text, a block and a button and of no other kind, and holds a decl that is an object', () => {
   assert.deepEqual(
     checkStyle('field', { disabled: { opacity: 0.5 } }).problems,
     [],
@@ -425,7 +425,7 @@ test('the disabled layer is a layer of a field and of no other kind yet, and hol
   assert.deepEqual(checkStyle('field', { disabled: 1 }).problems, [
     'style.disabled must be an object',
   ])
-  for (const kind of ['button', 'box', 'text', 'icon', 'details', 'image'])
+  for (const kind of ['icon', 'details', 'image', 'list', 'free'])
     assert.deepEqual(
       checkStyle(kind, { disabled: { opacity: 0.5 } }).problems,
       [`style.disabled does not apply to ${kind}`],

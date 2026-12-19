@@ -9,7 +9,7 @@ import type {
 } from '../document/index.ts'
 import { find, orderedChildren, walk } from '../document/tree.ts'
 import { cssEase } from '../scripts/motionEase.ts'
-import { LINKABLE } from '../document/kinds.ts'
+import { LINKABLE, isOff } from '../document/kinds.ts'
 import { hoverOnScript, motionTier } from '../document/motionSteps.ts'
 import { scrollScene } from './scrollScene.ts'
 import { StateConditions, StateAnalysisLimit } from './stateConditions.ts'
@@ -600,6 +600,8 @@ export function motionCss(
       const m = w.motion,
         owner = rendered.get(w)
       if (!m || 'gpu' in m || !owner) return
+      // a disabled block answers no visitor: its hover or press motion is not written, and adds no tab stop
+      if ((m.trigger === 'hover' || m.trigger === 'press') && isOff(w)) return
       // A hover owner inside a link adds no tab stop: the link's focus plays the motion.
       const lk =
         m.trigger === 'hover' ? linkAbove(chain, depth, rendered) : undefined

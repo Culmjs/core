@@ -462,8 +462,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
           l !== 'open' &&
           l !== 'checked' &&
           l !== 'invalid' &&
-          l !== 'focusWithin' &&
-          l !== 'disabled',
+          l !== 'focusWithin',
       ).map(l => [l, decl(order[l]!)]),
     ),
     when: [{ state: 'tab', is: 'on', decl: decl(order.when!) }],
@@ -479,7 +478,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     { look, mode: 'live', style: ctx },
   )
   const seen = WRITE_ORDER.filter(
-    l => !['open', 'checked', 'invalid', 'focusWithin', 'disabled'].includes(l),
+    l => !['open', 'checked', 'invalid', 'focusWithin'].includes(l),
   ).map(l => css.indexOf(`radius:${order[l]! + 1}px`))
   assert.ok(
     seen.every(i => i >= 0),
@@ -490,7 +489,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     seen,
     'written in WRITE_ORDER',
   )
-  // the layers only a field takes (checked, invalid, disabled) are written in their places too: every layer a field has, in one sheet
+  // the layers only a field takes (checked, invalid) are written in their places too: every layer a field has, in one sheet
   const own = WRITE_ORDER.filter(
     l => !['pressed', 'current', 'open', 'focusWithin'].includes(l),
   )
@@ -534,7 +533,6 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
         'checked',
         'invalid',
         'darkFocus',
-        'disabled',
       ].includes(l),
   )
   // a radius the look's own `--s-radius` cannot match
