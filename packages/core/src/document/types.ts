@@ -430,7 +430,7 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
-  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio, switch or range also takes its size (a range's track), in whole px from 4 to 96 (a switch's height, 8 to 96). The field's other styles stay on its label.
+  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio, switch or range also takes its size (a range's track), in whole px from 4 to 96 (a switch's height, 8 to 96); any other field takes `size`, the control's own text size in px (8 to 240), kept at 16 px or more on a phone. The field's other styles stay on its label.
   input: {
     bg?: Color
     color?: Color
@@ -438,7 +438,12 @@ export type Decl = Partial<{
     radius?: number
     width?: number
     height?: number
+    size?: number
   }
+  // Text, email, password, search and number fields and a message (not a date, checkbox, radio, switch, range or select). The colour of the placeholder, in every layer a field takes: the pseudo-element is its own class on the control. The text is the field's `props.placeholder`.
+  placeholder: Color
+  // A field's control and a button. The colour scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring): `light` or `dark` whatever the page's, or `normal`, the page's own.
+  colorScheme: 'light' | 'dark' | 'normal'
   // Checkbox, radio, switch, range and select fields, base layer only. `none` draws a tick control or a range from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row (a switch is always drawn); on a range the control is the track and `mark` is the thumb; on a select it drops the browser's arrow.
   appearance: 'none'
   // Checkbox, radio, switch and range fields, and a select with an icon. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64); the thumb of a drawn range, always; on a select, the colour and size (default 16) of its icon.

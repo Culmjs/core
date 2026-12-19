@@ -276,7 +276,15 @@ const map = <T extends string>(name: string, values: Record<T, string>) => ({
   css: (v: T) => `${name}:${values[v]}`,
 })
 
-const INPUT_KEYS = ['bg', 'color', 'border', 'radius', 'width', 'height']
+const INPUT_KEYS = [
+  'bg',
+  'color',
+  'border',
+  'radius',
+  'width',
+  'height',
+  'size',
+]
 const SUMMARY_KEYS = [
   'padding',
   'radius',
@@ -663,9 +671,9 @@ export const PROPS = {
     css: (v: number | number[] | { n: number | number[]; unit: '%' }) =>
       `border-radius:${typeof v === 'object' && !Array.isArray(v) ? (Array.isArray(v.n) ? v.n : [v.n]).map(n => `${n}%`).join(' ') : box4Css(v as number | number[])}`,
   },
-  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox, radio or range. A tick control or a range also takes its size (a switch's height is 8 to 96).
+  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox, radio or range. A tick control or a range also takes its size (a switch's height is 8 to 96); any other control its text `size`, a variable the control's font-size reads (compile/styles.ts keeps it at 16px on a phone).
   input: {
-    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96 (8 to 96 on a switch)}, at least one; a field only`,
+    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240}, at least one; a field only`,
     example: { bg: 'bg', border: 'brand', radius: 8 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
@@ -676,9 +684,11 @@ export const PROPS = {
         const x =
           k === 'radius'
             ? num(v[k], 0, 999)
-            : k === 'width' || k === 'height'
-              ? int(v[k], 4, 96)
-              : color(v[k])
+            : k === 'size'
+              ? num(v[k], 8, 240)
+              : k === 'width' || k === 'height'
+                ? int(v[k], 4, 96)
+                : color(v[k])
         if (x === undefined) return undefined
         out[k] = x
       }
@@ -691,6 +701,7 @@ export const PROPS = {
       radius?: number
       width?: number
       height?: number
+      size?: number
     }) =>
       [
         v.bg && `background-color:${colorCss(v.bg)}`,
@@ -700,9 +711,24 @@ export const PROPS = {
         v.radius !== undefined && `border-radius:${v.radius}px`,
         v.width !== undefined && `width:${v.width}px`,
         v.height !== undefined && `height:${v.height}px`,
+        v.size !== undefined && `--s-fs:${v.size}px`,
       ]
         .filter(Boolean)
         .join(';'),
+  },
+  // Written on the `::placeholder` of the control, a class of its own (compile/styles.ts), so each layer of it is written by the one machinery.
+  placeholder: {
+    forms: COLOR_FORMS,
+    example: 'muted',
+    check: color,
+    css: (v: C) => `color:${colorCss(v)}`,
+  },
+  // Written on the control of a field and on a button: the scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring).
+  colorScheme: {
+    forms: '"light", "dark" or "normal"',
+    example: 'light',
+    check: oneOf('light', 'dark', 'normal'),
+    css: (v: string) => `color-scheme:${v}`,
   },
   // Written on the control by compile/styles.ts: the browser's own box (on a select, its arrow) is dropped, and the control's paint draws it.
   appearance: {

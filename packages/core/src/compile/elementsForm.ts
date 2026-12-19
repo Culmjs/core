@@ -279,12 +279,13 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       : undefined
   const input: Attrs = {
     name,
-    // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`; a drawn range the classes of its thumb, one for each vendor's pseudo-element
+    // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`; a drawn range the classes of its thumb, one for each vendor's pseudo-element; a text control with a placeholder colour the class of its `::placeholder`
     class:
       [
         ctx.classOf.get(`${w.id}:control`),
         ctx.classOf.get(`${w.id}:mark`),
         ctx.classOf.get(`${w.id}:mark2`),
+        ctx.classOf.get(`${w.id}:ph`),
       ]
         .filter(Boolean)
         .join(' ') || undefined,

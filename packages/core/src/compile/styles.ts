@@ -135,12 +135,13 @@ const classStart = (p: string) => {
   return `p${p.replace(/\./g, '_').replace(/~/g, '-')}-`
 }
 
-/** Where a rule of an `on` list sits relative to the class: after a details' summary, on the control's `::before`, or on the thumb of a range in either vendor's pseudo-element. */
+/** Where a rule of an `on` list sits relative to the class: after a details' summary, on the control's `::before`, on the thumb of a range in either vendor's pseudo-element, or on its placeholder. */
 const ON = {
   summary: '>summary',
   mark: '::before',
   thumbWk: '::-webkit-slider-thumb',
   thumbMz: '::-moz-range-thumb',
+  ph: '::placeholder',
 } as const
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
 const FIELD_WRAPS = new Set<CompileKind>([
@@ -894,7 +895,7 @@ export function prepareStyles(
     // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport. A layer that sets part of a transform restates the parts it inherits from base.
     const atRules = (
       keys: readonly (keyof Decl)[],
-      on?: 'mark' | 'thumbWk' | 'thumbMz',
+      on?: 'mark' | 'thumbWk' | 'thumbMz' | 'ph',
     ): { min: number; css: string; on?: keyof typeof ON }[] =>
       (Array.isArray(st.atWidth) ? st.atWidth : []).flatMap(x => {
         const d = pick(x.decl, keys)
@@ -1351,15 +1352,22 @@ export function prepareStyles(
       const motion = STYLE_GROUPS.MOTION.filter(k => k !== 'animate')
       const ctlKeys = (
         drawn
-          ? [...STYLE_GROUPS.PAINT, 'input', 'outline', ...motion]
+          ? [
+              ...STYLE_GROUPS.PAINT,
+              'input',
+              'outline',
+              'colorScheme',
+              ...motion,
+            ]
           : ticked
-            ? ['input', 'outline', ...motion]
+            ? ['input', 'outline', 'colorScheme', ...motion]
             : [
                 ...STYLE_GROUPS.PAINT,
                 'nowrap',
                 ...(ctx.centre ? FIELD_INPUT : []),
                 'input',
                 'outline',
+                'colorScheme',
                 ...motion,
                 // a select drops the browser's arrow with it, a range its native track
                 ...(props.input === 'select' || range ? ['appearance'] : []),
@@ -1405,6 +1413,15 @@ export function prepareStyles(
         if (isSwitch && d.input?.height !== undefined)
           control[v].push(`--s-mh:${d.input.height - 4}px`)
       }
+      // a control size is a variable each layer sets (`input.size`), so the control's font-size reads whichever layer applies; the phone keeps the floor of 16px whatever a layer says, and what no layer sets is the control as it was
+      if (
+        !ticked &&
+        !range &&
+        declsOf(st).some(d => d.input?.size !== undefined)
+      ) {
+        control.base.push('font-size:var(--s-fs,max(16px,1em))')
+        control.phone.push('font-size:max(16px,var(--s-fs,1em))')
+      }
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
       const ca = atRules(ctlKeys)
@@ -1430,6 +1447,41 @@ export function prepareStyles(
             }
           : undefined,
       )
+      // the placeholder is the control's `::placeholder`, a class of its own so each layer, state and `when` is written by the one machinery
+      if (
+        !ticked &&
+        !range &&
+        props.input !== 'select' &&
+        declsOf(st).some(d => d.placeholder !== undefined)
+      ) {
+        const ph = noRules()
+        for (const v of VARIANTS) {
+          if (!OWN(spec, v)) continue
+          const s = declCss(
+            pick(st[v], ['placeholder']),
+            declStyle,
+            v !== 'base',
+          )
+          if (s) ph[v].push(s)
+        }
+        const pw = whenRules(['placeholder'], false).map(x => ({
+          ...x,
+          on: 'ph' as const,
+        }))
+        const pa = atRules(['placeholder'], 'ph')
+        add(
+          `${w.id}:ph`,
+          'field-ph',
+          ph,
+          pw.length || pa.length
+            ? {
+                key: pa.length ? JSON.stringify([pw, pa]) : JSON.stringify(pw),
+                when: (cls: string) =>
+                  (whenFn(pw, false)?.(cls) ?? '') + (atFn(pa)?.(cls) ?? ''),
+              }
+            : undefined,
+        )
+      }
       if (icon) {
         // the icon is an svg beside the select (a select has no `::before`), in a holder of its own: the `mark` colour is the holder's text colour, which the icon draws in, and its size is `--s-mk`
         const holder = noRules()

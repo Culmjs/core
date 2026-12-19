@@ -27,6 +27,7 @@ export type CompileKind =
   | 'field-slider'
   | 'field-rthumb'
   | 'field-gthumb'
+  | 'field-ph'
   | 'field-pick'
   | 'pattern'
   | 'run'
@@ -78,6 +79,8 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   // the thumb of a drawn range, once for each vendor: a selector list with a pseudo-element a browser does not know is dropped whole, so the two cannot share a rule
   'field-rthumb': THUMB,
   'field-gthumb': THUMB,
+  // the placeholder of a text control, a class of its own on the control: Firefox draws a placeholder at half strength unless told otherwise
+  'field-ph': 'opacity:1',
   // the holder of a select and its icon: the icon is placed against it, and takes its text colour (a quiet half ink unless a `mark` says)
   'field-pick':
     'position:relative;display:flex;align-items:center;color:color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))',
@@ -102,6 +105,7 @@ export const PSEUDO: Partial<Record<CompileKind, string>> = {
   'field-thumb': '::before',
   'field-rthumb': '::-webkit-slider-thumb',
   'field-gthumb': '::-moz-range-thumb',
+  'field-ph': '::placeholder',
 }
 /** The kinds of a field's control element (a rule of a state it is in, not its row's): the native box, a drawn one, a switch, and their marks. */
 export const ON_CONTROL = new Set<CompileKind>([
@@ -116,6 +120,7 @@ export const ON_CONTROL = new Set<CompileKind>([
   'field-slider',
   'field-rthumb',
   'field-gthumb',
+  'field-ph',
 ])
 /** What follows a kind's rule once per page, for the classes that use it: a control shows its mark and a switch moves its thumb while it is `:checked`. */
 export const KIND_AFTER: Partial<

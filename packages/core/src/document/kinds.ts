@@ -179,6 +179,7 @@ export const DARK_STATE_STYLES: readonly (keyof Decl)[] = Object.freeze([
   'textShadow',
   'markerColor',
   'mark',
+  'placeholder',
 ] as (keyof Decl)[])
 /** The decls the `disabled` layer takes (each only where the kind's base layer takes it): paint and `opacity`, a look that moves or resizes nothing. */
 export const DISABLED_STYLES: readonly (keyof Decl)[] = Object.freeze([
@@ -608,6 +609,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TYPE_MORE,
       ...TEXT_FX,
       'outline',
+      'colorScheme',
     ],
     states: ['pressed', 'focus', 'current'],
     bindable: ['label', 'link', 'tag'],
@@ -797,6 +799,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'appearance',
       'mark',
       'gap',
+      'placeholder',
+      'colorScheme',
     ],
     states: ['focus', 'checked', 'invalid', 'disabled'],
     bindable: [],

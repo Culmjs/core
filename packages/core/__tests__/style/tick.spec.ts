@@ -384,13 +384,13 @@ test('input takes a width and a height of whole pixels from 4 to 96 beside its c
       [],
       JSON.stringify(input),
     )
-  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96 (8 to 96 on a switch)}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
+  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
   for (const input of [
     { width: 3 },
     { height: 97 },
     { width: 16.5 },
     { width: '16' },
-    { size: 16 },
+    { weight: 16 },
   ])
     assert.deepEqual(
       checkStyle('field', { base: { input } }).problems,

@@ -170,7 +170,10 @@ export const DECL_SCHEMAS = {
     radius: num(0, 999),
     width: { ...num(4, 96), type: 'integer' },
     height: { ...num(4, 96), type: 'integer' },
+    size: num(8, 240),
   }),
+  placeholder: color,
+  colorScheme: oneOf(['light', 'dark', 'normal']),
   appearance: oneOf(['none']),
   mark: some({ color, size: num(4, 64) }),
   gradient: obj(

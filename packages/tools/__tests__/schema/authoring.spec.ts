@@ -928,6 +928,70 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
     )
 })
 
+test('a field takes a placeholder colour, a control size and a colour scheme, a button takes the scheme, and the dark layers of a state take the placeholder but not the scheme or the size', () => {
+  const schema = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<string, { properties: Record<string, unknown> }>
+  }
+  assert.ok('placeholder' in schema.$defs['decl.field']!.properties)
+  assert.ok('colorScheme' in schema.$defs['decl.field']!.properties)
+  assert.ok('colorScheme' in schema.$defs['decl.button']!.properties)
+  assert.ok(!('placeholder' in schema.$defs['decl.button']!.properties))
+  assert.ok(!('colorScheme' in schema.$defs['decl.text']!.properties))
+  assert.deepEqual(
+    (schema.$defs['style.colorScheme'] as unknown as { enum: string[] }).enum,
+    ['light', 'dark', 'normal'],
+  )
+  assert.deepEqual(
+    (
+      schema.$defs['style.input'] as unknown as {
+        properties: Record<string, unknown>
+      }
+    ).properties.size,
+    { type: 'number', minimum: 8, maximum: 240 },
+  )
+  const ok = check(createRegistry())
+  const form = (style: object, kind = 'field') =>
+    page({
+      kind: 'form',
+      children: [
+        kind === 'field'
+          ? { id: 'f', kind, props: { name: 'name' }, style }
+          : { id: 'f', kind, props: { label: 'Go' }, style },
+      ],
+    })
+  const good = ok(
+    form({
+      base: {
+        placeholder: 'muted',
+        colorScheme: 'light',
+        input: { size: 14, bg: 'bg' },
+      },
+      md: { input: { size: 16 } },
+      dark: { placeholder: { style: 'muted', alpha: 0.5 } },
+      darkHover: { placeholder: 'ink' },
+      darkFocus: { placeholder: 'ink' },
+      disabled: { placeholder: 'muted' },
+    }),
+  )
+  assert.ok(good.ok, JSON.stringify(good.errors))
+  const btn = ok(
+    form(
+      { base: { colorScheme: 'dark' }, dark: { colorScheme: 'normal' } },
+      'button',
+    ),
+  )
+  assert.ok(btn.ok, JSON.stringify(btn.errors))
+  for (const bad of [
+    { base: { colorScheme: 'auto' } },
+    { base: { placeholder: 'nope' } },
+    { base: { input: { size: 7 } } },
+    { base: { input: { size: 241 } } },
+    { darkHover: { colorScheme: 'dark' } },
+    { disabled: { colorScheme: 'dark' } },
+  ])
+    assert.equal(ok(form(bad)).ok, false, JSON.stringify(bad))
+})
+
 test('a field takes an icon as text, and a select takes appearance and a mark beside it', () => {
   const schema = authoringSchema(createRegistry()) as unknown as {
     $defs: Record<

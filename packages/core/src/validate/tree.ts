@@ -1548,6 +1548,10 @@ const SELECT_MARK =
   'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
 const SELECT_CHECKED_MARK =
   'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
+const PLACEHOLDER_ONLY =
+  'Its placeholder applies to a text, email, password, search, number or message field only: remove it, or set input to one of them.'
+const SIZE_ONLY =
+  'Its input.size applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
 /** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio, a switch or a range; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox, radio or range takes a mark only when `appearance` is `none`: the browser's own box and slider draw no mark. */
 function checkTickStyle(
   style: unknown,
@@ -1589,6 +1593,15 @@ function checkTickStyle(
       for (const k of ['width', 'height'])
         if (d.input[k] !== undefined && !tick && !range)
           say(only(`input.${k}`), `${at}.input.${k}`)
+    // a tick box and a slider are sized in em, so a text size would resize them
+    if (isObj(d.input) && d.input.size !== undefined && (tick || range))
+      say(SIZE_ONLY, `${at}.input.size`)
+    // a select, a date, a tick box and a slider show no placeholder
+    if (
+      d.placeholder !== undefined &&
+      (tick || range || pick || p.input === 'date')
+    )
+      say(PLACEHOLDER_ONLY, `${at}.placeholder`)
     // a switch's thumb is its track's height less 4 px
     const h = isObj(d.input) ? d.input.height : undefined
     if (p.input === 'switch' && typeof h === 'number' && h >= 4 && h < 8)
