@@ -13,6 +13,7 @@ export {
 } from './block.ts'
 export type {
   BlockDef,
+  BlockLook,
   Setting,
   SettingFn,
   SettingType,

@@ -9,6 +9,7 @@ import {
   equal,
   paths,
   PROTO_KEYS,
+  partsOf,
   readAction,
   UNSAFE_FIELDS,
 } from './actions.ts'
@@ -43,12 +44,20 @@ export type SettingFn = {
   apply(root: Node, value: PropValue): Node
 }
 
+export type BlockLook = {
+  id: string
+  name: string
+  tree: Node
+  /** Local ids of nodes below the root that may be absent: `insertBlock` leaves them out, and a `choose` option's `parts` puts them in or takes them out. The tree stays the whole look, the source each part is copied from. */
+  optional?: string[]
+}
+
 export type BlockDef = {
   id: string
   version: number
   name: string
   category: string
-  looks: { id: string; name: string; tree: Node }[]
+  looks: BlockLook[]
   settings: Setting[]
   /** A short note for a person or an agent on when to use the block; at most 500 characters (UTF-16 code units, as `String.length` counts them). */
   guide?: string
@@ -84,7 +93,8 @@ export function insertBlock(
         allowed: block.looks.map(l => l.id),
       },
     )
-  const tree = block.onInsert ? block.onInsert(lookId) : look.tree
+  const whole = block.onInsert ? block.onInsert(lookId) : look.tree
+  const tree = look.optional?.length ? without(whole, look.optional) : whole
   return {
     ok: true,
     root: {
@@ -92,6 +102,59 @@ export function insertBlock(
       origin: { block: block.id, version: block.version, look: lookId },
     },
   }
+}
+
+/** A copy of `tree` with the nodes of these ids, and what is below them, left out. */
+function without(tree: Node, ids: Iterable<string>): Node {
+  const gone = new Set(ids)
+  const cut = (n: Node): Node => ({
+    ...n,
+    ...(n.children && {
+      children: n.children.filter(c => !gone.has(c.id)).map(cut),
+    }),
+  })
+  return cut(tree)
+}
+
+/**
+ * The tree with each of the `named` optional parts of `look` put in (when in `present`) or taken out. A part goes where the look has it: after the nearest earlier sibling that is there, or first.
+ * A part's own copy leaves out the optional parts below it; a part whose parent is not there waits until the parent is.
+ */
+function setParts(
+  root: Node,
+  look: BlockLook,
+  named: ReadonlySet<string>,
+  present: ReadonlySet<string>,
+): Node {
+  const out: Node = JSON.parse(JSON.stringify(root))
+  const whole = blockIds(root.id, look.tree)
+  const prefix = `${root.id}.`
+  const optional = (look.optional ?? []).map(p => prefix + p)
+  walk(whole, (n, parent) => {
+    const name = n.id.slice(prefix.length)
+    if (!parent || !named.has(name)) return
+    const into = find(out, parent.id)
+    const there = find(out, n.id)
+    if (!present.has(name)) {
+      if (there && into?.children)
+        into.children = into.children.filter(c => c.id !== n.id)
+      return
+    }
+    if (there || !into) return
+    const before = parent.children!.slice(0, parent.children!.indexOf(n))
+    const after = (into.children ?? []).findLastIndex(c =>
+      before.some(b => b.id === c.id),
+    )
+    ;(into.children ??= []).splice(
+      after + 1,
+      0,
+      without(
+        n,
+        optional.filter(o => o !== n.id),
+      ),
+    )
+  })
+  return out
 }
 
 const runsText = (v: Run[]) =>
@@ -219,16 +282,25 @@ export function applySetting(
     runs = [{ text: plain }]
 
   let next: Node
+  // What the words are compared with: the tree before the actions write, with the parts the setting put in.
+  let before = root
   if (fn) next = fn.apply(JSON.parse(JSON.stringify(root)), runs)
   else {
     const siblings = { ...readSettings(registry, root), [key]: value }
     next = root
+    // Parts first, so a write of this same call can fill a part that was just put in.
+    const look = block.looks.find(l => l.id === root.origin!.look)
+    for (const a of s.actions!) {
+      const parts = look && a.do === 'choose' ? partsOf(a, plain) : undefined
+      if (parts) next = setParts(next, look!, parts.named, parts.present)
+    }
+    before = next
     for (const a of s.actions!)
       next = applyAction(next, a, a.do === 'set' ? runs : plain, siblings)
   }
   // Changing the words of a text is writing in it, whichever action wrote them: a sample becomes the owner's (`sample: false`) and the block's own wording (`chrome`) becomes theirs.
   walk(next, n => {
-    const was = find(root, n.id)
+    const was = find(before, n.id)
     if (
       was &&
       n.props &&
@@ -334,7 +406,7 @@ function setValueOk(
 }
 
 /**
- * Whether a block's root is still as `insertBlock` made it: the same look as a fresh expansion of its origin, except for what its settings write and for nodes the block inserted removed or hidden (a node added, or any style changed, is false)
+ * Whether a block's root is still as `insertBlock` made it: the same look as a fresh expansion of its origin, except for what its settings write, for nodes the block inserted removed or hidden, and for optional parts of its look it holds (a part is compared with the look's copy; any other node added, or any style changed, is false)
  * (the site name, a note, labels, links, shown switches). False when the origin's version is not the block's version, because the old default is not held.
  */
 export function isAsInserted(registry: Registry, root: Node): boolean {
@@ -343,8 +415,14 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
   if (!o || !block || block.version !== o.version) return false
   const fresh = insertBlock(registry, o.block, o.look, root.id)
   if (!fresh.ok) return false
+  // An optional part the block holds is compared with the look's own copy of it.
+  const look = block.looks.find(l => l.id === o.look)
+  const here = (look?.optional ?? []).filter(p => find(root, `${root.id}.${p}`))
+  const base = look?.optional?.length
+    ? setParts(fresh.root, look, new Set(look.optional), new Set(here))
+    : fresh.root
   const a: Node = JSON.parse(JSON.stringify(root))
-  const b: Node = JSON.parse(JSON.stringify(fresh.root))
+  const b: Node = JSON.parse(JSON.stringify(base))
   // Where the block sits is not how it looks: placing it in a column, row, grid or free area gives its root that parent's slot.
   b.slot = a.slot
   // Validate each setting's current values against its bounds/options on the unmodified trees before dropping any paths.
@@ -354,7 +432,7 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
       if (act.do === 'set') {
         for (const t of paths(act.path)) {
           const hit = localTarget(root, t)
-          const origHit = localTarget(fresh.root, t)
+          const origHit = localTarget(base, t)
           if (!hit && !origHit) continue
           if (!safeDropPath((hit ?? origHit)!.path)) continue
           if (!hit || setValueOk(s, act, t, dig(hit), dig(origHit)))
@@ -368,7 +446,7 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
           ]),
         )
         const untouched = [...all].every(t =>
-          equal(dig(localTarget(root, t)), dig(localTarget(fresh.root, t))),
+          equal(dig(localTarget(root, t)), dig(localTarget(base, t))),
         )
         const allowedKeys =
           s.type === 'select' && s.options
@@ -390,14 +468,14 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
         })
         if (untouched || matches)
           for (const t of all) {
-            const hit = localTarget(root, t) ?? localTarget(fresh.root, t)
+            const hit = localTarget(root, t) ?? localTarget(base, t)
             if (hit && safeDropPath(hit.path)) toDrop.add(t)
           }
       } else if (act.do === 'show') {
         for (const n of act.nodes) {
           const t = `${n}.style.base.hidden`
           const hit = localTarget(root, t)
-          const origHit = localTarget(fresh.root, t)
+          const origHit = localTarget(base, t)
           if (!hit && !origHit) continue
           if (!safeDropPath((hit ?? origHit)!.path)) continue
           const v = dig(hit)
@@ -408,7 +486,7 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
         for (const id of paths(act.list)) {
           const t = `${id}.repeat.filter`
           const hit = localTarget(root, t)
-          const origHit = localTarget(fresh.root, t)
+          const origHit = localTarget(base, t)
           if (!hit && !origHit) continue
           if (!safeDropPath((hit ?? origHit)!.path)) continue
           const v = dig(hit)

@@ -190,14 +190,16 @@ A block has an id, a version, a name, a category and a list of **looks**. A look
 
 A block's **settings** are data. A setting has a key, a label, a type and a list of actions:
 
-| Action   | Does                                                                                            |
-| -------- | ----------------------------------------------------------------------------------------------- |
-| `set`    | Writes the value to one or more paths in the tree                                               |
-| `choose` | Each option maps to a bundle of writes and removals. Keys owned by any option are cleared first |
-| `show`   | Hides or shows named nodes depending on whether the value is empty                              |
-| `filter` | Sets a list's filter to a field and value                                                       |
+| Action   | Does                                                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `set`    | Writes the value to one or more paths in the tree                                                                              |
+| `choose` | Each option maps to a bundle of writes and removals, and may name optional `parts`. Keys owned by any option are cleared first |
+| `show`   | Hides or shows named nodes depending on whether the value is empty                                                             |
+| `filter` | Sets a list's filter to a field and value                                                                                      |
 
 `applySetting` validates the value, runs the actions and returns a new tree. `readSettings` reads the current values back from the same declaration. One setting can serve looks with different parts: a path whose node a look does not have is skipped.
+
+A look may list **optional** parts: `optional: ["icon"]` names nodes (by their id inside the look) below its root that may be absent. `insertBlock` leaves them out, and the look keeps the whole tree as the source each part is copied from. A `choose` option names `parts: ["icon"]`, the optional parts that are in the tree while that option is chosen; every other part any option of the same action names is taken out (`remove` is taken, so the key is `parts`). `applySetting` puts the parts in or takes them out before any action writes, so a `set` in the same setting fills a part that was just put in. A part is copied from the look and goes after the nearest earlier sibling the look has that is there, or first; one that is already there is kept as it is, and a part whose parent is not there waits until the parent is. `readSettings` reads the option back from which parts the tree holds, and `isAsInserted` accepts a part equal to the look's copy, apart from what settings write. The tree holds a part only while a setting has put it there, so the document format is unchanged, a compiled page has no hidden node for it, and a [surface](app/surfaces.md) profile that does not list the part's kind accepts the block without it and refuses it, with `surface.kind`, once a setting has put it in. Registering a block is refused when a look lists as optional an id that is not a node below its root, or when an option names a part no look of the block lists. Optional parts are for plug-in blocks; a component's `toggle` prop is unchanged. A block with no `optional` and no `parts` is inserted and compiled as before.
 
 Because a block with no functions is only data, it can be written as JSON.
 

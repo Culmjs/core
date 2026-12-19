@@ -1,5 +1,5 @@
 import { CHECK_IDS, CLASS_1_CHECKS } from '../document/checkIds.ts'
-import { KINDS } from '../document/index.ts'
+import { KINDS, walk } from '../document/index.ts'
 import type {
   Color,
   KindSpec,
@@ -161,6 +161,50 @@ export type Registry = {
 
 const GUIDE_MAX = 500
 const FIX_MAX = 500
+
+/** An optional part is a node below its look's root; a choose option names only parts some look lists as optional. */
+function checkParts(plugin: string, b: BlockDef): void {
+  const refuse = (why: string): never => {
+    throw new Error(`Plug-in "${plugin}": its block "${b.id}" has ${why}`)
+  }
+  const listed = new Set<string>()
+  for (const l of Array.isArray(b.looks) ? b.looks : []) {
+    if (l?.optional === undefined) continue
+    if (
+      !Array.isArray(l.optional) ||
+      l.optional.some(x => typeof x !== 'string')
+    )
+      refuse(`a look "${l.id}" whose optional is not a list of text.`)
+    const below = new Set<string>()
+    if (isObj(l.tree))
+      walk(l.tree, (n, parent) => {
+        if (parent) below.add(n.id)
+      })
+    for (const part of l.optional) {
+      if (!below.has(part))
+        refuse(
+          `a look "${l.id}" that lists "${part}" as optional, which is not a node below its root.`,
+        )
+      listed.add(part)
+    }
+  }
+  for (const s of Array.isArray(b.settings) ? b.settings : [])
+    for (const a of Array.isArray(s?.actions) ? s.actions : [])
+      if (a?.do === 'choose' && isObj(a.options))
+        for (const o of Object.values(a.options)) {
+          if (o?.parts === undefined) continue
+          if (
+            !Array.isArray(o.parts) ||
+            o.parts.some(x => typeof x !== 'string')
+          )
+            refuse(`a setting "${s.key}" whose parts is not a list of text.`)
+          for (const part of o.parts)
+            if (!listed.has(part))
+              refuse(
+                `a setting "${s.key}" that names the part "${part}", which no look lists as optional.`,
+              )
+        }
+}
 
 export function createRegistry({
   gpu,
@@ -574,6 +618,7 @@ export function createRegistry({
           throw new Error(
             `${what} "${name}" has a guide that is not a string of at most ${GUIDE_MAX} characters.`,
           )
+      for (const x of rawBlocks) checkParts(name, x)
       for (const { name, fields, key } of rawSources) {
         if (key === undefined) continue
         const type =

@@ -120,10 +120,12 @@ function actionProblem(a: unknown): string | undefined {
             (o.write === undefined ||
               (isObj(o.write) && Object.keys(o.write).every(safePath))) &&
             (o.remove === undefined ||
-              (Array.isArray(o.remove) && o.remove.every(safePath))),
+              (Array.isArray(o.remove) && o.remove.every(safePath))) &&
+            (o.parts === undefined ||
+              (Array.isArray(o.parts) && o.parts.every(safeNode))),
         )
         ? undefined
-        : 'is a "choose" with "options" (each with "write" an object, "remove" a list of text) and a "default"'
+        : 'is a "choose" with "options" (each with "write" an object, "remove" a list of text and "parts" a list of text) and a "default"'
     case 'show':
       return Array.isArray(a.nodes) &&
         a.nodes.every(safeNode) &&

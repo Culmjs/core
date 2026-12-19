@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { pluginLines } from '../../src/cli/print.ts'
-import { API_VERSION } from '@culmjs/core'
+import { API_VERSION, applySetting, insertBlock } from '@culmjs/core'
 import { LOOK } from '../../src/cli/blank.ts'
 
 const fixtureEsm = resolve(
@@ -513,6 +513,88 @@ for (const [name, action] of [
     assert.equal(r.registry.block('bad'), undefined)
     assert.ok(r.registry.block('note'))
   })
+
+for (const [name, parts] of [
+  ['text', '"icon"'],
+  ['a list holding a number', '[1]'],
+  ['a list holding __proto__', '["__proto__"]'],
+  ['a list holding an empty name', '[""]'],
+] as const)
+  test(`a choose option whose parts is ${name} is refused in the words that name parts`, async () => {
+    const r = await loadPlugins(
+      '/nowhere',
+      files({
+        'culm.json': '{}',
+        'blocks/bad.json': `{\n"id": "bad", "version": 1, "name": "B", "category": "c",\n"looks": ${JSON.stringify(block.looks)},\n"settings": [\n{ "key": "k", "label": "L", "type": "text", "actions": [{ "do": "choose", "default": "a", "options": { "a": { "parts": ${parts} } } }] }\n]\n}`,
+      }),
+    )
+    assert.deepEqual(
+      r.problems.map(p => [p.file, p.line, p.message]),
+      [
+        [
+          'blocks/bad.json',
+          5,
+          'A setting needs an action that is a "choose" with "options" (each with "write" an object, "remove" a list of text and "parts" a list of text) and a "default".',
+        ],
+      ],
+    )
+    assert.equal(r.registry.block('bad'), undefined)
+  })
+
+test('a block file whose look lists optional parts and whose choose names them is registered, and inserts without them', async () => {
+  const look = {
+    id: 'a',
+    name: 'A',
+    optional: ['mark'],
+    tree: {
+      id: 'r',
+      kind: 'row',
+      name: 'Row',
+      slot: {},
+      children: [
+        { id: 'lab', kind: 'text', name: 'Lab', slot: {} },
+        { id: 'mark', kind: 'icon', name: 'Mark', slot: {} },
+      ],
+    },
+  }
+  const setting = {
+    key: 'mark',
+    label: 'Mark',
+    type: 'switch',
+    actions: [
+      {
+        do: 'choose',
+        options: { true: { parts: ['mark'] }, false: { parts: [] } },
+        default: 'false',
+      },
+    ],
+  }
+  const r = await loadPlugins(
+    '/nowhere',
+    files({
+      'culm.json': '{}',
+      'blocks/tag.json': JSON.stringify({
+        ...block,
+        id: 'tag',
+        looks: [look],
+        settings: [setting],
+      }),
+    }),
+  )
+  assert.deepEqual(r.problems, [])
+  const t = insertBlock(r.registry, 'tag', 'a', 'x1')
+  assert.ok(t.ok)
+  assert.deepEqual(
+    t.root.children!.map(c => c.id),
+    ['x1.lab'],
+  )
+  const on = applySetting(r.registry, t.root, 'mark', true)
+  assert.ok(on.ok)
+  assert.deepEqual(
+    on.root.children!.map(c => c.id),
+    ['x1.lab', 'x1.mark'],
+  )
+})
 
 for (const badKey of ['__proto__', 'constructor', 'prototype'])
   test(`a block setting with reserved key "${badKey}" is refused and the file is skipped alone`, async () => {

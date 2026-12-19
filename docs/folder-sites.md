@@ -221,7 +221,7 @@ A piece is a reusable subtree. The loader makes one component per piece file and
 }
 ```
 
-A block written as data: the document's `BlockDef` with no function fields. A file that names a function (`onInsert`, or a setting with `fn`) is refused with file and line. A bad block file is skipped alone; the others still register. All block files register as one local plug-in named `local`.
+A block written as data: the document's `BlockDef` with no function fields. A file that names a function (`onInsert`, or a setting with `fn`) is refused with file and line. A bad block file is skipped alone; the others still register. All block files register as one local plug-in named `local`. A look may list `optional` parts (ids of nodes below its root) and a `choose` option may name `parts`, as the [overview](overview.md#blocks) describes; an option whose `parts` is not a list of text is a problem at the action, and a part that no look lists, or an id that is not below the root, refuses the local blocks when they register.
 
 ### `data/<source>.json`
 
