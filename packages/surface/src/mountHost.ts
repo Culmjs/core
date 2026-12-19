@@ -378,7 +378,7 @@ export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-description aria-hidden aria-label aria-labelledby aria-selected class colspan controls cx cy d data-a data-id data-key data-tip disabled download fill height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src stroke stroke-linecap stroke-linejoin stroke-width style tabindex text-anchor type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-description aria-disabled aria-hidden aria-label aria-labelledby aria-selected class colspan controls cx cy d data-a data-id data-key data-off data-tip disabled download fill height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src stroke stroke-linecap stroke-linejoin stroke-width style tabindex text-anchor type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
@@ -388,6 +388,12 @@ export const SVG_CASE: Readonly<Record<string, string>> =
   /* @__PURE__ */ Object.fromEntries(
     `${SVG_TAGS} ${SVG_ATTRS}`.split(' ').map(w => [w.toLowerCase(), w]),
   )
+/** The attributes the compiler writes with one value only. */
+const ONLY: Readonly<Record<string, string>> = {
+  method: 'dialog',
+  'aria-disabled': 'true',
+  'data-off': '',
+}
 /** The attributes that hold an address. */
 export const ADDRESS = ['href', 'src', 'poster'] as const
 
@@ -426,11 +432,11 @@ function checkElement(e: unknown): void {
   for (const [name, v] of Object.entries(e.attrs)) {
     if (typeof v !== 'string') bad(`is malformed: ${name} is not text`)
     if (!ATTRS.has(name) && !STATE_ATTR.test(name)) no('an attribute', name)
-    // the compiler writes `name` only on `details`, every `id` with a dash (`w-...`) and `method` only as `dialog`; none may clobber a DOM property
+    // the compiler writes `name` only on `details`, every `id` with a dash (`w-...`); neither may clobber a DOM property
     if (name === 'name' && e.tag !== 'details') no('an attribute', name)
     if (
       (name === 'id' && !(v as string).includes('-')) ||
-      (name === 'method' && v !== 'dialog')
+      (own(ONLY, name) && v !== ONLY[name])
     )
       no('a value', name)
     if ((ADDRESS as readonly string[]).includes(name) && !urlOk(v as string))

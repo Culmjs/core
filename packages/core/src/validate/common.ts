@@ -17,7 +17,7 @@ import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
 import type { checkAnchor } from './anchors.ts'
-import type { checkBarOff, checkHeldOff } from './disabled.ts'
+import type { checkBarOff } from './disabled.ts'
 import type {
   checkComposedDialogs,
   checkClosedby,
@@ -89,7 +89,6 @@ export type SiteChecks = {
   checkRawDialog?: typeof checkRawDialog
   checkComposedDialogs?: typeof checkComposedDialogs
   linkedHover?: typeof linkedHover
-  checkHeldOff?: typeof checkHeldOff
   checkBarOff?: typeof checkBarOff
 }
 export type Ctx = {

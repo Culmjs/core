@@ -1,6 +1,6 @@
 import { checkAnchor } from './anchors.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
-import { checkBarOff, checkHeldOff } from './disabled.ts'
+import { checkBarOff } from './disabled.ts'
 import {
   checkClosedby,
   checkComposedDialogs,
@@ -29,6 +29,5 @@ export const SITE: SiteChecks = {
   checkRawDialog,
   checkComposedDialogs,
   linkedHover,
-  checkHeldOff,
   checkBarOff,
 }

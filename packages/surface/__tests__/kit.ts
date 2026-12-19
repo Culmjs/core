@@ -598,6 +598,20 @@ export const HOSTILE_PATCHES: {
     patch: withAttr('id', 'cookie'),
     reason: /value that is not allowed: id/,
   },
+  // only what Culm writes: a patch cannot say that something is not disabled, nor put words in the mark
+  ...(
+    [
+      ['aria-disabled', 'false'],
+      ['aria-disabled', ''],
+      ['aria-disabled', 'TRUE'],
+      ['data-off', 'true'],
+      ['data-off', ' '],
+    ] as const
+  ).map(([name, v]) => ({
+    name: `${name} ${JSON.stringify(v)}`,
+    patch: withAttr(name, v),
+    reason: new RegExp(`value that is not allowed: ${name}`),
+  })),
   {
     name: 'method get',
     patch: holding({ a: el('form', { method: 'get' }) }),

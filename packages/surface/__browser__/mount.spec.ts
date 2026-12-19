@@ -805,6 +805,50 @@ test('a patch that turns disabled on and off a button keeps the element, and a d
   assert.equal(await all(), 5)
 })
 
+test('a patch that turns disabled on and off a text and a block keeps the element, and changes its attributes and its look', async () => {
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      ...(['text', 'row', 'column', 'box', 'grid'] as const).map(kind =>
+        n(kind, kind, {
+          props: kind === 'text' ? { runs: [{ text: 'Words' }] } : {},
+          style: { base: { opacity: 1 }, disabled: { opacity: 0.5 } },
+          ...(kind !== 'text' && { children: [t(`${kind}t`)] }),
+        }),
+      ),
+    ),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const read = (id: string) =>
+    p.page.evaluate<unknown[]>(
+      `(e => ['data-off','aria-disabled','role'].map(a => e.getAttribute(a)).concat(getComputedStyle(e).opacity, e === (window['was-${id}'] ??= e)))(window.root.querySelector('[data-id="${id}"]'))`,
+    )
+  for (const id of ['text', 'row', 'column', 'box', 'grid']) {
+    const plain = [null, null, null, '1', true]
+    assert.deepEqual(await read(id), plain, id)
+    for (const disabled of [true, false]) {
+      await p.send(
+        ok(
+          s.apply([
+            { op: 'setProps', tree: home, id, props: { disabled } },
+          ] as never),
+        ).patch,
+      )
+      assert.deepEqual(
+        await read(id),
+        !disabled
+          ? plain
+          : id === 'text'
+            ? ['', null, null, '0.5', true]
+            : ['', 'true', 'group', '0.5', true],
+        `${id} ${disabled}`,
+      )
+    }
+  }
+})
+
 test("a text field's value is drawn, a patch changes it on a control nobody typed in, and a submission sends it; typed text is kept", async () => {
   const s = make()
   ok(

@@ -45,8 +45,8 @@ function working(w: Node): [Node, string] | undefined {
   }
 }
 
-/** A disabled block holds nothing that still works, since its mark switches off nothing inside it. A site's check: a surface refuses `disabled` on a block (`surface.disabled`). */
-export function checkHeldOff(
+/** A disabled block holds nothing that still works, since its mark switches off nothing inside it. */
+function checkHeldOff(
   w: Node,
   selected: (tab: Node) => boolean,
   say: (message: string, path: string) => void,
@@ -118,6 +118,6 @@ export function checkDisabled(
         'It is the tab selected when the page loads, and a disabled tab would leave its panel open with no way back to it: start the state on another tab, or remove disabled.',
         'props.disabled',
       )
-    else if (w.kind !== 'button') c.site?.checkHeldOff?.(w, selected, say)
+    else if (w.kind !== 'button') checkHeldOff(w, selected, say)
   })
 }

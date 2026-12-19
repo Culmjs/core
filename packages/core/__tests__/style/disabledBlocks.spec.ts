@@ -777,26 +777,67 @@ test('a surface takes a disabled button, with its layer, and writes no action on
   )
 })
 
-test('a surface refuses disabled on a text and a block, under surface.disabled', () => {
+test('a surface takes disabled on a text and a block, marked and drawn as on a site', () => {
+  const style = { disabled: { opacity: 0.5 } }
+  const marks = {
+    text: { 'data-off': '' },
+    block: { 'data-off': '', role: 'group', 'aria-disabled': 'true' },
+  }
   for (const w of [
-    n('x', 'text', { props: { runs: [{ text: 'a' }], ...OFF } }),
-    ...GROUPS.map(k => n('x', k, { props: OFF, children: [] })),
-  ])
+    n('x', 'text', { props: { runs: [{ text: 'a' }], ...OFF }, style }),
+    ...GROUPS.map(k => n('x', k, { props: OFF, style, children: [] })),
+  ]) {
+    const doc = surfaceDoc(w)
+    assert.deepEqual(found(doc), [], w.kind)
+    const r = compileSurface(doc, {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+      links: { page: s => s, file: () => '' },
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    const t = JSON.stringify(r.tree)
+    for (const [a, v] of Object.entries(
+      marks[w.kind === 'text' ? 'text' : 'block'],
+    ))
+      assert.ok(t.includes(`"${a}":"${v}"`), `${w.kind} ${a} in ${t}`)
+    if (w.kind === 'text') assert.doesNotMatch(t, /aria-disabled/)
+    assert.match(r.css, /:where\(\[data-off\]\)\{opacity:0\.5\}/)
+  }
+})
+
+test('a surface refuses a disabled block that holds something that still works, and a disabled link, as a site does', () => {
+  const told = (w: Node) =>
+    validateSite(surfaceDoc(w), surfaceRegistry(), PROFILE).map(p => [
+      p.nodeId,
+      p.path,
+      p.message,
+    ])
+  const go = (props: object) =>
+    n('go', 'button', {
+      props: { label: 'Go', ...props },
+      action: { name: 'go', description: 'Goes' },
+    })
+  for (const k of GROUPS) {
     assert.deepEqual(
-      validateSite(surfaceDoc(w), surfaceRegistry(), PROFILE).map(p => [
-        p.code,
-        p.rule,
-        p.nodeId,
-        p.message,
-      ]),
-      [
-        [
-          'POLICY_VIOLATION',
-          'surface.disabled',
-          'x',
-          'A surface does not mark a text or a block as disabled, so disabled does nothing here. Remove disabled, or set it on the fields and buttons.',
-        ],
-      ],
-      w.kind,
+      told(n('x', k, { props: OFF, children: [go({})] })),
+      [['x', 'props.disabled', HELD('a button', 'go')]],
+      k,
     )
+    assert.deepEqual(
+      told(n('x', k, { props: OFF, children: [go(OFF)] })),
+      [],
+      k,
+    )
+  }
+  assert.deepEqual(
+    told(
+      n('x', 'text', {
+        props: {
+          runs: [{ text: 'a', link: { url: 'https://a.example/' } }],
+          ...OFF,
+        },
+      }),
+    ),
+    [['x', 'props.disabled', LINK]],
+  )
 })

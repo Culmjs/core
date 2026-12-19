@@ -8,7 +8,6 @@ import type {
   SurfaceProfile,
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
-import { isOff } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
@@ -376,13 +375,6 @@ export function surfaceProblems(
       refuse(
         'dir',
         "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
-        id,
-      )
-    // a surface's mount takes neither `data-off` nor `aria-disabled`, so a text or a block would say nothing; a button has the browser's own attribute
-    if (kind !== 'button' && isOff(w as unknown as Node))
-      refuse(
-        'disabled',
-        'A surface does not mark a text or a block as disabled, so disabled does nothing here. Remove disabled, or set it on the fields and buttons.',
         id,
       )
     // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
