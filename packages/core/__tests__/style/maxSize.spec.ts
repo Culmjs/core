@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { compileSurface } from '../../src/compile/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import type { Look, Node } from '../../src/document/index.ts'
 import { checkStyle, EASES, hint } from '../../src/style/decl.ts'
@@ -72,22 +73,36 @@ test('a maximum takes fillLess (a whole px, 0 to 2000) and none; the other four 
   )
 })
 
-test('fillLess and none compile to calc(100% - npx) and none, in every layer', () => {
+test('fillLess and none compile to calc(100% - npx) and none in base, tablet, md, sm, phone, a when layer and an atWidth layer', () => {
   const css = rules(
     false,
     n('a', 'box', {
+      state: [{ name: 'big', values: 'on-off', initial: 'off' }],
       style: {
-        base: { maxWidth: { fillLess: 32 }, maxHeight: 'none' },
-        phone: { maxWidth: 'none', maxHeight: { fillLess: 0 } },
-        tablet: { maxWidth: { fillLess: 64 } },
+        base: { maxWidth: { fillLess: 10 }, maxHeight: 'none' },
+        tablet: { maxWidth: { fillLess: 20 } },
+        md: { maxWidth: { fillLess: 30 } },
+        sm: { maxWidth: 'none', maxHeight: { fillLess: 40 } },
+        phone: { maxWidth: { fillLess: 50 }, maxHeight: 'none' },
+        when: [
+          { state: 'big', is: 'on', decl: { maxWidth: { fillLess: 60 } } },
+        ],
+        atWidth: [{ min: 200, decl: { maxHeight: { fillLess: 70 } } }],
       },
     }),
   )
-  assert.ok(css.includes('max-width:calc(100% - 32px)'), css)
-  assert.ok(css.includes('max-height:none'), css)
-  assert.ok(css.includes('max-width:none'), css)
-  assert.ok(css.includes('max-height:calc(100% - 0px)'), css)
-  assert.ok(css.includes('max-width:calc(100% - 64px)'), css)
+  for (const want of [
+    'max-width:calc(100% - 10px)',
+    'max-height:none',
+    'max-width:calc(100% - 20px)',
+    'max-width:calc(100% - 30px)',
+    'max-width:none',
+    'max-height:calc(100% - 40px)',
+    'max-width:calc(100% - 50px)',
+    'max-width:calc(100% - 60px)',
+    'max-height:calc(100% - 70px)',
+  ])
+    assert.ok(css.includes(want), `${want}: ${css}`)
 })
 
 test('maxWidth none centres nothing under centreMaxWidth, a fillLess does as any max width does', () => {
@@ -146,4 +161,12 @@ test('a surface takes fillLess and none exactly as a site does', () => {
   )
   assert.deepEqual(validateSite(doc, reg, PROFILE), [])
   assert.deepEqual(validateSite(doc, reg), [])
+  const r = compileSurface(doc, {
+    registry: reg,
+    profile: PROFILE,
+    links: { page: x => x, file: () => '' },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.css.includes('max-width:calc(100% - 32px)'), r.css)
+  assert.ok(r.css.includes('max-height:none'), r.css)
 })

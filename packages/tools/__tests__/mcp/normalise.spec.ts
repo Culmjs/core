@@ -4,6 +4,7 @@ import { createRegistry, emptySite } from '@culmjs/core'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { buildWrite, diagnose } from '../../src/jsx/write.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
+import { emit } from '../../src/jsx/tree.ts'
 
 type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const registry = createRegistry()
@@ -51,6 +52,36 @@ const VALUES: [string, string, Obj][] = [
     'maxWidth "2em"',
     '<Column style={{ maxWidth: "2em" }} />',
     { maxWidth: { n: 32, unit: 'px' } },
+  ],
+  [
+    'maxWidth "none"',
+    '<Column style={{ maxWidth: "none" }} />',
+    { maxWidth: 'none' },
+  ],
+  [
+    'maxHeight "none"',
+    '<Column style={{ maxHeight: "none" }} />',
+    { maxHeight: 'none' },
+  ],
+  [
+    'phone maxWidth "none"',
+    '<Column phone={{ maxWidth: "none" }} />',
+    { phone: { maxWidth: 'none' } },
+  ],
+  [
+    'maxWidth "calc(100% - 32px)"',
+    '<Column style={{ maxWidth: "calc(100% - 32px)" }} />',
+    { maxWidth: { fillLess: 32 } },
+  ],
+  [
+    'maxHeight "calc(100% - 0px)"',
+    '<Column style={{ maxHeight: "calc(100% - 0px)" }} />',
+    { maxHeight: { fillLess: 0 } },
+  ],
+  [
+    'maxWidth { fillLess: 32 }',
+    '<Column style={{ maxWidth: { fillLess: 32 } }} />',
+    { maxWidth: { fillLess: 32 } },
   ],
   ['width "auto"', '<Column style={{ width: "auto" }} />', { width: 'fit' }],
   [
@@ -706,4 +737,52 @@ test('a Field keeps its own name and required settings', () => {
   assert.equal(f.props.name, 'email')
   assert.equal(f.props.required, true)
   assert.equal(f.name, undefined)
+})
+
+test('a maximum of none or one that fills less is kept in CSS, in a patch and through emit and write-back; none on another size keeps its answer', () => {
+  const css = (decl: string) =>
+    buildWrite(doc, registry, {
+      page: 'home',
+      jsx: `<Column style={{ ${decl} }} />`,
+    })
+  assert.deepEqual(
+    one('<Column style={{ "max-width": "none", "max-height": "none" }} />').node
+      .style.base,
+    { maxWidth: 'none', maxHeight: 'none' },
+  )
+  // no warning is said of a form Culm has
+  for (const d of ['maxWidth: "none"', 'maxWidth: "calc(100% - 32px)"']) {
+    const b = css(d)
+    assert.ok(b.ok)
+    assert.deepEqual(
+      b.warnings.map(w => w.message),
+      [],
+      d,
+    )
+  }
+  // another calc keeps its warning, another size keeps `none` dropped
+  const em = css('maxWidth: "calc(100% - 3em)"')
+  assert.ok(em.ok)
+  assert.match(
+    em.warnings.map(w => w.message).join(),
+    /is not a length Culm has/,
+  )
+  assert.equal(
+    one('<Column style={{ width: "none" }} />').node.style?.base?.width,
+    undefined,
+  )
+  // emit, then write the JSX back
+  for (const want of [{ maxWidth: 'none' }, { maxHeight: { fillLess: 32 } }]) {
+    const node = {
+      id: 'x',
+      kind: 'column',
+      name: 'Column',
+      slot: {},
+      style: { base: want, phone: want },
+      children: [],
+    } as never
+    const back = one(emit(node)).node.style as Obj
+    assert.deepEqual(back.base, want)
+    assert.deepEqual(back.phone, want)
+  }
 })

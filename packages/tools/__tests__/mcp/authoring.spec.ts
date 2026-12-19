@@ -359,6 +359,28 @@ test('HTML/CSS, literal JSX and JSONC author the same responsive section without
   }
 })
 
+test('a patch keeps maxWidth none and a fills-less maximum in a layer', async () => {
+  const { call, store } = await connect()
+  const r = await call('write', {
+    baseRevision: 0,
+    insert: [{ html: '<section id=intro><h1 id=head>First</h1></section>' }],
+    patch: [
+      {
+        id: 'intro.root',
+        style: { maxWidth: 600 },
+        phone: { maxWidth: 'none', maxHeight: 'calc(100% - 16px)' },
+      },
+    ],
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  const saved = await store.get('s', 1)
+  const node = saved!.pages[0]!.root.children![0]!
+  assert.deepEqual(node.style?.phone, {
+    maxWidth: 'none',
+    maxHeight: { fillLess: 16 },
+  })
+})
+
 test('mixed-format batches, structured patches, target writes and retries stay atomic', async () => {
   const { call, store, rev } = await connect()
   const args = {
