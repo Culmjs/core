@@ -640,3 +640,73 @@ test('an authored mark colour wins over the default one, in base, checked and da
         ),
     )
 })
+
+test('an authored mark colour of any layer wins over the one chosen for a fill: hover, focus, checked, dark, a dark state, a width, a when and an atWidth', async () => {
+  const mine = { mark: { color: '#00ff00' as const } }
+  const layers: [string, Style, Scheme[]][] = [
+    ['base', { base: mine }, ['light', 'dark']],
+    ['hover', { hover: mine }, ['light', 'dark']],
+    ['focus', { focus: mine }, ['light', 'dark']],
+    ['checked', { checked: mine }, ['light', 'dark']],
+    ['dark', { dark: mine }, ['dark']],
+    ['darkHover', { darkHover: mine }, ['dark']],
+    ['darkFocus', { darkFocus: mine }, ['dark']],
+    ['phone', { phone: mine }, ['light', 'dark']],
+    ['md', { md: mine }, ['light', 'dark']],
+    [
+      'when',
+      { when: [{ state: 's', is: 'on', decl: mine }] },
+      ['light', 'dark'],
+    ],
+    ['atWidth', { atWidth: [{ min: 200, decl: mine }] }, ['light', 'dark']],
+  ]
+  // each brings a mark chosen on the base, the checked and the dark fill in turn
+  const fills: Style[] = [
+    { base: { bg: 'bg' } },
+    { checked: { bg: 'bg' } },
+    { checked: { bg: 'brand' }, dark: { bg: 'bg' } },
+  ]
+  for (const [name, layer, schemes] of layers)
+    for (const fill of fills)
+      for (const scheme of schemes) {
+        const style = {
+          ...fill,
+          ...layer,
+          base: { appearance: 'none' as const, ...fill.base, ...layer.base },
+          ...(fill.checked || layer.checked
+            ? { checked: { ...fill.checked, ...layer.checked } }
+            : {}),
+          ...(fill.dark || layer.dark
+            ? { dark: { ...fill.dark, ...layer.dark } }
+            : {}),
+        }
+        const nodes: Node[] = [
+          {
+            ...node('q', 'column', [
+              forms(field('checkbox', 'checkbox', style, { checked: true })),
+            ]),
+            style: { base: { queryWidth: true } },
+            state: [{ name: 's', values: 'on-off', initial: 'on' }],
+          },
+        ]
+        await open(nodes, scheme, async p => {
+          if (name === 'phone' || name === 'md') await p.setViewport(500, 900)
+          if (/hover/i.test(name)) {
+            const [x, y] = await centre(p, CTL('checkbox'))
+            await p.pointer(x, y)
+          }
+          if (/focus/i.test(name)) await p.tab()
+          const { backgroundColor } = await css(
+            p,
+            CTL('checkbox'),
+            ['backgroundColor'],
+            '::before',
+          )
+          assert.equal(
+            backgroundColor,
+            'rgb(0, 255, 0)',
+            `${name} ${scheme} ${JSON.stringify(fill)}`,
+          )
+        })
+      }
+})

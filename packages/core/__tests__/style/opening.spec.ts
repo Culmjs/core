@@ -1840,3 +1840,39 @@ test('a width layer that sets part of a transform writes the open look again in 
   }
   assert.doesNotMatch(css({ ...both, open: { bg: 'bg' } }), rule('live'))
 })
+
+test('a width layer writes the open transform again only where its own rule would replace a part of it', () => {
+  const again = (style: Node['style']) => {
+    const r = compilePage(
+      siteWith([
+        {
+          ...node('d', 'box', [text('t', 'x')]),
+          props: { layer: 'dialog', labelledBy: 't' },
+          style,
+        },
+      ]),
+      'home',
+      { registry: sampleRegistry(), mode: 'live' },
+    )
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return /s-site--live\) \.c\w+:where\(\[open\]/.test(r.css)
+  }
+  const px = { n: 40, unit: 'px' as const }
+  const zero = { n: 0, unit: 'px' as const }
+  const move = { move: { x: zero, y: px } }
+  const origin = { origin: 'top' as const }
+  assert.equal(again({ open: { scale: 1 }, phone: origin }), false)
+  assert.equal(
+    again({ base: { scale: 0.95 }, open: origin, phone: move }),
+    false,
+  )
+  // the layer restates the base's transform, or its origin, so the open one is needed
+  assert.equal(
+    again({ base: { scale: 0.95 }, open: { scale: 1 }, phone: origin }),
+    true,
+  )
+  assert.equal(
+    again({ base: { origin: 'left' }, open: origin, phone: move }),
+    true,
+  )
+})

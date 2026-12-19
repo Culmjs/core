@@ -926,11 +926,24 @@ export function prepareStyles(
     if (w.hide?.desktop) r.base.push('display:none')
     if (w.hide?.tablet) r.tablet.push('display:none')
     if (w.hide?.phone) r.phone.push('display:none')
+    // whether a state, dark or another entry places a button's label: the alignment an entry brings is then written before every layer (`aligned`), so the author's `justify` wins from each of them
+    const placed =
+      w.kind === 'button' &&
+      (entries.some(d => d.justify !== undefined) ||
+        VARIANTS.some(
+          v =>
+            v !== 'base' &&
+            !(WIDTH_LAYERS as readonly string[]).includes(v) &&
+            st[v]?.justify !== undefined,
+        ))
     const withBeside = (css: string, d: Decl, under: Decl | undefined) => {
       const list = entryList(d, under)
       return [
         css,
-        ...beside(d),
+        // the base's `justify` places the label, as a width layer's own would
+        ...(placed
+          ? []
+          : beside({ ...d, justify: d.justify ?? under?.justify })),
         list && listCss(list),
         // back in a flex list, the grid's placement goes too
         list?.display === 'flex' &&
@@ -1092,6 +1105,35 @@ export function prepareStyles(
             return css ? [{ min: x.min, css, turn: turnOf(x.decl) }] : []
           })
         : []
+    const aligned = (cls: string) =>
+      [
+        ...(Array.isArray(st.when) ? st.when : []).map(x => {
+          const where = whenAt(x)
+          return {
+            d: { ...x.decl, justify: x.decl.justify ?? st.base?.justify },
+            write: (css: string) =>
+              where
+                ? `${
+                    // a site value's selector weighs more than a layer's, so it gives its weight up here
+                    (where.site
+                      ? [`:where(${where.at}) .${cls}`]
+                      : whenSels(where.at, false, cls)
+                    ).join(',')
+                  }{${css}}`
+                : '',
+          }
+        }),
+        ...ats0.map((x, i) => ({
+          d: { ...underAt(i), ...x.decl, textAlign: x.decl.textAlign },
+          write: (css: string) =>
+            `@container s-q (min-width:${x.min}px){.${cls}{${css}}}`,
+        })),
+      ]
+        .map(x => {
+          const css = beside(x.d).join(';')
+          return css && x.write(css)
+        })
+        .join('')
     // Like a `when` layer, an entry that shows or hides the block goes after the phone block, so it wins on every layout.
     const atVis = ats0.flatMap((x, i) => {
       const v = pick(x.decl, keysOf).hidden
@@ -1190,6 +1232,8 @@ export function prepareStyles(
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
     let relined: ((cls: string) => string) | undefined
+    if (placed && aligned(''))
+      more.push({ key: `aligned|${aligned('')}`, rules: aligned })
     // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words
     if (
       w.kind === 'field' &&
@@ -1316,7 +1360,8 @@ export function prepareStyles(
       if (entries.some(turnOf))
         relined = cls =>
           WIDTH_LAYERS.map((v, i) =>
-            st[v]?.direction || (v === 'phone' && sigs[i + 1] !== sigs[i])
+            st[v]?.direction ||
+            (v === 'phone' && (folds || sigs[i + 1] !== sigs[i]))
               ? turnedAt(v, `.${cls}`, sigs[i + 1]!)
               : '',
           ).join('') +
@@ -1455,7 +1500,13 @@ export function prepareStyles(
           declStyle,
           true,
         )
-        if (css !== from) openAt[v] = { css, from: isLayer ? from : '' }
+        // only where the layer's own rule replaces a part of the open look: one that writes no part `open` has (an `origin` alone) leaves it
+        const own = new Map(from.split(';').map(x => [x.split(':')[0], x]))
+        const lost = css.split(';').some(x => {
+          const was = own.get(x.split(':')[0])
+          return was !== undefined && was !== x
+        })
+        if (lost) openAt[v] = { css, from: isLayer ? from : '' }
       }
     const reopened = Object.keys(openAt).length > 0
     const extra: Extra | undefined =
@@ -1804,12 +1855,23 @@ export function prepareStyles(
           ctx.look,
           siteStyles.colors,
         )
-        if (seen.light)
-          mark[
-            st.checked?.bg || st.checked?.input?.bg ? 'checked' : 'base'
-          ].push(declCss({ mark: { color: seen.light } }, declStyle))
-        if (seen.dark)
-          mark.dark.push(declCss({ mark: { color: seen.dark } }, declStyle))
+        // written before every layer of the author's, so a `mark.color` in any of them wins; a fill of the base goes with its mark, one of `checked` only while ticked
+        const onTick =
+          st.checked?.bg || st.checked?.input?.bg ? ':where(:checked)' : ''
+        const colour = (c: 'bg' | 'brand' | 'ink' | undefined) =>
+          c ? declCss({ mark: { color: c } }, declStyle) : ''
+        const [light, dark] = [colour(seen.light), colour(seen.dark)]
+        if (light && !onTick) mark.base.push(light)
+        const chosen = (cls: string) => {
+          const inDark = (scheme: string) =>
+            `:where(.s-site.s-scheme-${scheme}) .${cls}::before{${dark}}`
+          return (
+            (light && onTick ? `.${cls}${onTick}::before{${light}}` : '') +
+            (dark
+              ? `${inDark('dark')}@media (prefers-color-scheme: dark){${inDark('auto')}}`
+              : '')
+          )
+        }
         for (const v of VARIANTS) {
           if (!OWN(spec, v)) continue
           const s = declCss(pick(st[v], ['mark']), declStyle, v !== 'base')
@@ -1830,11 +1892,13 @@ export function prepareStyles(
               ? 'field-dot'
               : 'field-mark',
           mark,
-          mw.length || ma.length || slide
+          mw.length || ma.length || slide || chosen('')
             ? {
-                key: ma.length
-                  ? JSON.stringify([mw, slide, ma])
-                  : JSON.stringify([mw, slide]),
+                key: `${
+                  ma.length
+                    ? JSON.stringify([mw, slide, ma])
+                    : JSON.stringify([mw, slide])
+                }${chosen('')}`,
                 when:
                   mw.length || ma.length
                     ? (cls: string) =>
@@ -1843,8 +1907,8 @@ export function prepareStyles(
                     : undefined,
                 base: slide
                   ? (cls: string) =>
-                      `@media (prefers-reduced-motion: no-preference){.${cls}::before{${declCss({ transition: slide }, declStyle).replace(/transition-property:[^;]*/, `transition-property:${slide.what === 'all' ? 'all' : 'margin-inline-start,background-color'}`)}}}`
-                  : undefined,
+                      `${chosen(cls)}@media (prefers-reduced-motion: no-preference){.${cls}::before{${declCss({ transition: slide }, declStyle).replace(/transition-property:[^;]*/, `transition-property:${slide.what === 'all' ? 'all' : 'margin-inline-start,background-color'}`)}}}`
+                  : chosen,
               }
             : undefined,
         )

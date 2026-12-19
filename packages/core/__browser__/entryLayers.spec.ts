@@ -8,7 +8,7 @@ import {
   type Browser,
   type Page,
 } from '../../tools/src/measure/browser.ts'
-import { css, openDoc } from './openDoc.ts'
+import { box, css, hover, openDoc } from './openDoc.ts'
 
 let browser: Browser
 before(async () => {
@@ -320,4 +320,78 @@ test('a nav wraps on a phone unless sm, md or an atWidth entry that holds says i
       ),
     )
   }
+})
+
+test('a divided row that its base stacks and a when or an atWidth entry lays side by side draws the line where the items touch, stacked on a phone too', async () => {
+  for (const [way, phone] of [
+    // a `when` does not stop a row from stacking on a phone, an `atWidth` entry does
+    ['when', TOP],
+    ['atWidth', START],
+  ] as const) {
+    const block: Node = {
+      ...node('b', 'row', items()),
+      props: { divide: true },
+      style: {
+        base: { direction: 'column' },
+        ...ways[way]!({ direction: 'row' }),
+      },
+    }
+    for (const [width, want] of [
+      [1280, START],
+      [420, phone],
+    ] as const)
+      await openDoc(browser, page(block), { width }, async p =>
+        assert.deepEqual(await second(p), want, `${way} ${width}`),
+      )
+  }
+})
+
+test("a button's authored justify wins over the text alignment of an entry, from whichever layer it comes, and the alignment holds where none does", async () => {
+  const icon = `document.querySelector('button svg')`
+  const look = async (style: Style, over = false) => {
+    let x = -1
+    const block: Node = {
+      ...node('b', 'button'),
+      props: { label: 'go', icon: 'star' },
+      style: { ...style, base: { width: px(600), ...style.base } },
+    }
+    await openDoc(
+      browser,
+      page(block),
+      { scheme: style.dark ? 'dark' : 'light' },
+      async p => {
+        if (over) await hover(p, `document.querySelector('button')`)
+        x = (await box(p, icon)).x
+      },
+    )
+    return x
+  }
+  const between = { justify: 'between' } as const
+  const centre = { textAlign: 'center' } as const
+  for (const way of ['when', 'atWidth'] as const) {
+    const entry = ways[way]!(centre)
+    assert.equal(await look({ base: between, ...entry }), 0, `${way} base`)
+    assert.equal(await look({ hover: between, ...entry }, true), 0, way)
+    assert.equal(await look({ dark: between, ...entry }), 0, `${way} dark`)
+    assert.equal((await look({ md: between, ...entry })) > 200, true, way)
+    // the alignment moves the label where nothing places it, beside a hover that does too
+    assert.ok((await look(entry)) > 200, way)
+    assert.ok((await look({ hover: between, ...entry })) > 200, way)
+    assert.equal(await look(ways[way]!({ ...centre, ...between })), 0, way)
+  }
+  assert.equal(
+    await look({ ...ways.when!(between), ...ways.atWidth!(centre) }),
+    0,
+    'a when places it, an atWidth aligns it',
+  )
+  assert.equal(
+    await look({
+      atWidth: [
+        { min: 700, decl: between },
+        { min: 400, decl: centre },
+      ],
+    }),
+    0,
+    'an earlier, wider entry places it',
+  )
 })
